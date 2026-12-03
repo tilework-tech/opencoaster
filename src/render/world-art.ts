@@ -3,6 +3,7 @@ import {
   PathRailing,
   pathRailingAppearance,
   pathSurfaceAppearance,
+  terrainAppearance,
   terrainEdge,
   terrainMaterial,
 } from '../sim/map/styles';
@@ -193,7 +194,7 @@ export function terrainTileAppearance(
   map: Pick<MapData, 'terrain' | 'surface'>,
   tile: number,
 ): number {
-  return map.terrain?.[tile] ?? map.surface[tile]!;
+  return map.terrain?.[tile] ?? terrainAppearance(map.surface[tile], 0);
 }
 
 export function terrainTileCliffSprite(appearance: number, direction: number): string {

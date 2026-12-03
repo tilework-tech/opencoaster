@@ -1,4 +1,9 @@
-import { LandMaterial, TERRAIN_MATERIAL_BY_KEY, terrainMaterial } from '../map/styles';
+import {
+  LandMaterial,
+  TERRAIN_MATERIAL_BY_KEY,
+  terrainAppearance,
+  terrainMaterial,
+} from '../map/styles';
 import { Prng } from '../core/prng';
 import { relaxTerrain } from '../map/land';
 import {
@@ -242,7 +247,7 @@ function paintTiles(map: TileMap, t: ScenarioTerrain, land: ScenarioLand): void 
     for (let x = 0; x < map.width; x++) {
       const i = map.index(x, y);
       const h = map.heights[i];
-      map.terrain[i] = groundSurface(map, t, x, y);
+      map.terrain[i] = terrainAppearance(groundSurface(map, t, x, y), 0);
       map.waterLevel[i] = h < t.seaLevel ? t.seaLevel : 0;
       map.ownership[i] = ownership[i];
       map.refreshTile(i);

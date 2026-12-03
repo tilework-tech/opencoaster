@@ -3,6 +3,7 @@ import { World } from '../core/world';
 import { hashWorld } from '../core/hash';
 import { ElementType, OWNED, SALE_LAND, SALE_RIGHTS, Surface } from '../map/tile-map';
 import { SceneryItem } from '../map/scenery';
+import { LandMaterial, terrainEdge, terrainMaterial } from '../map/styles';
 import { RideState } from '../rides/ride-store';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { project } from '../../render/projection';
@@ -56,6 +57,29 @@ function scenarioMap(def: ScenarioDef, seed = def.seed): World {
 }
 
 describe('scenario terrain generation', () => {
+  it.each([
+    ['desert-sand', LandMaterial.DesertSand],
+    ['wetland-mud', LandMaterial.WetlandMud],
+  ] as const)('initializes %s with the natural cliff edge', (surface, id) => {
+    const terrain = {
+      seaLevel: 1,
+      baseLevel: 5,
+      relief: 0,
+      cell: 8,
+      buildLevel: 5,
+      buildLength: 30,
+      buildWidth: 21,
+      surface,
+    };
+    const def = recipe({ terrain, zoo: { enabled: true } });
+    const { map } = scenarioMap(def);
+    const apron = buildApron(map.width, map.height, 'south', def.terrain!);
+    const tile = map.index(apron.x0, apron.y0);
+    expect(terrainMaterial(map.terrain[tile]!).id).toBe(id);
+    expect(terrainEdge(map.terrain[tile]!).key).toBe('natural');
+    expect(map.surface[tile]).toBe(id);
+  });
+
   it('is deterministic for a seed and varies between seeds', () => {
     const def = recipe();
     expect(hashWorld(world(def, 11))).toBe(hashWorld(world(def, 11)));

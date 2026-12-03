@@ -27,11 +27,13 @@ export const SCENERY_GROUPS: readonly SceneryGroup[] = [
   { category: SceneryCategory.Features, label: 'Fountains and statues' },
   { category: SceneryCategory.Themed, label: 'Themed decorations' },
   { category: SceneryCategory.Fences, label: 'Fences and walls' },
+  { category: SceneryCategory.Habitat, label: 'Habitat' },
 ];
 
 /** Whether the item is a tree, which a scenario may forbid removing. */
 export function isTreeScenery(item: SceneryItem): boolean {
-  return SCENERY_BY_ID[item]?.category === SceneryCategory.Trees;
+  const definition = SCENERY_BY_ID[item];
+  return definition?.category === SceneryCategory.Trees || definition?.tree === true;
 }
 
 /** Why a scenery item cannot be placed on a tile; `Ok` means it can. */

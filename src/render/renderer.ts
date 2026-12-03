@@ -1,3 +1,4 @@
+import type { HabitatHeatmap } from './habitat-heatmap';
 import type { Snapshot } from '../worker/snapshot';
 import type { Rotation } from './projection';
 import type { ObjectPickTarget } from '../input/object-picking';
@@ -103,6 +104,8 @@ export interface Renderer {
    * land-rights or construction-rights tool is open, as in RCT2.
    */
   setLandOverlay(visible: boolean): void;
+  /** Draws immutable per-tile suitability scores. Pass null to hide the heatmap. */
+  setHabitatHeatmap(heatmap: HabitatHeatmap | null): void;
   /** Shows track hidden below the terrain as a translucent overlay. */
   setUndergroundView(visible: boolean): void;
   /** Selects the individual worker whose patrol blocks are shown; null hides them. */

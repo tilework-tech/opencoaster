@@ -1,3 +1,4 @@
+import { terrainTileAppearance } from '../../render/world-art';
 import { terrainMaterial } from '../../sim/map/styles';
 import { TILE_UNITS } from '../../sim/core/constants';
 import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../../worker/snapshot';
@@ -89,7 +90,7 @@ export function openMapWindow(ctx: UiContext): WindowController {
         g.fillStyle = wet
           ? SURFACE_COLOURS[2]
           : (SURFACE_COLOURS[map.surface[i]] ??
-            terrainMaterial(map.terrain?.[i] ?? map.surface[i]!).color);
+            terrainMaterial(terrainTileAppearance(map, i)).color);
         const p = tileToMap(x, y, map);
         g.fillRect(p.x, p.y, 2, 1);
       }

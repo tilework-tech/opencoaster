@@ -4,6 +4,7 @@ export enum ZooResult {
   Ok,
   Disabled,
   NotImplemented,
+  PaintRefused,
 }
 
 export interface ZooActionResult {

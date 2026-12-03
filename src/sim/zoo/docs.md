@@ -5,7 +5,8 @@ Path: @/src/sim/zoo
 ### Overview
 
 - Defines barrier, exhibit, habitat and species contracts for zoo workstreams in the same simulated park as rides.
-- Provides an empty animal store and exhibit index, an animal system slot and plain zoo commands with stubbed results.
+- Provides an empty animal store and exhibit index, an animal system slot, and a shared command queue for zoo actions.
+- Applies biome paint edits and computes habitat composition and suitability from exhibit tiles.
 
 ### How it fits into the larger codebase
 
@@ -18,7 +19,10 @@ Path: @/src/sim/zoo
 
 - `BarrierDef` and `SpeciesDef` expose append-only numeric catalog IDs and stable string keys for scenario references. [Barriers](barriers.ts) · [Species](species.ts)
 - `ExhibitIndex.exhibitOf(tile)` returns a positive stable exhibit ID or zero. `composition(id)` returns a habitat histogram when available, and `viewingTiles(id)` returns path tile indices. `world.exhibitMetadata` is an `ExhibitMetadataStore` holding the optional name, quarantine state and `anchorTile` for each ID. The anchor identifies the exhibit during index reconstruction. The store’s `nextId` preserves IDs across save/load and contributes to the world hash. [Exhibits](exhibits.ts)
-- `HabitatComposition` holds integer counts. `HabitatRequirements` expresses percentage bands in thousandths. Scenery can declare `biome` as a bitmask, `habitat` as a role and `shelterCapacity` as a count. [Habitat](habitat.ts) · [Scenery definitions](../map/scenery/definitions.ts)
+- `paintBiome` takes inclusive rectangle corners in either order, a terrain material ID and an optional cliff edge style. It uses the [Land Paint planner](../map/land-tool.ts), which checks ownership, bounds and scenario rules before changing the rectangle. Without an edge style, it keeps each tile's current cliff edge. [Paint action](habitat-actions.ts)
+- `collectHabitatComposition` reads an exhibit's unique tile indices from its caller. Each tile contributes its stored terrain material and counts toward water coverage when the water level exceeds the ground base. Elevation includes raised corners. Each [scenery](../map/scenery/definitions.ts) anchor counts once, and foliage counts toward every set biome bit. Shelters contribute their catalog capacity.
+- `scoreHabitat` returns an integer per-mille score and each factor's current value, target and score. Terrain, water and foliage factors lose points by their distance from inclusive target bands. Rock, shelter and area factors score the fraction of their minimum attained. Shelter and area targets scale with population, with a one-animal preview for vacant exhibits. Factors contribute equally to the combined score.
+- `HabitatCache` holds derived preview composition per exhibit and scores by requirements and population. Pass a stable, immutable region list until the exhibit changes. Map edits refresh the preview on demand after the rebuild interval. A changed region refreshes immediately. Gameplay can collect current state directly so its results depend on saved map state. [Habitat](habitat.ts)
 - `AnimalStore` uses `ANIMAL_SCHEMA` for integer identity, position, state, needs and life-cycle columns. Reference animals by stable ID across despawns. [Animal store](animal-store.ts)
 - Animal render rows are `[x, y, z, packed]` in fixed-point world units. The final word packs `(species << 16) | (state << 8) | (dir << 2) | ageVariant`, with age variant 0 for adults and 1 for juveniles. Use `AnimalInfo` offsets and `ANIMAL_INFO_STRIDE` for the detail table. [Animal snapshot](../../worker/animal-snapshot.ts)
 - Z3 species entries use the append-only indices of `ANIMAL_PRESENTATIONS` as their IDs and copy the matching `spriteKey` and `callVoice`. The state byte uses `AnimalPoseState` values for idle (0), walking (1), eating (2), and sleeping (3). Other state values use the idle pose. Keep these values aligned with the simulation catalog and state mapping when extending animal behavior. [Animal presentation](animal-presentation.ts) · [Frame selection](../../render/animal-art.ts)
@@ -37,6 +41,7 @@ Path: @/src/sim/zoo
 
 ### Things to Know
 
+- Z1 supplies region membership to the habitat collector. Z3 supplies species requirements and the resident count. Z7 consumes factor breakdowns and per-exhibit scores. Both renderers accept the same [heatmap data](../../render/habitat-heatmap.ts) for the selected species.
 - Keep [the command dispatcher](commands.ts) fixed. Add zoo actions inside the owning workstream module and use fixture indexes and snapshots for independent tests. Reserve shared core, save, worker protocol and multiplayer edits for separately coordinated integration PRs.
 - Ledger categories use stable numeric IDs in saves. Append categories before `COUNT`. Ordinary parks retain the original hash order, and newly appended categories contribute to the hash when their totals are nonzero. When adding an economy input such as zoo appeal, hash the new property conditionally. The existing `Object.values(e.inputs)` sequence must stay the same for ordinary parks, where hashing an extra zero would change the result. [Ledger](../economy/ledger.ts) · [Hash](../core/hash.ts)
 - `pnpm bench` accepts `--animals`, `--exhibits` and `--keepers` as reserved workload counts. The current benchmark still runs its existing park. [Benchmark](../../../bench/docs.md)

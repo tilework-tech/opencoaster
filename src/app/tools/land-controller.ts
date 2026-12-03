@@ -1,6 +1,7 @@
 import { Z_PIXELS } from '../../render/projection';
 import type { Camera } from '../../render/renderer';
 import { FeedbackDomain } from '../../sim/core/feedback';
+import { ZooResult } from '../../sim/zoo/action';
 import { LandAction, LandResult } from '../../sim/map/land-tool';
 import type { LandEdit } from '../../sim/map/land-tool';
 import type { LandMode, LandSettings } from '../../ui/ui-types';
@@ -172,12 +173,12 @@ export class LandController {
     const latest = sim.latest;
     if (latest && latest.feedback.seq !== this.feedbackSeq) {
       this.feedbackSeq = latest.feedback.seq;
-      if (
-        latest.feedback.domain === FeedbackDomain.Land &&
-        latest.feedback.code !== LandResult.Ok
-      ) {
-        this.feedbackText = landRefusalText(latest.feedback.code);
-        this.feedbackTile = latest.feedback.subject >= 0 ? latest.feedback.subject : undefined;
+      const { domain, code, subject } = latest.feedback;
+      const landRefused = domain === FeedbackDomain.Land && code !== LandResult.Ok;
+      const biomeRefused = domain === FeedbackDomain.Zoo && code === ZooResult.PaintRefused;
+      if (landRefused || biomeRefused) {
+        this.feedbackText = landRefused ? landRefusalText(code) : 'This area could not be painted.';
+        this.feedbackTile = subject >= 0 ? subject : undefined;
         this.feedbackUntil = now + FEEDBACK_MS;
       }
     }
@@ -313,6 +314,23 @@ export class LandController {
         ...area,
         anchorX: anchor.cursorX,
         anchorY: anchor.cursorY,
+      });
+    else if (
+      mode === 'paint' &&
+      this.settings.material !== undefined &&
+      this.deps.sim.latest?.scenario.zooEnabled
+    )
+      this.deps.sim.command({
+        type: 'zoo',
+        action: {
+          type: 'paintBiome',
+          x0: x,
+          y0: y,
+          x1: x + width - 1,
+          y1: y + height - 1,
+          material: this.settings.material,
+          edge: this.settings.edge,
+        },
       });
     else if (mode === 'paint')
       this.deps.sim.command({
