@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { World } from '../../sim/core/world';
 import { VoucherKind } from '../../sim/economy/vouchers';
-import { CarriedItem } from '../../worker/snapshot';
+import { GuestState, recordRideHistory } from '../../sim/guests/guest-store';
+import { CarriedItem, createSnapshot, writeSnapshot } from '../../worker/snapshot';
 import {
   carriedItemsText,
   energyFraction,
   filterGuestSummary,
   guestDetailsText,
+  guestSummaries,
   orderedHistory,
   voucherText,
 } from './guest-window';
@@ -45,9 +48,9 @@ describe('carried items', () => {
 
 describe('guest summary filters', () => {
   const guests = [
-    { id: 4, thought: 2, tileX: 7, tileY: 3, rideIds: [11, 0, 0, 0] },
-    { id: 8, thought: 6, tileX: 7, tileY: 3, rideIds: [12, 11, 0, 0] },
-    { id: 9, thought: 2, tileX: 1, tileY: 2, rideIds: [12, 0, 0, 0] },
+    { id: 4, thought: 2, tileX: 7, tileY: 3, rideIds: [11] },
+    { id: 8, thought: 6, tileX: 7, tileY: 3, rideIds: [12, 11] },
+    { id: 9, thought: 2, tileX: 1, tileY: 2, rideIds: [12] },
     { id: 10, thought: 13, tileX: 1, tileY: 2, rideIds: [] },
   ];
 
@@ -75,16 +78,67 @@ describe('guest summary filters', () => {
     ]);
   });
 
-  it('does not list missing guest ids', () => {
+  it('separates current riders, queued guests, and past visitors by their actual rides', () => {
+    const world = new World({ seed: 4, width: 8, height: 8 });
+    const firstRide = world.rides.slotToId[world.rides.spawn()];
+    const secondRide = world.rides.slotToId[world.rides.spawn()];
+    for (const [state, ride] of [
+      [GuestState.Riding, firstRide],
+      [GuestState.Queuing, firstRide],
+      [GuestState.Waiting, firstRide],
+      [GuestState.Riding, secondRide],
+      [GuestState.Waiting, secondRide],
+      [GuestState.Wandering, firstRide],
+      [GuestState.Queuing, -1],
+    ] as const) {
+      const guest = world.guests.spawn();
+      world.guests.cols.state[guest] = state;
+      world.guests.cols.targetRide[guest] = ride;
+      if (state === GuestState.Riding) recordRideHistory(world, guest, ride);
+    }
+    recordRideHistory(world, 5, firstRide);
+    world.guests.cols.ridesTaken[5] = 1;
+    const snapshot = createSnapshot({ guests: 8, staff: 0, vehicles: 0, litter: 0 });
+    writeSnapshot(world, snapshot);
+    const rows = guestSummaries(snapshot);
+    const ids = (activity: 'recent' | 'riding' | 'queue', value?: number): number[] =>
+      filterGuestSummary(rows, { kind: 'ride', value, activity }).map(({ id }) => id);
+
+    expect(ids('riding', firstRide)).toEqual([0]);
+    expect(ids('queue', firstRide)).toEqual([1, 2]);
+    expect(ids('riding', secondRide)).toEqual([3]);
+    expect(ids('queue')).toEqual([1, 2, 4]);
+    expect(ids('recent', firstRide)).toEqual([0, 5]);
+  });
+
+  it.each([
+    ['hunger', 75, 76],
+    ['thirst', 75, 76],
+    ['nausea', 128, 127],
+    ['cash', 499, 500],
+  ] as const)('matches guests with a %s concern at the threshold', (need, match, miss) => {
+    const baseline = { hunger: 255, thirst: 255, nausea: 0, cash: 10_000 };
+    const rows = [
+      { ...guests[0]!, needs: { ...baseline, [need]: match } },
+      { ...guests[1]!, needs: { ...baseline, [need]: miss } },
+      guests[2]!,
+    ];
+    expect(filterGuestSummary(rows, { kind: 'need', value: need }).map(({ id }) => id)).toEqual([
+      4,
+    ]);
+  });
+
+  it('lists the first guest but skips missing guest ids', () => {
     expect(
       filterGuestSummary(
         [
+          { id: -1, thought: 2, tileX: 7, tileY: 3, rideIds: [] },
           { id: 0, thought: 2, tileX: 7, tileY: 3, rideIds: [] },
           { id: 3, thought: 2, tileX: 7, tileY: 3, rideIds: [] },
         ],
         { kind: 'all' },
       ).map((g) => g.id),
-    ).toEqual([3]);
+    ).toEqual([0, 3]);
   });
 });
 
@@ -113,6 +167,22 @@ describe('guest history ordering', () => {
 
   it('returns no entries from an empty ring', () => {
     expect(orderedHistory(0, [0, 0, 0, 0])).toEqual([]);
+  });
+
+  it('distinguishes visitors to the first ride from guests who have not boarded', () => {
+    const world = new World({ seed: 1, width: 8, height: 8 });
+    world.guests.spawn();
+    const rider = world.guests.spawn();
+    const firstRide = world.rides.spawn();
+    world.guests.cols.state[rider] = GuestState.Riding;
+    recordRideHistory(world, rider, world.rides.slotToId[firstRide]);
+    const snapshot = createSnapshot({ guests: 4, staff: 0, vehicles: 0, litter: 0 });
+
+    writeSnapshot(world, snapshot);
+
+    const guests = guestSummaries(snapshot);
+    expect(guests.map(({ id }) => id)).toEqual([0, 1]);
+    expect(filterGuestSummary(guests, { kind: 'ride', value: 0 }).map(({ id }) => id)).toEqual([1]);
   });
 });
 
