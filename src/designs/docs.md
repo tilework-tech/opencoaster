@@ -39,7 +39,7 @@ Path: @/src/designs
 - The worker validates each construction command. If the worker refuses a piece partway through, the earlier pieces stay and the player can finish the circuit in the construction window. Switching tools or starting manual entrance or exit placement clears a design awaiting a tap.
 - Designs can be placed in single-player parks only; `chooseDesign` refuses in a shared park. A design is a burst of commands, and guests in a shared park are rate-limited per second, so a guest's placement would be cut short.
 - Choosing an ordinary ride type clears `pendingDesign`, so a design is only laid on the next ride created through the Designs tab.
-- Every built-in design stays at or above its station level. Simulation tests place each design on clear, flat ground facing all four directions and require a closed circuit with an entrance, an exit and a test run.
+- Every built-in design stays at or above its station level. The [simulation tests](planner.test.ts) place each design on clear, flat ground facing all four directions and require a closed circuit with an entrance and exit. They also verify that each design completes its test run, produces measured ratings and returns every operating train to the station.
 - The browser flow is covered by [e2e/track-designs.spec.ts](../../e2e/track-designs.spec.ts).
 
 Created and maintained by Nori.

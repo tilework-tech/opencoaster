@@ -1,15 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { createCoaster, flatOwnedSim, GROUND } from '../sim/rides/coaster-fixtures';
+import { createCoaster, flatOwnedSim, GROUND, queueGuests } from '../sim/rides/coaster-fixtures';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { RideState } from '../sim/rides/ride-store';
+import { getRideRatings, getRideTestMeasurements } from '../sim/rides/ride-operations';
+import { RideResult } from '../sim/rides/ride-results';
+import { RideMode } from '../sim/rides/ride-modes';
+import { TEST_TIMEOUT_TICKS } from '../sim/rides/coaster-system';
+import { SCENARIOS } from '../sim/scenario/catalog';
+import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
+import { PREBUILT_TYPES } from '../sim/scenario/scenario-prebuilt';
 import { PieceMode } from '../sim/track/track-types';
-import type { Simulation } from '../sim/core/simulation';
+import { rotateTile } from '../sim/track/construction';
+import { Simulation } from '../sim/core/simulation';
+import { TICK_RATE } from '../sim/core/constants';
+import { FeedbackDomain } from '../sim/core/feedback';
+import { findRideTrain, maxTrainsForRide, rideTrainSlots } from '../sim/vehicles/ride-trains';
+import { VehicleState } from '../sim/vehicles/vehicle-store';
 import { BUILTIN_DESIGNS } from './builtin';
 import { designCost, designRefusal, designSiteProblem, planDesign } from './planner';
 import type { DesignAnchor } from './planner';
 import type { TrackDesign } from './format';
 
 const CENTRE = 24;
+const MAX_STARTER_RATING = 1500;
 
 function place(sim: Simulation, design: TrackDesign, anchor: DesignAnchor): number {
   const rideId = createCoaster(sim, design.rideType, anchor.x, anchor.y);
@@ -28,6 +41,85 @@ function rideState(sim: Simulation, rideId: number) {
     exit: sim.world.rides.cols.exitPlaced[slot],
     state: sim.world.rides.cols.state[slot],
   };
+}
+
+function expectSuccessfulTest(sim: Simulation, rideId: number) {
+  const { world } = sim;
+  const slot = world.rides.idToSlot[rideId];
+  expect(world.rides.cols.state[slot]).toBe(RideState.Testing);
+  const train = findRideTrain(world, rideId);
+  expect(train).toBeGreaterThanOrEqual(0);
+  const vehicles = world.vehicles.cols;
+  let lastPosition = 0;
+  for (
+    let tick = 0;
+    tick <= TEST_TIMEOUT_TICKS && world.rides.cols.state[slot] === RideState.Testing;
+    tick++
+  ) {
+    lastPosition = vehicles.trackPos[train];
+    sim.step();
+  }
+  expect(world.feedback, `test ended near track distance ${lastPosition >> 8}`).toMatchObject({
+    domain: FeedbackDomain.Ride,
+    subject: rideId,
+    code: RideResult.TestPassed,
+  });
+  const measurements = getRideTestMeasurements(world, rideId);
+  expect(measurements).not.toBeNull();
+  expect(measurements!.durationTicks).toBeGreaterThan(0);
+  expect(measurements!.averageSpeed).toBeGreaterThan(0);
+  expect(measurements!.maxSpeed).toBeGreaterThanOrEqual(measurements!.averageSpeed);
+  expect(measurements!.rideLength).toBeGreaterThan(0);
+  const { excitement, intensity, nausea } = getRideRatings(world, rideId);
+  expect(excitement).toBeGreaterThan(0);
+  expect(intensity).toBeGreaterThan(0);
+  for (const rating of [excitement, intensity, nausea]) {
+    expect(rating).toBeGreaterThanOrEqual(0);
+    expect(rating).toBeLessThan(MAX_STARTER_RATING);
+  }
+}
+
+function expectRunningTrainsToReturn(sim: Simulation, rideId: number) {
+  const { world } = sim;
+  const ride = world.rides.cols;
+  const slot = world.rides.idToSlot[rideId];
+  expect(ride.state[slot]).toBe(RideState.Open);
+  const limit = maxTrainsForRide(world, rideId);
+  const defaultCount = ride.mode[slot] === RideMode.ContinuousCircuitBlockSectioned ? limit : 1;
+  const expectedCount = Math.min(ride.trainCount[slot] || defaultCount, limit);
+  const trains = new Set<number>();
+  const returned = new Set<number>();
+  const vehicles = world.vehicles.cols;
+  const deadline = 5 * 60 * TICK_RATE;
+  for (let tick = 0; tick < deadline; tick++) {
+    if (tick % TICK_RATE === 0 && ride.queueLength[slot] < ride.capacity[slot]) {
+      queueGuests(sim, rideId, ride.capacity[slot] - ride.queueLength[slot]);
+    }
+    sim.step();
+    if (ride.state[slot] !== RideState.Open) {
+      throw new Error(`Ride stopped operating at tick ${tick} (feedback ${world.feedback.code})`);
+    }
+    const slots = rideTrainSlots(world, rideId);
+    for (const train of slots) {
+      const id = world.vehicles.slotToId[train];
+      trains.add(id);
+      if (
+        vehicles.state[train] === VehicleState.Stalled ||
+        vehicles.state[train] === VehicleState.Crashed
+      ) {
+        throw new Error(`Train ${id} stopped at track distance ${vehicles.trackPos[train] >> 8}`);
+      }
+      if (
+        vehicles.state[train] === VehicleState.Unloading &&
+        vehicles.completedCircuits[train] > 0
+      ) {
+        returned.add(id);
+      }
+    }
+    if (returned.size === expectedCount && returned.size === trains.size) break;
+  }
+  expect(trains.size).toBe(expectedCount);
+  expect(returned).toEqual(trains);
 }
 
 describe('built-in coaster designs', () => {
@@ -62,6 +154,30 @@ describe('built-in coaster designs', () => {
     },
   );
 
+  it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
+    '%s completes its test run with ratings and returns every operating train to the station',
+    (_name, design) => {
+      for (const dir of [0, 1, 2, 3]) {
+        const sim = flatOwnedSim();
+        const rideId = place(sim, design, { x: CENTRE, y: CENTRE, level: GROUND, dir });
+        expectSuccessfulTest(sim, rideId);
+
+        const { world } = sim;
+        const ride = world.rides.cols;
+        const slot = world.rides.idToSlot[rideId];
+        const [dx, dy] = rotateTile(0, -1, dir);
+        sim.enqueue({
+          type: 'placePath',
+          x: ride.entranceX[slot] + dx,
+          y: ride.entranceY[slot] + dy,
+        });
+        sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
+        sim.step();
+        expectRunningTrainsToReturn(sim, rideId);
+      }
+    },
+  );
+
   it('quotes the price of the ride and its track', () => {
     for (const design of BUILTIN_DESIGNS) {
       const sim = flatOwnedSim();
@@ -70,6 +186,39 @@ describe('built-in coaster designs', () => {
       expect(before - sim.world.economy.cash, design.name).toBe(designCost(design));
     }
   });
+});
+
+describe('prebuilt scenario coasters', () => {
+  it.each(SCENARIOS.map((scenario) => [scenario.name, scenario] as const))(
+    '%s can test and operate every prebuilt coaster',
+    (_name, scenario) => {
+      const sim = new Simulation({
+        seed: scenario.seed,
+        width: scenario.mapWidth,
+        height: scenario.mapHeight,
+      });
+      const { world } = sim;
+      prepareScenarioPark(world, scenario);
+      const coasters = Array.from({ length: world.rides.count }, (_, slot) => slot).filter(
+        (slot) => RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType].category === 'coaster',
+      );
+      expect(coasters).toHaveLength(
+        scenario.prebuilt?.filter(
+          ({ type }) => RIDE_CATALOG[PREBUILT_TYPES[type]].category === 'coaster',
+        ).length ?? 0,
+      );
+      for (const slot of coasters) {
+        const rideId = world.rides.slotToId[slot];
+        sim.enqueue({ type: 'setRideStatus', rideId, status: 'close' });
+        sim.enqueue({ type: 'setRideStatus', rideId, status: 'test' });
+        sim.step();
+        expectSuccessfulTest(sim, rideId);
+        sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
+        sim.step();
+        expectRunningTrainsToReturn(sim, rideId);
+      }
+    },
+  );
 });
 
 describe('design compatibility', () => {
