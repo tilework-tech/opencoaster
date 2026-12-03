@@ -19,9 +19,15 @@ export interface DesignAnchor {
   dir: number;
 }
 
+type DesignCommand = Extract<
+  Command,
+  { type: 'placeTrack' | 'placeRideEntrance' | 'placeRideExit' | 'setRideStatus' }
+>;
+
 export interface DesignPlan {
+  anchor: DesignAnchor;
   /** Every piece, then the entrance and exit beside the station, then a test run. */
-  commands: Command[];
+  commands: DesignCommand[];
   /** Tiles under the track, for site checks. */
   tiles: [number, number][];
 }
@@ -72,7 +78,7 @@ export function designCost(design: TrackDesign): number {
  * simulation. The entrance and exit go either side of the first station tile with both sides clear.
  */
 export function planDesign(design: TrackDesign, rideId: number, anchor: DesignAnchor): DesignPlan {
-  const commands: Command[] = [];
+  const commands: DesignCommand[] = [];
   const tiles: [number, number][] = [];
   const occupied = new Set<string>();
   const stations: { x: number; y: number; dir: number }[] = [];
@@ -107,7 +113,7 @@ export function planDesign(design: TrackDesign, rideId: number, anchor: DesignAn
     );
     break;
   }
-  return { commands, tiles };
+  return { anchor, commands, tiles };
 }
 
 /** The map fields a site check reads; both the simulation's map and snapshot map data have them. */

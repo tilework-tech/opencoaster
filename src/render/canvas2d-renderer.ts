@@ -1529,6 +1529,7 @@ export class Canvas2DRenderer implements Renderer {
     if (!this.spriteGhostsByTile) {
       this.spriteGhostsByTile = new Map();
       for (const ghost of this.spriteGhosts) {
+        if (ghost.kind === 'ride') continue;
         const index = (ghost.tileY ?? ghost.y) * map.width + (ghost.tileX ?? ghost.x);
         const list = this.spriteGhostsByTile.get(index);
         if (list) list.push(ghost);
@@ -1545,8 +1546,7 @@ export class Canvas2DRenderer implements Renderer {
     cam: Camera,
     ghost: SpriteGhost,
   ): void {
-    const atlas = this.atlas;
-    if (!atlas) return;
+    if (!this.atlas) return;
     this.anchor(
       ghost.x * TILE_UNITS + TILE_UNITS / 2,
       ghost.y * TILE_UNITS + TILE_UNITS / 2,
@@ -1556,20 +1556,39 @@ export class Canvas2DRenderer implements Renderer {
       cam.rotation,
       this.pathLow,
     );
-    const [x, y] = this.pathLow;
-    if (!this.isVisible(x, y, cam, 40)) return;
-    const native =
+    const [name, frameIndex] = ghost.sprite.split('#');
+    const entry = this.atlas.resolve(name);
+    const frame = entry?.frames[Number(frameIndex ?? 0)] ?? entry?.frames[0];
+    const radius = Math.max(
+      40,
+      ghost.width ?? frame?.width ?? 0,
+      ghost.height ?? frame?.height ?? 0,
+    );
+    if (!this.isVisible(this.pathLow[0]!, this.pathLow[1]!, cam, radius)) return;
+    if (
       ghost.sprite.startsWith('scenery/flower-bed/') ||
       ghost.sprite.includes('/edge-') ||
-      atlas.resolve(ghost.sprite.split('#')[0]!)?.native;
-    const draw = () => {
-      if (native)
-        drawGhostSprite(ctx, atlas, ghost.sprite, Math.round(x), Math.round(y), ghost.tone);
-      else drawGhostSprite(ctx, atlas, ghost.sprite, x, y, ghost.tone, ghost.width, ghost.height);
-    };
-    // The tint canvas is reused, so prepare it only when this sprite is actually drawn.
-    if (this.surface) this.surface.overlay(draw);
-    else draw();
+      entry?.native
+    )
+      drawGhostSprite(
+        ctx,
+        this.atlas,
+        ghost.sprite,
+        Math.round(this.pathLow[0]!),
+        Math.round(this.pathLow[1]!),
+        ghost.tone,
+      );
+    else
+      drawGhostSprite(
+        ctx,
+        this.atlas,
+        ghost.sprite,
+        this.pathLow[0]!,
+        this.pathLow[1]!,
+        ghost.tone,
+        ghost.width,
+        ghost.height,
+      );
   }
 
   private drawPathGhost(

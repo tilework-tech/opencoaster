@@ -82,6 +82,7 @@ export interface CameraInputDependencies {
   };
   land: LandController;
   areaTools: Record<'clear' | 'water', AreaController>;
+  keepPlacementHover: (target: EventTarget | null) => boolean;
   setPlacementHover: (hover: PlacementHover | null) => void;
   setBuildHover: (
     tile: [number, number] | null,
@@ -384,7 +385,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     hoverPointer = null;
     deps.clearObjectHover();
     deps.pathDrag.hoverEnd();
-    deps.setPlacementHover(null);
+    if (!deps.keepPlacementHover(event.relatedTarget)) deps.setPlacementHover(null);
     deps.setBuildHover(null, 0, 0, false);
     if (event.buttons !== 0) return;
     const tool = deps.selectedTool();
