@@ -5,7 +5,7 @@ import { EMPTY_EXHIBIT_INDEX } from './exhibits';
 import type { ExhibitIndex } from './exhibits';
 import type { HabitatRole } from './habitat';
 
-const EXHIBIT_SEARCH_LIMIT = 128;
+const EXHIBIT_SEARCH_LIMIT = 96;
 type SearchTarget = number | HabitatRole;
 
 /** A bounded, allocation-free breadth-first search in one exhibit (zero means open terrain). */
@@ -54,16 +54,13 @@ export class ExhibitGrid implements PathGraph {
       return mask;
     for (let direction = 0; direction < 4; direction++) {
       const other = this.step(tile, direction);
-      if (
-        other >= 0 &&
-        this.index.exhibitOf(other) === this.exhibit &&
-        (this.swims || !this.wet(other)) &&
-        Math.abs(this.map.heights[tile] - this.map.heights[other]) <= 1 &&
-        this.edgeOpen(tile, direction, other)
-      )
-        mask |= 1 << direction;
+      if (this.canCross(tile, direction, other)) mask |= 1 << direction;
     }
     return mask;
+  }
+
+  canStep(tile: number, direction: number, target: number): boolean {
+    return this.step(tile, direction) === target && this.canCross(tile, direction, target);
   }
 
   wet(tile: number): boolean {
@@ -78,8 +75,8 @@ export class ExhibitGrid implements PathGraph {
         const other = this.step(tile, dir);
         if (
           other >= 0 &&
-          this.index.exhibitOf(other) === this.exhibit &&
           this.wet(other) &&
+          this.index.exhibitOf(other) === this.exhibit &&
           this.edgeOpen(tile, dir, other)
         )
           return true;
@@ -116,11 +113,9 @@ export class ExhibitGrid implements PathGraph {
         result = this.firstSteps[head];
         break;
       }
-      const mask = this.edgeMask(tile);
       for (let dir = 0; dir < 4 && end < this.frontier.length; dir++) {
-        if (!(mask & (1 << dir))) continue;
         const next = this.step(tile, dir);
-        if (this.visited[next]) continue;
+        if (next < 0 || this.visited[next] || !this.canCross(tile, dir, next)) continue;
         this.visited[next] = 1;
         this.frontier[end] = next;
         this.firstSteps[end++] = head === 0 ? next : this.firstSteps[head];
@@ -128,6 +123,16 @@ export class ExhibitGrid implements PathGraph {
     }
     for (let i = 0; i < end; i++) this.visited[this.frontier[i]] = 0;
     return result;
+  }
+
+  private canCross(tile: number, direction: number, other: number): boolean {
+    return (
+      other >= 0 &&
+      this.index.exhibitOf(other) === this.exhibit &&
+      (this.swims || !this.wet(other)) &&
+      Math.abs(this.map.heights[tile] - this.map.heights[other]) <= 1 &&
+      this.edgeOpen(tile, direction, other)
+    );
   }
 
   private edgeOpen(tile: number, dir: number, other: number): boolean {
