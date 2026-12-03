@@ -56,17 +56,20 @@ export function designsPane(
     'ui-help',
     'Research the ride types used by your saved designs to build them.',
   );
+  const controls = element('div', 'design-placement-controls');
   const rotate = button(
     'Rotate design',
-    () => ctx.actions.rotatePiece(),
-    'ui-button build-action design-rotate',
+    () => ctx.actions.rotateConstruction(),
+    'ui-button build-action',
   );
   rotate.prepend(icon('rotateRight', 16));
-  rotate.setAttribute('aria-keyshortcuts', 'T');
-  rotate.hidden = true;
+  rotate.setAttribute('aria-keyshortcuts', 'R T');
+  controls.append(rotate);
+  ctx.actions.attachDesignControls(controls);
+  controls.hidden = true;
   function updateSelection(): void {
     const selected = ctx.currentTool() === 'ride' ? ctx.actions.selectedDesign() : null;
-    rotate.hidden = selected === null;
+    controls.hidden = selected === null;
     for (const [card, design] of entries) {
       const pressed = String(selected === design);
       if (card.getAttribute('aria-pressed') !== pressed) card.setAttribute('aria-pressed', pressed);
@@ -76,9 +79,9 @@ export function designsPane(
     element(
       'p',
       'build-guide',
-      'Pick a design, then tap owned land for the station. Press T or use Rotate to turn it. The site and test run can change ratings.',
+      'Pick a design, then tap owned land for the station. R rotates. Page Up and Page Down adjust height. The site and test run can change ratings.',
     ),
-    rotate,
+    controls,
     element('h3', 'design-heading', 'Starter designs'),
     builtIn,
     unavailable,

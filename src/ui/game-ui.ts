@@ -480,6 +480,11 @@ export class GameUI {
         return true;
       }
     }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key.toLowerCase() === 'r' && this.actions.rotateConstruction()) return true;
+      if (event.key === 'PageUp' && this.actions.adjustConstructionHeight(1)) return true;
+      if (event.key === 'PageDown' && this.actions.adjustConstructionHeight(-1)) return true;
+    }
     const action = shortcutFor(event);
     if (!action) return false;
     switch (action.type) {

@@ -52,8 +52,8 @@ export const BUILTIN_DESIGNS: readonly TrackDesign[] = [
     name: 'Meadow Hopper',
     rideType: RideType.JuniorRollerCoaster,
     pieces: circuit(`
-      station station flatToUp25:lift up25ToFlat:lift flat mediumRight flat flat mediumRight
-      flatToDown25 down25ToFlat flat flat flat mediumRight flat flat mediumRight
+      station station flatToUp25:lift up25:lift up25ToFlat:lift mediumRight flat flat mediumRight
+      flatToDown25 down25 down25ToFlat flat flat mediumRight flat flat mediumRight
     `),
   },
   { name: 'Pocket Coil', rideType: RideType.JuniorRollerCoaster, pieces: mirror(GARDEN_LOOP) },
@@ -78,9 +78,10 @@ export const BUILTIN_DESIGNS: readonly TrackDesign[] = [
     name: 'Twin Loop Lagoon',
     rideType: RideType.SteelLoopingCoaster,
     pieces: circuit(`
-      station station flatToUp25:lift up25:lift up25:lift up25:lift up25ToFlat:lift flat
+      station station flatToUp25:lift up25ToUp60:lift up60ToUp25:lift up25:lift up25ToFlat:lift flat
       mediumRight flat flat mediumRight
-      flatToDown25 down25 down25 down25 down25ToFlat verticalLoopRight verticalLoopLeft flat
+      flatToDown25 down25ToDown60 down60ToDown25 down25 down25ToFlat
+      verticalLoopRight verticalLoopLeft flat
       mediumRight flat flat mediumRight
     `),
   },
@@ -101,8 +102,10 @@ export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings
   'Garden Loop': { excitement: 433, intensity: 340, nausea: 122 },
   'River Bend Run': { excitement: 215, intensity: 154, nausea: 62 },
   'Switchback Hollow': { excitement: 224, intensity: 173, nausea: 70 },
+  'Meadow Hopper': { excitement: 420, intensity: 287, nausea: 115 },
   'Pocket Coil': { excitement: 429, intensity: 330, nausea: 120 },
   'Mill Race Mouse': { excitement: 483, intensity: 402, nausea: 172 },
   'Corkscrew Cove': { excitement: 309, intensity: 282, nausea: 103 },
+  'Twin Loop Lagoon': { excitement: 653, intensity: 781, nausea: 285 },
   'Sky Sprint': { excitement: 601, intensity: 657, nausea: 233 },
 };

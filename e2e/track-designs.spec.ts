@@ -1,13 +1,14 @@
 import { expect, test } from './support/test';
+import type { Page } from './support/test';
+import { changedArea, takeShot } from './support/shots';
+import { Z_PIXELS } from '../src/render/projection';
 import { World } from '../src/sim/core/world';
 import { OWNED } from '../src/sim/map/tile-map';
 import { RideType } from '../src/sim/rides/ride-types';
 import { serialize } from '../src/save/save';
 import { centerCameraOn, startStarterPark, tileScreenPoint, toolbarTool } from './footpath-helpers';
 
-test('a built-in design is placed from the Designs tab and can be saved back as a design', async ({
-  page,
-}) => {
+async function openFlatDesignPark(page: Page): Promise<World> {
   const world = new World({ seed: 5, width: 48, height: 48 });
   world.map.fillFlat(4);
   world.map.waterLevel.fill(0);
@@ -24,6 +25,13 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   });
   await expect(page.locator('.save-menu')).toBeHidden();
   await centerCameraOn(page, world, { x: 20, y: 20 }, 1);
+  return world;
+}
+
+test('a built-in design is placed from the Designs tab and can be saved back as a design', async ({
+  page,
+}) => {
+  const world = await openFlatDesignPark(page);
 
   await toolbarTool(page, 'New ride');
   await page.getByRole('tab', { name: 'Designs' }).click();
@@ -61,3 +69,85 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await page.getByRole('tab', { name: 'Designs' }).click();
   await expect(page.getByRole('button', { name: /^Delete / })).toHaveCount(1);
 });
+
+for (const backend of ['WebGL2', 'Canvas2D']) {
+  test(`Garden Loop previews its distant track through rotation and height changes (${backend})`, async ({
+    page,
+  }, testInfo) => {
+    if (backend === 'Canvas2D') {
+      await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+          if (type.startsWith('webgl')) return null;
+          return Reflect.apply(getContext, this, [type, ...args]);
+        } as typeof HTMLCanvasElement.prototype.getContext;
+      });
+    }
+    const world = await openFlatDesignPark(page);
+    await expect(page.locator('.hud')).toContainText(backend);
+    await toolbarTool(page, 'Pause');
+
+    // The highest far straight is five tiles from the station. A quarter turn moves it elsewhere.
+    const railBox = async (x: number, y: number, rise: number) => {
+      const [px, py] = await tileScreenPoint(page, world, { x, y });
+      return {
+        x: Math.round(px - 15),
+        y: Math.round(py - rise * Z_PIXELS - 13),
+        width: 30,
+        height: 16,
+      };
+    };
+    const original = await railBox(25, 22, 2);
+    const rotated = await railBox(18, 25, 2);
+    const raised = await railBox(18, 25, 3);
+    const left = Math.min(original.x, rotated.x, raised.x);
+    const top = Math.min(original.y, rotated.y, raised.y);
+    const clip = {
+      x: left,
+      y: top,
+      width: Math.max(original.x, rotated.x, raised.x) + original.width - left,
+      height: Math.max(original.y, rotated.y, raised.y) + original.height - top,
+    };
+    const baseline = await takeShot(page, clip);
+
+    await toolbarTool(page, 'New ride');
+    await page.getByRole('tab', { name: 'Designs' }).click();
+    await page.getByRole('button', { name: /^Build Garden Loop/ }).click();
+    const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
+    await page.mouse.move(x, y);
+    await expect
+      .poll(async () => changedArea(baseline, await takeShot(page, clip), original), {
+        timeout: 15_000,
+      })
+      .toBeGreaterThan(20);
+
+    await page.keyboard.press('r');
+    await expect
+      .poll(async () => changedArea(baseline, await takeShot(page, clip), rotated), {
+        timeout: 15_000,
+      })
+      .toBeGreaterThan(20);
+    const turned = await takeShot(page, clip);
+    expect(changedArea(baseline, turned, original)).toBeLessThan(10);
+
+    await page.keyboard.press('PageUp');
+    await expect(page.getByText('Station 1 level above ground')).toBeVisible();
+    expect(await railBox(25, 22, 2)).toEqual(original);
+    const elevatedTrack = { ...raised, height: rotated.y + rotated.height - raised.y };
+    await expect
+      .poll(async () => changedArea(turned, await takeShot(page, clip), elevatedTrack), {
+        timeout: 15_000,
+      })
+      .toBeGreaterThan(30);
+    const proof = await takeShot(page, clip);
+    expect(changedArea(baseline, proof, elevatedTrack)).toBeGreaterThan(30);
+    await testInfo.attach(`raised-ghost-${backend}`, { body: proof.png, contentType: 'image/png' });
+
+    await page.mouse.move(20, 20);
+    await expect
+      .poll(async () => changedArea(baseline, await takeShot(page, clip), elevatedTrack), {
+        timeout: 15_000,
+      })
+      .toBeLessThan(25);
+  });
+}
