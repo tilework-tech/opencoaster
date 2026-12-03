@@ -32,6 +32,13 @@ export function sceneryInGroup(category: SceneryCategory): SceneryEntry[] {
   );
 }
 
+/** Every piece in a named theme, in catalog order. */
+export function sceneryInTheme(theme: string): SceneryEntry[] {
+  return SCENERY_CATALOG.flatMap((definition) =>
+    definition.theme === theme ? [{ index: definition.id, definition }] : [],
+  );
+}
+
 /** Atlas key of the picture a menu card shows for an item at a camera rotation. */
 export function sceneryThumbnailKey(definition: SceneryDefinition, rotation: number): string {
   return placedSceneryKey(definition, 0, 0, 0, 0, rotation);
@@ -182,12 +189,7 @@ export function buildSceneryPicker(
       ctx.actions.setSceneryItem(-1);
       return;
     }
-    const entries = theme
-      ? SCENERY_CATALOG.filter((definition) => definition.theme === theme.id).map((definition) => ({
-          index: definition.id,
-          definition,
-        }))
-      : sceneryInGroup(next);
+    const entries = theme ? sceneryInTheme(theme.id) : sceneryInGroup(next);
     for (const entry of entries) {
       const card = element('button', 'ride-card scenery-card');
       card.type = 'button';

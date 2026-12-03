@@ -329,6 +329,15 @@ test('paints frost and ice cliff edges without changing how high the land is', a
   await clickGameTile(page, world, FLAT);
   const tile = world.map.index(FLAT.x, FLAT.y);
   const expected = terrainAppearance(LandMaterial.Frost, 0, TerrainEdgeStyle.Ice);
-  await expect.poll(async () => (await currentWorld(page)).map.terrain[tile]).toBe(expected);
-  expect((await currentWorld(page)).map.heights[tile]).toBe(world.map.heights[tile]);
+  await expect
+    .poll(() =>
+      page.evaluate((index) => {
+        const sim = (window as unknown as { __sim?: { map?: { terrain?: Uint8Array } } }).__sim;
+        return sim?.map?.terrain?.[index];
+      }, tile),
+    )
+    .toBe(expected);
+  const { map } = await currentWorld(page);
+  expect(map.terrain[tile]).toBe(expected);
+  expect(map.heights[tile]).toBe(world.map.heights[tile]);
 });
