@@ -1,3 +1,4 @@
+import { LedgerCategory } from '../sim/economy/ledger';
 import { gameDate, RATING_REFRESH_TICKS, TICKS_PER_MONTH } from '../sim/economy/calendar';
 import { ObjectiveKind, ScenarioStatus } from '../sim/scenario/scenario';
 import type { SnapshotScenario } from '../worker/snapshot';
@@ -21,7 +22,7 @@ export function objectiveLines(scenario: SnapshotScenario, loan: number, tick: n
       case ObjectiveKind.RepayLoanAndParkValue:
         return `repay the ${formatCents(loan)} loan and reach park value ${formatCents(o.target)}`;
       case ObjectiveKind.MonthlyIncome:
-        return `${formatCents(m)} / ${formatCents(o.target)} net income last month`;
+        return `${formatCents(m)} / ${formatCents(o.target)} ${o.categoryMask === 1 << LedgerCategory.Donations ? 'exhibit donations' : 'net income'} last month`;
       case ObjectiveKind.QualifyingRides:
         return `${m} / ${o.target} qualifying rides`;
       case ObjectiveKind.BuildRides:
@@ -42,9 +43,13 @@ export function objectiveLines(scenario: SnapshotScenario, loan: number, tick: n
       : scenario.status === ScenarioStatus.Lost
         ? 'Objective missed'
         : 'Objective';
-  return o.kind === ObjectiveKind.HaveFun
-    ? [`${outcome}: ${progress}`]
-    : [`${outcome}: ${progress}`, `Deadline: ${deadlineText(o.byTick, tick)}`];
+  const lines = [`${outcome}: ${progress}`];
+  if (o.minimumDonations !== undefined)
+    lines.push(
+      `${formatCents(scenario.donationsLastMonth ?? 0)} / ${formatCents(o.minimumDonations)} exhibit donations last month`,
+    );
+  if (o.kind !== ObjectiveKind.HaveFun) lines.push(`Deadline: ${deadlineText(o.byTick, tick)}`);
+  return lines;
 }
 
 /** The date an objective is judged on, as shown on the scenario card, the strip and the outcome. */

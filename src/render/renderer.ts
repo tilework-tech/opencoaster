@@ -17,6 +17,7 @@ export interface MapData {
   ownership?: Uint8Array;
   pathElements?: Int32Array;
   pathCount?: number;
+  /** Rows of x, y, base, flags and item ID. Negative IDs encode the full catalog wall payload. */
   sceneryElements?: Int32Array;
   sceneryCount?: number;
   scenerySignText?: Readonly<Record<number, string>>;

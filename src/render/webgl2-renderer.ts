@@ -19,7 +19,7 @@ import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
-import { SCENERY_BY_ID } from '../sim/map/scenery';
+import { renderedScenery } from './barrier-art';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { rideColourRgb } from '../sim/rides/ride-colours';
 import {
@@ -2808,7 +2808,7 @@ export class WebGL2Renderer implements Renderer {
       const y = items[offset + 1];
       const tile = y * map.width + x;
       const flags = items[offset + 3]!;
-      const item = SCENERY_BY_ID[items[offset + 4]];
+      const item = renderedScenery(items[offset + 4]);
       if (!item) continue;
       const ground = map.heights[tile]!;
       const base = items[offset + 2]!;

@@ -8,7 +8,7 @@ import { OWNED } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 
 describe('SimRunner', () => {
-  it('makes every ride and stall buildable in sandbox mode', () => {
+  it('makes zoo and ride construction available in new Sandbox parks', () => {
     const out: FromWorker[] = [];
     let now = 0;
     const runner = new SimRunner({ post: (message) => out.push(message) }, () => now);
@@ -27,6 +27,8 @@ describe('SimRunner', () => {
     const snapshot = out.find((message) => message.type === 'snapshot');
     expect(snapshot?.type).toBe('snapshot');
     if (snapshot?.type !== 'snapshot') throw new Error('Sandbox did not publish a snapshot');
+    expect(snapshot.snapshot.scenario.zooEnabled).toBe(true);
+    expect(snapshot.snapshot.zoo?.lockedResearchIds).toEqual([]);
     for (const id of Object.keys(RIDE_CATALOG).map(Number)) {
       expect(
         snapshot.snapshot.research.unlockedRides[id],

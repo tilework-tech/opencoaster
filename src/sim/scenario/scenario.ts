@@ -57,6 +57,8 @@ export interface ScenarioObjective {
   minimumExcitement?: number;
   minimumLength?: number;
   minimumRating?: number;
+  /** Exhibit donations in cents from the last completed month. */
+  minimumDonations?: number;
 }
 
 export type EntranceSide = 'north' | 'east' | 'south' | 'west';

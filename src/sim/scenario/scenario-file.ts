@@ -1,3 +1,4 @@
+import { ZOO_RESEARCH_CATEGORY, zooResearchKey } from '../research/zoo-research';
 import { TERRAIN_MATERIALS } from '../map/styles';
 import { TICKS_PER_YEAR } from '../economy/calendar';
 import { LedgerCategory, PriceMode } from '../economy/ledger';
@@ -91,6 +92,7 @@ const LEDGER_CATEGORIES: Record<string, LedgerCategory> = {
   marketing: LedgerCategory.Marketing,
   research: LedgerCategory.Research,
   interest: LedgerCategory.Interest,
+  donations: LedgerCategory.Donations,
 };
 
 const SIDES: Record<EntranceSide, EntranceSide> = {
@@ -234,7 +236,36 @@ export function parseScenarioFile(raw: unknown): ScenarioDef {
     def.restrictions = check(() => parseRestrictions(root.restrictions));
     check(() => checkForbiddenRides(def));
   }
-  if (root.zoo !== undefined) def.zoo = check(() => parseZooScenario(root.zoo));
+  if (root.zoo !== undefined) {
+    def.zoo = check(() => parseZooScenario(root.zoo));
+    const zoo = object(root.zoo, 'zoo');
+    if (zoo.research !== undefined)
+      check(() => {
+        if (!def.zoo?.enabled) throw new Error('zoo.research needs an enabled zoo');
+        const assigned = new Set([
+          ...def.availableItemIds,
+          ...def.inventions.map(({ itemId }) => itemId),
+        ]);
+        const inventions = array(zoo.research, 'zoo.research').map((raw, index) => {
+          const path = `zoo.research[${index}]`;
+          const item = object(raw, path);
+          const kind = text(item.kind, `${path}.kind`);
+          const key = text(item.key, `${path}.key`);
+          const itemId = zooResearchKey(kind, key);
+          if (itemId === undefined) throw new Error(`${path}: unknown ${kind} ${key}`);
+          if (assigned.has(itemId)) throw new Error(`${path}: duplicate research item ${key}`);
+          assigned.add(itemId);
+          return {
+            itemId,
+            category: ZOO_RESEARCH_CATEGORY,
+            workUnits: integer(item.workUnits, `${path}.workUnits`, 1, MAX_SAFE),
+          };
+        });
+        def.inventions.unshift(...inventions);
+      });
+  }
+  if (def.objective.minimumDonations !== undefined && !def.zoo?.enabled)
+    fail('objective.minimumDonations needs an enabled zoo');
   return def;
 }
 
@@ -293,6 +324,11 @@ function objective(v: unknown): ScenarioDef['objective'] {
       o.minimumLength === undefined
         ? 0
         : integer(o.minimumLength, 'objective.minimumLength', 0, MAX_SAFE),
+    ...(o.minimumDonations === undefined
+      ? {}
+      : {
+          minimumDonations: integer(o.minimumDonations, 'objective.minimumDonations', 1, MAX_MONEY),
+        }),
     categoryMask,
     byTick: kind === ObjectiveKind.HaveFun ? 0 : deadline(o),
   };

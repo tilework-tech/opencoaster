@@ -49,7 +49,9 @@ function runSeeds(def: ScenarioDef, seeds: number[]): RunResult[] {
         );
       }
     : undefined;
-  return seeds.map((seed) => runScenario(def, factory, { seed, horizonTicks, onMonth }));
+  return seeds.map((seed) =>
+    runScenario(def, factory, { seed, horizonTicks, onMonth, realResearch: def.zoo?.enabled }),
+  );
 }
 
 /** Child mode: run the given seeds for one scenario and print the results as JSON. */

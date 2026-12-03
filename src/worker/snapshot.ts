@@ -1,3 +1,4 @@
+import { projectZoo, type ZooView } from './zoo-snapshot';
 import { appendWasteDecals } from './keeper-snapshot';
 import { packTrackMetadata } from './track-metadata';
 import { writeCarPoses } from './car-poses';
@@ -324,6 +325,7 @@ export interface Snapshot {
   scenario: SnapshotScenario;
   economy: SnapshotEconomy;
   research: SnapshotResearch;
+  zoo?: ZooView;
   activeAwards: ActiveAward[];
   parkNews: ParkNewsItem[];
 }
@@ -381,6 +383,7 @@ export interface SnapshotScenario {
   objective: ScenarioObjective | null;
   /** Live figure the objective compares with its target. */
   metric: number;
+  donationsLastMonth?: number;
   parkRating: number;
   /** The rules the park started with; empty when unrestricted. */
   restrictions: ScenarioRestrictions;
@@ -827,8 +830,13 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   const scenario = world.scenario;
   out.scenario.status = scenario.status;
   out.scenario.zooEnabled = scenario.zoo?.enabled ?? false;
+  if (out.scenario.zooEnabled) out.zoo = projectZoo(world);
+  else delete out.zoo;
   out.scenario.objective = scenario.objective ? { ...scenario.objective } : null;
   out.scenario.metric = scenario.objective ? objectiveMetric(world, scenario.objective) : 0;
+  if (scenario.objective?.minimumDonations !== undefined)
+    out.scenario.donationsLastMonth = completedMonthTotal(world.economy, LedgerCategory.Donations);
+  else delete out.scenario.donationsLastMonth;
   out.scenario.parkRating = world.economy.parkRating;
   out.scenario.restrictions = scenario.restrictions;
   const ledger = world.economy;

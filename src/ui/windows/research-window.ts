@@ -1,3 +1,4 @@
+import { ZOO_RESEARCH_CATEGORY, zooResearchName } from '../../sim/research/zoo-research';
 import { sceneryResearchName } from '../../sim/research/scenery-research';
 import { Funding, FUNDING_MONTHLY_CENTS } from '../../sim/research/research';
 import { RIDE_CATALOG } from '../../sim/rides/ride-types';
@@ -28,6 +29,7 @@ export const RESEARCH_CATEGORIES: readonly string[] = [
   'Water Rides',
   'Shops & Stalls',
   'Scenery & Theming',
+  'Zoo',
 ];
 
 export interface FundingControls {
@@ -89,6 +91,8 @@ export function fundingControls(ctx: UiContext): FundingControls {
       for (const [level, b] of levels)
         b.setAttribute('aria-pressed', String(snapshot.research.funding === level));
       boxes.forEach((box, bit) => {
+        if (bit === ZOO_RESEARCH_CATEGORY)
+          box.parentElement!.hidden = !snapshot.scenario.zooEnabled;
         const on = (mask & (1 << bit)) !== 0;
         if (box.checked !== on) box.checked = on;
       });
@@ -119,7 +123,7 @@ export function openResearchWindow(ctx: UiContext): WindowController {
       setText(
         current.value,
         r.currentItemId >= 0
-          ? `${RIDE_CATALOG[r.currentItemId as keyof typeof RIDE_CATALOG]?.name ?? sceneryResearchName(r.currentItemId) ?? 'Scenery'} — ${r.progressStage}`
+          ? `${RIDE_CATALOG[r.currentItemId as keyof typeof RIDE_CATALOG]?.name ?? sceneryResearchName(r.currentItemId) ?? zooResearchName(r.currentItemId) ?? 'Unknown item'} — ${r.progressStage}`
           : r.inventionCount === 0
             ? 'Nothing to research'
             : r.unlockedCount < r.inventionCount

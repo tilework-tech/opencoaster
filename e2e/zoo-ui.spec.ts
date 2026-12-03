@@ -1,16 +1,20 @@
 import { expect, test } from './support/test';
 import { importWorld, savedWorld, startStarterPark, toolbarAction } from './support/park';
-import { createStarterWorld, tileScreenPoint } from './footpath-helpers';
+import { centerCameraOn, createStarterWorld, tileScreenPoint } from './footpath-helpers';
 import { serialize } from '../src/save/save';
 import { TILE_UNITS, Z_STEP } from '../src/sim/core/constants';
+import { GuestState } from '../src/sim/guests/guest-store';
 import { FeedbackDomain } from '../src/sim/core/feedback';
 import { LandMaterial, terrainMaterial } from '../src/sim/map/styles';
 import { ElementType, OWNED } from '../src/sim/map/tile-map';
 import { BarrierId, barrierDefinition, barrierIsGate, gateIsOpen } from '../src/sim/zoo/barriers';
 import type { MapData } from '../src/render/renderer';
-import type { ZooSnapshot, ZooSpecies, ZooView } from '../src/ui/zoo-data';
+import type { ZooSpecies, ZooView } from '../src/ui/zoo-data';
 import type { SimClient } from '../src/worker/sim-client';
-import type { Snapshot } from '../src/worker/snapshot';
+import { guestRowState, SNAPSHOT_STRIDE, type Snapshot } from '../src/worker/snapshot';
+import { flatWorld, layPath, row } from '../src/sim/integration/fixtures';
+import { setParkEntrance } from '../src/sim/guests/park';
+import { SceneryItem } from '../src/sim/map/scenery';
 import type { ZooCommand } from '../src/sim/zoo/commands';
 
 const exhibit = { id: 7, name: 'Willow enclosure', area: 12, waste: 3, food: 8, donations: 450 };
@@ -93,7 +97,7 @@ test('zoo controls follow the park flag and send build and animal commands', asy
         if (command.type === 'zoo') debug.zooCommands.push(command);
         dispatch(command);
       };
-      let latest: ZooSnapshot | null = sim.latest && { ...sim.latest, zoo: fixture };
+      let latest: Snapshot | null = sim.latest && { ...sim.latest, zoo: fixture };
       Object.defineProperty(sim, 'latest', {
         get: () => latest,
         set(snapshot: Snapshot | null) {
@@ -209,3 +213,151 @@ test('zoo controls follow the park flag and send build and animal commands', asy
   await importWorld(page, serialize(createStarterWorld()));
   await expect(zoo).toBeHidden();
 });
+
+for (const backend of ['WebGL2', 'Canvas2D']) {
+  test(`a live enclosure supports residents, keepers, guest donations and reload on ${backend}`, async ({
+    page,
+  }, testInfo) => {
+    if (backend === 'Canvas2D') {
+      await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+          if (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl') return null;
+          return getContext.call(this, type as '2d', ...(args as []));
+        } as typeof getContext;
+      });
+    }
+
+    await startStarterPark(page);
+    await expect(page.locator('.hud')).toContainText(backend);
+    await toolbarAction(page, 'Pause');
+    const world = flatWorld(24, 27, 128);
+    world.scenario.zoo = { enabled: true };
+    layPath(world, row(12, 0, 9));
+    setParkEntrance(world, 1, 12);
+    await importWorld(page, serialize(world));
+    await centerCameraOn(page, world, { x: 11, y: 10 }, 1.3);
+
+    const zoo = page.getByRole('group', { name: 'Zoo', exact: true });
+    await zoo.getByRole('button', { name: 'Zoo tools' }).click();
+    const tools = page.getByRole('group', { name: 'Zoo tools' });
+    await tools.getByRole('button', { name: 'Barrier', exact: true }).click();
+    await tools
+      .getByRole('combobox', { name: 'Barrier type' })
+      .selectOption(String(BarrierId.ChainLink));
+    const clickEdge = async (x: number, y: number, dx: number, dy: number) => {
+      const [cx, cy] = await tileScreenPoint(page, world, { x, y });
+      const [nx, ny] = await tileScreenPoint(page, world, { x: x + dx, y: y + dy });
+      await page.mouse.click(cx + (nx - cx) * 0.39, cy + (ny - cy) * 0.39);
+    };
+    for (let i = 7; i <= 11; i++) {
+      await clickEdge(i + 2, 7, 0, -1);
+      await clickEdge(i + 2, 11, 0, 1);
+      await clickEdge(9, i, -1, 0);
+      await clickEdge(13, i, 1, 0);
+    }
+    await expect(tools.getByRole('button', { name: 'Exhibit 1', exact: true })).toBeVisible();
+    await tools.getByRole('button', { name: 'Gate', exact: true }).click();
+    await clickEdge(9, 11, 0, 1);
+    await tools.getByRole('button', { name: 'Biome brush' }).click();
+    await tools
+      .getByRole('combobox', { name: 'Biome material' })
+      .selectOption({ label: 'Savanna grass' });
+    const start = await tileScreenPoint(page, world, { x: 9, y: 7 });
+    const end = await tileScreenPoint(page, world, { x: 12, y: 11 });
+    await page.mouse.move(...start);
+    await page.mouse.down();
+    await page.mouse.move(...end, { steps: 4 });
+    await page.mouse.up();
+    const overlay = tools.getByRole('button', { name: 'Habitat overlay' });
+    await tools.getByRole('button', { name: 'Exhibit 1', exact: true }).click();
+    const enclosure = page.getByRole('group', { name: 'Exhibit 1', exact: true });
+    await expect(enclosure.getByText('25 tiles')).toBeVisible();
+    await enclosure.getByRole('button', { name: 'Buy animal' }).click();
+    const shop = page.getByRole('group', { name: 'Buy animal' });
+    await shop.getByRole('combobox', { name: 'Species' }).selectOption({ label: 'Plains zebra' });
+    await shop.getByRole('button', { name: 'Buy', exact: true }).click();
+    await shop.getByRole('button', { name: 'Close Buy animal' }).click();
+    await expect(enclosure.getByRole('button', { name: /Plains zebra/ })).toBeVisible();
+    await expect(enclosure.getByText('80% / 55–95%')).toBeVisible();
+    const [tileX, tileY] = await tileScreenPoint(page, world, { x: 11, y: 9 });
+    const tilePatch = { x: Math.floor(tileX) - 6, y: Math.floor(tileY) - 3, width: 12, height: 6 };
+    const withoutOverlay = await page.screenshot({ clip: tilePatch });
+    await overlay.click();
+    await expect
+      .poll(async () => (await page.screenshot({ clip: tilePatch })).equals(withoutOverlay))
+      .toBe(false);
+
+    await toolbarAction(page, 'Staff');
+    const staff = page.getByRole('group', { name: 'Staff', exact: true });
+    await staff.getByRole('tab', { name: 'Zookeepers' }).click();
+    await staff.getByRole('button', { name: 'Hire Zookeeper' }).click();
+    await staff.getByRole('button', { name: 'Close Staff' }).click();
+    await page.evaluate(
+      ({ feeder, box }) => {
+        const sim = (window as unknown as { __sim: SimClient }).__sim;
+        sim.command({ type: 'placeScenery', x: 10, y: 10, item: feeder, rotation: 0 });
+        sim.command({ type: 'placeScenery', x: 10, y: 12, item: box, rotation: 0 });
+        sim.command({ type: 'setWater', x: 12, y: 8, width: 1, height: 1, level: 5 });
+        sim.command({ type: 'spawnGuests', count: 100 });
+        sim.setSpeed(4);
+      },
+      { feeder: SceneryItem.ExhibitFeeder, box: SceneryItem.DonationBox },
+    );
+    await toolbarAction(page, 'Resume');
+    await expect(enclosure.getByRole('button', { name: 'Assign keeper' })).toBeEnabled();
+    await enclosure.getByRole('button', { name: 'Assign keeper' }).click();
+    await expect(enclosure.getByRole('button', { name: 'Unassign keeper' })).toBeVisible();
+
+    await expect
+      .poll(
+        async () => {
+          const words = await page.evaluate((stride) => {
+            const snapshot = (window as unknown as { __sim: SimClient }).__sim.latest;
+            if (!snapshot) return [];
+            return Array.from(
+              { length: snapshot.guests.count },
+              (_, row) => snapshot.guests.data[row * stride + 3]!,
+            );
+          }, SNAPSHOT_STRIDE);
+          return words.some((word) => guestRowState(word) === GuestState.Viewing);
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    const donations = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __sim: SimClient }).__sim.latest?.zoo?.exhibits.find(
+            ({ id }) => id === 1,
+          )?.donations ?? 0,
+      );
+    await expect.poll(donations, { timeout: 25_000 }).toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __sim: SimClient }).__sim.latest?.zoo?.exhibits[0]?.food ?? 0,
+        ),
+      )
+      .toBeGreaterThan(0);
+
+    await page.screenshot({ path: testInfo.outputPath('live-zoo.png') });
+
+    await toolbarAction(page, 'Pause');
+    const saved = await savedWorld(page);
+    expect(saved.animals.count).toBe(1);
+    const savedDonations = saved.exhibitMetadata.get(1)?.donationTotal;
+    expect(savedDonations).toBeGreaterThan(0);
+    await importWorld(page, serialize(saved));
+    await expect.poll(donations).toBe(savedDonations);
+    const loaded = await savedWorld(page);
+    expect(loaded.animals.count).toBe(1);
+    expect(loaded.keepers.assignments.get(0)).toEqual([1]);
+    const gateTile = loaded.map.index(9, 11);
+    const gate = loaded.map.wallOnEdge(gateTile, 1, 4, 7);
+    expect(gate).toBeGreaterThanOrEqual(0);
+    expect(barrierIsGate(loaded.map.elData[gate]!)).toBe(true);
+    expect(gateIsOpen(loaded.map.elData[gate]!)).toBe(false);
+  });
+}

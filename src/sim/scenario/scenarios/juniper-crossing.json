@@ -1,0 +1,105 @@
+{
+  "id": "juniper-crossing",
+  "name": "Juniper Crossing",
+  "category": "challenging",
+  "climate": "warm",
+  "description": "Build an exhilarating coaster beside a wildlife park. Keep the exhibit trail separate from the coaster queues.",
+  "seed": 5429,
+  "map": {
+    "width": 88,
+    "height": 88
+  },
+  "finance": {
+    "startingCash": 5200000,
+    "startingLoan": 0,
+    "maxLoan": 10000000,
+    "annualInterestBps": 600
+  },
+  "difficultRating": false,
+  "pricing": {
+    "mode": "perRide",
+    "admissionPrice": 0
+  },
+  "research": {
+    "availableItemIds": [
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+      27, 28, 29, 30, 31, 32, 300, 301, 302, 316, 319, 305, 325, 303, 317, 324, 318, 308, 323, 306,
+      307, 304, 320, 309, 310, 311, 312, 313, 314, 315, 321, 322, 200, 201, 202, 203, 204, 205, 206,
+      207, 208, 209, 210, 211
+    ],
+    "inventions": []
+  },
+  "entrance": {
+    "side": "south",
+    "length": 4
+  },
+  "terrain": {
+    "seaLevel": 3,
+    "baseLevel": 6,
+    "relief": 2,
+    "cell": 12,
+    "surface": "grass",
+    "buildLevel": 7,
+    "buildLength": 38,
+    "buildWidth": 43,
+    "lakes": [
+      {
+        "x": 83,
+        "y": 20,
+        "rx": 8,
+        "ry": 7,
+        "depth": 3
+      }
+    ],
+    "hills": [
+      {
+        "x": 20,
+        "y": 25,
+        "radius": 12,
+        "height": 5
+      }
+    ]
+  },
+  "land": {
+    "ownedMarginPercent": 17,
+    "saleMarginPercent": 0
+  },
+  "trees": {
+    "count": 95,
+    "groves": 5
+  },
+  "objective": {
+    "kind": "completeCoasters",
+    "target": 1,
+    "minimumExcitement": 400,
+    "minimumDonations": 75000,
+    "byTick": 65535
+  },
+  "landscape": "A broad, dry entrance terrace between a wooded ridge and a lake.",
+  "challenge": "Build a complete coaster with at least 4.00 excitement and earn $750 in exhibit donations in the last completed month.",
+  "zoo": {
+    "enabled": true,
+    "research": [
+      {
+        "kind": "barrier",
+        "key": "glass",
+        "workUnits": 56
+      },
+      {
+        "kind": "species",
+        "key": "snow-leopard",
+        "workUnits": 112
+      },
+      {
+        "kind": "habitat",
+        "key": "timber-den",
+        "workUnits": 84
+      },
+      {
+        "kind": "barrier",
+        "key": "electric",
+        "workUnits": 112
+      }
+    ]
+  }
+}

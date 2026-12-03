@@ -1,3 +1,4 @@
+import { renderedScenery } from './barrier-art';
 import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
@@ -22,7 +23,7 @@ import { SNAPSHOT_STRIDE, guestRowDrawnItems, isRidingGuestRow } from '../worker
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
-import { SCENERY_BY_ID, SceneryCategory, isWallScenery } from '../sim/map/scenery';
+import { SCENERY_BY_ID, SceneryCategory } from '../sim/map/scenery';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import {
@@ -907,7 +908,7 @@ export class Canvas2DRenderer implements Renderer {
         if (tileScenery)
           for (let item = this.sceneryOffsets[i]!; item < this.sceneryOffsets[i + 1]!; item++) {
             const offset = this.sceneryIndices[item]! * 5;
-            const definition = SCENERY_BY_ID[tileScenery[offset + 4]!];
+            const definition = renderedScenery(tileScenery[offset + 4]!);
             if (!definition) continue;
             const facing = tileScenery[offset + 3]!;
             const base = tileScenery[offset + 2]!;
@@ -1674,8 +1675,7 @@ export class Canvas2DRenderer implements Renderer {
     const y = scenery[offset + 1];
     const tile = y * map.width + x;
     const flags = scenery[offset + 3]!;
-    const wall = isWallScenery(scenery[offset + 4]!);
-    const definition = SCENERY_BY_ID[scenery[offset + 4]];
+    const definition = renderedScenery(scenery[offset + 4]);
     if (!definition) return;
     const box = sceneryBox(definition);
     this.anchor(
@@ -1696,7 +1696,7 @@ export class Canvas2DRenderer implements Renderer {
     const frame = scenerySpriteFrame(this.tick, this.atlas?.resolve(sprite)?.frames.length ?? 0);
     const drewSprite =
       this.atlas &&
-      (wall || definition.native || definition.sprite === 'flower-bed'
+      (definition.edgeWall || definition.native || definition.sprite === 'flower-bed'
         ? drawAnchoredSprite(ctx, this.atlas, sprite, this.tmp[0]!, this.tmp[1]!, frame)
         : drawBoxedSprite(
             ctx,
