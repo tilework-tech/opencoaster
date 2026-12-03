@@ -4,8 +4,7 @@ import type { Snapshot } from '../worker/snapshot';
 import type { Rotation } from './projection';
 import { project } from './projection';
 
-export type FollowTarget =
-  { kind: 'guest'; id: number } | { kind: 'staff'; id: number } | { kind: 'ride'; id: number };
+export type FollowTarget = { kind: 'guest' | 'staff' | 'animal' | 'ride'; id: number };
 
 export interface FollowPosition {
   x: number;
@@ -31,9 +30,9 @@ export function resolveFollowTarget(
   target: FollowTarget,
 ): FollowPosition | null {
   if (!snapshot) return null;
-  if (target.kind === 'guest' || target.kind === 'staff') {
-    const ids = target.kind === 'guest' ? snapshot.guestIds : snapshot.staffIds;
-    const layer = target.kind === 'guest' ? snapshot.guests : snapshot.staff;
+  if (target.kind !== 'ride') {
+    const ids = snapshot[`${target.kind}Ids`];
+    const layer = target.kind === 'staff' ? snapshot.staff : snapshot[`${target.kind}s`];
     const slot = ids.indexOf(target.id);
     if (slot < 0 || slot >= layer.count) return null;
     const offset = slot * SNAPSHOT_STRIDE;
@@ -62,7 +61,11 @@ export function resolveFollowTarget(
 
 export function parseFollowTarget(value: string): FollowTarget | null {
   const [kind, rawId, ...extra] = value.split(':');
-  if (extra.length || (kind !== 'guest' && kind !== 'staff' && kind !== 'ride')) return null;
+  if (
+    extra.length ||
+    (kind !== 'guest' && kind !== 'staff' && kind !== 'ride' && kind !== 'animal')
+  )
+    return null;
   const id = Number(rawId);
   return Number.isSafeInteger(id) && id >= 0 ? { kind, id } : null;
 }

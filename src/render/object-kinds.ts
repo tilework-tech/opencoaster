@@ -34,6 +34,7 @@ export type ObjectKind =
   | 'land-overlay'
   | 'ground'
   | 'water'
+  | 'animal'
   | 'other';
 
 export const OBJECT_KINDS: readonly ObjectKind[] = [
@@ -60,6 +61,7 @@ export const OBJECT_KINDS: readonly ObjectKind[] = [
   'land-overlay',
   'ground',
   'water',
+  'animal',
   'other',
 ];
 
@@ -101,6 +103,8 @@ export function objectKind(spriteKey: string): ObjectKind {
       return 'track';
     case 'vehicles':
       return 'vehicle';
+    case 'animals':
+      return 'animal';
     case 'people':
       if (second === 'guest-walk' || second === 'guest-sit') return 'guest';
       if (second === 'rider-seated') return 'rider';

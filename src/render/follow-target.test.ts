@@ -7,7 +7,7 @@ import { RideType } from '../sim/rides/ride-types';
 import { StaffKind, spawnStaff } from '../sim/staff/staff-store';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
 import { project } from './projection';
-import { resolveFollowTarget } from './follow-target';
+import { parseFollowTarget, resolveFollowTarget } from './follow-target';
 import { cameraForFollowPosition } from './follow-target';
 import type { FollowTarget } from './follow-target';
 
@@ -96,4 +96,23 @@ describe('viewport follow targets', () => {
     expect(resolveFollowTarget(current, { kind: 'staff', id: 17 })).toBeNull();
     expect(resolveFollowTarget(current, { kind: 'ride', id: 8 })).toBeNull();
   });
+});
+
+it('follows an animal by stable ID after its snapshot row moves and stops after despawn', () => {
+  const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, animals: 2 });
+  snapshot.animals.count = 2;
+  snapshot.animalIds.set([7, 42]);
+  snapshot.animals.data.set([100, 200, 0, 0, 900, 1100, 64, 0]);
+  const target = parseFollowTarget('animal:42');
+  expect(target).toEqual({ kind: 'animal', id: 42 });
+  if (!target) return;
+
+  expect(resolveFollowTarget(snapshot, target)).toEqual({ x: 900, y: 1100, z: 64 });
+  snapshot.animals.count = 1;
+  snapshot.animalIds[0] = 42;
+  snapshot.animals.data.set([1200, 1300, 128, 0]);
+  expect(resolveFollowTarget(snapshot, target)).toEqual({ x: 1200, y: 1300, z: 128 });
+
+  snapshot.animals.count = 0;
+  expect(resolveFollowTarget(snapshot, target)).toBeNull();
 });

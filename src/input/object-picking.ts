@@ -13,6 +13,8 @@ import {
   isRidingGuestRow,
   type Snapshot,
 } from '../worker/snapshot';
+import { animalSpecies, animalSprite } from '../render/animal-art';
+import { anchorKey } from '../render/depth-key';
 import { peopleSpriteKey } from '../render/people-art';
 import { CoasterScene } from '../render/coaster-scene';
 import type { CoasterPart } from '../render/coaster-scene';
@@ -54,7 +56,7 @@ export interface SpritePickTarget {
 }
 
 export interface ObjectPickTarget extends SpritePickTarget {
-  kind: 'ride' | 'guest' | 'staff' | 'park' | 'scenery' | 'path-addition';
+  kind: 'ride' | 'guest' | 'staff' | 'animal' | 'park' | 'scenery' | 'path-addition';
   name: string;
   tileX: number;
   tileY: number;
@@ -63,6 +65,7 @@ export interface ObjectPickTarget extends SpritePickTarget {
   coasterPart?: CoasterPart;
   pieceId?: number;
   personId?: number;
+  animalId?: number;
   sceneryIndex?: number;
   pathIndex?: number;
   state?: string;
@@ -112,6 +115,7 @@ export function buildObjectPickTargets(
         | 'coasterPart'
         | 'pieceId'
         | 'personId'
+        | 'animalId'
         | 'sceneryIndex'
         | 'pathIndex'
         | 'state'
@@ -163,7 +167,7 @@ export function buildObjectPickTargets(
       ? anchorY - (entry.anchor.y / frame.height) * height
       : anchorY - entry.anchor.y * camera.zoom;
     targets.push({
-      id: `${kind}:${meta.rideId ?? meta.personId ?? meta.sceneryIndex ?? meta.pathIndex ?? tileY * map.width + tileX}`,
+      id: `${kind}:${meta.rideId ?? meta.personId ?? meta.animalId ?? meta.sceneryIndex ?? meta.pathIndex ?? tileY * map.width + tileX}`,
       x: targetX,
       y: targetY,
       width,
@@ -367,6 +371,28 @@ export function buildObjectPickTargets(
           { personId: id },
           { width: 11, height: 13 },
         );
+    }
+    for (let i = 0; i < snapshot.animals.count; i++) {
+      const offset = i * SNAPSHOT_STRIDE;
+      const packed = snapshot.animals.data[offset + 3]!;
+      const species = animalSpecies(packed);
+      const key = animalSprite(packed, snapshot.tick, camera.rotation);
+      if (!species || !key) continue;
+      const x = snapshot.animals.data[offset]!;
+      const y = snapshot.animals.data[offset + 1]!;
+      const z = snapshot.animals.data[offset + 2]!;
+      add(
+        key,
+        x,
+        y,
+        z,
+        'animal',
+        species.name,
+        Math.floor(x / TILE_UNITS),
+        Math.floor(y / TILE_UNITS),
+        anchorKey(map, camera.rotation, x, y, z),
+        { animalId: snapshot.animalIds[i]! },
+      );
     }
   }
 
