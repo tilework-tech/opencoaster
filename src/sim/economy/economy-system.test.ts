@@ -53,7 +53,7 @@ function simWithRide(): Simulation {
 
 describe('billing cadence', () => {
   it('pays a staff member one quarter of the monthly salary each week', () => {
-    expect(STAFF_WAGE_CENTS_PER_WEEK).toEqual([1250, 2000, 1500, 1375]);
+    expect(STAFF_WAGE_CENTS_PER_WEEK.slice(0, 4)).toEqual([1250, 2000, 1500, 1375]);
     const s = sim();
     s.enqueue({ type: 'spawnStaff', count: 1, kind: 1 });
     runUntil(s, TICKS_PER_MONTH);

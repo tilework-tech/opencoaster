@@ -51,9 +51,9 @@ test('zoo controls follow the park flag and send build and animal commands', asy
   world.animals.cols.x[escaped] = world.animals.cols.x[slot]! + TILE_UNITS;
   world.animals.cols.y[escaped] = world.animals.cols.y[slot]!;
   world.animals.cols.z[escaped] = world.animals.cols.z[slot]!;
+  await toolbarAction(page, 'Pause');
   await importWorld(page, serialize(world));
   await expect(zoo).toBeVisible();
-  await toolbarAction(page, 'Pause');
 
   // Z0 publishes real animal rows. Supply the exhibit projection at the worker boundary
   // until the owning workstreams can publish it. Commands still go to the real worker.

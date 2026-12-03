@@ -415,7 +415,7 @@ export function pathAdditionSpriteName(flags: number, rotation: number, data: nu
   return '';
 }
 
-const LITTER_SPRITE_NAMES = ['trash', 'vomit', 'can', 'burger-box'] as const;
+const LITTER_SPRITE_NAMES = ['trash', 'vomit', 'can', 'burger-box', 'exhibit-waste'] as const;
 
 export function litterSpriteName(kind: number, rotation: number): string {
   const view = Number.isInteger(rotation) && rotation >= 0 && rotation <= 3 ? rotation : 0;

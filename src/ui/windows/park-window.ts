@@ -1,3 +1,4 @@
+import { visiblePathLitterCount } from '../../worker/keeper-snapshot';
 import { PriceMode } from '../../sim/economy/ledger';
 import { restrictionLines } from '../../sim/scenario/restrictions';
 import { gameDate, TICKS_PER_MONTH } from '../../sim/economy/calendar';
@@ -152,7 +153,7 @@ export function openParkWindow(ctx: UiContext): WindowController {
       setText(stats.date.value, formatParkDate(snapshot.tick));
       setText(stats.rides.value, String(snapshot.park.rides));
       setText(stats.staff.value, String(snapshot.staff.count));
-      setText(stats.litter.value, String(snapshot.litter.count));
+      setText(stats.litter.value, String(visiblePathLitterCount(snapshot.litter)));
       const lines = objectiveLines(snapshot.scenario, snapshot.park.loan, snapshot.tick);
       const rules = restrictionLines(snapshot.scenario.restrictions);
       setText(

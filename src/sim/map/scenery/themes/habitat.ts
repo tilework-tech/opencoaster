@@ -121,4 +121,18 @@ export const HABITAT_SCENERY: readonly SceneryDefinition[] = [
     habitat: 'shelter',
     shelterCapacity: 2,
   },
+  {
+    id: SceneryItem.ExhibitFeeder,
+    name: 'Exhibit feeder',
+    sprite: 'exhibit-feeder',
+    blurb: 'A raised trough refilled by zookeepers.',
+    category: SceneryCategory.Features,
+    priceCents: 500,
+    removalPriceCents: 90,
+    height: 1,
+    width: 40,
+    native: true,
+    directional: true,
+    habitat: 'feeder',
+  },
 ];

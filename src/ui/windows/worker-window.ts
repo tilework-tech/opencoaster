@@ -1,5 +1,5 @@
 import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
-import { STAFF_WAGE_CENTS_PER_WEEK } from '../../sim/staff/staff-store';
+import { STAFF_WAGE_CENTS_PER_WEEK, StaffOrder } from '../../sim/staff/staff-store';
 import { SNAPSHOT_STRIDE, STAFF_STAT_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, setText, statRow } from '../dom';
@@ -80,6 +80,7 @@ const ROLE_ORDERS = [
     ['empty-bins', 'Empty bins'],
     ['water-gardens', 'Water gardens'],
     ['mow-grass', 'Mow grass'],
+    ['repair-barriers', 'Repair barriers'],
   ],
   [
     ['inspect-rides', 'Inspect rides'],
@@ -87,6 +88,11 @@ const ROLE_ORDERS = [
   ],
   [['watch-for-vandalism', 'Watch for vandalism']],
   [['entertain-guests', 'Entertain guests']],
+  [
+    ['feed-animals', 'Feed animals'],
+    ['clean-exhibits', 'Clean exhibits'],
+    ['check-animal-health', 'Check animal health'],
+  ],
 ] as const;
 
 export type WorkerTaskOrder = (typeof ROLE_ORDERS)[number][number][0];
@@ -99,7 +105,11 @@ const ORDER_BITS: Record<WorkerTaskOrder, number> = {
   'repair-rides': 1 << 4,
   'watch-for-vandalism': 1 << 5,
   'entertain-guests': 1 << 6,
-  'mow-grass': 1 << 7,
+  'mow-grass': 1 << StaffOrder.MowGrass,
+  'feed-animals': 1 << StaffOrder.FeedAnimals,
+  'clean-exhibits': 1 << StaffOrder.CleanExhibits,
+  'check-animal-health': 1 << StaffOrder.CheckAnimalHealth,
+  'repair-barriers': 1 << StaffOrder.RepairBarriers,
 };
 
 /** Opens the three-tab inspector for a worker selected from the staff roster. */
@@ -233,9 +243,14 @@ export function openWorkerWindow(
         const order = checkbox.dataset.order as WorkerTaskOrder;
         checkbox.checked = (orders & ORDER_BITS[order]) !== 0;
       }
-      if (orderGroup.dataset.kind !== String(selectedKind)) {
-        orderGroup.dataset.kind = String(selectedKind);
-        const controls = (ROLE_ORDERS[selectedKind] ?? []).map(([order, label]) => {
+      const zooEnabled = snapshot?.scenario.zooEnabled === true;
+      const orderKey = selectedKind + '/' + zooEnabled;
+      if (orderGroup.dataset.kind !== orderKey) {
+        orderGroup.dataset.kind = orderKey;
+        const roleOrders = (ROLE_ORDERS[selectedKind] ?? []).filter(
+          ([order]) => zooEnabled || order !== 'repair-barriers',
+        );
+        const controls = roleOrders.map(([order, label]) => {
           const option = element('label', 'worker-order');
           const checkbox = element('input');
           checkbox.type = 'checkbox';

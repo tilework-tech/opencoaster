@@ -1,0 +1,332 @@
+import { TILE_UNITS } from '../core/constants';
+import type { World } from '../core/world';
+import { charge } from '../economy/api';
+import { LedgerCategory } from '../economy/ledger';
+import { isReachable } from '../pathfinding/navigate';
+import type { PatrolMask } from '../pathfinding/navigate';
+import { StaffOrder } from '../staff/staff-store';
+import { keeperGrid } from './keeper-grid';
+import type { ExhibitGrid } from './keeper-grid';
+import type { KeeperAccess, KeeperGate } from './keeper-access';
+import { keeperAccessFor } from './map-keeper-access';
+import { cleanWastePile, FEEDER_CAPACITY, feederStock } from './keeper-state';
+import type { KeeperVisit } from './keeper-state';
+
+const FOOD_REFILL_LEVEL = FEEDER_CAPACITY / 2;
+const FOOD_CENTS_PER_UNIT = 5;
+const HEALTH_CHECK_TICKS = 1200;
+const FULL_CONDITION = 255;
+const REPAIR_RADIUS = 5;
+
+const enum Work {
+  Feed,
+  Clean,
+  CheckHealth,
+}
+
+const work = { tile: -1, kind: Work.Feed, urgency: 0, score: 0 };
+function offerWork(grid: ExhibitGrid | null, tile: number, kind: Work, urgency: number): void {
+  if (grid && grid.firstStep(tile) < 0) return;
+  work.score += urgency;
+  if (
+    urgency > work.urgency ||
+    (urgency === work.urgency && (tile < work.tile || (tile === work.tile && kind < work.kind)))
+  ) {
+    work.tile = tile;
+    work.kind = kind;
+    work.urgency = urgency;
+  }
+}
+
+function animalTile(world: World, slot: number): number {
+  const { x, y } = world.animals.cols;
+  const tx = Math.floor(x[slot] / TILE_UNITS);
+  const ty = Math.floor(y[slot] / TILE_UNITS);
+  return world.map.inBounds(tx, ty) ? world.map.index(tx, ty) : -1;
+}
+
+/** Evaluate only work that the keeper can actually reach within this exhibit. */
+function findWork(
+  world: World,
+  access: KeeperAccess,
+  grid: ExhibitGrid | null,
+  exhibit: number,
+  orders: number,
+): void {
+  work.tile = -1;
+  work.urgency = 0;
+  work.score = 0;
+  if ((orders & (1 << StaffOrder.FeedAnimals)) !== 0) {
+    for (const tile of access.feederTiles(exhibit)) {
+      const stock = feederStock(world, tile);
+      if (stock <= FOOD_REFILL_LEVEL) offerWork(grid, tile, Work.Feed, FEEDER_CAPACITY - stock);
+    }
+  }
+  if ((orders & (1 << StaffOrder.CleanExhibits)) !== 0) {
+    const piles = world.keepers.waste.get(exhibit);
+    if (piles) for (const pile of piles) offerWork(grid, pile.tile, Work.Clean, pile.units);
+  }
+  if ((orders & (1 << StaffOrder.CheckAnimalHealth)) === 0) return;
+  const last = world.keepers.healthChecks.get(exhibit);
+  if (last && world.tick - last.tick < HEALTH_CHECK_TICKS) return;
+  const animals = world.animals;
+  for (let slot = 0; slot < animals.count; slot++) {
+    if (animals.cols.exhibit[slot] !== exhibit) continue;
+    const tile = animalTile(world, slot);
+    if (tile < 0 || (grid && grid.firstStep(tile) < 0)) continue;
+    offerWork(grid, tile, Work.CheckHealth, 1);
+    break;
+  }
+}
+
+function finishWork(world: World, exhibit: number): void {
+  switch (work.kind) {
+    case Work.Feed: {
+      const units = FEEDER_CAPACITY - feederStock(world, work.tile);
+      charge(world, LedgerCategory.AnimalFood, units * FOOD_CENTS_PER_UNIT);
+      world.keepers.food.set(work.tile, FEEDER_CAPACITY);
+      break;
+    }
+    case Work.Clean:
+      cleanWastePile(world, exhibit, work.tile);
+      break;
+    case Work.CheckHealth: {
+      const animals = world.animals;
+      let lowestHealth = 255;
+      for (let slot = 0; slot < animals.count; slot++) {
+        if (animals.cols.exhibit[slot] === exhibit)
+          lowestHealth = Math.min(lowestHealth, animals.cols.health[slot]);
+      }
+      world.keepers.healthChecks.set(exhibit, { tick: world.tick, lowestHealth });
+      break;
+    }
+  }
+}
+
+function insideTile(world: World, slot: number): number {
+  const { x, y } = world.staff.cols;
+  return world.map.index(Math.floor(x[slot] / TILE_UNITS), Math.floor(y[slot] / TILE_UNITS));
+}
+
+function walkToCenter(world: World, slot: number, tile: number, step: number): boolean {
+  const { map } = world;
+  const staff = world.staff.cols;
+  staff.targetX[slot] = tile % map.width;
+  staff.targetY[slot] = Math.floor(tile / map.width);
+  const x = (tile % map.width) * TILE_UNITS + TILE_UNITS / 2;
+  const y = Math.floor(tile / map.width) * TILE_UNITS + TILE_UNITS / 2;
+  const dx = x - staff.x[slot];
+  const dy = y - staff.y[slot];
+  staff.x[slot] += Math.sign(dx) * Math.min(step, Math.abs(dx));
+  staff.y[slot] += Math.sign(dy) * Math.min(step, Math.abs(dy));
+  staff.z[slot] = map.heightAt(staff.x[slot], staff.y[slot]);
+  return staff.x[slot] === x && staff.y[slot] === y;
+}
+
+/** No command, system or save can observe an open keeper gate between updates. */
+function crossGate(
+  world: World,
+  slot: number,
+  access: KeeperAccess,
+  gate: KeeperGate,
+  enter: boolean,
+) {
+  try {
+    access.setGatePassage(gate, true);
+    walkToCenter(world, slot, enter ? gate.insideTile : gate.pathTile, 2 * TILE_UNITS);
+  } finally {
+    access.setGatePassage(gate, false);
+  }
+}
+
+function eligibleGate(world: World, gate: KeeperGate): boolean {
+  const { map } = world;
+  if (
+    !map.isWalkable(gate.pathTile) ||
+    map.isQueue(gate.pathTile) ||
+    world.exhibits.exhibitOf(gate.insideTile) !== gate.exhibitId
+  )
+    return false;
+  for (let d = 0; d < 4; d++) if (map.neighbor(gate.pathTile, d) === gate.insideTile) return true;
+  return false;
+}
+
+function compareGates(a: KeeperGate, b: KeeperGate): number {
+  return a.exhibitId - b.exhibitId || a.pathTile - b.pathTile || a.insideTile - b.insideTile;
+}
+
+function patrolContains(patrol: PatrolMask | null, tile: number): boolean {
+  if (!patrol) return true;
+  return patrol instanceof Uint8Array ? patrol[tile] !== 0 : patrol.contains(tile);
+}
+
+function chooseGate(
+  world: World,
+  access: KeeperAccess,
+  from: number,
+  staffId: number,
+  orders: number,
+  patrol: PatrolMask | null,
+): KeeperGate | undefined {
+  const assignments = world.keepers.assignments.get(staffId);
+  const grid = keeperGrid(world);
+  let best: KeeperGate | undefined;
+  let score = 0;
+  for (const gate of access.gates()) {
+    if (
+      (assignments && !assignments.includes(gate.exhibitId)) ||
+      !eligibleGate(world, gate) ||
+      !patrolContains(patrol, gate.pathTile) ||
+      (from !== gate.pathTile && !isReachable(world, from, gate.pathTile, patrol))
+    )
+      continue;
+    let occupied = false;
+    for (const visit of world.keepers.visits.values()) {
+      if (visit.exhibitId === gate.exhibitId) {
+        occupied = true;
+        break;
+      }
+    }
+    if (occupied) continue;
+    findWork(world, access, null, gate.exhibitId, orders);
+    if (
+      work.score === 0 ||
+      work.score < score ||
+      (work.score === score && best && compareGates(gate, best) >= 0)
+    )
+      continue;
+    grid.search(gate.exhibitId, gate.insideTile);
+    findWork(world, access, grid, gate.exhibitId, orders);
+    if (work.score > score || (work.score === score && best && compareGates(gate, best) < 0)) {
+      best = gate;
+      score = work.score;
+    }
+  }
+  return best;
+}
+
+function updateVisit(
+  world: World,
+  slot: number,
+  staffId: number,
+  access: KeeperAccess,
+  visit: KeeperVisit,
+  orders: number,
+  step: number,
+): void {
+  const from = insideTile(world, slot);
+  const exhibit = world.exhibits.exhibitOf(from);
+  if (exhibit === 0) {
+    world.keepers.visits.delete(staffId);
+    return;
+  }
+  const grid = keeperGrid(world);
+  if (visit.stepTile >= 0) {
+    if (grid.canContinue(exhibit, from, visit.stepTile)) {
+      if (walkToCenter(world, slot, visit.stepTile, step)) visit.stepTile = -1;
+      return;
+    }
+    visit.stepTile = -1;
+  }
+  grid.search(exhibit, from);
+  const assignments = world.keepers.assignments.get(staffId);
+  if (exhibit !== visit.exhibitId || (assignments && !assignments.includes(exhibit)))
+    visit.returning = true;
+  if (!visit.returning) {
+    findWork(world, access, grid, exhibit, orders);
+    if (work.tile >= 0) {
+      if (work.tile === from) finishWork(world, exhibit);
+      else visit.stepTile = grid.firstStep(work.tile);
+      return;
+    }
+    visit.returning = true;
+  }
+
+  let exit: KeeperGate | undefined;
+  for (const gate of access.gates()) {
+    if (
+      gate.exhibitId !== exhibit ||
+      !eligibleGate(world, gate) ||
+      grid.firstStep(gate.insideTile) < 0
+    )
+      continue;
+    if (compareGates(gate, visit) === 0) {
+      exit = gate;
+      break;
+    }
+    if (!exit || compareGates(gate, exit) < 0) exit = gate;
+  }
+  if (!exit) return;
+  if (from === exit.insideTile) {
+    crossGate(world, slot, access, exit, false);
+    world.keepers.visits.delete(staffId);
+  } else visit.stepTile = grid.firstStep(exit.insideTile);
+}
+
+/**
+ * Advance exhibit work, or return a path approach tile for the ordinary staff navigator.
+ * A negative return means this update needs no path movement.
+ */
+export function updateKeeper(
+  world: World,
+  slot: number,
+  from: number,
+  patrol: PatrolMask | null,
+  step: number,
+): number {
+  const access = keeperAccessFor(world);
+  if (!access) return -1;
+  const staffId = world.staff.slotToId[slot];
+  const orders = world.staff.cols.orderFlags[slot];
+  const visit = world.keepers.visits.get(staffId);
+  if (visit) {
+    updateVisit(world, slot, staffId, access, visit, orders, step);
+    return -1;
+  }
+  const gate = chooseGate(world, access, from, staffId, orders, patrol);
+  if (!gate) return -1;
+  if (gate.pathTile !== from) return gate.pathTile;
+  crossGate(world, slot, access, gate, true);
+  world.keepers.visits.set(staffId, {
+    exhibitId: gate.exhibitId,
+    pathTile: gate.pathTile,
+    insideTile: gate.insideTile,
+    returning: false,
+    stepTile: -1,
+  });
+  return -1;
+}
+
+/** Repair from a walkable, reachable tile alongside the damaged edge. */
+export function barrierRepairTarget(world: World, from: number, patrol: PatrolMask | null): number {
+  const access = keeperAccessFor(world);
+  if (!access) return -1;
+  const { map } = world;
+  const x = from % map.width;
+  const y = Math.floor(from / map.width);
+  let target = -1;
+  let barrierId = -1;
+  let distance = REPAIR_RADIUS + 1;
+  for (let dy = -REPAIR_RADIUS; dy <= REPAIR_RADIUS; dy++) {
+    for (let dx = -REPAIR_RADIUS; dx <= REPAIR_RADIUS; dx++) {
+      const d = Math.abs(dx) + Math.abs(dy);
+      if (d > distance || d > REPAIR_RADIUS || !map.inBounds(x + dx, y + dy)) continue;
+      const tile = map.index(x + dx, y + dy);
+      if (!map.isWalkable(tile) || !patrolContains(patrol, tile)) continue;
+      for (const barrier of access.barriersAt(tile)) {
+        if (barrier.condition >= FULL_CONDITION) continue;
+        if (d === distance && (tile > target || (tile === target && barrier.id >= barrierId)))
+          continue;
+        if (from !== tile && !isReachable(world, from, tile, patrol)) break;
+        distance = d;
+        target = tile;
+        barrierId = barrier.id;
+      }
+    }
+  }
+  if (target === from) {
+    access.repairBarrier(barrierId);
+    return -2;
+  }
+  return target;
+}

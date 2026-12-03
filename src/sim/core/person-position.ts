@@ -60,6 +60,7 @@ export function setPersonPosition(
 
   const slot = world.staff.idToSlot[personId] ?? -1;
   if (slot < 0) return false;
+  world.keepers.visits.delete(personId);
   const staff = world.staff.cols;
   staff.x[slot] = x;
   staff.y[slot] = y;

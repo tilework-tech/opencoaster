@@ -1,3 +1,4 @@
+import { restoreKeepers } from '../sim/zoo/keeper-persistence';
 import type { World } from '../sim/core/world';
 import type { SaveHeader } from './header';
 
@@ -58,4 +59,5 @@ export function restoreZooSection(
     }
     world.exhibitMetadata.set(id, metadata);
   }
+  if (section.keepers !== undefined) restoreKeepers(world, section.keepers);
 }

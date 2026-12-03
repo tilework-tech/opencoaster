@@ -26,6 +26,7 @@ import { RideState } from '../rides/ride-store';
 import { growGrounds, mowGrass, needsMowing, needsWatering, waterFlowerBed } from './grounds';
 import { ENTERTAINER_WAVE_ROLL, entertainNearbyGuests } from './entertainer';
 import { GuestState } from '../guests/guest-store';
+import { barrierRepairTarget, updateKeeper } from '../zoo/keepers';
 
 const STAFF_UPDATE_STRIDE = 16;
 
@@ -240,6 +241,30 @@ export function createStaffSystem(): System {
         }
         const x = (staff.x[slot] / TILE_UNITS) | 0;
         const y = (staff.y[slot] / TILE_UNITS) | 0;
+        if (staff.kind[slot] === StaffKind.Zookeeper) {
+          const from = map.index(x, y);
+          const staffId = world.staff.slotToId[slot];
+          const wasInside = world.keepers.visits.has(staffId);
+          const target = updateKeeper(
+            world,
+            slot,
+            from,
+            area > 0 ? activePatrol : null,
+            staffStepUnits(STAFF_ENERGY, false),
+          );
+          if (
+            target >= 0 ||
+            (!wasInside &&
+              !world.keepers.visits.has(staffId) &&
+              (!map.isWalkable(from) || map.isQueue(from)))
+          ) {
+            const approach = target >= 0 ? target : from;
+            staff.targetX[slot] = approach % map.width;
+            staff.targetY[slot] = Math.floor(approach / map.width);
+            moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
+          }
+          continue;
+        }
         if (staff.kind[slot] === StaffKind.Handyman) {
           const staffTile = map.index(x, y);
           if (!map.isWalkable(staffTile)) {
@@ -273,6 +298,16 @@ export function createStaffSystem(): System {
               staff.mowTimeout[slot] = 0;
             }
             continue;
+          }
+          if (world.scenario.zoo?.enabled && (orders & (1 << StaffOrder.RepairBarriers)) !== 0) {
+            const target = barrierRepairTarget(world, staffTile, patrolOrNull);
+            if (target === -2) continue;
+            if (target >= 0) {
+              staff.targetX[slot] = target % map.width;
+              staff.targetY[slot] = Math.floor(target / map.width);
+              moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
+              continue;
+            }
           }
           findGardenSites(
             world,

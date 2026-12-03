@@ -1,6 +1,7 @@
 import type { World } from './world';
 import { HISTORY_MONTHS, LedgerCategory, LEGACY_LEDGER_CATEGORY_COUNT } from '../economy/ledger';
 import { GUEST_ZOO_SCHEMA } from '../guests/guest-store';
+import { saveKeepers } from '../zoo/keeper-persistence';
 import { hasZooState } from '../zoo/state';
 
 const zooGuestColumns = Object.keys(GUEST_ZOO_SCHEMA) as (keyof typeof GUEST_ZOO_SCHEMA)[];
@@ -173,6 +174,13 @@ export function hashWorld(world: World): number {
         const column = world.guests.cols[key];
         for (let slot = 0; slot < world.guests.count; slot++) mix(column[slot]);
       }
+    }
+    const keepers = saveKeepers(world.keepers);
+    if (keepers) {
+      mix(0x4b454550); // KEEP
+      const data = JSON.stringify(keepers);
+      mix(data.length);
+      for (let i = 0; i < data.length; i++) mix(data.charCodeAt(i));
     }
   }
   return h >>> 0;

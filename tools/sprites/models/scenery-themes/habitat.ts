@@ -126,4 +126,13 @@ export const HABITAT_MODELS: Readonly<Record<string, () => Mesh>> = {
   ],
   'shade-canopy': shadeCanopy,
   'timber-den': timberDen,
+  'exhibit-feeder': () => [
+    ...box([-0.29, -0.12, 0], [-0.22, 0.12, 0.21], wood),
+    ...box([0.22, -0.12, 0], [0.29, 0.12, 0.21], wood),
+    ...box([-0.35, -0.18, 0.18], [0.35, 0.18, 0.24], timber),
+    ...box([-0.35, -0.18, 0.24], [0.35, -0.13, 0.32], timber),
+    ...box([-0.35, 0.13, 0.24], [0.35, 0.18, 0.32], timber),
+    ...box([-0.35, -0.13, 0.24], [-0.3, 0.13, 0.32], timber),
+    ...box([0.3, -0.13, 0.24], [0.35, 0.13, 0.32], timber),
+  ],
 };

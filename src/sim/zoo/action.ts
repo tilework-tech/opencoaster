@@ -11,6 +11,8 @@ export enum ZooResult {
   Blocked,
   InsufficientFunds,
   HeightLimit,
+  InvalidExhibit,
+  InvalidKeeper,
 }
 
 export interface ZooActionResult {

@@ -1,11 +1,12 @@
+import { StaffKind } from '../../sim/staff/staff-store';
 import { button, element, setText } from '../dom';
 import { STAFF_KIND_NAMES, StaffRoster } from '../staff-roster';
 import type { Snapshot } from '../../worker/snapshot';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
 
-const PLURALS = ['Handymen', 'Mechanics', 'Security guards', 'Entertainers'] as const;
-const TAB_ICONS = ['staff', 'build', 'info', 'guests'] as const;
+const PLURALS = ['Handymen', 'Mechanics', 'Security guards', 'Entertainers', 'Zookeepers'] as const;
+const TAB_ICONS = ['staff', 'build', 'info', 'guests', 'food'] as const;
 
 export const STAFF_TABS: readonly TabSpec[] = STAFF_KIND_NAMES.map((_, kind) => ({
   id: String(kind),
@@ -22,6 +23,8 @@ export function openStaffWindow(ctx: UiContext): WindowController {
     width: 340,
     tabs: STAFF_TABS,
   });
+  const keeperTab = String(StaffKind.Zookeeper);
+  win.setTabVisible(keeperTab, false);
   const summary = element('p', 'ui-help');
   const rosters: StaffRoster[] = [];
   if (created) {
@@ -57,6 +60,7 @@ export function openStaffWindow(ctx: UiContext): WindowController {
   }
   return {
     update(snapshot: Snapshot | null) {
+      win.setTabVisible(keeperTab, snapshot?.scenario.zooEnabled === true);
       setText(summary, `Staff employed  ${snapshot?.staff.count ?? 0}`);
       for (const roster of rosters) roster.update(snapshot);
     },

@@ -2,7 +2,7 @@ import { WEEKS_PER_MONTH } from '../economy/calendar';
 import type { World } from '../core/world';
 import { TILE_UNITS } from '../core/constants';
 
-export const STAFF_WAGE_CENTS_PER_MONTH = [5_000, 8_000, 6_000, 5_500] as const;
+export const STAFF_WAGE_CENTS_PER_MONTH = [5_000, 8_000, 6_000, 5_500, 7_000] as const;
 /** A park month is four weeks long, so a week of wages is a quarter of the monthly salary. */
 export const STAFF_WAGE_CENTS_PER_WEEK = STAFF_WAGE_CENTS_PER_MONTH.map((monthly) =>
   Math.round(monthly / WEEKS_PER_MONTH),
@@ -20,6 +20,7 @@ export const enum StaffKind {
   Mechanic = 1,
   Security = 2,
   Entertainer = 3,
+  Zookeeper = 4,
 }
 
 export const enum StaffOrder {
@@ -31,6 +32,10 @@ export const enum StaffOrder {
   WatchForVandalism = 5,
   EntertainGuests = 6,
   MowGrass = 7,
+  FeedAnimals = 8,
+  CleanExhibits = 9,
+  CheckAnimalHealth = 10,
+  RepairBarriers = 11,
 }
 
 export type StaffOrderId =
@@ -41,7 +46,11 @@ export type StaffOrderId =
   | 'repair-rides'
   | 'watch-for-vandalism'
   | 'entertain-guests'
-  | 'mow-grass';
+  | 'mow-grass'
+  | 'feed-animals'
+  | 'clean-exhibits'
+  | 'check-animal-health'
+  | 'repair-barriers';
 
 const STAFF_ORDER_IDS: readonly StaffOrderId[] = [
   'sweep-paths',
@@ -52,6 +61,10 @@ const STAFF_ORDER_IDS: readonly StaffOrderId[] = [
   'watch-for-vandalism',
   'entertain-guests',
   'mow-grass',
+  'feed-animals',
+  'clean-exhibits',
+  'check-animal-health',
+  'repair-barriers',
 ];
 
 const STAFF_ORDERS_BY_KIND: readonly (readonly StaffOrder[])[] = [
@@ -59,6 +72,12 @@ const STAFF_ORDERS_BY_KIND: readonly (readonly StaffOrder[])[] = [
   [StaffOrder.InspectRides, StaffOrder.RepairRides],
   [StaffOrder.WatchForVandalism],
   [StaffOrder.EntertainGuests],
+  [StaffOrder.FeedAnimals, StaffOrder.CleanExhibits, StaffOrder.CheckAnimalHealth],
+];
+
+const ZOO_HANDYMAN_ORDERS = [
+  ...STAFF_ORDERS_BY_KIND[StaffKind.Handyman],
+  StaffOrder.RepairBarriers,
 ];
 
 export function isStaffKind(value: unknown): value is StaffKind {
@@ -73,12 +92,13 @@ export function isStaffOrderId(value: unknown): value is StaffOrderId {
   return STAFF_ORDER_IDS.some((id) => id === value);
 }
 
-export function staffOrdersForKind(kind: number): readonly StaffOrder[] {
+export function staffOrdersForKind(kind: number, zoo = false): readonly StaffOrder[] {
+  if (kind === StaffKind.Handyman && zoo) return ZOO_HANDYMAN_ORDERS;
   return STAFF_ORDERS_BY_KIND[kind] ?? [];
 }
 
-export function defaultStaffOrderFlags(kind: number): number {
-  return staffOrdersForKind(kind).reduce((flags, order) => flags | (1 << order), 0);
+export function defaultStaffOrderFlags(kind: number, zoo = false): number {
+  return staffOrdersForKind(kind, zoo).reduce((flags, order) => flags | (1 << order), 0);
 }
 
 /** Tile steps without other work before a handyman will mow. */
@@ -123,7 +143,8 @@ export const STAFF_STAT_COLUMNS = [
 ] as const;
 
 export function spawnStaff(w: World, kind: number): boolean {
-  if (!isStaffKind(kind)) return false;
+  if (!isStaffKind(kind) || (kind === StaffKind.Zookeeper && !w.scenario.zoo?.enabled))
+    return false;
   const s = w.staff;
   const slot = s.spawn();
   if (slot < 0) return false;
@@ -136,7 +157,7 @@ export function spawnStaff(w: World, kind: number): boolean {
   s.cols.targetY[slot] = ty;
   s.cols.kind[slot] = kind;
   s.cols.state[slot] = 0;
-  s.cols.orderFlags[slot] = defaultStaffOrderFlags(kind);
+  s.cols.orderFlags[slot] = defaultStaffOrderFlags(kind, w.scenario.zoo?.enabled);
   s.cols.sweeps[slot] = 0;
   s.cols.vandalsStopped[slot] = 0;
   s.cols.lawnsMown[slot] = 0;
@@ -161,7 +182,11 @@ export function setStaffOrder(
   const slot = w.staff.idToSlot[staffId] ?? -1;
   if (slot < 0) return false;
   const order = STAFF_ORDER_IDS.indexOf(orderId);
-  if (order < 0 || !staffOrdersForKind(w.staff.cols.kind[slot]).includes(order)) return false;
+  if (
+    order < 0 ||
+    !staffOrdersForKind(w.staff.cols.kind[slot], w.scenario.zoo?.enabled).includes(order)
+  )
+    return false;
   const bit = 1 << order;
   if (enabled) w.staff.cols.orderFlags[slot] |= bit;
   else w.staff.cols.orderFlags[slot] &= ~bit;
@@ -180,6 +205,8 @@ export function hireStaff(w: World, kind: number): boolean {
 export function fireStaff(w: World, staffId: number): boolean {
   const slot = w.staff.idToSlot[staffId] ?? -1;
   if (slot < 0) return false;
+  w.keepers.visits.delete(staffId);
+  w.keepers.assignments.delete(staffId);
   clearStaffPatrol(w, slot);
   w.economy.inputs.wageBillPerWeek -= STAFF_WAGE_CENTS_PER_WEEK[w.staff.cols.kind[slot]] ?? 0;
   w.staff.despawnSlot(slot);

@@ -1,3 +1,4 @@
+import { appendWasteDecals } from './keeper-snapshot';
 import { packTrackMetadata } from './track-metadata';
 import { writeCarPoses } from './car-poses';
 import type { ScenarioRestrictions } from '../sim/scenario/restrictions';
@@ -777,6 +778,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   writeLayer(out.vehicles, world.vehicles, world.vehicles.cols.state, null);
   writeCarPoses(world, out.cars);
   writeLayer(out.litter, world.litter, world.litter.cols.kind, null);
+  if (world.keepers.waste.size > 0) appendWasteDecals(world, out.litter);
   const rides = world.rides;
   const rideData = out.rides.data;
   const rideCount = Math.min(rides.count, rideData.length / SNAPSHOT_STRIDE);

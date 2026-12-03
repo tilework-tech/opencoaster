@@ -143,6 +143,20 @@ export class UiWindow {
     return pane;
   }
 
+  setTabVisible(id: string, visible: boolean): void {
+    const button = this.tabButtons.get(id);
+    if (!button || button.hidden === !visible) return;
+    button.hidden = !visible;
+    if (!visible && this.tab === id) {
+      for (const [next, tab] of this.tabButtons) {
+        if (!tab.hidden) {
+          this.showTab(next);
+          break;
+        }
+      }
+    }
+  }
+
   setTitle(title: string): void {
     if (this.titleText.textContent !== title) this.titleText.textContent = title;
   }

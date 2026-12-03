@@ -62,6 +62,7 @@ export const enum SceneryItem {
   SandstoneOutcrop = 10005,
   ShadeCanopy = 10006,
   TimberDen = 10007,
+  ExhibitFeeder = 10008,
 }
 
 export interface SceneryDefinition {
