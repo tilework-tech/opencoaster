@@ -31,6 +31,7 @@ const VERB: Record<LandMode, string> = {
   lower: 'Lower land',
   flatten: 'Flatten land',
   smooth: 'Smooth land',
+  paint: 'Paint land',
 };
 
 /** Cursor tooltip for a preview: the price of the change, or why it is refused. */

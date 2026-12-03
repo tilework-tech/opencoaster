@@ -1,5 +1,6 @@
+import { terrainAppearance } from './styles';
 import type { World } from '../core/world';
-import { landscapingForbidden, treesProtected } from '../scenario/restrictions';
+import { exceedsHeightCap, landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { rideFootprintTiles } from '../rides/ride-footprint';
 import { RIDE_CATALOG } from '../rides/ride-types';
@@ -8,7 +9,14 @@ import { PIECES_BY_ID } from '../track/catalog';
 import { rotateTile } from '../track/construction';
 import { ElementType, MAX_HEIGHT, OWNED, PathFlag, SLOPE_DIR_SHIFT } from './tile-map';
 import type { TileMap } from './tile-map';
-import { editTerrain, LAND_HEIGHT_STEP_COST_CENTS, MAX_EDIT_SIZE, rampMask } from './land';
+import {
+  canPaintLandAppearance,
+  editTerrain,
+  LAND_HEIGHT_STEP_COST_CENTS,
+  MAX_EDIT_SIZE,
+  paintLand,
+  rampMask,
+} from './land';
 import type { TerrainEdit, VertexMover } from './land';
 import { recomputePathEdges, PATH_CLEARANCE } from './paths';
 import { isTreeScenery, SCENERY_BY_ID } from './scenery';
@@ -20,6 +28,7 @@ export const enum LandAction {
   Lower = 1,
   Flatten = 2,
   Smooth = 3,
+  Paint = 4,
 }
 
 /** Outcome of a land edit; codes are shared with the UI feedback channel. */
@@ -63,6 +72,8 @@ export interface LandEdit {
   /** Tile whose height a flatten levels to; defaults to the selection's first tile. */
   anchorX?: number;
   anchorY?: number;
+  material?: number;
+  edge?: number;
 }
 
 export interface LandPlan {
@@ -281,16 +292,18 @@ interface PathFix {
 
 /** Elements of changed tiles: what must go, what must move, or what blocks the edit. */
 function elementEffects(
-  m: TileMap,
+  w: World,
   tiles: Int32Array,
   oldBase: Map<number, number>,
-  keepTrees: boolean,
+  oldTop: Map<number, number>,
 ): {
   block: LandPlan | null;
   scenery: Array<[number, number]>;
   paths: PathFix[];
   sceneryCents: number;
 } {
+  const m = w.map;
+  const keepTrees = treesProtected(w);
   const scenery: Array<[number, number]> = [];
   const paths: PathFix[] = [];
   let sceneryCents = 0;
@@ -307,10 +320,17 @@ function elementEffects(
     for (let e = m.firstElement(tile); e >= 0; e = m.nextElement(e)) {
       const type = m.elType[e];
       if (type === ElementType.SmallScenery) {
-        if (keepTrees && isTreeScenery(m.elData[e] as SceneryItem))
+        const item = m.elData[e] as SceneryItem;
+        const definition = SCENERY_BY_ID[item];
+        if ((definition?.edgeWall || definition?.roof) && m.elBase[e] > (oldTop.get(tile) ?? top)) {
+          if (exceedsHeightCap(w, tile, m.elClear[e] * Z_STEP))
+            return { block: refuse(LandResult.HeightLimit, tile), scenery, paths, sceneryCents };
+          continue;
+        }
+        if (keepTrees && isTreeScenery(item))
           return { block: refuse(LandResult.TreesProtected, tile), scenery, paths, sceneryCents };
         scenery.push([tile, e]);
-        sceneryCents += SCENERY_BY_ID[m.elData[e] as SceneryItem]?.removalPriceCents ?? 0;
+        sceneryCents += definition?.removalPriceCents ?? 0;
       } else if (type === ElementType.Path) {
         const elevated = m.elBase[e] > (oldBase.get(tile) ?? base);
         if (elevated) {
@@ -381,6 +401,20 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   if (landscapingForbidden(w)) return refuse(LandResult.LandscapingForbidden);
   const selected = ownedSelection(m, e);
   if (typeof selected === 'number') return refuse(selected);
+  if (e.action === LandAction.Paint) {
+    const { material, edge, x, y, width, height } = e;
+    if (!canPaintLandAppearance(material, edge))
+      return refuse(LandResult.InvalidEdit, -1, selected);
+    if (!m.inBounds(x, y) || !m.inBounds(x + width - 1, y + height - 1))
+      return refuse(LandResult.OutOfBounds, -1, selected);
+    if (selected.length !== width * height) return refuse(LandResult.NotOwned, -1, selected);
+    const tiles = selected.filter(
+      (tile) => m.terrain[tile] !== terrainAppearance(material, m.terrain[tile]!, edge),
+    );
+    if (tiles.length === 0) return refuse(LandResult.NoChange, -1, selected);
+    if (commit) paintLand(m, x, y, width, height, material, edge);
+    return { ...refuse(LandResult.Ok, -1, selected), tiles };
+  }
   const edited: TerrainEdit = editTerrain(m, (move) => applyAction(m, e, selected, move));
   const fail = (plan: LandPlan): LandPlan => {
     edited.rollback();
@@ -449,7 +483,7 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
       return fail(refuse(result, tile));
     }
   }
-  const effects = elementEffects(m, tiles, oldBase, treesProtected(w));
+  const effects = elementEffects(w, tiles, oldBase, oldTop);
   if (effects.block) return fail(effects.block);
   const reseated = new Set(effects.paths.map((fix) => fix.element));
   const breach = capBreachTile(

@@ -27,10 +27,18 @@ interface View {
 }
 
 type MapColumn =
-  'heights' | 'surface' | 'slope' | 'waterLevel' | 'ownership' | 'pathElements' | 'sceneryElements';
+  | 'heights'
+  | 'surface'
+  | 'terrain'
+  | 'slope'
+  | 'waterLevel'
+  | 'ownership'
+  | 'pathElements'
+  | 'sceneryElements';
 const columns: MapColumn[] = [
   'heights',
   'surface',
+  'terrain',
   'slope',
   'waterLevel',
   'ownership',
@@ -38,7 +46,10 @@ const columns: MapColumn[] = [
   'sceneryElements',
 ];
 
-type MapDelta = Pick<MapMessage, 'entranceX' | 'entranceY' | 'pathCount' | 'sceneryCount'> & {
+type MapDelta = Pick<
+  MapMessage,
+  'entranceX' | 'entranceY' | 'pathCount' | 'sceneryCount' | 'scenerySignText'
+> & {
   columns: Partial<Record<MapColumn, { length: number; tail: number; runs: [number, number[]][] }>>;
 };
 
@@ -100,7 +111,11 @@ export function captureView(map: MapMessage, source: Snapshot, status: ParkStatu
     rideInfo: source.rideInfo.slice(0, source.rides.count * RIDE_INFO_STRIDE),
     buildable: source.buildable.slice(0, map.width * map.height),
     grounds: source.grounds.slice(0, map.width * map.height),
-    research: { ...source.research, unlockedRides: source.research.unlockedRides.slice() },
+    research: {
+      ...source.research,
+      unlockedRides: source.research.unlockedRides.slice(),
+      lockedSceneryThemes: source.research.lockedSceneryThemes.slice(),
+    },
     audioEvents: [],
     feedback: createFeedback(),
   };
@@ -119,6 +134,7 @@ function diffMap(before: MapMessage, map: MapMessage): MapDelta {
     entranceY: map.entranceY,
     pathCount: map.pathCount,
     sceneryCount: map.sceneryCount,
+    scenerySignText: map.scenerySignText,
     columns: {},
   };
   for (const key of columns) {
@@ -155,8 +171,8 @@ function diffMap(before: MapMessage, map: MapMessage): MapDelta {
 }
 
 function applyMap(map: MapMessage, delta: MapDelta): MapMessage {
-  const { columns: patches, ...metadata } = delta;
-  const result = { ...map, ...metadata };
+  const { columns: patches, scenerySignText, ...metadata } = delta;
+  const result = { ...map, ...metadata, scenerySignText };
   for (const key of columns) {
     const patch = patches[key];
     if (!patch) continue;
@@ -238,7 +254,7 @@ function checkMap(map: MapMessage): void {
     map.pathElements.length !== pathCount * 6 ||
     !(map.sceneryElements instanceof Int32Array) ||
     map.sceneryElements.length !== sceneryCount * 5 ||
-    [map.heights, map.surface, map.slope, map.waterLevel, map.ownership].some(
+    [map.heights, map.surface, map.terrain, map.slope, map.waterLevel, map.ownership].some(
       (column) => !(column instanceof Uint8Array) || column.length !== tiles,
     )
   ) {

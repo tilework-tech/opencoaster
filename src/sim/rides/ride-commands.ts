@@ -43,6 +43,7 @@ import { faceBoardingAwayFromRide, rideBoardingTiles } from './ride-boarding';
 import type { RideType } from './ride-types';
 import { RidePhase, RideState } from './ride-store';
 import { RideResult } from './ride-results';
+import { stationStyle } from './station-styles';
 import { firstOccupancyBlocker, worldOccupancies } from '../map/occupancy';
 import { demolitionRefund } from './ride-refund';
 
@@ -52,6 +53,7 @@ export type RideCommand =
   | { type: 'setRideStatus'; rideId: number; status: 'open' | 'close' | 'test' }
   | { type: 'setRidePrice'; rideId: number; priceCents: number; item?: number }
   | { type: 'setRideQueueLimit'; rideId: number; limit: number }
+  | { type: 'setStationStyle'; rideId: number; style: number }
   | { type: 'setRideTrains'; rideId: number; trains: number; cars: number }
   | { type: 'setRideMode'; rideId: number; mode: RideMode }
   /** `minutes` is one of `INSPECTION_INTERVAL_MINUTES`, or 0 for never. */
@@ -385,6 +387,18 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
         ? RideResult.Ok
         : RideResult.Blocked;
       break;
+    case 'setStationStyle': {
+      const slot = world.rides.idToSlot[c.rideId] ?? -1;
+      const definition = RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType];
+      if (!definition) result = RideResult.NoSuchRide;
+      else if (isShopCategory(definition.category) || !stationStyle(c.style))
+        result = RideResult.Blocked;
+      else {
+        world.rides.cols.stationStyle[slot] = c.style;
+        result = RideResult.Ok;
+      }
+      break;
+    }
     case 'setRideQueueLimit':
       result = setRideQueueLimit(world, c.rideId, c.limit) ? RideResult.Ok : RideResult.Blocked;
       break;

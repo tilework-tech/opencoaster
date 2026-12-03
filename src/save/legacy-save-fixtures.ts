@@ -2,6 +2,7 @@ import { Simulation } from '../sim/core/simulation';
 import type { World } from '../sim/core/world';
 import { GUEST_ITEM_COLUMNS, GUEST_REST_COLUMNS } from '../sim/guests/guest-store';
 import { STAFF_STAT_COLUMNS } from '../sim/staff/staff-store';
+import { sceneryStylesMigration } from './migrations/v38-scenery-styles';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
 export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
@@ -58,6 +59,7 @@ export function withoutColumns(
   const header = JSON.parse(new TextDecoder().decode(current.subarray(8, headerEnd)));
   header.version = version;
   if (version < 15) delete header.weather.climate;
+  if (version < sceneryStylesMigration.version) delete header.scenerySignText;
   const encoded = new TextEncoder().encode(JSON.stringify(header));
   const body = current.subarray(headerEnd);
   const newWorld = new Simulation({
@@ -90,6 +92,7 @@ export function withoutColumns(
     ...(version < 32 ? statsVersionColumns(newWorld) : []),
     ...(version < 35 ? restVersionColumns(newWorld) : []),
     ...(version < 37 ? shopItemsVersionColumns(newWorld) : []),
+    ...(version < sceneryStylesMigration.version ? [newWorld.rides.cols.stationStyle] : []),
     ...(version < 18 ? [newWorld.guests.cols.voucherKind, newWorld.guests.cols.voucherTarget] : []),
     ...(version < 29 ? [newWorld.guests.cols.happinessTarget] : []),
     ...(version < 30

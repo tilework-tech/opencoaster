@@ -1,3 +1,4 @@
+import { LandMaterial, TERRAIN_MATERIAL_BY_KEY, terrainMaterial } from '../map/styles';
 import { Prng } from '../core/prng';
 import { relaxTerrain } from '../map/land';
 import {
@@ -9,7 +10,6 @@ import {
   OWNED,
   SALE_LAND,
   SALE_RIGHTS,
-  Surface,
 } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
 import { SCENERY_BY_ID, SceneryItem } from '../map/scenery';
@@ -21,18 +21,10 @@ import type {
   ScenarioShape,
   ScenarioTerrain,
   ScenarioTrees,
-  TerrainSurface,
   TreeSpecies,
   TreeStand,
 } from './scenario';
 import { shapeBounds, shapeContains, shapeDistance } from './scenario-shapes';
-
-const SURFACES: Record<TerrainSurface, number> = {
-  grass: Surface.Grass,
-  sand: Surface.Sand,
-  dirt: Surface.Dirt,
-  rock: Surface.Rock,
-};
 
 export const DEFAULT_LAND: ScenarioLand = { ownedMarginPercent: 25, saleMarginPercent: 0 };
 
@@ -268,9 +260,9 @@ const STEEP_RISE = 3;
 /** The scenario's theme surface, with uplands and steep faces changed to rock or the highland surface. */
 function groundSurface(map: TileMap, t: ScenarioTerrain, x: number, y: number): number {
   const h = map.heights[map.index(x, y)];
-  if (t.highland && h >= t.highland.level) return SURFACES[t.highland.surface];
-  if (isSteep(map, x, y)) return Surface.Rock;
-  return SURFACES[t.surface];
+  if (t.highland && h >= t.highland.level) return TERRAIN_MATERIAL_BY_KEY[t.highland.surface];
+  if (isSteep(map, x, y)) return LandMaterial.Rock;
+  return TERRAIN_MATERIAL_BY_KEY[t.surface];
 }
 
 function isSteep(map: TileMap, x: number, y: number): boolean {
@@ -304,9 +296,11 @@ const SPECIES_ITEM: Record<TreeSpecies, SceneryItem> = {
 
 /** Species that grow on each ground surface, when the scenario does not list its own. */
 const GROUND_SPECIES: Partial<Record<number, readonly TreeSpecies[]>> = {
-  [Surface.Grass]: ['oak', 'birch', 'blossom', 'autumn', 'conifer', 'topiary'],
-  [Surface.Dirt]: ['conifer'],
-  [Surface.Sand]: ['palm', 'cactus'],
+  [LandMaterial.Grass]: ['oak', 'birch', 'blossom', 'autumn', 'conifer', 'topiary'],
+  [LandMaterial.Dirt]: ['conifer'],
+  [LandMaterial.Sand]: ['palm', 'cactus'],
+  [LandMaterial.RoseSand]: ['palm', 'cactus'],
+  [LandMaterial.Meadow]: ['oak', 'birch', 'blossom', 'autumn', 'conifer', 'topiary'],
 };
 
 /**
@@ -354,7 +348,7 @@ function scatterTrees(
     if (!map.inBounds(x, y)) continue;
     const i = map.index(x, y);
     if (keepClear(x, y) || !isFreeGround(map, i)) continue;
-    const allowed = (GROUND_SPECIES[map.terrain[i]] ?? []).filter(
+    const allowed = (GROUND_SPECIES[terrainMaterial(map.terrain[i]!).id] ?? []).filter(
       (s) => pool.length === 0 || pool.includes(s),
     );
     if (allowed.length === 0) continue;
@@ -402,7 +396,7 @@ function fillStand(
       if (rng.int(100) < stand.rocks) {
         item = rng.int(2) === 0 ? SceneryItem.Boulder : SceneryItem.RockCluster;
       } else {
-        const allowed = (GROUND_SPECIES[map.terrain[i]] ?? []).filter(
+        const allowed = (GROUND_SPECIES[terrainMaterial(map.terrain[i]!).id] ?? []).filter(
           (s) => pool.length === 0 || pool.includes(s),
         );
         if (allowed.length === 0) continue;
@@ -482,7 +476,8 @@ function scatterGroundScenery(
     const y = MAP_BORDER + rng.int(map.height - 2 * MAP_BORDER);
     if (keepClear(x, y)) continue;
     const index = map.index(x, y);
-    if (!isFreeGround(map, index) || map.terrain[index] !== Surface.Grass) continue;
+    if (!isFreeGround(map, index) || terrainMaterial(map.terrain[index]!).id !== LandMaterial.Grass)
+      continue;
     const base = map.heights[index];
     if (map.addElement(index, ElementType.SmallScenery, base, base + 1, 0, item) >= 0) placed++;
   }

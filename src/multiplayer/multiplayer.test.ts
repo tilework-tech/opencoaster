@@ -1,7 +1,12 @@
+import { LandAction } from '../sim/map/land-tool';
+import { LandMaterial, PathRailing, PathStyle, TerrainEdgeStyle } from '../sim/map/styles';
+import { OWNED } from '../sim/map/tile-map';
+import type { SceneryItem } from '../sim/map/scenery';
+import { Simulation } from '../sim/core/simulation';
 import { describe, expect, it } from 'vitest';
 import { createBenchScenario } from '../../bench/scenario';
 import { FeedbackDomain } from '../sim/core/feedback';
-import { PlayerRequests, readCommand } from './commands';
+import { PlayerRequests, readCommand, readInput } from './commands';
 import { captureView, diffView, Replica } from './view';
 import { FrameReceiver, frameUpdate } from './frames';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
@@ -30,6 +35,38 @@ describe('multiplayer command boundary', () => {
     for (let id = 2; id <= 20; id++) expect(first.accept(id, 'command', 300)).toBe(true);
     expect(first.accept(21, 'command', 300)).toBe(false);
     expect(first.accept(22, 'command', 1_400)).toBe(true);
+  });
+
+  it('routes themed construction and previews from a peer to the host', () => {
+    const tile = { x: 5, y: 5 };
+    const path = {
+      type: 'placePath',
+      ...tile,
+      queue: true,
+      style: PathStyle.QueueBlue,
+      railing: PathRailing.Timber,
+    };
+    const roof = { ...tile, item: 1003, rotation: 1, z: 7 };
+    const paint = { ...tile, width: 1, height: 1, edge: TerrainEdgeStyle.Ice };
+    const station = { type: 'setStationStyle', rideId: 1, style: 2 };
+    for (const command of [
+      path,
+      { type: 'placeScenery', ...roof },
+      { type: 'paintLand', ...paint },
+      station,
+    ])
+      expect(readCommand(command)).toEqual(command);
+
+    const previews = [
+      { type: 'previewPaths', id: 1, placements: [path] },
+      { type: 'previewScenery', id: 2, spot: roof },
+      { type: 'previewLand', id: 3, edit: { ...paint, action: LandAction.Paint } },
+    ];
+    for (const preview of previews) expect(readInput(preview)).toEqual(preview);
+    expect(readCommand({ ...path, railing: 99 })).toBeNull();
+    expect(readCommand({ ...station, style: 99 })).toBeNull();
+    expect(readCommand({ type: 'placeScenery', ...roof, text: 1 })).toBeNull();
+    expect(readInput({ ...previews[1], spot: { ...roof, z: -1 } })).toBeNull();
   });
 
   it('charges competing paused builds once and returns feedback to the refused request', () => {
@@ -83,6 +120,52 @@ describe('multiplayer command boundary', () => {
 });
 
 describe('park replication', () => {
+  it('replicates terrain edge-only changes and adds and removes custom sign labels', () => {
+    const sim = new Simulation({ seed: 4, width: 16, height: 16 });
+    const { map } = sim.world;
+    map.fillFlat(4);
+    map.ownership.fill(OWNED);
+    map.waterLevel.fill(0);
+    const location = { x: 8, y: 8 };
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, mapTiles: 256 });
+    const capture = () => {
+      writeSnapshot(sim.world, snapshot);
+      return captureView(
+        { type: 'map', ...extractMapData(map), entranceX: 0, entranceY: 0 },
+        snapshot,
+        { name: 'Sandbox', paused: false },
+      );
+    };
+    const replica = new Replica();
+    const initial = capture();
+    replica.apply(diffView(1, null, initial));
+    sim.enqueue({
+      type: 'paintLand',
+      ...location,
+      width: 1,
+      height: 1,
+      edge: TerrainEdgeStyle.Ice,
+    });
+    sim.enqueue({
+      type: 'placeScenery',
+      ...location,
+      item: 1104 as SceneryItem,
+      text: 'Orchard Trail',
+    });
+    sim.applyPendingCommands();
+    const changed = capture();
+    const received = replica.apply(diffView(2, initial, changed));
+    const tile = map.index(location.x, location.y);
+    expect(received?.map?.terrain[tile]).toBe((TerrainEdgeStyle.Ice << 4) | LandMaterial.Grass);
+    expect(received?.map?.scenerySignText?.[0]).toBe('Orchard Trail');
+
+    sim.enqueue({ type: 'removeScenery', ...location });
+    sim.applyPendingCommands();
+    const cleared = replica.apply(diffView(3, changed, capture()))?.map;
+    expect(cleared?.sceneryCount).toBe(0);
+    expect(cleared?.scenerySignText).toBeUndefined();
+  });
+
   it('bounds frames, converges after a skipped delta, and measures three peers with 5,000 guests', async () => {
     const sim = createBenchScenario({ guests: 5_000, staff: 100, litter: 1_000, benches: 50 });
     for (let tick = 0; tick < 150; tick++) sim.step();

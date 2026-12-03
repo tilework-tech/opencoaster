@@ -59,6 +59,7 @@ export const BASE_SCENERY: readonly SceneryDefinition[] = [
   },
   {
     id: SceneryItem.Hedge,
+    edgeWall: true,
     name: 'Hedge',
     blurb: 'A clipped hedge along one tile edge.',
     sprite: 'hedge',
@@ -70,6 +71,7 @@ export const BASE_SCENERY: readonly SceneryDefinition[] = [
   },
   {
     id: SceneryItem.WoodenFence,
+    edgeWall: true,
     name: 'Wooden fence',
     blurb: 'A timber fence along one tile edge.',
     sprite: 'wooden-fence',
@@ -81,6 +83,7 @@ export const BASE_SCENERY: readonly SceneryDefinition[] = [
   },
   {
     id: SceneryItem.StoneFence,
+    edgeWall: true,
     name: 'Stone fence',
     blurb: 'A low stone wall along one tile edge.',
     sprite: 'stone-fence',
@@ -335,6 +338,7 @@ export const BASE_SCENERY: readonly SceneryDefinition[] = [
     id: SceneryItem.SignBoard,
     name: 'Park signboard',
     blurb: 'A striped signboard on two posts.',
+    sign: true,
     sprite: 'park-signboard',
     category: SceneryCategory.Themed,
     priceCents: 175,

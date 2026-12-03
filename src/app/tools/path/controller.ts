@@ -5,7 +5,8 @@ import type { PathPiecePreview } from '../../../sim/map/map-commands';
 import { PathResult, QueueLink } from '../../../sim/map/paths';
 import type { PathPlacement } from '../../../sim/map/paths';
 import { PATH_COST_CENTS, PathFlag, SLOPE_DIR_SHIFT } from '../../../sim/map/tile-map';
-import type { PathStyle } from '../../../sim/map/tile-map';
+import { PATH_RAILINGS, pathAppearance, pathSurfaceAppearance } from '../../../sim/map/styles';
+import type { PathRailing, PathStyle } from '../../../sim/map/styles';
 import { formatMoney } from '../../../ui/format';
 import type { FootpathControls } from '../../../ui/ui-types';
 import { pathRefusalText } from '../path-feedback';
@@ -13,7 +14,7 @@ import { PathGhost, pathPieceGhosts } from './ghost';
 import type { GhostItem } from './ghost';
 import { exitLevel, pathRunTiles, pieceBase, pieceSlope, stepCursor } from './run';
 import type { PieceSlope, Tile } from './run';
-import { DIRECTION_LABELS, PATH_STYLE_LABELS, SLOPE_LABELS } from './state';
+import { DIRECTION_LABELS, SLOPE_LABELS } from './state';
 import type { PathMode, PathToolState } from './state';
 
 export interface PathToolDeps {
@@ -108,7 +109,21 @@ export class PathTool implements FootpathControls {
 
   setStyle(style: PathStyle): void {
     this.deps.state.style = style;
-    this.deps.setStatus(`Surface: ${PATH_STYLE_LABELS[style]}.`);
+    this.deps.setStatus(`Surface: ${pathSurfaceAppearance(style, false).label}.`);
+    this.refreshHover();
+    this.refreshPiece();
+  }
+
+  setQueueStyle(style?: PathStyle): void {
+    this.deps.state.queueStyle = style;
+    this.deps.setStatus(`Surface: ${pathSurfaceAppearance(style ?? 0, true).label}.`);
+    this.refreshHover();
+    this.refreshPiece();
+  }
+
+  setRailing(railing: PathRailing): void {
+    this.deps.state.railing = railing;
+    this.deps.setStatus(`Railing: ${PATH_RAILINGS[railing]?.label ?? 'Default'}.`);
     this.refreshHover();
     this.refreshPiece();
   }
@@ -360,8 +375,15 @@ export class PathTool implements FootpathControls {
       this.labelFor(items),
       this.deps.state.mode === 'piece' && items.length === 1 ? this.deps.state.dir : undefined,
     );
-    const { style, queue } = this.deps.state;
-    this.deps.renderer.setGhosts(pathPieceGhosts(items, map, style, queue));
+    const { style, queue, queueStyle, railing } = this.deps.state;
+    this.deps.renderer.setGhosts(
+      pathPieceGhosts(
+        items,
+        map,
+        pathAppearance(queue ? (queueStyle ?? style) : style, railing),
+        queue,
+      ),
+    );
     const last = items[items.length - 1];
     this.target =
       last?.tone === 'ok' && last.piece
@@ -436,7 +458,8 @@ export class PathTool implements FootpathControls {
       x: tile.x,
       y: tile.y,
       slope,
-      style: state.style,
+      style: state.queue ? (state.queueStyle ?? state.style) : state.style,
+      railing: state.railing,
       queue: state.queue,
       ...(z === undefined ? {} : { z }),
     };

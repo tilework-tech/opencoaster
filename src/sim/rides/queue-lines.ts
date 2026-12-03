@@ -8,7 +8,7 @@ import {
   PATH_FRONT_DIR,
   PATH_FRONT_KNOWN,
 } from '../map/tile-map';
-import { queueOpening, recomputePathEdges, trimEntranceLinks } from '../map/paths';
+import { queueOpening, queueRouteEdges, recomputePathEdges, trimEntranceLinks } from '../map/paths';
 import { RIDE_CATALOG } from './ride-types';
 import { inferBoardingFronts } from './boarding-front';
 import type { RideType } from './ride-types';
@@ -179,7 +179,11 @@ function entranceApproach(map: World['map'], entrance: number): number {
   const front = boardingFront(map, e);
   if (front < 0) return entrance;
   const n = map.neighbor(entrance, front);
-  return n >= 0 && map.adjoiningPath(entrance, e, front) >= 0 ? n : -1;
+  return n >= 0 &&
+    map.adjoiningPath(entrance, e, front) >= 0 &&
+    !map.wallAcrossEdge(entrance, front, map.pathEdgeHeight(e, front))
+    ? n
+    : -1;
 }
 
 function rebuild(world: World): void {
@@ -211,14 +215,15 @@ function rebuild(world: World): void {
     q.dist[entrance] = 0;
     while (head < tail) {
       const tile = frontier[head++];
+      const e = map.pathElement(tile, -1);
       if (q.openTile[slot] < 0) {
-        const opening = queueOpening(map, tile, map.pathElement(tile, -1));
+        const opening = queueOpening(map, tile, e);
         if (opening >= 0) {
           q.openTile[slot] = tile;
           q.joinTile[slot] = map.neighbor(tile, opening);
         }
       }
-      const edges = map.pathEdges(tile);
+      const edges = queueRouteEdges(map, tile, e);
       for (let d = 0; d < 4; d++) {
         if (!(edges & (1 << d))) continue;
         const next = map.neighbor(tile, d);

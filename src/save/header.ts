@@ -28,6 +28,8 @@ export interface SaveHeader {
   umbrellas?: number[];
   grounds?: number[];
   staffNames?: Record<string, string>;
+  /** Player text associated with placed scenery element pool slots. */
+  scenerySignText?: Array<[number, string]>;
   track: { pieces: StoreHeader; lastResult: number; lastPiece: number };
 }
 

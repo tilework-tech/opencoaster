@@ -193,3 +193,39 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
     });
   });
 }
+
+test('builds an original scenery sign with player text from the theme picker', async ({
+  browser,
+}) => {
+  const page = await openPage(browser, false);
+  try {
+    await startStarterPark(page);
+    const cal = await openAreaTool(page, false, 'Clear scenery', 'clear', CLEAR_CENTRE);
+    await toolbarAction(page, 'Scenery');
+    const scenery = page.getByRole('group', { name: 'Scenery', exact: true });
+    await scenery.getByLabel('Scenery theme').selectOption({ label: 'Sundial Court' });
+    const wayfinder = scenery.getByRole('button', { name: /Sunstone wayfinder/ });
+    await wayfinder.click();
+    await expect
+      .poll(() =>
+        wayfinder.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+          const pixels = canvas
+            .getContext('2d')!
+            .getImageData(0, 0, canvas.width, canvas.height).data;
+          return pixels.some((channel, index) => index % 4 === 3 && channel > 0);
+        }),
+      )
+      .toBe(true);
+    await scenery.getByLabel('Sign text').fill('Orchard Trail');
+    const before = await hudCash(page);
+    await page.mouse.click(...point(cal, TREE_A.x, TREE_A.y));
+    await expect.poll(() => hudCash(page)).toBeLessThan(before);
+    await shot(page, 'themed-wayfinder', false);
+    const { map } = await savedWorld(page);
+    const sign = map.firstElement(map.index(TREE_A.x, TREE_A.y));
+    expect(map.elData[sign]).toBe(1104);
+    expect(map.scenerySignText.get(sign)).toBe('Orchard Trail');
+  } finally {
+    await page.context().close();
+  }
+});

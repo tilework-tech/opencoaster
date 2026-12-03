@@ -1,3 +1,4 @@
+import type { TerrainMaterialKey } from '../map/styles';
 import type { World } from '../core/world';
 import type { LedgerCategory, PriceMode } from '../economy/ledger';
 import type { ResearchInvention } from '../research/research';
@@ -65,7 +66,7 @@ export interface ScenarioEntrance {
   length: number;
 }
 
-export type TerrainSurface = 'grass' | 'sand' | 'dirt' | 'rock';
+export type TerrainSurface = TerrainMaterialKey;
 
 /** Elliptical depression: `x`/`y` are the centre as a percent of the map, radii are in tiles. */
 export interface ScenarioLake {

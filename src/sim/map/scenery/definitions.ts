@@ -56,6 +56,18 @@ export interface SceneryDefinition {
   removalPriceCents: number;
   height: number;
   width: number;
+  /** Tile dimensions measured from the anchor before rotation. */
+  footprint?: readonly [number, number];
+  /** Occupies one edge, with the rotation selecting the edge. */
+  edgeWall?: true;
+  /** Can be set above the ground and other construction. */
+  roof?: true;
+  /** Accepts a player-written label. */
+  sign?: true;
+  /** Theme ID used for browsing sets and scenario research. */
+  theme?: string;
+  /** Native sprite has animation frames. */
+  animated?: true;
   /** One-line description shown as the menu tooltip. */
   blurb: string;
   /**

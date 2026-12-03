@@ -1,4 +1,6 @@
 import { worldToScreen } from '../render/projection';
+import type { MapData } from '../render/renderer';
+import { SCENERY_BY_ID } from '../sim/map/scenery';
 import type { Rotation } from '../render/projection';
 import { heightMarkPlacements } from '../render/height-marks';
 import type { HeightMarkKind, HeightMarkMap } from '../render/height-marks';
@@ -11,7 +13,8 @@ export interface ConstructionTarget {
 }
 
 export interface TerrainAidFrame {
-  map: HeightMarkMap | null;
+  map: (HeightMarkMap & Pick<MapData, 'sceneryElements' | 'scenerySignText'>) | null;
+  hideSigns?: boolean;
   camera: { x: number; y: number; zoom: number; rotation: Rotation };
   viewport: { width: number; height: number };
   pixelRatio: number;
@@ -60,7 +63,8 @@ export class TerrainAidOverlay {
 
   draw(frame: TerrainAidFrame): void {
     const { map, camera, viewport, pixelRatio, heightMarks, construction } = frame;
-    const active = map !== null && (heightMarks || construction !== null);
+    const signs = frame.hideSigns ? undefined : map?.scenerySignText;
+    const active = map !== null && (heightMarks || construction !== null || signs !== undefined);
     if (!active && !this.hasContent) return;
     const key = [
       camera.x,
@@ -71,6 +75,7 @@ export class TerrainAidOverlay {
       viewport.height,
       pixelRatio,
       heightMarks,
+      frame.hideSigns,
       construction ? `${construction.x},${construction.y},${construction.level}` : '',
     ].join('|');
     if (map === this.lastMap && key === this.lastKey) return;
@@ -90,6 +95,25 @@ export class TerrainAidOverlay {
     if (!map) return;
     if (heightMarks) this.drawHeightMarks(map, camera, viewport);
     if (construction) this.drawConstructionMarker(map, camera, viewport, construction);
+    if (signs && map.sceneryElements && camera.zoom >= 0.6) {
+      ctx.font = `600 ${heightMarkFontSize(camera.zoom)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(13, 20, 23, 0.93)';
+      ctx.fillStyle = '#fff9da';
+      for (const [index, text] of Object.entries(signs)) {
+        const offset = Number(index) * 5;
+        const [x, y, z, , id] = map.sceneryElements.subarray(offset, offset + 5);
+        const item = SCENERY_BY_ID[id];
+        if (!item?.sign) continue;
+        const [sx, sy] = this.screen(map, camera, viewport, x + 0.5, y + 0.5, z + item.height);
+        if (sx < -70 || sx > viewport.width + 70 || sy < 0 || sy > viewport.height + 15) continue;
+        ctx.strokeText(text, sx, sy, 140);
+        ctx.fillText(text, sx, sy, 140);
+      }
+    }
   }
 
   dispose(): void {

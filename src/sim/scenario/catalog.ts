@@ -4,6 +4,9 @@ import { BATCH_ONE_COASTERS } from '../rides/ride-types/coasters';
 import { parseScenarioFile } from './scenario-file';
 import { SANDBOX_ID } from './scenario';
 import type { ScenarioDef } from './scenario';
+import { WORLD_THEMES } from '../map/scenery/themes/world';
+import { SCENERY_RESEARCH_CATEGORY, sceneryThemeResearchId } from '../research/scenery-research';
+import type { ResearchInvention } from '../research/research';
 
 /** The starter scenario heads the list (and its tab), so New game offers it first; the rest follow in file-name order. */
 export const STARTER_ID = 'starter';
@@ -53,7 +56,25 @@ function addCatalogRides(scenario: ScenarioDef): void {
 }
 
 /** Parsed, validated scenarios in file-name order. Throws on a malformed file or duplicate id. */
-export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files);
+export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files).map((scenario) => {
+  if (scenario.id !== STARTER_ID) return scenario;
+  const scenery = starterSceneryResearch();
+  const [firstRide, ...laterRides] = scenario.inventions;
+  return {
+    ...scenario,
+    inventions: firstRide ? [firstRide, ...scenery, ...laterRides] : scenery,
+  };
+});
+
+function starterSceneryResearch(): ResearchInvention[] {
+  const workByTheme = { 'starling-aerodrome': 140, 'moonseed-station': 196 };
+  return WORLD_THEMES.flatMap((theme) => {
+    const workUnits = workByTheme[theme.id as keyof typeof workByTheme];
+    return workUnits
+      ? [{ itemId: sceneryThemeResearchId(theme), category: SCENERY_RESEARCH_CATEGORY, workUnits }]
+      : [];
+  });
+}
 
 export function findScenario(id: string): ScenarioDef | undefined {
   return SCENARIOS.find((s) => s.id === id);

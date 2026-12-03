@@ -2,7 +2,8 @@ import type { SimClient } from '../../worker/sim-client';
 import type { GameUI, ToolMode } from '../../ui/game-ui';
 import { PathAddition } from '../../sim/map/paths';
 import type { SceneryItem } from '../../sim/map/scenery';
-import { isWallScenery } from '../../sim/map/scenery';
+import { SCENERY_BY_ID, isWallScenery } from '../../sim/map/scenery';
+import { elevatedSceneryBase } from './scenery-placement';
 import type { PathTool } from './path/controller';
 import {
   LAND_PRICE_CENTS,
@@ -22,6 +23,8 @@ export interface ToolHandlerDependencies {
   pathTool: PathTool;
   sceneryItem: () => SceneryItem;
   sceneryRotation: () => number;
+  sceneryHeight: () => number;
+  sceneryText: () => string;
   patrolStaffId: () => number | null;
 }
 
@@ -42,6 +45,9 @@ export function handleSceneryTool(
   wallEdge?: number,
 ): void {
   const remove = shiftKey || deps.alternate();
+  const item = deps.sceneryItem();
+  const definition = SCENERY_BY_ID[item];
+  if (!remove && !definition) return;
   deps.sim.command(
     remove
       ? { type: 'removeScenery', x, y }
@@ -49,8 +55,10 @@ export function handleSceneryTool(
           type: 'placeScenery',
           x,
           y,
-          item: deps.sceneryItem(),
-          rotation: isWallScenery(deps.sceneryItem())
+          item,
+          z: elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight()),
+          text: definition?.sign ? deps.sceneryText() : undefined,
+          rotation: isWallScenery(item)
             ? (wallEdge ?? deps.sceneryRotation())
             : deps.sceneryRotation(),
         },

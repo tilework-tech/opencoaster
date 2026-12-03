@@ -213,7 +213,7 @@ describe('save', () => {
     const reloadedIntermediate = deserialize(withSaveVersion(migrated, 33));
     expect(ambientTreePlacements(reloadedIntermediate)).toEqual(placements);
     expect(hashWorld(reloadedIntermediate)).toBe(hashWorld(migrated));
-    expect(SAVE_VERSION).toBe(37);
+    expect(SAVE_VERSION).toBe(38);
   });
 
   it('loads a version 34 save and lets its tired guests use benches afterwards', () => {
@@ -237,8 +237,23 @@ describe('save', () => {
     expect(loaded.guests.cols.state[0]).toBe(GuestState.Sitting);
   });
 
+  it('loads the previous save format with the default station style and intact ride data', () => {
+    const world = flatWorld(16, 9);
+    const rideId = createRide(world, RideType.MerryGoRound, 8, 8);
+    const slot = world.rides.idToSlot[rideId];
+    world.rides.cols.stationStyle[slot] = 2;
+    const previous = withSaveVersion(world, 37);
+
+    const loaded = deserialize(previous);
+    const restoredSlot = loaded.rides.idToSlot[rideId];
+    expect(loaded.rides.cols.stationStyle[restoredSlot]).toBe(0);
+    expect(loaded.rides.cols.typeId[restoredSlot]).toBe(RideType.MerryGoRound);
+    expect(loaded.rides.cols.rideX[restoredSlot]).toBe(8);
+    expect(deserialize(serialize(world)).rides.cols.stationStyle[slot]).toBe(2);
+  });
+
   it('writes the current version with climate metadata', () => {
-    expect(SAVE_VERSION).toBe(37);
+    expect(SAVE_VERSION).toBe(38);
     const sim = new Simulation({ seed: 1, width: 8, height: 8 });
     sim.world.weather.climate = Climate.Cold;
     expect(spawnStaff(sim.world, StaffKind.Security)).toBe(true);
@@ -246,7 +261,7 @@ describe('save', () => {
     const bytes = serialize(sim.world);
     const headerLength = new DataView(bytes.buffer).getUint32(4, true);
     const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headerLength)));
-    expect(header.version).toBe(37);
+    expect(header.version).toBe(SAVE_VERSION);
     expect(header.weather.climate).toBe(Climate.Cold);
     const restored = deserialize(bytes);
     expect(restored.weather.climate).toBe(Climate.Cold);
@@ -1157,7 +1172,7 @@ describe('save: version 4 migration', () => {
           .arrays()
           .slice(
             0,
-            -5 - RIDE_COLUMNS_ADDED_IN_V10 - RIDER_HISTORY_WINDOWS - RIDE_COLUMNS_ADDED_IN_V37 - 1,
+            -5 - RIDE_COLUMNS_ADDED_IN_V10 - RIDER_HISTORY_WINDOWS - RIDE_COLUMNS_ADDED_IN_V37 - 2,
           ),
         world.track.pieces.arrays(),
         world.track.rideTables(),

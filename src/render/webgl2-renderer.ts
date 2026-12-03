@@ -1,4 +1,5 @@
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
+import { terrainMaterial } from '../sim/map/styles';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import {
   SNAPSHOT_STRIDE,
@@ -12,7 +13,7 @@ import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
-import { SCENERY_BY_ID, isWallScenery } from '../sim/map/scenery';
+import { SCENERY_BY_ID } from '../sim/map/scenery';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import {
   terrainEdgeFace,
@@ -42,7 +43,6 @@ import {
   pathAdditionView,
   flowerBedGroundZ,
   sceneryBox,
-  sceneryGroundZ,
 } from './ground-anchor';
 import { spriteAnchorScreenShift } from './ground-anchor';
 import {
@@ -113,7 +113,11 @@ import {
   rideHutFacingForFootprint,
   rideHutSpriteKey,
   spriteViewName,
-  terrainCliffSpriteName,
+  terrainTileAppearance,
+  terrainTileCliffSprite,
+  sceneryDepthTile,
+  sceneryDrawZ,
+  scenerySpriteFrame,
   scenerySpriteName,
   placedSceneryKey,
   wallSpriteName,
@@ -1136,7 +1140,7 @@ export class WebGL2Renderer implements Renderer {
       this.appendGrounds(snapshot, map, camera, viewportWidth, viewportHeight);
       this.appendPathElements(map, camera, viewportWidth, viewportHeight);
       this.appendPathGhosts(map, camera, viewportWidth, viewportHeight);
-      this.appendSceneryElements(map, camera, viewportWidth, viewportHeight);
+      this.appendSceneryElements(map, camera, viewportWidth, viewportHeight, snapshot.tick);
       this.appendParkFence(map, camera, viewportWidth, viewportHeight);
       this.appendTrenches(map, camera, viewportWidth, viewportHeight);
       this.appendLandOverlay(map, camera, viewportWidth, viewportHeight);
@@ -1626,6 +1630,7 @@ export class WebGL2Renderer implements Renderer {
       if (
         previous.heights[index] === next.heights[index] &&
         previous.surface[index] === next.surface[index] &&
+        previous.terrain?.[index] === next.terrain?.[index] &&
         previous.slope[index] === next.slope[index] &&
         (previous.waterLevel?.[index] ?? 0) === (next.waterLevel?.[index] ?? 0)
       )
@@ -2039,9 +2044,7 @@ export class WebGL2Renderer implements Renderer {
         3,
         corners,
       );
-      const surface = map.surface[index];
-      const terrainSurface =
-        surface === 1 ? 'sand' : surface === 4 ? 'dirt' : surface === 5 ? 'rock' : 'grass';
+      const appearance = terrainTileAppearance(map, index);
       const waterHeight = level - WATER_BANK.surfaceInset / 64;
       const tileCorners = terrainTileCorners(x, y, height, mask);
       for (const [start, end] of terrainShorelineSegments(
@@ -2055,7 +2058,7 @@ export class WebGL2Renderer implements Renderer {
           waterHeight * 64,
           (end.x - start.x) * TILE_UNITS,
           (end.y - start.y) * TILE_UNITS,
-          terrainCliffSpriteName(terrainSurface, 0),
+          terrainTileCliffSprite(appearance, 0),
           anchorKey(
             map,
             camera.rotation,
@@ -2202,8 +2205,8 @@ export class WebGL2Renderer implements Renderer {
     const ry = this.tileCoordinates[1];
     const height = map.heights[index];
     const surface = map.surface[index];
-    const terrainSurface =
-      surface === 1 ? 'sand' : surface === 4 ? 'dirt' : surface === 5 ? 'rock' : 'grass';
+    const appearance = terrainTileAppearance(map, index);
+    const terrainSurface = terrainMaterial(appearance).key;
     const mask = map.slope[index];
     const worldCorners = [
       (height + (mask & 1)) * 64,
@@ -2265,7 +2268,7 @@ export class WebGL2Renderer implements Renderer {
           bottom * 64,
           (face.end.x - face.start.x) * TILE_UNITS,
           (face.end.y - face.start.y) * TILE_UNITS,
-          terrainCliffSpriteName(terrainSurface, (direction + rotation) & 3),
+          terrainTileCliffSprite(appearance, (direction + rotation) & 3),
           // Cliff faces paint over the tile tops behind them in the ground cache.
           2 * (rx + ry) - height - bottom + 0.25,
           4,
@@ -2275,6 +2278,7 @@ export class WebGL2Renderer implements Renderer {
     const waterLevel = map.waterLevel?.[index] ?? 0;
     if (
       !meshesOnly &&
+      map.pathElements === undefined &&
       !waterIntersectsTerrainTile(waterLevel, mask, height) &&
       (surface === 3 || surface === 6)
     )
@@ -2552,7 +2556,7 @@ export class WebGL2Renderer implements Renderer {
         pathElementSprite(ghost.flags, ghost.surface, camera.rotation),
         depth,
       );
-      for (const rail of queueRailSprites(ghost.flags, camera.rotation))
+      for (const rail of queueRailSprites(ghost.flags, camera.rotation, ghost.surface))
         this.append(
           worldX,
           worldY,
@@ -2685,7 +2689,7 @@ export class WebGL2Renderer implements Renderer {
         )
       ) {
         this.append(worldX, worldY, z, 40, 26, sprite, depth);
-        for (const rail of queueRailSprites(flags, camera.rotation))
+        for (const rail of queueRailSprites(flags, camera.rotation, paths[o + 5]!))
           this.append(worldX, worldY, z, 40, 26, rail.sprite, depth);
       }
       if ((flags & (PathFlag.Bin | PathFlag.Bench | PathFlag.Lamp | PathFlag.Shelter)) !== 0) {
@@ -2730,6 +2734,7 @@ export class WebGL2Renderer implements Renderer {
     camera: Camera,
     viewportWidth: number,
     viewportHeight: number,
+    tick: number,
   ): void {
     const items = map.sceneryElements;
     const count = Math.min(map.sceneryCount ?? 0, items ? items.length / 5 : 0);
@@ -2740,16 +2745,26 @@ export class WebGL2Renderer implements Renderer {
       const y = items[offset + 1];
       const tile = y * map.width + x;
       const flags = items[offset + 3]!;
-      const wall = isWallScenery(items[offset + 4]!);
-      const z = wall
-        ? map.heights[tile]! * Z_STEP
-        : sceneryGroundZ(map.heights[tile]!, map.slope[tile]!, camera.rotation);
       const item = SCENERY_BY_ID[items[offset + 4]];
       if (!item) continue;
+      const ground = map.heights[tile]!;
+      const base = items[offset + 2]!;
+      const groundSlope = map.slope[tile]!;
+      const slope = base > ground + Number(groundSlope !== 0) ? 0 : groundSlope;
+      const z = sceneryDrawZ(item, ground, groundSlope, base, camera.rotation);
       const box = sceneryBox(item);
       const worldX = x * TILE_UNITS + TILE_UNITS / 2;
       const worldY = y * TILE_UNITS + TILE_UNITS / 2;
-      const depth = anchorKey(map, camera.rotation, worldX, worldY, z);
+      const [depthX, depthY] = sceneryDepthTile(item, x, y, flags, camera.rotation, map);
+      const depth = anchorKey(
+        map,
+        camera.rotation,
+        (depthX + 0.5) * TILE_UNITS,
+        (depthY + 0.5) * TILE_UNITS,
+        z,
+      );
+      const key = placedSceneryKey(item, x, y, flags, slope, camera.rotation);
+      const frame = scenerySpriteFrame(tick, spritePages.resolve(key)?.frames.length ?? 0);
       project(worldX, worldY, z, map.width, map.height, camera.rotation, this.projected);
       const spriteHeight = box.height;
       if (
@@ -2770,9 +2785,7 @@ export class WebGL2Renderer implements Renderer {
         z,
         box.width,
         spriteHeight,
-        wall
-          ? wallSpriteName(item.sprite, flags, map.slope[tile]!, camera.rotation)
-          : placedSceneryKey(item, x, y, flags, map.slope[tile]!, camera.rotation),
+        frame === 0 ? key : `${key}#${frame}`,
         depth,
       );
     }
@@ -2875,7 +2888,13 @@ export class WebGL2Renderer implements Renderer {
             z,
             30,
             28,
-            rideHutSpriteKey(type, part as 'entrance' | 'exit', facing, camera.rotation),
+            rideHutSpriteKey(
+              type,
+              part as 'entrance' | 'exit',
+              facing,
+              camera.rotation,
+              snapshot.rideInfo[o + RideInfo.StationStyle],
+            ),
             depth,
           );
         }

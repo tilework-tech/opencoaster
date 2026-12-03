@@ -123,6 +123,7 @@ describe('scenery placement result', () => {
   it('blocks path movement only across the wall edge', () => {
     const world = new World({ seed: 8, width: 12, height: 12 });
     const map = world.map;
+    map.fillFlat(0);
     map.ownership.fill(0);
     const tile = map.index(4, 4);
     map.ownership[tile] = OWNED;

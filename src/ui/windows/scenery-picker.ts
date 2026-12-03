@@ -10,7 +10,10 @@ import {
 } from '../../sim/map/scenery';
 import type { SceneryDefinition, SceneryCategory } from '../../sim/map/scenery';
 import { spritePages } from '../../render/sprite-pages';
-import { placedSceneryKey, wallSpriteName } from '../../render/world-art';
+import { placedSceneryKey } from '../../render/world-art';
+import { WORLD_THEMES } from '../../sim/map/scenery/themes/world';
+import { sceneryThemeResearchId } from '../../sim/research/scenery-research';
+import type { Snapshot } from '../../worker/snapshot';
 
 /** CSS pixels of the square thumbnail canvas. */
 const THUMBNAIL_SIZE = 56;
@@ -23,21 +26,31 @@ export interface SceneryEntry {
 /** Catalog items of one browse group, in catalog order. */
 export function sceneryInGroup(category: SceneryCategory): SceneryEntry[] {
   return SCENERY_CATALOG.flatMap((definition) =>
-    definition.category === category ? [{ index: definition.id, definition }] : [],
+    definition.category === category && !definition.theme
+      ? [{ index: definition.id, definition }]
+      : [],
+  );
+}
+
+/** Every piece in a named theme, in catalog order. */
+export function sceneryInTheme(theme: string): SceneryEntry[] {
+  return SCENERY_CATALOG.flatMap((definition) =>
+    definition.theme === theme ? [{ index: definition.id, definition }] : [],
   );
 }
 
 /** Atlas key of the picture a menu card shows for an item at a camera rotation. */
 export function sceneryThumbnailKey(definition: SceneryDefinition, rotation: number): string {
-  return isWallScenery(definition.id)
-    ? wallSpriteName(definition.sprite, 0, 0, rotation)
-    : placedSceneryKey(definition, 0, 0, 0, 0, rotation);
+  return placedSceneryKey(definition, 0, 0, 0, 0, rotation);
 }
 
 /** Whether the Rotate control changes how a piece is placed or looks. */
 export function sceneryRotates(item: SceneryItem): boolean {
   const definition = SCENERY_BY_ID[item];
-  return !!definition && (isWallScenery(item) || definition.directional === true);
+  return (
+    !!definition &&
+    (isWallScenery(item) || definition.directional === true || !!definition.footprint)
+  );
 }
 
 export function sceneryTooltip(definition: SceneryDefinition): string {
@@ -78,7 +91,10 @@ function drawThumbnail(canvas: HTMLCanvasElement, key: string): boolean {
  * Place-scenery pane: group buttons, a grid of picture cards for the chosen group, and a line
  * describing the selected piece. Picking a card arms that item for the Scenery tool.
  */
-export function buildSceneryPicker(ctx: UiContext, pane: HTMLElement): { update(): void } {
+export function buildSceneryPicker(
+  ctx: UiContext,
+  pane: HTMLElement,
+): { update(snapshot?: Snapshot | null): void } {
   pane.classList.add('scenery-pane');
   const groups = element('div', 'scenery-groups');
   groups.setAttribute('role', 'group');
@@ -94,6 +110,36 @@ export function buildSceneryPicker(ctx: UiContext, pane: HTMLElement): { update(
   rotate.setAttribute('aria-label', 'Rotate scenery piece');
   rotate.addEventListener('click', () => ctx.actions.rotatePiece());
 
+  const themeSelect = element('select', 'ride-mode-select');
+  const themeLabel = element('label', 'stat-row');
+  themeLabel.append(element('span', 'stat-label', 'Scenery theme'), themeSelect);
+  const generalOption = element('option', undefined, 'General scenery');
+  generalOption.value = '';
+  themeSelect.append(generalOption);
+  for (const theme of WORLD_THEMES) {
+    const option = element('option', undefined, theme.label);
+    option.value = theme.id;
+    themeSelect.append(option);
+  }
+  const height = element('input', 'count-input');
+  height.type = 'number';
+  height.min = '0';
+  height.max = '30';
+  height.value = '0';
+  const heightRow = element('label', 'stat-row scenery-piece-option');
+  heightRow.append(element('span', 'stat-label', 'Height above ground'), height);
+  height.addEventListener('change', () => {
+    height.value = String(Math.max(0, Math.min(30, Math.floor(Number(height.value) || 0))));
+    ctx.actions.setSceneryHeight(Number(height.value));
+  });
+  const text = element('input', 'ride-mode-select');
+  text.type = 'text';
+  text.maxLength = 48;
+  const textRow = element('label', 'stat-row scenery-piece-option');
+  textRow.append(element('span', 'stat-label', 'Sign text'), text);
+  text.addEventListener('input', () => ctx.actions.setSceneryText(text.value));
+
+  let lockedThemes = new Set<number>();
   let category = SCENERY_GROUPS[0]!.category;
   let selected: SceneryItem = SceneryItem.OakTree;
   const cards: Array<{
@@ -105,6 +151,10 @@ export function buildSceneryPicker(ctx: UiContext, pane: HTMLElement): { update(
   let stamp = '';
 
   const choose = (entry: SceneryEntry): void => {
+    if (entry.index !== selected) {
+      height.value = entry.definition.roof ? '3' : '0';
+      ctx.actions.setSceneryHeight(Number(height.value));
+    }
     selected = entry.index;
     ctx.actions.setSceneryItem(entry.index);
     refreshSelection();
@@ -115,6 +165,8 @@ export function buildSceneryPicker(ctx: UiContext, pane: HTMLElement): { update(
       card.button.setAttribute('aria-pressed', String(card.entry.index === selected));
     const definition = SCENERY_BY_ID[selected]!;
     detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}`;
+    heightRow.hidden = !definition.edgeWall && !definition.roof;
+    textRow.hidden = !definition.sign;
     const turns = sceneryRotates(selected);
     rotate.disabled = !turns;
     rotate.title = turns ? 'Turn the piece before placing it.' : 'Looks the same from every side.';
@@ -126,7 +178,19 @@ export function buildSceneryPicker(ctx: UiContext, pane: HTMLElement): { update(
       groupButton.setAttribute('aria-pressed', String(value === next));
     cards.length = 0;
     grid.replaceChildren();
-    for (const entry of sceneryInGroup(next)) {
+    const themeId = themeSelect.value;
+    groups.hidden = themeId !== '';
+    const theme = WORLD_THEMES.find(({ id }) => id === themeId);
+    if (theme && lockedThemes.has(sceneryThemeResearchId(theme))) {
+      detail.textContent = `Research ${theme.label} to build these pieces.`;
+      heightRow.hidden = true;
+      textRow.hidden = true;
+      rotate.disabled = true;
+      ctx.actions.setSceneryItem(-1);
+      return;
+    }
+    const entries = theme ? sceneryInTheme(theme.id) : sceneryInGroup(next);
+    for (const entry of entries) {
       const card = element('button', 'ride-card scenery-card');
       card.type = 'button';
       card.dataset.sceneryItem = String(entry.index);
@@ -161,12 +225,24 @@ export function buildSceneryPicker(ctx: UiContext, pane: HTMLElement): { update(
   }
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
-  pane.append(groups, grid, footer);
+  themeSelect.addEventListener('change', () => showGroup(category));
+  pane.append(themeLabel, groups, grid, heightRow, textRow, footer);
   showGroup(category);
 
   return {
     /** Draws card pictures once their atlas pages are loaded, and again when the view turns. */
-    update() {
+    update(snapshot) {
+      const ids = snapshot?.research.lockedSceneryThemes;
+      if (ids && (ids.length !== lockedThemes.size || ids.some((id) => !lockedThemes.has(id)))) {
+        lockedThemes = new Set(ids);
+        for (const [index, theme] of WORLD_THEMES.entries())
+          themeSelect.options[index + 1]!.textContent = lockedThemes.has(
+            sceneryThemeResearchId(theme),
+          )
+            ? `${theme.label} (research required)`
+            : theme.label;
+        showGroup(category);
+      }
       const next = `${ctx.actions.camera().rotation}:${spritePages.version}:${category}`;
       if (next === stamp) return;
       let complete = true;

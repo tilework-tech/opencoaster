@@ -50,6 +50,7 @@ export interface MapMessage {
   entranceY: number;
   heights: Uint8Array;
   surface: Uint8Array;
+  terrain: Uint8Array;
   /** Corner mask per tile (bit c set when corner c is one level above `heights`). */
   slope: Uint8Array;
   waterLevel: Uint8Array;
@@ -61,6 +62,8 @@ export interface MapMessage {
   /** Five ints per scenery element: tile x, tile y, base level, rotation, catalog item. */
   sceneryElements: Int32Array;
   sceneryCount: number;
+  /** Custom sign labels keyed by index in the packed scenery records. */
+  scenerySignText?: Readonly<Record<number, string>>;
 }
 
 export interface Stats {
