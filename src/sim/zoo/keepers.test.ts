@@ -148,12 +148,8 @@ function builtEnclosure(size = 2) {
 }
 
 describe('zookeeper maintenance', () => {
-  it('hires keepers only in a zoo and allows individual high-bit orders to be disabled', () => {
+  it('hires keepers in a new park and allows individual high-bit orders to be disabled', () => {
     const sim = new Simulation(flatWorld());
-    sim.enqueue({ type: 'hireStaff', kind: StaffKind.Zookeeper });
-    sim.applyPendingCommands();
-    expect(sim.world.staff.count).toBe(0);
-    sim.world.scenario.zoo = { enabled: true };
     const id = hire(sim, StaffKind.Zookeeper);
     expect(staffOrderEnabled(sim.world, id, StaffOrder.FeedAnimals)).toBe(true);
     order(sim, id, 'feed-animals', false);

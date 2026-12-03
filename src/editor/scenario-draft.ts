@@ -172,7 +172,8 @@ export function readDraft(text: string): ScenarioDraft {
     research: {
       // Older scenario files implicitly unlock themes absent from both research lists.
       availableItemIds: [...def.availableItemIds, ...THEME_IDS.filter((id) => !assigned.has(id))],
-      inventions: def.inventions,
+      // Keep named Zoo research in the scenario document until the next parse.
+      inventions: document.research?.inventions ?? [],
     },
   };
   scenarioFromDraft(draft);
