@@ -10,6 +10,8 @@ export interface TrackLook {
   gauge: number;
   railSize: number;
   rail: Material;
+  /** Railbed height above the car path, in tiles. */
+  railRise?: number;
   /** Single central box under the rails (steel-style track). */
   spine?: { width: number; depth: number; drop: number; mat: Material };
   /** Floor and sloped walls of a sled channel, measured from the shared centre line. */
@@ -43,6 +45,18 @@ export const TRACK_LOOKS: Record<TrackArt, TrackLook> = {
     tie: { mat: mat('steel'), spacing: 0.125, halfWidth: 0.125, thickness: 0.03 },
     station: { roof: mat('blue'), pillar: mat('white'), trim: mat('red') },
     brake: mat('red'),
+    blockBrake: mat('yellow'),
+    chain: mat('steel'),
+  },
+  suspended: {
+    gauge: 0.09,
+    railSize: 0.035,
+    rail: mat('foam'),
+    railRise: 0.25,
+    spine: { width: 0.09, depth: 0.058, drop: -0.055, mat: mat('purple') },
+    tie: { mat: mat('steel'), spacing: 0.125, halfWidth: 0.115, thickness: 0.03 },
+    station: { roof: mat('purple'), pillar: mat('blue'), trim: mat('foam') },
+    brake: mat('orange'),
     blockBrake: mat('yellow'),
     chain: mat('steel'),
   },
@@ -91,6 +105,14 @@ export interface SupportLook {
   size: number;
 }
 
+function tube(color: string, size: number, brace = 'steel'): SupportLook {
+  return { kind: 'tube', mat: mat(color), brace: mat(brace), half: 0, size };
+}
+
+function bent(color: string, brace: string, half: number, size: number): SupportLook {
+  return { kind: 'bent', mat: mat(color), brace: mat(brace), half, size };
+}
+
 export const SUPPORT_LOOKS: Record<CoasterFamily, SupportLook> = {
   wood: { kind: 'bent', mat: mat('timber'), brace: mat('wood'), half: 0.14, size: 0.055 },
   steel: { kind: 'tube', mat: mat('white'), brace: mat('steel'), half: 0.1, size: 0.075 },
@@ -105,4 +127,26 @@ export const SUPPORT_LOOKS: Record<CoasterFamily, SupportLook> = {
   whirlpool: { kind: 'tube', mat: mat('pink'), brace: mat('blue'), half: 0.11, size: 0.06 },
   boardwalk: { kind: 'bent', mat: mat('timber'), brace: mat('white'), half: 0.16, size: 0.047 },
   alpine: { kind: 'bent', mat: mat('blue'), brace: mat('white'), half: 0.14, size: 0.06 },
+  'iron-vortex': tube('steel', 0.09, 'red'),
+  cloudbreaker: tube('blue', 0.105, 'white'),
+  'horizon-giant': tube('timber', 0.125, 'yellow'),
+  'cliff-plunge': tube('red', 0.1, 'white'),
+  highstep: tube('green', 0.08, 'steel'),
+  'night-talon': bent('purple', 'steel', 0.22, 0.067),
+  'canopy-swing': bent('green', 'timber', 0.23, 0.061),
+  'lantern-gliders': bent('yellow', 'steel', 0.18, 0.045),
+  crosswind: bent('red', 'white', 0.21, 0.052),
+  'kite-switchback': bent('blue', 'foam', 0.17, 0.05),
+  'rail-pulse': bent('steel', 'pink', 0.2, 0.072),
+  'sunray-flight': bent('blue', 'yellow', 0.23, 0.063),
+  'starboard-glide': tube('blue', 0.067, 'foam'),
+  'axis-shift': tube('steel', 0.11, 'yellow'),
+  'ribbon-roll': tube('purple', 0.057, 'white'),
+  'pinwheel-dash': tube('pink', 0.052, 'yellow'),
+  'timber-turnabout': bent('timber', 'red', 0.14, 0.057),
+  'estuary-run': bent('green', 'wood', 0.15, 0.06),
+  'pocket-sled': tube('orange', 0.051, 'steel'),
+  'magline-loop': tube('red', 0.071, 'purple'),
+  'pressure-spike': tube('white', 0.103, 'orange'),
+  'echo-drop': tube('steel', 0.083, 'blue'),
 };

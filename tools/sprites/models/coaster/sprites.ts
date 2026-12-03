@@ -4,12 +4,13 @@ import {
   artPieces,
 } from '../../../../src/render/coaster-art';
 import { rotateOffset } from '../../../../src/render/projection';
-import { renderMesh } from '../../raster';
+import { renderMesh, TRANSPARENT } from '../../raster';
 import { clipMesh, rotateMesh, translateMesh } from '../../mesh';
 import { isVerticalPiece } from '../../../../src/sim/track/piece-rules';
 import type { Mesh } from '../../mesh';
 import type { SpriteDef } from '../../output';
 import { CAR_BANK_NAMES, CAR_HEADINGS, CAR_PITCH_NAMES } from './cars';
+import { TRACK_LOOKS } from './families';
 import { COASTER_MODELS } from './family-models';
 import { CHAIN_FRAMES, trackPieceMesh, variantsOf } from './track';
 
@@ -17,6 +18,12 @@ if (CHAIN_FRAMES !== RENDER_CHAIN_FRAMES)
   throw new Error('Chain animation length differs between the renderer and the sprite tool');
 
 const ONE_TILE = { width: 1, height: 1 };
+const EMPTY_CELL = {
+  width: 2,
+  height: 2,
+  anchor: { x: 1, y: 1 },
+  pixels: new Uint8Array(4).fill(TRANSPARENT),
+};
 /** Tiles a vertical column's cross-section reaches past the edge it stands on. */
 const VERTICAL_OVERHANG = 0.25;
 
@@ -32,7 +39,9 @@ export function coasterSprites(): SpriteDef[] {
         );
         // Vertical track stands on a tile edge, so its cells keep the half of the column that
         // overhangs the tile.
-        const margin = isVerticalPiece(piece) ? VERTICAL_OVERHANG : 0;
+        const margin = isVerticalPiece(piece)
+          ? VERTICAL_OVERHANG + (TRACK_LOOKS[art].railRise ?? 0)
+          : 0;
         piece.footprint.forEach((cell, index) => {
           for (let view = 0; view < 4; view++) {
             const [centreX, centreY] = rotateOffset(cell.i, cell.j, view as 0 | 1 | 2 | 3);
@@ -50,11 +59,12 @@ export function coasterSprites(): SpriteDef[] {
                 ),
               ),
             );
-            if (cells.every((mesh) => mesh.length === 0)) return;
+            // Raised rails can leave a footprint cell of the original car path empty.
+            if (!TRACK_LOOKS[art].railRise && cells.every((mesh) => mesh.length === 0)) return;
             out.push({
               key: `rides/coaster/${art}/track/${piece.name}${variant}/view-${view}/cell-${index}`,
               frames: cells.map((mesh, phase) =>
-                renderMesh(mesh, { continuedBy: shift(turned[phase]) }),
+                mesh.length ? renderMesh(mesh, { continuedBy: shift(turned[phase]) }) : EMPTY_CELL,
               ),
               footprint: ONE_TILE,
             });

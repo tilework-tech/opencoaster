@@ -232,6 +232,9 @@ export function trackPieceMesh(
 ): Mesh {
   const look = TRACK_LOOKS[art];
   const frames = pieceFrames(piece);
+  if (look.railRise) {
+    for (const frame of frames) frame.position = offsetPoint(frame, 0, look.railRise);
+  }
   const mesh = bodyMesh(frames, look);
   if (variant === '+chain') mesh.push(...chainMesh(frames, look, chainPhase));
   if (variant === '+brake') mesh.push(...brakeMesh(frames, look, false));

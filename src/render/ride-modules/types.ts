@@ -9,6 +9,8 @@ export interface TrackRideArt {
   track: string;
   car: string;
   support?: string;
+  /** Rail offset from the vehicle path along the local up axis, in world units. */
+  railRise?: number;
   carFrames: 'bank' | 'passengers' | 'heading';
   seatedRiders: boolean;
   variants?: number;
