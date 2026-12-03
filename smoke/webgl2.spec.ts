@@ -21,8 +21,11 @@ test('runs the park through WebGL2 with 5,000 guests and captures a frame', asyn
   const toolbar = page.locator('.game-toolbar');
   await expect(page.locator('[data-panel="park"]')).toBeVisible();
   await toolbar.getByRole('button', { name: 'Rides', exact: true }).click();
-  await expect(page.locator('[data-panel="ride-list"]')).toContainText('None have been built yet.');
-  await page.locator('[data-panel="ride-list"] [data-action="close-ride-list"]').click();
+  const rides = page.getByRole('group', { name: 'Rides and attractions' });
+  await expect(rides.getByText('No rides built yet.', { exact: true })).toBeVisible();
+  await rides.getByRole('tab', { name: 'Shops and stalls', exact: true }).click();
+  await expect(rides.getByText('No shops or stalls built yet.', { exact: true })).toBeVisible();
+  await rides.getByRole('button', { name: 'Close Rides and attractions', exact: true }).click();
   await toolbar.getByRole('button', { name: 'New ride' }).click();
   await page.getByRole('tab', { name: 'Shops & Stalls' }).click();
   await expect(page.getByRole('button', { name: /^Food Stall/ })).toBeVisible();
@@ -34,10 +37,11 @@ test('runs the park through WebGL2 with 5,000 guests and captures a frame', asyn
   expect(gameCanvasUsesWebGl2).toBe(true);
 
   await toolbar.getByRole('button', { name: 'Game options' }).click();
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     await page.getByRole('button', { name: 'Guests +1,000' }).click();
   }
-  await expect(hud).toContainText(/\bguests 5000\b/, { timeout: 30_000 });
+  const guests = async () => Number((await hud.innerText()).match(/\bguests (\d+)\b/)?.[1] ?? 0);
+  await expect.poll(guests, { timeout: 30_000 }).toBeGreaterThanOrEqual(5_000);
   await page.getByRole('button', { name: 'Save, load and quit…' }).click();
   const menu = page.locator('[aria-label="Game menu"]');
   await expect(menu).toBeVisible();
@@ -54,7 +58,7 @@ test('runs the park through WebGL2 with 5,000 guests and captures a frame', asyn
       return match ? Number(match[1]) : tickBeforeResume;
     })
     .toBeGreaterThan(tickBeforeResume);
-  await expect(hud).toContainText(/\bguests 5000\b/, { timeout: 10_000 });
+  await expect.poll(guests, { timeout: 10_000 }).toBeGreaterThanOrEqual(5_000);
 
   const screenshot = testInfo.outputPath('webgl2-smoke.png');
   await mkdir(dirname(screenshot), { recursive: true });

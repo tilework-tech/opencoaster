@@ -268,16 +268,24 @@
 .ui-window {
   --body: #c8c4b2;
   --title: #5a6f8c;
+  --window-bottom-inset: calc(var(--status-h) + env(safe-area-inset-bottom) + 4px);
+  --window-top: clamp(
+    calc(env(safe-area-inset-top) + var(--toolbar-h)),
+    var(--y, 60px),
+    calc(100dvh - var(--window-bottom-inset) - 160px)
+  );
   position: absolute;
   left: var(--x, 40px);
-  top: max(var(--y, 60px), calc(env(safe-area-inset-top) + var(--toolbar-h)));
+  top: var(--window-top);
   width: var(--w, 340px);
   height: var(--h, auto);
   max-width: calc(100vw - 8px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - var(--toolbar-h) - var(--status-h) - 16px);
+  max-height: calc(
+    100dvh - max(var(--toolbar-h) + 12px, var(--window-top)) - var(--window-bottom-inset)
+  );
   pointer-events: auto;
   border: 2px solid;
   border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
@@ -2384,12 +2392,6 @@
   background: #f4e0b1;
   color: #4d2918;
   font-weight: 700;
-}
-
-@media (min-width: 700px) {
-  .ui-window[data-panel^='buy-animal'] {
-    max-height: calc(100dvh - var(--y, 60px) - var(--status-h) - 4px);
-  }
 }
 
 @media (max-width: 699px) {

@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
+import {
+  centreOnTile,
+  startStarterPark,
+  starterScenario,
+  toolbarAction,
+} from '../e2e/support/park';
 
 const PIXEL_NEIGHBOURS = [-1, 1, 0, 0] as const;
 const PIXEL_ROW_OFFSETS = [0, 0, -1, 1] as const;
@@ -72,9 +78,7 @@ async function assertTerrainPixels(canvasScreenshot: Buffer): Promise<void> {
 
 test('captures the WebGL2 starter park terrain', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New game' }).click();
-  await page.locator('section').getByRole('button', { name: 'Start', exact: true }).click();
+  await startStarterPark(page);
   await expect(page.locator('.hud')).toContainText('WebGL2', { timeout: 20_000 });
   await page.getByRole('button', { name: 'Close Park' }).click();
   await page.getByRole('button', { name: 'Game options' }).click();
@@ -84,17 +88,14 @@ test('captures the WebGL2 starter park terrain', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'Game options' }).click();
   const pause = page.getByRole('button', { name: 'Pause' });
   if (await pause.isVisible()) await pause.click();
-  await page.mouse.move(640, 400);
-  for (let i = 0; i < 4; i++) {
-    await page.mouse.wheel(0, 120);
-    await page.waitForTimeout(40);
-  }
-  await page.mouse.down();
-  await page.mouse.move(509, 378);
-  await page.mouse.up();
-  await page.mouse.move(640, 400);
-  await page.mouse.wheel(0, -120);
-  await page.waitForTimeout(1000);
+  const lake = starterScenario.terrain?.lakes[0];
+  if (!lake) throw new Error('Starter Park needs a lake for the terrain smoke test');
+  await centreOnTile(
+    page,
+    Math.floor((lake.x * starterScenario.mapWidth) / 100),
+    Math.floor((lake.y * starterScenario.mapHeight) / 100),
+  );
+  for (let i = 0; i < 4; i++) await toolbarAction(page, 'Zoom in');
   await page.screenshot({ path: testInfo.outputPath('terrain-starter-before.png') });
   const terrainCanvas = page.locator('#game');
   const withoutGridlines = await terrainCanvas.screenshot();
@@ -135,9 +136,9 @@ test('captures the WebGL2 starter park terrain', async ({ page }, testInfo) => {
   await pathSurfaces.getByRole('button', { name: 'Dirt', exact: true }).click();
   await expect(page.locator('.tool-status')).toHaveText('Surface: Dirt.');
   await page.getByRole('button', { name: 'Scenery', exact: true }).click();
-  const sceneryCategory = page.getByRole('combobox', { name: 'Scenery category' });
-  await sceneryCategory.selectOption({ label: 'Gardens' });
+  const sceneryCategory = page.getByRole('group', { name: 'Scenery category' });
+  await sceneryCategory.getByRole('button', { name: 'Flowers and planting', exact: true }).click();
   await expect(
-    page.getByRole('combobox', { name: 'Scenery item' }).locator('option'),
-  ).not.toHaveCount(0);
+    page.getByRole('group', { name: 'Scenery item' }).getByRole('button', { name: /^Flower bed,/ }),
+  ).toBeVisible();
 });
