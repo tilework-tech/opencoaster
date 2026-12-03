@@ -59,8 +59,7 @@ test('zoo controls follow the park flag and send build and animal commands', asy
   await importWorld(page, serialize(world));
   await expect(zoo).toBeVisible();
 
-  // Z0 publishes real animal rows. Supply the exhibit projection at the worker boundary
-  // until the owning workstreams can publish it. Commands still go to the real worker.
+  // Use a controlled exhibit and animal roster for the window actions in this UI test.
   await page.evaluate(
     ({ exhibit, species, tileId, mapSize }) => {
       const exhibitOf = new Uint16Array(mapSize);
@@ -355,9 +354,13 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     expect(loaded.animals.count).toBe(1);
     expect(loaded.keepers.assignments.get(0)).toEqual([1]);
     const gateTile = loaded.map.index(9, 11);
-    const gate = loaded.map.wallOnEdge(gateTile, 1, 4, 7);
-    expect(gate).toBeGreaterThanOrEqual(0);
-    expect(barrierIsGate(loaded.map.elData[gate]!)).toBe(true);
-    expect(gateIsOpen(loaded.map.elData[gate]!)).toBe(false);
+    const gateStates = [];
+    for (let el = loaded.map.firstElement(gateTile); el >= 0; el = loaded.map.nextElement(el)) {
+      if (loaded.map.elType[el] !== ElementType.Wall || (loaded.map.elFlags[el] & 3) !== 1)
+        continue;
+      const data = loaded.map.elData[el]!;
+      gateStates.push({ gate: barrierIsGate(data), open: gateIsOpen(data) });
+    }
+    expect(gateStates).toEqual([{ gate: true, open: false }]);
   });
 }
