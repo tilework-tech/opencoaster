@@ -57,7 +57,12 @@ export class StaffRoster {
     const signature = JSON.stringify(entries);
     if (signature === this.signature) return;
     this.signature = signature;
-    this.list.replaceChildren(...entries.map((entry) => this.row(entry)));
+    const empty = document.createElement('li');
+    empty.className = 'ui-help';
+    empty.textContent = 'No staff hired for this role.';
+    this.list.replaceChildren(
+      ...(entries.length ? entries.map((entry) => this.row(entry)) : [empty]),
+    );
   }
 
   private row(entry: RosterEntry): HTMLElement {

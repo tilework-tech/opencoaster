@@ -182,27 +182,26 @@ export function createRideSetup(deps: RideSetupDependencies) {
   raiseDesign.setAttribute('aria-keyshortcuts', 'PageUp');
   raiseDesign.addEventListener('click', () => adjustDesignHeight(1));
   designHeightControl.append(lowerDesign, designHeightLabel, raiseDesign);
-  ridePlacementPreview.parentElement?.append(designHeightControl);
 
+  const designPickerSelector = '[data-panel="ride-select"]';
   function isDesignControl(target: EventTarget | null): boolean {
-    return (
-      target instanceof Node &&
-      (rotateButton.contains(target) || designHeightControl.contains(target))
-    );
+    return target instanceof Element && target.closest(designPickerSelector) !== null;
   }
 
-  const designControls: HTMLElement[] = [rotateButton, designHeightControl];
-  for (const control of designControls) {
-    control.addEventListener('pointerleave', (event) => {
-      if (pendingDesign && !isDesignControl(event.relatedTarget)) rideHoverClear();
-    });
+  function attachDesignControls(container: HTMLElement): void {
+    container.append(designHeightControl);
+    container
+      .closest<HTMLElement>(designPickerSelector)
+      ?.addEventListener('pointerleave', (event) => {
+        if (pendingDesign && !isDesignControl(event.relatedTarget)) rideHoverClear();
+      });
   }
   /** The ride whose queue the player is being asked to build; its entrance is highlighted. */
   let queuePromptRideId: number | null = null;
   /** Snapshots left in which the prompt is shown again, after the ride feedback line has had its say. */
   let queuePromptRepeats = 0;
 
-  function chooseRideType(type: number): void {
+  function chooseRideType(type: number, keepRidePicker = false): void {
     pendingDesign = null;
     coasterPanel.rideType = type;
     ridePlacement = null;
@@ -218,7 +217,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     placementTowerHeight = DEFAULT_TOWER_HEIGHT;
     designRaise = 0;
     designHover = null;
-    gameUi.selectTool('ride');
+    gameUi.selectTool('ride', keepRidePicker);
     const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
     gameUi.setToolStatus(
       isShopCategory(def.category)
@@ -239,13 +238,13 @@ export function createRideSetup(deps: RideSetupDependencies) {
       gameUi.setToolStatus(refusal);
       return;
     }
-    chooseRideType(design.rideType);
+    chooseRideType(design.rideType, true);
     pendingDesign = design;
     gameUi.setToolStatus(designPlacementHint(design));
   }
 
   function designPlacementHint(design: TrackDesign): string {
-    return `${design.name} (${formatMoney(designCost(design))}). Choose the station tile. R rotates, Page Up and Page Down adjust height.`;
+    return `${design.name} (${formatMoney(designCost(design))}). Choose the station tile. R rotates. Page Up and Page Down adjust height.`;
   }
 
   function adjustDesignHeight(direction: -1 | 1): boolean {
@@ -722,21 +721,15 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const selectedDef = RIDE_CATALOG[coasterPanel.rideType];
     const placingStall = isShopCategory(selectedDef.category);
     const placingDesign = pendingDesign !== null && deps.selectedTool() === 'ride';
-    const rotateName = placingDesign
-      ? 'Rotate design'
-      : placingStall
-        ? 'Rotate stall'
-        : 'Rotate ride';
-    const rotateKey = placingDesign ? 'R' : 'T';
+    const rotateName = placingStall ? 'Rotate stall' : 'Rotate ride';
     rotateButton.hidden =
       ridePlacement !== null ||
       deps.selectedTool() !== 'ride' ||
-      (!placingDesign && !placingStall && selectedDef.footprint.length <= 1);
-    rotateButton.disabled = placingDesign && pendingRideCreation !== null;
-    const rotateLabel = `${rotateName} (${rotateKey})`;
+      placingDesign ||
+      (!placingStall && selectedDef.footprint.length <= 1);
+    const rotateLabel = `${rotateName} (T)`;
     if (rotateButton.getAttribute('aria-label') !== rotateLabel) {
       rotateButton.setAttribute('aria-label', rotateLabel);
-      rotateButton.setAttribute('aria-keyshortcuts', placingDesign ? 'R T' : 'T');
       rotateButton.textContent = rotateName;
     }
     designHeightControl.hidden = !placingDesign;
@@ -1208,6 +1201,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
   return {
     chooseRideType,
     chooseDesign,
+    selectedDesign: () => pendingDesign,
+    attachDesignControls,
     rotatePlacement,
     rotateDesign: () => pendingDesign !== null && rotatePlacement(),
     adjustDesignHeight,

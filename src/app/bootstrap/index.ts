@@ -238,6 +238,12 @@ export async function bootstrap(): Promise<void> {
     chooseDesign(design) {
       rideSetupState.current.chooseDesign(design);
     },
+    selectedDesign() {
+      return rideSetupState.current.selectedDesign();
+    },
+    attachDesignControls(container) {
+      rideSetupState.current.attachDesignControls(container);
+    },
     editTrack(rideId, pieceId) {
       // On a phone the construction window replaces the ride window rather than stacking on it.
       if (window.matchMedia(COMPACT_QUERY).matches) windows.close(`ride-${rideId}`);

@@ -6,7 +6,9 @@ import { actionHandler, exhibitId, integer, isRecord, ZooResult } from './action
 import type { ZooActionResult } from './action';
 import { arrivalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
-import { SPECIES_BY_ID } from './species';
+import { keeperAccessFor } from './map-keeper-access';
+import { SPECIES_BY_ID, speciesPairing } from './species';
+import type { SpeciesDef } from './species';
 
 type Arrival = {
   type: 'buyAnimal' | 'adoptAnimal';
@@ -28,6 +30,8 @@ export const enum AnimalResult {
   NotEscaped,
   AnimalEscaped,
   AnimalLimit,
+  KeeperGateRequired = 25,
+  IncompatibleSpecies,
 }
 
 function accepts(value: unknown): value is AnimalAction {
@@ -48,12 +52,36 @@ function accepts(value: unknown): value is AnimalAction {
   );
 }
 
-function acceptIntoExhibit(world: World, speciesId: number, exhibit: number): number {
+function acceptIntoExhibit(
+  world: World,
+  species: SpeciesDef,
+  exhibit: number,
+): number | ZooActionResult {
   const tile = arrivalTile(world, exhibit);
-  if (tile < 0 || world.exhibitMetadata.get(exhibit)?.quarantined)
-    return -AnimalResult.ExhibitUnavailable;
-  if (!availableAnimalSpace(world, SPECIES_BY_ID[speciesId]!, exhibit))
-    return -AnimalResult.ExhibitFull;
+  if (tile < 0 || world.exhibitMetadata.get(exhibit)?.quarantined) {
+    return {
+      code: AnimalResult.ExhibitUnavailable,
+      detail:
+        'Choose a closed exhibit with dry ground and no quarantine. Close any gaps with barriers.',
+    };
+  }
+  const { cols, count } = world.animals;
+  for (let slot = 0; slot < count; slot++) {
+    if (cols.exhibit[slot] !== exhibit) continue;
+    const resident = SPECIES_BY_ID[cols.species[slot]];
+    if (resident && speciesPairing(species, resident) === 'incompatible') {
+      return {
+        code: AnimalResult.IncompatibleSpecies,
+        detail: `${species.name} cannot share an exhibit with ${resident.name}. Choose a separate exhibit.`,
+      };
+    }
+  }
+  if (!availableAnimalSpace(world, species, exhibit)) {
+    return {
+      code: AnimalResult.ExhibitFull,
+      detail: 'Choose a larger exhibit or make room for another animal.',
+    };
+  }
   return tile;
 }
 
@@ -74,8 +102,18 @@ function acquire(world: World, action: Arrival): ZooActionResult {
   if (!zooResearchAvailable(world.research, speciesResearchId(species.id)))
     return { code: ZooResult.ResearchRequired };
   if (!world.animals.freeCount) return { code: AnimalResult.AnimalLimit };
-  const tile = acceptIntoExhibit(world, species.id, action.exhibitId);
-  if (tile < 0) return { code: -tile };
+  const tile = acceptIntoExhibit(world, species, action.exhibitId);
+  if (typeof tile !== 'number') return tile;
+  if (
+    !keeperAccessFor(world)
+      ?.gates()
+      .some(({ exhibitId }) => exhibitId === action.exhibitId)
+  ) {
+    return {
+      code: AnimalResult.KeeperGateRequired,
+      detail: 'Add a closed keeper gate facing a regular footpath at the same height.',
+    };
+  }
   const adopted = action.type === 'adoptAnimal';
   const price = adopted ? Math.floor(species.price / 2) : species.price;
   if (world.economy.cash < price) return { code: AnimalResult.InsufficientFunds };
@@ -102,8 +140,8 @@ function apply(world: World, action: AnimalAction): ZooActionResult {
   if (action.type === 'captureAnimal') {
     if (!escaped) return { code: AnimalResult.NotEscaped };
     // Capture moves an existing animal and therefore needs no free entity ID.
-    const tile = acceptIntoExhibit(world, species.id, action.exhibitId);
-    if (tile < 0) return { code: -tile };
+    const tile = acceptIntoExhibit(world, species, action.exhibitId);
+    if (typeof tile !== 'number') return tile;
     placeAnimal(world, slot, action.exhibitId, tile);
   } else {
     if (escaped) return { code: AnimalResult.AnimalEscaped };

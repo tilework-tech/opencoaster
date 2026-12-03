@@ -33,6 +33,17 @@ describe('.ocdesign files', () => {
     expect(parseDesign(JSON.parse(serializeDesign(loop)))).toEqual(loop);
   });
 
+  it('round-trips test ratings in v1 and ignores unusable optional ratings', () => {
+    const rated = { ...loop, ratings: { excitement: 433, intensity: 340, nausea: 122 } };
+    expect(parseDesign(serializeDesign(rated))).toEqual(rated);
+    expect(
+      parseDesign({
+        ...JSON.parse(serializeDesign(rated)),
+        ratings: { ...rated.ratings, nausea: -1 },
+      }),
+    ).toEqual(loop);
+  });
+
   it('reads the piece list as [name, mode] pairs', () => {
     expect(parseDesign(file({}))).toEqual({
       name: 'Garden Loop',

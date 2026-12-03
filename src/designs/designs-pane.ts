@@ -1,10 +1,12 @@
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { button, element, fileChooser } from '../ui/dom';
 import { formatMoney } from '../ui/format';
+import { icon } from '../ui/icons';
 import type { UiContext } from '../ui/ui-types';
 import type { Snapshot } from '../worker/snapshot';
-import { BUILTIN_DESIGNS } from './builtin';
-import { DESIGN_EXTENSION, parseDesign } from './format';
+import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from './builtin';
+import { designPreview } from './design-preview';
+import { DESIGN_EXTENSION, parseDesign, serializeDesign } from './format';
 import type { TrackDesign } from './format';
 import { designsRevision, loadDesigns, removeDesign, saveDesign } from './library';
 import { designCost, designRefusal } from './planner';
@@ -37,32 +39,107 @@ export function designsPane(
       }
     });
   }, DESIGN_EXTENSION);
+  const entries = new Map<HTMLButtonElement, TrackDesign>();
+  const savedRows = new Map<string, { content: string; item: HTMLElement }>();
+  const noSaved = element(
+    'p',
+    'ui-help',
+    'Save a finished coaster from its ride window to keep it here.',
+  );
+  const unavailable = element(
+    'p',
+    'ui-help',
+    'Research a coaster type to unlock its starter designs.',
+  );
+  const savedLocked = element(
+    'p',
+    'ui-help',
+    'Research the ride types used by your saved designs to build them.',
+  );
+  const controls = element('div', 'design-placement-controls');
+  const rotate = button(
+    'Rotate design',
+    () => ctx.actions.rotateConstruction(),
+    'ui-button build-action',
+  );
+  rotate.prepend(icon('rotateRight', 16));
+  rotate.setAttribute('aria-keyshortcuts', 'R T');
+  controls.append(rotate);
+  controls.hidden = true;
+  function updateSelection(): void {
+    const selected = ctx.currentTool() === 'ride' ? ctx.actions.selectedDesign() : null;
+    controls.hidden = selected === null;
+    for (const [card, design] of entries) {
+      const pressed = String(selected === design);
+      if (card.getAttribute('aria-pressed') !== pressed) card.setAttribute('aria-pressed', pressed);
+    }
+  }
   pane.append(
-    element('p', 'ui-help', 'Pick a design, then tap a tile you own for its station.'),
+    element(
+      'p',
+      'build-guide',
+      'Pick a design, then tap owned land for the station. R rotates. Page Up and Page Down adjust height. The site and test run can change ratings.',
+    ),
+    controls,
     element('h3', 'design-heading', 'Starter designs'),
     builtIn,
+    unavailable,
     element('h3', 'design-heading', 'Your designs'),
     saved,
+    savedLocked,
     button('Import design file', () => importer.click(), 'ui-button'),
     importer,
     status,
   );
+  ctx.actions.attachDesignControls(controls);
 
   function row(design: TrackDesign, removable: boolean): HTMLElement {
     const ride = RIDE_CATALOG[design.rideType];
     const item = element('div', 'design-row');
     item.dataset.designRide = String(design.rideType);
     const cost = formatMoney(designCost(design));
+    const { thumbnail, footprint, ratings: estimate } = designPreview(design);
+    const measured = removable ? design.ratings : BUILTIN_RATINGS[design.name];
+    const ratings = measured ?? estimate;
+    const ratingSource = measured ? 'Test ratings' : 'Estimated ratings';
     const build = button(
-      `${design.name}`,
-      () => ctx.actions.chooseDesign(design),
-      'ui-button design-build',
+      '',
+      () => {
+        ctx.actions.chooseDesign(design);
+        updateSelection();
+      },
+      'design-build',
     );
-    build.setAttribute('aria-label', `Build ${design.name}, ${ride.name}, ${cost}`);
-    item.append(
-      build,
-      element('span', 'design-meta', `${ride.name} · ${design.pieces.length} pieces · ${cost}`),
+    build.setAttribute(
+      'aria-label',
+      `Build ${design.name}, ${ride.name}, approximately ${cost}, ${footprint}, ${ratingSource}, excitement ${(ratings.excitement / 100).toFixed(2)}, intensity ${(ratings.intensity / 100).toFixed(2)}, nausea ${(ratings.nausea / 100).toFixed(2)}`,
     );
+    build.title = 'Select this design for placement';
+    const info = element('span', 'design-info');
+    const stats = element('span', 'design-stats');
+    for (const [label, value] of [
+      ['Excitement', ratings.excitement],
+      ['Intensity', ratings.intensity],
+      ['Nausea', ratings.nausea],
+    ] as const) {
+      const stat = element('span', 'design-stat');
+      stat.append(
+        element('b', undefined, (value / 100).toFixed(2)),
+        element('span', undefined, label),
+      );
+      stats.append(stat);
+    }
+    const site = element('span', 'design-site');
+    site.append(element('b', undefined, `≈ ${cost}`), element('span', undefined, footprint));
+    info.append(
+      element('strong', 'design-name', design.name),
+      element('span', 'design-type', `${ride.name} · ${ratingSource}`),
+      stats,
+      site,
+    );
+    build.append(thumbnail, info);
+    entries.set(build, design);
+    item.append(build);
     if (removable) {
       const remove = button(
         'Delete',
@@ -86,21 +163,32 @@ export function designsPane(
       if (shownRevision !== designsRevision()) {
         shownRevision = designsRevision();
         const designs = loadDesigns();
-        saved.replaceChildren(
-          ...(designs.length > 0
-            ? designs.map((design) => row(design, true))
-            : [
-                element(
-                  'p',
-                  'ui-help',
-                  'Save a finished coaster from its ride window to keep it here.',
-                ),
-              ]),
-        );
+        const names = new Set(designs.map(({ name }) => name));
+        for (const [name, { item }] of savedRows) {
+          if (names.has(name)) continue;
+          entries.delete(item.querySelector<HTMLButtonElement>('.design-build')!);
+          savedRows.delete(name);
+        }
+        const rows = designs.map((design) => {
+          const content = serializeDesign(design);
+          const existing = savedRows.get(design.name);
+          if (existing?.content === content) return existing.item;
+          if (existing)
+            entries.delete(existing.item.querySelector<HTMLButtonElement>('.design-build')!);
+          const item = row(design, true);
+          savedRows.set(design.name, { content, item });
+          return item;
+        });
+        saved.replaceChildren(...(rows.length ? rows : [noSaved]));
       }
       const unlocked = snapshot.research.unlockedRides;
       for (const item of pane.querySelectorAll<HTMLElement>('[data-design-ride]'))
         item.hidden = unlocked[Number(item.dataset.designRide)] !== 1;
+      unavailable.hidden = builtIn.querySelector('.design-row:not([hidden])') !== null;
+      savedLocked.hidden =
+        !saved.querySelector('.design-row') ||
+        saved.querySelector('.design-row:not([hidden])') !== null;
+      updateSelection();
     },
   };
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { hashWorld } from '../core/hash';
-import { flatWorld } from '../integration/fixtures';
+import { flatWorld, layPath } from '../integration/fixtures';
 import { Simulation } from '../core/simulation';
 import { TICKS_PER_WEEK } from '../economy/calendar';
 import { SceneryItem } from '../map/scenery';
@@ -8,20 +8,20 @@ import { LandMaterial } from '../map/styles';
 import { Funding } from '../research/research';
 import { parseScenarioFile } from '../scenario/scenario-file';
 import starter from '../scenario/scenarios/starter.json';
-import { BarrierId } from './barriers';
+import { BarrierId, withBarrierCondition } from './barriers';
 import { applyZooCommand } from './commands';
 import { renderedScenery, KEEPER_GATE_CLOSED, KEEPER_GATE_OPEN } from '../../render/barrier-art';
 import { extractMapData } from '../../worker/map-data';
 import { createSnapshot, writeSnapshot } from '../../worker/snapshot';
 import { zooView } from '../../ui/zoo-data';
 
-function buildEnclosure(sim: Simulation) {
-  for (let i = 3; i <= 6; i++) {
+function buildEnclosure(sim: Simulation, end = 6) {
+  for (let i = 3; i <= end; i++) {
     for (const [x, y, edge] of [
       [i, 3, 3],
-      [i, 6, 1],
+      [i, end, 1],
       [3, i, 2],
-      [6, i, 0],
+      [end, i, 0],
     ]) {
       sim.enqueue({
         type: 'zoo',
@@ -33,11 +33,61 @@ function buildEnclosure(sim: Simulation) {
   return sim.world.exhibits.exhibitOf(sim.world.map.index(4, 4));
 }
 
+it('refuses arrivals until a closed exhibit has a keeper gate facing a path', () => {
+  const world = flatWorld(12);
+  world.scenario.zoo = { enabled: true };
+  const id = buildEnclosure(new Simulation(world));
+  const cash = world.economy.cash;
+  const purchase = () => applyZooCommand(world, { type: 'buyAnimal', exhibitId: id, speciesId: 1 });
+  purchase();
+  expect(world.animals.count).toBe(0);
+  expect(world.economy.cash).toBe(cash);
+
+  applyZooCommand(world, { type: 'setGate', x: 4, y: 6, edge: 1, gate: true, open: false });
+  purchase();
+  expect(world.animals.count).toBe(0);
+  expect(world.economy.cash).toBe(cash);
+
+  layPath(world, [[4, 7]]);
+  purchase();
+  expect(world.animals.count).toBe(1);
+  expect(world.economy.cash).toBeLessThan(cash);
+});
+
+it('names conflicting residents while accepting species that can share an exhibit', () => {
+  const world = flatWorld(12);
+  world.scenario.zoo = { enabled: true };
+  const exhibitId = buildEnclosure(new Simulation(world), 8);
+  layPath(world, [[4, 9]]);
+  applyZooCommand(world, { type: 'setGate', x: 4, y: 8, edge: 1, gate: true, open: false });
+  const buy = (speciesId: number) =>
+    applyZooCommand(world, { type: 'buyAnimal', exhibitId, speciesId });
+  buy(1);
+  const cash = world.economy.cash;
+  buy(4);
+  expect(world.animals.count).toBe(1);
+  expect(world.economy.cash).toBe(cash);
+  expect(world.feedback.detail).toMatch(/American bison.*Plains zebra/i);
+  buy(3);
+  expect(world.animals.count).toBe(2);
+});
+
+it('reports how to correct a barrier or gate operation on an empty edge', () => {
+  const world = flatWorld(12);
+  world.scenario.zoo = { enabled: true };
+  const at = { x: 4, y: 4, edge: 1 };
+  applyZooCommand(world, { type: 'removeBarrier', ...at });
+  expect(world.feedback.detail).toMatch(/select.*existing barrier/i);
+  applyZooCommand(world, { type: 'setGate', ...at, gate: true, open: true });
+  expect(world.feedback.detail).toMatch(/add.*keeper gate/i);
+});
+
 it('publishes the live exhibit and its buildable walls before and after buying a resident', () => {
   const world = flatWorld(12);
   world.scenario.zoo = { enabled: true };
   const sim = new Simulation(world);
   const id = buildEnclosure(sim);
+  layPath(world, [[4, 7]]);
   expect(id).toBeGreaterThan(0);
   applyZooCommand(world, { type: 'setGate', x: 4, y: 6, edge: 1, gate: true, open: false });
 
@@ -77,6 +127,19 @@ it('publishes the live exhibit and its buildable walls before and after buying a
     zooView(snapshot)?.exhibits.find((exhibit) => exhibit.id === id)?.suitability;
   const initial = suitability();
   expect(initial).toEqual(expect.any(Number));
+  const wallTile = world.map.index(4, 6);
+  const wall = world.map.firstElement(wallTile);
+  const material = world.map.elData[wall];
+  world.map.setBarrierData(wallTile, wall, withBarrierCondition(material, 100));
+  const wornHash = hashWorld(world);
+  writeSnapshot(world, snapshot);
+  expect(hashWorld(world)).toBe(wornHash);
+  expect(zooView(snapshot)?.exhibits[0]).toMatchObject({
+    barrierRisks: [{ speciesId: 1, issue: 'worn' }],
+  });
+  world.map.setBarrierData(wallTile, wall, material);
+  writeSnapshot(world, snapshot);
+  expect(zooView(snapshot)?.exhibits[0]?.barrierRisks).toBeUndefined();
   sim.enqueue({
     type: 'zoo',
     action: { type: 'paintBiome', x0: 3, y0: 3, x1: 5, y1: 6, material: LandMaterial.SavannaGrass },
@@ -105,6 +168,8 @@ it('blocks zoo construction and purchases until their inventions complete', () =
   world.scenario.zoo = { enabled: true };
   const sim = new Simulation(world);
   const id = buildEnclosure(sim);
+  layPath(world, [[4, 7]]);
+  applyZooCommand(world, { type: 'setGate', x: 4, y: 6, edge: 1, gate: true, open: false });
   world.research.inventions = parseScenarioFile({
     ...starter,
     research: {},

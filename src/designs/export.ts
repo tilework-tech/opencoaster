@@ -25,7 +25,8 @@ export function exportDesign(snapshot: Snapshot, rideId: number, name: string): 
   const ride =
     info < 0 ? undefined : RIDE_CATALOG[snapshot.rideInfo[info + RideInfo.Type] as RideType];
   if (!ride?.usesTrack) throw new Error('Only a coaster or other tracked ride can be saved.');
-  const closed = (snapshot.rideInfo[info + RideInfo.Flags] & RideFlag.CircuitClosed) !== 0;
+  const flags = snapshot.rideInfo[info + RideInfo.Flags];
+  const closed = (flags & RideFlag.CircuitClosed) !== 0;
   const count = snapshot.rideInfo[info + RideInfo.TrackPieces];
   const pieces: SnapshotPiece[] = [];
   for (let row = 0; row < snapshot.tracks.count; row++) {
@@ -51,6 +52,14 @@ export function exportDesign(snapshot: Snapshot, rideId: number, name: string): 
       serializeDesign({
         name,
         rideType: ride.id as RideType,
+        ratings:
+          flags & RideFlag.Tested
+            ? {
+                excitement: snapshot.rideInfo[info + RideInfo.Excitement],
+                intensity: snapshot.rideInfo[info + RideInfo.Intensity],
+                nausea: snapshot.rideInfo[info + RideInfo.Nausea],
+              }
+            : undefined,
         pieces: ordered.map((p) => ({
           piece: PIECES_BY_ID[p.pieceType]!.name,
           mode: p.mode as PieceMode,

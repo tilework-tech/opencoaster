@@ -61,6 +61,7 @@ function draftWalls(map: MapData, placements: readonly WallPlacement[]): WallPre
     const tile = y * map.width + x;
     const base = map.heights[tile];
     let wall: Omit<WallPreview, 'valid'>;
+    let canApply = true;
     if (piece.type === 'placeScenery') {
       wall = {
         x,
@@ -82,6 +83,7 @@ function draftWalls(map: MapData, placements: readonly WallPlacement[]): WallPre
       const barrier =
         existing.get(wallKey(x, y, edge)) ??
         existing.get(wallKey(x + DIR_DX[edge], y + DIR_DY[edge], edge ^ 2));
+      canApply = !!barrier || !piece.open;
       wall = barrier
         ? { ...barrier, item: -1 - withGateState(-1 - barrier.item, piece.gate, piece.open) }
         : { x, y, edge, base, item: -1 - newBarrierData(BarrierId.Wood, piece.gate, piece.open) };
@@ -89,7 +91,7 @@ function draftWalls(map: MapData, placements: readonly WallPlacement[]): WallPre
     const ownership = map.ownership?.[wall.y * map.width + wall.x];
     return {
       ...wall,
-      valid: ownership === undefined || (ownership & (OWNED | RIGHTS_OWNED)) !== 0,
+      valid: canApply && (ownership === undefined || (ownership & (OWNED | RIGHTS_OWNED)) !== 0),
     };
   });
 }

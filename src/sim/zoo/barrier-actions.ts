@@ -14,6 +14,7 @@ import {
   BARRIER_CATALOG,
   BarrierId,
   barrierDefinition,
+  barrierIsGate,
   newBarrierData,
   withGateState,
 } from './barriers';
@@ -74,6 +75,10 @@ function existingBarrierAt(map: TileMap, tile: number, edge: number) {
   if (owner < 0) return null;
   const opposite = findBarrier(map, owner, edge ^ 2);
   return opposite < 0 ? null : { tile: owner, element: opposite, edge: edge ^ 2 };
+}
+
+function addsClosedGate(action: Extract<BarrierAction, { type: 'setGate' }>): boolean {
+  return action.gate && !action.open;
 }
 
 function gateEditResult(map: TileMap, tile: number, data: number, gate: boolean): ZooResult {
@@ -154,7 +159,12 @@ function placeBarrier(
 export const barrierActions = actionHandler(accepts, (world: World, action): ZooActionResult => {
   if (action.type === 'renameExhibit') {
     const metadata = world.exhibitMetadata.get(action.exhibitId);
-    if (!metadata || metadata.anchorTile === undefined) return { code: ZooResult.NotFound };
+    if (!metadata || metadata.anchorTile === undefined) {
+      return {
+        code: ZooResult.NotFound,
+        detail: 'Open a current exhibit from Zoo tools to rename it.',
+      };
+    }
     const name = action.name.replace(/\p{Cc}/gu, ' ').trim();
     if (name) metadata.name = name;
     else delete metadata.name;
@@ -169,10 +179,19 @@ export const barrierActions = actionHandler(accepts, (world: World, action): Zoo
     return placeBarrier(world, tile, edge, BARRIER_CATALOG[action.barrierId]);
 
   const existing = existingBarrierAt(map, tile, edge);
-  if (!existing) {
-    return action.type === 'setGate' && action.gate
-      ? placeBarrier(world, tile, edge, BARRIER_CATALOG[BarrierId.Wood], true, action.open)
-      : { code: ZooResult.NotFound, detail: 'There is no barrier on that edge.' };
+  if (!existing && action.type === 'setGate' && addsClosedGate(action))
+    return placeBarrier(world, tile, edge, BARRIER_CATALOG[BarrierId.Wood], true, false);
+  if (
+    !existing ||
+    (action.type === 'setGate' && !action.gate && !barrierIsGate(map.elData[existing.element]))
+  ) {
+    const detail =
+      action.type === 'removeBarrier'
+        ? 'Select the tile edge with the existing barrier you want to remove.'
+        : action.open
+          ? 'Add a closed keeper gate first, then select its edge to open it.'
+          : 'Select the tile edge with the existing keeper gate you want to remove.';
+    return { code: ZooResult.NotFound, detail };
   }
   const { tile: owner, element } = existing;
   const data = map.elData[element];
@@ -205,7 +224,9 @@ export function previewZooWall(
         edge: existing.edge,
         base: map.elBase[existing.element],
         item: -1 - withGateState(data, action.gate, action.open),
-        valid: gateEditResult(map, existing.tile, data, action.gate) === ZooResult.Ok,
+        valid:
+          (action.gate || barrierIsGate(data)) &&
+          gateEditResult(map, existing.tile, data, action.gate) === ZooResult.Ok,
         cost: 0,
         addsElement: false,
       };
@@ -223,6 +244,7 @@ export function previewZooWall(
     base: levels.base,
     item: -1 - newBarrierData(def.id, gate, gate && action.open),
     valid:
+      (action.type === 'placeBarrier' || addsClosedGate(action)) &&
       checkBarrierPlacement(world, tile, edge, def, levels, cash, occupancy).code === ZooResult.Ok,
     cost: def.cost,
     addsElement: true,

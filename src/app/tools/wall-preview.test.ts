@@ -76,4 +76,14 @@ describe('wall placement ghosts', () => {
       { x: 5, y: 6, sprite: 'scenery/keeper-gate-closed/edge-0/slope-0/view-0', tone: 'ok' },
     ]);
   });
+
+  it('shows an open gate in red when no barrier occupies the edge', () => {
+    const world = flatWorld();
+    const previews = previewWallRun(world, [
+      { type: 'setGate', x: 5, y: 5, edge: 0, gate: true, open: true },
+    ]);
+    expect(wallGhosts(extractMapData(world.map), previews, 0)).toMatchObject([
+      { sprite: 'scenery/keeper-gate-open/edge-0/slope-0/view-0', tone: 'refused' },
+    ]);
+  });
 });

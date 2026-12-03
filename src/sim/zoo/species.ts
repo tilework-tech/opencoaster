@@ -38,6 +38,23 @@ export interface SpeciesDef {
   readonly callVoice: string;
 }
 
+type Compatibility = Pick<SpeciesDef, 'id' | 'compatibilityMask' | 'predation'>;
+
+export function speciesPairing(
+  first: Compatibility,
+  second: Compatibility,
+): 'safe' | 'predation' | 'incompatible' {
+  if (
+    (first.predation === 'hunter' && second.predation === 'prey') ||
+    (second.predation === 'hunter' && first.predation === 'prey')
+  )
+    return 'predation';
+  return (first.compatibilityMask & (1 << second.id)) !== 0 &&
+    (second.compatibilityMask & (1 << first.id)) !== 0
+    ? 'safe'
+    : 'incompatible';
+}
+
 const decayByDiet = {
   herbivore: {
     hunger: 5,
