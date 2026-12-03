@@ -1,10 +1,15 @@
 import { SceneryCategory } from './scenery/definitions';
 import type { SceneryDefinition, SceneryItem } from './scenery/definitions';
-import { SCENERY_BY_ID } from './scenery/catalog';
+import { SCENERY_BY_ID, isRideOnlyScenery } from './scenery/catalog';
 import { ElementType, isWallElement, MAX_ELEMENT_BASE } from './tile-map';
 import type { TileMap } from './tile-map';
 
-export { SCENERY_BY_ID, SCENERY_CATALOG, isWallScenery } from './scenery/catalog';
+export {
+  SCENERY_BY_ID,
+  SCENERY_CATALOG,
+  isRideOnlyScenery,
+  isWallScenery,
+} from './scenery/catalog';
 export { SceneryCategory, SceneryItem } from './scenery/definitions';
 export type { SceneryDefinition } from './scenery/definitions';
 
@@ -104,6 +109,7 @@ export function planSceneryPlacement(
   const definition = SCENERY_BY_ID[item];
   if (
     !definition ||
+    definition.rideOnly ||
     !Number.isInteger(x) ||
     !Number.isInteger(y) ||
     !Number.isInteger(rotation) ||
@@ -259,6 +265,7 @@ export function removeScenery(
     if (!isSceneryElement(type) || (z !== undefined && map.elBase[element] !== z)) continue;
     const item = map.elData[element] as SceneryItem;
     if (keepTrees && isTreeScenery(item)) continue;
+    if (isRideOnlyScenery(item)) continue;
     if (
       edge !== undefined &&
       (!isWallElement(type, item) || (map.elFlags[element] & ROTATION_MASK) !== edge)

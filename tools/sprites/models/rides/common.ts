@@ -38,3 +38,15 @@ export function withRiders(name: string, seatsAt: (frame: number) => readonly Se
 function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
+
+/**
+ * A flat-ride model whose meshes already include any visible riders: runtime frame 0 is the idle
+ * pose `build(-1)` and frames 1..8 are the operating poses `build(0..7)`.
+ */
+export function animatedRide(name: string, build: (frame: number) => Mesh): RideModel {
+  return {
+    key: `rides/${slug(name)}`,
+    frames: 9,
+    build: (frame) => build(frame === 0 ? -1 : frame - 1),
+  };
+}

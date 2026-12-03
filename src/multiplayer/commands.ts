@@ -7,8 +7,10 @@ import { MAX_ELEMENT_BASE, MAX_HEIGHT } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideMode } from '../sim/rides/ride-modes';
 import { stationStyle } from '../sim/rides/station-styles';
+import { validRideColours } from '../sim/rides/ride-colours';
+import { PIECES_BY_ID } from '../sim/track/catalog';
+import { PieceMode } from '../sim/track/track-types';
 import { isRideMusicStyle } from '../sim/rides/ride-music';
-import { PIECES } from '../sim/track/catalog';
 import type { GameInput, PreviewRequest } from '../worker/protocol';
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -174,9 +176,9 @@ function allowed(command: Record<string, unknown>): boolean {
         integer(rideId) &&
         integer(z, 0, 255) &&
         dir(command.dir) &&
-        integer(command.mode, 0, 5) &&
+        integer(command.mode, PieceMode.Normal, PieceMode.HoldingBrake) &&
         integer(command.pieceType) &&
-        Object.hasOwn(PIECES, command.pieceType)
+        Object.hasOwn(PIECES_BY_ID, command.pieceType)
       );
     case 'removeTrack':
       return integer(rideId) && integer(command.pieceId);
@@ -193,6 +195,8 @@ function allowed(command: Record<string, unknown>): boolean {
       return integer(rideId) && integer(command.priceCents) && optional(command.item, integer);
     case 'setStationStyle':
       return integer(rideId) && integer(command.style) && stationStyle(command.style) !== undefined;
+    case 'setRideColours':
+      return integer(rideId) && validRideColours(command.track, command.vehicle);
     case 'setRideMusic':
       return integer(rideId) && isRideMusicStyle(command.style);
     case 'setRideQueueLimit':

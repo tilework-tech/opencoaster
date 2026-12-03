@@ -1,3 +1,4 @@
+import { refreshMaze, syncMazePerimeter } from './maze';
 import type { World } from '../core/world';
 import { Surface } from '../map/tile-map';
 import { maxCarsForRide, maxTrainsForRide, RIDERS_PER_CAR } from '../vehicles/ride-trains';
@@ -162,6 +163,10 @@ export function createRide(
   ride.entranceX[slot] = x;
   ride.entranceY[slot] = y;
   if (isShopCategory(definition.category)) syncStallFront(world, slot);
+  if (type === RideTypeId.Maze) {
+    syncMazePerimeter(world, slot);
+    refreshMaze(world, slot);
+  }
   return world.rides.slotToId[slot];
 }
 
@@ -690,6 +695,7 @@ export function applyRideModeRatings(world: World, slot: number): void {
   ride.excitement[slot] = Math.max(0, definition.baseExcitement + mode.excitement);
   ride.intensity[slot] = Math.max(0, definition.baseIntensity + mode.intensity);
   ride.nausea[slot] = Math.max(0, definition.baseNausea + mode.nausea);
+  if (definition.id === RideTypeId.Maze) refreshMaze(world, slot);
 }
 
 export function getRideMode(world: World, rideId: number): RideMode | undefined {

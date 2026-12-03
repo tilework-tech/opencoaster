@@ -267,7 +267,7 @@ function rideSprites(): SpriteDef[] {
   return [
     ...RIDE_MODELS.flatMap((baseModel) => {
       const module = FLAT_SPRITE_MODULES.get(baseModel.key);
-      if (module?.parts) return [];
+      if (module?.parts && !module.sliced) return [];
       const model = module?.worldModel ?? baseModel;
       const ride = Object.values(RIDE_CATALOG).find(
         (definition) =>

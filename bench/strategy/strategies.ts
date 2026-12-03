@@ -121,7 +121,8 @@ STRATEGIES['tidewater-docks'] = sitePlanStrategy({
 /**
  * Thunderhead Mesa: the cliff trail first, then rides with real queues on the mesa top by the
  * gate, then the west shelf below the trail, with bins along the trail and on every footpath.
- * Handymen patrol the trail and the shelf; the rest roam the mesa. Research funding is off.
+ * Short connectors link both clusters, and extra mechanics cover late breakdowns. Handymen
+ * patrol the trail and the shelf; the rest roam the mesa. Research funding is off.
  */
 STRATEGIES['thunderhead-mesa'] = sitePlanStrategy({
   steps: thunderheadPlan as SiteStep[],
@@ -140,8 +141,8 @@ STRATEGIES['thunderhead-mesa'] = sitePlanStrategy({
     null,
   ],
   prices: RIDE_PRICES,
-  itemsPerHandyman: 1.5,
-  attractionsPerMechanic: 4,
+  itemsPerHandyman: 2,
+  attractionsPerMechanic: 2.5,
 });
 
 STRATEGIES['glacier-point'] = sitePlanStrategy({

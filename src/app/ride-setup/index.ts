@@ -72,6 +72,8 @@ export interface RideSetupDependencies {
   targets: SVGSVGElement;
   setPlacementHover: (hover: PlacementHover | null) => void;
   footpath: FootpathControls;
+  /** Arms the Maze tool for a Hedge Maze once its entrance and exit are in place. */
+  editMaze: (rideId: number) => void;
 }
 
 const QUEUE_PROMPT =
@@ -501,7 +503,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
       ridePlacement = null;
       ridePlacementFeedbackMessage = null;
       ridePlacementCommandPending = false;
-      if (flags & RideFlag.QueueConnected) {
+      if (def?.id === RideType.Maze && flags & RideFlag.QueueConnected) {
+        deps.editMaze(rideId);
+      } else if (flags & RideFlag.QueueConnected) {
         rideSetupNotice = 'Ride setup complete. Test the ride before opening it.';
         gameUi.setToolStatus(rideSetupNotice);
       } else {

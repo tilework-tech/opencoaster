@@ -3,6 +3,7 @@ import { COVERAGE_ALPHA } from './occlusion-oracle';
 import type { OraclePage, OracleSprite, OracleTriangle } from './occlusion-oracle';
 import type { PageFrame } from './sprite-pages';
 import type { PaintTriangle, TrenchTexture } from './trench-paint';
+import { tintSpriteTexel } from './sprite-tint';
 
 /**
  * Software per-pixel depth for the Canvas2D renderer (src/render/docs.md, "Occlusion model").
@@ -225,7 +226,7 @@ export class DepthComposite {
    * texel, half a texel inside the frame). An opaque sprite writes height; a translucent one
    * (`alpha` < 1) is height-tested and blended but hides nothing drawn after it.
    */
-  sprite(frame: CompositeFrame, at: CompositePlacement, alpha = 1): void {
+  sprite(frame: CompositeFrame, at: CompositePlacement, alpha = 1, tint = 0): void {
     const { width, height, heights, ids, colour } = this;
     const x0 = Math.max(0, Math.floor(at.left));
     const x1 = Math.min(width - 1, Math.ceil(at.left + at.width));
@@ -253,7 +254,8 @@ export class DepthComposite {
         const h = at.anchorHeight + baked * at.heightScale;
         const pixel = line + px;
         if (Math.fround(h) < heights[pixel]) continue;
-        const source = frame.colour[texel];
+        const original = frame.colour[texel];
+        const source = tint ? tintSpriteTexel(original, tint) : original;
         const sourceAlpha = ((source >>> 24) / 255) * alpha;
         if (sourceAlpha >= 1) colour[pixel] = source;
         else this.blend(pixel, source, sourceAlpha);

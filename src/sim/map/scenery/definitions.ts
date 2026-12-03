@@ -45,6 +45,7 @@ export const enum SceneryItem {
   // W7 scenery themes (1000–8999).
 
   // W4 maze scenery (9000–9099).
+  MazeHedge = 9000,
 }
 
 export interface SceneryDefinition {
@@ -77,4 +78,6 @@ export interface SceneryDefinition {
   native?: true;
   /** The placement rotation turns the model; otherwise the piece looks the same at every rotation. */
   directional?: true;
+  /** Part of a ride, placed and removed only by that ride's own tools. */
+  rideOnly?: true;
 }

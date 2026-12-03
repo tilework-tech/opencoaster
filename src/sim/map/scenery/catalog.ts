@@ -25,3 +25,8 @@ export const SCENERY_BY_ID: Readonly<Record<number, SceneryDefinition>> = Object
 export function isWallScenery(item: number): boolean {
   return SCENERY_BY_ID[item]?.edgeWall === true;
 }
+
+/** Whether the item is part of a ride (maze hedges) rather than free-standing park scenery. */
+export function isRideOnlyScenery(item: number): boolean {
+  return SCENERY_BY_ID[item]?.rideOnly === true;
+}

@@ -57,7 +57,7 @@ The existing track catalog uses IDs 0–90. IDs 91–98 remain reserved for the 
 Chosen: **transferable snapshot buffers**, three pooled per run.
 
 - After ticks run, the worker writes positions into a pooled `Snapshot` (4 Int32 per entity: x, y, z, state/variant), guest details and stable IDs, a per-ride `rideInfo` table, and latest command `feedback`, then transfers its `ArrayBuffer`s to the main thread (zero copy). The main thread returns the previous snapshot with a `recycle` message. If no buffer is free the worker skips publishing, which gives natural backpressure.
-- Live guest rows use 100 bytes each across render, detail and ID arrays, about 500 KB for 5,000 guests. Pooled buffers also cover unused entity capacity. Map data is sent separately when the map revision changes.
+- Live guest rows use 104 bytes each across render, detail and ID arrays, about 520 KB for 5,000 guests. Pooled buffers also cover unused entity capacity. Map data is sent separately when the map revision changes.
 - Why not SharedArrayBuffer: it requires cross-origin isolation (COOP/COEP), which static hosts like GitHub Pages cannot set, and shared mutable memory invites torn reads without extra synchronisation. The renderer only needs a consistent frame, which snapshots give for free.
 - Headers: `vite.config.ts` serves COOP `same-origin` and COEP `require-corp` in dev/preview anyway, so a later SAB upgrade (e.g. a double-buffered shared position array with an atomic frame index) does not hit surprises. Nothing depends on them today; production hosting does not need to set them.
 - Static data (terrain heights, corner slopes, surface class, water levels, ownership flags, and path element stacks for elevation, queues, and accessories) is sent in a `map` message and re-sent whenever `TileMap.revision` changes, not per frame. The ownership flags drive a renderer overlay for unowned boundaries and sale markers.
@@ -131,5 +131,7 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 ## Save/load
 
 [Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
+
+Version 41 persists guest wayfinding clocks and junction history. The migration resumes active ride and exit searches with empty history. Version 40 stores train swing, spin and holding-brake state. Version 39 stores ride test-run speed, length and airtime.
 
 Version 37 stores guest souvenirs and containers plus separate stall prices, sales and revenue. The kiosk migration preserves the former umbrella price and supplies the map price from the catalog. Earlier versions cover changes such as variable Observation Tower height, bench rest state, persisted ambient trees and park edge spawns.

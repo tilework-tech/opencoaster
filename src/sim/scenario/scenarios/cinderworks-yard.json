@@ -136,8 +136,23 @@
         "workUnits": 1665
       },
       {
+        "itemId": 200,
+        "category": 3,
+        "workUnits": 1665
+      },
+      {
+        "itemId": 201,
+        "category": 1,
+        "workUnits": 1710
+      },
+      {
         "itemId": 302,
         "category": 5,
+        "workUnits": 1755
+      },
+      {
+        "itemId": 202,
+        "category": 1,
         "workUnits": 1755
       },
       {
@@ -146,8 +161,18 @@
         "workUnits": 1800
       },
       {
+        "itemId": 203,
+        "category": 1,
+        "workUnits": 1800
+      },
+      {
         "itemId": 319,
         "category": 5,
+        "workUnits": 1845
+      },
+      {
+        "itemId": 204,
+        "category": 1,
         "workUnits": 1845
       },
       {
@@ -156,8 +181,18 @@
         "workUnits": 1890
       },
       {
+        "itemId": 205,
+        "category": 3,
+        "workUnits": 1890
+      },
+      {
         "itemId": 325,
         "category": 5,
+        "workUnits": 1935
+      },
+      {
+        "itemId": 206,
+        "category": 3,
         "workUnits": 1935
       },
       {
@@ -166,8 +201,18 @@
         "workUnits": 1980
       },
       {
+        "itemId": 207,
+        "category": 3,
+        "workUnits": 1980
+      },
+      {
         "itemId": 317,
         "category": 5,
+        "workUnits": 2025
+      },
+      {
+        "itemId": 208,
+        "category": 3,
         "workUnits": 2025
       },
       {
@@ -176,13 +221,28 @@
         "workUnits": 2070
       },
       {
+        "itemId": 209,
+        "category": 1,
+        "workUnits": 2070
+      },
+      {
         "itemId": 318,
         "category": 5,
         "workUnits": 2115
       },
       {
+        "itemId": 210,
+        "category": 3,
+        "workUnits": 2115
+      },
+      {
         "itemId": 308,
         "category": 5,
+        "workUnits": 2160
+      },
+      {
+        "itemId": 211,
+        "category": 1,
         "workUnits": 2160
       },
       {

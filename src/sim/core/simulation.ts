@@ -210,11 +210,13 @@ export class Simulation {
       case 'setRidePrice':
       case 'setRideQueueLimit':
       case 'setStationStyle':
+      case 'setRideColours':
       case 'setRideMusic':
       case 'setObservationTowerHeight':
       case 'setRideTrains':
       case 'setRideMode':
       case 'setRideInspection':
+      case 'setMazeWall':
       case 'demolishRide':
         applyRideCommand(w, c);
         break;

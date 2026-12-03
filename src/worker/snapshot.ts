@@ -20,6 +20,7 @@ import { GuestState, Souvenir } from '../sim/guests/guest-store';
 import { recountRideLines } from '../sim/guests/ride-lines';
 import { isSeated } from '../sim/guests/resting';
 import { circuitStatus, getConstructionCursor } from '../sim/track/construction';
+import { Slope } from '../sim/track/track-types';
 import { MAX_TRACK_PIECES, MAX_TRACK_RIDES } from '../sim/track/track-store';
 import { ScenarioStatus } from '../sim/scenario/scenario';
 import {
@@ -64,10 +65,12 @@ export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
 export const TRACK_LINK_STRIDE = 3;
 
 /** Ints per ride in `Snapshot.rideInfo`; index with `RideInfo`. */
-export const RIDE_INFO_STRIDE = 53;
+export const RIDE_INFO_STRIDE = 55;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
-export const GUEST_DETAIL_STRIDE = 20;
+export const GUEST_DETAIL_STRIDE = 21;
+/** Offset of the stable ride ID the guest is heading to, queueing for, or riding. */
+export const GUEST_TARGET_RIDE_OFFSET = 20;
 
 /** Bits of the carried-items word at the end of each guest detail row. */
 export const enum CarriedItem {
@@ -198,8 +201,10 @@ export const enum RideInfo {
   ItemRevenue0 = 49,
   ItemRevenue1 = 50,
   StationStyle = 51,
+  TrackColour = 52,
+  VehicleColour = 53,
   /** `RIDE_MUSIC_STYLES` ID chosen for the ride; 0 means the category default. */
-  MusicStyle = 52,
+  MusicStyle = 54,
 }
 
 export const enum RideFlag {
@@ -221,15 +226,20 @@ export interface DecodedCursor {
   bank: number;
 }
 
+// The remaining slope code fits a vertical drop without changing the original cursor codes.
+const CURSOR_DOWN_90 = 7;
+
 export function encodeCursor(hasTrack: boolean, dir: number, slope: number, bank: number): number {
-  return (hasTrack ? 1 << 7 : 0) | (bank << 5) | ((slope + 2) << 2) | dir;
+  const packedSlope = slope === Slope.Down90 ? CURSOR_DOWN_90 : slope + 2;
+  return (hasTrack ? 1 << 7 : 0) | (bank << 5) | (packedSlope << 2) | dir;
 }
 
 export function decodeCursor(packed: number): DecodedCursor {
+  const packedSlope = (packed >> 2) & 7;
   return {
     hasTrack: (packed & (1 << 7)) !== 0,
     dir: packed & 3,
-    slope: ((packed >> 2) & 7) - 2,
+    slope: packedSlope === CURSOR_DOWN_90 ? Slope.Down90 : packedSlope - 2,
     bank: (packed >> 5) & 3,
   };
 }
@@ -551,6 +561,8 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.ItemRevenue0] = r.itemRevenue0[slot];
   info[o + RideInfo.ItemRevenue1] = r.itemRevenue1[slot];
   info[o + RideInfo.StationStyle] = r.stationStyle[slot];
+  info[o + RideInfo.TrackColour] = r.trackColour[slot];
+  info[o + RideInfo.VehicleColour] = r.vehicleColour[slot];
   info[o + RideInfo.MusicStyle] = r.musicStyle[slot];
   info[o + RideInfo.TrackPieces] = trackRide ? world.track.count[rideId] : 0;
   info[o + RideInfo.EntranceX] = r.entranceX[slot];
@@ -690,14 +702,24 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     out.guestDetails[o + 9] = guests.thought1[i];
     out.guestDetails[o + 10] = guests.thought2[i];
     out.guestDetails[o + 11] = guests.thought3[i];
-    out.guestDetails[o + 12] = guests.rideHistoryCursor[i] & 3;
+    const rideCursor = guests.rideHistoryCursor[i] & 3;
+    out.guestDetails[o + 12] = rideCursor;
     out.guestDetails[o + 13] = guests.rideHistory0[i];
     out.guestDetails[o + 14] = guests.rideHistory1[i];
     out.guestDetails[o + 15] = guests.rideHistory2[i];
     out.guestDetails[o + 16] = guests.rideHistory3[i];
+    // Ride id zero is valid. Use completed rides and the boarding cursor to identify unwritten slots.
+    const completedRides = guests.ridesTaken[i];
+    const historyCount = Math.min(4, completedRides + ((rideCursor - completedRides) & 3));
+    let wrapped = false;
+    for (let j = historyCount; j < 4; j++) wrapped ||= out.guestDetails[o + 13 + j] !== 0;
+    if (!wrapped) {
+      for (let j = historyCount; j < 4; j++) out.guestDetails[o + 13 + j] = -1;
+    }
     out.guestDetails[o + 17] = guests.voucherKind[i];
     out.guestDetails[o + 18] = guests.voucherTarget[i];
     out.guestDetails[o + 19] = carriedItems(world, i);
+    out.guestDetails[o + GUEST_TARGET_RIDE_OFFSET] = guests.targetRide[i];
   }
   writePeopleLayer(
     out.staff,

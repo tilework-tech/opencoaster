@@ -135,8 +135,18 @@
         "workUnits": 1665
       },
       {
+        "itemId": 200,
+        "category": 3,
+        "workUnits": 1665
+      },
+      {
         "itemId": 301,
         "category": 5,
+        "workUnits": 1710
+      },
+      {
+        "itemId": 201,
+        "category": 1,
         "workUnits": 1710
       },
       {
@@ -145,8 +155,18 @@
         "workUnits": 1755
       },
       {
+        "itemId": 202,
+        "category": 1,
+        "workUnits": 1755
+      },
+      {
         "itemId": 316,
         "category": 5,
+        "workUnits": 1800
+      },
+      {
+        "itemId": 203,
+        "category": 1,
         "workUnits": 1800
       },
       {
@@ -155,8 +175,18 @@
         "workUnits": 1845
       },
       {
+        "itemId": 204,
+        "category": 1,
+        "workUnits": 1845
+      },
+      {
         "itemId": 305,
         "category": 5,
+        "workUnits": 1890
+      },
+      {
+        "itemId": 205,
+        "category": 3,
         "workUnits": 1890
       },
       {
@@ -165,8 +195,18 @@
         "workUnits": 1935
       },
       {
+        "itemId": 206,
+        "category": 3,
+        "workUnits": 1935
+      },
+      {
         "itemId": 303,
         "category": 5,
+        "workUnits": 1980
+      },
+      {
+        "itemId": 207,
+        "category": 3,
         "workUnits": 1980
       },
       {
@@ -175,8 +215,18 @@
         "workUnits": 2025
       },
       {
+        "itemId": 208,
+        "category": 3,
+        "workUnits": 2025
+      },
+      {
         "itemId": 324,
         "category": 5,
+        "workUnits": 2070
+      },
+      {
+        "itemId": 209,
+        "category": 1,
         "workUnits": 2070
       },
       {
@@ -185,8 +235,18 @@
         "workUnits": 2115
       },
       {
+        "itemId": 210,
+        "category": 3,
+        "workUnits": 2115
+      },
+      {
         "itemId": 308,
         "category": 5,
+        "workUnits": 2160
+      },
+      {
+        "itemId": 211,
+        "category": 1,
         "workUnits": 2160
       },
       {

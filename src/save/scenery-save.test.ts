@@ -57,7 +57,9 @@ describe('scenery through commands and saves', () => {
       return rows;
     };
     const before = placed(sim.world.map);
-    expect(before.length).toBeGreaterThanOrEqual(SCENERY_CATALOG.length - 3);
+    expect(before.length).toBeGreaterThanOrEqual(
+      SCENERY_CATALOG.filter(({ id }) => !isWallScenery(id)).length,
+    );
     expect(placed(restored.map)).toEqual(before);
   });
 });

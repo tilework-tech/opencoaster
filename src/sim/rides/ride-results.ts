@@ -44,4 +44,10 @@ export const enum RideResult {
   /** The scenario forbids this ride type. */
   RideTypeForbidden = 28,
   LiftLanding = 29,
+  /** Hedges cut the maze entrance off from its exit. */
+  MazeNoRoute = 30,
+  /** Only edges between two tiles of a maze can be changed; the outer hedge follows its gates. */
+  MazeOuterEdge = 31,
+  /** Hedges change only while the maze is closed and empty. */
+  MazeOpen = 32,
 }

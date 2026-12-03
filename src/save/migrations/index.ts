@@ -9,7 +9,6 @@ import {
   migrateBlockBrakeRides,
   migrateFlatWaterRides,
   migrateGuestHistory,
-  migrateMissingApproachGap,
   migratePreReliabilityRides,
   migrateStaffStats,
   migrateVoucherlessGuests,
@@ -21,7 +20,9 @@ import { shopItemMigration } from './v37-shop-items';
 import { sceneryStylesMigration } from './v38-scenery-styles';
 import { testMetricsMigration } from './v39-test-metrics';
 import { vehicleAttachmentMigration } from './v40-vehicle-attachments';
-import { rideMusicMigration } from './v41-ride-music';
+import { guestWayfindingMigration } from './v41-guest-wayfinding';
+import { rideColoursMigration } from './v42-ride-colours';
+import { rideMusicMigration } from './v43-ride-music';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -36,7 +37,6 @@ const migrations: readonly SaveMigration[] = [
   ),
   stores(11, migratePreReliabilityRides),
   stores(12, (world) => migrateGuestHistory(world, world.guests.count)),
-  stores(9, (world) => migrateMissingApproachGap(world, world.guests.count)),
   stores(32, migrateStaffStats),
   shopItemMigration,
   stores(18, (world) => migrateVoucherlessGuests(world, world.guests.count)),
@@ -53,6 +53,8 @@ const migrations: readonly SaveMigration[] = [
   sceneryStylesMigration,
   testMetricsMigration,
   vehicleAttachmentMigration,
+  guestWayfindingMigration,
+  rideColoursMigration,
   rideMusicMigration,
 ];
 

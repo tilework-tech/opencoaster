@@ -15,6 +15,7 @@ import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
 import { SCENERY_BY_ID } from '../sim/map/scenery';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import { rideColourRgb } from '../sim/rides/ride-colours';
 import {
   terrainEdgeFace,
   terrainEdgeFacesViewer,
@@ -65,6 +66,7 @@ import {
 import type { OracleSprite } from './occlusion-oracle';
 import { HEIGHT_OFFSET, HEIGHT_RESOLUTION } from './height-encoding';
 import { spritePages } from './sprite-pages';
+import { SPRITE_TINT_SHADER } from './sprite-tint';
 import { PARK_FENCE, landOverlayTiles, parkBoundaryEdges } from './park-boundary';
 import { CARRIED_SPRITES, peopleSpriteKey, walkingFrame } from './people-art';
 import type { PageFrame, SpriteEntry } from './sprite-pages';
@@ -135,7 +137,7 @@ const ATLAS_COLUMNS = 8;
 const ATLAS_ROWS = 7;
 const FALLBACK_WIDTH = CELL * ATLAS_COLUMNS;
 const FALLBACK_HEIGHT = CELL * ATLAS_ROWS;
-const INSTANCE_FLOATS = 23;
+const INSTANCE_FLOATS = 24;
 /** Instance float holding the atlas page slot, then the ghost mode (0 none, 1 accepted, 2 refused). */
 const SLOT_FLOAT = 17;
 /** Instance float holding the horizontal anchor shift of a sprite quad, in sprite pixels. */
@@ -149,6 +151,8 @@ const ANCHOR_Z_FLOAT = 20;
 const HEIGHT_SCALE_FLOAT = 21;
 /** Instance float selecting which strip of a terrain tile mesh is cut away or kept (see `holeDiscard`). */
 const HOLE_FLOAT = 22;
+/** Packed RGB sprite palette. Zero keeps the atlas colours. */
+const TINT_FLOAT = 23;
 /**
  * Window depth per level of world height. Every point on one pixel's view ray has a distinct
  * height, so higher is nearer: depth = 0.5 - height * DEPTH_PER_LEVEL (see docs.md, "Occlusion
@@ -417,6 +421,7 @@ layout(location=11) in float aObjectId;
 layout(location=12) in float aAnchorZ;
 layout(location=13) in float aHeightScale;
 layout(location=14) in float aHole;
+layout(location=15) in float aSpriteTint;
 uniform vec2 uViewport;
 uniform vec2 uMapSize;
 uniform vec2 uCamera;
@@ -434,6 +439,7 @@ flat out float vObjectId;
 flat out float vAnchorZ;
 flat out float vHeightScale;
 flat out float vHole;
+flat out highp float vSpriteTint;
 out float vHeight;
 void main() {
   bool tileMesh = aMeshMode > 0.5 && aMeshMode < 3.5;
@@ -495,6 +501,7 @@ void main() {
   vAnchorZ = aAnchorZ / ${glslFloat(Z_STEP)};
   vHeightScale = aHeightScale;
   vHole = aHole;
+  vSpriteTint = aSpriteTint;
   // Meshes carry their true height per vertex; a sprite without a baked height map stands as an
   // upright card whose height rises with its rows.
   if (aMeshMode > 2.5 && aMeshMode < 3.5) vHeight = aWorld.z / ${glslFloat(Z_STEP)};
@@ -521,6 +528,7 @@ flat in highp float vObjectId;
 flat in highp float vAnchorZ;
 flat in float vHeightScale;
 flat in float vHole;
+flat in highp float vSpriteTint;
 in float vHeight;
 uniform float uIdMode;
 ${Array.from({ length: TEXTURE_SLOTS }, (_, slot) => `uniform sampler2D uAtlas${slot};`).join('\n')}
@@ -559,10 +567,12 @@ vec4 landOverlay() {
   }
   return colour;
 }
+${SPRITE_TINT_SHADER}
 void main() {
   if (holeDiscard(vHole, vTileUv)) discard;
   if (vMeshMode > 2.5 && vMeshMode < 3.5 && vWaterDepth < 0.0) discard;
   outColor = sampleAtlas(vUv);
+  if (vSpriteTint > 0.0) outColor.rgb = tintSprite(outColor.rgb, uint(vSpriteTint));
   float height = vHeight;
   if (vMeshMode < 0.5) {
     if (outColor.a < 0.5) discard;
@@ -784,6 +794,7 @@ export class WebGL2Renderer implements Renderer {
   private patrolPreview: readonly [number, number] | null = null;
   private patrolPreviewRemove = false;
   private ghostMode = 0;
+  private spriteTint = 0;
   private landOverlay = false;
   private undergroundView = false;
   private visibleCount = 0;
@@ -1414,6 +1425,7 @@ export class WebGL2Renderer implements Renderer {
       [12, 1, ANCHOR_Z_FLOAT],
       [13, 1, HEIGHT_SCALE_FLOAT],
       [14, 1, HOLE_FLOAT],
+      [15, 1, TINT_FLOAT],
     ] as const;
     for (const [location, size, floatOffset] of layout) {
       gl.enableVertexAttribArray(location);
@@ -2993,8 +3005,10 @@ export class WebGL2Renderer implements Renderer {
         )
       ) {
         this.ghostMode = item.xray ? 3 : 0;
+        this.spriteTint = scene.colourOf(item);
         this.append(item.x, item.y, item.z, frame.width, frame.height, item.key, item.depth);
         this.ghostMode = 0;
+        this.spriteTint = 0;
       }
     }
     return true;
@@ -3072,6 +3086,7 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      this.spriteTint = item.colour;
       this.append(
         item.x,
         item.y,
@@ -3081,6 +3096,7 @@ export class WebGL2Renderer implements Renderer {
         `${item.key}#${frameIndex}`,
         item.depth,
       );
+      this.spriteTint = 0;
     }
   }
 
@@ -3140,7 +3156,11 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      this.spriteTint = isFacility
+        ? 0
+        : rideColourRgb(snapshot.rideInfo[offset + RideInfo.VehicleColour]);
       this.append(worldX, worldY, z, width, height, entry ? `${key}#${frameIndex}` : 26, depth);
+      this.spriteTint = 0;
     }
   }
 
@@ -3386,6 +3406,7 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + ANCHOR_Z_FLOAT] = anchorZ;
     this.instanceData[offset + HEIGHT_SCALE_FLOAT] = frame && !meshMode ? height / frame.height : 1;
     this.instanceData[offset + HOLE_FLOAT] = mesh.hole ?? 0;
+    this.instanceData[offset + TINT_FLOAT] = this.spriteTint;
     this.translucent[this.count] =
       meshMode === LAND_OVERLAY_MODE
         ? PASS_GROUND_OVERLAY
@@ -3442,6 +3463,7 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + 20] = z;
     this.instanceData[offset + 21] = 1;
     this.instanceData[offset + HOLE_FLOAT] = hole;
+    this.instanceData[offset + TINT_FLOAT] = 0;
     this.count++;
   }
 

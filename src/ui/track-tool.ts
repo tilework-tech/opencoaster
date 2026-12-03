@@ -383,6 +383,11 @@ const RIDE_MESSAGES: Record<RideResult, string> = {
     'The service window faces a ride exit. Guests only buy from an ordinary footpath.',
   [RideResult.HeightLimit]: heightLimitRefusal(),
   [RideResult.RideTypeForbidden]: RESTRICTION_REFUSALS.rideType,
+  [RideResult.MazeNoRoute]:
+    'Hedges block every way from the maze entrance to its exit. Open a route with the maze tool.',
+  [RideResult.MazeOuterEdge]:
+    'Only edges inside the maze can change. The outer hedge opens where the entrance and exit stand.',
+  [RideResult.MazeOpen]: 'Close the maze and wait for guests to leave before changing its hedges.',
 };
 
 /** Whether a command outcome means the edit did not happen (warnings and notices did happen). */
