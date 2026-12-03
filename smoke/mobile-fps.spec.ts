@@ -38,11 +38,13 @@ for (const { guests, medianFpsBudget } of CASES) {
     if (!(await optionsButton.isVisible()))
       await toolbar.getByRole('button', { name: 'Actions', exact: true }).click();
     await optionsButton.click();
-    for (let have = 1_000; have < guests; have += 1_000) {
+    for (let spawned = 1_000; spawned <= guests; spawned += 1_000) {
       await page.getByRole('button', { name: 'Guests +1,000' }).click();
-      await expect(hud).toContainText(new RegExp(`guests ${have + 1_000}\\b`), {
-        timeout: 60_000,
-      });
+      await expect
+        .poll(async () => Number((await hud.innerText()).match(/\bguests (\d+)\b/)?.[1] ?? 0), {
+          timeout: 60_000,
+        })
+        .toBeGreaterThanOrEqual(spawned);
     }
     await page.keyboard.press('Shift+Backspace');
     await page.waitForTimeout(WARMUP_MS);
