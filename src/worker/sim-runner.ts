@@ -107,7 +107,10 @@ export class SimRunner {
         break;
       case 'setPaused':
         if (this.sim) {
-          if (msg.paused && !this.sched.paused) this.flush(this.sim);
+          if (msg.paused && !this.sched.paused) {
+            this.flush(this.sim);
+            if (this.lastSnapshot === -Infinity) this.snapshotDue = true;
+          }
           if (!msg.paused) this.enqueuePaused(this.sim);
         }
         this.sched.paused = msg.paused;
@@ -244,7 +247,9 @@ export class SimRunner {
     this.sim = sim;
     this.pausedCommands = [];
     this.ensurePool(sim.world.map.width, sim.world.map.height);
-    this.snapshotDue = true;
+    this.lastSnapshot = -Infinity;
+    this.snapshotDue = this.sched.paused;
+    if (this.sched.paused) sim.applyPendingCommands();
     this.postMap(sim);
   }
 

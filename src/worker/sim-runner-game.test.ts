@@ -58,6 +58,16 @@ describe('SimRunner game lifecycle', () => {
     expect(snap.scenario.objective?.target).toBe(def.objective.target);
   });
 
+  it('publishes the initialized park even when it starts paused', () => {
+    const { runner, out } = harness();
+    runner.handle({ type: 'setPaused', paused: true });
+    runner.handle({ type: 'init', width: 32, height: 32, seed: 4, initialGuests: 3 });
+    runner.pump();
+    const view = latestSnapshot(out);
+    expect(view.tick).toBe(0);
+    expect(view.guests.count).toBe(3);
+  });
+
   it('round-trips a running game through save and load', () => {
     const a = harness();
     const def = starter();
