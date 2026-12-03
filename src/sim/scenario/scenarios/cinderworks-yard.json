@@ -3,7 +3,7 @@
   "name": "Cinderworks Yard",
   "category": "expert",
   "climate": "warm",
-  "description": "An old foundry yard turned fairground, bought with expensive money. Grow the park to a value of $8,330 by the end of year three.",
+  "description": "An old foundry yard turned fairground, bought with expensive money. Grow the park to a value of $8,104 by the end of year three.",
   "landscape": "Packed cinder ground between brick sheds and a cooling pond.",
   "challenge": "Interest is steep, the loan ceiling is low and the rating is judged harshly. Nothing may be built taller than the old chimneys.",
   "seed": 3303,
@@ -352,7 +352,7 @@
   },
   "objective": {
     "kind": "parkValueByDate",
-    "target": 833000,
+    "target": 810400,
     "byYear": 3
   },
   "restrictions": {

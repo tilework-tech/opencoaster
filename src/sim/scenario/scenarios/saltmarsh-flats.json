@@ -3,7 +3,7 @@
   "name": "Saltmarsh Flats",
   "category": "challenging",
   "climate": "coolAndWet",
-  "description": "Reed beds and boardwalks on a cold estuary. The council bans advertising, so food must carry the park: make $970 a month in food and drink profit by the end of year three.",
+  "description": "Reed beds and boardwalks on a cold estuary. The council bans advertising, so food must carry the park: make $936 a month in food and drink profit by the end of year three.",
   "landscape": "Low marsh with tidal pools on three sides and a firm gravel spit for building.",
   "challenge": "Marketing is forbidden. Guests arrive hungry and cold, so place stalls where they gather.",
   "seed": 2301,
@@ -361,7 +361,7 @@
   ],
   "objective": {
     "kind": "monthlyFoodProfit",
-    "target": 97000,
+    "target": 93600,
     "byYear": 3
   },
   "restrictions": {

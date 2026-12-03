@@ -3,7 +3,7 @@
   "name": "Ember Canyon",
   "category": "challenging",
   "climate": "hotAndDry",
-  "description": "A rose-red canyon floor ringed by mesas. Reach 945 guests and a park rating of 950 by the end of year three.",
+  "description": "A rose-red canyon floor ringed by mesas. Reach 832 guests and a park rating of 945 by the end of year three.",
   "landscape": "A flat canyon floor walled in by red cliffs and scattered boulders.",
   "challenge": "Landscaping is forbidden and nothing may rise above the canyon rim.",
   "seed": 2302,
@@ -361,8 +361,8 @@
   },
   "objective": {
     "kind": "guestsAndRating",
-    "target": 945,
-    "rating": 950,
+    "target": 832,
+    "rating": 945,
     "byYear": 3
   },
   "restrictions": {

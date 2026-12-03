@@ -2,7 +2,7 @@
   "rendererVersion": 2,
   "scenarios": {
     "basalt-reach": {
-      "sourceHash": "d8bc77a137c1dc75b2bf692e41350fca7dcaad0eb6e8b8f946039a19e338c8e2",
+      "sourceHash": "050b109356652f1f60ddab03ded15a87d0f9b5dd87c9d56d21d33cd719170acb",
       "oneX": "basalt-reach@1x.png",
       "twoX": "basalt-reach@2x.png",
       "width": 88,
@@ -16,7 +16,7 @@
       "height": 72
     },
     "cinderworks-yard": {
-      "sourceHash": "4ec0156c73a90bfa85e008ec1ea04cce9c9086697d360eb780b0e15590e0fe9a",
+      "sourceHash": "7cf93d41f68dad12038e9e9b10ae7df902e569f5c54433d8ab2425da9d83f54f",
       "oneX": "cinderworks-yard@1x.png",
       "twoX": "cinderworks-yard@2x.png",
       "width": 72,
@@ -30,14 +30,14 @@
       "height": 96
     },
     "ember-canyon": {
-      "sourceHash": "290e97632401e6896dc325ff109cfd856cdb921f20e9b1fd7a2c6eaf7835d3ca",
+      "sourceHash": "33855041e17b02e39c4a366491b4cae86cce1c9104bfa2f0747b4b0e82be78ee",
       "oneX": "ember-canyon@1x.png",
       "twoX": "ember-canyon@2x.png",
       "width": 88,
       "height": 88
     },
     "frostfall-summit": {
-      "sourceHash": "b2aca14941ec4a6018f191ddd464eb640674b58ec78d874324a7081cffc6571a",
+      "sourceHash": "cc2db7b18e073d4173d0ca7d985017b8ae228392c5340e1994a0a44b759a0e27",
       "oneX": "frostfall-summit@1x.png",
       "twoX": "frostfall-summit@2x.png",
       "width": 96,
@@ -51,7 +51,7 @@
       "height": 96
     },
     "hollow-oak-show": {
-      "sourceHash": "35b67a0e8545b3e3e92354b5418adae20c57dab331029a51943c5ac3c985ac0c",
+      "sourceHash": "b3f45551ec4b58bf8505dadf6e465980c58d3e11849814d37b1371f1a5280707",
       "oneX": "hollow-oak-show@1x.png",
       "twoX": "hollow-oak-show@2x.png",
       "width": 88,
@@ -93,14 +93,14 @@
       "height": 96
     },
     "puffin-point": {
-      "sourceHash": "5de93768dbe8f94b36f03093d82f75a6ee0850aaf7ead92b1d87199cc363de90",
+      "sourceHash": "700ca6a636855261335cc5ab32cf6a456d1d19ab0f124bab4ef44304580f162b",
       "oneX": "puffin-point@1x.png",
       "twoX": "puffin-point@2x.png",
       "width": 80,
       "height": 80
     },
     "quillwater-basin": {
-      "sourceHash": "71a3ea41a8a4dd5de264aba3ed300268d5203f4d72b63f286e1406f76ae0bbfb",
+      "sourceHash": "2db65590c6b02e29016d74ce7f91b8e6b70ae770a45ae88ccc5589fc24c1b3d9",
       "oneX": "quillwater-basin@1x.png",
       "twoX": "quillwater-basin@2x.png",
       "width": 80,
@@ -114,7 +114,7 @@
       "height": 88
     },
     "saltmarsh-flats": {
-      "sourceHash": "4daf4c59e74ff7ccceaac6cf665050687b233448327467f5360fa781ff2e3b25",
+      "sourceHash": "9022e0c37d1b1f367699352bf11c07e092c7f74d591ffabb540f0794b9c40e78",
       "oneX": "saltmarsh-flats@1x.png",
       "twoX": "saltmarsh-flats@2x.png",
       "width": 80,
@@ -149,7 +149,7 @@
       "height": 80
     },
     "willow-creek": {
-      "sourceHash": "6f9bedf726612eb8addea0cee53befa6601e2988e7ba94840a40e7f2e9f44a43",
+      "sourceHash": "dd18c4b852b4a52f7453568c86e81f6d2b21f6f7e5a65c3b293bb35bd61b80aa",
       "oneX": "willow-creek@1x.png",
       "twoX": "willow-creek@2x.png",
       "width": 72,

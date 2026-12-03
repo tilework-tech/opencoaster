@@ -3,7 +3,7 @@
   "name": "Frostfall Summit",
   "category": "expert",
   "climate": "cold",
-  "description": "A ski field above the tree line. Guests are hard to please up here: reach 714 guests and a park rating of 816 by the end of year four.",
+  "description": "A ski field above the tree line. Guests are hard to please up here: reach 711 guests and a park rating of 815 by the end of year four.",
   "landscape": "A frosted saddle between two peaks, with old pines on every slope.",
   "challenge": "The pines are protected, so no tree may be removed, and the cold keeps guests away for much of the year.",
   "seed": 3301,
@@ -369,8 +369,8 @@
   },
   "objective": {
     "kind": "guestsAndRating",
-    "target": 714,
-    "rating": 816,
+    "target": 711,
+    "rating": 815,
     "byYear": 4
   },
   "restrictions": {

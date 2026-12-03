@@ -3,7 +3,7 @@
   "name": "Quillwater Basin",
   "category": "challenging",
   "climate": "warm",
-  "description": "A drained reservoir bought on credit. Pay off the loan and grow the park to a value of $6,450 by the end of year four.",
+  "description": "A drained reservoir bought on credit. Pay off the loan and grow the park to a value of $7,027 by the end of year four.",
   "landscape": "A wide basin floor with old spillway channels and a lake in the deep end.",
   "challenge": "The park starts deep in debt at high interest, and only repaying the whole loan counts.",
   "seed": 2303,
@@ -13,7 +13,7 @@
   },
   "finance": {
     "startingCash": 2500000,
-    "startingLoan": 3500000,
+    "startingLoan": 2800000,
     "maxLoan": 9000000,
     "annualInterestBps": 1200
   },
@@ -365,7 +365,7 @@
   ],
   "objective": {
     "kind": "repayLoanAndParkValue",
-    "target": 645000,
+    "target": 702700,
     "byYear": 4
   }
 }

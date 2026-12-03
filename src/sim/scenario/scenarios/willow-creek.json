@@ -3,7 +3,7 @@
   "name": "Willow Creek Commons",
   "category": "beginner",
   "climate": "warm",
-  "description": "A village green beside a slow creek, with an orchard trail already planned. Welcome 680 guests with a park rating of at least 860 by the end of year two.",
+  "description": "A village green beside a slow creek, with an orchard trail already planned. Welcome 763 guests with a park rating of at least 860 by the end of year two.",
   "seed": 1301,
   "map": {
     "width": 72,
@@ -369,7 +369,7 @@
   ],
   "objective": {
     "kind": "guestsByDate",
-    "target": 680,
+    "target": 763,
     "minimumRating": 860,
     "byYear": 2
   }

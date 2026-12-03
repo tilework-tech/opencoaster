@@ -3,7 +3,7 @@
   "name": "Puffin Point Pier",
   "category": "beginner",
   "climate": "coolAndWet",
-  "description": "A breezy headland above a fishing cove, with a coffee stand already open. Grow the park to a value of $8,950 by the end of year three.",
+  "description": "A breezy headland above a fishing cove, with a coffee stand already open. Grow the park to a value of $8,989 by the end of year three.",
   "seed": 1302,
   "map": {
     "width": 80,
@@ -369,7 +369,7 @@
   ],
   "objective": {
     "kind": "parkValueByDate",
-    "target": 895000,
+    "target": 898900,
     "byYear": 3
   }
 }

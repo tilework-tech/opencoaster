@@ -3,7 +3,7 @@
   "name": "Hollow Oak County Show",
   "category": "real",
   "climate": "warm",
-  "description": "A summer agricultural show that never packed up. Draw 865 guests with a park rating of at least 945 by the end of year three.",
+  "description": "A summer agricultural show that never packed up. Draw 907 guests with a park rating of at least 945 by the end of year three.",
   "seed": 4301,
   "map": {
     "width": 88,
@@ -369,7 +369,7 @@
   ],
   "objective": {
     "kind": "guestsByDate",
-    "target": 865,
+    "target": 907,
     "minimumRating": 945,
     "byYear": 3
   }

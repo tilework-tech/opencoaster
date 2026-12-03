@@ -3,7 +3,7 @@
   "name": "Basalt Reach",
   "category": "expert",
   "climate": "hotAndDry",
-  "description": "Black volcanic shelves over a warm sea. With no advertising allowed, make $1,530 a month from ride tickets by the end of year three.",
+  "description": "Black volcanic shelves over a warm sea. With no advertising allowed, make $1,425 a month from ride tickets by the end of year three.",
   "landscape": "Dark basalt terraces and lava-sand coves.",
   "challenge": "Marketing is forbidden, the rating is judged harshly and the bank lends little.",
   "seed": 3302,
@@ -365,7 +365,7 @@
   },
   "objective": {
     "kind": "monthlyRideIncome",
-    "target": 153000,
+    "target": 142500,
     "byYear": 3
   },
   "restrictions": {
