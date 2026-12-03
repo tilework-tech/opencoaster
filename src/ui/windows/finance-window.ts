@@ -43,6 +43,10 @@ export const CATEGORY_LABELS: Record<LedgerCategory, string> = {
   [LedgerCategory.Marketing]: 'Marketing',
   [LedgerCategory.Research]: 'Research',
   [LedgerCategory.Interest]: 'Loan interest',
+  [LedgerCategory.Donations]: 'Zoo donations',
+  [LedgerCategory.AnimalPurchase]: 'Animal purchases',
+  [LedgerCategory.AnimalFood]: 'Animal food',
+  [LedgerCategory.KeeperWages]: 'Keeper wages',
   [LedgerCategory.COUNT]: '',
 };
 
@@ -115,12 +119,13 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
     head.append(element('th', '', m === 0 ? 'Last month' : `${m + 1} mo ago`));
   }
   table.append(head);
-  const cells: Array<{ now: HTMLElement; before: HTMLElement[] }> = [];
+  const cells: Array<{ row: HTMLElement; now: HTMLElement; before: HTMLElement[] }> = [];
   for (let c = 0; c < LedgerCategory.COUNT; c++) {
     const row = element('tr');
     const now = element('td', 'num');
     const before = Array.from({ length: HISTORY_MONTHS }, () => element('td', 'num'));
-    cells.push({ now, before });
+    row.hidden = c >= LedgerCategory.Donations;
+    cells.push({ row, now, before });
     row.append(element('th', '', CATEGORY_LABELS[c as LedgerCategory]), now, ...before);
     table.append(row);
   }
@@ -230,6 +235,11 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
       let sumNow = 0;
       const sumBefore = new Array<number>(HISTORY_MONTHS).fill(0);
       for (let c = 0; c < LedgerCategory.COUNT; c++) {
+        if (c >= LedgerCategory.Donations)
+          cells[c].row.hidden =
+            !snapshot.scenario.zooEnabled &&
+            e.thisMonth[c] === 0 &&
+            e.pastMonths.every((month) => month[c] === 0);
         sumNow += e.thisMonth[c];
         setText(cells[c].now, formatWholeMoney(e.thisMonth[c]));
         for (let m = 0; m < HISTORY_MONTHS; m++) {

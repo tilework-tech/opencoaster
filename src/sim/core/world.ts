@@ -1,3 +1,4 @@
+import type { SpeciesDef } from '../zoo/species';
 import { AnimalStore } from '../zoo/animal-store';
 import { EMPTY_EXHIBIT_INDEX, ExhibitMetadataStore } from '../zoo/exhibits';
 import type { ExhibitIndex } from '../zoo/exhibits';
@@ -55,6 +56,8 @@ export class World {
   readonly staff: EntityStore<typeof STAFF_SCHEMA>;
   readonly animals = new AnimalStore();
   exhibits: ExhibitIndex = EMPTY_EXHIBIT_INDEX;
+  /** Static species definitions supplied by the animal catalog, keyed by saved species ID. */
+  zooSpecies: Readonly<Partial<Record<number, Pick<SpeciesDef, 'popularity'>>>> = {};
   readonly exhibitMetadata = new ExhibitMetadataStore();
   /** Player-given staff names by stable staff id; not simulated, saved with the game. */
   readonly staffNames = new Map<number, string>();

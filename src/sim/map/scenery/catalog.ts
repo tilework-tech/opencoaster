@@ -4,11 +4,13 @@ import { BASE_SCENERY } from './themes/base';
 import { HABITAT_SCENERY } from './themes/habitat';
 import { MAZE_SCENERY } from './themes/maze';
 import { WORLD_SCENERY } from './themes/world';
+import { ZOO_VIEWING_SCENERY } from './themes/zoo-viewing';
 
 const THEMES = [
   ['existing', BASE_SCENERY],
   ['W7', WORLD_SCENERY],
   ['W4', MAZE_SCENERY],
+  ['Z6', ZOO_VIEWING_SCENERY],
   ['Z2', HABITAT_SCENERY],
 ] as const;
 

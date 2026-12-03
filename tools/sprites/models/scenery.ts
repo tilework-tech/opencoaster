@@ -3,6 +3,7 @@ import { BASE_MODELS } from './scenery-themes/base';
 import { HABITAT_MODELS } from './scenery-themes/habitat';
 import { MAZE_MODELS } from './scenery-themes/maze';
 import { WORLD_MODELS } from './scenery-themes/world';
+import { ZOO_VIEWING_MODELS } from './scenery-themes/zoo-viewing';
 
 export * from './scenery-themes/base';
 
@@ -12,4 +13,5 @@ export const SCENERY_MODELS: Readonly<Record<string, () => Mesh>> = {
   ...WORLD_MODELS,
   ...MAZE_MODELS,
   ...HABITAT_MODELS,
+  ...ZOO_VIEWING_MODELS,
 };

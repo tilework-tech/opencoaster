@@ -1,6 +1,9 @@
 import type { World } from './world';
 import { HISTORY_MONTHS, LedgerCategory, LEGACY_LEDGER_CATEGORY_COUNT } from '../economy/ledger';
+import { GUEST_ZOO_SCHEMA } from '../guests/guest-store';
 import { hasZooState } from '../zoo/state';
+
+const zooGuestColumns = Object.keys(GUEST_ZOO_SCHEMA) as (keyof typeof GUEST_ZOO_SCHEMA)[];
 
 /** FNV-1a over the live portion of all sim state; used by determinism tests and desync checks. */
 export function hashWorld(world: World): number {
@@ -24,6 +27,7 @@ export function hashWorld(world: World): number {
   ]) {
     mix(store.count);
     for (const key of Object.keys(store.cols)) {
+      if (store === world.guests && Object.hasOwn(GUEST_ZOO_SCHEMA, key)) continue;
       const col = (store.cols as unknown as Record<string, Int32Array>)[key];
       for (let i = 0; i < store.count; i++) mix(col[i]);
     }
@@ -48,6 +52,7 @@ export function hashWorld(world: World): number {
   ])
     mix(value);
   const e = world.economy;
+  const { zooAppeal, ...baseInputs } = e.inputs;
   for (const v of [
     e.cash,
     e.loan,
@@ -63,7 +68,7 @@ export function hashWorld(world: World): number {
     e.difficultRating ? 1 : 0,
     e.parkValue,
     e.parkRating,
-    ...Object.values(e.inputs),
+    ...Object.values(baseInputs),
     e.guestGeneration.probability,
     e.guestGeneration.suggestedGuestMax,
     e.guestGeneration.rideValueForMoney,
@@ -155,6 +160,19 @@ export function hashWorld(world: World): number {
       const name = metadata.name ?? '';
       mix(name.length);
       for (let i = 0; i < name.length; i++) mix(name.charCodeAt(i));
+      if (metadata.donationTotal) {
+        mix(0x444f4e); // DON
+        mix(metadata.donationTotal);
+        mix(Math.floor(metadata.donationTotal / 0x1_0000_0000));
+      }
+    }
+    if (world.scenario.zoo?.enabled) {
+      mix(0x5636); // V6
+      mix(zooAppeal ?? 0);
+      for (const key of zooGuestColumns) {
+        const column = world.guests.cols[key];
+        for (let slot = 0; slot < world.guests.count; slot++) mix(column[slot]);
+      }
     }
   }
   return h >>> 0;
