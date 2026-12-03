@@ -29,6 +29,7 @@ const STATS_INTERVAL_MS = 500;
 function isConstructionCommand(command: Command): boolean {
   switch (command.type) {
     case 'createRide':
+    case 'setStationStyle':
     case 'placeRideEntrance':
     case 'placeRideExit':
     case 'placeTrack':
