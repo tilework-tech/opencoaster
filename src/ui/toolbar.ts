@@ -48,7 +48,6 @@ export class Toolbar {
     this.zooGroup = element('div', 'toolbar-group toolbar-zoo');
     this.zooGroup.setAttribute('role', 'group');
     this.zooGroup.setAttribute('aria-label', 'Zoo');
-    this.zooGroup.hidden = true;
     for (const [group, items] of [
       [leftGroup, left],
       [rightGroup, right],
@@ -79,7 +78,7 @@ export class Toolbar {
         group.append(b);
       }
     }
-    this.menu.append(leftGroup, rightGroup, this.zooGroup);
+    this.menu.append(leftGroup, rightGroup);
     this.compass = element('div', 'camera-compass');
     this.compass.setAttribute('role', 'img');
     this.compass.setAttribute('aria-label', 'North is up');
@@ -103,7 +102,9 @@ export class Toolbar {
   }
 
   setZooEnabled(enabled: boolean): void {
-    this.zooGroup.hidden = !enabled;
+    if (enabled === (this.zooGroup.parentElement === this.menu)) return;
+    if (enabled) this.menu.append(this.zooGroup);
+    else this.zooGroup.remove();
   }
 
   setPressed(id: string, pressed: boolean): void {
