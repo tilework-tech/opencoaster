@@ -1,3 +1,4 @@
+import { withWildlifeTrail } from './zoo';
 import type { StrategyFactory } from './run';
 import { growthStrategy } from './growth';
 import { TICKS_PER_MONTH, TICKS_PER_YEAR } from './run';
@@ -261,3 +262,20 @@ STRATEGIES['kingsmere-gardens'] = growthStrategy({
   opening: list('drinkStall coffeeStall toilets merryGoRound'),
   growth: LONG_GROWTH,
 });
+
+STRATEGIES['acacia-reserve'] = withWildlifeTrail(
+  growthStrategy({
+    ...BASE,
+    opening: list('foodStall drinkStall toilets informationKiosk'),
+    growth: [],
+  }),
+);
+
+STRATEGIES['juniper-crossing'] = withWildlifeTrail(
+  growthStrategy({
+    ...BASE,
+    prices: RIDE_PRICES,
+    opening: OPENING,
+    growth: ['coaster:compact:-1', ...LONG_GROWTH.slice(0, 6)],
+  }),
+);

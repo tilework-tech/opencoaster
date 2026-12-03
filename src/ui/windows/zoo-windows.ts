@@ -1,3 +1,4 @@
+import { barrierResearchId, speciesResearchId } from '../../sim/research/zoo-research';
 import { isZooTool } from '../../app/tools/zoo-tools';
 import type { ZooTool, ZooToolSettings } from '../../app/tools/zoo-tools';
 import { TERRAIN_MATERIALS } from '../../sim/map/styles';
@@ -111,15 +112,20 @@ export function openZooTools(
   tools.append(...toolButtons);
   pane.append(tools, controls);
   const barrier = picker(controls, 'Barrier type');
-  syncChoices(
-    barrier,
-    BARRIER_CATALOG.map(({ id, name, cost }) => ({
-      id,
-      name: `${name} (${formatMoney(cost)})`,
-    })),
-  );
-  if (settings.barrierId !== null) barrier.value = String(settings.barrierId);
-  settings.barrierId = choiceId(barrier);
+  const barrierChoices = BARRIER_CATALOG.map(({ id, name, cost }) => ({
+    id,
+    name: `${name} (${formatMoney(cost)})`,
+  }));
+  function updateBarriers(locked: readonly number[]) {
+    syncChoices(
+      barrier,
+      barrierChoices.filter(({ id }) => !locked.includes(barrierResearchId(id))),
+    );
+    if (settings.barrierId !== null) barrier.value = String(settings.barrierId);
+    if (barrier.selectedIndex < 0 && barrier.options.length) barrier.selectedIndex = 0;
+    settings.barrierId = choiceId(barrier);
+  }
+  updateBarriers([]);
   const removeBarrier = element('input');
   removeBarrier.type = 'checkbox';
   removeBarrier.checked = settings.removeBarrier;
@@ -192,6 +198,7 @@ export function openZooTools(
   return {
     update(snapshot) {
       const data = zooView(snapshot);
+      updateBarriers(data?.lockedResearchIds ?? []);
       setText(
         exhibitNote,
         data
@@ -323,8 +330,16 @@ export function openBuyAnimal(
   let latest: Snapshot | null = null;
   const refresh = () => {
     const data = zooView(latest);
-    syncChoices(species, data?.species ?? []);
-    syncChoices(exhibit, data?.exhibits ?? []);
+    syncChoices(
+      species,
+      (data?.species ?? []).filter(
+        ({ id }) => !data?.lockedResearchIds?.includes(speciesResearchId(id)),
+      ),
+    );
+    syncChoices(
+      exhibit,
+      (data?.exhibits ?? []).filter(({ open }) => !open),
+    );
     if (selectionPending && data?.exhibits.some(({ id }) => id === initialExhibit)) {
       exhibit.value = String(initialExhibit);
       selectionPending = false;
@@ -437,6 +452,7 @@ export function openExhibit(
         current
           ? [
               { label: 'Area', target: `${current.area} tiles` },
+              ...(current.open ? [{ label: 'Status', target: 'Open enclosure' }] : []),
               {
                 label: 'Suitability',
                 target:
@@ -474,7 +490,7 @@ export function openExhibit(
         })),
       );
       updateAssignment();
-      buy.disabled = !current;
+      buy.disabled = !current || current.open === true;
     },
   };
 }

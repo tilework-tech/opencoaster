@@ -174,6 +174,7 @@ export class SimRunner {
     if (msg.scenario) prepareScenarioPark(sim.world, msg.scenario);
     else {
       prepareSandbox(sim.world);
+      sim.world.scenario.zoo = { enabled: true };
       materializeAmbientTrees(sim.world);
     }
     sim.enqueue({ type: 'spawnGuests', count: msg.initialGuests });

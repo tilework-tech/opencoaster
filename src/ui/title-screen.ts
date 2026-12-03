@@ -300,7 +300,11 @@ function scenarioRankText(scenario: ScenarioDef): string {
 export function objectiveText(scenario: ScenarioDef): string {
   const objective = scenario.objective;
   if (objective.kind === ObjectiveKind.HaveFun) return 'Objective: have fun. No deadline.';
-  const due = ` Deadline: ${deadlineLabel(objective.byTick)}.`;
+  const donations =
+    objective.minimumDonations === undefined
+      ? ''
+      : ` Earn ${formatMoney(objective.minimumDonations)} in exhibit donations in the last completed month.`;
+  const due = `${donations} Deadline: ${deadlineLabel(objective.byTick)}.`;
   switch (objective.kind) {
     case ObjectiveKind.Guests:
       return `Objective: attract ${objective.target} guests.${due}`;
@@ -328,6 +332,7 @@ export function objectiveText(scenario: ScenarioDef): string {
 function monthlyIncomeLabel(categoryMask: number): string {
   const foodAndDrinkMask =
     (1 << LedgerCategory.FoodDrinkSales) | (1 << LedgerCategory.FoodDrinkStock);
+  if (categoryMask === 1 << LedgerCategory.Donations) return 'monthly exhibit donations';
   if (categoryMask === 1 << LedgerCategory.RideTickets) return 'monthly ride ticket income';
   if (categoryMask === foodAndDrinkMask) return 'monthly food and drink profit';
 

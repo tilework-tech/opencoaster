@@ -11,7 +11,7 @@ export const HABITAT_HEATMAP_LOW = [0.87, 0.22, 0.18] as const;
 export const HABITAT_HEATMAP_HIGH = [0.19, 0.71, 0.32] as const;
 export const HABITAT_HEATMAP_ALPHA = 0.45;
 
-/** Builds the view for a selected species from per-exhibit scores. Exhibit zero is always hidden. */
+/** Builds the overlay from per-exhibit scores. Exhibit zero is always hidden. */
 export function buildHabitatHeatmap(
   width: number,
   height: number,

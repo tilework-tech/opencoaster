@@ -1,6 +1,13 @@
 {
   "rendererVersion": 2,
   "scenarios": {
+    "acacia-reserve": {
+      "sourceHash": "3c83e9b79b5f962eeeafe74561f7e35391de69a3c8cf0069fe38199378a05dfc",
+      "oneX": "acacia-reserve@1x.png",
+      "twoX": "acacia-reserve@2x.png",
+      "width": 64,
+      "height": 64
+    },
     "basalt-reach": {
       "sourceHash": "050b109356652f1f60ddab03ded15a87d0f9b5dd87c9d56d21d33cd719170acb",
       "oneX": "basalt-reach@1x.png",
@@ -54,6 +61,13 @@
       "sourceHash": "b3f45551ec4b58bf8505dadf6e465980c58d3e11849814d37b1371f1a5280707",
       "oneX": "hollow-oak-show@1x.png",
       "twoX": "hollow-oak-show@2x.png",
+      "width": 88,
+      "height": 88
+    },
+    "juniper-crossing": {
+      "sourceHash": "f35e582b9afe8f780e4051eb18e5026d70461c7bacce9558f9351afb59a4fa06",
+      "oneX": "juniper-crossing@1x.png",
+      "twoX": "juniper-crossing@2x.png",
       "width": 88,
       "height": 88
     },

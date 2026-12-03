@@ -228,3 +228,71 @@ export function wallMesh(style: WallStyle, edge: number, slopeMask: number): Mes
   if (style === 'park-fence') return parkFenceMesh(a, b);
   return woodenMesh(a, b);
 }
+
+/** Keeper gates share their post spacing with the barrier run. An open leaf swings inward. */
+export function zooWallMesh(style: string, edge: number, slopeMask: number): Mesh {
+  const [a, b] = edgeEnds(edge, slopeMask);
+  const postA = lerp(a, b, 0.06);
+  const postB = lerp(a, b, 0.94);
+  const solid = style === 'barrier-concrete';
+  const glass = style === 'barrier-glass';
+  const gate = style.startsWith('keeper-gate-');
+  const broken = style === 'broken-barrier';
+  const height =
+    solid || style === 'barrier-electric'
+      ? 0.55
+      : gate || glass || style === 'barrier-chain-link'
+        ? 0.45
+        : style === 'barrier-decorative-rail' || broken
+          ? 0.19
+          : 0.33;
+  const posts = style === 'barrier-wood' || broken ? TIMBER : material(ramp('stone'));
+  const rails = style === 'barrier-wood' || broken ? WOOD : material(ramp('steel'));
+  const up = ([x, y, z]: Point, rise: number): Point => [x, y, z + rise];
+  const mesh = [
+    ...beam(postA, up(postA, height + 0.03), 0.055, posts),
+    ...beam(postB, up(postB, height + 0.03), 0.055, posts),
+  ];
+  if (broken) {
+    mesh.push(...beam(up(postA, 0.05), lerp(a, b, 0.35), 0.025, rails));
+    mesh.push(...beam(up(postB, 0.08), lerp(b, a, 0.28), 0.025, rails));
+    return mesh;
+  }
+  if (solid) {
+    for (let i = 0; i < STONE_SEGMENTS; i++) {
+      const start = lerp(a, b, i / STONE_SEGMENTS);
+      const end = lerp(a, b, (i + 1) / STONE_SEGMENTS);
+      mesh.push(
+        ...segmentBox(
+          edge,
+          start,
+          end,
+          0.045,
+          height,
+          blockwork(Math.min(start[2], end[2]) * PHYSICAL_Z, 0.11, 7),
+        ),
+      );
+    }
+    return mesh;
+  }
+  const open = style === 'keeper-gate-open';
+  const end: Point = open
+    ? edge % 2 === 0
+      ? [0, postA[1], postA[2]]
+      : [postA[0], 0, postA[2]]
+    : postB;
+  const levels = glass ? [0.09, height] : [height * 0.34, height * 0.78];
+  for (const z of levels) mesh.push(...beam(up(postA, z), up(end, z), 0.027, rails));
+  if (gate) {
+    mesh.push(...beam(up(postA, levels[0]), up(end, levels[1]), 0.027, TIMBER));
+    mesh.push(...beam(up(end, 0.07), up(end, height), 0.034, TIMBER));
+  } else if (glass || style === 'barrier-chain-link' || style === 'barrier-electric') {
+    const meshMaterial = glass ? material(ramp('foam')) : rails;
+    const steps = glass ? 3 : 7;
+    for (let step = 1; step <= steps; step++) {
+      const point = lerp(postA, end, step / (steps + 1));
+      mesh.push(...beam(up(point, levels[0]), up(point, levels[1]), 0.014, meshMaterial));
+    }
+  }
+  return mesh;
+}

@@ -7,6 +7,7 @@ import {
   TRACK_LINK_STRIDE,
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
+import type { ZooView } from '../worker/zoo-snapshot';
 import type { MapMessage } from '../worker/protocol';
 import { encode } from './serialization';
 import { ANIMAL_INFO_STRIDE } from '../worker/animal-snapshot';
@@ -240,6 +241,16 @@ function unchanged(before: unknown, after: unknown): boolean {
   return encode(before) === encode(after);
 }
 
+function unchangedZoo(before: ZooView | undefined, after: ZooView | undefined): boolean {
+  if (!before || !after) return before === after;
+  const { exhibitOf: priorTiles, ...prior } = before;
+  const { exhibitOf: nextTiles, ...next } = after;
+  const sameGeometry =
+    (prior.geometryRevision !== undefined && prior.geometryRevision === next.geometryRevision) ||
+    unchanged(priorTiles, nextTiles);
+  return sameGeometry && unchanged(prior, next);
+}
+
 function checkMap(map: MapMessage): void {
   const { width, height, pathCount, sceneryCount } = map;
   const tiles = width * height;
@@ -272,7 +283,12 @@ export function diffView(revision: number, previous: View | null, current: View)
   const snapshot: Partial<Snapshot> = {};
   for (const key of Object.keys(current.snapshot) as Array<keyof Snapshot>) {
     const value = current.snapshot[key];
-    if (!previous || !unchanged(previous.snapshot[key], value)) {
+    const same =
+      previous &&
+      (key === 'zoo'
+        ? unchangedZoo(previous.snapshot.zoo, current.snapshot.zoo)
+        : unchanged(previous.snapshot[key], value));
+    if (!same) {
       Object.assign(snapshot, { [key]: value });
     }
   }

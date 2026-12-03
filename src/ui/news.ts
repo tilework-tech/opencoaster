@@ -1,3 +1,4 @@
+import { zooResearchName } from '../sim/research/zoo-research';
 import { sceneryResearchName } from '../sim/research/scenery-research';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideState } from '../sim/rides/ride-store';
@@ -83,12 +84,17 @@ export class NewsTracker {
       if (name) say('ride', `New ride/attraction now available: ${name}`);
     }
     this.unlockedItems = unlockedItems;
-    const lockedScenery = new Set(snapshot.research.lockedSceneryThemes);
+    const lockedScenery = new Set([
+      ...snapshot.research.lockedSceneryThemes,
+      ...(snapshot.zoo?.lockedResearchIds ?? []),
+    ]);
     if (this.primed)
       for (const id of this.lockedScenery) {
         if (lockedScenery.has(id)) continue;
         const name = sceneryResearchName(id);
+        const zooName = zooResearchName(id);
         if (name) say('park', `New scenery theme now available: ${name}`);
+        else if (zooName && snapshot.scenario.zooEnabled) say('park', `Now available: ${zooName}`);
       }
     this.lockedScenery = lockedScenery;
 

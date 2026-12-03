@@ -1,3 +1,4 @@
+import { habitatResearchId, zooResearchAvailable } from './zoo-research';
 import { SCENERY_BY_ID } from '../map/scenery';
 import type { SceneryItem } from '../map/scenery';
 import { WORLD_THEMES } from '../map/scenery/themes/world';
@@ -18,6 +19,7 @@ export function sceneryResearchId(item: SceneryItem): number | undefined {
 }
 
 export function sceneryResearchAvailable(research: ResearchState, item: SceneryItem): boolean {
+  if (SCENERY_BY_ID[item]?.habitat) return zooResearchAvailable(research, habitatResearchId(item));
   const id = sceneryResearchId(item);
   return (
     id === undefined ||

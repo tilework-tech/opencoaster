@@ -1,3 +1,4 @@
+import { barrierDefinition } from '../sim/zoo/barriers';
 import { isSceneryAnchor } from '../sim/map/scenery';
 import { ElementType } from '../sim/map/tile-map';
 import type { TileMap } from '../sim/map/tile-map';
@@ -36,7 +37,10 @@ export function extractMapData(map: TileMap): RenderMapData {
       pathElements[offset + 5] = map.pathStyle[element];
     }
     for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
-      if (!isSceneryAnchor(map.elType[element], map.elFlags[element])) continue;
+      const type = map.elType[element];
+      const data = map.elData[element];
+      const barrier = type === ElementType.Wall && barrierDefinition(data) !== undefined;
+      if (!barrier && !isSceneryAnchor(type, map.elFlags[element])) continue;
       const text = map.scenerySignText.get(element);
       if (text !== undefined) scenerySignText[sceneryCount] = text;
       const offset = sceneryCount++ * 5;
@@ -44,7 +48,7 @@ export function extractMapData(map: TileMap): RenderMapData {
       sceneryElements[offset + 1] = Math.floor(tile / map.width);
       sceneryElements[offset + 2] = map.elBase[element];
       sceneryElements[offset + 3] = map.elFlags[element];
-      sceneryElements[offset + 4] = map.elData[element];
+      sceneryElements[offset + 4] = barrier ? -data - 1 : data;
     }
   }
   return {

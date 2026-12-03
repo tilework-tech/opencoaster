@@ -338,6 +338,7 @@ export class GameUI {
     if (feedback.domain !== FeedbackDomain.Zoo) return;
     const messages: Partial<Record<number, string>> = {
       [ZooResult.Ok]: 'Zoo action completed.',
+      [ZooResult.ResearchRequired]: 'Research this zoo item before using it.',
       [ZooResult.Disabled]: 'Zoo tools are disabled in this park.',
       [ZooResult.NotImplemented]: 'This zoo action is unavailable.',
       [ZooResult.PaintRefused]: 'The biome brush could not paint that area.',

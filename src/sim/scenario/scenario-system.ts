@@ -96,6 +96,11 @@ function countQualifyingRides(world: World): number {
 }
 
 export function meetsObjective(world: World, o: ScenarioObjective): boolean {
+  if (
+    o.minimumDonations !== undefined &&
+    completedMonthTotal(world.economy, LedgerCategory.Donations) < o.minimumDonations
+  )
+    return false;
   const metric = objectiveMetric(world, o) >= o.target;
   switch (o.kind) {
     case ObjectiveKind.GuestsAndRating:

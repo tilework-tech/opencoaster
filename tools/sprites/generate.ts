@@ -1,3 +1,4 @@
+import { ZOO_WALL_STYLES } from '../../src/render/barrier-art';
 import { COASTER_FAMILIES } from '../../src/render/coaster-art';
 import { PATH_RAILINGS } from '../../src/sim/map/styles';
 import type { PathRailing } from '../../src/sim/map/styles';
@@ -43,7 +44,7 @@ import { SCENERY_MODELS } from './models/scenery';
 import { worldSceneryAnimation } from './models/scenery-themes/world';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { shrubMesh } from './models/shrub';
-import { wallMesh } from './models/walls';
+import { wallMesh, zooWallMesh } from './models/walls';
 import { animalSprites } from './models/animals';
 import { benchSitterMesh, carriedItemMesh, personMesh, seatedRiderMesh } from './models/people';
 import { rideMesh as transportRideMesh } from './models/ride-model';
@@ -424,16 +425,25 @@ function decorationSprites(): SpriteDef[] {
 }
 
 function wallSprites(): SpriteDef[] {
-  return (['hedge', 'wooden-fence', 'stone-fence', 'park-fence'] as const)
-    .flatMap((wall) =>
+  return [
+    ...(['hedge', 'wooden-fence', 'stone-fence', 'park-fence'] as const).map((style) => ({
+      style,
+      mesh: (edge: number, slope: number) => wallMesh(style, edge, slope),
+    })),
+    ...ZOO_WALL_STYLES.map((style) => ({
+      style,
+      mesh: (edge: number, slope: number) => zooWallMesh(style, edge, slope),
+    })),
+  ]
+    .flatMap(({ style, mesh }) =>
       Array.from({ length: 4 }, (_, edge) =>
         Array.from({ length: 16 }, (_, slope) =>
           Array.from({ length: 4 }, (_, view) => ({
-            key: wallSpriteName(wall, edge, slope, view),
+            key: wallSpriteName(style, edge, slope, view),
             frames: [
               renderMesh(
-                rotateMesh(physicalToLevels(wallMesh(wall, edge, slope)), view),
-                wall === 'hedge' ? { outline: false } : undefined,
+                rotateMesh(physicalToLevels(mesh(edge, slope)), view),
+                style === 'hedge' ? { outline: false } : undefined,
               ),
             ],
             footprint: ONE_TILE,

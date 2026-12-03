@@ -1,3 +1,4 @@
+import { barrierResearchId, zooResearchAvailable } from '../research/zoo-research';
 import { Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
 import { charge } from '../economy/api';
@@ -75,6 +76,8 @@ function placeBarrier(
   open = false,
 ): ZooActionResult {
   const { map } = world;
+  if (!zooResearchAvailable(world.research, barrierResearchId(def.id)))
+    return { code: ZooResult.ResearchRequired };
   if (!map.canBuild(tile)) return { code: ZooResult.NotOwned };
   const x = tile % map.width;
   const y = Math.floor(tile / map.width);

@@ -19,7 +19,7 @@ The simulation owns all game state and runs in a Web Worker. The main thread ren
 - 40 ticks per second (`TICK_RATE`), fixed step, 25 ms per tick at 1x speed.
 - The worker polls a timer; `FixedStepScheduler` converts elapsed wall time to a whole number of ticks (speed multiplier, pause, catch-up cap of 8 ticks). Timer jitter changes _when_ ticks run, never _what_ they compute.
 - If the sim falls behind past the cap, ticks are dropped and counted (`droppedTicks` in stats) instead of spiralling.
-- `Simulation.step()` applies queued commands, runs the park’s fixed system order and increments `tick`. Zoo-enabled parks run staff → animals → guests. Other parks run guests → staff. Pausing drains commands already queued for the next tick. During pause, shared parks apply accepted edits from every player immediately. Solo parks apply construction, person movement and zoo commands immediately. A save also flushes deferred local commands before serialization. These flushes publish changed state without running systems or incrementing `tick`.
+- `Simulation.step()` applies queued commands, runs the park’s fixed system order and increments `tick`. Zoo-enabled parks run barriers → staff → animals → guests. Other parks run guests → staff. Pausing drains commands already queued for the next tick. During pause, shared parks apply accepted edits from every player immediately. Solo parks apply construction, person movement and zoo commands immediately. A save also flushes deferred local commands before serialization. These flushes publish changed state without running systems or incrementing `tick`.
 
 ## Determinism
 
@@ -57,7 +57,7 @@ The existing track catalog uses IDs 0–90. IDs 91–98 remain reserved for the 
 Chosen: **transferable snapshot buffers**, three pooled per run.
 
 - After ticks run, the worker writes positions into a pooled `Snapshot` (4 Int32 per entity: x, y, z, state/variant), guest details and stable IDs, a per-ride `rideInfo` table, and latest command `feedback`, then transfers its `ArrayBuffer`s to the main thread (zero copy). The main thread returns the previous snapshot with a `recycle` message. If no buffer is free the worker skips publishing, which gives natural backpressure.
-- [Animal rows](../src/sim/zoo/docs.md) travel with stable IDs and row-aligned details through the same worker buffers and multiplayer views.
+- [Animal rows](../src/sim/zoo/docs.md) travel with stable IDs and row-aligned details through the same worker buffers and multiplayer views. The [Zoo management projection](../src/worker/zoo-snapshot.ts) is structured-cloned with enabled parks' snapshots and reads live exhibit geometry, suitability, maintenance, donations and keeper assignments.
 - Live guest rows use 104 bytes each across render, detail and ID arrays, about 520 KB for 5,000 guests. Pooled buffers also cover unused entity capacity. Map data is sent separately when the map revision changes.
 - Why not SharedArrayBuffer: it requires cross-origin isolation (COOP/COEP), which static hosts like GitHub Pages cannot set, and shared mutable memory invites torn reads without extra synchronisation. The renderer only needs a consistent frame, which snapshots give for free.
 - Headers: `vite.config.ts` serves COOP `same-origin` and COEP `require-corp` in dev/preview anyway, so a later SAB upgrade (e.g. a double-buffered shared position array with an atomic frame index) does not hit surprises. Nothing depends on them today; production hosting does not need to set them.
@@ -84,6 +84,7 @@ The WebGL2 frame is built in layers so per-frame cost tracks what actually chang
 - **Dynamic sprites.** Guests, staff, litter, vehicles and rides are culled before they are appended, merged with the static entries, depth-sorted with an allocation-free counting sort (`painter-order.ts`) and uploaded with `bufferSubData`.
 - **Adaptive resolution.** `AdaptiveResolution` scales the backing-buffer DPR (1 → 0.3 of the capped DPR) when frames stay slow and cautiously restores it after sustained on-budget frames, backing off when a restored scale proves too slow. A drop that does not speed up a steady frame cadence (a display capped below 60 Hz) is undone and further drops are suspended for a minute. Pointer and picking math stay in CSS pixels.
 - **Snapshot rate.** The main thread tells the worker (`setSnapshotInterval`) not to publish snapshots faster than frames are drawn, so slow displays skip snapshot writes and transfers; the simulation keeps its fixed tick regardless.
+- **Zoo rendering.** The worker includes barriers and keeper gates in the map scenery records. Both renderers use the same wall appearance resolver and the same per-tile habitat overlay derived from resident suitability. [Wall art](../src/render/barrier-art.ts) · [Heatmap adapter](../src/app/bootstrap/zoo-heatmap.ts)
 - **Ownership overlay.** Both renderers draw unowned parcel shading, dashed borders, and sale markers on a separate Canvas2D overlay positioned over the world canvas. Owned land is not marked; the overlay follows camera rotation, zoom, viewport size, and device-pixel ratio without changing terrain cache contents.
 - **UI cost.** HUD text refreshes at 20 Hz, management panels at 10 Hz, the canvas rectangle is cached instead of read every frame, and the track preview canvas is hidden while idle.
 
@@ -133,7 +134,7 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 
 [Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
 
-Version 45 persists guest exhibit visits and education, and the zoo section carries lifetime exhibit donation totals. Version 44 adds the optional zoo section, widens staff orders and stores ledger history by category ID. See [save format notes](../src/save/docs.md) for older formats.
+Version 46 persists keeper assignments, visits, feeder stock, waste and health checks in the zoo section. Version 45 persists guest exhibit visits and education, and the zoo section carries lifetime exhibit donation totals. Version 44 adds the optional zoo section, widens staff orders and stores ledger history by category ID. See [save format notes](../src/save/docs.md) for older formats.
 
 Version 41 persists guest wayfinding clocks and junction history. The migration resumes active ride and exit searches with empty history. Version 40 stores train swing, spin and holding-brake state. Version 39 stores ride test-run speed, length and airtime.
 

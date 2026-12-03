@@ -59,7 +59,7 @@ export interface MapMessage {
   /** Six ints per path element: tile x, y, base level, flags, element data, paving style. */
   pathElements: Int32Array;
   pathCount: number;
-  /** Five ints per scenery element: tile x, tile y, base level, rotation, catalog item. */
+  /** Five ints per row: tile x, y, base level, flags and item ID (negative for catalog walls). */
   sceneryElements: Int32Array;
   sceneryCount: number;
   /** Custom sign labels keyed by index in the packed scenery records. */

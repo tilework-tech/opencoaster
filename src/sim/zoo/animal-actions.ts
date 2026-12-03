@@ -1,3 +1,4 @@
+import { speciesResearchId, zooResearchAvailable } from '../research/zoo-research';
 import type { World } from '../core/world';
 import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
@@ -70,6 +71,8 @@ function chooseSex(world: World, speciesId: number, exhibit: number): AnimalSex 
 function acquire(world: World, action: Arrival): ZooActionResult {
   const species = SPECIES_BY_ID[action.speciesId];
   if (!species) return { code: AnimalResult.UnknownSpecies };
+  if (!zooResearchAvailable(world.research, speciesResearchId(species.id)))
+    return { code: ZooResult.ResearchRequired };
   if (!world.animals.freeCount) return { code: AnimalResult.AnimalLimit };
   const tile = acceptIntoExhibit(world, species.id, action.exhibitId);
   if (tile < 0) return { code: -tile };

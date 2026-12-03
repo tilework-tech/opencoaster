@@ -1,3 +1,4 @@
+import { habitatResearchId } from '../../sim/research/zoo-research';
 import { element } from '../dom';
 import { formatMoney } from '../format';
 import type { UiContext } from '../ui-types';
@@ -140,6 +141,7 @@ export function buildSceneryPicker(
   text.addEventListener('input', () => ctx.actions.setSceneryText(text.value));
 
   let lockedThemes = new Set<number>();
+  let lockedZoo = new Set<number>();
   let category = SCENERY_GROUPS[0]!.category;
   let selected: SceneryItem = SceneryItem.OakTree;
   const cards: Array<{
@@ -194,7 +196,10 @@ export function buildSceneryPicker(
       const card = element('button', 'ride-card scenery-card');
       card.type = 'button';
       card.dataset.sceneryItem = String(entry.index);
-      card.title = sceneryTooltip(entry.definition);
+      card.disabled = lockedZoo.has(habitatResearchId(entry.index));
+      card.title = card.disabled
+        ? 'Research this item before placing it.'
+        : sceneryTooltip(entry.definition);
       card.setAttribute(
         'aria-label',
         `${entry.definition.name}, ${formatMoney(entry.definition.priceCents)}`,
@@ -211,8 +216,16 @@ export function buildSceneryPicker(
       cards.push({ button: card, canvas, entry });
     }
     stamp = '';
-    const first = cards.find((card) => card.entry.index === selected) ?? cards[0];
+    const available = cards.filter(({ button }) => !button.disabled);
+    const first = available.find((card) => card.entry.index === selected) ?? available[0];
     if (first) choose(first.entry);
+    else {
+      detail.textContent = 'Research is required for these pieces.';
+      heightRow.hidden = true;
+      textRow.hidden = true;
+      rotate.disabled = true;
+      ctx.actions.setSceneryItem(-1);
+    }
   }
 
   for (const group of SCENERY_GROUPS) {
@@ -232,6 +245,11 @@ export function buildSceneryPicker(
   return {
     /** Draws card pictures once their atlas pages are loaded, and again when the view turns. */
     update(snapshot) {
+      const zooIds = snapshot?.zoo?.lockedResearchIds ?? [];
+      if (zooIds.length !== lockedZoo.size || zooIds.some((id) => !lockedZoo.has(id))) {
+        lockedZoo = new Set(zooIds);
+        showGroup(category);
+      }
       const ids = snapshot?.research.lockedSceneryThemes;
       if (ids && (ids.length !== lockedThemes.size || ids.some((id) => !lockedThemes.has(id)))) {
         lockedThemes = new Set(ids);
