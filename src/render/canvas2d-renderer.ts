@@ -1,3 +1,5 @@
+import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
+import type { HabitatHeatmap } from './habitat-heatmap';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
 import {
   LandMaterial,
@@ -171,6 +173,7 @@ export class Canvas2DRenderer implements Renderer {
   private surface: DepthSurface | null = null;
   private recordIds = false;
   private landOverlay = false;
+  private habitatHeatmap: HabitatHeatmap | null = null;
   private undergroundView = false;
   private landOverlayMap: MapData | null = null;
   private landOverlayCodes = new Int16Array(0);
@@ -306,6 +309,10 @@ export class Canvas2DRenderer implements Renderer {
 
   setUndergroundView(visible: boolean): void {
     this.undergroundView = visible;
+  }
+
+  setHabitatHeatmap(heatmap: HabitatHeatmap | null): void {
+    this.habitatHeatmap = heatmap;
   }
 
   setLandOverlay(visible: boolean): void {
@@ -453,6 +460,7 @@ export class Canvas2DRenderer implements Renderer {
         target.map = this.map;
       }
       target.renderer.setLandOverlay(this.landOverlay);
+      target.renderer.setHabitatHeatmap(this.habitatHeatmap);
       target.renderer.setUndergroundView(this.undergroundView);
       let redraw = refreshIds.includes(viewport.id);
       if (target.canvas.width !== width || target.canvas.height !== height) {
@@ -683,6 +691,17 @@ export class Canvas2DRenderer implements Renderer {
             mask,
             this.patrolPreviewRemove ? 'remove' : 'add',
           );
+        }
+        const habitatFill = this.habitatFillFor(map, i);
+        if (habitatFill) {
+          ctx.fillStyle = habitatFill;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - liftTop);
+          ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - liftRight);
+          ctx.lineTo(sx, sy + TILE_H - liftBottom);
+          ctx.lineTo(sx - TILE_W / 2, sy + TILE_H / 2 - liftLeft);
+          ctx.closePath();
+          ctx.fill();
         }
         const overlay = this.landOverlay ? this.landOverlayFor(map)[i]! : -1;
         if (overlay >= 0) this.drawLandOverlayTile(ctx, map, cam, x, y, i, mask, overlay);
@@ -1024,6 +1043,16 @@ export class Canvas2DRenderer implements Renderer {
     if (tone !== 'active') ctx.setLineDash([]);
   }
 
+  private habitatFillFor(map: MapData, tile: number): string | null {
+    const heatmap = this.habitatHeatmap;
+    if (this.recordIds || heatmap?.width !== map.width || heatmap.height !== map.height)
+      return null;
+    const score = heatmap.scores[tile] ?? -1;
+    if (score < 0) return null;
+    const [r, g, b] = habitatHeatmapColor(score);
+    return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${HABITAT_HEATMAP_ALPHA})`;
+  }
+
   private drawTerrainOccluder(
     ctx: CanvasRenderingContext2D,
     map: MapData,
@@ -1081,6 +1110,11 @@ export class Canvas2DRenderer implements Renderer {
         TILE_H,
       );
       ctx.restore();
+    }
+    const habitatFill = this.habitatFillFor(map, index);
+    if (habitatFill) {
+      ctx.fillStyle = habitatFill;
+      ctx.fill();
     }
   }
 

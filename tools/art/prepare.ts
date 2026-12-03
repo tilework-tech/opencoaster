@@ -173,6 +173,14 @@ async function proceduralTerrainTexture(color: string, pattern: string): Promise
       else if (pattern === 'grid') shade += x % 12 === 0 || y % 12 === 0 ? 35 : 0;
       else if (pattern === 'meadow')
         shade += hash2(Math.floor(x / 3), Math.floor(y / 5), 4) < 0.2 ? 24 : 0;
+      else if (pattern === 'savanna-grass')
+        shade += hash2((x + (y >> 2)) >> 1, y >> 3, 31) < 0.24 ? 23 : 0;
+      else if (pattern === 'rainforest-floor')
+        shade += hash2(x >> 2, (x + y) >> 1, 61) < 0.26 ? 24 : -5;
+      else if (pattern === 'tundra-snow') shade += hash2(x >> 3, y >> 3, 119) < 0.3 ? -15 : 7;
+      else if (pattern === 'desert-sand')
+        shade += Math.round(Math.sin(((y + 2 * Math.sin((x * Math.PI) / 24)) * Math.PI) / 6) * 8);
+      else if (pattern === 'wetland-mud') shade += hash2(x >> 3, y >> 2, 45) < 0.33 ? -18 : 3;
       else if (pattern === 'masonry')
         shade += y % 8 === 0 || (x + (y >> 3) * 6) % 12 === 0 ? -26 : 5;
       else if (pattern === 'timber') shade += y % 8 === 0 ? -30 : Math.sin(x * 0.3 + y * 1.2) * 9;
@@ -194,7 +202,10 @@ async function prepareProceduralTerrain(): Promise<void> {
     if (sheetKeys.includes(key)) continue;
     const texture = await proceduralTerrainTexture(color, key);
     await saveSprite(`terrain/${key}/surface`, texture, tile);
-    const face = await proceduralTerrainTexture(color, key === 'frost' ? 'ice' : 'masonry');
+    const face = await proceduralTerrainTexture(
+      color,
+      key === 'frost' || key === 'tundra-snow' ? 'ice' : 'masonry',
+    );
     for (let edge = 0; edge < 4; edge++)
       await saveSprite(`terrain/${key}/cliff-face-${edge}`, face, tile);
   }

@@ -1,6 +1,7 @@
 import { catalogIdOwner } from '../../core/catalog-ids';
 import type { SceneryDefinition } from './definitions';
 import { BASE_SCENERY } from './themes/base';
+import { HABITAT_SCENERY } from './themes/habitat';
 import { MAZE_SCENERY } from './themes/maze';
 import { WORLD_SCENERY } from './themes/world';
 
@@ -8,6 +9,7 @@ const THEMES = [
   ['existing', BASE_SCENERY],
   ['W7', WORLD_SCENERY],
   ['W4', MAZE_SCENERY],
+  ['Z2', HABITAT_SCENERY],
 ] as const;
 
 export const SCENERY_CATALOG: readonly SceneryDefinition[] = THEMES.flatMap(([owner, items]) =>

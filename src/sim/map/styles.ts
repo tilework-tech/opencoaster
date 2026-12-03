@@ -115,6 +115,11 @@ export const enum LandMaterial {
   Frost = 10,
   Checker = 11,
   Grid = 12,
+  SavannaGrass = 13,
+  RainforestFloor = 14,
+  TundraSnow = 15,
+  DesertSand = 16,
+  WetlandMud = 17,
 }
 
 export const enum TerrainEdgeStyle {
@@ -135,6 +140,16 @@ export const TERRAIN_MATERIALS = [
   { id: LandMaterial.Frost, key: 'frost', label: 'Frost', color: '#b8d6d9' },
   { id: LandMaterial.Checker, key: 'checker', label: 'Chequerboard', color: '#a999aa' },
   { id: LandMaterial.Grid, key: 'grid', label: 'Gridded slate', color: '#515f68' },
+  { id: LandMaterial.SavannaGrass, key: 'savanna-grass', label: 'Savanna grass', color: '#9c914e' },
+  {
+    id: LandMaterial.RainforestFloor,
+    key: 'rainforest-floor',
+    label: 'Rainforest floor',
+    color: '#594a30',
+  },
+  { id: LandMaterial.TundraSnow, key: 'tundra-snow', label: 'Tundra snow', color: '#d3e1e1' },
+  { id: LandMaterial.DesertSand, key: 'desert-sand', label: 'Desert sand', color: '#d7ac69' },
+  { id: LandMaterial.WetlandMud, key: 'wetland-mud', label: 'Wetland mud', color: '#64614b' },
 ] as const;
 
 export const TERRAIN_EDGES = [
@@ -154,12 +169,23 @@ const MATERIAL_BY_ID = Object.fromEntries(
   TERRAIN_MATERIALS.map((material) => [material.id, material]),
 ) as Partial<Record<number, (typeof TERRAIN_MATERIALS)[number]>>;
 
+// A saved terrain byte uses the low nibble for material IDs and bits 4–5 for cliff
+// edges. Bit 6 extends the material ID without moving any existing edge or material.
+const TERRAIN_EDGE_MASK = 0x30;
+const TERRAIN_MATERIAL_HIGH = 0x40;
+
+function terrainMaterialId(appearance: number): number {
+  return (appearance & STYLE_MASK) | ((appearance & TERRAIN_MATERIAL_HIGH) >> 2);
+}
+
 export function terrainMaterial(tileAppearance: number) {
-  return MATERIAL_BY_ID[tileAppearance & STYLE_MASK] ?? TERRAIN_MATERIALS[0];
+  return MATERIAL_BY_ID[terrainMaterialId(tileAppearance)] ?? TERRAIN_MATERIALS[0];
 }
 
 export function terrainEdge(tileAppearance: number) {
-  return TERRAIN_EDGES[tileAppearance >> APPEARANCE_SHIFT] ?? TERRAIN_EDGES[0];
+  return (
+    TERRAIN_EDGES[(tileAppearance & TERRAIN_EDGE_MASK) >> APPEARANCE_SHIFT] ?? TERRAIN_EDGES[0]
+  );
 }
 
 export function terrainAppearance(
@@ -167,8 +193,10 @@ export function terrainAppearance(
   appearance: number,
   edge?: number,
 ): number {
+  const id = material ?? terrainMaterialId(appearance);
   return (
-    (material ?? appearance & STYLE_MASK) |
-    (edge === undefined ? appearance & ~STYLE_MASK : edge << APPEARANCE_SHIFT)
+    (id & STYLE_MASK) |
+    ((id & 0x10) << 2) |
+    (edge === undefined ? appearance & TERRAIN_EDGE_MASK : edge << APPEARANCE_SHIFT)
   );
 }

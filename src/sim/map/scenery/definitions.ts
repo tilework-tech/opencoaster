@@ -8,6 +8,7 @@ export const enum SceneryCategory {
   Rocks = 'rocks',
   Features = 'features',
   Themed = 'themed',
+  Habitat = 'habitat',
 }
 
 export const enum SceneryItem {
@@ -48,6 +49,15 @@ export const enum SceneryItem {
 
   // W4 maze scenery (9000–9099).
   MazeHedge = 9000,
+
+  SavannaAcacia = 10000,
+  BroadleafFern = 10001,
+  TundraWillow = 10002,
+  DesertAgave = 10003,
+  WetlandRushes = 10004,
+  SandstoneOutcrop = 10005,
+  ShadeCanopy = 10006,
+  TimberDen = 10007,
 }
 
 export interface SceneryDefinition {
@@ -82,6 +92,8 @@ export interface SceneryDefinition {
   directional?: true;
   /** Part of a ride, placed and removed only by that ride's own tools. */
   rideOnly?: true;
+  /** Protected by scenario tree rules, regardless of browse category. */
+  tree?: true;
   /** Biome membership bitmask for habitat scoring. */
   biome?: number;
   habitat?: HabitatRole;

@@ -1,3 +1,9 @@
+import {
+  HABITAT_HEATMAP_ALPHA,
+  HABITAT_HEATMAP_HIGH,
+  HABITAT_HEATMAP_LOW,
+} from './habitat-heatmap';
+import type { HabitatHeatmap } from './habitat-heatmap';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
 import { terrainMaterial } from '../sim/map/styles';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
@@ -164,6 +170,7 @@ export const DEPTH_PER_LEVEL = 1 / 1024;
  * sprite and without writing depth, so anything standing on the surface wins its depth ties.
  */
 const LAND_OVERLAY_MODE = 2.3;
+const HABITAT_HEATMAP_MODE = 2.4;
 const PASS_OPAQUE = 0;
 const PASS_TRANSLUCENT = 1;
 const PASS_GROUND_OVERLAY = 2;
@@ -583,7 +590,12 @@ void main() {
   if (vGhost > 2.5) gl_FragDepth = 0.0;
   if (vMeshMode > 1.4 && vMeshMode < 2.0) outColor = vec4(0.26, 0.53, 1.0, 0.32);
   if (vMeshMode > 1.9 && vMeshMode < 2.2) outColor = vec4(0.96, 0.2, 0.16, 0.38);
-  if (vMeshMode > 2.2 && vMeshMode < 2.5) outColor = landOverlay();
+  if (vMeshMode > 2.2 && vMeshMode < 2.35) outColor = landOverlay();
+  if (vMeshMode > 2.35 && vMeshMode < 2.5) {
+    vec3 low = vec3(${HABITAT_HEATMAP_LOW.join(', ')});
+    vec3 high = vec3(${HABITAT_HEATMAP_HIGH.join(', ')});
+    outColor = vec4(mix(low, high, vGridlines / 1000.0), ${HABITAT_HEATMAP_ALPHA});
+  }
   if (vMeshMode > 1.4 && vMeshMode < 2.2) {
     vec2 edge = min(vTileUv, 1.0 - vTileUv);
     float width = max(fwidth(vTileUv.x), fwidth(vTileUv.y)) * (vMeshMode < 1.6 ? 0.55 : 1.3);
@@ -796,6 +808,7 @@ export class WebGL2Renderer implements Renderer {
   private ghostMode = 0;
   private spriteTint = 0;
   private landOverlay = false;
+  private habitatHeatmap: HabitatHeatmap | null = null;
   private undergroundView = false;
   private visibleCount = 0;
   private gridlinesActive = false;
@@ -870,6 +883,10 @@ export class WebGL2Renderer implements Renderer {
 
   setUndergroundView(visible: boolean): void {
     this.undergroundView = visible;
+  }
+
+  setHabitatHeatmap(heatmap: HabitatHeatmap | null): void {
+    this.habitatHeatmap = heatmap;
   }
 
   setLandOverlay(visible: boolean): void {
@@ -1147,6 +1164,7 @@ export class WebGL2Renderer implements Renderer {
     else this.rideCells.reset();
     if (snapshot) this.appendPatrolAreas(snapshot, map, camera, viewportWidth, viewportHeight);
     this.appendWater(map, camera, viewportWidth, viewportHeight, snapshot?.tick ?? 0);
+    if (!idMode) this.appendHabitatHeatmap(map, camera, viewportWidth, viewportHeight);
     if (snapshot) {
       this.appendGrounds(snapshot, map, camera, viewportWidth, viewportHeight);
       this.appendPathElements(map, camera, viewportWidth, viewportHeight);
@@ -2143,6 +2161,30 @@ export class WebGL2Renderer implements Renderer {
         tile.y,
         LAND_OVERLAY_MODE,
         viewBorders + offer * 16,
+      );
+    }
+  }
+
+  private appendHabitatHeatmap(
+    map: MapData,
+    camera: Camera,
+    viewportWidth: number,
+    viewportHeight: number,
+  ): void {
+    const heatmap = this.habitatHeatmap;
+    if (heatmap?.width !== map.width || heatmap.height !== map.height) return;
+    for (let tile = 0; tile < heatmap.scores.length; tile++) {
+      const score = heatmap.scores[tile]!;
+      if (score < 0) continue;
+      this.appendSurfaceTile(
+        map,
+        camera,
+        viewportWidth,
+        viewportHeight,
+        tile % map.width,
+        Math.floor(tile / map.width),
+        HABITAT_HEATMAP_MODE,
+        score,
       );
     }
   }
@@ -3392,12 +3434,12 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + 11] = cornerHeights[1] ?? z;
     this.instanceData[offset + 12] = cornerHeights[2] ?? z;
     this.instanceData[offset + 13] = cornerHeights[3] ?? z;
-    this.instanceData[offset + 14] =
-      meshMode === LAND_OVERLAY_MODE
-        ? contourEdges
-        : meshMode === 1 && this.gridlinesActive
-          ? 1 + contourEdges
-          : 0;
+    const groundOverlay = meshMode === LAND_OVERLAY_MODE || meshMode === HABITAT_HEATMAP_MODE;
+    this.instanceData[offset + 14] = groundOverlay
+      ? contourEdges
+      : meshMode === 1 && this.gridlinesActive
+        ? 1 + contourEdges
+        : 0;
     this.instanceData[offset + 15] = terrainShade;
     this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = anchorShift;
     this.instanceData[offset + GHOST_FLOAT] = this.ghostMode;
@@ -3407,12 +3449,11 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + HEIGHT_SCALE_FLOAT] = frame && !meshMode ? height / frame.height : 1;
     this.instanceData[offset + HOLE_FLOAT] = mesh.hole ?? 0;
     this.instanceData[offset + TINT_FLOAT] = this.spriteTint;
-    this.translucent[this.count] =
-      meshMode === LAND_OVERLAY_MODE
-        ? PASS_GROUND_OVERLAY
-        : this.ghostMode !== 0 || meshMode === 3 || (meshMode > 1.4 && meshMode < 2.5)
-          ? PASS_TRANSLUCENT
-          : PASS_OPAQUE;
+    this.translucent[this.count] = groundOverlay
+      ? PASS_GROUND_OVERLAY
+      : this.ghostMode !== 0 || meshMode === 3 || (meshMode > 1.4 && meshMode < 2.5)
+        ? PASS_TRANSLUCENT
+        : PASS_OPAQUE;
     if (this.captureRecords)
       this.captureRecords[this.count] =
         objectId < FIRST_INSTANCE_OBJECT_ID
