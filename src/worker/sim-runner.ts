@@ -30,6 +30,7 @@ function isConstructionCommand(command: Command): boolean {
   switch (command.type) {
     case 'createRide':
     case 'setStationStyle':
+    case 'setRideColours':
     case 'placeRideEntrance':
     case 'placeRideExit':
     case 'placeTrack':

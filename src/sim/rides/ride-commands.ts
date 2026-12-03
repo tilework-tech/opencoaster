@@ -44,6 +44,7 @@ import type { RideType } from './ride-types';
 import { RidePhase, RideState } from './ride-store';
 import { RideResult } from './ride-results';
 import { stationStyle } from './station-styles';
+import { validRideColours } from './ride-colours';
 import { firstOccupancyBlocker, worldOccupancies } from '../map/occupancy';
 import { demolitionRefund } from './ride-refund';
 import {
@@ -63,6 +64,9 @@ export type RideCommand =
   | { type: 'setRidePrice'; rideId: number; priceCents: number; item?: number }
   | { type: 'setRideQueueLimit'; rideId: number; limit: number }
   | { type: 'setStationStyle'; rideId: number; style: number }
+  | ({ type: 'setRideColours'; rideId: number } & (
+      { track: number; vehicle?: number } | { track?: number; vehicle: number }
+    ))
   | { type: 'setRideTrains'; rideId: number; trains: number; cars: number }
   | { type: 'setRideMode'; rideId: number; mode: RideMode }
   /** `minutes` is one of `INSPECTION_INTERVAL_MINUTES`, or 0 for never. */
@@ -395,7 +399,11 @@ function demolishRide(world: World, rideId: number): RideResult {
     guests.targetX[guest] = access[0]!;
     guests.targetY[guest] = access[1]!;
     guests.navGoal[guest] = 0;
-    guests.navGap[guest] = 0;
+    guests.pathCursor[guest] = 0;
+    guests.pathHistory0[guest] = 0;
+    guests.pathHistory1[guest] = 0;
+    guests.pathHistory2[guest] = 0;
+    guests.pathHistory3[guest] = 0;
     guests.navSteps[guest] = 0;
     guests.state[guest] = GuestState.Wandering;
   }
@@ -437,6 +445,23 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
         result = RideResult.Blocked;
       else {
         world.rides.cols.stationStyle[slot] = c.style;
+        result = RideResult.Ok;
+      }
+      break;
+    }
+    case 'setRideColours': {
+      const slot = world.rides.idToSlot[c.rideId] ?? -1;
+      const definition = RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType];
+      if (!definition) result = RideResult.NoSuchRide;
+      else if (
+        isShopCategory(definition.category) ||
+        (!definition.usesTrack && c.track !== undefined) ||
+        !validRideColours(c.track, c.vehicle)
+      )
+        result = RideResult.Blocked;
+      else {
+        if (c.track !== undefined) world.rides.cols.trackColour[slot] = c.track;
+        if (c.vehicle !== undefined) world.rides.cols.vehicleColour[slot] = c.vehicle;
         result = RideResult.Ok;
       }
       break;

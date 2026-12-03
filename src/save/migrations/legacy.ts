@@ -48,10 +48,6 @@ export function migrateStaffStats(world: World): void {
   }
 }
 
-export function migrateMissingApproachGap(world: World, count: number): void {
-  world.guests.cols.approachGap.fill(0xffff, 0, count);
-}
-
 export function migrateVoucherlessGuests(world: World, count: number): void {
   world.guests.cols.voucherKind.fill(0, 0, count);
   world.guests.cols.voucherTarget.fill(-1, 0, count);

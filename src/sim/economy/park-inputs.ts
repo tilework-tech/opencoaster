@@ -1,6 +1,7 @@
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { GuestState } from '../guests/guest-store';
+import { EXIT_RETRY_COUNTDOWN as LOST_BELOW } from '../guests/navigation';
 import { getRideValueCents, isShopCategory } from '../rides/ride-operations';
 import { RideState } from '../rides/ride-store';
 import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
@@ -22,7 +23,7 @@ export const RIDE_UPKEEP_DIVISOR = 50;
 const SHOP_UPKEEP_DIVISOR = 100;
 
 /**
- * Publishes what rides, stalls and guests currently contribute to the economy: upkeep,
+ * Publishes what rides, stalls and guests currently contribute to the economy:
  * upkeep, ride value and the park-rating inputs. Runs ahead of the economy system so the
  * weekly, fortnightly and rating-refresh boundaries read fresh figures.
  */
@@ -89,7 +90,7 @@ export const parkInputsSystem: System = {
     for (let slot = 0; slot < world.guests.count; slot++) {
       if (guests.happiness[slot] > HAPPY_ABOVE) happy++;
       if (guests.state[slot] === GuestState.Riding) continue;
-      if (guests.lostTicks[slot] > 0) {
+      if (guests.state[slot] === GuestState.Leaving && guests.lostCountdown[slot] < LOST_BELOW) {
         lost++;
         continue;
       }

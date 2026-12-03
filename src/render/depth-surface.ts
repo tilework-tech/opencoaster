@@ -22,6 +22,8 @@ export interface SurfaceTransform {
 export class DepthSurface {
   /** World height, in levels, of the ground pivot of the next sprite drawn. */
   anchorHeight = 0;
+  /** Packed RGB palette for the next sprite; zero uses the atlas colours. */
+  spriteTint = 0;
   readonly context: CanvasRenderingContext2D;
   private readonly target = new DepthComposite();
   private composing = false;
@@ -108,6 +110,7 @@ export class DepthSurface {
     }
     this.transform = transform;
     this.alpha = 1;
+    this.spriteTint = 0;
     this.alphaStack.length = 0;
     this.deferred = [];
     this.nextId = recordIds ? FIRST_INSTANCE_OBJECT_ID : 0;
@@ -200,7 +203,7 @@ export class DepthSurface {
       anchorHeight: this.anchorHeight,
       heightScale: dh / sh,
     };
-    this.target.sprite(frame, placement, this.alpha);
+    this.target.sprite(frame, placement, this.alpha, this.spriteTint);
     if (this.target.ids && this.alpha >= 1) {
       this.sprites.push({
         ...placement,

@@ -6,6 +6,8 @@ import { sceneryStylesMigration } from './migrations/v38-scenery-styles';
 import { testMetricsMigration } from './migrations/v39-test-metrics';
 import { VEHICLE_COLUMNS_ADDED_IN_V40 } from '../sim/vehicles/vehicle-store';
 import { vehicleAttachmentMigration } from './migrations/v40-vehicle-attachments';
+import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
+import { rideColoursMigration } from './migrations/v42-ride-colours';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
 export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
@@ -101,11 +103,23 @@ export function withoutColumns(
     ...(version < 35 ? restVersionColumns(newWorld) : []),
     ...(version < 37 ? shopItemsVersionColumns(newWorld) : []),
     ...(version < sceneryStylesMigration.version ? [newWorld.rides.cols.stationStyle] : []),
+    ...(version < rideColoursMigration.version
+      ? [newWorld.rides.cols.trackColour, newWorld.rides.cols.vehicleColour]
+      : []),
     ...(version < vehicleAttachmentMigration.version
       ? vehicleAttachmentVersionColumns(newWorld)
       : []),
     ...(version < 18 ? [newWorld.guests.cols.voucherKind, newWorld.guests.cols.voucherTarget] : []),
     ...(version < 29 ? [newWorld.guests.cols.happinessTarget] : []),
+    ...(version < guestWayfindingMigration.version
+      ? [
+          newWorld.guests.cols.lostCountdown,
+          newWorld.guests.cols.pathHistory0,
+          newWorld.guests.cols.pathHistory1,
+          newWorld.guests.cols.pathHistory2,
+          newWorld.guests.cols.pathHistory3,
+        ]
+      : []),
     ...(version < 30
       ? [
           newWorld.rides.cols.downtimeBucket0,

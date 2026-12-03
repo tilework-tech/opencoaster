@@ -2,6 +2,7 @@ import { circuitLabel } from '../coaster-panel';
 import { INSPECTION_INTERVAL_MINUTES, RIDE_CATALOG, RideType } from '../../sim/rides/ride-types';
 import { RideMode } from '../../sim/rides/ride-modes';
 import { RideResult } from '../../sim/rides/ride-results';
+import { RIDE_COLOURS } from '../../sim/rides/ride-colours';
 import { STATION_STYLES } from '../../sim/rides/station-styles';
 import { RidePhase, RideState } from '../../sim/rides/ride-store';
 import {
@@ -25,6 +26,7 @@ import { stallItemRows } from './stall-items';
 import { spritePages } from '../../render/sprite-pages';
 import { drawRidePreview } from '../ride-preview';
 import { liveViewport } from '../live-viewport';
+import { trackArtByRide } from '../../render/ride-modules';
 
 export const RIDE_WINDOW_TABS: readonly TabSpec[] = [
   { id: 'main', label: 'View', icon: 'rides' },
@@ -149,6 +151,49 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     setup: statRow('Setup'),
   };
   p('main').append(liveViewport(`ride:${rideId}`, `Ride ${rideId + 1} live view`));
+  const colourControls = element('div');
+  const colourSelect = (label: string, part: 'track' | 'vehicle') => {
+    const control = element('select', 'ride-mode-select');
+    control.setAttribute('aria-label', label);
+    for (const [index, colour] of RIDE_COLOURS.entries()) {
+      const option = element('option', undefined, colour.name);
+      option.value = String(index);
+      control.append(option);
+    }
+    const row = element('label', 'stat-row');
+    const caption = element('span', 'stat-label', label);
+    row.append(caption, control);
+    const wrapper = element('div');
+    wrapper.append(row);
+    colourControls.append(wrapper);
+    let pending: { value: number; at: number } | null = null;
+    control.addEventListener('change', () => {
+      const value = Number(control.value);
+      pending = { value, at: performance.now() };
+      ctx.actions.command(
+        part === 'track'
+          ? { type: 'setRideColours', rideId, track: value }
+          : { type: 'setRideColours', rideId, vehicle: value },
+      );
+    });
+    return (applied: number, available: boolean, name = label): void => {
+      wrapper.hidden = !available;
+      if (caption.textContent !== name) {
+        setText(caption, name);
+        control.setAttribute('aria-label', name);
+      }
+      if (
+        !pending ||
+        pending.value === applied ||
+        performance.now() - pending.at >= PENDING_INTERVAL_MS
+      ) {
+        pending = null;
+        if (control.value !== String(applied)) control.value = String(applied);
+      }
+    };
+  };
+  const showTrackColour = colourSelect('Track colour', 'track');
+  const showVehicleColour = colourSelect('Vehicle colour', 'vehicle');
   const limit = { natural: 0, current: 0 };
   const limitValue = element('span', 'stat-value', '');
   const setLimit = (value: number): void => ctx.actions.setRideQueueLimit(rideId, value);
@@ -328,6 +373,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       vehicle.capacity.row,
       vehicle.cost.row,
       element('p', 'ui-help', 'Vehicle choice is fixed for each ride type in this version.'),
+      colourControls,
     );
     p('operating').append(
       stationStyleRow,
@@ -390,6 +436,16 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       rideY = info[o + RideInfo.RideY];
       const type = info[o + RideInfo.Type];
       const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
+      const art = trackArtByRide.get(type as RideType);
+      const serviceRide = def?.category === 'stall' || def?.category === 'facility';
+      const flat = !!def && !def.usesTrack && !serviceRide;
+      colourControls.hidden = !art && !flat;
+      showTrackColour(info[o + RideInfo.TrackColour], !!art);
+      showVehicleColour(
+        info[o + RideInfo.VehicleColour],
+        flat || (!!art && !art.riderOnFoot),
+        flat ? 'Ride colour' : 'Vehicle colour',
+      );
       const flags = info[o + RideInfo.Flags];
       refund = info[o + RideInfo.DemolitionRefund];
       rideName = `${def?.name ?? 'Ride'} ${rideId + 1}`;
@@ -453,7 +509,6 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       );
       setText(mainFacts.served.value, String(info[o + RideInfo.GuestsServed]));
       const blockers: { label: string; action: string; onClick: () => void }[] = [];
-      const serviceRide = def?.category === 'stall' || def?.category === 'facility';
       const blocked = serviceRide
         ? info[o + RideInfo.StallFront] !== RideResult.Ok
         : !(flags & RideFlag.EntrancePlaced);

@@ -115,6 +115,7 @@
     "name": "ferrisWheel",
     "clear": true
   },
+  { "kind": "route", "from": [44, 15], "points": [[45, 15]], "clear": true },
   { "kind": "bins", "x": 28, "y": 8, "width": 30, "height": 18 },
   { "kind": "bins", "x": 22, "y": 22, "width": 26, "height": 28 },
   {
@@ -213,5 +214,6 @@
     "name": "drinkStall",
     "clear": true
   },
+  { "kind": "route", "from": [20, 56], "points": [[21, 56]], "clear": true },
   { "kind": "bins", "x": 8, "y": 46, "width": 30, "height": 20 }
 ]

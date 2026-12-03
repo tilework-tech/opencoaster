@@ -6,11 +6,7 @@ import { RideType } from '../sim/rides/ride-types';
 import { rideCoversTile } from '../sim/rides/ride-footprint';
 import { createRide } from '../sim/rides/ride-operations';
 import { deserialize, serialize } from './save';
-import {
-  shopItemsVersionColumns,
-  vehicleAttachmentVersionColumns,
-  statsVersionColumns,
-} from './legacy-save-fixtures';
+import { allWorldViews, withoutColumns } from './legacy-save-fixtures';
 
 function park(): World {
   const w = new World({ seed: 3, width: 24, height: 24 });
@@ -21,51 +17,7 @@ function park(): World {
 
 /** Rewrites a current save as a version 19 one: no orientation or queue columns, old version number. */
 function asVersion19(w: World): Uint8Array {
-  const bytes = serialize(w);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const headerLength = view.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headerLength)));
-  header.version = 19;
-  const newHeader = new TextEncoder().encode(JSON.stringify(header));
-  const arrays = [
-    ...w.map.arrays(),
-    ...w.guests.arrays(),
-    ...w.staff.arrays(),
-    ...w.vehicles.arrays(),
-    ...w.litter.arrays(),
-    ...w.rides.arrays(),
-    ...w.track.pieces.arrays(),
-    ...w.track.rideTables(),
-  ];
-  const dropped = new Set<ArrayBufferView>([
-    w.rides.cols.dir,
-    w.rides.cols.queueSerial,
-    w.rides.cols.queueLimit,
-    w.guests.cols.queueSeq,
-    w.guests.cols.happinessTarget,
-    ...statsVersionColumns(w),
-    ...shopItemsVersionColumns(w),
-    ...vehicleAttachmentVersionColumns(w),
-  ]);
-  const body = bytes.subarray(8 + headerLength);
-  const kept: Uint8Array[] = [];
-  let offset = 0;
-  for (const array of arrays) {
-    if (!dropped.has(array)) kept.push(body.subarray(offset, offset + array.byteLength));
-    offset += array.byteLength;
-  }
-  expect(offset).toBe(body.byteLength);
-  const out = new Uint8Array(8 + newHeader.length + kept.reduce((n, part) => n + part.length, 0));
-  const outView = new DataView(out.buffer);
-  outView.setUint32(0, view.getUint32(0, true), true);
-  outView.setUint32(4, newHeader.length, true);
-  out.set(newHeader, 8);
-  let at = 8 + newHeader.length;
-  for (const part of kept) {
-    out.set(part, at);
-    at += part.length;
-  }
-  return out;
+  return withoutColumns(serialize(w), 19, allWorldViews(w), [w.rides.cols.dir]);
 }
 
 describe('flat ride footprints in saves', () => {
