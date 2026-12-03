@@ -3,7 +3,7 @@
   "name": "Thunderhead Mesa",
   "category": "expert",
   "climate": "hotAndDry",
-  "description": "A scorched mesa and a hard-to-please crowd. Hold 460 guests and a park rating of 700 through the end of year four.",
+  "description": "A scorched mesa and a hard-to-please crowd. Hold 636 guests and a park rating of 815 through the end of year four.",
   "landscape": "A scorched mesa top dotted with buttes, dropping to lower shelves across a dry canyon.",
   "challenge": "Nothing may stand more than 6 levels above the ground, and marketing is banned. Build low and let coasters dive off the cliffs to the shelves below.",
   "seed": 3101,
@@ -479,8 +479,8 @@
   },
   "objective": {
     "kind": "guestsAndRating",
-    "target": 460,
-    "rating": 700,
+    "target": 636,
+    "rating": 815,
     "byYear": 4
   },
   "restrictions": {
