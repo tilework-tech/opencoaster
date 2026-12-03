@@ -3,10 +3,11 @@ import { TILE_UNITS } from '../sim/core/constants';
 import { Simulation } from '../sim/core/simulation';
 import { OWNED } from '../sim/map/tile-map';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
-import { PIECES, pieceByName } from '../sim/track/catalog';
+import { PIECES, PIECES_BY_ID, pieceByName } from '../sim/track/catalog';
 import { getConstructionCursor, pieceExit } from '../sim/track/construction';
 import { PieceFlag, PieceMode, TrackResult } from '../sim/track/track-types';
 import { MAX_TRACK_RIDES } from '../sim/track/track-store';
+import { rulesAllowPiece } from '../sim/track/piece-rules';
 import { applyTrackCommand } from '../sim/track/track-commands';
 import { Prng } from '../sim/core/prng';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
@@ -28,8 +29,8 @@ function rideWorld(seed: number): { simulation: Simulation; rideId: number } {
 function buildSeed(seed: number): Simulation {
   const { simulation, rideId } = rideWorld(seed);
   const random = new Prng(seed);
-  const allowed = RIDE_CATALOG[RideType.WoodenCoaster].trackRules?.allowedPieces;
-  const candidates = PIECES.filter((piece) => !allowed || allowed.includes(piece.id));
+  const rules = RIDE_CATALOG[RideType.WoodenCoaster].trackRules;
+  const candidates = PIECES.filter((piece) => rulesAllowPiece(rules, piece));
   let built = 0;
 
   const station = pieceByName('station')!;
@@ -106,7 +107,7 @@ describe('track builder continuity and scene footprint', () => {
       const expectedTiles = new Set<string>();
       do {
         const slot = track.idToSlot[id]!;
-        const piece = PIECES[columns.pieceType[slot]]!;
+        const piece = PIECES_BY_ID[columns.pieceType[slot]]!;
         const placement = {
           x: columns.x[slot]!,
           y: columns.y[slot]!,

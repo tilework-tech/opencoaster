@@ -11,6 +11,7 @@ import { getHireRoute, hireBoatSpeed } from '../rides/boat-hire';
 import { liftRoute, rideCourse } from '../rides/special-courses';
 import { CREST_CRASH_SPEED_Q8, DROP_CRASH_SPEED_Q8 } from './speed-units';
 import { measureTrackElements, NO_TRACK_ELEMENTS } from './track-elements';
+import { VehicleKind } from './vehicle-kind';
 import type { TrackElementStats } from './vehicle-ratings';
 
 export const enum VehicleSegmentFlag {
@@ -27,6 +28,14 @@ export const enum VehicleSegmentFlag {
   WaterLift = 1 << 9,
   WaterCurrent = 1 << 10,
   Putting = 1 << 11,
+  /** A cable hauls the train up at speed. */
+  CableLift = 1 << 12,
+  /** The train stops at the end of the run and is held, then released. */
+  HoldingBrake = 1 << 13,
+  /** Cars slow to turn round on a turntable bogie. */
+  Reverser = 1 << 14,
+  /** The end of a shuttle track: the train stops dead here and rolls back. */
+  Buffer = 1 << 15,
 }
 
 export interface VehicleTrackInput {
@@ -67,6 +76,17 @@ export interface VehicleTrackInput {
   driveSpeedQ8?: number;
   /** A generated dock or lift loop uses one vehicle. */
   serviceLoop?: 'hire' | 'lift' | null;
+  /** How the cars hang from the track; seated cars by default. */
+  vehicle?: VehicleKind;
+  /** Nonzero where the cars face against the direction of travel (after a reverser). */
+  reversedSegments?: Uint8Array;
+  /**
+   * The loop is a shuttle's open layout run out and back; trains that stop on a climb roll back
+   * along the other leg (see `shuttleMirrorQ8`).
+   */
+  shuttle?: boolean;
+  /** Where the shuttle loop starts on the unfolded out-and-back path, in Q8 arclength. */
+  shuttleOffsetQ8?: number;
 }
 
 export interface VehicleTrack extends Required<VehicleTrackInput> {
@@ -84,6 +104,8 @@ export interface VehicleTrack extends Required<VehicleTrackInput> {
   stationEndQ8: number;
   /** Segment index just past the station, or -1. */
   stationEndSegment: number;
+  /** Ascending ends of the holding-brake runs, in Q8 arclength. */
+  holdEndsQ8: Int32Array;
   /**
    * Block-section boundaries of a loop, ascending Q8 arclength: the end of the station and of each
    * block-brake run. Zone k spans (boundary k-1, boundary k]; a zone holds one train at a time.
@@ -96,6 +118,16 @@ export function rideIsBlockSectioned(world: World, rideId: number): boolean {
   const slot = world.rides.idToSlot[rideId];
   return slot >= 0 && world.rides.cols.mode[slot] === RideMode.ContinuousCircuitBlockSectioned;
 }
+
+/** Whether the ride runs its open track out and back from the station. */
+export function rideIsShuttle(world: World, rideId: number): boolean {
+  const slot = world.rides.idToSlot[rideId];
+  return slot >= 0 && world.rides.cols.mode[slot] === RideMode.Shuttle;
+}
+
+/** Unit heading of each piece direction on the tile grid. */
+const DIRECTION_X = [1, 0, -1, 0];
+const DIRECTION_Y = [0, 1, 0, -1];
 
 const PATH_CURVATURE_SHIFT = 6;
 const CURVATURE_SCALE = 256 << PATH_CURVATURE_SHIFT;
@@ -113,6 +145,7 @@ function rideCrashRules(world: World, rideId: number) {
     slot >= 0 ? RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType]?.trackRules : undefined;
   const unattached = rules?.unattachedCars ?? true;
   return {
+    vehicle: rules?.vehicle ?? VehicleKind.Standard,
     crashable: rules?.crashable ?? true,
     crestCrashSpeedQ8: unattached ? CREST_CRASH_SPEED_Q8 : NO_CRASH_SPEED_Q8,
     dropCrashSpeedQ8: unattached ? DROP_CRASH_SPEED_Q8 : NO_CRASH_SPEED_Q8,
@@ -127,6 +160,17 @@ function followsStationPiece(world: World, slot: number): boolean {
   return (
     (PIECES_BY_ID[pieces.cols.pieceType[pieces.idToSlot[before]]].flags & PieceFlag.Station) !== 0
   );
+}
+
+/**
+ * Where a shuttle train whose head is at `positionQ8` and whose length is `lengthQ8` is after it
+ * stops and runs back: the same stretch of track on the other leg, with its rear car now in front.
+ */
+export function shuttleMirrorQ8(track: VehicleTrack, positionQ8: number, lengthQ8: number): number {
+  const total = track.totalLengthQ8;
+  const wrap = (value: number): number => ((value % total) + total) % total;
+  const rear = wrap(positionQ8 - lengthQ8 + track.shuttleOffsetQ8);
+  return wrap(total - rear - track.shuttleOffsetQ8);
 }
 
 /** Converts the track subsystem's cached polyline into the vehicle system's compact tick input. */
@@ -152,9 +196,8 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
   const blockSectioned = rideIsBlockSectioned(world, path.rideId);
   const rules = RIDE_CATALOG[rideType as RideType]?.trackRules;
   const waterRide = rules?.waterCurrent;
-  let entryTx = 0;
-  let entryTy = 0;
-  let entryTz = 0;
+  const reversedSegments = new Uint8Array(segmentCount);
+  let facing = 0;
   for (let segment = 0; segment < segmentCount; segment++) {
     const pieceId = path.piece[segment];
     const pieceSlot = world.track.pieces.idToSlot[pieceId];
@@ -163,12 +206,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     if (waterRide) segmentFlags[segment] |= VehicleSegmentFlag.WaterCurrent;
     if (pieceDef.id === PieceId.puttingGreen) segmentFlags[segment] |= VehicleSegmentFlag.Putting;
     const mode = pieceCols.mode[pieceSlot];
-    if (firstPieceSegment) {
-      currentPiece = pieceId;
-      entryTx = path.tx[segment];
-      entryTy = path.ty[segment];
-      entryTz = path.tz[segment];
-    }
+    if (firstPieceSegment) currentPiece = pieceId;
     if (mode === PieceMode.ChainLift) segmentFlags[segment] |= VehicleSegmentFlag.ChainLift;
     if (mode === PieceMode.WaterLift) segmentFlags[segment] |= VehicleSegmentFlag.WaterLift;
     if (mode === PieceMode.Brake) segmentFlags[segment] |= VehicleSegmentFlag.Brake;
@@ -186,9 +224,17 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
       if (pieceDef.flags & PieceFlag.Inverted)
         segmentFlags[segment] |= VehicleSegmentFlag.Inversion;
     }
-    const tangentDot =
-      path.tx[segment] * entryTx + path.ty[segment] * entryTy + path.tz[segment] * entryTz;
-    invertedSegments[segment] = pieceDef.flags & PieceFlag.Inverted && tangentDot < 0 ? 1 : 0;
+    // Through a loop the rider turns over while the track does not roll: past the top the train
+    // heads back against the piece's direction, upside down relative to the sampled bank.
+    const dir = pieceCols.dir[pieceSlot];
+    const along = path.tx[segment] * DIRECTION_X[dir] + path.ty[segment] * DIRECTION_Y[dir];
+    invertedSegments[segment] =
+      pieceDef.flags & (PieceFlag.Inverted | PieceFlag.Looping) && along < 0 ? 1 : 0;
+    if (firstPieceSegment && pieceDef.flags & PieceFlag.Reverser) facing ^= 1;
+    reversedSegments[segment] = facing;
+    if (mode === PieceMode.CableLift) segmentFlags[segment] |= VehicleSegmentFlag.CableLift;
+    if (mode === PieceMode.HoldingBrake) segmentFlags[segment] |= VehicleSegmentFlag.HoldingBrake;
+    if (pieceDef.flags & PieceFlag.Reverser) segmentFlags[segment] |= VehicleSegmentFlag.Reverser;
 
     const bankRadians = (path.bank[segment] * Math.PI) / 180;
     bankSinQ8[segment] = boundedQ8(Math.round(Math.sin(bankRadians) * 256));
@@ -210,7 +256,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     );
   }
 
-  return createVehicleTrack({
+  const input: VehicleTrackInput = {
     rideId: path.rideId,
     points,
     segmentFlags,
@@ -219,6 +265,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     bankSinQ8,
     bankCosQ8,
     invertedSegments,
+    reversedSegments,
     curvatureShift: PATH_CURVATURE_SHIFT,
     loop: path.closed,
     blockSectioned,
@@ -226,7 +273,86 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     elements: measureTrackElements(world, path),
     driveSpeedQ8: rules?.driveSpeedQ8,
     sourceVersion: path.version,
-  });
+  };
+  return createVehicleTrack(
+    !path.closed && rideIsShuttle(world, path.rideId) ? unfoldShuttle(input) : input,
+  );
+}
+
+/** Segment events that belong to riding the layout forwards only. */
+const FORWARD_EVENTS =
+  VehicleSegmentFlag.Station | VehicleSegmentFlag.Crest | VehicleSegmentFlag.DropStart;
+
+/**
+ * Turns an open layout into the loop a shuttle train runs: out along the track, back along the same
+ * track in reverse, starting at the station. Running backwards a segment keeps its vertical
+ * curvature and lifts, brakes and launches, mirrors its sideways curvature and roll, and has the
+ * cars facing the other way. Both ends of the layout are buffers.
+ */
+function unfoldShuttle(input: VehicleTrackInput): VehicleTrackInput {
+  const n = input.segmentFlags.length;
+  const total = 2 * n;
+  const rotateBy = Math.max(
+    0,
+    input.segmentFlags.findIndex((flags) => (flags & VehicleSegmentFlag.Station) !== 0),
+  );
+  /** Index on the unfolded path of segment `k` of the loop, and whether it is on the return leg. */
+  const source = (k: number): { segment: number; back: boolean } => {
+    const unfolded = (k + rotateBy) % total;
+    return unfolded < n
+      ? { segment: unfolded, back: false }
+      : { segment: total - 1 - unfolded, back: true };
+  };
+  const points = new Int32Array((total + 1) * 3);
+  const pointOf = (unfolded: number): number => (unfolded <= n ? unfolded : total - unfolded);
+  for (let k = 0; k <= total; k++) {
+    const from = pointOf((k + rotateBy) % total) * 3;
+    points.set(input.points.subarray(from, from + 3), k * 3);
+  }
+  const segmentFlags = new Uint16Array(total);
+  const lateral = new Int16Array(total);
+  const vertical = new Int16Array(total);
+  const sin = new Int16Array(total);
+  const cos = new Int16Array(total);
+  const inverted = new Uint8Array(total);
+  const reversed = new Uint8Array(total);
+  for (let k = 0; k < total; k++) {
+    const { segment, back } = source(k);
+    const flags = input.segmentFlags[segment];
+    const sign = back ? -1 : 1;
+    segmentFlags[k] = back ? flags & ~FORWARD_EVENTS : flags;
+    lateral[k] = sign * (input.lateralCurvatureQ8?.[segment] ?? 0);
+    vertical[k] = input.verticalCurvatureQ8?.[segment] ?? 0;
+    sin[k] = sign * (input.bankSinQ8?.[segment] ?? 0);
+    cos[k] = input.bankCosQ8?.[segment] ?? 256;
+    inverted[k] = input.invertedSegments?.[segment] ?? 0;
+    reversed[k] = (input.reversedSegments?.[segment] ?? 0) ^ (back ? 1 : 0);
+    const unfolded = (k + rotateBy) % total;
+    if (unfolded === 0 || unfolded === n) segmentFlags[k] |= VehicleSegmentFlag.Buffer;
+  }
+  let offset = 0;
+  for (let k = 0; k < rotateBy; k++) {
+    const a = k * 3;
+    const dx = input.points[a + 3] - input.points[a];
+    const dy = input.points[a + 4] - input.points[a + 1];
+    const dz = input.points[a + 5] - input.points[a + 2];
+    offset += integerSqrt(dx * dx + dy * dy + dz * dz) << 8;
+  }
+  return {
+    ...input,
+    points,
+    segmentFlags,
+    lateralCurvatureQ8: lateral,
+    verticalCurvatureQ8: vertical,
+    bankSinQ8: sin,
+    bankCosQ8: cos,
+    invertedSegments: inverted,
+    reversedSegments: reversed,
+    loop: true,
+    blockSectioned: false,
+    shuttle: true,
+    shuttleOffsetQ8: offset,
+  };
 }
 
 function integerSqrt(value: number): number {
@@ -346,6 +472,14 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
   }
   const boundariesQ8 = Int32Array.from(ends);
   boundariesQ8.sort();
+  const holdEnds: number[] = [];
+  for (let segment = 0; segment < segmentCount; segment++) {
+    const holding = input.segmentFlags[segment] & VehicleSegmentFlag.HoldingBrake;
+    const nextHolding =
+      segment + 1 < segmentCount &&
+      input.segmentFlags[segment + 1] & VehicleSegmentFlag.HoldingBrake;
+    if (holding && !nextHolding) holdEnds.push(cumulativeLengthsQ8[segment + 1]);
+  }
   return {
     rideId: input.rideId,
     points: input.points,
@@ -366,6 +500,11 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
     sourceVersion: input.sourceVersion ?? -1,
     driveSpeedQ8: input.driveSpeedQ8 ?? 0,
     serviceLoop: input.serviceLoop ?? null,
+    vehicle: input.vehicle ?? VehicleKind.Standard,
+    reversedSegments: normalize(input.reversedSegments, Uint8Array),
+    shuttle: input.shuttle ?? false,
+    shuttleOffsetQ8: input.shuttleOffsetQ8 ?? 0,
+    holdEndsQ8: Int32Array.from(holdEnds),
     segmentLengths,
     cumulativeLengthsQ8,
     totalLengthQ8: cumulativeLengthsQ8[segmentCount],
@@ -455,7 +594,8 @@ export function syncVehicleTracks(world: World, tracks: VehicleTrackRegistry): v
     }
     if (
       current?.sourceVersion !== path.version ||
-      current.blockSectioned !== rideIsBlockSectioned(world, rideId)
+      current.blockSectioned !== rideIsBlockSectioned(world, rideId) ||
+      current.shuttle !== (!path.closed && rideIsShuttle(world, rideId))
     ) {
       tracks.set(createVehicleTrackFromPath(world, path));
     }

@@ -1,6 +1,7 @@
 import type { DISTRICT_RIDES } from './ride-modules/district-tracks';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { PIECES, PIECES_BY_ID, SAMPLES } from '../sim/track/catalog';
+import { rulesAllowPiece } from '../sim/track/piece-rules';
 import { PieceFlag, PieceMode } from '../sim/track/track-types';
 import type { TrackPieceDef } from '../sim/track/track-types';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
@@ -41,12 +42,7 @@ export function trackArt(family: CoasterFamily): TrackArt {
 /** Catalog pieces a family's ride type can build, which are the only ones it needs art for. */
 export function familyPieces(family: CoasterFamily): TrackPieceDef[] {
   const rules = RIDE_CATALOG[trackArtByFamily.get(family)!.ride].trackRules;
-  return PIECES.filter((piece) => {
-    if (rules?.allowedPieces && !rules.allowedPieces.includes(piece.id)) return false;
-    const steep = Math.abs(piece.entrySlope) === 2 || Math.abs(piece.exitSlope) === 2;
-    if (steep && !rules?.steepSlopes) return false;
-    return !(piece.flags & PieceFlag.Inverted && !rules?.inversions);
-  });
+  return PIECES.filter((piece) => rulesAllowPiece(rules, piece));
 }
 
 export function coasterFamily(type: RideType): CoasterFamily | undefined {
@@ -84,9 +80,17 @@ export function transportCarSpriteKey(
 
 /** Key suffix of the art a piece shows in a drive mode; empty when the piece has only plain art. */
 export function trackVariant(piece: TrackPieceDef, mode: number): string {
-  if (mode === PieceMode.ChainLift && piece.flags & PieceFlag.LiftOk) return '+chain';
+  if (
+    (mode === PieceMode.ChainLift || mode === PieceMode.CableLift) &&
+    piece.flags & PieceFlag.LiftOk
+  )
+    return '+chain';
   if (mode === PieceMode.WaterLift && piece.flags & PieceFlag.LiftOk) return '+water-lift';
-  if (mode === PieceMode.Brake && piece.flags & PieceFlag.BrakeOk) return '+brake';
+  if (
+    (mode === PieceMode.Brake || mode === PieceMode.HoldingBrake) &&
+    piece.flags & PieceFlag.BrakeOk
+  )
+    return '+brake';
   if (mode === PieceMode.BlockBrake && piece.flags & PieceFlag.BrakeOk) return '+block';
   return '';
 }
@@ -191,7 +195,8 @@ function supportSample(piece: TrackPieceDef, cell: number): number {
     const dy = SAMPLES.y[at] / TILE_UNITS - 0.5 - j;
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) continue;
     const distance = dx * dx + dy * dy;
-    if (distance < bestDistance) {
+    // On a vertical column every sample is the same distance away: stand under the lowest.
+    if (distance < bestDistance || (distance === bestDistance && SAMPLES.z[at] < SAMPLES.z[best])) {
       bestDistance = distance;
       best = at;
     }

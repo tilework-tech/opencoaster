@@ -4,6 +4,7 @@ import { COASTER_PIECE_IDS, COASTER_PIECES } from './pieces/coasters';
 import { WATER_TRANSPORT_PIECE_IDS, WATER_TRANSPORT_PIECES } from './pieces/water-transport';
 import type { PieceSpec } from './pieces/spec';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../core/constants';
+import { QUARTER_K } from './geometry';
 import { Bank, PieceFlag, Slope } from './track-types';
 import type { FootprintCell, PieceShape, TrackPieceDef } from './track-types';
 import {
@@ -11,11 +12,16 @@ import {
   corkscrewCurve,
   helixCurve,
   loopCurve,
+  mirroredCubics,
+  planarCurve,
+  reversedCubics,
+  rollCurve,
   sBendCurve,
   smoothBank,
   straightCurve,
   withProfile,
   type Curve,
+  type PlanarCubic,
 } from './geometry';
 
 /** Roll angle of a banked piece, in degrees. Left banks are negative. */
@@ -61,7 +67,105 @@ const BANK_ANGLE: Record<number, number> = {
   [Bank.None]: 0,
   [Bank.Left]: -BANK_DEG,
   [Bank.Right]: BANK_DEG,
+  [Bank.UpsideDown]: 180,
 };
+
+/**
+ * Vertical track, in the vertical plane of the entry direction. Rises follow RCT2's track
+ * coordinates (OpenRCT2 src/openrct2/ride/TrackData.cpp): a 60-to-90-degree transition climbs 56
+ * small units, seven track steps, in one tile; a vertical piece climbs four steps and stays on the
+ * tile edge it entered by.
+ */
+const VERTICAL_TRANSITION_RISE = 7 * TRACK_Z_STEP;
+const VERTICAL_RISE = 4 * TRACK_Z_STEP;
+const UP60_TO_UP90: PlanarCubic[] = [
+  [0, 0, 128, 128, TILE_UNITS, 128, TILE_UNITS, VERTICAL_TRANSITION_RISE],
+];
+const UP90: PlanarCubic[] = [
+  [0, 0, 0, VERTICAL_RISE / 3, 0, (2 * VERTICAL_RISE) / 3, 0, VERTICAL_RISE],
+];
+const UP90_TO_UP60: PlanarCubic[] = [
+  [
+    0,
+    0,
+    0,
+    96,
+    TILE_UNITS - 128,
+    VERTICAL_TRANSITION_RISE - 128,
+    TILE_UNITS,
+    VERTICAL_TRANSITION_RISE,
+  ],
+];
+
+/**
+ * Half loop: a 25-degree climb that bends up to vertical, then a quarter circle over the top that
+ * ends upside down over the entry edge, heading back. RCT2's half loop climbs 152 small units
+ * (19 track steps).
+ */
+const HALF_LOOP_RISE = 19 * TRACK_Z_STEP;
+const HALF_LOOP_RADIUS = 224;
+const HALF_LOOP_LEAD = 160;
+const UP25_DIR = 1 / Math.sqrt(1 + 0.25 * 0.25);
+const HALF_LOOP_UP: PlanarCubic[] = [
+  [
+    0,
+    0,
+    HALF_LOOP_LEAD * UP25_DIR,
+    HALF_LOOP_LEAD * 0.25 * UP25_DIR,
+    HALF_LOOP_RADIUS,
+    HALF_LOOP_RISE - HALF_LOOP_RADIUS - HALF_LOOP_LEAD,
+    HALF_LOOP_RADIUS,
+    HALF_LOOP_RISE - HALF_LOOP_RADIUS,
+  ],
+  [
+    HALF_LOOP_RADIUS,
+    HALF_LOOP_RISE - HALF_LOOP_RADIUS,
+    HALF_LOOP_RADIUS,
+    HALF_LOOP_RISE - HALF_LOOP_RADIUS + QUARTER_K * HALF_LOOP_RADIUS,
+    QUARTER_K * HALF_LOOP_RADIUS,
+    HALF_LOOP_RISE,
+    0,
+    HALF_LOOP_RISE,
+  ],
+];
+
+/** Quarter loop: a vertical tile's climb, then a one-tile quarter circle back over the top. */
+const QUARTER_LOOP_RISE = 16 * TRACK_Z_STEP;
+const QUARTER_LOOP_RADIUS = TILE_UNITS;
+const QUARTER_LOOP_CLIMB = QUARTER_LOOP_RISE - QUARTER_LOOP_RADIUS;
+const QUARTER_LOOP_UP: PlanarCubic[] = [
+  [0, 0, 0, QUARTER_LOOP_CLIMB / 3, 0, (2 * QUARTER_LOOP_CLIMB) / 3, 0, QUARTER_LOOP_CLIMB],
+  [
+    0,
+    QUARTER_LOOP_CLIMB,
+    0,
+    QUARTER_LOOP_CLIMB + QUARTER_K * QUARTER_LOOP_RADIUS,
+    -QUARTER_LOOP_RADIUS + QUARTER_K * QUARTER_LOOP_RADIUS,
+    QUARTER_LOOP_RISE,
+    -QUARTER_LOOP_RADIUS,
+    QUARTER_LOOP_RISE,
+  ],
+];
+
+function cubicsRise(cubics: readonly PlanarCubic[]): number {
+  return cubics[cubics.length - 1][7] / TRACK_Z_STEP;
+}
+
+function verticalCubics(entry: Slope, exit: Slope): PlanarCubic[] {
+  const down = entry < 0 || exit < 0;
+  const a = Math.abs(entry);
+  const b = Math.abs(exit);
+  const up =
+    a === 2 && b === 3
+      ? UP60_TO_UP90
+      : a === 3 && b === 3
+        ? UP90
+        : a === 3 && b === 2
+          ? UP90_TO_UP60
+          : null;
+  if (!up) throw new Error(`no vertical piece from slope ${entry} to ${exit}`);
+  return down ? mirroredCubics(up) : up;
+}
 
 const S_BEND_LENGTH = 5 * TILE_UNITS;
 const CORKSCREW_LENGTH = 5 * TILE_UNITS;
@@ -104,6 +208,25 @@ function buildCurve(spec: PieceSpec): { curve: Curve; dz: number; headingDelta: 
   const g0 = GRADE[spec.entrySlope ?? Slope.Flat];
   const g1 = GRADE[spec.exitSlope ?? Slope.Flat];
   const h = spec.horizontal;
+  if (h.kind === 'vertical') {
+    const cubics = verticalCubics(spec.entrySlope ?? Slope.Flat, spec.exitSlope ?? Slope.Flat);
+    return { curve: planarCurve(cubics, HALF), dz: cubicsRise(cubics), headingDelta: 0 };
+  }
+  if (h.kind === 'halfLoop' || h.kind === 'quarterLoop') {
+    const up = h.kind === 'halfLoop' ? HALF_LOOP_UP : QUARTER_LOOP_UP;
+    const cubics = h.up ? up : reversedCubics(up);
+    return {
+      curve: planarCurve(cubics, HALF, h.up ? 0 : 180),
+      dz: cubicsRise(cubics),
+      headingDelta: 2,
+    };
+  }
+  if (h.kind === 'roll') {
+    const b0 = BANK_ANGLE[spec.entryBank ?? Bank.None];
+    const b1 = b0 + h.side * 360 * h.turns;
+    const curve = rollCurve(h.lengthTiles * TILE_UNITS, h.heartline, b0, b1, HALF);
+    return { curve, dz: Math.round(curve.pos(1).z / TRACK_Z_STEP), headingDelta: 0 };
+  }
   if (h.kind === 'loop') {
     return {
       curve: loopCurve(LOOP_RADIUS, LOOP_DRIFT, h.side * LOOP_LATERAL, HALF),
@@ -150,6 +273,11 @@ function buildCurve(spec: PieceSpec): { curve: Curve; dz: number; headingDelta: 
   }
   const entry = spec.entrySlope ?? Slope.Flat;
   const exit = spec.exitSlope ?? Slope.Flat;
+  if (h.lengthTiles !== undefined && h.lengthTiles !== 1) {
+    if (entry !== Slope.Flat || exit !== Slope.Flat)
+      throw new Error(`piece ${spec.name}: long straights are level`);
+    return { curve: straightCurve(h.lengthTiles * TILE_UNITS, HALF), dz: 0, headingDelta: 0 };
+  }
   const steps = STRAIGHT_RISE[`${Math.abs(entry)}>${Math.abs(exit)}`];
   if (steps === undefined || (entry > 0 && exit < 0) || (entry < 0 && exit > 0))
     throw new Error(`piece ${spec.name}: no RCT2 rise for this slope pair`);
@@ -167,10 +295,28 @@ function shapeOf(spec: PieceSpec): PieceShape {
   if (spec.name === 'waterSplashDrop') return 'waterSplashDrop';
   if (spec.name === 'puttingGreen') return 'puttingGreen';
   const h = spec.horizontal;
-  const side = (h.kind !== 'straight' && h.side === 1 ? 'Right' : 'Left') as 'Left' | 'Right';
+  const side = ('side' in h && h.side === 1 ? 'Right' : 'Left') as 'Left' | 'Right';
+  const flags = spec.flags ?? 0;
   switch (h.kind) {
     case 'straight':
-      return spec.flags !== undefined && spec.flags & PieceFlag.Station ? 'station' : 'straight';
+      if (flags & PieceFlag.Station) return 'station';
+      if (flags & PieceFlag.OnRidePhoto) return 'onRidePhoto';
+      if (flags & PieceFlag.Reverser) return 'reverser';
+      return 'straight';
+    case 'vertical':
+      return 'straight';
+    case 'halfLoop':
+      return h.up ? 'halfLoopUp' : 'halfLoopDown';
+    case 'quarterLoop':
+      return h.up ? 'quarterLoopUp' : 'quarterLoopDown';
+    case 'roll': {
+      const family = spec.name.startsWith('barrelRoll')
+        ? 'barrelRoll'
+        : spec.name.startsWith('heartlineRoll')
+          ? 'heartlineRoll'
+          : 'twist';
+      return `${family}${side}`;
+    }
     case 'arc':
       return `${CURVE_SIZE[h.radiusTiles]}${side}` as PieceShape;
     case 'loop':

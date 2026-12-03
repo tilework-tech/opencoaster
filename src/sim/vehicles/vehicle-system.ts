@@ -6,7 +6,13 @@ import { countSceneryNear } from './track-elements';
 import { calculateTrackedRideRatings } from './vehicle-ratings';
 import { TILE_SHIFT, Z_STEP } from '../core/constants';
 import { setRideRatings, VehicleState } from './vehicle-store';
-import { syncVehicleTracks, VehicleSegmentFlag, VehicleTrackRegistry } from './vehicle-track';
+import {
+  shuttleMirrorQ8,
+  syncVehicleTracks,
+  VehicleSegmentFlag,
+  VehicleTrackRegistry,
+} from './vehicle-track';
+import { VehicleKind } from './vehicle-kind';
 import { COLLISION_SPEED_Q8 } from './speed-units';
 import type { VehicleTrack } from './vehicle-track';
 
@@ -19,6 +25,7 @@ export {
   syncVehicleTracks,
 } from './vehicle-track';
 export type { VehicleTrack, VehicleTrackInput } from './vehicle-track';
+export { VehicleKind } from './vehicle-kind';
 export { calculateTrackedRideRatings } from './vehicle-ratings';
 
 const Q8 = 256;
@@ -43,6 +50,15 @@ const STATION_DRIVE_Q8 = 512;
 const BRAKE_DECEL_Q8 = 160;
 const OPEN_BLOCK_SPEED_Q8 = 4 * Q8;
 const STALL_TICKS = 80;
+/** A cable lift hauls at three times chain-lift speed (RCT2's Giga cable outruns its chain). */
+const CABLE_LIFT_SPEED_Q8 = 3 * LIFT_SPEED_Q8;
+/** Cars cross a reverser's turntable at walking pace. */
+const REVERSER_SPEED_Q8 = 768;
+/** Ticks a holding brake keeps a train before releasing it (RCT2 holds for about 90). */
+export const HOLD_TICKS = 90;
+/** Largest swing of hanging cars, Q8 of the sine of the swing angle (a quarter turn). */
+const MAX_SWING_Q8 = 256;
+const MAX_SPIN_RATE = 4096;
 
 function integerSqrt(value: number): number {
   if (value <= 0) return 0;
@@ -111,7 +127,11 @@ function sampleForces(
   // bank angle, so a rolling piece such as a corkscrew moves gravity between seat and side.
   const verticalG =
     (Math.trunc((normalG * cosB) / Q8) + Math.trunc((sideG * sinB) / Q8)) * orientationSign;
-  const lateralG = Math.abs(Math.trunc((sideG * cosB) / Q8) - Math.trunc((normalG * sinB) / Q8));
+  const signedLateralG = Math.trunc((sideG * cosB) / Q8) - Math.trunc((normalG * sinB) / Q8);
+  // Cars swinging out on their pivot take up the sideways force they swing with.
+  const lateralG = Math.abs(
+    track.vehicle === VehicleKind.Swinging ? signedLateralG - cols.swing[slot] : signedLateralG,
+  );
   const boundedVerticalG = Math.max(-0x8000, Math.min(0x7fff, verticalG));
   const boundedLateralG = Math.min(0xffff, lateralG);
   cols.maxVerticalGQ8[slot] = Math.max(cols.maxVerticalGQ8[slot], boundedVerticalG);
@@ -125,6 +145,7 @@ function controlSpeed(flags: number, speed: number, timeQ8 = Q8, arriving = fals
     speed = Math.max(speed, WATER_CURRENT_SPEED_Q8);
   if (flags & VehicleSegmentFlag.StationDrive && !arriving)
     return Math.max(speed, STATION_DRIVE_Q8);
+  if (flags & VehicleSegmentFlag.CableLift) return Math.max(speed, CABLE_LIFT_SPEED_Q8);
   if (flags & VehicleSegmentFlag.ChainLift) return Math.max(speed, LIFT_SPEED_Q8);
   if (flags & VehicleSegmentFlag.WaterLift) return Math.max(speed, LIFT_SPEED_Q8);
   if (flags & VehicleSegmentFlag.Launch) {
@@ -134,6 +155,12 @@ function controlSpeed(flags: number, speed: number, timeQ8 = Q8, arriving = fals
     return Math.min(
       speed,
       Math.max(BRAKE_SPEED_Q8, speed - Math.trunc((BRAKE_DECEL_Q8 * timeQ8) / Q8)),
+    );
+  }
+  if (flags & VehicleSegmentFlag.Reverser) {
+    return Math.min(
+      speed,
+      Math.max(REVERSER_SPEED_Q8, speed - Math.trunc((BRAKE_DECEL_Q8 * timeQ8) / Q8)),
     );
   }
   if (flags & VehicleSegmentFlag.Block) return Math.min(speed, OPEN_BLOCK_SPEED_Q8);
@@ -554,6 +581,27 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
   let stop = -1;
   if (arriving) stop = track.stationEndQ8;
   else if (cols.state[slot] === VehicleState.Running) stop = holdTarget(world, track, slot);
+  if (!arriving && track.holdEndsQ8.length > 0) {
+    // The run behind the train: a brake that ends a loop is behind the train at its start.
+    const behind = position > 0 ? position - 1 : track.loop ? track.totalLengthQ8 - 1 : -1;
+    const onBrake =
+      behind >= 0 &&
+      (track.segmentFlags[segmentAt(track, behind)] & VehicleSegmentFlag.HoldingBrake) !== 0;
+    if (!onBrake) cols.holdTicks[slot] = 0;
+    else if (
+      speed === 0 &&
+      cols.holdTicks[slot] < HOLD_TICKS &&
+      ++cols.holdTicks[slot] === HOLD_TICKS
+    )
+      speed = OPEN_BLOCK_SPEED_Q8;
+    const released = cols.holdTicks[slot] >= HOLD_TICKS;
+    for (let i = 0; i < track.holdEndsQ8.length; i++) {
+      const end = track.holdEndsQ8[i];
+      if (end < position || (end === position && released)) continue;
+      if (stop < 0 || end < stop) stop = end;
+      break;
+    }
+  }
   let followed = false;
   let sharesTrack = false;
   if (cols.state[slot] === VehicleState.Running || arriving) {
@@ -594,6 +642,8 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
   let timeRemaining = Q8;
   let guard = 0;
   let airtime = false;
+  let buffered = false;
+  let bufferSpeed = 0;
   while (
     timeRemaining > 0 &&
     nextPosition < track.totalLengthQ8 &&
@@ -646,6 +696,12 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     segment = enteredSegment;
     if (enteredFlags & VehicleSegmentFlag.Block) track.blockOccupiedBy[section] = slot;
     if (!enterSegment(world, track, slot, segment, currentSpeed)) return;
+    if (enteredFlags & VehicleSegmentFlag.Buffer) {
+      bufferSpeed = currentSpeed;
+      currentSpeed = 0;
+      buffered = true;
+      break;
+    }
   }
   nextPosition = Math.min(nextPosition, track.totalLengthQ8);
   let nextSpeed = currentSpeed;
@@ -667,19 +723,7 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     nextSpeed = 0;
   }
 
-  const point = finalSegment * 3;
-  const segmentStart = track.cumulativeLengthsQ8[finalSegment];
-  const segmentLengthQ8 = track.segmentLengths[finalSegment] << 8;
-  const localQ8 = Math.max(0, Math.min(segmentLengthQ8, nextPosition - segmentStart));
-  cols.x[slot] =
-    track.points[point] +
-    Math.trunc(((track.points[point + 3] - track.points[point]) * localQ8) / segmentLengthQ8);
-  cols.y[slot] =
-    track.points[point + 1] +
-    Math.trunc(((track.points[point + 4] - track.points[point + 1]) * localQ8) / segmentLengthQ8);
-  cols.z[slot] =
-    track.points[point + 2] +
-    Math.trunc(((track.points[point + 5] - track.points[point + 2]) * localQ8) / segmentLengthQ8);
+  placeTrain(track, cols, slot, finalSegment, nextPosition);
   cols.trackPos[slot] = nextPosition;
   cols.speed[slot] = nextSpeed;
 
@@ -691,13 +735,35 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     return;
   }
 
+  moveAttachedCars(track, cols, slot, finalSegment, nextSpeed);
+
+  const climbing = slopeAcceleration(track, finalSegment) < 0;
+  if (track.shuttle && !stopped && (buffered || (nextSpeed === 0 && climbing))) {
+    // A shuttle train that runs out of speed on a climb runs back the way it came; one that
+    // reaches the buffer at the end of its track bounces back at the speed it arrived with.
+    const back = shuttleMirrorQ8(track, nextPosition, trainLengthQ8(cols, slot));
+    const backSegment = segmentAt(track, back);
+    cols.trackPos[slot] = back;
+    cols.speed[slot] = bufferSpeed;
+    cols.lastSegment[slot] = backSegment;
+    placeTrain(track, cols, slot, backSegment, back);
+    if (testing) {
+      cols.elapsedTicks[slot]++;
+      cols.dispatchTicks[slot] = 0;
+    }
+    return;
+  }
+
   if (testing) {
     airtime ||= sampleForces(world, track, slot, finalSegment, nextSpeed);
     if (airtime) cols.airtimeTicks[slot]++;
     cols.elapsedTicks[slot]++;
     cols.speedTotal[slot] += nextSpeed;
     cols.distanceTravelled[slot] += Math.max(0, nextPosition - position);
-    if (nextSpeed === 0 && slopeAcceleration(track, finalSegment) < 0) {
+    const stuck =
+      climbing ||
+      (track.shuttle && cols.holdTicks[slot] === 0 && slopeAcceleration(track, finalSegment) === 0);
+    if (nextSpeed === 0 && stuck) {
       if (cols.dispatchTicks[slot] < 0xffff) cols.dispatchTicks[slot]++;
       if (cols.dispatchTicks[slot] >= STALL_TICKS) cols.state[slot] = VehicleState.Stalled;
     } else {
@@ -721,6 +787,58 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       cols.trackPos[slot] = 0;
     }
   }
+}
+
+/** Interpolates the train's world position at arclength `positionQ8` on `segment`. */
+function placeTrain(
+  track: VehicleTrack,
+  cols: World['vehicles']['cols'],
+  slot: number,
+  segment: number,
+  positionQ8: number,
+): void {
+  const point = segment * 3;
+  const segmentStart = track.cumulativeLengthsQ8[segment];
+  const segmentLengthQ8 = track.segmentLengths[segment] << 8;
+  const localQ8 = Math.max(0, Math.min(segmentLengthQ8, positionQ8 - segmentStart));
+  cols.x[slot] =
+    track.points[point] +
+    Math.trunc(((track.points[point + 3] - track.points[point]) * localQ8) / segmentLengthQ8);
+  cols.y[slot] =
+    track.points[point + 1] +
+    Math.trunc(((track.points[point + 4] - track.points[point + 1]) * localQ8) / segmentLengthQ8);
+  cols.z[slot] =
+    track.points[point + 2] +
+    Math.trunc(((track.points[point + 5] - track.points[point + 2]) * localQ8) / segmentLengthQ8);
+}
+
+/**
+ * Swing of hanging cars and spin of free-turning cars, driven by the sideways force at the head:
+ * a damped spring pulls the swing toward the angle that balances that force; the force turns a
+ * spinning car, whose bogie friction slows it again.
+ */
+function moveAttachedCars(
+  track: VehicleTrack,
+  cols: World['vehicles']['cols'],
+  slot: number,
+  segment: number,
+  speed: number,
+): void {
+  if (track.vehicle !== VehicleKind.Swinging && track.vehicle !== VehicleKind.Spinning) return;
+  const side = curveGQ8(speed, track.lateralCurvatureQ8[segment], track.curvatureShift);
+  if (track.vehicle === VehicleKind.Swinging) {
+    const target = Math.max(-MAX_SWING_Q8, Math.min(MAX_SWING_Q8, side));
+    let rate = cols.swingRate[slot] + Math.trunc((target - cols.swing[slot]) / 4);
+    rate -= Math.trunc(rate / 4);
+    cols.swingRate[slot] = rate;
+    cols.swing[slot] = Math.max(-MAX_SWING_Q8, Math.min(MAX_SWING_Q8, cols.swing[slot] + rate));
+    return;
+  }
+  let rate = cols.spinRate[slot] + Math.trunc(side / 8);
+  rate -= Math.trunc(rate / 16);
+  rate = Math.max(-MAX_SPIN_RATE, Math.min(MAX_SPIN_RATE, rate));
+  cols.spinRate[slot] = rate;
+  cols.spin[slot] = (cols.spin[slot] + rate) & 0xffff;
 }
 
 /** Advances trains in slot order; track metadata is precomputed when layouts change. */

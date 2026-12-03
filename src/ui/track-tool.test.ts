@@ -120,9 +120,15 @@ describe('allowedModes', () => {
       PieceMode.ChainLift,
       PieceMode.Brake,
       PieceMode.BlockBrake,
+      PieceMode.HoldingBrake,
       PieceMode.Launch,
     ]);
     expect(allowedModes(flat, RideType.WoodenCoaster)).not.toContain(PieceMode.Launch);
+    expect(allowedModes(PIECES[PieceId.Up25], RideType.SteelLoopingCoaster)).toEqual([
+      PieceMode.Normal,
+      PieceMode.ChainLift,
+      PieceMode.Launch,
+    ]);
     expect(allowedModes(PIECES[PieceId.Station], RideType.WoodenCoaster)).toEqual([
       PieceMode.Normal,
     ]);

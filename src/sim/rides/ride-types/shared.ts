@@ -1,3 +1,4 @@
+import type { VehicleKind } from '../../vehicles/vehicle-kind';
 import { BreakdownReason } from '../breakdown-reasons';
 import type { BreakdownWeight } from '../breakdown-reasons';
 import { RideMode, modeDef } from '../ride-modes';
@@ -31,6 +32,14 @@ export interface TrackRules {
   waterCurrent?: boolean;
   /** A complete layout requires the named single-station facility or playable course. */
   course?: 'hire' | 'lift' | 'golf' | 'submarine';
+  /** 90-degree climbs and drops, and the quarter loops that start or end on them. */
+  verticalSlopes?: boolean;
+  /** Climbs may use a cable lift. */
+  cableLift?: boolean;
+  /** The reverser section, where cars turn round on a turntable bogie. */
+  reverser?: boolean;
+  /** How cars hang from the track and move on it; standard seated cars when absent. */
+  vehicle?: VehicleKind;
 }
 
 /** Static, data-driven ride definition. Values are original OpenCoaster tuning data. */

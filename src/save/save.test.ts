@@ -213,7 +213,7 @@ describe('save', () => {
     const reloadedIntermediate = deserialize(withSaveVersion(migrated, 33));
     expect(ambientTreePlacements(reloadedIntermediate)).toEqual(placements);
     expect(hashWorld(reloadedIntermediate)).toBe(hashWorld(migrated));
-    expect(SAVE_VERSION).toBe(39);
+    expect(SAVE_VERSION).toBe(40);
   });
 
   it('loads a version 34 save and lets its tired guests use benches afterwards', () => {
@@ -253,7 +253,7 @@ describe('save', () => {
   });
 
   it('writes the current version with climate metadata', () => {
-    expect(SAVE_VERSION).toBe(39);
+    expect(SAVE_VERSION).toBe(40);
     const sim = new Simulation({ seed: 1, width: 8, height: 8 });
     sim.world.weather.climate = Climate.Cold;
     expect(spawnStaff(sim.world, StaffKind.Security)).toBe(true);

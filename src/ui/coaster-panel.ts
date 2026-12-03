@@ -136,16 +136,19 @@ const TURN_ICONS: Record<string, IconName> = {
   largeRight: 'curveRightLarge',
 };
 const SLOPE_ICONS: Record<number, IconName> = {
+  [Slope.Down90]: 'slopeDownVertical',
   [Slope.Down60]: 'slopeDownSteep',
   [Slope.Down25]: 'slopeDown',
   [Slope.Flat]: 'slopeLevel',
   [Slope.Up25]: 'slopeUp',
   [Slope.Up60]: 'slopeUpSteep',
+  [Slope.Up90]: 'slopeUpVertical',
 };
 const BANK_ICONS: Record<number, IconName> = {
   [Bank.Left]: 'bankLeft',
   [Bank.None]: 'bankNone',
   [Bank.Right]: 'bankRight',
+  [Bank.UpsideDown]: 'bankInverted',
 };
 const MAIN_TURNS: readonly TurnKind[] = [
   'smallLeft',

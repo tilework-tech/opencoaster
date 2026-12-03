@@ -1,6 +1,7 @@
 import type { World } from '../sim/core/world';
 import { CAR_LENGTH_Q8 } from '../sim/vehicles/vehicle-system';
 import type { VehicleTrack } from '../sim/vehicles/vehicle-system';
+import { VehicleKind } from '../sim/vehicles/vehicle-kind';
 import type { SnapshotLayer } from './snapshot';
 
 /** Roll class of a published car. */
@@ -47,6 +48,8 @@ export function decodeCarPose(word: number): CarPose {
 }
 
 const BANK_SIN_THRESHOLD_Q8 = 64;
+/** Swing (Q8 sine) past which a hanging car is drawn leaning, about 15 degrees. */
+const SWING_LEAN_Q8 = 64;
 
 function segmentIndex(track: VehicleTrack, positionQ8: number): number {
   const cumulative = track.cumulativeLengthsQ8;
@@ -122,11 +125,25 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
         out.data[o + axis] = Math.round(
           track.points[p + axis] + (track.points[p + 3 + axis] - track.points[p + axis]) * t,
         );
+      // Cars that face against the direction of travel (after a reverser, or a shuttle running
+      // back) point the other way, with pitch and roll seen from their own front.
+      const backwards = track.reversedSegments[segment] !== 0;
+      let bank = bankOf(track, segment);
+      // Hanging cars that swing out far enough lean like a banked car; a spinning car turns its
+      // heading by its spin.
+      const swing = cols.swing[slot];
+      if (bank === CarBank.Level && Math.abs(swing) > SWING_LEAN_Q8)
+        bank = swing > 0 ? CarBank.Right : CarBank.Left;
+      const spun =
+        track.vehicle === VehicleKind.Spinning
+          ? Math.round((cols.spin[slot] * CAR_HEADINGS) / 65536)
+          : 0;
       out.data[o + 3] = encodeCarPose({
         rideId: cols.rideId[slot],
-        heading: headingOf(track, segment),
-        pitch: pitchOf(track, segment),
-        bank: bankOf(track, segment),
+        heading:
+          (headingOf(track, segment) + (backwards ? CAR_HEADINGS / 2 : 0) + spun) % CAR_HEADINGS,
+        pitch: backwards ? -pitchOf(track, segment) : pitchOf(track, segment),
+        bank: backwards && (bank === CarBank.Left || bank === CarBank.Right) ? 3 - bank : bank,
         passengers: Math.min(7, passengersPerCar + Number(car < extraPassengers)),
       });
       count++;
