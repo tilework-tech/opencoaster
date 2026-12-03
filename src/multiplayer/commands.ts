@@ -7,6 +7,7 @@ import { MAX_ELEMENT_BASE, MAX_HEIGHT } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideMode } from '../sim/rides/ride-modes';
 import { stationStyle } from '../sim/rides/station-styles';
+import { isRideMusicStyle } from '../sim/rides/ride-music';
 import { PIECES } from '../sim/track/catalog';
 import type { GameInput, PreviewRequest } from '../worker/protocol';
 
@@ -192,6 +193,8 @@ function allowed(command: Record<string, unknown>): boolean {
       return integer(rideId) && integer(command.priceCents) && optional(command.item, integer);
     case 'setStationStyle':
       return integer(rideId) && integer(command.style) && stationStyle(command.style) !== undefined;
+    case 'setRideMusic':
+      return integer(rideId) && isRideMusicStyle(command.style);
     case 'setRideQueueLimit':
       return integer(rideId) && integer(command.limit, 0, 65_535);
     case 'setRideTrains':

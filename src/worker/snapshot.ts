@@ -64,7 +64,7 @@ export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
 export const TRACK_LINK_STRIDE = 3;
 
 /** Ints per ride in `Snapshot.rideInfo`; index with `RideInfo`. */
-export const RIDE_INFO_STRIDE = 52;
+export const RIDE_INFO_STRIDE = 53;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
 export const GUEST_DETAIL_STRIDE = 20;
@@ -198,6 +198,8 @@ export const enum RideInfo {
   ItemRevenue0 = 49,
   ItemRevenue1 = 50,
   StationStyle = 51,
+  /** `RIDE_MUSIC_STYLES` ID chosen for the ride; 0 means the category default. */
+  MusicStyle = 52,
 }
 
 export const enum RideFlag {
@@ -549,6 +551,7 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.ItemRevenue0] = r.itemRevenue0[slot];
   info[o + RideInfo.ItemRevenue1] = r.itemRevenue1[slot];
   info[o + RideInfo.StationStyle] = r.stationStyle[slot];
+  info[o + RideInfo.MusicStyle] = r.musicStyle[slot];
   info[o + RideInfo.TrackPieces] = trackRide ? world.track.count[rideId] : 0;
   info[o + RideInfo.EntranceX] = r.entranceX[slot];
   info[o + RideInfo.EntranceY] = r.entranceY[slot];

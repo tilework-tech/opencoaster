@@ -132,6 +132,8 @@ export const RIDE_SCHEMA = {
   testAverageSpeed: Int32Array,
   testRideLength: Uint32Array,
   testAirtimeTicks: Uint32Array,
+  /** `RIDE_MUSIC_STYLES` ID of the ride's music; 0 picks the category default (save version 41). */
+  musicStyle: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */
@@ -142,6 +144,9 @@ export const RIDE_COLUMNS_ADDED_IN_V30 = 10;
 
 /** Columns `RIDE_SCHEMA` gained in save version 39: test-run average speed, length and air time. */
 export const RIDE_COLUMNS_ADDED_IN_V39 = 3;
+
+/** Columns `RIDE_SCHEMA` gained in save version 41: the ride's music style. */
+export const RIDE_COLUMNS_ADDED_IN_V41 = ['musicStyle'] as const;
 
 /** Columns appended to the schema after each released save version, newest last. */
 export const RIDE_COLUMNS_ADDED_IN_V10 = 5;

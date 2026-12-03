@@ -583,7 +583,8 @@
 }
 .scenery-groups[hidden],
 .scenery-piece-option[hidden],
-.station-style-row[hidden] {
+.station-style-row[hidden],
+.ride-music-row[hidden] {
   display: none;
 }
 

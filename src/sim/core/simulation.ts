@@ -210,6 +210,7 @@ export class Simulation {
       case 'setRidePrice':
       case 'setRideQueueLimit':
       case 'setStationStyle':
+      case 'setRideMusic':
       case 'setObservationTowerHeight':
       case 'setRideTrains':
       case 'setRideMode':

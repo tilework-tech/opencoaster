@@ -3,6 +3,7 @@ import { INSPECTION_INTERVAL_MINUTES, RIDE_CATALOG, RideType } from '../../sim/r
 import { RideMode } from '../../sim/rides/ride-modes';
 import { RideResult } from '../../sim/rides/ride-results';
 import { STATION_STYLES } from '../../sim/rides/station-styles';
+import { RIDE_MUSIC_STYLES } from '../../sim/rides/ride-music';
 import { RidePhase, RideState } from '../../sim/rides/ride-store';
 import {
   DEFAULT_TOWER_HEIGHT,
@@ -189,6 +190,20 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   });
   const stationStyleRow = element('div', 'stat-row station-style-row');
   stationStyleRow.append(element('span', 'stat-label', 'Station style'), styleSelect);
+  const musicSelect = element('select', 'ride-mode-select');
+  musicSelect.setAttribute('aria-label', 'Ride music');
+  for (const style of RIDE_MUSIC_STYLES) {
+    const option = element('option', undefined, style.name);
+    option.value = String(style.id);
+    musicSelect.append(option);
+  }
+  let pendingMusic: { value: number; at: number } | null = null;
+  musicSelect.addEventListener('change', () => {
+    pendingMusic = { value: Number(musicSelect.value), at: performance.now() };
+    ctx.actions.command({ type: 'setRideMusic', rideId, style: pendingMusic.value });
+  });
+  const musicRow = element('div', 'stat-row ride-music-row');
+  musicRow.append(element('span', 'stat-label', 'Music'), musicSelect);
   const trainsInput = element('input', 'count-input');
   trainsInput.type = 'number';
   trainsInput.min = '0';
@@ -329,6 +344,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     );
     p('operating').append(
       stationStyleRow,
+      musicRow,
       modeRow,
       modeReason,
       operating.load.row,
@@ -527,6 +543,14 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       )
         pendingStyle = null;
       styleSelect.value = String(pendingStyle?.value ?? appliedStyle);
+      musicRow.hidden = serviceRide;
+      const appliedMusic = info[o + RideInfo.MusicStyle];
+      if (
+        pendingMusic &&
+        (appliedMusic === pendingMusic.value || performance.now() - pendingMusic.at > 2000)
+      )
+        pendingMusic = null;
+      musicSelect.value = String(pendingMusic?.value ?? appliedMusic);
       turnStall.hidden = !serviceRide;
 
       setText(vehicle.type.value, def?.name ?? 'Ride');

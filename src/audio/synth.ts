@@ -1,27 +1,14 @@
 import type { RideCategory } from '../sim/rides/ride-types';
+import { rideMusic } from '../sim/rides/ride-music';
+import type { RideMusicKey } from '../sim/rides/ride-music';
+import { makeRng } from './music/rng';
+import { STYLE_LOOPS } from './music/styles';
+import type { LoopSpec, Note, Voice } from './music/types';
 
 /** Original, procedurally generated audio. Pure functions: no Web Audio, no randomness outside the seed. */
 
-export type MusicStyle = 'organ' | 'upbeat' | 'park';
-export type RideMusicStyle = Exclude<MusicStyle, 'park'>;
-
-type Voice = 'reed' | 'pad' | 'lead' | 'bass' | 'pluck' | 'kick' | 'hat';
-
-interface Note {
-  beat: number;
-  beats: number;
-  midi: number;
-  voice: Voice;
-  level: number;
-}
-
-interface LoopSpec {
-  tempo: number;
-  beatsPerBar: number;
-  bars: number;
-  /** Notes for the whole loop, with `beat` counted from the loop start. */
-  notes: () => Note[];
-}
+export type RideMusicStyle = RideMusicKey;
+export type MusicStyle = RideMusicStyle | 'park';
 
 const ATTACK_SECONDS: Record<Voice, number> = {
   reed: 0.01,
@@ -31,6 +18,14 @@ const ATTACK_SECONDS: Record<Voice, number> = {
   pluck: 0.002,
   kick: 0.001,
   hat: 0.001,
+  bell: 0.002,
+  steel: 0.003,
+  snare: 0.001,
+  tom: 0.001,
+  square: 0.004,
+  pulse: 0.004,
+  calliope: 0.02,
+  drive: 0.004,
 };
 
 const RELEASE_SECONDS: Record<Voice, number> = {
@@ -41,23 +36,18 @@ const RELEASE_SECONDS: Record<Voice, number> = {
   pluck: 0.25,
   kick: 0.25,
   hat: 0.04,
+  bell: 0.8,
+  steel: 0.3,
+  snare: 0.1,
+  tom: 0.2,
+  square: 0.06,
+  pulse: 0.06,
+  calliope: 0.06,
+  drive: 0.06,
 };
 
 /** Peak level of every rendered loop, so the engine's gains alone set the mix. */
 const LOOP_PEAK = 0.5;
-
-/** Deterministic xorshift32 generator returning values in [0, 1). */
-export function makeRng(seed: number): () => number {
-  let state = seed >>> 0 || 1;
-  return () => {
-    state ^= state << 13;
-    state >>>= 0;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    state >>>= 0;
-    return state / 4294967296;
-  };
-}
 
 function midiFrequency(midi: number): number {
   return 440 * 2 ** ((midi - 69) / 12);
@@ -164,6 +154,30 @@ export function renderRain(sampleRate: number): Float32Array {
   return bandNoise(sampleRate, 4, 11, { low: 1500, high: 6000 }, false);
 }
 
+/** PolyBLEP correction that removes most aliasing from a step in a naive oscillator. */
+function polyBlep(t: number, dt: number): number {
+  if (t < dt) {
+    const x = t / dt;
+    return x + x - x * x - 1;
+  }
+  if (t > 1 - dt) {
+    const x = (t - 1) / dt;
+    return x * x + x + x + 1;
+  }
+  return 0;
+}
+
+/** Band-limited pulse wave with the given duty cycle, centred on zero. */
+function pulseWave(phase: number, dt: number, duty: number): number {
+  let falling = phase - duty;
+  if (falling < 0) falling += 1;
+  const naive = phase < duty ? 1 : -1;
+  return naive + polyBlep(phase, dt) - polyBlep(falling, dt) - (2 * duty - 1);
+}
+
+const DRIVE_GAIN = 2.5;
+const DRIVE_NORM = Math.tanh(DRIVE_GAIN);
+
 function mixNote(
   out: Float64Array,
   sampleRate: number,
@@ -175,7 +189,10 @@ function mixNote(
   const length = Math.round(note.beats * beatSeconds * sampleRate);
   const tail = Math.round(RELEASE_SECONDS[note.voice] * sampleRate);
   const attack = Math.max(1, Math.round(ATTACK_SECONDS[note.voice] * sampleRate));
-  const w = (2 * Math.PI * midiFrequency(note.midi)) / sampleRate;
+  const frequency = midiFrequency(note.midi);
+  const w = (2 * Math.PI * frequency) / sampleRate;
+  const dt = frequency / sampleRate;
+  const vibratoDepth = (0.006 * frequency) / 5.5;
   let hatState = 0;
   for (let i = 0; i < length + tail; i++) {
     const t = i / sampleRate;
@@ -210,6 +227,51 @@ function mixNote(
         const noise = rng() * 2 - 1;
         sample = (noise - hatState) * Math.exp(-70 * t);
         hatState = noise;
+        break;
+      }
+      case 'bell': {
+        const index = 2.4 * Math.exp(-3 * t);
+        sample = Math.sin(ph + index * Math.sin(1.4 * ph)) * Math.exp(-2.5 * t);
+        break;
+      }
+      case 'steel': {
+        const index = 1.8 * Math.exp(-5 * t);
+        sample = Math.sin(ph + index * Math.sin(2 * ph)) * Math.exp(-2 * t);
+        break;
+      }
+      case 'snare': {
+        const noise = rng() * 2 - 1;
+        const rattle = (noise - hatState) * 0.7 * Math.exp(-22 * t);
+        hatState = noise;
+        sample = rattle + 0.5 * Math.sin(2 * Math.PI * 185 * t) * Math.exp(-30 * t);
+        break;
+      }
+      case 'tom': {
+        const phase =
+          2 * Math.PI * (frequency * t + (frequency * 0.5 * (1 - Math.exp(-12 * t))) / 12);
+        sample = Math.sin(phase) * Math.exp(-7 * t);
+        break;
+      }
+      case 'square':
+        sample = 0.5 * pulseWave((i * dt) % 1, dt, 0.5);
+        break;
+      case 'pulse':
+        sample = 0.5 * pulseWave((i * dt) % 1, dt, 0.25);
+        break;
+      case 'calliope': {
+        const pv = ph + vibratoDepth * Math.sin(2 * Math.PI * 5.5 * t);
+        sample =
+          (Math.sin(pv) +
+            0.5 * Math.sin(2 * pv) +
+            0.25 * Math.sin(3 * pv) +
+            0.15 * Math.sin(4 * pv)) /
+          1.9;
+        break;
+      }
+      case 'drive': {
+        let saw = 0;
+        for (let h = 1; h <= 6; h++) saw += Math.sin(h * ph) / h;
+        sample = Math.tanh(DRIVE_GAIN * saw * 0.6) / DRIVE_NORM;
         break;
       }
     }
@@ -386,6 +448,7 @@ const LOOPS: Record<MusicStyle, LoopSpec> = {
   park: { tempo: 100, beatsPerBar: 4, bars: 8, notes: parkNotes },
   organ: { tempo: 120, beatsPerBar: 3, bars: 4, notes: organNotes },
   upbeat: { tempo: 150, beatsPerBar: 4, bars: 4, notes: upbeatNotes },
+  ...STYLE_LOOPS,
 };
 
 /** Length in samples of a music loop at the given rate. */
@@ -407,7 +470,13 @@ export function renderMusicLoop(style: MusicStyle, sampleRate: number): Float32A
   return normalize(loop, LOOP_PEAK);
 }
 
-/** Gentle rides get the fairground organ; everything else gets the upbeat loop. */
-export function rideMusicStyle(category: RideCategory | undefined): RideMusicStyle {
+/**
+ * The loop a ride plays: the style chosen for it (a `RIDE_MUSIC_STYLES` ID), or for Automatic and
+ * unknown IDs its category default, the fairground organ for gentle and transport rides and the
+ * upbeat loop for everything else.
+ */
+export function rideMusicStyle(category: RideCategory | undefined, selected = 0): RideMusicStyle {
+  const chosen = rideMusic(selected)?.key;
+  if (chosen) return chosen;
   return category === 'gentle' || category === 'transport' ? 'organ' : 'upbeat';
 }

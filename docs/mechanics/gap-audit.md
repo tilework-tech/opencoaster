@@ -21,7 +21,7 @@ Scope: compare the current OpenCoaster simulation with RollerCoaster Tycoon 2 (R
 | 13 | ~~Add litter/vomit complaints and vandalism feedback~~ **Done** | Medium | S | Guests now think "The litter here is really bad", "This path is disgusting" and "The vandalism here is really bad" with the RCT2 history rules and a happiness-target penalty; see [staff.md](staff.md). Remaining: monthly complaint news and scenery targeting. |
 | 14 | Validate weather states and consequences | Low | M | Four-state weather, temperature, rain pricing/umbrella behavior, and some ride effects exist; RCT2's broader transitions and consequences are not reproduced. |
 | 15 | Bring land pricing and rights rules into scenario data | Low | S | Ownership and construction rights work, but fixed project prices replace scenario-configured prices. |
-| 16 | Add music assignment and effects | Low | S | OpenCoaster has synthesized ride audio but lacks per-ride selection and music-driven guest/rating effects. |
+| 16 | Add music assignment and effects | Low | S | **Partly done:** each ride stores a music style (Automatic plus 14 original synthesized styles), chosen from the ride window's Mechanics tab and saved since v41; see [audio](../../src/audio/docs.md). Remaining: music-driven guest happiness and rating effects. |
 | 17 | Connect crashes to guest casualties and park safety consequences | Low | M | Crash thresholds and ride closure exist, but crash events do not currently call the economy's casualty-recording helpers. |
 
 ## Evidence and mechanics by area
