@@ -1,4 +1,4 @@
-import { PathStyle } from '../../../sim/map/tile-map';
+import { PathRailing, PathStyle } from '../../../sim/map/styles';
 import type { PieceSlope, Tile } from './run';
 
 /** Line mode lays a dragged run; piece mode builds one piece at a time from a cursor tile. */
@@ -7,6 +7,8 @@ export type PathMode = 'line' | 'piece';
 export interface PathToolState {
   mode: PathMode;
   style: PathStyle;
+  queueStyle?: PathStyle;
+  railing: PathRailing;
   queue: boolean;
   /** Piece mode: the direction the next piece faces (0 = +x, 1 = +y, 2 = -x, 3 = -y). */
   dir: number;
@@ -24,6 +26,7 @@ export function createPathState(): PathToolState {
   return {
     mode: 'line',
     style: PathStyle.Tarmac,
+    railing: PathRailing.Default,
     queue: false,
     dir: 0,
     slope: 'level',
@@ -31,12 +34,6 @@ export function createPathState(): PathToolState {
     cursorLevel: null,
   };
 }
-
-export const PATH_STYLE_LABELS: Readonly<Record<PathStyle, string>> = {
-  [PathStyle.Tarmac]: 'Tarmac',
-  [PathStyle.CrazyPaving]: 'Crazy paving',
-  [PathStyle.Dirt]: 'Dirt',
-};
 
 /** Piece direction names, indexed by the direction value (0 = +x, 1 = +y, 2 = -x, 3 = -y). */
 export const DIRECTION_LABELS: readonly string[] = ['+X', '+Y', '−X', '−Y'];

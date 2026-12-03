@@ -1,3 +1,4 @@
+import { sceneryResearchName } from '../../sim/research/scenery-research';
 import { Funding, FUNDING_MONTHLY_CENTS } from '../../sim/research/research';
 import { RIDE_CATALOG } from '../../sim/rides/ride-types';
 import type { Snapshot } from '../../worker/snapshot';
@@ -26,7 +27,7 @@ export const RESEARCH_CATEGORIES: readonly string[] = [
   'Thrill Rides',
   'Water Rides',
   'Shops & Stalls',
-  'Scenery & Themeing',
+  'Scenery & Theming',
 ];
 
 export interface FundingControls {
@@ -118,7 +119,7 @@ export function openResearchWindow(ctx: UiContext): WindowController {
       setText(
         current.value,
         r.currentItemId >= 0
-          ? `${RIDE_CATALOG[r.currentItemId as keyof typeof RIDE_CATALOG]?.name ?? 'Scenery'} — ${r.progressStage}`
+          ? `${RIDE_CATALOG[r.currentItemId as keyof typeof RIDE_CATALOG]?.name ?? sceneryResearchName(r.currentItemId) ?? 'Scenery'} — ${r.progressStage}`
           : r.inventionCount === 0
             ? 'Nothing to research'
             : r.unlockedCount < r.inventionCount

@@ -1,3 +1,4 @@
+import { TERRAIN_EDGES, terrainAppearance } from './styles';
 import {
   ElementType,
   MAX_HEIGHT,
@@ -411,22 +412,32 @@ export function setWaterLevel(
   return changed;
 }
 
-/** Sets the land type (grass, sand, dirt, rock) of owned tiles. */
+export function canPaintLandAppearance(surface?: number, edge?: number): boolean {
+  return (
+    (surface !== undefined || edge !== undefined) &&
+    (surface === undefined || TERRAIN_TYPES.includes(surface)) &&
+    (edge === undefined || (Number.isInteger(edge) && TERRAIN_EDGES[edge] !== undefined))
+  );
+}
+
+/** Changes owned tiles' terrain material and optionally their visible cliff edge style. */
 export function paintLand(
   m: TileMap,
   x: number,
   y: number,
   w: number,
   h: number,
-  surface: number,
+  surface?: number,
+  edge?: number,
 ): boolean {
-  if (!TERRAIN_TYPES.includes(surface) || !rectOwned(m, x, y, w, h)) return false;
+  if (!canPaintLandAppearance(surface, edge) || !rectOwned(m, x, y, w, h)) return false;
   let changed = false;
   for (let ty = y; ty < y + h; ty++) {
     for (let tx = x; tx < x + w; tx++) {
       const i = m.index(tx, ty);
-      if (m.terrain[i] === surface) continue;
-      m.terrain[i] = surface;
+      const appearance = terrainAppearance(surface, m.terrain[i]!, edge);
+      if (m.terrain[i] === appearance) continue;
+      m.terrain[i] = appearance;
       m.refreshTile(i);
       changed = true;
     }

@@ -209,6 +209,7 @@ export class Simulation {
       case 'setRideStatus':
       case 'setRidePrice':
       case 'setRideQueueLimit':
+      case 'setStationStyle':
       case 'setObservationTowerHeight':
       case 'setRideTrains':
       case 'setRideMode':
@@ -216,12 +217,13 @@ export class Simulation {
       case 'demolishRide':
         applyRideCommand(w, c);
         break;
-      default:
+      default: {
+        const pathVersion = w.map.pathVersion;
         mapEditWithCourses(w, () => applyMapCommand(w, c));
-        if (c.type === 'placePath' || c.type === 'placePathRun' || c.type === 'removePath')
-          refreshRideQueueConnections(w);
+        if (w.map.pathVersion !== pathVersion) refreshRideQueueConnections(w);
         else refreshStallFronts(w);
         break;
+      }
       case 'economy':
         reportFeedback(w.feedback, FeedbackDomain.Economy, applyEconomyCommand(w, c.action));
         break;

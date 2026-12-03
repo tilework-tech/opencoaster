@@ -1,3 +1,4 @@
+import { TERRAIN_EDGES, TERRAIN_MATERIALS } from '../../sim/map/styles';
 import { button, element } from '../dom';
 import { LAND_SIZE_RANGE } from '../ui-types';
 import type { LandMode, LandSettings, UiContext, WindowController } from '../ui-types';
@@ -10,6 +11,7 @@ const MODES: ReadonlyArray<{ mode: LandMode; label: string; help: string }> = [
     label: 'Flatten',
     help: 'Tap or drag to level the area to the first tile you touch.',
   },
+  { mode: 'paint', label: 'Paint', help: 'Tap or drag to paint ground and exposed cliff edges.' },
   {
     mode: 'smooth',
     label: 'Smooth',
@@ -22,7 +24,11 @@ const MODES: ReadonlyArray<{ mode: LandMode; label: string; help: string }> = [
  * tool through `setLand`; the window keeps no other state.
  */
 export function openLandWindow(ctx: UiContext): WindowController {
-  const settings: LandSettings = { size: 1, mode: 'raise', corners: true };
+  const settings: LandSettings = {
+    size: 1,
+    mode: 'raise',
+    corners: true,
+  };
   const { window: win, created } = ctx.windows.open({
     id: 'land',
     title: 'Land',
@@ -37,6 +43,7 @@ export function openLandWindow(ctx: UiContext): WindowController {
     sizeLabel.setAttribute('aria-label', 'Tool size');
     const modeButtons = new Map<LandMode, HTMLButtonElement>();
     const cornerToggle = element('input', 'land-corners') as HTMLInputElement;
+    const paintOptions = element('div', 'land-paint-options');
     const smaller = button('−', () => resize(-1), 'ui-button');
     const larger = button('+', () => resize(1), 'ui-button');
     const sync = (): void => {
@@ -47,6 +54,7 @@ export function openLandWindow(ctx: UiContext): WindowController {
       smaller.disabled = settings.size <= LAND_SIZE_RANGE.min;
       larger.disabled = settings.size >= LAND_SIZE_RANGE.max;
       cornerToggle.disabled = settings.mode !== 'raise' && settings.mode !== 'lower';
+      paintOptions.hidden = settings.mode !== 'paint';
       ctx.actions.setLand({ ...settings });
     };
     const resize = (delta: number): void => {
@@ -80,6 +88,36 @@ export function openLandWindow(ctx: UiContext): WindowController {
       settings.corners = cornerToggle.checked;
       sync();
     });
+    const appearanceSelect = (
+      label: string,
+      list: readonly { id?: number; label: string }[],
+      change: (id?: number) => void,
+    ): HTMLLabelElement => {
+      const field = element('label', 'coaster-row', label);
+      const select = element('select', 'ui-button');
+      const keep = element('option', '', 'Keep current');
+      keep.value = '';
+      select.append(keep);
+      for (const [index, def] of list.entries()) {
+        const option = element('option', '', def.label);
+        option.value = String(def.id ?? index);
+        select.append(option);
+      }
+      select.addEventListener('change', () => {
+        change(select.value ? Number(select.value) : undefined);
+        sync();
+      });
+      field.append(select);
+      return field;
+    };
+    paintOptions.append(
+      appearanceSelect('Terrain surface', TERRAIN_MATERIALS, (id) => {
+        settings.material = id;
+      }),
+      appearanceSelect('Cliff edge', TERRAIN_EDGES, (id) => {
+        settings.edge = id;
+      }),
+    );
     const cornerLabel = element('label', 'coaster-row');
     cornerLabel.append(cornerToggle, element('span', '', 'Pick single corners and edges (size 1)'));
     pane.append(
@@ -91,6 +129,7 @@ export function openLandWindow(ctx: UiContext): WindowController {
       sizeRow,
       modeRow,
       cornerLabel,
+      paintOptions,
       help,
     );
     sync();

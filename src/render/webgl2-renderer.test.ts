@@ -158,7 +158,7 @@ describe('WebGL2 object-ID sprites', () => {
     const tree: MapData = {
       ...map,
       heights: new Uint8Array(25).fill(3),
-      sceneryElements: Int32Array.of(2, 1, 0, 0, 0),
+      sceneryElements: Int32Array.of(2, 1, 3, 0, 0),
       sceneryCount: 1,
     };
     const viewport = { width: 800, height: 600 };
@@ -170,10 +170,10 @@ describe('WebGL2 object-ID sprites', () => {
         pageTextures: Map<number, unknown>;
         instanceData: Float32Array;
         count: number;
-        appendSceneryElements(m: MapData, c: object, w: number, h: number): void;
+        appendSceneryElements(m: MapData, c: object, w: number, h: number, tick: number): void;
       };
       internals.pageTextures.set(0, {});
-      internals.appendSceneryElements(tree, camera, viewport.width, viewport.height);
+      internals.appendSceneryElements(tree, camera, viewport.width, viewport.height, 0);
       expect(internals.count).toBe(1);
 
       const sprite = instanceOracleSprite(

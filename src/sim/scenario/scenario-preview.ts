@@ -1,6 +1,7 @@
+import { LandMaterial, terrainMaterial } from '../map/styles';
 import type { World } from '../core/world';
 import { OWNED, RIGHTS_OWNED, SALE_LAND, SALE_RIGHTS } from '../map/tile-map';
-import { ElementType, Surface } from '../map/tile-map';
+import { ElementType } from '../map/tile-map';
 import { rideFootprintTiles } from '../rides/ride-footprint';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
@@ -112,15 +113,20 @@ export function renderScenarioPreview(world: World): ScenarioPreviewPixels {
 }
 
 function terrainColor(surface: number): readonly number[] {
-  switch (surface) {
-    case Surface.Sand:
+  switch (terrainMaterial(surface).id) {
+    case LandMaterial.Sand:
       return COLORS.sand;
-    case Surface.Dirt:
+    case LandMaterial.Dirt:
       return COLORS.dirt;
-    case Surface.Rock:
+    case LandMaterial.Rock:
       return COLORS.rock;
-    default:
+    case LandMaterial.Grass:
       return COLORS.grass;
+    default:
+      return terrainMaterial(surface)
+        .color.slice(1)
+        .match(/../g)!
+        .map((part) => Number.parseInt(part, 16));
   }
 }
 

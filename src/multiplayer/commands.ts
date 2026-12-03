@@ -1,9 +1,12 @@
 import type { Command } from '../sim/core/commands';
-import { MAX_EDIT_SIZE } from '../sim/map/land';
-import { SCENERY_BY_ID } from '../sim/map/scenery';
-import { MAX_ELEMENT_BASE, MAX_HEIGHT, TERRAIN_TYPES } from '../sim/map/tile-map';
+import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../sim/map/land';
+import { LandAction } from '../sim/map/land-tool';
+import { PATH_RAILINGS, PATH_STYLES } from '../sim/map/styles';
+import { SCENERY_BY_ID, SCENERY_SIGN_LENGTH } from '../sim/map/scenery';
+import { MAX_ELEMENT_BASE, MAX_HEIGHT } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideMode } from '../sim/rides/ride-modes';
+import { stationStyle } from '../sim/rides/station-styles';
 import { PIECES } from '../sim/track/catalog';
 import type { GameInput, PreviewRequest } from '../worker/protocol';
 
@@ -23,6 +26,7 @@ const dir = (value: unknown) => integer(value, 0, 3);
 const bool = (value: unknown) => typeof value === 'boolean';
 const tile = (value: unknown) => integer(value, 0, 65_535);
 const height = (value: unknown) => integer(value, 0, MAX_HEIGHT);
+const elementHeight = (value: unknown) => integer(value, 0, MAX_ELEMENT_BASE);
 const position = (value: Record<string, unknown>) => tile(value.x) && tile(value.y);
 const area = (value: Record<string, unknown>) =>
   position(value) &&
@@ -31,14 +35,34 @@ const area = (value: Record<string, unknown>) =>
 const scenery = (value: unknown) => integer(value) && Object.hasOwn(SCENERY_BY_ID, value);
 const rideType = (value: unknown) => integer(value) && Object.hasOwn(RIDE_CATALOG, value);
 
+function landAppearance(material: unknown, edge: unknown): boolean {
+  if ((material !== undefined && !integer(material)) || (edge !== undefined && !integer(edge)))
+    return false;
+  return canPaintLandAppearance(material, edge);
+}
+
+function isSceneryPlacement(value: Record<string, unknown>): boolean {
+  return (
+    position(value) &&
+    scenery(value.item) &&
+    optional(value.rotation, dir) &&
+    optional(value.z, elementHeight) &&
+    optional(
+      value.text,
+      (text) => typeof text === 'string' && Array.from(text).length <= SCENERY_SIGN_LENGTH,
+    )
+  );
+}
+
 function isPath(value: unknown): boolean {
   return (
     record(value) &&
     position(value) &&
-    optional(value.z, (v) => integer(v, 0, MAX_ELEMENT_BASE)) &&
+    optional(value.z, elementHeight) &&
     optional(value.slope, (v) => integer(v, -1, 3)) &&
     optional(value.queue, bool) &&
-    optional(value.style, (v) => integer(v, 0, 2)) &&
+    optional(value.style, (v) => integer(v, 0, PATH_STYLES.length - 1)) &&
+    optional(value.railing, (v) => integer(v, 0, PATH_RAILINGS.length - 1)) &&
     optional(value.linkFrom, dir) &&
     optional(value.linkEnd, bool)
   );
@@ -105,13 +129,13 @@ function allowed(command: Record<string, unknown>): boolean {
     case 'placePathRun':
       return pathRun(command.placements);
     case 'removePath':
-      return position(command) && optional(z, (v) => integer(v, 0, MAX_ELEMENT_BASE));
+      return position(command) && optional(z, elementHeight);
     case 'setPathAddition':
       return position(command) && integer(command.addition, 0, 4);
     case 'placeScenery':
-      return position(command) && scenery(command.item) && optional(command.rotation, dir);
+      return isSceneryPlacement(command);
     case 'removeScenery':
-      return position(command) && optional(command.edge, dir);
+      return position(command) && optional(command.edge, dir) && optional(z, elementHeight);
     case 'setTileHeight':
       return position(command) && height(command.height);
     case 'raiseLand':
@@ -131,11 +155,7 @@ function allowed(command: Record<string, unknown>): boolean {
     case 'setWater':
       return area(command) && height(command.level);
     case 'paintLand':
-      return (
-        area(command) &&
-        typeof command.surface === 'number' &&
-        TERRAIN_TYPES.includes(command.surface)
-      );
+      return area(command) && landAppearance(command.surface, command.edge);
     case 'buyLand':
       return area(command) && bool(command.rights);
     case 'setFlowerBed':
@@ -170,6 +190,8 @@ function allowed(command: Record<string, unknown>): boolean {
       );
     case 'setRidePrice':
       return integer(rideId) && integer(command.priceCents) && optional(command.item, integer);
+    case 'setStationStyle':
+      return integer(rideId) && integer(command.style) && stationStyle(command.style) !== undefined;
     case 'setRideQueueLimit':
       return integer(rideId) && integer(command.limit, 0, 65_535);
     case 'setRideTrains':
@@ -224,17 +246,14 @@ function preview(value: Record<string, unknown>): boolean {
     case 'previewPaths':
       return pathRun(value.placements);
     case 'previewScenery':
-      return (
-        record(value.spot) &&
-        position(value.spot) &&
-        scenery(value.spot.item) &&
-        dir(value.spot.rotation)
-      );
+      return record(value.spot) && isSceneryPlacement(value.spot) && dir(value.spot.rotation);
     case 'previewLand':
       return (
         record(value.edit) &&
         area(value.edit) &&
-        integer(value.edit.action, 0, 3) &&
+        integer(value.edit.action, 0, LandAction.Paint) &&
+        (value.edit.action !== LandAction.Paint ||
+          landAppearance(value.edit.material, value.edit.edge)) &&
         optional(value.edit.corners, (v) => integer(v, 1, 15)) &&
         optional(value.edit.anchorX, tile) &&
         optional(value.edit.anchorY, tile)

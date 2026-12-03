@@ -29,6 +29,7 @@ import type { ConstructionTarget } from '../terrain-aids';
 import { HeightReadoutTip, heightReadoutText } from '../tools/height-readout';
 import type { SpriteGhost } from '../../render/renderer';
 import { ScenerySpotPreview } from '../tools/scenery-preview';
+import { sceneryFootprintBase, elevatedSceneryBase } from '../tools/scenery-placement';
 import { pathAdditionPreviewGhosts } from '../tools/path-addition-preview';
 import { flowerbedPreviewGhost } from '../tools/flowerbed-preview';
 import type { PlacementHover } from '../input';
@@ -110,6 +111,8 @@ export async function bootstrap(): Promise<void> {
   let alternate = false;
   const pathState = createPathState();
   let sceneryItem = SceneryItem.OakTree;
+  let sceneryHeight = 0;
+  let sceneryText = '';
   const landHolder: { controller?: LandController } = {};
   const areaHolder: { clear?: AreaController; water?: AreaController } = {};
   const windows = new WindowManager(root);
@@ -187,6 +190,12 @@ export async function bootstrap(): Promise<void> {
       areaHolder.water?.configure(settings);
     },
     footpath: pathTool,
+    setSceneryHeight(levels) {
+      sceneryHeight = levels;
+    },
+    setSceneryText(text) {
+      sceneryText = text;
+    },
     setSceneryItem(item) {
       sceneryItem = item as SceneryItem;
       sceneryWallEdge = null;
@@ -465,6 +474,8 @@ export async function bootstrap(): Promise<void> {
     pathTool,
     sceneryItem: () => sceneryItem,
     sceneryRotation: () => sceneryRotation,
+    sceneryHeight: () => sceneryHeight,
+    sceneryText: () => sceneryText,
     sceneryEdge: () => sceneryWallEdge,
     patrolStaffId: () => patrolStaffId,
     clearRideSetupNotice: rideSetupState.current.clearNotice,
@@ -664,7 +675,7 @@ export async function bootstrap(): Promise<void> {
         : null;
     if (rideGhost && sim.map)
       spriteGhosts.push(...rideGhostSprites(rideGhost, sim.map, camera.rotation));
-    if (selectedTool === 'scenery' && placementHover && sim.map) {
+    if (selectedTool === 'scenery' && sceneryItem >= 0 && placementHover && sim.map) {
       const [x, y] = placementHover.tile;
       const rect = canvas.getBoundingClientRect();
       const edge = isWallScenery(sceneryItem)
@@ -686,6 +697,8 @@ export async function bootstrap(): Promise<void> {
           level: sim.map.heights[y * sim.map.width + x] ?? 0,
           slopeMask: sim.map.slope[y * sim.map.width + x] ?? 0,
           item: sceneryItem,
+          z: elevatedSceneryBase(sim.map, x, y, sceneryItem, sceneryHeight),
+          footprintLevel: sceneryFootprintBase(sim.map, x, y, sceneryItem, edge),
           rotation: edge,
           viewRotation: camera.rotation,
           clientX: placementHover.clientX,
@@ -792,6 +805,7 @@ export async function bootstrap(): Promise<void> {
       viewport,
       pixelRatio: capDevicePixelRatio(window.devicePixelRatio || 1),
       heightMarks: displayOptionEnabled('height-labels'),
+      hideSigns: displayOptionEnabled('underground-view'),
       construction,
     });
     if (buildHoverTile && sim.map)

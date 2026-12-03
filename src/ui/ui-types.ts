@@ -9,7 +9,7 @@ import type { SampleSeries } from './format';
 import type { WindowManager } from './window-manager';
 import type { PathMode, PathToolState } from '../app/tools/path/state';
 import type { PieceSlope } from '../app/tools/path/run';
-import type { PathStyle } from '../sim/map/tile-map';
+import type { PathRailing, PathStyle } from '../sim/map/styles';
 
 export type ToolMode =
   | 'select'
@@ -35,6 +35,8 @@ export interface FootpathControls {
   readonly buildTarget: Readonly<{ x: number; y: number; level: number }> | null;
   setMode(mode: PathMode): void;
   setStyle(style: PathStyle): void;
+  setQueueStyle(style?: PathStyle): void;
+  setRailing(railing: PathRailing): void;
   setQueue(queue: boolean): void;
   setDirection(dir: number): void;
   setSlope(slope: PieceSlope): void;
@@ -45,7 +47,7 @@ export interface FootpathControls {
   leave(): void;
 }
 
-export type LandMode = 'raise' | 'lower' | 'flatten' | 'smooth';
+export type LandMode = 'raise' | 'lower' | 'flatten' | 'smooth' | 'paint';
 
 export interface LandSettings {
   /** Edge length in tiles of the square the tool acts on. */
@@ -53,6 +55,8 @@ export interface LandSettings {
   mode: LandMode;
   /** Whether a size-1 pick near a corner or edge selects only that corner or edge. */
   corners: boolean;
+  material?: number;
+  edge?: number;
 }
 
 export const LAND_SIZE_RANGE = { min: 1, max: 10 } as const;
@@ -98,6 +102,8 @@ export interface GameUIActions {
   setWater(settings: AreaToolSettings): void;
   footpath: FootpathControls;
   setSceneryItem(item: number): void;
+  setSceneryHeight(levels: number): void;
+  setSceneryText(text: string): void;
   /** Turns the scenery piece the Scenery tool places by a quarter turn. */
   rotatePiece(): void;
   /** Centres the camera on a tile. */

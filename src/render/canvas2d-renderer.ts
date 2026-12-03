@@ -1,4 +1,10 @@
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
+import {
+  LandMaterial,
+  pathSurfaceAppearance,
+  terrainEdge,
+  terrainMaterial,
+} from '../sim/map/styles';
 import type {
   Camera,
   MapData,
@@ -43,6 +49,9 @@ import {
   pathAdditionSpriteName,
   litterSpriteName,
   placedSceneryKey,
+  sceneryDepthTile,
+  sceneryDrawZ,
+  scenerySpriteFrame,
   wallSpriteName,
   rideSpriteFrame,
   rideSpriteKey,
@@ -51,7 +60,8 @@ import {
   rideHutFacingForFootprint,
   rideHutSpriteKey,
   waterFrameIndex,
-  terrainCliffSpriteName,
+  terrainTileAppearance,
+  terrainTileCliffSprite,
   terrainSurfaceSpriteName,
 } from './world-art';
 import { DepthSurface } from './depth-surface';
@@ -119,7 +129,6 @@ const SEAM = 0.5;
 const RAISED_TILE_REDRAW = 5;
 const PATH_DX = [1, 0, -1, 0];
 const PATH_DY = [0, 1, 0, -1];
-const PATH_STYLE_COLORS = ['#55565a', '#a9a193', '#987047'];
 const TREE_COLORS = ['#397b35', '#285f48', '#bf6c98'];
 const SHRUB_COLOR = '#397b35';
 const FLOWER_COLORS = ['#f4c542', '#e85b86', '#f2eeee'];
@@ -583,16 +592,13 @@ export class Canvas2DRenderer implements Renderer {
         const liftBottom = lift + ((mask >> ((top + 2) & 3)) & 1) * Z_PIXELS;
         const liftLeft = lift + ((mask >> ((top + 3) & 3)) & 1) * Z_PIXELS;
         const waterLevel = map.waterLevel?.[i] ?? 0;
-        const terrainSurface =
-          map.surface[i] === 1
-            ? 'sand'
-            : map.surface[i] === 4
-              ? 'dirt'
-              : map.surface[i] === 5
-                ? 'rock'
-                : 'grass';
+        const appearance = terrainTileAppearance(map, i);
+        const material = terrainMaterial(appearance);
+        const terrainSurface = material.key;
         ctx.fillStyle =
-          waterLevel > map.heights[i] ? LAKE_BED_COLOR : (SURFACE_COLORS[map.surface[i]] ?? '#f0f');
+          waterLevel > map.heights[i]
+            ? LAKE_BED_COLOR
+            : (SURFACE_COLORS[map.surface[i]] ?? material.color);
         ctx.beginPath();
         // Tiles overlap their neighbours by SEAM px so antialiased edges leave no background gaps.
         ctx.moveTo(sx, sy - liftTop - SEAM);
@@ -601,7 +607,10 @@ export class Canvas2DRenderer implements Renderer {
         ctx.lineTo(sx - TILE_W / 2 - SEAM * 2, sy + TILE_H / 2 - liftLeft);
         ctx.closePath();
         ctx.fill();
-        if (this.atlas && (mask === 0 || terrainSurface === 'rock')) {
+        if (
+          this.atlas &&
+          (mask === 0 || terrainSurface === 'rock' || material.id >= LandMaterial.Meadow)
+        ) {
           const texture = () =>
             drawTileTexture(
               ctx,
@@ -677,7 +686,7 @@ export class Canvas2DRenderer implements Renderer {
         const overlay = this.landOverlay ? this.landOverlayFor(map)[i]! : -1;
         if (overlay >= 0) this.drawLandOverlayTile(ctx, map, cam, x, y, i, mask, overlay);
         this.enqueueGround(map, cam, x * TILE_UNITS, y * TILE_UNITS, terrainZ, 0.25, () =>
-          this.drawCliffFaces(ctx, map, cam, x, y, i, mask, terrainSurface),
+          this.drawCliffFaces(ctx, map, cam, x, y, i, mask, appearance),
         );
         if (cam.showGridlines) {
           ctx.strokeStyle = 'rgba(28, 34, 26, 0.18)';
@@ -861,7 +870,7 @@ export class Canvas2DRenderer implements Renderer {
         ) {
           const element = this.pathIndices[path]! * 6;
           const flags = map.pathElements[element + 3]!;
-          for (const rail of queueRailSprites(flags, cam.rotation))
+          for (const rail of queueRailSprites(flags, cam.rotation, map.pathElements[element + 5]!))
             this.enqueue(map, cam, centerX, centerY, map.pathElements[element + 2]! * Z_STEP, () =>
               this.drawQueueRail(ctx, map, cam, x, y, map.pathElements![element + 2]!, rail.sprite),
             );
@@ -873,16 +882,24 @@ export class Canvas2DRenderer implements Renderer {
           this.enqueue(map, cam, centerX, centerY, ghost.level * Z_STEP, () =>
             this.drawPathGhost(ctx, map, cam, ghost),
           );
-        this.enqueue(
-          map,
-          cam,
-          centerX,
-          centerY,
-          sceneryFlowerBed
-            ? flowerBedGroundZ(map.heights[i]!, mask, cam.rotation)
-            : sceneryGroundZ(map.heights[i]!, mask, cam.rotation),
-          () => this.drawSceneryElements(ctx, map, cam, i),
-        );
+        if (tileScenery)
+          for (let item = this.sceneryOffsets[i]!; item < this.sceneryOffsets[i + 1]!; item++) {
+            const offset = this.sceneryIndices[item]! * 5;
+            const definition = SCENERY_BY_ID[tileScenery[offset + 4]!];
+            if (!definition) continue;
+            const facing = tileScenery[offset + 3]!;
+            const base = tileScenery[offset + 2]!;
+            const z = sceneryDrawZ(definition, map.heights[i]!, mask, base, cam.rotation);
+            const [depthX, depthY] = sceneryDepthTile(definition, x, y, facing, cam.rotation, map);
+            this.enqueue(
+              map,
+              cam,
+              (depthX + 0.5) * TILE_UNITS,
+              (depthY + 0.5) * TILE_UNITS,
+              definition.sprite === 'flower-bed' ? z + 1 : z,
+              () => this.drawSceneryElement(ctx, map, cam, offset, z),
+            );
+          }
         for (const ghost of this.spriteGhostsAt(map, i)) {
           if (ghost.kind === 'scenery')
             this.enqueue(map, cam, centerX, centerY, ghost.level * Z_STEP, () =>
@@ -1040,9 +1057,16 @@ export class Canvas2DRenderer implements Renderer {
     for (let corner = 1; corner < points.length; corner++)
       ctx.lineTo(points[corner]![0]!, points[corner]![1]!);
     ctx.closePath();
-    ctx.fillStyle = SURFACE_COLORS[map.surface[index]!] ?? '#5aa24a';
+    ctx.fillStyle =
+      SURFACE_COLORS[map.surface[index]!] ??
+      terrainMaterial(terrainTileAppearance(map, index)).color;
     ctx.fill();
-    if (this.atlas && (mask === 0 || surface === 'rock')) {
+    if (
+      this.atlas &&
+      (mask === 0 ||
+        surface === 'rock' ||
+        terrainMaterial(terrainTileAppearance(map, index)).id >= LandMaterial.Meadow)
+    ) {
       ctx.save();
       ctx.clip();
       drawTileTexture(
@@ -1067,7 +1091,7 @@ export class Canvas2DRenderer implements Renderer {
     y: number,
     index: number,
     mask: number,
-    surface: TerrainSurface,
+    appearance: number,
   ): void {
     const corners = terrainTileCorners(x, y, map.heights[index]!, mask);
     for (let direction = 0; direction < 4; direction++) {
@@ -1122,7 +1146,7 @@ export class Canvas2DRenderer implements Renderer {
       ctx.lineTo(startBottom![0]!, startBottom![1]!);
       ctx.closePath();
       const cliff = this.atlas?.resolve(
-        terrainCliffSpriteName(surface, (direction + cam.rotation) & 3),
+        terrainTileCliffSprite(appearance, (direction + cam.rotation) & 3),
       );
       const frame = cliff?.frames[0];
       const image = frame && this.atlas?.pageImage(frame.page);
@@ -1152,7 +1176,8 @@ export class Canvas2DRenderer implements Renderer {
           [end!, endBottom!, startBottom!],
         );
       } else {
-        ctx.fillStyle = '#6e675e';
+        const edge = terrainEdge(appearance);
+        ctx.fillStyle = edge.key === 'natural' ? '#6e675e' : edge.color;
         ctx.fill();
       }
       ctx.restore();
@@ -1398,8 +1423,7 @@ export class Canvas2DRenderer implements Renderer {
         this.visibleCount++;
         continue;
       }
-      ctx.fillStyle =
-        flags & PathFlag.Queue ? '#b77d9d' : (PATH_STYLE_COLORS[paths[o + 5]] ?? '#b59a70');
+      ctx.fillStyle = pathSurfaceAppearance(paths[o + 5]!, (flags & PathFlag.Queue) !== 0).color;
       if (sloped) {
         const dx = PATH_DX[direction] ?? 0;
         const dy = PATH_DY[direction] ?? 0;
@@ -1545,7 +1569,7 @@ export class Canvas2DRenderer implements Renderer {
       this.pathLow[1],
       ghost.tone,
     );
-    for (const rail of queueRailSprites(ghost.flags, cam.rotation))
+    for (const rail of queueRailSprites(ghost.flags, cam.rotation, ghost.surface))
       drawGhostSprite(ctx, this.atlas, rail.sprite, this.pathLow[0], this.pathLow[1], ghost.tone);
   }
 
@@ -1600,95 +1624,89 @@ export class Canvas2DRenderer implements Renderer {
     }
   }
 
-  private drawSceneryElements(
+  private drawSceneryElement(
     ctx: CanvasRenderingContext2D,
     map: MapData,
     cam: Camera,
-    tile: number,
+    offset: number,
+    z: number,
   ): void {
     const scenery = map.sceneryElements;
     if (!scenery) return;
-    for (
-      let sceneryIndex = this.sceneryOffsets[tile];
-      sceneryIndex < this.sceneryOffsets[tile + 1];
-      sceneryIndex++
-    ) {
-      const offset = this.sceneryIndices[sceneryIndex] * 5;
-      const x = scenery[offset];
-      const y = scenery[offset + 1];
-      const tile = y * map.width + x;
-      const flags = scenery[offset + 3]!;
-      const wall = isWallScenery(scenery[offset + 4]!);
-      const z = wall
-        ? map.heights[tile]! * Z_STEP
-        : sceneryGroundZ(map.heights[tile]!, map.slope[tile]!, cam.rotation);
-      const definition = SCENERY_BY_ID[scenery[offset + 4]];
-      if (!definition) continue;
-      const box = sceneryBox(definition);
-      this.anchor(
-        x * TILE_UNITS + TILE_UNITS / 2,
-        y * TILE_UNITS + TILE_UNITS / 2,
-        z,
-        map.width,
-        map.height,
-        cam.rotation,
-        this.tmp,
-      );
-      if (!this.isVisible(this.tmp[0], this.tmp[1], cam, Math.max(box.width, box.height))) continue;
-      const sprite = wall
-        ? wallSpriteName(definition.sprite, flags, map.slope[tile]!, cam.rotation)
-        : placedSceneryKey(definition, x, y, flags, map.slope[tile]!, cam.rotation);
-      const drewSprite =
-        this.atlas &&
-        (wall || definition.native || definition.sprite === 'flower-bed'
-          ? drawAnchoredSprite(ctx, this.atlas, sprite, this.tmp[0]!, this.tmp[1]!)
-          : drawBoxedSprite(
-              ctx,
-              this.atlas,
-              sprite,
-              this.tmp[0]!,
-              this.tmp[1]!,
-              box.width,
-              box.height,
-            ));
-      if (drewSprite) {
-        this.visibleCount++;
-        continue;
-      }
-      const crownHeight = Math.max(5, definition.height * Z_PIXELS * 0.55);
-      if (definition.category === SceneryCategory.Trees) {
-        ctx.fillStyle = '#76502e';
-        ctx.fillRect(this.tmp[0] - 1.5, this.tmp[1] - crownHeight * 0.45, 3, crownHeight * 0.45);
-        ctx.fillStyle = TREE_COLORS[scenery[offset + 4]] ?? TREE_COLORS[0];
-        ctx.beginPath();
-        ctx.arc(
-          this.tmp[0],
-          this.tmp[1] - crownHeight * 0.7,
-          Math.max(5, definition.width * 0.22),
-          0,
-          Math.PI * 2,
-        );
-        ctx.fill();
-      } else if (definition.category === SceneryCategory.Gardens) {
-        ctx.fillStyle = '#745135';
-        ctx.fillRect(this.tmp[0] - 11, this.tmp[1] - 4, 22, 7);
-        for (let flower = 0; flower < 3; flower++) {
-          ctx.fillStyle = FLOWER_COLORS[flower];
-          ctx.beginPath();
-          ctx.arc(this.tmp[0] + (flower - 1) * 6, this.tmp[1] - 2, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (definition.category === SceneryCategory.Fences) {
-        ctx.fillStyle = scenery[offset + 4] === 7 ? '#8b8a84' : '#9a7048';
-        const vertical = (scenery[offset + 3] & 1) === 1;
-        ctx.fillRect(this.tmp[0] - (vertical ? 2 : 12), this.tmp[1] - 9, vertical ? 4 : 24, 3);
-        ctx.fillRect(this.tmp[0] - (vertical ? 2 : 12), this.tmp[1] - 3, vertical ? 4 : 24, 3);
-      } else {
-        ctx.fillStyle = SHRUB_COLOR;
-        ctx.fillRect(this.tmp[0] - 10, this.tmp[1] - 7, 20, 8);
-      }
+    const x = scenery[offset];
+    const y = scenery[offset + 1];
+    const tile = y * map.width + x;
+    const flags = scenery[offset + 3]!;
+    const wall = isWallScenery(scenery[offset + 4]!);
+    const definition = SCENERY_BY_ID[scenery[offset + 4]];
+    if (!definition) return;
+    const box = sceneryBox(definition);
+    this.anchor(
+      x * TILE_UNITS + TILE_UNITS / 2,
+      y * TILE_UNITS + TILE_UNITS / 2,
+      z,
+      map.width,
+      map.height,
+      cam.rotation,
+      this.tmp,
+    );
+    if (!this.isVisible(this.tmp[0], this.tmp[1], cam, Math.max(box.width, box.height))) return;
+    const slope =
+      scenery[offset + 2] > map.heights[tile] + Number(map.slope[tile] !== 0)
+        ? 0
+        : map.slope[tile]!;
+    const sprite = placedSceneryKey(definition, x, y, flags, slope, cam.rotation);
+    const frame = scenerySpriteFrame(this.tick, this.atlas?.resolve(sprite)?.frames.length ?? 0);
+    const drewSprite =
+      this.atlas &&
+      (wall || definition.native || definition.sprite === 'flower-bed'
+        ? drawAnchoredSprite(ctx, this.atlas, sprite, this.tmp[0]!, this.tmp[1]!, frame)
+        : drawBoxedSprite(
+            ctx,
+            this.atlas,
+            sprite,
+            this.tmp[0]!,
+            this.tmp[1]!,
+            box.width,
+            box.height,
+          ));
+    if (drewSprite) {
       this.visibleCount++;
+      return;
     }
+    const crownHeight = Math.max(5, definition.height * Z_PIXELS * 0.55);
+    if (definition.category === SceneryCategory.Trees) {
+      ctx.fillStyle = '#76502e';
+      ctx.fillRect(this.tmp[0] - 1.5, this.tmp[1] - crownHeight * 0.45, 3, crownHeight * 0.45);
+      ctx.fillStyle = TREE_COLORS[scenery[offset + 4]] ?? TREE_COLORS[0];
+      ctx.beginPath();
+      ctx.arc(
+        this.tmp[0],
+        this.tmp[1] - crownHeight * 0.7,
+        Math.max(5, definition.width * 0.22),
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    } else if (definition.category === SceneryCategory.Gardens) {
+      ctx.fillStyle = '#745135';
+      ctx.fillRect(this.tmp[0] - 11, this.tmp[1] - 4, 22, 7);
+      for (let flower = 0; flower < 3; flower++) {
+        ctx.fillStyle = FLOWER_COLORS[flower];
+        ctx.beginPath();
+        ctx.arc(this.tmp[0] + (flower - 1) * 6, this.tmp[1] - 2, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (definition.category === SceneryCategory.Fences) {
+      ctx.fillStyle = scenery[offset + 4] === 7 ? '#8b8a84' : '#9a7048';
+      const vertical = (scenery[offset + 3] & 1) === 1;
+      ctx.fillRect(this.tmp[0] - (vertical ? 2 : 12), this.tmp[1] - 9, vertical ? 4 : 24, 3);
+      ctx.fillRect(this.tmp[0] - (vertical ? 2 : 12), this.tmp[1] - 3, vertical ? 4 : 24, 3);
+    } else {
+      ctx.fillStyle = SHRUB_COLOR;
+      ctx.fillRect(this.tmp[0] - 10, this.tmp[1] - 7, 20, 8);
+    }
+    this.visibleCount++;
   }
 
   private drawRideMarkers(
@@ -1735,7 +1753,13 @@ export class Canvas2DRenderer implements Renderer {
             !drawAnchoredSprite(
               ctx,
               this.atlas,
-              rideHutSpriteKey(type, part, facing, cam.rotation),
+              rideHutSpriteKey(
+                type,
+                part,
+                facing,
+                cam.rotation,
+                snapshot.rideInfo[o + RideInfo.StationStyle],
+              ),
               this.tmp[0]!,
               this.tmp[1]!,
             )

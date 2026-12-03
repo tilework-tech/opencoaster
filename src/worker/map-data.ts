@@ -1,3 +1,4 @@
+import { isSceneryAnchor } from '../sim/map/scenery';
 import { ElementType } from '../sim/map/tile-map';
 import type { TileMap } from '../sim/map/tile-map';
 
@@ -6,6 +7,7 @@ export interface RenderMapData {
   height: number;
   heights: Uint8Array;
   surface: Uint8Array;
+  terrain: Uint8Array;
   slope: Uint8Array;
   waterLevel: Uint8Array;
   ownership: Uint8Array;
@@ -13,6 +15,7 @@ export interface RenderMapData {
   pathCount: number;
   sceneryElements: Int32Array;
   sceneryCount: number;
+  scenerySignText?: Readonly<Record<number, string>>;
 }
 
 export function extractMapData(map: TileMap): RenderMapData {
@@ -20,6 +23,7 @@ export function extractMapData(map: TileMap): RenderMapData {
   let pathCount = 0;
   const sceneryElements = new Int32Array(map.elementCapacity * 5);
   let sceneryCount = 0;
+  const scenerySignText: Record<number, string> = {};
   for (let tile = 0; tile < map.width * map.height; tile++) {
     for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
       if (map.elType[element] !== ElementType.Path) continue;
@@ -32,7 +36,9 @@ export function extractMapData(map: TileMap): RenderMapData {
       pathElements[offset + 5] = map.pathStyle[element];
     }
     for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
-      if (map.elType[element] !== ElementType.SmallScenery) continue;
+      if (!isSceneryAnchor(map.elType[element], map.elFlags[element])) continue;
+      const text = map.scenerySignText.get(element);
+      if (text !== undefined) scenerySignText[sceneryCount] = text;
       const offset = sceneryCount++ * 5;
       sceneryElements[offset] = tile % map.width;
       sceneryElements[offset + 1] = Math.floor(tile / map.width);
@@ -46,6 +52,7 @@ export function extractMapData(map: TileMap): RenderMapData {
     height: map.height,
     heights: map.heights.slice(),
     surface: map.surface.slice(),
+    terrain: map.terrain.slice(),
     slope: map.slope.slice(),
     waterLevel: map.waterLevel.slice(),
     ownership: map.ownership.slice(),
@@ -53,5 +60,6 @@ export function extractMapData(map: TileMap): RenderMapData {
     pathCount,
     sceneryElements: sceneryElements.slice(0, sceneryCount * 5),
     sceneryCount,
+    ...(map.scenerySignText.size > 0 ? { scenerySignText } : {}),
   };
 }

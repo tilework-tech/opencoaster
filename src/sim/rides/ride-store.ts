@@ -127,6 +127,7 @@ export const RIDE_SCHEMA = {
   itemSold1: Uint32Array,
   itemRevenue0: Uint32Array,
   itemRevenue1: Uint32Array,
+  stationStyle: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */

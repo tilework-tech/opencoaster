@@ -29,6 +29,7 @@ const STATS_INTERVAL_MS = 500;
 function isConstructionCommand(command: Command): boolean {
   switch (command.type) {
     case 'createRide':
+    case 'setStationStyle':
     case 'placeRideEntrance':
     case 'placeRideExit':
     case 'placeTrack':
@@ -291,6 +292,7 @@ export class SimRunner {
       [
         data.heights.buffer as ArrayBuffer,
         data.surface.buffer as ArrayBuffer,
+        data.terrain.buffer as ArrayBuffer,
         data.slope.buffer as ArrayBuffer,
         data.waterLevel.buffer as ArrayBuffer,
         data.ownership.buffer as ArrayBuffer,

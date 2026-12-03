@@ -48,6 +48,8 @@ import {
 } from '../sim/vehicles/ride-trains';
 
 /** Ints per entity in a layer: fixed-point x, y, z, then layer-specific render metadata. */
+import { SCENERY_RESEARCH_CATEGORY, sceneryResearchName } from '../sim/research/scenery-research';
+
 export const SNAPSHOT_STRIDE = 4;
 export const SNAPSHOT_RIDE_CAPACITY = 256;
 export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
@@ -55,7 +57,7 @@ export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
 export const TRACK_LINK_STRIDE = 3;
 
 /** Ints per ride in `Snapshot.rideInfo`; index with `RideInfo`. */
-export const RIDE_INFO_STRIDE = 51;
+export const RIDE_INFO_STRIDE = 52;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
 export const GUEST_DETAIL_STRIDE = 20;
@@ -188,6 +190,7 @@ export const enum RideInfo {
   ItemSold1 = 48,
   ItemRevenue0 = 49,
   ItemRevenue1 = 50,
+  StationStyle = 51,
 }
 
 export const enum RideFlag {
@@ -332,6 +335,8 @@ export interface SnapshotResearch {
   unlockedCount: number;
   /** 1 for each ride type the player may build, indexed by ride type id. */
   unlockedRides: Uint8Array;
+  /** Namespaced scenery research IDs that are still locked. */
+  lockedSceneryThemes: number[];
 }
 
 export interface SnapshotScenario {
@@ -428,6 +433,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
       inventionCount: 0,
       unlockedCount: 0,
       unlockedRides: new Uint8Array(RIDE_TYPE_SLOTS),
+      lockedSceneryThemes: [],
     },
   };
 }
@@ -524,6 +530,7 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.ItemSold1] = r.itemSold1[slot];
   info[o + RideInfo.ItemRevenue0] = r.itemRevenue0[slot];
   info[o + RideInfo.ItemRevenue1] = r.itemRevenue1[slot];
+  info[o + RideInfo.StationStyle] = r.stationStyle[slot];
   info[o + RideInfo.TrackPieces] = trackRide ? world.track.count[rideId] : 0;
   info[o + RideInfo.EntranceX] = r.entranceX[slot];
   info[o + RideInfo.EntranceY] = r.entranceY[slot];
@@ -797,7 +804,19 @@ export function writeSnapshot(world: World, out: Snapshot): void {
         : 'Completing design'
     : '';
   out.research.inventionCount = research.inventions.length;
-  out.research.unlockedCount = research.unlocked.size;
+  out.research.unlockedCount = research.inventions.filter(({ itemId }) =>
+    research.unlocked.has(itemId),
+  ).length;
   out.research.unlockedRides.fill(0);
   for (const id of research.unlocked) if (id < RIDE_TYPE_SLOTS) out.research.unlockedRides[id] = 1;
+  const lockedScenery = out.research.lockedSceneryThemes;
+  lockedScenery.length = 0;
+  for (const invention of research.inventions) {
+    if (
+      invention.category === SCENERY_RESEARCH_CATEGORY &&
+      sceneryResearchName(invention.itemId) &&
+      !research.unlocked.has(invention.itemId)
+    )
+      lockedScenery.push(invention.itemId);
+  }
 }

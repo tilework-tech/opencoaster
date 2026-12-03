@@ -1,3 +1,4 @@
+import { TERRAIN_MATERIALS } from '../map/styles';
 import { TICKS_PER_YEAR } from '../economy/calendar';
 import { LedgerCategory, PriceMode } from '../economy/ledger';
 import { Climate } from '../weather/weather';
@@ -98,12 +99,9 @@ const SIDES: Record<EntranceSide, EntranceSide> = {
   west: 'west',
 };
 
-const TERRAIN_SURFACES: Record<TerrainSurface, TerrainSurface> = {
-  grass: 'grass',
-  sand: 'sand',
-  dirt: 'dirt',
-  rock: 'rock',
-};
+const TERRAIN_SURFACES = Object.fromEntries(
+  TERRAIN_MATERIALS.map(({ key }) => [key, key]),
+) as Readonly<Record<TerrainSurface, TerrainSurface>>;
 
 const TREE_SPECIES_BY_NAME = Object.fromEntries(TREE_SPECIES.map((s) => [s, s])) as Record<
   TreeSpecies,

@@ -1,10 +1,23 @@
+import {
+  DEFAULT_QUEUE_STYLE,
+  PATH_RAILINGS,
+  PATH_STYLES as PAVING,
+  PathRailing,
+} from '../../../src/sim/map/styles';
+import type { PathSpriteStyle } from '../../../src/sim/map/styles';
 import { material, polygon, quad } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
 import { hash2, voronoi } from '../noise';
 
-export const PATH_STYLES = ['tarmac', 'crazy-paving', 'dirt', 'queue'] as const;
-export type PathStyle = (typeof PATH_STYLES)[number];
+export const PATH_STYLES: readonly PathSpriteStyle[] = [...PAVING, DEFAULT_QUEUE_STYLE].map(
+  ({ key }) => key,
+);
+export type PathStyle = PathSpriteStyle;
+
+export const PATH_MATERIALS = Object.fromEntries(
+  [...PAVING, DEFAULT_QUEUE_STYLE].map((style) => [style.key, style]),
+) as Record<PathStyle, (typeof PAVING)[number] | typeof DEFAULT_QUEUE_STYLE>;
 
 const PX = 1 / 16;
 /** Height of the path surface above the ground. */
@@ -22,20 +35,25 @@ const DIRECTIONS: ReadonlyArray<readonly [number, number]> = [
   [0, -1],
 ];
 
-function surfaceMaterial(style: PathStyle): Material {
-  switch (style) {
-    case 'tarmac': {
-      const colors = ramp('asphalt');
+function surfaceMaterial(style: PathStyle, direction: number): Material {
+  const spec = PATH_MATERIALS[style];
+  const colors = ramp(spec.palette);
+  switch (spec.pattern) {
+    case 'road':
+    case 'asphalt': {
       return material(colors, {
         shader: (p, level) => {
+          const along = p[direction % 2]!;
+          const across = p[1 - (direction % 2)]!;
+          if (spec.pattern === 'road' && Math.abs(across) < PX && Math.abs(along) < 0.26)
+            return ramp('yellow')[3]!;
           const speck = hash2(Math.floor(p[0] * 64), Math.floor(p[1] * 64), 3);
           const shade = speck < 0.07 ? level - 1 : speck > 0.95 ? level + 1 : level;
           return colors[Math.max(0, Math.min(4, shade - 1))];
         },
       });
     }
-    case 'crazy-paving': {
-      const colors = ramp('paving');
+    case 'paving': {
       return material(colors, {
         shader: (p, level) => {
           const cell = voronoi(p[0], p[1], 4, 5);
@@ -45,8 +63,7 @@ function surfaceMaterial(style: PathStyle): Material {
         },
       });
     }
-    case 'dirt': {
-      const colors = ramp('dirt');
+    case 'gravel': {
       return material(colors, {
         shader: (p, level) => {
           const gx = Math.floor(p[0] * 32);
@@ -57,8 +74,7 @@ function surfaceMaterial(style: PathStyle): Material {
         },
       });
     }
-    case 'queue': {
-      const colors = ramp('brick');
+    case 'brick': {
       return material(colors, {
         shader: (p, level) => {
           const rowSeam = Math.floor((p[1] + 0.5) * 8) !== Math.floor((p[1] + 0.5 + PX / 2) * 8);
@@ -74,11 +90,8 @@ function surfaceMaterial(style: PathStyle): Material {
 }
 
 function kerbMaterial(style: PathStyle): Material {
-  return material(ramp(style === 'dirt' ? 'wood' : style === 'queue' ? 'stone' : 'stone'));
+  return material(ramp(style === 'dirt' ? 'wood' : 'stone'));
 }
-
-const RAIL = material(ramp('white'));
-const POST = material(ramp('red'));
 
 /** Kerb strip along one tile edge without end caps so adjacent tiles join cleanly. */
 function kerbStrip(direction: number, lift: (x: number, y: number) => number, mat: Material): Mesh {
@@ -122,7 +135,14 @@ function kerbStrip(direction: number, lift: (x: number, y: number) => number, ma
   ];
 }
 
-function queueRails(direction: number, lift: (x: number, y: number) => number): Mesh {
+function queueRails(
+  direction: number,
+  lift: (x: number, y: number) => number,
+  railing: PathRailing = PathRailing.Default,
+): Mesh {
+  const style = PATH_RAILINGS[railing]!;
+  const railMaterial = material(ramp(style.rail));
+  const postMaterial = material(ramp(style.post));
   const [dx, dy] = DIRECTIONS[direction];
   const mesh: Mesh = [];
   const inset = HALF - KERB_WIDTH / 2;
@@ -141,7 +161,7 @@ function queueRails(direction: number, lift: (x: number, y: number) => number): 
           [x + post / 2, y + post / 2, z + top],
           [x - post / 2, y + post / 2, z + top],
         ],
-        POST,
+        postMaterial,
       ),
       ...quad(
         [
@@ -150,7 +170,7 @@ function queueRails(direction: number, lift: (x: number, y: number) => number): 
           [x + post / 2, y + post / 2, z + top],
           [x - post / 2, y + post / 2, z + top],
         ],
-        POST,
+        postMaterial,
       ),
       ...quad(
         [
@@ -159,7 +179,7 @@ function queueRails(direction: number, lift: (x: number, y: number) => number): 
           [x + post / 2, y + post / 2, z + top],
           [x + post / 2, y - post / 2, z + top],
         ],
-        POST,
+        postMaterial,
       ),
     ];
   };
@@ -175,11 +195,14 @@ function queueRails(direction: number, lift: (x: number, y: number) => number): 
         [b[0], b[1], zb + bar],
         [a[0], a[1], za + bar],
       ],
-      RAIL,
+      railMaterial,
     );
   };
   mesh.push(...postAt(-HALF + PX), ...postAt(0), ...postAt(HALF - PX));
-  mesh.push(...railAt(top - 2 * PX), ...railAt(top - 5.5 * PX));
+  if (style.key === 'glass') mesh.push(...railAt(top - 3 * PX));
+  else
+    for (let rail = 0; rail < style.bars; rail++)
+      mesh.push(...railAt(top - (2 + rail * (style.bars === 3 ? 2 : 3.5)) * PX));
   return mesh;
 }
 
@@ -188,8 +211,13 @@ function queueRails(direction: number, lift: (x: number, y: number) => number): 
  * and 1) are drawn as separate sprites after the people standing on the tile, so guests stand
  * between the rails; the piece itself carries only the edges behind them.
  */
-export function queueRailMesh(direction: number): Mesh {
-  return queueRails(direction, () => 0);
+export function queueRailMesh(
+  direction: number,
+  railing = PathRailing.Default,
+  slope?: number,
+): Mesh {
+  const rise = slope === undefined ? undefined : DIRECTIONS[slope];
+  return queueRails(direction, (x, y) => (rise ? x * rise[0] + y * rise[1] + HALF : 0), railing);
 }
 
 export interface PathOptions {
@@ -198,12 +226,13 @@ export interface PathOptions {
   mask: number;
   /** Direction the ramp rises toward, one level across the tile; omitted for flat pieces. */
   slope?: number;
+  bare?: true;
 }
 
 /** Geometry of one footpath piece: surface slab, kerbs on the closed sides, queue rails. */
 export function pathMesh(options: PathOptions): Mesh {
   const { style, slope } = options;
-  const surface = surfaceMaterial(style);
+  const surface = surfaceMaterial(style, slope ?? (options.mask & 5 ? 0 : 1));
   const kerb = kerbMaterial(style);
   const lift =
     slope === undefined
@@ -224,7 +253,7 @@ export function pathMesh(options: PathOptions): Mesh {
   for (const d of closed) {
     mesh.push(...kerbStrip(d, lift, kerb));
     const nearEdge = slope === undefined && d < 2;
-    if (style === 'queue' && !nearEdge) mesh.push(...queueRails(d, lift));
+    if (style === 'queue' && !options.bare && !nearEdge) mesh.push(...queueRails(d, lift));
   }
   if (slope !== undefined) {
     // Underside wedge on the two lateral sides keeps the ramp from floating above the ground.
