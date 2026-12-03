@@ -32,6 +32,8 @@ const ORIGINAL = [
   'Cactus',
 ];
 
+/** Items the player places from the scenery menu; ride-only pieces belong to their ride's tools. */
+const PLACEABLE = SCENERY_CATALOG.filter((item) => !item.rideOnly);
 const baseDecorations = SCENERY_CATALOG.filter(
   (item) => item.id >= ORIGINAL.length && catalogIdOwner('scenery', item.id) === 'existing',
 );
@@ -65,8 +67,8 @@ describe('scenery catalog', () => {
 
   it('gives every item a unique name, sprite, price, height and description', () => {
     expect(new Set(SCENERY_CATALOG.map((item) => item.name)).size).toBe(SCENERY_CATALOG.length);
-    expect(new Set(SCENERY_CATALOG.map((item) => item.sprite)).size).toBe(SCENERY_CATALOG.length);
-    for (const item of SCENERY_CATALOG) {
+    expect(new Set(PLACEABLE.map((item) => item.sprite)).size).toBe(PLACEABLE.length);
+    for (const item of PLACEABLE) {
       expect(item.priceCents).toBeGreaterThan(0);
       expect(item.removalPriceCents).toBeGreaterThanOrEqual(0);
       expect(item.removalPriceCents).toBeLessThanOrEqual(item.priceCents);
@@ -134,6 +136,13 @@ describe('placing the added scenery', () => {
     const tile = map.index(6, 5);
     map.waterLevel[tile] = map.heights[tile] + 1;
     expect(sceneryPlacementResult(map, 6, 5, item)).toBe(SceneryResult.Underwater);
+  });
+
+  it('refuses to place a maze hedge as free-standing scenery', () => {
+    const world = ownedWorld();
+    expect(sceneryPlacementResult(world.map, 5, 5, SceneryItem.MazeHedge, 0)).toBe(
+      SceneryResult.Invalid,
+    );
   });
 
   it('refuses a rotation outside the four quarter turns', () => {

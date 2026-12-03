@@ -67,6 +67,18 @@ export enum RideType {
   EchoDrop = 130,
 
   // W4 flat rides (200–249).
+  Cinema3D = 200,
+  Circus = 201,
+  CrookedHouse = 202,
+  FlyingSaucers = 203,
+  Dodgems = 204,
+  LaunchedFreefall = 205,
+  RotoDrop = 206,
+  MagicCarpet = 207,
+  MotionSimulator = 208,
+  SpaceRings = 209,
+  SwingingInverterShip = 210,
+  Maze = 211,
 
   // W5 water, transport and tracked gentle rides (250–299).
   HarborBoatHire = 250,

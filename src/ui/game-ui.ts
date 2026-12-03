@@ -91,6 +91,7 @@ const TOOL_LABELS: Record<ToolMode, string> = {
   patrol: 'Patrol area',
   clear: 'Clear scenery',
   water: 'Water',
+  maze: 'Maze',
 };
 
 /** Windows that arm a map tool; only one of them is open at a time. */

@@ -24,6 +24,24 @@ export enum RideMode {
   HireKayak,
   HireSailboat,
   HireElectricLaunch,
+  /** 3D Cinema films and Motion Simulator programmes: a seated show with its own ratings. */
+  FilmReefExplorers,
+  FilmThunderValley,
+  FilmStarshipRescue,
+  CircusShow,
+  CrookedHouse,
+  /** Dodgems and Flying Saucers: riders steer their own cars for the run time. */
+  BumperCars,
+  /** Launched Freefall: fired up the tower, or hoisted to the top and fired down. */
+  UpwardLaunch,
+  DownwardLaunch,
+  /** Roto-Drop: the seat ring climbs, then drops onto the brakes. */
+  FreefallDrop,
+  SimulatorSkyPatrol,
+  SimulatorCanyonRacer,
+  SpaceRings,
+  /** Hedge Maze: guests walk from the entrance to the exit. */
+  Maze,
 }
 
 /** Rating change a mode applies on top of the ride type's base ratings, in hundredths. */
@@ -62,6 +80,9 @@ export const LOAD_TARGET_THRESHOLD: Readonly<Record<LoadTarget, number>> = {
  * OpenCoaster choice (docs/DECISIONS.md).
  */
 export const FERRIS_BACKWARD_EXCITEMENT = 10;
+
+/** Rating changes of the Launched Freefall's downward launch over the upward one, in hundredths. */
+export const DOWNWARD_LAUNCH_DELTA = { excitement: 30, intensity: 60, nausea: 40 } as const;
 
 export function modeDef(mode: RideMode, name: string, delta?: Partial<RideModeDef>): RideModeDef {
   return { mode, name, excitement: 0, intensity: 0, nausea: 0, ...delta };

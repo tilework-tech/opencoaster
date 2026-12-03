@@ -215,6 +215,7 @@ export class Simulation {
       case 'setRideTrains':
       case 'setRideMode':
       case 'setRideInspection':
+      case 'setMazeWall':
       case 'demolishRide':
         applyRideCommand(w, c);
         break;

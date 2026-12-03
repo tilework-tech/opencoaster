@@ -313,10 +313,11 @@ describe('generated sprite catalogue', () => {
       (ride) =>
         ride.id !== RideType.GoKarts &&
         ride.id !== RideType.ObservationTower &&
+        ride.id !== RideType.Maze &&
         !ride.usesTrack &&
         (ride.category === 'gentle' || ride.category === 'thrill'),
     );
-    expect(targetRides.length).toBe(8);
+    expect(targetRides.length).toBe(19);
 
     for (const ride of targetRides) {
       for (let view = 0; view < 4; view++) {
@@ -344,7 +345,10 @@ describe('generated sprite catalogue', () => {
           expect(aligned[0].pixels.length).toBeGreaterThan(0);
         }
         expect(new Set(poses).size, `${ride.name}, view ${view} poses`).toBeGreaterThanOrEqual(8);
-        expect(poses.slice(1).every((pose) => pose !== poses[0])).toBe(true);
+        expect(
+          poses.slice(1).every((pose) => pose !== poses[0]),
+          `${ride.name}, view ${view} idle pose`,
+        ).toBe(true);
       }
     }
   }, 15_000);

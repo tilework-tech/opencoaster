@@ -377,7 +377,8 @@ export function buildObjectPickTargets(
     const y = scenery[o + 1]!;
     const item = scenery[o + 4]! as SceneryItem;
     const definition = SCENERY_BY_ID[item];
-    if (!definition) continue;
+    // Ride-only pieces (maze hedges) belong to their ride: a click on one falls through to it.
+    if (!definition || definition.rideOnly) continue;
     const tile = y * map.width + x;
     const flags = scenery[o + 3]!;
     const wall = isWallScenery(item);
