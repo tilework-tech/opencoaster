@@ -119,16 +119,22 @@ export function spriteHeightAt(
   );
 }
 
-function texelCovered(page: OraclePage, frame: OracleSprite['frame'], tx: number, ty: number) {
-  if (tx < 0 || ty < 0 || tx >= frame.width || ty >= frame.height) return false;
+/** Encoded depth, or -1 for a texel with no sprite surface. */
+function texelDepth(
+  page: OraclePage,
+  frame: OracleSprite['frame'],
+  tx: number,
+  ty: number,
+): number {
+  if (tx < 0 || ty < 0 || tx >= frame.width || ty >= frame.height) return -1;
   const at = ((frame.y + ty) * page.width + frame.x + tx) * 4;
-  return page.colour[at + 3] >= COVERAGE_ALPHA && page.heights[at + 3] !== 0;
+  if (page.colour[at + 3] < COVERAGE_ALPHA || page.heights[at + 3] === 0) return -1;
+  return page.heights[at] * 256 + page.heights[at + 1];
 }
 
 /**
- * Whether the sprite's coverage at the pixel centre (sx, sy) changes within SAMPLE_TOLERANCE of
- * the sample: the sample sits on a boundary between a covered and a clear texel, or on the
- * sprite's edge next to a covered texel.
+ * A texel boundary is ambiguous if rounding can change coverage or depth. Two opaque neighbours
+ * can put a sprite on opposite sides of another object, even though its silhouette is unchanged.
  */
 function sampleIsAmbiguous(sprite: OracleSprite, page: OraclePage, sx: number, sy: number) {
   const { frame } = sprite;
@@ -136,25 +142,29 @@ function sampleIsAmbiguous(sprite: OracleSprite, page: OraclePage, sx: number, s
   const v = ((sy - sprite.top) / sprite.height) * frame.height;
   const tx = Math.min(frame.width - 1, Math.max(0, Math.floor(u)));
   const ty = Math.min(frame.height - 1, Math.max(0, Math.floor(v)));
-  const covered = (x: number, y: number): boolean => texelCovered(page, frame, x, y);
   const boundaryU = Math.round(u);
   const boundaryV = Math.round(v);
-  if (
-    Math.abs(u - boundaryU) < SAMPLE_TOLERANCE &&
-    covered(boundaryU - 1, ty) !== covered(boundaryU, ty)
-  )
-    return true;
-  if (
-    Math.abs(v - boundaryV) < SAMPLE_TOLERANCE &&
-    covered(tx, boundaryV - 1) !== covered(tx, boundaryV)
-  )
-    return true;
+  const nearU = Math.abs(u - boundaryU) < SAMPLE_TOLERANCE;
+  const nearV = Math.abs(v - boundaryV) < SAMPLE_TOLERANCE;
+  if (nearU || nearV) {
+    const left = nearU ? boundaryU - 1 : tx;
+    const right = nearU ? boundaryU : tx;
+    const top = nearV ? boundaryV - 1 : ty;
+    const bottom = nearV ? boundaryV : ty;
+    const depth = texelDepth(page, frame, left, top);
+    if (
+      texelDepth(page, frame, right, top) !== depth ||
+      texelDepth(page, frame, left, bottom) !== depth ||
+      texelDepth(page, frame, right, bottom) !== depth
+    )
+      return true;
+  }
   const onEdge =
     Math.abs(sx - sprite.left) < SAMPLE_TOLERANCE ||
     Math.abs(sx - sprite.left - sprite.width) < SAMPLE_TOLERANCE ||
     Math.abs(sy - sprite.top) < SAMPLE_TOLERANCE ||
     Math.abs(sy - sprite.top - sprite.height) < SAMPLE_TOLERANCE;
-  return onEdge && covered(tx, ty);
+  return onEdge && texelDepth(page, frame, tx, ty) >= 0;
 }
 
 /** Height of a triangle's surface at (sx, sy), or NaN outside it. */

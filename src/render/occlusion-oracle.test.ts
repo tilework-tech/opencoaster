@@ -177,6 +177,68 @@ describe('sprite coverage at pixel centres', () => {
 });
 
 describe('ambiguous samples', () => {
+  it('treats a boundary between opaque texels as ambiguous only when their depths differ', () => {
+    const sprite: OracleSprite = {
+      id: 1,
+      page: 0,
+      frame: { x: 0, y: 0, width: 2, height: 1 },
+      left: 0.5,
+      top: 0,
+      width: 4,
+      height: 1,
+      anchorHeight: 0,
+      heightScale: 1,
+    };
+    for (const rightHeight of [0, 1]) {
+      const [hi, lo] = encodeHeight(rightHeight);
+      const page: OraclePage = {
+        width: 2,
+        height: 1,
+        colour: new Uint8ClampedArray([9, 9, 9, 255, 9, 9, 9, 255]),
+        heights: new Uint8ClampedArray([128, 0, 0, 255, hi, lo, 0, 255]),
+      };
+      const { ambiguous } = compositeScene({
+        width: 4,
+        height: 1,
+        pages: [page],
+        sprites: [sprite],
+        triangles: [],
+      });
+      expect([...ambiguous]).toEqual([1, 0, rightHeight, 0]);
+    }
+  });
+
+  it('checks the diagonally adjacent depth at the intersection of two texel boundaries', () => {
+    const page: OraclePage = {
+      width: 2,
+      height: 2,
+      colour: new Uint8ClampedArray(16).fill(255),
+      heights: new Uint8ClampedArray([
+        129, 0, 0, 255, 128, 0, 0, 255, 128, 0, 0, 255, 128, 0, 0, 255,
+      ]),
+    };
+    const sprite: OracleSprite = {
+      id: 1,
+      page: 0,
+      frame: { x: 0, y: 0, width: 2, height: 2 },
+      left: 0.5,
+      top: 0.5,
+      width: 4,
+      height: 4,
+      anchorHeight: 0,
+      heightScale: 1,
+    };
+    const { ambiguous } = compositeScene({
+      width: 4,
+      height: 4,
+      pages: [page],
+      sprites: [sprite],
+      triangles: [],
+    });
+    expect(ambiguous[2 * 4 + 2]).toBe(1);
+    expect(ambiguous[3 * 4 + 3]).toBe(0);
+  });
+
   it('marks pixels whose sample sits on a texel boundary between covered and clear texels', () => {
     // Two texels: clear then covered, drawn 4 px wide from x = 0.5. Pixel centres sample texel
     // coordinates 0, 0.5, 1, and 1.5, so pixel 2 sits on the boundary.
