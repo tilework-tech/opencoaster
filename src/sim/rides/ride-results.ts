@@ -43,4 +43,5 @@ export const enum RideResult {
   HeightLimit = 27,
   /** The scenario forbids this ride type. */
   RideTypeForbidden = 28,
+  LiftLanding = 29,
 }

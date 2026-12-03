@@ -311,6 +311,21 @@ Implemented behaviour (see `src/sim/rides/observation-tower.ts`):
 
 Before this change a tower ran a fixed 400-tick Running phase regardless of height inside an 80 + 400 + 80 tick cycle (14 s), and its art looped an eight-pose cabin animation every 64 ticks, so the cabin bobbed about six times per trip.
 
+## Water, transport, and tracked gentle attractions
+
+The public references establish the attraction concepts. OpenCoaster supplies the designs, timings, capacities, and ratings.
+
+| Attraction | OpenCoaster behaviour | Public reference |
+|---|---|---|
+| Harbor Boat Hire | Face a single dock toward connected water. Choose one of six boat types in the ride window. Each trip follows a generated route across navigable water and returns to the dock. | [Asbury Park Pedal Boats](https://www.pedalboatsasburypark.com/our-services) |
+| Glassfin Submarines | Build a closed route with a station. Each nonstation piece must fit above the bed and below the water surface. | [Sub Sea Systems](https://www.subseasystems.com/aquaticar) |
+| Terrace Lift | Guests board at the lower platform and leave onto an elevated path six levels up. The empty cabin returns for the next trip. | [Carris](https://www.carris.pt/en/discover/fleet/lift/) |
+| Skyline Pedal Rail and Hanging Tramway | Pedal cars and suspended cabins follow player-built circuits with turns and gentle slopes. | [ETF Ride Systems](https://etf.nl/product/suspended-flight/) |
+| Lantern Ghost Train | Guided cars move at a steady speed through a route shaped and decorated by the player. | [Sansei Technologies](https://www.sansei-technologies.com/en/business/amusement/darkrides) |
+| Pocket Putt | Build a closed walk with at least one putting green. Each golfer slows at every green to play the hole. | [International World Games Association](https://www.theworldgames.org/sports/Minigolf-85) |
+
+Dinghies, river rafts, and splash boats use channel flow and powered uphill pieces. Motor trail cars, helicopters, and quarry trucks use powered guideways with family-specific tuning and artwork. See the [simulation rules](../../src/sim/rides/docs.md) for layout checks and dispatch.
+
 ## Shops and stalls: storefront
 
 Reference facts (public sources, restated in our own words; confidence in parentheses):

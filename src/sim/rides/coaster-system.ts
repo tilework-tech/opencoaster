@@ -147,6 +147,19 @@ function loadAndDispatch(
   }
 }
 
+/** Riders leave at the upper stop while the cabin returns empty to the lower platform. */
+function completeLiftAscent(world: World, slot: number, train: number, track?: VehicleTrack): void {
+  const v = world.vehicles.cols;
+  if (
+    track?.serviceLoop !== 'lift' ||
+    v.passengers[train] === 0 ||
+    v.trackPos[train] < track.cumulativeLengthsQ8[2]
+  )
+    return;
+  completeCycle(world, slot, v.passengers[train]);
+  v.passengers[train] = 0;
+}
+
 /** Lets the riders off a train stopped in the station once `unloadTicks` have passed. */
 function unloadTrain(world: World, slot: number, train: number): void {
   const ride = world.rides.cols;
@@ -223,6 +236,7 @@ function operate(world: World, slot: number, rideId: number): void {
         break;
       case VehicleState.Running:
       case VehicleState.Arriving:
+        completeLiftAscent(world, slot, train, track);
         if (trainOverdue(world, train)) return breakDownRide(world, slot);
         break;
       case VehicleState.Unloading:
@@ -246,6 +260,7 @@ function standDown(world: World, slot: number, rideId: number): void {
       case VehicleState.Running:
       case VehicleState.Arriving:
         out = true;
+        completeLiftAscent(world, slot, train, world.vehicleTracks?.get(rideId));
         if (trainOverdue(world, train)) return breakDownRide(world, slot);
         break;
       case VehicleState.Unloading:

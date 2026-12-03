@@ -27,6 +27,7 @@ import { coasterSystem } from '../rides/coaster-system';
 import {
   applyRideCommand,
   refreshRideQueueConnections,
+  mapEditWithCourses,
   refreshStallFronts,
 } from '../rides/ride-commands';
 import { createRide, isShopCategory, setRideOpen } from '../rides/ride-operations';
@@ -208,7 +209,7 @@ export class Simulation {
         applyRideCommand(w, c);
         break;
       default:
-        applyMapCommand(w, c);
+        mapEditWithCourses(w, () => applyMapCommand(w, c));
         if (c.type === 'placePath' || c.type === 'placePathRun' || c.type === 'removePath')
           refreshRideQueueConnections(w);
         else refreshStallFronts(w);

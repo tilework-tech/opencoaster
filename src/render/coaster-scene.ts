@@ -1,3 +1,4 @@
+import { hireBoatVariant } from '../sim/rides/boat-hire';
 import { trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { decodeCarPose } from '../worker/car-poses';
@@ -38,6 +39,12 @@ function tileDepth(x: number, y: number, map: MapData, rotation: Rotation): numb
   return 2 * viewDepth(x / TILE_UNITS, y / TILE_UNITS, rotation, map);
 }
 
+function submergedAt(map: MapData, x: number, y: number, z: number): boolean {
+  const tile = y * map.width + x;
+  const water = map.waterLevel?.[tile] ?? 0;
+  return water > map.heights[tile] && z < water * Z_STEP;
+}
+
 const TRACK_OFFSET = 1;
 const SUPPORT_OFFSET = 0.5;
 const CAR_OFFSET = 1.5;
@@ -54,6 +61,7 @@ export class CoasterScene {
   readonly items: CoasterDrawItem[] = [];
   private count = 0;
   private readonly rideArt = new Map<number, TrackRideArt>();
+  private readonly variants = new Map<number, number>();
 
   get length(): number {
     return this.count;
@@ -106,12 +114,17 @@ export class CoasterScene {
   ): void {
     this.count = 0;
     this.rideArt.clear();
+    this.variants.clear();
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
       const type = snapshot.rideInfo[o + RideInfo.Type];
       const id = snapshot.rideInfo[o + RideInfo.Id];
       const art = trackArtByRide.get(type);
-      if (art) this.rideArt.set(id, art);
+      if (art) {
+        this.rideArt.set(id, art);
+        if (art.variants)
+          this.variants.set(id, hireBoatVariant(snapshot.rideInfo[o + RideInfo.Mode]));
+      }
     }
     if (this.rideArt.size === 0) return;
     this.addTrack(snapshot, map, rotation, undergroundView, trenches);
@@ -149,7 +162,18 @@ export class CoasterScene {
         const x = tileX * TILE_UNITS + TILE_UNITS / 2;
         const y = tileY * TILE_UNITS + TILE_UNITS / 2;
         const depth = tileDepth(x, y, map, rotation);
-        this.push(cells[c].key, rideId, 'track', pieceId, x, y, z, depth + TRACK_OFFSET);
+        const underwater = art.submerged && submergedAt(map, tileX, tileY, z);
+        this.push(
+          cells[c].key,
+          rideId,
+          'track',
+          pieceId,
+          x,
+          y,
+          z,
+          depth + TRACK_OFFSET,
+          underwater,
+        );
         if (
           hidden &&
           hidden.includes(tileY * map.width + tileX) &&
@@ -235,11 +259,20 @@ export class CoasterScene {
     for (let i = 0, o = 0; i < cars.count; i++, o += SNAPSHOT_STRIDE) {
       const pose = decodeCarPose(cars.data[o + 3]);
       const art = this.rideArt.get(pose.rideId);
-      if (!art) continue;
+      if (!art || (art.riderOnFoot && !pose.passengers)) continue;
       const x = cars.data[o];
       const y = cars.data[o + 1];
       this.push(
-        rideCarKey(art, pose.heading, pose.pitch, pose.bank, rotation, pose.passengers),
+        rideCarKey(
+          art,
+          pose.heading,
+          pose.pitch,
+          pose.bank,
+          rotation,
+          pose.passengers,
+          this.variants.get(pose.rideId),
+        ),
+
         pose.rideId,
         'car',
         -1,
@@ -247,6 +280,7 @@ export class CoasterScene {
         y,
         cars.data[o + 2],
         tileDepth(x, y, map, rotation) + CAR_OFFSET,
+        art.submerged && submergedAt(map, x >> 8, y >> 8, cars.data[o + 2]),
       );
       if (art.seatedRiders) this.addRiders(pose, x, y, cars.data[o + 2], i, map, rotation);
     }

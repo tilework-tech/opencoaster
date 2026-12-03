@@ -1,3 +1,6 @@
+import { catalogIdOwner } from '../sim/core/catalog-ids';
+import { submergedGuideway } from '../sim/rides/special-courses';
+import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
 import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
 import {
   aboveHeightCap,
@@ -8,7 +11,7 @@ import type { GroundLevels } from '../sim/scenario/restrictions';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { RideResult } from '../sim/rides/ride-results';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
-import { RideType } from '../sim/rides/ride-types';
+import type { RideType } from '../sim/rides/ride-types';
 import { PIECES } from '../sim/track/catalog';
 import { badTunnelEntry } from '../sim/track/clearance';
 import type { TerrainTiles } from '../sim/track/clearance';
@@ -60,6 +63,8 @@ const PIECE_TURNS: readonly TurnKind[] = PIECES.map(classifyPiece);
 /** Whether the ride type's track rules let it use the piece. */
 function rideTypeAllows(piece: TrackPieceDef, rideType?: RideType): boolean {
   const rules = rideType === undefined ? undefined : RIDE_CATALOG[rideType]?.trackRules;
+  if (catalogIdOwner('track', piece.id) === 'W5' && !rules?.allowedPieces?.includes(piece.id))
+    return false;
   if (!rules) return true;
   if (rules.allowedPieces && !rules.allowedPieces.includes(piece.id)) return false;
   if (
@@ -112,7 +117,7 @@ export function resolvePieceBefore(
 export function allowedModes(piece: TrackPieceDef, rideType: RideType): PieceMode[] {
   const rules = RIDE_CATALOG[rideType]?.trackRules;
   const modes = [PieceMode.Normal];
-  const waterRide = rideType === RideType.LogFlume || rideType === RideType.RiverRapids;
+  const waterRide = rules?.waterCurrent;
   if (piece.flags & PieceFlag.LiftOk && (!waterRide || piece.entrySlope > 0 || piece.exitSlope > 0))
     modes.push(waterRide ? PieceMode.WaterLift : PieceMode.ChainLift);
   if (piece.flags & PieceFlag.BrakeOk) modes.push(PieceMode.Brake, PieceMode.BlockBrake);
@@ -147,6 +152,7 @@ export const TURN_LABELS: ReadonlyArray<readonly [TurnKind, string]> = [
   ['station', 'Station'],
   ['straight', 'Straight'],
   ['waterSplashDrop', 'Water splash drop'],
+  ['puttingGreen', 'Putting green'],
   ['smallLeft', 'Left small'],
   ['mediumLeft', 'Left medium'],
   ['largeLeft', 'Left large'],
@@ -202,11 +208,29 @@ export function previewStatus(
     if (!buildable?.[y * map.width + x]) return TrackResult.NotOwned;
   }
   if (cash < piece.cost) return TrackResult.InsufficientFunds;
+  const course = rideType === undefined ? undefined : RIDE_CATALOG[rideType]?.trackRules?.course;
+  if (
+    course === 'submarine' &&
+    piece.shape !== 'station' &&
+    'heights' in map &&
+    'slope' in map &&
+    'waterLevel' in map &&
+    map.waterLevel instanceof Uint8Array &&
+    !submergedGuideway(
+      map as Parameters<typeof submergedGuideway>[0],
+      piece,
+      placement.x,
+      placement.y,
+      level * TRACK_STEPS_PER_LEVEL,
+      placement.dir,
+    )
+  )
+    return TrackResult.NeedsWater;
   if (heightCap !== undefined && 'heights' in map) {
     for (const cell of piece.footprint) {
       const [dx, dy] = rotateTile(cell.i, cell.j, placement.dir);
       const tile = (placement.y + dy) * map.width + placement.x + dx;
-      const top = level * Z_STEP + cell.zMax;
+      const top = level * Z_STEP + Math.max(cell.zMax, course === 'lift' ? LIFT_RISE_WORLD : 0);
       if (aboveHeightCap(heightCap, map as GroundLevels, tile, top)) return TrackResult.HeightLimit;
     }
   }
@@ -273,6 +297,8 @@ const TRACK_MESSAGES: Record<TrackResult, string> = {
   [TrackResult.TunnelEntry]:
     'Tunnels must enter through the side of the land, not a corner, and run straight until they are under cover.',
   [TrackResult.OverWater]: 'Track cannot be built over open water for this ride type.',
+  [TrackResult.NeedsWater]: 'The submarine guideway must be below the water surface.',
+  [TrackResult.SinglePlatform]: 'This attraction uses one platform.',
   [TrackResult.HeightLimit]: heightLimitRefusal(),
   [TrackResult.RideBusy]:
     'Close the ride and wait for its train to return empty before changing the track.',
@@ -295,6 +321,7 @@ const RIDE_MESSAGES: Record<RideResult, string> = {
   [RideResult.NoEntrance]: 'Place an entrance next to the station.',
   [RideResult.NoExit]: 'Place an exit next to the station.',
   [RideResult.NoQueue]: 'Connect a footpath to the entrance queue.',
+  [RideResult.LiftLanding]: 'Connect the upper lift landing to a flat footpath at its height.',
   [RideResult.NotAdjacentToStation]: 'Entrance and exit must touch the station.',
   [RideResult.ResearchRequired]: 'Research this ride type before building it.',
   [RideResult.NotOwned]: 'You need to own that land or its construction rights.',

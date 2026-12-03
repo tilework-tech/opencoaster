@@ -1,5 +1,5 @@
 import { refreshQueueIndex } from './queue-lines';
-import { heightCapDetail } from '../scenario/restrictions';
+import { exceedsHeightCap, heightCapDetail } from '../scenario/restrictions';
 import { popcount4 } from '../pathfinding/directions';
 import type { World } from '../core/world';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
@@ -9,7 +9,13 @@ import { LedgerCategory } from '../economy/ledger';
 import { PATH_COST_CENTS, Surface } from '../map/tile-map';
 import { placePath } from '../map/paths';
 import { circuitStatus } from '../track/construction';
-import { abortCycle, abortRideTest, isTrackRide, startRideTest } from './coaster';
+import {
+  abortCycle,
+  abortRideTest,
+  invalidateRideTest,
+  isTrackRide,
+  startRideTest,
+} from './coaster';
 import { GuestState, HEADING_NONE } from '../guests/guest-store';
 import { removeRideTrains } from '../vehicles/ride-trains';
 import { faceStallToward, syncAllStallFronts, syncStallFront } from './stall-front';
@@ -26,6 +32,13 @@ import {
 import type { RideMode } from './ride-modes';
 import { RIDE_CATALOG } from './ride-types';
 import { rideCoversTile } from './ride-footprint';
+import { getHireRoute } from './boat-hire';
+import {
+  liftExitPath,
+  liftLandingLevel,
+  rideCourse,
+  submarineCourseIsWet,
+} from './special-courses';
 import { faceBoardingAwayFromRide, rideBoardingTiles } from './ride-boarding';
 import type { RideType } from './ride-types';
 import { RidePhase, RideState } from './ride-store';
@@ -143,7 +156,14 @@ function placeBoardingTile(
   if (!adjacent) return RideResult.NotAdjacentToStation;
   const tile = world.map.index(x, y);
   const name = `${def.name} ${rideId + 1}`;
-  const base = world.map.heights[tile] * Z_STEP;
+  const liftLevel = liftLandingLevel(world, rideId, kind === 'exit');
+  const base = (liftLevel ?? world.map.heights[tile]) * Z_STEP;
+  if (liftLevel !== undefined) {
+    if (exceedsHeightCap(world, tile, base + Z_STEP)) return RideResult.HeightLimit;
+    const path = world.map.pathElement(tile, -1);
+    if (path >= 0 && (world.map.elBase[path] !== liftLevel || world.map.pathSlopeDir(path) >= 0))
+      return RideResult.LiftLanding;
+  }
   const obstruction = firstOccupancyBlocker(
     [
       {
@@ -176,7 +196,8 @@ function placeBoardingTile(
     return RideResult.CutsPath;
   if (!alreadyRight) {
     if (world.economy.cash < PATH_COST_CENTS) return RideResult.InsufficientFunds;
-    if (!placePath(world.map, { x, y, queue: wanted === Surface.Queue })) return RideResult.Blocked;
+    if (!placePath(world.map, { x, y, z: liftLevel, queue: wanted === Surface.Queue }))
+      return liftLevel === undefined ? RideResult.Blocked : RideResult.LiftLanding;
     charge(world, LedgerCategory.Landscaping, PATH_COST_CENTS);
   }
   if (kind === 'entrance') {
@@ -208,10 +229,50 @@ function openRide(world: World, rideId: number): RideResult {
   if (!isShopCategory(def.category)) {
     if (!ride.entrancePlaced[slot]) return RideResult.NoEntrance;
     if (!ride.exitPlaced[slot]) return RideResult.NoExit;
+    if (def.trackRules?.course === 'lift' && liftExitPath(world, rideId, slot) < 0)
+      return RideResult.LiftLanding;
     connectQueueFromEntrance(world, slot);
     if (!ride.queueConnected[slot]) return RideResult.NoQueue;
   }
   return setRideOpen(world, rideId, true) ? RideResult.Ok : RideResult.Busy;
+}
+
+/** Compares the authored water before and after a map edit independently of vehicle caches. */
+export function mapEditWithCourses(world: World, edit: () => void): void {
+  const boats = new Map<number, Int32Array | null>();
+  const revision = world.map.revision;
+  const { rides } = world;
+  for (let slot = 0; slot < rides.count; slot++) {
+    const rideId = rides.slotToId[slot];
+    if (rideCourse(world, rideId) === 'hire') boats.set(rideId, getHireRoute(world, rideId));
+  }
+  edit();
+  if (world.map.revision === revision) return;
+  recheckSpecialCourses(world, boats);
+}
+
+/** Rechecks routes after map edits; active riders are released before the course is replaced. */
+function recheckSpecialCourses(world: World, boats: ReadonlyMap<number, Int32Array | null>): void {
+  const { rides } = world;
+  for (let slot = 0; slot < rides.count; slot++) {
+    const rideId = rides.slotToId[slot];
+    const state = rides.cols.state[slot];
+    if (state !== RideState.Open && state !== RideState.Testing && !rides.cols.tested[slot])
+      continue;
+    const course = rideCourse(world, rideId);
+    if (course === 'lift' && state === RideState.Open && liftExitPath(world, rideId, slot) < 0) {
+      setRideOpen(world, rideId, false);
+      reportFeedback(world.feedback, FeedbackDomain.Ride, RideResult.LiftLanding, rideId);
+    }
+    let invalid = false;
+    if (course === 'hire') {
+      const route = getHireRoute(world, rideId);
+      invalid = !route || route !== boats.get(rideId);
+    } else if (course === 'submarine') invalid = !submarineCourseIsWet(world, rideId);
+    if (!invalid) continue;
+    invalidateRideTest(world, rideId);
+    reportFeedback(world.feedback, FeedbackDomain.Ride, RideResult.TrackIncomplete, rideId);
+  }
 }
 
 /**
@@ -232,6 +293,12 @@ export function closeInvalidOpenRides(world: World): void {
     const shop = isShopCategory(RIDE_CATALOG[ride.typeId[slot] as RideType]?.category ?? '');
     if (reason === RideResult.Ok && !shop && !ride.entrancePlaced[slot])
       reason = RideResult.NoEntrance;
+    if (
+      reason === RideResult.Ok &&
+      rideCourse(world, rideId) === 'lift' &&
+      liftExitPath(world, rideId, slot) < 0
+    )
+      reason = RideResult.LiftLanding;
     if (reason === RideResult.Ok) continue;
     ride.state[slot] = RideState.Closed;
     abortCycle(world, slot);
@@ -330,6 +397,8 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
         : setRideMode(world, c.rideId, c.mode)
           ? RideResult.Ok
           : RideResult.Busy;
+      if (result === RideResult.Ok && rideCourse(world, c.rideId) === 'hire')
+        invalidateRideTest(world, c.rideId);
       break;
     case 'setRideInspection':
       result = !world.rides.isAlive(c.rideId)

@@ -38,6 +38,19 @@ export enum RideType {
   // W4 flat rides (200–249).
 
   // W5 water, transport and tracked gentle rides (250–299).
+  HarborBoatHire = 250,
+  SpiralCreekDinghies = 251,
+  MeadowRafts = 252,
+  BreakwaterSplashBoats = 253,
+  GlassfinSubmarines = 254,
+  TerraceLift = 255,
+  SkylinePedalRail = 256,
+  HangingTramway = 257,
+  OrchardMotorTrail = 258,
+  LanternGhostTrain = 259,
+  PocketPutt = 260,
+  BumblebeeHelicopters = 261,
+  QuarryTrucks = 262,
 
   // W6 stalls and facilities (300–349).
 }
