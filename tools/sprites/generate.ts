@@ -56,7 +56,7 @@ import {
   lampMesh,
   shelterMesh,
 } from './models/path-additions';
-import { burgerBoxMesh, canMesh, trashMesh, vomitMesh } from './models/litter';
+import { burgerBoxMesh, canMesh, exhibitWasteMesh, trashMesh, vomitMesh } from './models/litter';
 import { TRANSPORT_PIECES, TRANSPORT_STYLES } from './models/transport';
 import { WATER_CAR_PITCHES } from './models/water-track';
 import { PIECES } from '../../src/sim/track/catalog';
@@ -478,6 +478,7 @@ function litterSprites(): SpriteDef[] {
     ['litter/vomit', vomitMesh],
     ['litter/can', canMesh],
     ['litter/burger-box', burgerBoxMesh],
+    ['litter/exhibit-waste', exhibitWasteMesh],
   ];
   return models.flatMap(([key, build]) =>
     Array.from({ length: 4 }, (_, view) => ({

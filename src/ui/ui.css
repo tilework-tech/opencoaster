@@ -352,6 +352,10 @@
   width: 16px;
   height: 16px;
 }
+.ui-tab[hidden] {
+  display: none;
+}
+
 .ui-tabs {
   display: flex;
   flex-wrap: wrap;

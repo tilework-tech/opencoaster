@@ -1,4 +1,5 @@
 import type { SpeciesDef } from '../zoo/species';
+import { KeeperState } from '../zoo/keeper-state';
 import { AnimalStore } from '../zoo/animal-store';
 import { SPECIES_BY_ID } from '../zoo/species';
 import { EMPTY_EXHIBIT_INDEX, ExhibitMetadataStore } from '../zoo/exhibits';
@@ -60,6 +61,7 @@ export class World {
   /** Static species definitions supplied by the animal catalog, keyed by saved species ID. */
   zooSpecies: Readonly<Partial<Record<number, Pick<SpeciesDef, 'popularity'>>>> = SPECIES_BY_ID;
   readonly exhibitMetadata = new ExhibitMetadataStore();
+  readonly keepers = new KeeperState();
   /** Player-given staff names by stable staff id; not simulated, saved with the game. */
   readonly staffNames = new Map<number, string>();
   /** Per-tile grass overgrowth and flower-bed state (see staff/grounds.ts). */

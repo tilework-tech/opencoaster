@@ -417,7 +417,7 @@ export function buildArtCoverage(): ArtCoverageRow[] {
       [`water/surface#${frame}`],
       'Eight-frame animated surface texture.',
     );
-  for (const item of ['trash', 'vomit', 'can', 'burger-box'])
+  for (const item of ['trash', 'vomit', 'can', 'burger-box', 'exhibit-waste'])
     add(
       'Litter',
       item,

@@ -19,6 +19,7 @@ import { parseZooScenario } from '../sim/zoo/scenario';
 import { hasZooState } from '../sim/zoo/state';
 import { refreshExhibits } from '../sim/zoo/exhibits';
 import { restoreZooSection } from './zoo-section';
+import { saveKeepers } from '../sim/zoo/keeper-persistence';
 import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
 import { restoreResearch, saveResearch, upgradeLegacyResearchSave } from '../sim/research/research';
 import type { LegacyResearchSave } from '../sim/research/research';
@@ -365,6 +366,7 @@ export function serialize(world: World): Uint8Array {
             },
             exhibitMetadata: [...world.exhibitMetadata].sort(([a], [b]) => a - b),
             nextExhibitId: world.exhibitMetadata.nextId,
+            keepers: saveKeepers(world.keepers),
           },
         }
       : {}),

@@ -1,6 +1,12 @@
 import { SNAPSHOT_STRIDE, type Snapshot } from '../worker/snapshot';
 
-export const STAFF_KIND_NAMES = ['Handyman', 'Mechanic', 'Security', 'Entertainer'] as const;
+export const STAFF_KIND_NAMES = [
+  'Handyman',
+  'Mechanic',
+  'Security',
+  'Entertainer',
+  'Zookeeper',
+] as const;
 
 export interface RosterEntry {
   id: number;

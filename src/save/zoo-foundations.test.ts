@@ -18,6 +18,7 @@ import { StaffKind } from '../sim/staff/staff-store';
 import { TICK_MS } from '../sim/core/constants';
 import type { FromWorker } from '../worker/protocol';
 import { SimRunner } from '../worker/sim-runner';
+import { allWorldViews, withoutColumns } from './legacy-save-fixtures';
 import { deserialize, serialize, summarizeSave } from './save';
 import type { ViewUpdate } from '../multiplayer/view';
 import scenarioJson from '../sim/scenario/scenarios/puffin-point.json';
@@ -98,6 +99,21 @@ describe('zoo foundations', () => {
     loaded.animals.cols.hunger[0]--;
     expect(hashWorld(loaded)).not.toBe(before);
   });
+
+  it.each([44, 45])(
+    'loads v%i animals and metadata and initializes keeper maintenance',
+    (version) => {
+      const { sim, animalId } = parkWithAnimal();
+      const world = sim.world;
+      const legacy = withoutColumns(serialize(world), version, allWorldViews(world), []);
+      const loaded = deserialize(legacy);
+      expect(loaded.animals.isAlive(animalId)).toBe(true);
+      expect(loaded.exhibitMetadata.get(7)?.name).toBe('Upper meadow');
+      expect(loaded.keepers.assignments.size).toBe(0);
+      expect(loaded.keepers.food.size).toBe(0);
+      expect(hashWorld(loaded)).toBe(hashWorld(world));
+    },
+  );
 
   it('enables zoo settings through scenario JSON and keeps absent and disabled parks equivalent', () => {
     const apply = (zoo?: unknown) => {

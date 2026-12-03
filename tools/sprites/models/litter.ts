@@ -37,3 +37,12 @@ export function burgerBoxMesh(): Mesh {
     ...box([-0.04, 0.0, 0.035], [0.03, 0.035, 0.04], RED),
   ];
 }
+
+export function exhibitWasteMesh(): Mesh {
+  const soil = material(ramp('dirt'));
+  return [
+    ...cylinder(-0.02, 0.02, 0, 0.035, 0.045, 0.018, 7, soil, { capBottom: true }),
+    ...cylinder(0.04, -0.015, 0, 0.024, 0.029, 0.012, 6, soil, { capBottom: true }),
+    ...cylinder(-0.02, 0.02, 0.032, 0.02, 0.022, 0.008, 7, soil),
+  ];
+}

@@ -15,6 +15,14 @@ import { collectHabitatComposition } from './habitat';
 import { createViewingIndex } from './viewing';
 import type { HabitatComposition } from './habitat';
 import type { SpeciesDef } from './species';
+import type { KeeperAccess } from './keeper-access';
+import {
+  consumeFeederFood,
+  feederStock,
+  reconcileExhibitWaste,
+  recordExhibitWaste,
+} from './keeper-state';
+import { keeperAccessFor } from './map-keeper-access';
 
 export interface ExhibitBoundary {
   readonly strength: number;
@@ -29,6 +37,9 @@ export interface ExhibitBoundary {
 
 /** Derived from the map. IDs are positive; zero denotes an unenclosed tile. */
 export interface ExhibitIndex {
+  readonly keeperAccess?: KeeperAccess;
+  /** Advances when derived membership changes independently of the tile map. */
+  readonly revision?: number;
   exhibitOf(tile: number): number;
   /** Current habitat composition; the preview cache can refresh on a separate cadence. */
   composition(id: number): HabitatComposition | undefined;
@@ -128,6 +139,7 @@ function containingEdgeElement(map: TileMap, tile: number, edge: number): number
 }
 
 class MapExhibits implements ExhibitIndex {
+  revision = 0;
   private readonly componentAt: Int32Array;
   private readonly membership: Uint16Array;
   private readonly components = new Map<number, Component>();
@@ -160,6 +172,19 @@ class MapExhibits implements ExhibitIndex {
 
   exhibitOf(tile: number): number {
     return this.membership[tile] ?? 0;
+  }
+
+  foodAvailable(tile: number): boolean {
+    return (
+      feederStock(this.world, tile) > 0 &&
+      keeperAccessFor(this.world)?.feederTiles(this.exhibitOf(tile)).includes(tile) === true
+    );
+  }
+
+  takeFood(tile: number): boolean {
+    if (consumeFeederFood(this.world, tile, 1) === 0) return false;
+    recordExhibitWaste(this.world, tile, 1);
+    return true;
   }
 
   tiles(id: number): readonly number[] {
@@ -356,6 +381,8 @@ class MapExhibits implements ExhibitIndex {
       for (const tiles of cleared) for (const tile of tiles) visit(tile);
     }
     this.assignRegions(candidates, rebuilt, oldRegions);
+    reconcileExhibitWaste(this.world, this);
+    this.revision++;
     this.viewer.invalidate();
     this.dirty.clear();
   }

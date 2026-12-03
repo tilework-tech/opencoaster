@@ -13,6 +13,7 @@ import { chargeCampaignWeek } from './marketing';
 import { parkValueOf, worldParkRating } from './park-rating';
 import { evaluateMonthlyAward } from './awards';
 import { refreshGuestGeneration } from './guest-generation';
+import { STAFF_WAGE_CENTS_PER_WEEK, StaffKind } from '../staff/staff-store';
 
 /**
  * Order at a shared boundary: weekly charges, then fortnightly upkeep, then the monthly
@@ -26,7 +27,15 @@ export const economySystem: System = {
     const l = world.economy;
     if (isBoundary(t, TICKS_PER_WEEK)) {
       const wages = l.inputs.wageBillPerWeek;
-      if (wages > 0) post(l, LedgerCategory.Wages, -wages);
+      let keeperWages = 0;
+      if (world.scenario.zoo?.enabled) {
+        for (let slot = 0; slot < world.staff.count; slot++) {
+          if (world.staff.cols.kind[slot] === StaffKind.Zookeeper)
+            keeperWages += STAFF_WAGE_CENTS_PER_WEEK[StaffKind.Zookeeper];
+        }
+      }
+      if (keeperWages > 0) post(l, LedgerCategory.KeeperWages, -keeperWages);
+      if (wages > keeperWages) post(l, LedgerCategory.Wages, keeperWages - wages);
       const interest = weeklyInterestCents(l);
       if (interest > 0) post(l, LedgerCategory.Interest, -interest);
       chargeCampaignWeek(l);
