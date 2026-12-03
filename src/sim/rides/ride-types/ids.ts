@@ -34,6 +34,15 @@ export enum RideType {
   SouvenirStall = 32,
 
   // W3 coasters (100–199).
+  CopperCoil = 100,
+  QuarryRunner = 101,
+  SpiralSummit = 102,
+  SaddleSprint = 103,
+  SkylineFlyer = 104,
+  TimberSwitchback = 105,
+  WhirlpoolTubs = 106,
+  BoardwalkDipper = 107,
+  AlpineSled = 108,
 
   // W4 flat rides (200–249).
 

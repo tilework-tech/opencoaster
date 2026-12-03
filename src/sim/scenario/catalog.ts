@@ -1,3 +1,5 @@
+import { RIDE_CATALOG } from '../rides/ride-types';
+import { BATCH_ONE_COASTERS } from '../rides/ride-types/coasters';
 import { parseScenarioFile } from './scenario-file';
 import { SANDBOX_ID } from './scenario';
 import type { ScenarioDef } from './scenario';
@@ -12,7 +14,22 @@ export const STARTER_ID = 'starter';
 const files = import.meta.glob<unknown>('./scenarios/*.json', { eager: true, import: 'default' });
 
 /** Parsed, validated scenarios in file-name order. Throws on a malformed file or duplicate id. */
-export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files);
+export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files).map((scenario) => {
+  const assigned = new Set([
+    ...scenario.availableItemIds,
+    ...scenario.inventions.map(({ itemId }) => itemId),
+    ...(scenario.restrictions?.forbiddenRideTypeIds ?? []),
+  ]);
+  const newCoasters = BATCH_ONE_COASTERS.filter((id) => !assigned.has(id));
+  if (scenario.id === 'open-grounds') {
+    return { ...scenario, availableItemIds: [...scenario.availableItemIds, ...newCoasters] };
+  }
+  const additions = newCoasters.map((itemId) => {
+    const { researchCategory, researchWorkUnits } = RIDE_CATALOG[itemId];
+    return { itemId, category: researchCategory!, workUnits: researchWorkUnits! };
+  });
+  return { ...scenario, inventions: [...scenario.inventions, ...additions] };
+});
 
 export function findScenario(id: string): ScenarioDef | undefined {
   return SCENARIOS.find((s) => s.id === id);

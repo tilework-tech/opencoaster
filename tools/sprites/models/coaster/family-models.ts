@@ -1,4 +1,4 @@
-import { COASTER_FAMILIES } from './families';
+import { COASTER_FAMILIES } from '../../../../src/render/coaster-art';
 import { carMesh } from './cars';
 import { supportBaseMesh, supportSegmentMesh } from './supports';
 

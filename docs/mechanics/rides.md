@@ -162,6 +162,24 @@ The following is a categorized base-game family inventory, not a claim that ever
 
 **Confidence:** Categories and capacity display are from the RCT2 manual; names/examples are supported by a community RCT2 inventory; individual counts mostly come from single secondary sources and are explicitly provisional. Full canonical type IDs, unlock conditions, vehicle seat counts, operating modes, and car limits are an implementation data task. Do not infer omitted/new expansion objects to be vanilla RCT2.
 
+#### OpenCoaster's circuit coaster families
+
+Each family in the [coaster catalog](../../src/sim/rides/ride-types/coasters.ts) defines its permitted pieces, operating modes, and test-rating profile. The following designs use the shared circuit and train simulation. Ride costs, capacities, height limits, and rating thresholds are OpenCoaster tuning.
+
+| OpenCoaster ride  | Design and available geometry                                                                          | Reference                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Copper Coil       | Steel coaster with corkscrew inversions. The rating profile rewards completing an inversion.           | [Cedar Point's Corkscrew](https://www.sixflags.com/cedarpoint/attractions/corkscrew)                              |
+| Quarry Runner     | Mine cars on timber track with chain lifts, banked turns, and small helices.                           | [Intamin Mine Train Coaster](https://www.intamin.com/product/mine-train-coaster/)                                 |
+| Spiral Summit     | Steel spiral coaster with ascending and descending helices in two sizes.                               | [Intamin's coaster history](https://www.intamin.com/company/about-us/#1994)                                       |
+| Saddle Sprint     | Steeplechase-inspired saddle cars and single-rail art on a continuous circuit.                         | [Pleasure Beach Resort's Steeplechase](https://www.youtube.com/watch?v=kgP6a1NS-1g)                               |
+| Skyline Flyer     | Tall steel coaster with steep drops and broad banked turns. Test ratings favor longer, faster layouts. | [Intamin Mega Coaster](https://www.intamin.com/product/mega-coaster/)                                             |
+| Timber Switchback | Compact timber wild mouse with a single-car default, tight turns, and steep drops.                     | [Luna Park Sydney's Wild Mouse](https://www.lunaparksydney.com/rides/wild-mouse)                                  |
+| Whirlpool Tubs    | Virginia Reel-inspired round tubs and gentle track. The tubs follow the direction of travel.           | [Henry Riehl's rotating-car patent](https://patents.google.com/patent/US872253A/en)                               |
+| Boardwalk Dipper  | Timber side-friction coaster using the existing crest and drop speed limits for unattached cars.       | [National Park Service's Leap-the-Dips record](https://npgallery.nps.gov/NRHP/GetAsset/NHLS/91000229_text#page=4) |
+| Alpine Sled       | Banked bobsled circuit with procedurally generated trough art. Sleds follow the track centreline.      | [Europa-Park's Swiss Bob Run](https://www.europapark.de/en/theme-park/attractions/swiss-bob-run)                  |
+
+The single rail and trough change the rendered cross-section of existing pieces. Car motion, clearance, and placement use the same shared track data. New ride IDs extend the existing save format.
+
 ## 3. Data model proposal and CPU budget
 
 Keep high-volume, frequently updated guest and vehicle state in struct-of-arrays typed storage; rides are lower-volume but can use the same indexed layout for predictable iteration. Static ride definitions remain ordinary immutable tables.

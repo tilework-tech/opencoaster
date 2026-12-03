@@ -8,6 +8,7 @@ import { PieceMode } from '../../src/sim/track/track-types';
 import {
   CAR_BANK_NAMES,
   familyPieces,
+  COASTER_FAMILIES,
   coasterFamily,
   carSpriteKey,
   trackCellSprites,
@@ -192,7 +193,7 @@ export function buildArtCoverage(): ArtCoverageRow[] {
     );
   }
 
-  for (const family of ['wood', 'steel', 'junior', 'mouse'] as const) {
+  for (const family of COASTER_FAMILIES) {
     for (const piece of familyPieces(family)) {
       const keys = [0, 1, 2, 3].flatMap((rotation) =>
         [

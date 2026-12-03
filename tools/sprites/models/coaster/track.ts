@@ -1,12 +1,13 @@
 import { PieceFlag } from '../../../../src/sim/track/track-types';
 import type { TrackPieceDef } from '../../../../src/sim/track/track-types';
-import { beam, box, polygon, material } from '../../mesh';
+import { beam, box, loft, polygon, material } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { ramp } from '../../palette';
 import { offsetPoint, pieceFrames, toLevels } from './frames';
 import type { Frame } from './frames';
 import { TRACK_LOOKS } from './families';
-import type { TrackArt, TrackLook } from './families';
+import type { TrackLook } from './families';
+import type { TrackArt } from '../../../../src/render/coaster-art';
 
 export type TrackVariant = '' | '+chain' | '+brake' | '+block';
 export const CHAIN_FRAMES = 2;
@@ -49,14 +50,26 @@ function atArc(frames: Frame[], spacing: number, phase: number): Frame[] {
 
 function bodyMesh(frames: Frame[], look: TrackLook): Mesh {
   const mesh: Mesh = [];
+  const railOffsets = look.gauge === 0 ? [0] : [-look.gauge, look.gauge];
   for (let i = 0; i + 1 < frames.length; i++) {
     const a = frames[i];
     const b = frames[i + 1];
-    for (const side of [-look.gauge, look.gauge]) {
+    if (look.trough) {
+      const { floorHalfWidth, lipHeight, mat } = look.trough;
+      const section = (frame: Frame) => [
+        offsetPoint(frame, -look.gauge, lipHeight),
+        offsetPoint(frame, -floorHalfWidth, 0.015),
+        offsetPoint(frame, floorHalfWidth, 0.015),
+        offsetPoint(frame, look.gauge, lipHeight),
+      ];
+      mesh.push(...loft(section(a), section(b), mat));
+    }
+    const railHeight = look.trough?.lipHeight ?? 0.045;
+    for (const side of railOffsets) {
       mesh.push(
         ...beam(
-          offsetPoint(a, side, 0.045),
-          offsetPoint(b, side, 0.045),
+          offsetPoint(a, side, railHeight),
+          offsetPoint(b, side, railHeight),
           look.railSize,
           look.rail,
           look.railSize,

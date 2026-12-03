@@ -5,6 +5,7 @@ import { RidePhase } from '../sim/rides/ride-store';
 import { PathFlag, PATH_ADDITION_BROKEN, SLOPE_DIR_SHIFT } from '../sim/map/tile-map';
 import type { SceneryDefinition } from '../sim/map/scenery';
 import type { MapData } from './renderer';
+import { coasterFamily } from './coaster-art';
 import { Z_PIXELS, rotateDirection } from './projection';
 import type { Rotation } from './projection';
 
@@ -83,17 +84,7 @@ export function rideHutSpriteKey(
   rotation: number,
 ): string {
   const def = RIDE_CATALOG[type];
-  const slug = def.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const family =
-    def.category !== 'coaster'
-      ? ''
-      : slug.includes('junior')
-        ? 'junior'
-        : slug.includes('mouse')
-          ? 'mouse'
-          : slug.includes('wood')
-            ? 'wood'
-            : 'steel';
+  const family = coasterFamily(type);
   const group = family
     ? `rides/coaster/${family}`
     : def.category === 'transport' || def.category === 'water'
