@@ -32,6 +32,12 @@ describe('carried items', () => {
     );
   });
 
+  it('lists sunglasses and a cuddly toy', () => {
+    expect(carriedItemsText(CarriedItem.Sunglasses | CarriedItem.CuddlyToy)).toBe(
+      'Carrying: Sunglasses, Cuddly Toy',
+    );
+  });
+
   it('says so when the guest carries nothing', () => {
     expect(carriedItemsText(0)).toBe('Carrying no items.');
   });

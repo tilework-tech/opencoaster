@@ -67,6 +67,7 @@ import {
   wantsRest,
 } from './resting';
 import { Container, ShopItem, shopItemDef } from '../rides/shop-items';
+import { FIRST_AID_SEEK_NAUSEA, useFacility, wantsCashMachine } from './facilities';
 import {
   DRINK_THIRST_LIMIT,
   FOOD_HUNGER_LIMIT,
@@ -141,7 +142,6 @@ const SOUVENIR_URGE_ONE_IN = 64;
 const TOILET_SEEK = 128;
 /** How far (Chebyshev tiles) a guest notices a stall or toilets. */
 const SIGHT_TILES = 10;
-const SHOP_HAPPINESS = 8;
 const ARRIVAL_RANDOM_RANGE = 65_536;
 const ARRIVAL_INPUT_REFRESH_TICKS = 512;
 const rideValueByWorld = new WeakMap<
@@ -494,6 +494,14 @@ function chooseDestination(world: World, slot: number, tile: number): number {
     const toilets = nearestStall(world, slot, tile, RideType.Toilets);
     if (toilets >= 0) return toilets;
   }
+  if (g.nausea[slot] >= FIRST_AID_SEEK_NAUSEA) {
+    const firstAid = nearestStall(world, slot, tile, RideType.FirstAid);
+    if (firstAid >= 0) return firstAid;
+  }
+  if (wantsCashMachine(world, slot)) {
+    const machine = nearestStall(world, slot, tile, RideType.CashMachine);
+    if (machine >= 0) return machine;
+  }
   if (
     world.weather.kind >= WeatherKind.Rain &&
     world.umbrellas[world.guests.slotToId[slot]] === 0
@@ -780,12 +788,11 @@ function finishShopping(world: World, slot: number, ride: number): void {
   );
   const price = Math.min(voucherUsed ? 0 : r.price[ride], g.cash[slot]);
   g.cash[slot] -= price;
-  g.toilet[slot] = 0;
+  useFacility(world, slot, ride);
   if (price > 0) {
     earn(world, LedgerCategory.ShopSales, price);
     addRideIncome(world, ride, price);
   }
-  g.happinessTarget[slot] = Math.min(255, g.happinessTarget[slot] + SHOP_HAPPINESS);
   r.guestsServed[ride]++;
 }
 
