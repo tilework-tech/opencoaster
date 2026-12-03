@@ -6,7 +6,8 @@ import {
   pieceByName,
 } from '../../src/sim/track/catalog';
 import { pieceExit } from '../../src/sim/track/construction';
-import { PieceMode } from '../../src/sim/track/track-types';
+import { Bank, PieceMode, Slope } from '../../src/sim/track/track-types';
+import type { TrackPieceDef } from '../../src/sim/track/track-types';
 import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
 import { supportOffset, supportStack } from '../../src/render/coaster-art';
 import { trackCellSprites } from '../../src/render/coaster-art';
@@ -235,10 +236,25 @@ describe('track piece models', () => {
   });
 
   it('keep the cross-section upright at both ends of every inversion', () => {
-    for (const piece of PIECES.filter((p) => /loop|corkscrew/i.test(p.name))) {
+    const levelEnds = (p: TrackPieceDef) =>
+      p.entrySlope === Slope.Flat &&
+      p.exitSlope === Slope.Flat &&
+      p.entryBank === Bank.None &&
+      p.exitBank === Bank.None;
+    for (const piece of PIECES.filter((p) => /loop|corkscrew|roll/i.test(p.name) && levelEnds(p))) {
       const frames = pieceFrames(piece);
       for (const frame of [frames[0], frames.at(-1)!])
         expect(frame.up[2], piece.name).toBeGreaterThan(0.99);
+    }
+  });
+
+  it('turn the cross-section upside down at every upside-down end', () => {
+    for (const piece of PIECES) {
+      const frames = pieceFrames(piece);
+      if (piece.entryBank === Bank.UpsideDown)
+        expect(frames[0].up[2], piece.name).toBeLessThan(-0.99);
+      if (piece.exitBank === Bank.UpsideDown)
+        expect(frames.at(-1)!.up[2], piece.name).toBeLessThan(-0.99);
     }
   });
 });

@@ -41,6 +41,8 @@ export interface OccupancyVolume {
   edgeMask?: number;
   /** True only for a supported flat, ordinary track/path crossing. */
   levelCrossing?: boolean;
+  /** Stable id of the track piece that fills this volume. */
+  trackPiece?: number;
 }
 
 /** RCT-style half-open vertical interval and tile-edge overlap test. */
@@ -160,6 +162,7 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
         kind: def.shape === 'station' ? 'station' : 'track',
         name: rideName(world, tc.rideId[slot]),
         levelCrossing: def.shape === 'straight' && cell.zMin === 0 && cell.zMax === 0,
+        trackPiece: track.slotToId[slot],
       });
     }
   }

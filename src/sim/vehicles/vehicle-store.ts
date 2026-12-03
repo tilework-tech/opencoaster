@@ -45,6 +45,9 @@ export interface TrainSnapshot {
   excitement: number;
   intensity: number;
   nausea: number;
+  swing: number;
+  spin: number;
+  spinRate: number;
 }
 
 /** One row per train. Car poses can be derived from train progress along its track. */
@@ -82,7 +85,24 @@ export const VEHICLE_SCHEMA = {
   excitement: Uint16Array,
   intensity: Uint16Array,
   nausea: Uint16Array,
+  /** Sideways swing of hanging cars (Q8, about the sine of the swing angle) and its rate. */
+  swing: Int16Array,
+  swingRate: Int16Array,
+  /** Spin of free-turning cars, a whole turn per 65536, and its rate per tick. */
+  spin: Uint16Array,
+  spinRate: Int16Array,
+  /** Ticks the train has stood on a holding brake. */
+  holdTicks: Uint16Array,
 } as const;
+
+/** Trailing `VEHICLE_SCHEMA` columns added in save version 40. */
+export const VEHICLE_COLUMNS_ADDED_IN_V40 = [
+  'swing',
+  'swingRate',
+  'spin',
+  'spinRate',
+  'holdTicks',
+] as const;
 
 export function spawnTrain(world: Pick<World, 'vehicles'>, options: SpawnTrainOptions): number {
   const slot = world.vehicles.spawn();
@@ -127,6 +147,9 @@ export function getTrainState(world: Pick<World, 'vehicles'>, slot: number): Tra
     excitement: cols.excitement[slot],
     intensity: cols.intensity[slot],
     nausea: cols.nausea[slot],
+    swing: cols.swing[slot],
+    spin: cols.spin[slot],
+    spinRate: cols.spinRate[slot],
   };
 }
 

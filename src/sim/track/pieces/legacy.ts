@@ -205,11 +205,16 @@ export const LEGACY_PIECES = {
     Slope.Flat,
     LIFTABLE | PieceFlag.BrakeOk | PieceFlag.LaunchOk,
   ),
-  [LEGACY_PIECE_IDS.Up25]: S('up25', Slope.Up25, Slope.Up25, LIFTABLE),
+  [LEGACY_PIECE_IDS.Up25]: S('up25', Slope.Up25, Slope.Up25, LIFTABLE | PieceFlag.LaunchOk),
   [LEGACY_PIECE_IDS.Down25]: S('down25', Slope.Down25, Slope.Down25),
   [LEGACY_PIECE_IDS.Up60]: S('up60', Slope.Up60, Slope.Up60, LIFTABLE, 2400),
   [LEGACY_PIECE_IDS.Down60]: S('down60', Slope.Down60, Slope.Down60, BASIC, 2400),
-  [LEGACY_PIECE_IDS.FlatToUp25]: S('flatToUp25', Slope.Flat, Slope.Up25, LIFTABLE),
+  [LEGACY_PIECE_IDS.FlatToUp25]: S(
+    'flatToUp25',
+    Slope.Flat,
+    Slope.Up25,
+    LIFTABLE | PieceFlag.LaunchOk,
+  ),
   [LEGACY_PIECE_IDS.Up25ToFlat]: S(
     'up25ToFlat',
     Slope.Up25,

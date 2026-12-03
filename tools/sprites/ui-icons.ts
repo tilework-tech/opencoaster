@@ -1210,6 +1210,25 @@ function iconShapes(name: string): Sprite {
           post(startX - 1, 18, 'steel', 4);
           post(endX - 1, 9, 'steel', 7);
           if (radius > 6) rect(s, 10, 6, 4, 2, colors.yellow[3]);
+        } else if (name.includes('Vertical')) {
+          const up = name.includes('Up');
+          line(s, 12, 4, 12, 20, outline, 4);
+          line(s, up ? 11 : 13, 4, up ? 11 : 13, 20, colors.red[3], 2);
+          polygon(
+            s,
+            up
+              ? [
+                  [8, 7],
+                  [12, 2],
+                  [16, 7],
+                ]
+              : [
+                  [8, 17],
+                  [12, 22],
+                  [16, 17],
+                ],
+            colors.yellow[3],
+          );
         } else if (name.startsWith('slope')) {
           const steep = name.includes('Steep');
           const up = name.includes('Up');
@@ -1219,6 +1238,11 @@ function iconShapes(name: string): Sprite {
           line(s, 4, y0 - (up ? 0 : 1), 20, y1 - (up ? 0 : 1), colors.red[3], 2);
           post(5, Math.min(y0, y1) + 2, 'steel', 20 - Math.min(y0, y1));
           post(17, Math.min(y0, y1) + 2, 'steel', 20 - Math.min(y0, y1));
+        } else if (name === 'bankInverted') {
+          post(5, 4, 'steel', 5);
+          post(17, 4, 'steel', 5);
+          line(s, 4, 11, 20, 11, outline, 4);
+          line(s, 4, 12, 20, 12, colors.red[3], 2);
         } else {
           const lean = name === 'bankLeft' ? -4 : name === 'bankRight' ? 4 : 0;
           line(s, 4, 13 + lean, 20, 13 - lean, outline, 4);

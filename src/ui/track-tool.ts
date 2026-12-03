@@ -1,4 +1,3 @@
-import { catalogIdOwner } from '../sim/core/catalog-ids';
 import { submergedGuideway } from '../sim/rides/special-courses';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
 import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
@@ -14,6 +13,7 @@ import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType } from '../sim/rides/ride-types';
 import { PIECES } from '../sim/track/catalog';
 import { badTunnelEntry } from '../sim/track/clearance';
+import { rulesAllowPiece, trackRulesRefusal } from '../sim/track/piece-rules';
 import type { TerrainTiles } from '../sim/track/clearance';
 import { rotateTile } from '../sim/track/construction';
 import {
@@ -62,18 +62,34 @@ const PIECE_TURNS: readonly TurnKind[] = PIECES.map(classifyPiece);
 
 /** Whether the ride type's track rules let it use the piece. */
 function rideTypeAllows(piece: TrackPieceDef, rideType?: RideType): boolean {
-  const rules = rideType === undefined ? undefined : RIDE_CATALOG[rideType]?.trackRules;
-  if (catalogIdOwner('track', piece.id) === 'W5' && !rules?.allowedPieces?.includes(piece.id))
-    return false;
-  if (!rules) return true;
-  if (rules.allowedPieces && !rules.allowedPieces.includes(piece.id)) return false;
-  if (
-    !rules.steepSlopes &&
-    (Math.abs(piece.entrySlope) === Math.abs(Slope.Up60) ||
-      Math.abs(piece.exitSlope) === Math.abs(Slope.Up60))
-  )
-    return false;
-  return rules.inversions || !(piece.flags & PieceFlag.Inverted);
+  return rulesAllowPiece(
+    rideType === undefined ? undefined : RIDE_CATALOG[rideType]?.trackRules,
+    piece,
+  );
+}
+
+/**
+ * Elements whose end state follows from where they start: a half loop always ends upside down, a
+ * twist always ends the other way up. Choosing one ignores the slope and bank controls.
+ */
+const SELF_ENDING_TURNS: ReadonlySet<TurnKind> = new Set<TurnKind>([
+  'halfLoopUp',
+  'halfLoopDown',
+  'quarterLoopUp',
+  'quarterLoopDown',
+  'twistLeft',
+  'twistRight',
+  'barrelRollLeft',
+  'barrelRollRight',
+  'heartlineRollLeft',
+  'heartlineRollRight',
+  'onRidePhoto',
+  'reverser',
+]);
+
+function exitMatches(piece: TrackPieceDef, choice: PieceChoice): boolean {
+  if (SELF_ENDING_TURNS.has(choice.turn)) return true;
+  return piece.exitSlope === choice.slope && piece.exitBank === choice.bank;
 }
 
 /** The piece that matches the controls and attaches to the cursor, if the catalog has one. */
@@ -86,8 +102,7 @@ export function resolvePiece(
     (piece, index) =>
       rideTypeAllows(piece, rideType) &&
       PIECE_TURNS[index] === choice.turn &&
-      piece.exitSlope === choice.slope &&
-      piece.exitBank === choice.bank &&
+      exitMatches(piece, choice) &&
       (!cursor.hasTrack || (piece.entrySlope === cursor.slope && piece.entryBank === cursor.bank)),
   );
 }
@@ -106,8 +121,8 @@ export function resolvePieceBefore(
     (piece, index) =>
       rideTypeAllows(piece, rideType) &&
       PIECE_TURNS[index] === choice.turn &&
-      piece.entrySlope === choice.slope &&
-      piece.entryBank === choice.bank &&
+      (SELF_ENDING_TURNS.has(choice.turn) ||
+        (piece.entrySlope === choice.slope && piece.entryBank === choice.bank)) &&
       piece.exitSlope === start.slope &&
       piece.exitBank === start.bank,
   );
@@ -117,12 +132,16 @@ export function resolvePieceBefore(
 export function allowedModes(piece: TrackPieceDef, rideType: RideType): PieceMode[] {
   const rules = RIDE_CATALOG[rideType]?.trackRules;
   const modes = [PieceMode.Normal];
-  const waterRide = rules?.waterCurrent;
+  const waterRide = rules?.waterCurrent ?? false;
   if (piece.flags & PieceFlag.LiftOk && (!waterRide || piece.entrySlope > 0 || piece.exitSlope > 0))
     modes.push(waterRide ? PieceMode.WaterLift : PieceMode.ChainLift);
+  if (piece.flags & PieceFlag.LiftOk && !waterRide) modes.push(PieceMode.CableLift);
   if (piece.flags & PieceFlag.BrakeOk) modes.push(PieceMode.Brake, PieceMode.BlockBrake);
+  if (piece.flags & PieceFlag.BrakeOk && !waterRide) modes.push(PieceMode.HoldingBrake);
   if (piece.flags & PieceFlag.LaunchOk && rules?.launch !== false) modes.push(PieceMode.Launch);
-  return modes;
+  return rules
+    ? modes.filter((mode) => trackRulesRefusal(rules, piece, mode, waterRide) === TrackResult.Ok)
+    : modes;
 }
 
 export const MODE_LABELS: Record<PieceMode, string> = {
@@ -132,20 +151,25 @@ export const MODE_LABELS: Record<PieceMode, string> = {
   [PieceMode.BlockBrake]: 'Block brake',
   [PieceMode.Launch]: 'Launch',
   [PieceMode.WaterLift]: 'Powered climb',
+  [PieceMode.CableLift]: 'Cable lift',
+  [PieceMode.HoldingBrake]: 'Holding brake',
 };
 
 export const SLOPE_LABELS: ReadonlyArray<readonly [Slope, string]> = [
+  [Slope.Down90, 'Vertical down'],
   [Slope.Down60, 'Steep down'],
   [Slope.Down25, 'Down'],
   [Slope.Flat, 'Level'],
   [Slope.Up25, 'Up'],
   [Slope.Up60, 'Steep up'],
+  [Slope.Up90, 'Vertical up'],
 ];
 
 export const BANK_LABELS: ReadonlyArray<readonly [Bank, string]> = [
   [Bank.Left, 'Bank left'],
   [Bank.None, 'No bank'],
   [Bank.Right, 'Bank right'],
+  [Bank.UpsideDown, 'Upside down'],
 ];
 
 export const TURN_LABELS: ReadonlyArray<readonly [TurnKind, string]> = [
@@ -173,6 +197,18 @@ export const TURN_LABELS: ReadonlyArray<readonly [TurnKind, string]> = [
   ['largeHelixLeftUp', 'Large helix left, up'],
   ['largeHelixRightDown', 'Large helix right, down'],
   ['largeHelixRightUp', 'Large helix right, up'],
+  ['halfLoopUp', 'Half loop up'],
+  ['halfLoopDown', 'Half loop down'],
+  ['quarterLoopUp', 'Quarter loop up'],
+  ['quarterLoopDown', 'Quarter loop down'],
+  ['twistLeft', 'Twist left'],
+  ['twistRight', 'Twist right'],
+  ['barrelRollLeft', 'Barrel roll left'],
+  ['barrelRollRight', 'Barrel roll right'],
+  ['heartlineRollLeft', 'Heartline roll left'],
+  ['heartlineRollRight', 'Heartline roll right'],
+  ['onRidePhoto', 'On-ride photo'],
+  ['reverser', 'Reverser'],
 ];
 
 /** Tiles a piece placed at `placement` covers. */

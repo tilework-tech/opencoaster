@@ -86,12 +86,17 @@ describe('track catalog', () => {
       expect(SAMPLES.x[a], p.name).toBe(0);
       expect(SAMPLES.y[a], p.name).toBe(TILE_UNITS / 2);
       expect(SAMPLES.z[a], p.name).toBe(0);
-      const g = entryGrad(p.entrySlope);
-      const horiz = SAMPLES.tx[a];
-      expect(horiz, p.name).toBeGreaterThan(0);
       expect(SAMPLES.ty[a], p.name).toBe(0);
-      expect(Math.abs(SAMPLES.tz[a] / horiz - g), p.name).toBeLessThan(0.05);
-      const bank = p.entryBank === 0 ? 0 : p.entryBank === 1 ? -BANK_DEG : BANK_DEG;
+      if (Math.abs(p.entrySlope) === Slope.Up90) {
+        expect(SAMPLES.tx[a], p.name).toBe(0);
+        expect(Math.sign(SAMPLES.tz[a]), p.name).toBe(Math.sign(p.entrySlope));
+      } else {
+        const g = entryGrad(p.entrySlope);
+        const horiz = SAMPLES.tx[a];
+        expect(horiz, p.name).toBeGreaterThan(0);
+        expect(Math.abs(SAMPLES.tz[a] / horiz - g), p.name).toBeLessThan(0.05);
+      }
+      const bank = [0, -BANK_DEG, BANK_DEG, 180][p.entryBank];
       expect(SAMPLES.bank[a], p.name).toBe(bank);
     }
   });
@@ -127,6 +132,10 @@ describe('track catalog', () => {
       const tx = SAMPLES.tx[b];
       const ty = SAMPLES.ty[b];
       const h = Math.hypot(tx, ty);
+      if (Math.abs(p.exitSlope) === Slope.Up90) {
+        expect(h, p.name).toBe(0);
+        continue;
+      }
       expect(tx / h, p.name).toBeCloseTo(want[0], 1);
       expect(ty / h, p.name).toBeCloseTo(want[1], 1);
     }
@@ -140,12 +149,21 @@ describe('track catalog', () => {
         connections++;
         const [, ea] = sampleRange(a.id);
         const [sb] = sampleRange(b.id);
-        // Express a's exit tangent in b's frame (rotate by -headingDelta of a: not needed for
-        // the vertical component; compare the pitch ratio and the bank).
-        const pa = SAMPLES.tz[ea] / Math.hypot(SAMPLES.tx[ea], SAMPLES.ty[ea]);
-        const pb = SAMPLES.tz[sb] / Math.hypot(SAMPLES.tx[sb], SAMPLES.ty[sb]);
-        expect(Math.abs(pa - pb), `${a.name}->${b.name}`).toBeLessThan(0.05);
-        expect(Math.abs(SAMPLES.bank[ea] - SAMPLES.bank[sb]) % 360, `${a.name}->${b.name}`).toBe(0);
+        // Compare a's exit direction with b's entry direction in the vertical plane of travel:
+        // the horizontal speed and the climb, each as a fraction of the whole tangent.
+        const along = (at: number) => Math.hypot(SAMPLES.tx[at], SAMPLES.ty[at]) / TANGENT_ONE;
+        expect(Math.abs(along(ea) - along(sb)), `${a.name}->${b.name}`).toBeLessThan(0.05);
+        expect(
+          Math.abs(SAMPLES.tz[ea] - SAMPLES.tz[sb]) / TANGENT_ONE,
+          `${a.name}->${b.name}`,
+        ).toBeLessThan(0.05);
+        // A looping piece turns the rider over by pitching, not rolling: its sampled roll stays
+        // that of the frame it was entered in, half a turn from the roll of the track it meets.
+        if ((a.flags | b.flags) & PieceFlag.Looping) continue;
+        expect(
+          (((SAMPLES.bank[ea] - SAMPLES.bank[sb]) % 360) + 360) % 360,
+          `${a.name}->${b.name}`,
+        ).toBe(0);
       }
     }
     expect(connections).toBeGreaterThan(100);

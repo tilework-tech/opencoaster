@@ -3,11 +3,13 @@ export type Direction = 0 | 1 | 2 | 3;
 
 /** Pitch class at a piece boundary. Neighbouring pieces must agree on it. */
 export const enum Slope {
+  Down90 = -3,
   Down60 = -2,
   Down25 = -1,
   Flat = 0,
   Up25 = 1,
   Up60 = 2,
+  Up90 = 3,
 }
 
 /** Roll class at a piece boundary. Left rolls the rider toward -bank, right toward +bank. */
@@ -15,6 +17,8 @@ export const enum Bank {
   None = 0,
   Left = 1,
   Right = 2,
+  /** Rolled half a turn: the rider hangs head down on level track. */
+  UpsideDown = 3,
 }
 
 /** Per-instance drive mode of a placed piece. */
@@ -25,6 +29,10 @@ export const enum PieceMode {
   BlockBrake = 3,
   Launch = 4,
   WaterLift = 5,
+  /** A fast cable that hauls the train up a climb. */
+  CableLift = 6,
+  /** Stops every train and releases it after a fixed hold. */
+  HoldingBrake = 7,
 }
 
 /** Static per-piece-type capability flags. */
@@ -38,6 +46,15 @@ export const enum PieceFlag {
   DropStart = 1 << 6,
   LaunchOk = 1 << 7,
   WaterSplash = 1 << 8,
+  /** A camera photographs riders; the ride can sell on-ride photos. */
+  OnRidePhoto = 1 << 9,
+  /** Cars turn round on a turntable bogie and carry on facing the other way. */
+  Reverser = 1 << 10,
+  /**
+   * The centre line stays in the vertical plane through the entry direction while the train pitches
+   * past vertical (loops, half and quarter loops): the rider turns over without the track rolling.
+   */
+  Looping = 1 << 11,
 }
 
 /** Outcome of validating or applying a track edit. */
@@ -111,7 +128,19 @@ export type PieceShape =
   | 'largeHelixLeftUp'
   | 'largeHelixRightUp'
   | 'waterSplashDrop'
-  | 'puttingGreen';
+  | 'puttingGreen'
+  | 'halfLoopUp'
+  | 'halfLoopDown'
+  | 'quarterLoopUp'
+  | 'quarterLoopDown'
+  | 'twistLeft'
+  | 'twistRight'
+  | 'barrelRollLeft'
+  | 'barrelRollRight'
+  | 'heartlineRollLeft'
+  | 'heartlineRollRight'
+  | 'onRidePhoto'
+  | 'reverser';
 
 /** A placeable track piece type; geometry lives in the shared sample table (see catalog.ts). */
 export interface TrackPieceDef {

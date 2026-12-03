@@ -16,8 +16,36 @@ import type { TrackPieceDef } from './track-types';
  * corkscrew and the water splash drop are OpenCoaster pieces whose rise follows the slope classes
  * at their ends.
  */
+/**
+ * Rises of the steep, vertical and inverting pieces, in land steps, from the same table and the
+ * ted/TED.Loop.h, TED.Corkscrew.h and TED.Heartline.h headers: 60-to-90-degree transitions climb 56
+ * z units, a vertical piece 32, a half loop 152, a quarter loop 128, a twist half-roll 16 and a
+ * barrel roll half-roll 32; heartline rolls and level special sections stay level.
+ */
+const ELEMENT_LAND_STEPS: Record<string, number> = {
+  up60ToUp90: 3.5,
+  up90: 2,
+  up90ToUp60: 3.5,
+  down60ToDown90: -3.5,
+  down90: -2,
+  down90ToDown60: -3.5,
+  halfLoopUp: 9.5,
+  halfLoopDown: -9.5,
+  quarterLoopUp: 8,
+  quarterLoopDown: -8,
+  twistLeftToInverted: 1,
+  twistRightToInverted: 1,
+  twistLeftFromInverted: -1,
+  twistRightFromInverted: -1,
+  barrelRollLeftToInverted: 2,
+  barrelRollRightToInverted: 2,
+  barrelRollLeftFromInverted: -2,
+  barrelRollRightFromInverted: -2,
+};
+
 function rct2LandSteps(p: TrackPieceDef): number {
   const name = p.name;
+  if (name in ELEMENT_LAND_STEPS) return ELEMENT_LAND_STEPS[name];
   if (/Helix.*Up$/.test(name)) return 2;
   if (/Helix.*Down$/.test(name)) return -2;
   const turn = /^(small|medium|large)(Left|Right).*(Up25|Down25)$/.exec(name);

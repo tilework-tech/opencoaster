@@ -226,3 +226,95 @@ export function withProfile(base: Curve, dz: number, g0: number, g1: number): Cu
 export function smoothBank(b0: number, b1: number, u: number): number {
   return b0 + (b1 - b0) * (u * u * (3 - 2 * u));
 }
+
+/** Control points of one cubic Bezier in the x-z plane: x0, z0, x1, z1, x2, z2, x3, z3. */
+export type PlanarCubic = readonly [number, number, number, number, number, number, number, number];
+
+/**
+ * A centre line in the vertical plane through the entry direction, made of cubic Bezier pieces
+ * that share the parameter range equally. `bank` is the constant roll of the cross-section.
+ */
+export function planarCurve(cubics: readonly PlanarCubic[], y: number, bank = 0): Curve {
+  const n = cubics.length;
+  const seg = (u: number): { c: PlanarCubic; t: number } => {
+    const s = u >= 1 ? n - 1 : Math.floor(u * n);
+    return { c: cubics[s], t: u * n - s };
+  };
+  return {
+    pos: (u) => {
+      const { c, t } = seg(u);
+      return { x: bez(c[0], c[2], c[4], c[6], t), y, z: bez(c[1], c[3], c[5], c[7], t) };
+    },
+    vel: (u) => {
+      const { c, t } = seg(u);
+      return {
+        x: n * bezD(c[0], c[2], c[4], c[6], t),
+        y: 0,
+        z: n * bezD(c[1], c[3], c[5], c[7], t),
+      };
+    },
+    bank: () => bank,
+  };
+}
+
+/** The same planar path run backwards from its far end, moved so it starts at the origin. */
+export function reversedCubics(cubics: readonly PlanarCubic[]): PlanarCubic[] {
+  const last = cubics[cubics.length - 1];
+  const ex = last[6];
+  const ez = last[7];
+  return cubics
+    .slice()
+    .reverse()
+    .map(
+      (c) =>
+        [
+          c[6] - ex,
+          c[7] - ez,
+          c[4] - ex,
+          c[5] - ez,
+          c[2] - ex,
+          c[3] - ez,
+          c[0] - ex,
+          c[1] - ez,
+        ] as const,
+    );
+}
+
+/** The planar path mirrored top to bottom. */
+export function mirroredCubics(cubics: readonly PlanarCubic[]): PlanarCubic[] {
+  return cubics.map((c) => [c[0], -c[1], c[2], -c[3], c[4], -c[5], c[6], -c[7]] as const);
+}
+
+const DEG_TO_RAD = 0.017453292519943295;
+
+/**
+ * Straight track that rolls from `b0` to `b1` degrees (smoothstep) about a heartline `heartline`
+ * units above the rail at the entry. The rider's head stays on that line, so the rail swings around
+ * it: a half roll to upside down lifts the rail by twice the heartline height.
+ */
+export function rollCurve(
+  length: number,
+  heartline: number,
+  b0: number,
+  b1: number,
+  y: number,
+): Curve {
+  const angle = (u: number): number => b0 + (b1 - b0) * (u * u * (3 - 2 * u));
+  const start = sinCosTurns(b0 / 360);
+  return {
+    pos: (u) => {
+      const { sin, cos } = sinCosTurns(angle(u) / 360);
+      return {
+        x: length * u,
+        y: y + heartline * (start.sin - sin),
+        z: heartline * (start.cos - cos),
+      };
+    },
+    vel: (u) => {
+      const { sin, cos } = sinCosTurns(angle(u) / 360);
+      const rate = (b1 - b0) * 6 * u * (1 - u) * DEG_TO_RAD;
+      return { x: length, y: -heartline * cos * rate, z: heartline * sin * rate };
+    },
+    bank: angle,
+  };
+}
