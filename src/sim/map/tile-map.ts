@@ -1,4 +1,5 @@
 import { Z_STEP } from '../core/constants';
+import { wallBlocksCrossing } from '../zoo/barriers';
 import { isWallScenery } from './scenery/catalog';
 import { PathStyle, TERRAIN_MATERIALS, terrainMaterial } from './styles';
 
@@ -70,6 +71,13 @@ export const PATH_REFUND_CENTS = PATH_COST_CENTS;
 /** Edge directions: 0 = +x, 1 = +y, 2 = -x, 3 = -y. An edge mask has bit `1 << dir`. */
 export const DIR_DX: Readonly<Int8Array> = Int8Array.of(1, 0, -1, 0);
 export const DIR_DY: Readonly<Int8Array> = Int8Array.of(0, 1, 0, -1);
+/** Tile corner numbers at each edge, in direction order. */
+export const EDGE_CORNERS = [
+  [1, 2],
+  [2, 3],
+  [3, 0],
+  [0, 1],
+] as const;
 
 /** Layout of `elFlags` for `ElementType.Path` elements. */
 export const enum PathFlag {
@@ -210,6 +218,10 @@ export class TileMap {
   revision = 0;
   /** Bumped whenever a path element or its edges change; lets the pathfinder drop caches. */
   pathVersion = 0;
+  /** Bumped when physical edge walls or their passability change. */
+  wallVersion = 0;
+  private exhibitDirtyTiles?: Set<number>;
+  private exhibitTerrain?: Uint32Array;
   /** Per-tile walkable exits: path edges minus anything touching a queue tile; rebuilt lazily. */
   private readonly walkEdges: Uint8Array;
   /** Per walk node and direction, the node a step leads to (-1 where the node has no such exit). */
@@ -301,6 +313,20 @@ export class TileMap {
     for (let i = 0; i < this.heights.length; i++) this.refreshTile(i);
   }
 
+  /** Collect topology changes after the exhibit index has been initialized. */
+  trackExhibitChanges(): Set<number> {
+    this.exhibitDirtyTiles = new Set<number>();
+    this.exhibitTerrain = new Uint32Array(this.heights.length);
+    for (let tile = 0; tile < this.heights.length; tile++) {
+      const o = ((tile / this.width) | 0) * (this.width + 1) + (tile % this.width);
+      const v = this.vertexHeights;
+      this.exhibitTerrain[tile] =
+        (v[o] | (v[o + 1] << 8) | (v[o + this.width + 2] << 16) | (v[o + this.width + 1] << 24)) >>>
+        0;
+    }
+    return this.exhibitDirtyTiles;
+  }
+
   /** Recomputes `heights`, `slope` and `surface` of a tile from its corners and elements. */
   refreshTile(i: number): void {
     const w1 = this.width + 1;
@@ -310,6 +336,13 @@ export class TileMap {
     const c1 = v[o + 1];
     const c2 = v[o + 1 + w1];
     const c3 = v[o + w1];
+    if (this.exhibitTerrain) {
+      const corners = (c0 | (c1 << 8) | (c2 << 16) | (c3 << 24)) >>> 0;
+      if (this.exhibitTerrain[i] !== corners) {
+        this.exhibitTerrain[i] = corners;
+        this.exhibitDirtyTiles?.add(i);
+      }
+    }
     let base = c0;
     if (c1 < base) base = c1;
     if (c2 < base) base = c2;
@@ -380,7 +413,7 @@ export class TileMap {
     if (prev < 0) this.tileHead[i] = e;
     else this.elNext[prev] = e;
     meta[META_COUNT]++;
-    if (type === ElementType.Path || isWallElement(type, data)) this.pathVersion++;
+    this.elementTopologyChanged(i, type, data);
     this.refreshTile(i);
     return e;
   }
@@ -395,14 +428,35 @@ export class TileMap {
     if (cur < 0) return;
     if (prev < 0) this.tileHead[i] = this.elNext[e];
     else this.elNext[prev] = this.elNext[e];
-    if (this.elType[e] === ElementType.Path || isWallElement(this.elType[e]!, this.elData[e]!))
-      this.pathVersion++;
+    this.elementTopologyChanged(i, this.elType[e], this.elData[e]);
     this.scenerySignText.delete(e);
     this.elType[e] = 0;
     this.elNext[e] = this.meta[META_FREE];
     this.meta[META_FREE] = e;
     this.meta[META_COUNT]--;
     this.refreshTile(i);
+  }
+
+  private elementTopologyChanged(tile: number, type: number, data: number): void {
+    const wall = isWallElement(type, data);
+    if (wall) this.wallVersion++;
+    if (wall || type === ElementType.Path) this.pathVersion++;
+    if (
+      wall ||
+      type === ElementType.Path ||
+      type === ElementType.Track ||
+      type === ElementType.Entrance
+    )
+      this.exhibitDirtyTiles?.add(tile);
+  }
+
+  /** Change a wall payload and invalidate crossings when its blocking state changes. */
+  setBarrierData(tile: number, element: number, data: number): void {
+    if (this.elType[element] !== ElementType.Wall || this.elData[element] === data) return;
+    if (wallBlocksCrossing(this.elData[element]) !== wallBlocksCrossing(data))
+      this.elementTopologyChanged(tile, ElementType.Wall, data);
+    this.elData[element] = data;
+    this.revision++;
   }
 
   // ---- path queries (allocation-free) ----
@@ -566,16 +620,25 @@ export class TileMap {
   wallAcrossEdge(tile: number, direction: number, level: number): boolean {
     const neighbor = this.neighbor(tile, direction);
     return (
-      this.wallOnEdge(tile, direction, level) ||
-      (neighbor >= 0 && this.wallOnEdge(neighbor, (direction + 2) & 3, level))
+      this.wallOnEdge(tile, direction, level, level + 1, true) ||
+      (neighbor >= 0 && this.wallOnEdge(neighbor, direction ^ 2, level, level + 1, true))
     );
   }
 
   /** Whether a wall intersects [base, clear) on the given edge of this tile. */
-  wallOnEdge(tile: number, edge: number, base: number, clear = base + 1): boolean {
+  wallOnEdge(
+    tile: number,
+    edge: number,
+    base: number,
+    clear = base + 1,
+    blockingOnly = false,
+  ): boolean {
     for (let e = this.tileHead[tile]; e >= 0; e = this.elNext[e]) {
       if (
         isWallElement(this.elType[e], this.elData[e]) &&
+        (!blockingOnly ||
+          this.elType[e] !== ElementType.Wall ||
+          wallBlocksCrossing(this.elData[e])) &&
         (this.elFlags[e] & 3) === edge &&
         this.elBase[e] < clear &&
         base < this.elClear[e]
@@ -671,6 +734,7 @@ export class TileMap {
     for (const [element, text] of this.scenerySignText) copy.scenerySignText.set(element, text);
     copy.revision = this.revision;
     copy.pathVersion = this.pathVersion;
+    copy.wallVersion = this.wallVersion;
     return copy;
   }
 

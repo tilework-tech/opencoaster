@@ -115,7 +115,7 @@ describe('zoo foundations', () => {
     expect(() => apply({ enabled: 'yes' })).toThrow(/zoo.enabled/);
   });
 
-  it('accepts a plain peer command and reports unavailable or unimplemented through feedback', () => {
+  it('accepts a plain peer command and reports unavailable or unknown exhibit through feedback', () => {
     const value = { type: 'zoo', action: { type: 'renameExhibit', exhibitId: 7, name: 'Meadow' } };
     expect(readCommand({ ...value, action: { ...value.action, exhibitId: -1 } })).toBeNull();
     expect(readCommand({ ...value, action: { type: 'unknown' } })).toBeNull();
@@ -130,7 +130,7 @@ describe('zoo foundations', () => {
     const before = hashWorld(sim.world);
     sim.enqueue(command);
     sim.applyPendingCommands();
-    expect(sim.world.feedback.code).toBe(ZooResult.NotImplemented);
+    expect(sim.world.feedback.code).toBe(ZooResult.NotFound);
     expect(hashWorld(sim.world)).toBe(before);
   });
 

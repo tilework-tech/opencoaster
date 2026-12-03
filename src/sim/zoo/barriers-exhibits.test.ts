@@ -1,0 +1,262 @@
+import { describe, expect, it } from 'vitest';
+import { readCommand } from '../../multiplayer/commands';
+import { deserialize, serialize } from '../../save/save';
+import type { Command } from '../core/commands';
+import { hashWorld } from '../core/hash';
+import { Simulation } from '../core/simulation';
+import { TICKS_PER_MONTH } from '../economy/calendar';
+import { flatWorld, layPath } from '../integration/fixtures';
+import { placeScenery, SceneryItem } from '../map/scenery';
+import { ElementType, Surface } from '../map/tile-map';
+import { createRide } from '../rides/ride-operations';
+import { RideType } from '../rides/ride-types';
+import { BarrierId } from './barriers';
+import { ZooResult } from './commands';
+import type { BarrierAction } from './barrier-actions';
+
+function zooPark() {
+  const world = flatWorld(12, 84);
+  world.scenario.zoo = { enabled: true };
+  return new Simulation(world);
+}
+
+function apply(sim: Simulation, command: Command) {
+  sim.enqueue(command);
+  sim.applyPendingCommands();
+  return sim.world.feedback.code;
+}
+
+function zoo(sim: Simulation, action: BarrierAction) {
+  return apply(sim, { type: 'zoo', action });
+}
+
+function barrier(sim: Simulation, x: number, y: number, edge: number, barrierId = BarrierId.Wood) {
+  expect(zoo(sim, { type: 'placeBarrier', x, y, edge, barrierId })).toBe(ZooResult.Ok);
+}
+
+function enclose(sim: Simulation, x0 = 3, x1 = 4, material = BarrierId.Wood) {
+  for (let x = x0; x <= x1; x++) {
+    barrier(sim, x, 3, 3, material);
+    barrier(sim, x, 4, 1, material);
+  }
+  for (const y of [3, 4]) {
+    barrier(sim, x0, y, 2, material);
+    barrier(sim, x1, y, 0, material);
+  }
+}
+
+function exhibit(sim: Simulation, x = 3, y = 3) {
+  const { map, exhibits } = sim.world;
+  return exhibits.exhibitOf(map.index(x, y));
+}
+
+describe('zoo barrier commands', () => {
+  it('charges only successful construction and addresses a shared edge from both sides', () => {
+    const sim = zooPark();
+    const { map, economy } = sim.world;
+    const before = economy.cash;
+    barrier(sim, 3, 3, 0);
+    const spent = economy.cash;
+    const wall = map.firstElement(map.index(3, 3));
+    expect(map.elType[wall]).toBe(ElementType.Wall);
+    expect(spent).toBeLessThan(before);
+    expect(
+      zoo(sim, { type: 'placeBarrier', x: 4, y: 3, edge: 2, barrierId: BarrierId.ChainLink }),
+    ).not.toBe(ZooResult.Ok);
+    expect(economy.cash).toBe(spent);
+    expect(zoo(sim, { type: 'removeBarrier', x: 4, y: 3, edge: 2 })).toBe(ZooResult.Ok);
+    expect(map.wallAcrossEdge(map.index(3, 3), 0, 4)).toBe(false);
+  });
+
+  it('opens a keeper gate for walking and closes the same crossing on demand', () => {
+    const sim = zooPark();
+    const { map } = sim.world;
+    layPath(sim.world, [
+      [3, 3],
+      [4, 3],
+    ]);
+    const left = map.index(3, 3);
+    const gate = { type: 'setGate', x: 3, y: 3, edge: 0, gate: true } as const;
+    expect(map.edgeMask(left) & 1).toBe(1);
+    expect(zoo(sim, { ...gate, open: false })).toBe(ZooResult.Ok);
+    expect(map.edgeMask(left) & 1).toBe(0);
+    expect(zoo(sim, { ...gate, open: true })).toBe(ZooResult.Ok);
+    expect(map.edgeMask(left) & 1).toBe(1);
+    expect(zoo(sim, { ...gate, open: false })).toBe(ZooResult.Ok);
+    expect(map.edgeMask(left) & 1).toBe(0);
+  });
+
+  it('validates peer payloads and refuses unowned or unaffordable placements', () => {
+    const value = {
+      type: 'zoo',
+      action: { type: 'placeBarrier', x: 3, y: 3, edge: 0, barrierId: BarrierId.ChainLink },
+    };
+    expect(readCommand(value)).toEqual(value);
+    for (const change of [{ barrierId: 255 }, { x: 2.5 }, { edge: 4 }, { x: 512 }]) {
+      expect(readCommand({ ...value, action: { ...value.action, ...change } })).toBeNull();
+    }
+    expect(
+      readCommand({
+        type: 'zoo',
+        action: { type: 'setGate', x: 3, y: 3, edge: 0, gate: false, open: true },
+      }),
+    ).toBeNull();
+    const sim = zooPark();
+    const { map, economy } = sim.world;
+    map.ownership[map.index(3, 3)] = 0;
+    expect(apply(sim, readCommand(value)!)).not.toBe(ZooResult.Ok);
+    map.ownership[map.index(3, 3)] = 1;
+    economy.cash = 0;
+    expect(apply(sim, readCommand(value)!)).not.toBe(ZooResult.Ok);
+    expect(map.elementCount).toBe(0);
+  });
+});
+
+describe('exhibit regions', () => {
+  it('shares one enclosure across tiles and survives a gate breach and reclosure under the same name', () => {
+    const sim = zooPark();
+    enclose(sim);
+    const id = exhibit(sim);
+    expect(id).toBeGreaterThan(0);
+    expect(exhibit(sim, 4, 4)).toBe(id);
+    expect(exhibit(sim, 5, 4)).toBe(0);
+    expect(zoo(sim, { type: 'renameExhibit', exhibitId: id, name: 'Lower meadow' })).toBe(
+      ZooResult.Ok,
+    );
+    const gate = { type: 'setGate', x: 2, y: 3, edge: 0, gate: true } as const;
+    expect(zoo(sim, { ...gate, open: true })).toBe(ZooResult.Ok);
+    expect(exhibit(sim)).toBe(0);
+    expect(sim.world.exhibits.isOpen?.(id)).toBe(true);
+    const restored = new Simulation(deserialize(serialize(sim.world)));
+    expect(exhibit(restored)).toBe(0);
+    expect(restored.world.exhibits.isOpen?.(id)).toBe(true);
+    expect(zoo(restored, { ...gate, open: false })).toBe(ZooResult.Ok);
+    expect(exhibit(restored)).toBe(id);
+    expect(zoo(sim, { ...gate, open: false })).toBe(ZooResult.Ok);
+    expect(exhibit(sim)).toBe(id);
+    expect(sim.world.exhibitMetadata.get(id)?.name).toBe('Lower meadow');
+  });
+
+  it('keeps the ID of the largest overlapping part through a split and merge', () => {
+    const sim = zooPark();
+    enclose(sim, 3, 7);
+    const id = exhibit(sim);
+    barrier(sim, 4, 3, 0);
+    barrier(sim, 4, 4, 0);
+    const left = exhibit(sim);
+    expect(left).toBeGreaterThan(id);
+    expect(exhibit(sim, 5, 3)).toBe(id);
+    expect(zoo(sim, { type: 'removeBarrier', x: 4, y: 3, edge: 0 })).toBe(ZooResult.Ok);
+    expect(exhibit(sim)).toBe(id);
+    expect(exhibit(new Simulation(deserialize(serialize(sim.world))))).toBe(id);
+  });
+
+  it('excludes interior paths and ride footprints while retaining legacy edge scenery', () => {
+    const sim = zooPark();
+    const { map } = sim.world;
+    expect(placeScenery(map, 3, 3, SceneryItem.Hedge, 3)).toBe(true);
+    for (const [x, y, edge] of [
+      [4, 3, 3],
+      [3, 4, 1],
+      [4, 4, 1],
+      [3, 3, 2],
+      [3, 4, 2],
+      [4, 3, 0],
+      [4, 4, 0],
+    ]) {
+      barrier(sim, x, y, edge);
+    }
+    const id = exhibit(sim);
+    expect(id).toBeGreaterThan(0);
+    expect(map.elType[map.firstElement(map.index(3, 3))]).toBe(ElementType.SmallScenery);
+    apply(sim, { type: 'placePath', x: 4, y: 4 });
+    expect(exhibit(sim)).toBe(0);
+    apply(sim, { type: 'removePath', x: 4, y: 4 });
+    expect(exhibit(sim)).toBe(id);
+    expect(createRide(sim.world, RideType.BurgerStall, 4, 4)).toBeGreaterThanOrEqual(0);
+    sim.step();
+    expect(exhibit(sim)).toBe(0);
+  });
+
+  it('uses cliffs as boundaries and invalidates on flattening the approach', () => {
+    const sim = zooPark();
+    const { map } = sim.world;
+    for (let y = 0; y <= map.height; y++) {
+      map.vertexHeights[map.vertexIndex(5, y)] = 5;
+      for (let x = 6; x <= map.width; x++) map.vertexHeights[map.vertexIndex(x, y)] = 6;
+    }
+    for (let tile = 0; tile < map.heights.length; tile++) map.refreshTile(tile);
+    for (const [x, y, edge] of [
+      [3, 3, 3],
+      [4, 3, 3],
+      [3, 4, 1],
+      [4, 4, 1],
+      [3, 3, 2],
+      [3, 4, 2],
+    ]) {
+      barrier(sim, x, y, edge);
+    }
+    expect(exhibit(sim)).toBeGreaterThan(0);
+    map.fillFlat(4);
+    sim.step();
+    expect(exhibit(sim)).toBe(0);
+  });
+
+  it('exposes current composition and only exterior paths beside transparent walls', () => {
+    const sim = zooPark();
+    const { map } = sim.world;
+    enclose(sim, 3, 4, BarrierId.Glass);
+    const id = exhibit(sim);
+    const path = map.index(2, 3);
+    expect(sim.world.exhibits.viewingTiles(id)).toEqual([]);
+    apply(sim, { type: 'placePath', x: 2, y: 3 });
+    expect(sim.world.exhibits.viewingTiles(id)).toEqual([path]);
+    const inside = map.index(3, 4);
+    map.terrain[inside] = Surface.Sand;
+    map.waterLevel[inside] = 5;
+    map.refreshTile(inside);
+    expect(sim.world.exhibits.composition(id)).toMatchObject({
+      area: 4,
+      terrain: { [Surface.Sand]: 1 },
+      water: 1,
+    });
+    zoo(sim, { type: 'removeBarrier', x: 2, y: 3, edge: 0 });
+    barrier(sim, 3, 3, 2, BarrierId.Concrete);
+    expect(exhibit(sim)).toBe(id);
+    expect(sim.world.exhibits.viewingTiles(id)).toEqual([]);
+  });
+
+  it('wears barriers to a breach on month boundaries and continues deterministically across a save', () => {
+    function prepare() {
+      const sim = zooPark();
+      enclose(sim);
+      const id = exhibit(sim);
+      expect(id).toBeGreaterThan(0);
+      expect(zoo(sim, { type: 'renameExhibit', exhibitId: id, name: 'Meadow' })).toBe(ZooResult.Ok);
+      sim.world.tick = TICKS_PER_MONTH;
+      sim.step();
+      expect(exhibit(sim)).toBe(id);
+      return sim;
+    }
+    const original = prepare();
+    const id = exhibit(original);
+    const duplicate = prepare();
+    const restored = new Simulation(deserialize(serialize(original.world)));
+    expect(exhibit(restored)).toBe(id);
+    expect(restored.world.exhibitMetadata.get(id)?.name).toBe('Meadow');
+    expect(hashWorld(restored.world)).toBe(hashWorld(original.world));
+    for (let month = 2; month <= 40; month++) {
+      for (const sim of [original, duplicate, restored]) {
+        sim.world.tick = month * TICKS_PER_MONTH;
+        sim.step();
+      }
+    }
+    expect(exhibit(original)).toBe(0);
+    expect(original.world.exhibits.isOpen?.(id)).toBe(true);
+    expect(hashWorld(duplicate.world)).toBe(hashWorld(original.world));
+    expect(hashWorld(restored.world)).toBe(hashWorld(original.world));
+    const reopened = new Simulation(deserialize(serialize(original.world)));
+    expect(reopened.world.exhibits.isOpen?.(id)).toBe(true);
+    expect(hashWorld(reopened.world)).toBe(hashWorld(original.world));
+  });
+});
