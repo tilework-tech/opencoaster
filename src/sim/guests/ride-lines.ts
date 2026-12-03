@@ -1,4 +1,7 @@
 import type { World } from '../core/world';
+import { isShopCategory } from '../rides/ride-operations';
+import { RIDE_CATALOG } from '../rides/ride-types';
+import type { RideType } from '../rides/ride-types';
 import { GuestState } from './guest-store';
 
 /**
@@ -45,5 +48,20 @@ export function recountRideLines(world: World): void {
         lines.approaching[ride]++;
         break;
     }
+  }
+}
+
+/** Removes a waiting guest from the ride's persistent boarding count. */
+export function releaseBoardingPlace(world: World, slot: number): void {
+  const g = world.guests.cols;
+  if (g.state[slot] !== GuestState.Waiting || g.targetRide[slot] < 0) return;
+  const ride = world.rides.idToSlot[g.targetRide[slot]];
+  const r = world.rides.cols;
+  if (
+    ride >= 0 &&
+    r.queueLength[ride] > 0 &&
+    !isShopCategory(RIDE_CATALOG[r.typeId[ride] as RideType]?.category ?? 'facility')
+  ) {
+    r.queueLength[ride]--;
   }
 }
