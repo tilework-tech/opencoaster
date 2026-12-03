@@ -2331,6 +2331,12 @@
   font-weight: 700;
 }
 
+@media (min-width: 700px) {
+  .ui-window[data-panel^='buy-animal'] {
+    max-height: calc(100dvh - var(--y, 60px) - var(--status-h) - 4px);
+  }
+}
+
 @media (max-width: 699px) {
   .coaster-guide {
     margin-bottom: 2px;
