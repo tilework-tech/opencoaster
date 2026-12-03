@@ -271,7 +271,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect(shop.getByText('10 tiles per animal', { exact: true })).toBeVisible();
     await expect(shop.getByText('62 / 100', { exact: true })).toBeVisible();
     await expect(shop.getByText('Recommended barrier strength', { exact: true })).toBeVisible();
-    await expect(shop.getByText(/Giraffe/, { exact: false })).toBeVisible();
+    await expect(shop.getByText('Giraffe, Common ostrich', { exact: true })).toBeVisible();
     await shop.getByRole('button', { name: 'Buy', exact: true }).click();
     await expect(shop.getByRole('status')).toContainText(/closed keeper gate.*path/i);
     await expect(tools.getByRole('button', { name: /Plains zebra/ })).toHaveCount(0);
