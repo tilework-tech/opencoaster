@@ -363,8 +363,8 @@ export class GameUI {
   }
 
   /** Switches tools as if the player had pressed the toolbar button. */
-  selectTool(tool: ToolMode): void {
-    if (tool === 'ride') this.closeConstruction();
+  selectTool(tool: ToolMode, keepRidePicker = false): void {
+    if (tool === 'ride') this.closeConstruction(keepRidePicker ? 'ride-select' : undefined);
     this.chooseTool(tool);
   }
 
@@ -606,8 +606,10 @@ export class GameUI {
     ];
   }
 
-  private closeConstruction(): void {
-    for (const id of [...CONSTRUCTION_WINDOWS, 'construction']) this.windows.close(id);
+  private closeConstruction(except?: string): void {
+    for (const id of [...CONSTRUCTION_WINDOWS, 'construction']) {
+      if (id !== except) this.windows.close(id);
+    }
   }
 
   private dismissMessage(): void {

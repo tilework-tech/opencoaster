@@ -147,7 +147,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   /** Snapshots left in which the prompt is shown again, after the ride feedback line has had its say. */
   let queuePromptRepeats = 0;
 
-  function chooseRideType(type: number): void {
+  function chooseRideType(type: number, keepRidePicker = false): void {
     pendingDesign = null;
     coasterPanel.rideType = type;
     ridePlacement = null;
@@ -161,7 +161,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     builtStallRideId = null;
     builtStallTile = null;
     placementTowerHeight = DEFAULT_TOWER_HEIGHT;
-    gameUi.selectTool('ride');
+    gameUi.selectTool('ride', keepRidePicker);
     const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
     gameUi.setToolStatus(
       isShopCategory(def.category)
@@ -182,7 +182,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       gameUi.setToolStatus(refusal);
       return;
     }
-    chooseRideType(design.rideType);
+    chooseRideType(design.rideType, true);
     pendingDesign = design;
     gameUi.setToolStatus(
       `${design.name} selected (${formatMoney(designCost(design))}). Tap a tile you own for its station; press T to turn it.`,
