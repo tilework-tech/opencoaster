@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCoaster texture comparison</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #10191b; color: #ebf1ef; }
+  body { margin: auto; max-width: 1500px; padding: 2rem clamp(1rem, 3vw, 3rem); }
+  header { border-bottom: 1px solid #3e5350; padding-bottom: 1rem; margin-bottom: 1rem; }
+  h1 { margin: 0 0 1rem; font-size: clamp(1.7rem, 4vw, 2.75rem); }
+  form, label { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+  form { gap: 1rem; }
+  select { padding: .4rem; border: 1px solid #6c837f; border-radius: .25rem; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); gap: 1rem; }
+  figure { margin: 0; border: 1px solid #3e5350; border-radius: .4rem; overflow: hidden; }
+  figcaption { padding: .75rem; background: #1b2a2a; }
+  .frame { overflow: auto; }
+  img { display: block; width: var(--scale, 100%); height: auto; image-rendering: pixelated; }
+  p { color: #b6cac7; }
+</style>
+<header>
+  <h1>OpenCoaster texture comparison</h1>
+  <form>
+    <label>Scene <select id="scene">
+      <option value="biome-slope">Biome slope fixture</option>
+      <option value="starter-park">Starter Park</option>
+      <option value="sandbox">Sandbox</option>
+      <option value="acacia-reserve">Acacia Reserve</option>
+      <option value="juniper-crossing">Juniper Crossing</option>
+    </select></label>
+    <label>Renderer <select id="renderer"><option>WebGL2</option><option>Canvas2D</option></select></label>
+    <label>Image size <input id="scale" type="range" min="50" max="200" value="100"></label>
+  </form>
+</header>
+<p id="detail"></p>
+<main>
+  <figure><figcaption>Before</figcaption><div class="frame"><img id="before" alt="Before the texture fix"></div></figure>
+  <figure><figcaption>After</figcaption><div class="frame"><img id="after" alt="After the texture fix"></div></figure>
+</main>
+<script>
+  const scene = document.querySelector('#scene');
+  const renderer = document.querySelector('#renderer');
+  const size = document.querySelector('#scale');
+  const detail = document.querySelector('#detail');
+  function update() {
+    const fixture = scene.value === 'biome-slope';
+    renderer.disabled = fixture;
+    document.querySelector('#before').src = fixture ? 'biome-slope-before.png' : `live-before-${renderer.value}-${scene.value}.png`;
+    document.querySelector('#after').src = fixture ? 'biome-slope-after.png' : `local-after-${renderer.value}-${scene.value}.png`;
+    detail.textContent = fixture ? 'The fixture shows a fully raised tile and a one-corner slope for each renderer. WebGL2 is above Canvas2D.' : 'The existing live release is on the left. The repaired production build is on the right.';
+    document.documentElement.style.setProperty('--scale', `${size.value}%`);
+  }
+  document.querySelector('form').addEventListener('input', update);
+  update();
+</script>
+</html>
