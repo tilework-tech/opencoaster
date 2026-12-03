@@ -59,6 +59,8 @@ export interface SpriteGhost {
   width?: number;
   height?: number;
   tone: 'ok' | 'refused';
+  /** Edge previews stay visible over the wall they would replace or that blocks them. */
+  edgeWall?: true;
 }
 
 export interface Camera {

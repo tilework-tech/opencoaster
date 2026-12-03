@@ -624,7 +624,7 @@ void main() {
     outColor.rgb *= vTerrainShade;
   if (vGhost > 0.5) {
     outColor.a *= ${glslFloat(GHOST_ALPHA)};
-    if (vGhost > 1.5 && vGhost < 2.5) outColor.rgb = mix(outColor.rgb, vec3(0.9, 0.16, 0.14), 0.6);
+    if (vGhost == 2.0 || vGhost == 4.0) outColor.rgb = mix(outColor.rgb, vec3(0.9, 0.16, 0.14), 0.6);
   }
   if (vGridlines > 0.5 && vMeshMode > 0.5 && vMeshMode < 1.5) {
     vec2 edge = min(vTileUv, 1.0 - vTileUv);
@@ -2649,6 +2649,8 @@ export class WebGL2Renderer implements Renderer {
       const [spriteName, frameSuffix] = ghost.sprite.split('#');
       const entry = spritePages.resolve(spriteName!);
       const frame = entry?.frames[Number(frameSuffix ?? 0)] ?? entry?.frames[0];
+      // A lazy wall atlas can arrive after the placement check. Wait for the actual edge art.
+      if (ghost.edgeWall && (!frame || !this.pageTextures.has(frame.page))) continue;
       project(worldX, worldY, z, map.width, map.height, camera.rotation, this.projected);
       if (
         !inViewport(
@@ -2662,7 +2664,8 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
-      this.ghostMode = ghost.tone === 'refused' ? 2 : 1;
+      // Overlapping walls have their own per-pixel depth, which could hide the exact edge preview.
+      this.ghostMode = (ghost.tone === 'refused' ? 2 : 1) + (ghost.edgeWall ? 2 : 0);
       this.append(
         worldX,
         worldY,

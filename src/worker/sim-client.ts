@@ -1,6 +1,7 @@
 import type { Command } from '../sim/core/commands';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
+import type { WallPlacement, WallPreview } from '../sim/map/wall-preview';
 import { SceneryResult } from '../sim/map/scenery';
 import type {
   InitMessage,
@@ -31,6 +32,7 @@ export class SimClient {
   private pending: PendingRequest[] = [];
   private previews = new Map<number, (pieces: PathPiecePreview[]) => void>();
   private sceneryPreviews = new Map<number, (result: SceneryResult) => void>();
+  private wallPreviews = new Map<number, (walls: WallPreview[]) => void>();
   private nextPreviewId = 1;
   private nextPeerRequest = 0;
   private peerPreviews = new Map<number, (reply: PreviewReply) => void>();
@@ -70,6 +72,8 @@ export class SimClient {
     for (const request of this.pending.splice(0)) request.reject(err);
     this.previews.clear();
     this.sceneryPreviews.clear();
+    for (const resolve of this.wallPreviews.values()) resolve([]);
+    this.wallPreviews.clear();
     this.peerPreviews.clear();
     this.peerCommands.clear();
   }
@@ -98,6 +102,10 @@ export class SimClient {
       case 'pathPreview':
         this.previews.get(msg.id)?.(msg.pieces);
         this.previews.delete(msg.id);
+        break;
+      case 'wallPreview':
+        this.wallPreviews.get(msg.id)?.(msg.walls);
+        this.wallPreviews.delete(msg.id);
         break;
       case 'scenerySpotPreview':
         this.sceneryPreviews.get(msg.id)?.(msg.result);
@@ -204,6 +212,8 @@ export class SimClient {
     for (const resolve of this.sceneryPreviews.values()) resolve(SceneryResult.Invalid);
     this.previews.clear();
     this.sceneryPreviews.clear();
+    for (const resolve of this.wallPreviews.values()) resolve([]);
+    this.wallPreviews.clear();
     this.clearLandPreview();
     this.clearAreaPreview();
   }
@@ -329,6 +339,18 @@ export class SimClient {
       if (this.remoteInput)
         setTimeout(() => {
           if (this.sceneryPreviews.delete(id)) resolve(SceneryResult.Invalid);
+        }, 2_500);
+    });
+  }
+  /** What each edge would look like if the current wall or Zoo tool were released now. */
+  previewWalls(placements: WallPlacement[]): Promise<WallPreview[]> {
+    const id = this.nextPreviewId++;
+    return new Promise((resolve) => {
+      this.wallPreviews.set(id, resolve);
+      this.input({ type: 'previewWalls', id, placements });
+      if (this.remoteInput)
+        setTimeout(() => {
+          if (this.wallPreviews.delete(id)) resolve([]);
         }, 2_500);
     });
   }

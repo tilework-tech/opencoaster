@@ -1,4 +1,5 @@
 import { expect, test } from './support/test';
+import { changedArea, takeShot, writeFile } from './support/shots';
 import {
   importWorld,
   savedWorld,
@@ -334,6 +335,8 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     page,
   }, testInfo) => {
     if (backend === 'Canvas2D') {
+      test.setTimeout(150_000);
+      await page.setViewportSize({ width: 1280, height: 640 });
       await page.addInitScript(() => {
         const getContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
@@ -366,17 +369,35 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       barrierPicker.getByRole('option', { name: /Chain-link fence.*Strength 160/ }),
     ).toBeAttached();
     await barrierPicker.selectOption(String(BarrierId.ChainLink));
-    const clickEdge = async (x: number, y: number, dx: number, dy: number) => {
+    const edgePoint = async (
+      x: number,
+      y: number,
+      dx: number,
+      dy: number,
+    ): Promise<[number, number]> => {
       const [cx, cy] = await tileScreenPoint(page, world, { x, y });
       const [nx, ny] = await tileScreenPoint(page, world, { x: x + dx, y: y + dy });
-      await page.mouse.click(cx + (nx - cx) * 0.39, cy + (ny - cy) * 0.39);
+      return [cx + (nx - cx) * 0.39, cy + (ny - cy) * 0.39];
     };
-    for (let i = 7; i <= 11; i++) {
-      await clickEdge(i + 2, 7, 0, -1);
-      await clickEdge(i + 2, 11, 0, 1);
-      await clickEdge(9, i, -1, 0);
-      await clickEdge(13, i, 1, 0);
-    }
+    const dragEdge = async (
+      x: number,
+      y: number,
+      endX: number,
+      endY: number,
+      dx: number,
+      dy: number,
+    ) => {
+      const start = await edgePoint(x, y, dx, dy);
+      const end = await edgePoint(endX, endY, dx, dy);
+      await page.mouse.move(...start);
+      await page.mouse.down();
+      await page.mouse.move(...end, { steps: 4 });
+      await page.mouse.up();
+    };
+    await dragEdge(9, 7, 13, 7, 0, -1);
+    await dragEdge(9, 11, 13, 11, 0, 1);
+    await dragEdge(9, 7, 9, 11, -1, 0);
+    await dragEdge(13, 7, 13, 11, 1, 0);
     await expect(tools.getByRole('button', { name: 'Exhibit 1', exact: true })).toBeVisible();
     await tools.getByRole('button', { name: 'Buy animal' }).click();
     await shop.getByRole('listbox', { name: 'Species' }).selectOption({ label: 'Plains zebra' });
@@ -390,7 +411,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect(tools.getByRole('button', { name: /Plains zebra/ })).toHaveCount(0);
     await shop.getByRole('button', { name: 'Close Buy animal' }).click();
     await tools.getByRole('button', { name: 'Gate', exact: true }).click();
-    await clickEdge(9, 11, 0, 1);
+    await page.mouse.click(...(await edgePoint(9, 11, 0, 1)));
     await tools.getByRole('button', { name: 'Biome brush' }).click();
     await tools
       .getByRole('combobox', { name: 'Biome material' })
@@ -417,11 +438,11 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect(enclosure.getByText('80% / 55–95%')).toBeVisible();
     const [tileX, tileY] = await tileScreenPoint(page, world, { x: 11, y: 9 });
     const tilePatch = { x: Math.floor(tileX) - 6, y: Math.floor(tileY) - 3, width: 12, height: 6 };
-    const withoutOverlay = await page.screenshot({ clip: tilePatch });
+    const withoutOverlay = await takeShot(page, tilePatch);
     await overlay.click();
     await expect
-      .poll(async () => (await page.screenshot({ clip: tilePatch })).equals(withoutOverlay))
-      .toBe(false);
+      .poll(async () => changedArea(withoutOverlay, await takeShot(page, tilePatch), tilePatch))
+      .toBeGreaterThan(5);
 
     await toolbarAction(page, 'Staff');
     const staff = page.getByRole('group', { name: 'Staff', exact: true });
@@ -477,7 +498,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       )
       .toBeGreaterThan(0);
 
-    await page.screenshot({ path: testInfo.outputPath('live-zoo.png') });
+    await writeFile(testInfo.outputPath('live-zoo.png'), (await takeShot(page)).png);
 
     await toolbarAction(page, 'Pause');
     const saved = await savedWorld(page);

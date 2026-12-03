@@ -482,7 +482,12 @@ export interface ScenerySpot {
  * Judges a `placeScenery` command without changing the map: the placement rules first, then whether
  * the world's cash covers the item. Matches what the command does when it is applied.
  */
-export function previewScenery(w: World, spot: ScenerySpot): SceneryResult {
+export function previewScenery(
+  w: World,
+  spot: ScenerySpot,
+  cash = w.economy.cash,
+  occupancy = () => worldOccupancies(w),
+): SceneryResult {
   const item = SCENERY_BY_ID[spot.item];
   if (!item) return SceneryResult.Invalid;
   if (!sceneryResearchAvailable(w.research, spot.item)) return SceneryResult.ResearchRequired;
@@ -500,8 +505,8 @@ export function previewScenery(w: World, spot: ScenerySpot): SceneryResult {
     name: item.name,
     edgeMask: item.edgeWall ? 1 << spot.rotation : undefined,
   }));
-  if (firstOccupancyBlocker(candidates, worldOccupancies(w))) return SceneryResult.Blocked;
-  return canAfford(w, item.priceCents) ? SceneryResult.Ok : SceneryResult.InsufficientFunds;
+  if (firstOccupancyBlocker(candidates, occupancy())) return SceneryResult.Blocked;
+  return cash >= item.priceCents ? SceneryResult.Ok : SceneryResult.InsufficientFunds;
 }
 
 /** What one footpath piece in a previewed run would be, once the run is laid. */

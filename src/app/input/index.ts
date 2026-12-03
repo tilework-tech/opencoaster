@@ -48,6 +48,7 @@ export interface PlacementHover {
   tile: [number, number];
   clientX: number;
   clientY: number;
+  shiftKey?: boolean;
 }
 
 export interface CameraInputDependencies {
@@ -165,6 +166,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     const onButton = event.target instanceof HTMLButtonElement;
     if (!deps.gameActive() || deps.overlayOpen()) return;
     keys.add(event.key.toLowerCase());
+    if (event.key === 'Shift') refreshHoverModifier(event.shiftKey);
     if (event.ctrlKey && event.key.toLowerCase() === 's' && !typing) {
       event.preventDefault();
       downloadScreenshot();
@@ -184,7 +186,11 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     if (event.repeat && event.key !== 'PageUp' && event.key !== 'PageDown') return;
     if (gameUi.handleShortcut(event)) event.preventDefault();
   });
-  window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
+  window.addEventListener('keyup', (event) => {
+    keys.delete(event.key.toLowerCase());
+    if (event.key === 'Shift' && deps.gameActive() && !deps.overlayOpen())
+      refreshHoverModifier(event.shiftKey);
+  });
   window.addEventListener('blur', () => keys.clear());
 
   const wheelStep = 60;
@@ -345,9 +351,14 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       else if (tool === 'clear' || tool === 'water') deps.areaTools[tool].hover(clientX, clientY);
     }
     if (tool === 'track') coasterPanel.setHover(tile);
-    if (tool === 'track' || tool === 'ride' || tool === 'scenery')
-      deps.setPlacementHover(tile ? { tile, clientX, clientY } : null);
+    deps.setPlacementHover(tile ? { tile, clientX, clientY, shiftKey } : null);
     deps.setBuildHover(tile, clientX, clientY, shiftKey);
+  }
+
+  function refreshHoverModifier(shiftKey: boolean): void {
+    if (!hoverPointer || hoverPointer.shiftKey === shiftKey) return;
+    hoverPointer.shiftKey = shiftKey;
+    updateHover(hoverPointer.clientX, hoverPointer.clientY, shiftKey, true);
   }
 
   deps.registerRefreshHover(() => {
@@ -366,7 +377,10 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
   canvas.addEventListener('pointerup', (event) => {
     pointerInput.pointerUp(pointerSample(event));
   });
-  canvas.addEventListener('pointercancel', (event) => pointerInput.pointerCancel(event.pointerId));
+  canvas.addEventListener('pointercancel', (event) => {
+    pointerInput.pointerCancel(event.pointerId);
+    deps.setPlacementHover(null);
+  });
   canvas.addEventListener('pointerleave', (event) => {
     hoverPointer = null;
     deps.clearObjectHover();

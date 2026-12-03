@@ -1,4 +1,4 @@
-import type { Camera, Renderer } from '../../render/renderer';
+import type { Camera, MapData, Renderer } from '../../render/renderer';
 import { pickTile } from '../../render/projection';
 import type { GameUI, GuestSelection, ToolMode } from '../../ui/game-ui';
 import type { SimClient } from '../../worker/sim-client';
@@ -32,6 +32,9 @@ import type { ObjectPickTarget } from '../../input/object-picking';
 import { drawHeldSprite, drawSpriteOutline, heldLiftPixels, hoverGroup } from './object-overlay';
 import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
 import { barrierAction, biomeAction, gateAction, isZooTool } from './zoo-tools';
+import type { PlacementHover } from '../input';
+import type { WallPlacement } from '../../sim/map/wall-preview';
+import type { BarrierAction } from '../../sim/zoo/barrier-actions';
 import type { ZooAction } from '../../sim/zoo/commands';
 import { zooView } from '../../ui/zoo-data';
 
@@ -102,7 +105,10 @@ export function createToolController(deps: ToolControllerDependencies) {
   let wallDragLast: Tile | null = null;
   let wallDragEdge = 0;
   let biomeDrag: { start: Tile; end: Tile } | null = null;
-  let wallIsBarrier = false;
+  let wallDragTool: ToolMode | null = null;
+  let wallHover: PlacementHover | null = null;
+  let wallHoverEdge = 0;
+  let cachedWallPreview: { key: string; map: MapData; placements: WallPlacement[] } | null = null;
   let removeBarrierDrag = false;
   let dropMarker: HTMLDivElement | null = null;
   let dropShadow: HTMLDivElement | null = null;
@@ -426,6 +432,86 @@ export function createToolController(deps: ToolControllerDependencies) {
     deps.sim.command({ type: 'zoo', action });
   }
 
+  function wallEdgeAt(tile: Tile, clientX: number, clientY: number): number {
+    const rect = deps.canvas.getBoundingClientRect();
+    return nearestWallEdge(
+      clientX - rect.left,
+      clientY - rect.top,
+      deps.sim.map!,
+      deps.camera,
+      rect,
+      tile.x,
+      tile.y,
+    );
+  }
+
+  function wallAction(
+    tool: ToolMode,
+    tile: Tile,
+    edge: number,
+    remove: boolean,
+  ): WallPlacement | Extract<BarrierAction, { type: 'removeBarrier' }> | null {
+    const settings = deps.gameUi.zooTools;
+    if (tool === 'zoo-barrier') return barrierAction(tile, edge, settings, remove);
+    if (tool === 'zoo-gate') return gateAction(tile, edge, settings.gate);
+    const item = deps.sceneryItem();
+    return {
+      type: 'placeScenery',
+      ...tile,
+      item,
+      rotation: edge,
+      z: elevatedSceneryBase(deps.sim.map, tile.x, tile.y, item, deps.sceneryHeight()),
+    };
+  }
+
+  function previewWallPlacements(hover: PlacementHover | null): WallPlacement[] | null {
+    const tool = deps.selectedTool();
+    const dragging = wallDragTool === tool;
+    const map = deps.sim.map;
+    if (!map || (!dragging && !hover)) return null;
+    if (tool === 'scenery') {
+      if (!dragging || !isWallScenery(deps.sceneryItem()) || deps.alternate()) return null;
+    } else if (
+      !deps.sim.latest?.scenario.zooEnabled ||
+      (tool !== 'zoo-barrier' && tool !== 'zoo-gate')
+    )
+      return null;
+    const settings = deps.gameUi.zooTools;
+    if (
+      tool === 'zoo-barrier' &&
+      (settings.removeBarrier ||
+        (dragging ? removeBarrierDrag : hover?.shiftKey || deps.alternate()) ||
+        settings.barrierId === null)
+    )
+      return null;
+    if (tool === 'zoo-gate' && settings.gate === 'remove') return null;
+
+    const tile = hover && { x: hover.tile[0], y: hover.tile[1] };
+    if (!dragging && hover !== wallHover) {
+      wallHover = hover;
+      wallHoverEdge = wallEdgeAt(tile!, hover!.clientX, hover!.clientY);
+    }
+    const edge = dragging ? wallDragEdge : wallHoverEdge;
+    const key = [
+      tool,
+      edge,
+      dragging ? wallDragTiles.size : `${tile!.x}:${tile!.y}`,
+      deps.sceneryItem(),
+      deps.sceneryHeight(),
+      settings.barrierId,
+      settings.gate,
+    ].join(':');
+    if (cachedWallPreview?.key !== key || cachedWallPreview.map !== map) {
+      const placements = [];
+      for (const point of dragging ? wallDragTiles.values() : [tile!]) {
+        const action = wallAction(tool, point, edge, false);
+        if (action && action.type !== 'removeBarrier') placements.push(action);
+      }
+      cachedWallPreview = { key, map, placements };
+    }
+    return cachedWallPreview.placements;
+  }
+
   const wallDrag = {
     start(clientX: number, clientY: number, shiftKey: boolean): boolean {
       const tool = deps.selectedTool();
@@ -440,20 +526,12 @@ export function createToolController(deps: ToolControllerDependencies) {
         biomeDrag = { start: tile, end: tile };
         return true;
       }
-      wallIsBarrier = tool === 'zoo-barrier';
+      if (tool === 'zoo-gate' && deps.gameUi.zooTools.gate === 'remove') return false;
+      wallDragTool = tool;
+      cachedWallPreview = null;
       removeBarrierDrag = shiftKey || deps.alternate();
-      const rect = deps.canvas.getBoundingClientRect();
       wallDragEdge =
-        (wallIsBarrier ? null : deps.sceneryEdge()) ??
-        nearestWallEdge(
-          clientX - rect.left,
-          clientY - rect.top,
-          map,
-          deps.camera,
-          { width: rect.width, height: rect.height },
-          tile.x,
-          tile.y,
-        );
+        (tool === 'scenery' ? deps.sceneryEdge() : null) ?? wallEdgeAt(tile, clientX, clientY);
       wallDragTiles = new Map([[`${tile.x}:${tile.y}`, tile]]);
       wallDragLast = tile;
       return true;
@@ -480,30 +558,15 @@ export function createToolController(deps: ToolControllerDependencies) {
     end(): void {
       if (biomeDrag && deps.selectedTool() === 'zoo-biome')
         sendZoo(biomeAction(biomeDrag.start, biomeDrag.end, deps.gameUi.zooTools.material));
-      if (wallIsBarrier && deps.selectedTool() === 'zoo-barrier') {
+      const tool = deps.selectedTool();
+      if (wallDragTool === tool && (tool !== 'scenery' || isWallScenery(deps.sceneryItem()))) {
         for (const tile of wallDragTiles.values()) {
-          const action = barrierAction(tile, wallDragEdge, deps.gameUi.zooTools, removeBarrierDrag);
-          sendZoo(action);
+          const action = wallAction(tool, tile, wallDragEdge, removeBarrierDrag);
+          if (action?.type === 'placeScenery') deps.sim.command(action);
+          else sendZoo(action);
           if (!action) break;
         }
-      }
-      if (!wallIsBarrier && deps.selectedTool() === 'scenery') {
-        for (const tile of wallDragTiles.values())
-          deps.sim.command({
-            type: 'placeScenery',
-            x: tile.x,
-            y: tile.y,
-            item: deps.sceneryItem(),
-            rotation: wallDragEdge,
-            z: elevatedSceneryBase(
-              deps.sim.map,
-              tile.x,
-              tile.y,
-              deps.sceneryItem(),
-              deps.sceneryHeight(),
-            ),
-          });
-        if (wallDragTiles.size)
+        if (tool === 'scenery')
           deps.gameUi.setToolStatus(`Wall run placement requested · ${wallDragTiles.size} tiles.`);
       }
       wallDrag.cancel();
@@ -512,7 +575,8 @@ export function createToolController(deps: ToolControllerDependencies) {
       biomeDrag = null;
       wallDragTiles.clear();
       wallDragLast = null;
-      wallIsBarrier = false;
+      wallDragTool = null;
+      cachedWallPreview = null;
       removeBarrierDrag = false;
     },
   };
@@ -630,12 +694,9 @@ export function createToolController(deps: ToolControllerDependencies) {
         if (selectedTool === 'zoo-biome') {
           sendZoo(biomeAction(position, position, settings.material));
         } else {
-          const edge = nearestWallEdge(localX, localY, map, deps.camera, rect, x, y);
-          sendZoo(
-            selectedTool === 'zoo-barrier'
-              ? barrierAction(position, edge, settings, shiftKey || deps.alternate())
-              : gateAction(position, edge, settings.gate),
-          );
+          const edge = wallEdgeAt(position, clientX, clientY);
+          const action = wallAction(selectedTool, position, edge, shiftKey || deps.alternate());
+          if (action?.type !== 'placeScenery') sendZoo(action);
         }
       } else if (selectedTool === 'land') deps.land.tap(clientX, clientY, shiftKey);
       else if (selectedTool === 'clear' || selectedTool === 'water')
@@ -885,6 +946,8 @@ export function createToolController(deps: ToolControllerDependencies) {
     clearObjectHover,
     pathDrag,
     wallDrag,
+    hasWallDrag: () => wallDragTool === deps.selectedTool(),
+    previewWallPlacements,
     beginPersonMove,
     personDragStart,
     personDragMove,
