@@ -126,7 +126,8 @@ export class NewsTracker {
     for (const award of snapshot.parkNews) {
       const key = `${award.tick}:${award.awardId}`;
       awardKeys.add(key);
-      if (this.primed && !this.awardKeys.has(key)) say('award', award.text);
+      if (this.primed && !this.awardKeys.has(key))
+        say(award.awardId < 0 ? 'park' : 'award', award.text);
     }
     this.awardKeys = awardKeys;
 

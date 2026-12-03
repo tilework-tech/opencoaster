@@ -1,3 +1,6 @@
+import { TICKS_PER_MONTH } from '../economy/calendar';
+import { ANIMAL_PRESENTATIONS } from './animal-presentation';
+import { Biome } from './biomes';
 import type { HabitatRequirements } from './habitat';
 
 export type AnimalNeed =
@@ -12,6 +15,8 @@ export interface SpeciesDef {
   readonly diet: 'herbivore' | 'omnivore' | 'carnivore';
   readonly needsDecay: Readonly<Record<AnimalNeed, number>>;
   readonly habitat: HabitatRequirements;
+  readonly swims: boolean;
+  readonly power: number;
   readonly groupSize: readonly [min: number, max: number];
   readonly barrier: {
     readonly strength: number;
@@ -30,3 +35,344 @@ export interface SpeciesDef {
   readonly spriteKey: string;
   readonly callVoice: string;
 }
+
+const SAVANNA_GRASS = 13;
+const RAINFOREST_FLOOR = 14;
+const TUNDRA_SNOW = 15;
+const DESERT_SAND = 16;
+const WETLAND_MUD = 17;
+
+const decayByDiet = {
+  herbivore: {
+    hunger: 5,
+    thirst: 6,
+    rest: 4,
+    social: 4,
+    space: 4,
+    privacy: 4,
+    enrichment: 4,
+    health: 8,
+  },
+  omnivore: {
+    hunger: 5,
+    thirst: 5,
+    rest: 4,
+    social: 4,
+    space: 4,
+    privacy: 4,
+    enrichment: 5,
+    health: 8,
+  },
+  carnivore: {
+    hunger: 6,
+    thirst: 5,
+    rest: 5,
+    social: 4,
+    space: 4,
+    privacy: 5,
+    enrichment: 5,
+    health: 9,
+  },
+} satisfies Record<SpeciesDef['diet'], SpeciesDef['needsDecay']>;
+
+type SpeciesTuning = Omit<
+  SpeciesDef,
+  | 'id'
+  | 'key'
+  | 'name'
+  | 'spriteKey'
+  | 'callVoice'
+  | 'needsDecay'
+  | 'compatibilityMask'
+  | 'gestationTicks'
+  | 'lifespanDays'
+  | 'maturityAgeDays'
+  | 'researchCategory'
+> & {
+  name?: string;
+  compatibleWith?: readonly number[];
+  gestationMonths: number;
+  lifespanYears: number;
+  maturityYears: number;
+};
+
+function species(id: number, tuning: SpeciesTuning): SpeciesDef {
+  const { compatibleWith = [], gestationMonths, lifespanYears, maturityYears, ...traits } = tuning;
+  const presentation = ANIMAL_PRESENTATIONS[id];
+  let compatibilityMask = 1 << id;
+  for (const other of compatibleWith) compatibilityMask |= 1 << other;
+  return {
+    id,
+    key: presentation.spriteKey,
+    name: tuning.name ?? presentation.name,
+    spriteKey: presentation.spriteKey,
+    callVoice: presentation.callVoice,
+    ...traits,
+    needsDecay: decayByDiet[traits.diet],
+    compatibilityMask,
+    gestationTicks: gestationMonths * TICKS_PER_MONTH,
+    lifespanDays: Math.round(lifespanYears * 365),
+    maturityAgeDays: Math.round(maturityYears * 365),
+    researchCategory: 0,
+  };
+}
+
+function habitat(
+  tilesPerAnimal: number,
+  terrain: HabitatRequirements['terrain'],
+  foliage: HabitatRequirements['foliage'],
+  water: HabitatRequirements['water'],
+  rocksMin = 0,
+): HabitatRequirements {
+  return { tilesPerAnimal, terrain, foliage, water, rocksMin, shelterPerAnimal: 1 };
+}
+
+/** Catalog order follows the published animal art and audio IDs. */
+export const SPECIES_CATALOG: readonly SpeciesDef[] = [
+  species(0, {
+    size: 'large',
+    diet: 'carnivore',
+    swims: false,
+    power: 115,
+    popularity: 92,
+    habitat: habitat(
+      15,
+      { [SAVANNA_GRASS]: [500, 900] },
+      { [Biome.Savanna]: [100, 350] },
+      [20, 160],
+      2,
+    ),
+    groupSize: [2, 7],
+    barrier: { strength: 150, height: 3, climbProof: true },
+    lifespanYears: 18,
+    maturityYears: 3,
+    gestationMonths: 4,
+    litterSize: [1, 4],
+    price: 125_000,
+    monthlyFoodCost: 3500,
+  }),
+  species(1, {
+    name: 'Plains zebra',
+    size: 'medium',
+    diet: 'herbivore',
+    swims: false,
+    power: 65,
+    popularity: 62,
+    habitat: habitat(
+      10,
+      { [SAVANNA_GRASS]: [550, 950] },
+      { [Biome.Savanna]: [50, 300] },
+      [20, 140],
+    ),
+    groupSize: [2, 10],
+    barrier: { strength: 95, height: 2, climbProof: false },
+    compatibleWith: [3, 10],
+    lifespanYears: 23,
+    maturityYears: 3,
+    gestationMonths: 12,
+    litterSize: [1, 1],
+    price: 55_000,
+    monthlyFoodCost: 1900,
+  }),
+  species(2, {
+    name: 'African savanna elephant',
+    size: 'large',
+    diet: 'herbivore',
+    swims: true,
+    power: 210,
+    popularity: 100,
+    habitat: habitat(
+      28,
+      { [SAVANNA_GRASS]: [400, 850] },
+      { [Biome.Savanna]: [80, 400] },
+      [80, 280],
+    ),
+    groupSize: [2, 6],
+    barrier: { strength: 240, height: 3, climbProof: false },
+    lifespanYears: 63,
+    maturityYears: 12,
+    gestationMonths: 22,
+    litterSize: [1, 1],
+    price: 210_000,
+    monthlyFoodCost: 6500,
+  }),
+  species(3, {
+    size: 'large',
+    diet: 'herbivore',
+    swims: false,
+    power: 100,
+    popularity: 86,
+    habitat: habitat(
+      18,
+      { [SAVANNA_GRASS]: [500, 900] },
+      { [Biome.Savanna]: [160, 480] },
+      [20, 130],
+    ),
+    groupSize: [2, 8],
+    barrier: { strength: 125, height: 3, climbProof: false },
+    compatibleWith: [1, 10],
+    lifespanYears: 25,
+    maturityYears: 4,
+    gestationMonths: 15,
+    litterSize: [1, 1],
+    price: 105_000,
+    monthlyFoodCost: 3900,
+  }),
+  species(4, {
+    name: 'American bison',
+    size: 'large',
+    diet: 'herbivore',
+    swims: false,
+    power: 145,
+    popularity: 70,
+    habitat: habitat(16, { 0: [350, 950] }, { [Biome.Tundra]: [0, 220] }, [20, 120]),
+    groupSize: [2, 12],
+    barrier: { strength: 175, height: 2, climbProof: false },
+    lifespanYears: 22,
+    maturityYears: 3,
+    gestationMonths: 9,
+    litterSize: [1, 1],
+    price: 77_000,
+    monthlyFoodCost: 3300,
+  }),
+  species(5, {
+    size: 'large',
+    diet: 'herbivore',
+    swims: true,
+    power: 125,
+    popularity: 67,
+    habitat: habitat(
+      18,
+      { [WETLAND_MUD]: [180, 600] },
+      { [Biome.Wetland]: [150, 650] },
+      [130, 400],
+    ),
+    groupSize: [1, 3],
+    barrier: { strength: 155, height: 2, climbProof: false },
+    lifespanYears: 18,
+    maturityYears: 2,
+    gestationMonths: 8,
+    litterSize: [1, 2],
+    price: 80_000,
+    monthlyFoodCost: 3200,
+  }),
+  species(6, {
+    size: 'large',
+    diet: 'omnivore',
+    swims: true,
+    power: 160,
+    popularity: 88,
+    habitat: habitat(
+      22,
+      { [WETLAND_MUD]: [120, 550] },
+      { [Biome.Wetland]: [180, 680] },
+      [70, 250],
+      3,
+    ),
+    groupSize: [1, 4],
+    barrier: { strength: 200, height: 3, climbProof: true },
+    lifespanYears: 25,
+    maturityYears: 5,
+    gestationMonths: 7,
+    litterSize: [1, 3],
+    price: 120_000,
+    monthlyFoodCost: 4200,
+  }),
+  species(7, {
+    size: 'medium',
+    diet: 'carnivore',
+    swims: true,
+    power: 85,
+    popularity: 76,
+    habitat: habitat(
+      10,
+      { [RAINFOREST_FLOOR]: [250, 750] },
+      { [Biome.Wetland]: [120, 450] },
+      [30, 180],
+      2,
+    ),
+    groupSize: [2, 9],
+    barrier: { strength: 115, height: 2, climbProof: true },
+    lifespanYears: 15,
+    maturityYears: 2,
+    gestationMonths: 2,
+    litterSize: [2, 5],
+    price: 65_000,
+    monthlyFoodCost: 2100,
+  }),
+  species(8, {
+    size: 'small',
+    diet: 'omnivore',
+    swims: false,
+    power: 45,
+    popularity: 48,
+    habitat: habitat(
+      6,
+      { [RAINFOREST_FLOOR]: [220, 780] },
+      { [Biome.Rainforest]: [140, 520] },
+      [20, 180],
+      1,
+    ),
+    groupSize: [1, 6],
+    barrier: { strength: 70, height: 2, climbProof: true },
+    lifespanYears: 12,
+    maturityYears: 1,
+    gestationMonths: 2,
+    litterSize: [2, 4],
+    price: 29_000,
+    monthlyFoodCost: 1000,
+  }),
+  species(9, {
+    size: 'medium',
+    diet: 'carnivore',
+    swims: false,
+    power: 100,
+    popularity: 95,
+    habitat: habitat(17, { [TUNDRA_SNOW]: [430, 900] }, { [Biome.Tundra]: [0, 200] }, [20, 130], 5),
+    groupSize: [1, 4],
+    barrier: { strength: 145, height: 4, climbProof: true },
+    lifespanYears: 19,
+    maturityYears: 3,
+    gestationMonths: 3,
+    litterSize: [1, 3],
+    price: 150_000,
+    monthlyFoodCost: 3000,
+  }),
+  species(10, {
+    name: 'Common ostrich',
+    size: 'medium',
+    diet: 'omnivore',
+    swims: false,
+    power: 70,
+    popularity: 56,
+    habitat: habitat(11, { [DESERT_SAND]: [280, 780] }, { [Biome.Desert]: [40, 250] }, [20, 140]),
+    groupSize: [2, 10],
+    barrier: { strength: 95, height: 2, climbProof: false },
+    compatibleWith: [1, 3],
+    lifespanYears: 40,
+    maturityYears: 3,
+    gestationMonths: 2,
+    litterSize: [1, 4],
+    price: 43_000,
+    monthlyFoodCost: 1500,
+  }),
+  species(11, {
+    name: 'Adélie penguin',
+    size: 'small',
+    diet: 'carnivore',
+    swims: true,
+    power: 25,
+    popularity: 82,
+    habitat: habitat(5, { [TUNDRA_SNOW]: [220, 650] }, { [Biome.Tundra]: [0, 130] }, [260, 650], 3),
+    groupSize: [3, 16],
+    barrier: { strength: 45, height: 1, climbProof: false },
+    lifespanYears: 18,
+    maturityYears: 4,
+    gestationMonths: 1,
+    litterSize: [1, 2],
+    price: 41_000,
+    monthlyFoodCost: 1550,
+  }),
+];
+
+export const SPECIES_BY_ID: Readonly<Partial<Record<number, SpeciesDef>>> = SPECIES_CATALOG;

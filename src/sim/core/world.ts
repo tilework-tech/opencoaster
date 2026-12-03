@@ -1,4 +1,6 @@
 import { AnimalStore } from '../zoo/animal-store';
+import { SPECIES_BY_ID } from '../zoo/species';
+import type { SpeciesDef } from '../zoo/species';
 import { EMPTY_EXHIBIT_INDEX, ExhibitMetadataStore } from '../zoo/exhibits';
 import type { ExhibitIndex } from '../zoo/exhibits';
 import { Prng } from './prng';
@@ -56,6 +58,7 @@ export class World {
   readonly animals = new AnimalStore();
   exhibits: ExhibitIndex = EMPTY_EXHIBIT_INDEX;
   readonly exhibitMetadata = new ExhibitMetadataStore();
+  zooSpecies: Readonly<Partial<Record<number, Pick<SpeciesDef, 'popularity'>>>> = SPECIES_BY_ID;
   /** Player-given staff names by stable staff id; not simulated, saved with the game. */
   readonly staffNames = new Map<number, string>();
   /** Per-tile grass overgrowth and flower-bed state (see staff/grounds.ts). */

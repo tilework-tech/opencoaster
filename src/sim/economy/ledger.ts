@@ -14,6 +14,10 @@ export enum LedgerCategory {
   Marketing,
   Research,
   Interest,
+  Donations,
+  AnimalPurchase,
+  AnimalFood,
+  KeeperWages,
   COUNT,
 }
 
