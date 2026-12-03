@@ -723,6 +723,8 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
     const exhibitId = choiceId(destination);
     if (exhibitId !== null) submit(ctx, { type: 'captureAnimal', animalId, exhibitId });
   });
+  destination.parentElement!.hidden = capture.hidden = true;
+  capture.disabled = true;
   pane.append(capture);
   return {
     update(snapshot) {
