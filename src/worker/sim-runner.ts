@@ -291,6 +291,7 @@ export class SimRunner {
       [
         data.heights.buffer as ArrayBuffer,
         data.surface.buffer as ArrayBuffer,
+        data.terrain.buffer as ArrayBuffer,
         data.slope.buffer as ArrayBuffer,
         data.waterLevel.buffer as ArrayBuffer,
         data.ownership.buffer as ArrayBuffer,

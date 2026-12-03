@@ -1,7 +1,6 @@
 import type { TileMap } from '../map/tile-map';
-import { ElementType, Surface } from '../map/tile-map';
+import { Surface } from '../map/tile-map';
 import { DIR_DX, DIR_DY } from './directions';
-import { isWallScenery, type SceneryItem } from '../map/scenery';
 
 /**
  * The footpath graph as the pathfinder sees it. Tiles are row-major (`y * width + x`); layered
@@ -57,7 +56,7 @@ export class TileMapPathGraph implements PathGraph {
   }
 
   get pathVersion(): number {
-    return versions.get(this.map) ?? 0;
+    return this.map.pathVersion + (versions.get(this.map) ?? 0);
   }
 
   edgeMask(i: number): number {
@@ -76,19 +75,9 @@ export class TileMapPathGraph implements PathGraph {
 }
 
 function wallBlocks(map: TileMap, tile: number, direction: number): boolean {
-  const neighbor = map.neighbor(tile, direction);
-  const hasWall = (at: number, edge: number): boolean => {
-    for (let element = map.firstElement(at); element >= 0; element = map.nextElement(element)) {
-      if (
-        map.elType[element] === ElementType.SmallScenery &&
-        isWallScenery(map.elData[element] as SceneryItem) &&
-        map.elFlags[element] === edge
-      )
-        return true;
-    }
-    return false;
-  };
-  return hasWall(tile, direction) || (neighbor >= 0 && hasWall(neighbor, (direction + 2) & 3));
+  const piece = map.pathElement(tile, -1);
+  const level = piece >= 0 ? map.pathEdgeHeight(piece, direction) : map.heights[tile];
+  return map.wallAcrossEdge(tile, direction, level);
 }
 
 const adapters = new WeakMap<TileMap, TileMapPathGraph>();

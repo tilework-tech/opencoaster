@@ -1,3 +1,5 @@
+import { TERRAIN_EDGES, TERRAIN_MATERIALS } from '../../src/sim/map/styles';
+import { hash2 } from '../sprites/noise';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import sharp from 'sharp';
@@ -153,6 +155,55 @@ async function saveSprite(spriteId: string, image: Buffer, info: SpriteInfo): Pr
   await writeFile(targetPath.replace(/\.png$/, '.json'), `${JSON.stringify(metadata, null, 2)}\n`);
 }
 
+async function proceduralTerrainTexture(color: string, pattern: string): Promise<Buffer> {
+  const size = 48;
+  const channels = 4;
+  const rgba = Buffer.alloc(size * size * channels);
+  const rgb = color
+    .slice(1)
+    .match(/../g)!
+    .map((part) => Number.parseInt(part, 16));
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const grain = Math.round((hash2(x, y, 21) - 0.5) * 14);
+      const variation = Math.round((hash2(x >> 2, y >> 2, 7) - 0.5) * 18);
+      let shade = grain + variation;
+      if (pattern === 'checker')
+        shade += (Math.floor(x / 12) + Math.floor(y / 12)) % 2 === 0 ? 36 : -28;
+      else if (pattern === 'grid') shade += x % 12 === 0 || y % 12 === 0 ? 35 : 0;
+      else if (pattern === 'meadow')
+        shade += hash2(Math.floor(x / 3), Math.floor(y / 5), 4) < 0.2 ? 24 : 0;
+      else if (pattern === 'masonry')
+        shade += y % 8 === 0 || (x + (y >> 3) * 6) % 12 === 0 ? -26 : 5;
+      else if (pattern === 'timber') shade += y % 8 === 0 ? -30 : Math.sin(x * 0.3 + y * 1.2) * 9;
+      else if (pattern === 'frost' || pattern === 'ice') shade += (x + 2 * y) % 17 === 0 ? 21 : 0;
+      else if (pattern === 'basalt') shade += (2 * x + y + (y >> 3)) % 19 < 2 ? -19 : 0;
+      const offset = (y * size + x) * channels;
+      for (let c = 0; c < 3; c++) rgba[offset + c] = Math.max(0, Math.min(255, rgb[c]! + shade));
+      rgba[offset + 3] = 255;
+    }
+  return sharp(rgba, { raw: { width: size, height: size, channels } })
+    .png()
+    .toBuffer();
+}
+
+async function prepareProceduralTerrain(): Promise<void> {
+  const tile = { anchor: { x: 0, y: 0 }, footprint: { width: 1, height: 1 } };
+  const sheetKeys: readonly string[] = PREPARED_TERRAIN_MATERIALS;
+  for (const { key, color } of TERRAIN_MATERIALS) {
+    if (sheetKeys.includes(key)) continue;
+    const texture = await proceduralTerrainTexture(color, key);
+    await saveSprite(`terrain/${key}/surface`, texture, tile);
+    const face = await proceduralTerrainTexture(color, key === 'frost' ? 'ice' : 'masonry');
+    for (let edge = 0; edge < 4; edge++)
+      await saveSprite(`terrain/${key}/cliff-face-${edge}`, face, tile);
+  }
+  for (const { key, color } of TERRAIN_EDGES) {
+    if (key === 'natural') continue;
+    await saveSprite(`terrain/edge/${key}`, await proceduralTerrainTexture(color, key), tile);
+  }
+}
+
 async function prepareTerrain(): Promise<void> {
   const source = await readFile(new URL('terrain-shapes.png', sourceDirectory));
   const { width, height } = await sharp(source).metadata();
@@ -243,7 +294,7 @@ async function main(): Promise<void> {
   const destination = outputDirectory.pathname;
   await rm(destination, { recursive: true, force: true });
   await mkdir(destination, { recursive: true });
-  await Promise.all([prepareTerrain(), prepareProps()]);
+  await Promise.all([prepareTerrain(), prepareProceduralTerrain(), prepareProps()]);
   await renderSprites(destination);
   await renderUiIcons(destination);
 }

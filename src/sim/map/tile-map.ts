@@ -1,4 +1,6 @@
 import { Z_STEP } from '../core/constants';
+import { isWallScenery } from './scenery/catalog';
+import { PathStyle, TERRAIN_MATERIALS, terrainMaterial } from './styles';
 
 /** Draw class of a tile's top face. Terrain types are the first four plus Dirt and Rock. */
 export const enum Surface {
@@ -11,19 +13,10 @@ export const enum Surface {
   Queue = 6,
 }
 
-export const enum PathStyle {
-  Tarmac = 0,
-  CrazyPaving = 1,
-  Dirt = 2,
-}
+export { PathStyle, PathRailing } from './styles';
 
-/** Land type stored per tile; the other `Surface` values are derived (water, paths). */
-export const TERRAIN_TYPES: readonly number[] = [
-  Surface.Grass,
-  Surface.Sand,
-  Surface.Dirt,
-  Surface.Rock,
-];
+/** Land type stored per tile; water and paths are derived. */
+export const TERRAIN_TYPES: readonly number[] = TERRAIN_MATERIALS.map(({ id }) => id);
 
 export const enum ElementType {
   Path = 1,
@@ -210,6 +203,8 @@ export class TileMap {
   /** Selected paving style per element; non-path elements keep zero. */
   readonly pathStyle: Uint8Array;
   private readonly meta: Int32Array;
+  /** Nonempty sign text, keyed by the owning scenery element's pool slot. */
+  readonly scenerySignText = new Map<number, string>();
 
   /** Bumped by every change a renderer could see; not part of saved state. */
   revision = 0;
@@ -333,7 +328,7 @@ export class TileMap {
         return this.elFlags[e] & PathFlag.Queue ? Surface.Queue : Surface.Path;
       }
     }
-    return this.waterLevel[i] > base ? Surface.Water : this.terrain[i];
+    return this.waterLevel[i] > base ? Surface.Water : terrainMaterial(this.terrain[i]!).id;
   }
 
   // ---- element stacks ----
@@ -385,7 +380,7 @@ export class TileMap {
     if (prev < 0) this.tileHead[i] = e;
     else this.elNext[prev] = e;
     meta[META_COUNT]++;
-    if (type === ElementType.Path || isWallSceneryElement(type, data)) this.pathVersion++;
+    if (type === ElementType.Path || isWallElement(type, data)) this.pathVersion++;
     this.refreshTile(i);
     return e;
   }
@@ -400,11 +395,9 @@ export class TileMap {
     if (cur < 0) return;
     if (prev < 0) this.tileHead[i] = this.elNext[e];
     else this.elNext[prev] = this.elNext[e];
-    if (
-      this.elType[e] === ElementType.Path ||
-      isWallSceneryElement(this.elType[e]!, this.elData[e]!)
-    )
+    if (this.elType[e] === ElementType.Path || isWallElement(this.elType[e]!, this.elData[e]!))
       this.pathVersion++;
+    this.scenerySignText.delete(e);
     this.elType[e] = 0;
     this.elNext[e] = this.meta[META_FREE];
     this.meta[META_FREE] = e;
@@ -555,8 +548,7 @@ export class TileMap {
             n < 0 ||
             toQueue ||
             toBoarding ||
-            this.wallOnEdge(i, d) ||
-            this.wallOnEdge(n, (d + 2) & 3)
+            this.wallAcrossEdge(i, d, this.pathEdgeHeight(e, d))
           ) {
             mask &= ~(1 << d);
             continue;
@@ -570,12 +562,23 @@ export class TileMap {
     this.walkEdgesVersion = this.pathVersion;
   }
 
-  private wallOnEdge(tile: number, edge: number): boolean {
+  /** Whether either tile has a wall across this crossing at the path's edge level. */
+  wallAcrossEdge(tile: number, direction: number, level: number): boolean {
+    const neighbor = this.neighbor(tile, direction);
+    return (
+      this.wallOnEdge(tile, direction, level) ||
+      (neighbor >= 0 && this.wallOnEdge(neighbor, (direction + 2) & 3, level))
+    );
+  }
+
+  /** Whether a wall intersects [base, clear) on the given edge of this tile. */
+  wallOnEdge(tile: number, edge: number, base: number, clear = base + 1): boolean {
     for (let e = this.tileHead[tile]; e >= 0; e = this.elNext[e]) {
       if (
-        this.elType[e] === ElementType.SmallScenery &&
-        isWallSceneryElement(this.elType[e]!, this.elData[e]!) &&
-        this.elFlags[e] === edge
+        isWallElement(this.elType[e], this.elData[e]) &&
+        (this.elFlags[e] & 3) === edge &&
+        this.elBase[e] < clear &&
+        base < this.elClear[e]
       )
         return true;
     }
@@ -665,6 +668,7 @@ export class TileMap {
       [copy.meta, this.meta],
     ];
     for (const [target, source] of arrays) target.set(source);
+    for (const [element, text] of this.scenerySignText) copy.scenerySignText.set(element, text);
     copy.revision = this.revision;
     copy.pathVersion = this.pathVersion;
     return copy;
@@ -675,6 +679,6 @@ export class TileMap {
   }
 }
 
-function isWallSceneryElement(type: number, data: number): boolean {
-  return type === ElementType.SmallScenery && data >= 5 && data <= 7;
+export function isWallElement(type: number, data: number): boolean {
+  return type === ElementType.Wall || (type === ElementType.SmallScenery && isWallScenery(data));
 }

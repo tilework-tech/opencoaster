@@ -1,3 +1,6 @@
+import { PathFlag } from '../src/sim/map/tile-map';
+import { savedWorld } from './support/park';
+import { pathAppearance, PathRailing, PathStyle } from '../src/sim/map/styles';
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import {
@@ -135,6 +138,41 @@ test.describe('footpath tool (desktop)', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  test('builds blue queue paving with timber railings from either tab', async ({ page }) => {
+    const world = createStarterWorld();
+    const [tile] = findBuildableRun(world, 1, CENTRE);
+    await startStarterPark(page);
+    await toolbarTool(page, 'Footpaths');
+    await page.getByRole('button', { name: 'Queue line', exact: true }).click();
+    await page
+      .getByRole('combobox', { name: 'Paving style' })
+      .selectOption({ label: 'Blue queue' });
+    await page.getByRole('combobox', { name: 'Path railing' }).selectOption({ label: 'Timber' });
+    await page.getByRole('tab', { name: 'Piece by piece' }).click();
+    await expect(page.getByRole('combobox', { name: 'Paving style' })).toHaveValue(
+      String(PathStyle.QueueBlue),
+    );
+    await expect(page.getByRole('combobox', { name: 'Path railing' })).toHaveValue(
+      String(PathRailing.Timber),
+    );
+    await page.getByRole('tab', { name: 'Lay line' }).click();
+    await hoverGameTile(page, world, tile!);
+    await expect
+      .poll(async () => (await ghostPieces(page))[0])
+      .toMatchObject({
+        tone: 'ok',
+        style: pathAppearance(PathStyle.QueueBlue, PathRailing.Timber),
+        queue: true,
+      });
+    const cash = await hudCashCents(page);
+    await clickGameTile(page, world, tile!);
+    await expect.poll(() => hudCashCents(page)).toBe(cash - PATH_COST_CENTS);
+    const { map } = await savedWorld(page);
+    const element = map.pathElement(map.index(tile!.x, tile!.y), -1);
+    expect(map.elFlags[element] & PathFlag.Queue).toBe(PathFlag.Queue);
+    expect(map.pathStyle[element]).toBe(pathAppearance(PathStyle.QueueBlue, PathRailing.Timber));
   });
 
   test('the remove toggle makes a tap remove a footpath and refunds it', async ({ page }) => {

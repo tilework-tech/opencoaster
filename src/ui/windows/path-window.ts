@@ -4,7 +4,8 @@ import type { UiContext, WindowController } from '../ui-types';
 import { takeFootpathHint } from '../../app/tools/path/state';
 import type { PathMode } from '../../app/tools/path/state';
 import type { PieceSlope } from '../../app/tools/path/run';
-import { PathStyle } from '../../sim/map/tile-map';
+import { DEFAULT_QUEUE_STYLE, PATH_RAILINGS, PATH_STYLES, PathStyle } from '../../sim/map/styles';
+import type { PathRailing } from '../../sim/map/styles';
 
 const SURFACES: ReadonlyArray<{ style: PathStyle; label: string; swatch: string }> = [
   { style: PathStyle.Tarmac, label: 'Tarmac', swatch: 'tarmac' },
@@ -71,12 +72,28 @@ export function openPathWindow(ctx: UiContext): WindowController {
   // Each control exists once per tab, and every copy is kept in step with the one pressed.
   const surfaceToggles: HTMLButtonElement[] = [];
   const queueToggles: HTMLButtonElement[] = [];
+  const styleMenus: HTMLSelectElement[] = [];
+  const railingMenus: HTMLSelectElement[] = [];
   const removeToggles: HTMLButtonElement[] = [];
   const pressAll = (
     group: HTMLButtonElement[],
     on: (button: HTMLButtonElement) => boolean,
   ): void => {
     for (const toggle of group) toggle.setAttribute('aria-pressed', String(on(toggle)));
+  };
+  const refreshMaterials = (): void => {
+    for (const menu of styleMenus) {
+      for (const option of menu.options) {
+        const applicable = (option.dataset.queue === 'true') === state.queue;
+        option.hidden = !applicable;
+        option.disabled = !applicable || option.value === '-2';
+      }
+      menu.value = String(
+        state.queue ? (state.queueStyle ?? -1) : state.style > PathStyle.Dirt ? state.style : -2,
+      );
+    }
+    for (const menu of railingMenus) menu.value = String(state.railing);
+    pressAll(surfaceToggles, (other) => other.dataset.style === String(state.style));
   };
   const surface = (pane: HTMLElement): void => {
     const row = element('div', 'path-surfaces');
@@ -87,7 +104,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
         option.label,
         () => {
           footpath.setStyle(option.style);
-          pressAll(surfaceToggles, (other) => other.dataset.style === String(option.style));
+          refreshMaterials();
         },
         'ui-button path-surface',
       );
@@ -103,6 +120,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
         const on = queueToggles[0]!.getAttribute('aria-pressed') !== 'true';
         pressAll(queueToggles, () => on);
         footpath.setQueue(on);
+        refreshMaterials();
       },
       'ui-button',
     );
@@ -122,12 +140,54 @@ export function openPathWindow(ctx: UiContext): WindowController {
     );
     removeToggle.setAttribute('aria-pressed', 'false');
     removeToggles.push(removeToggle);
+    const materials = element('div', 'path-material-options');
+    const styleMenu = element('select', 'ui-button');
+    styleMenu.setAttribute('aria-label', 'Paving style');
+    const styleOption = (id: number, label: string, queue: boolean): HTMLOptionElement => {
+      const option = element('option', '', label);
+      option.value = String(id);
+      option.dataset.queue = String(queue);
+      return option;
+    };
+    const more = styleOption(-2, 'More paving', false);
+    more.disabled = true;
+    styleMenu.append(more);
+    for (const [style, option] of PATH_STYLES.entries())
+      if (style > PathStyle.Dirt)
+        styleMenu.append(styleOption(style, option.label, option.pattern === 'brick'));
+    // Keep the normal and default queue labels distinct despite their shared legacy ID.
+    styleMenu.append(styleOption(-1, DEFAULT_QUEUE_STYLE.label, true));
+    styleMenu.addEventListener('change', () => {
+      const style = Number(styleMenu.value) as PathStyle;
+      if (state.queue) footpath.setQueueStyle(style < 0 ? undefined : style);
+      else if (style >= 0) footpath.setStyle(style);
+      refreshMaterials();
+    });
+    const railingMenu = element('select', 'ui-button');
+    railingMenu.setAttribute('aria-label', 'Path railing');
+    for (const [railing, option] of PATH_RAILINGS.entries()) {
+      const item = element('option', '', option.label);
+      item.value = String(railing);
+      railingMenu.append(item);
+    }
+    railingMenu.addEventListener('change', () => {
+      footpath.setRailing(Number(railingMenu.value) as PathRailing);
+      refreshMaterials();
+    });
+    styleMenus.push(styleMenu);
+    railingMenus.push(railingMenu);
+    const pavingLabel = element('label', 'coaster-row', 'Paving');
+    const railingLabel = element('label', 'coaster-row', 'Railing');
+    pavingLabel.append(styleMenu);
+    railingLabel.append(railingMenu);
+    materials.append(pavingLabel, railingLabel);
     const modes = element('div', 'path-surfaces');
     modes.append(queueToggle, removeToggle);
-    pane.append(row, modes);
+    pane.append(row, modes, materials);
   };
   surface(linePane);
   surface(piecePane);
+  refreshMaterials();
 
   linePane.append(element('p', 'ui-help', 'Tap one tile for one piece. Red tiles say why not.'));
 
@@ -201,6 +261,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
   return {
     update() {
       pressAll(queueToggles, () => state.queue);
+      refreshMaterials();
       pressAll(arrowButtons, (other) => Number(other.dataset.dir) === state.dir);
       pressAll(slopeButtons, (other) => other.dataset.slope === state.slope);
       const target = footpath.buildTarget;

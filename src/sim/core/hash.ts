@@ -30,6 +30,11 @@ export function hashWorld(world: World): number {
     const a = arr as unknown as ArrayLike<number>;
     for (let i = 0; i < a.length; i++) mix(a[i]);
   }
+  for (const [element, label] of Array.from(world.map.scenerySignText).sort(([a], [b]) => a - b)) {
+    mix(element);
+    mix(label.length);
+    for (let i = 0; i < label.length; i++) mix(label.charCodeAt(i));
+  }
   for (const value of world.patrolAreas) mix(value);
   for (const value of world.umbrellas) mix(value);
   for (const value of world.grounds) mix(value);

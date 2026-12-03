@@ -1,6 +1,7 @@
 import { box, material } from '../mesh';
 import type { Material, Mesh } from '../mesh';
 import { ramp } from '../palette';
+import { PATH_MATERIALS } from './paths';
 import type { PathStyle } from './paths';
 
 /** Tile-unit height of one simulation height level. */
@@ -11,13 +12,6 @@ const POST = 0.09;
 const TIE = 0.05;
 const FOOTING = 0.15;
 const FOOTING_HEIGHT = 0.05;
-
-const POST_RAMPS: Record<PathStyle, string> = {
-  tarmac: 'asphalt',
-  'crazy-paving': 'paving',
-  dirt: 'dirt',
-  queue: 'brick',
-};
 
 const CORNERS: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
@@ -57,13 +51,13 @@ function ties(z: number, mat: Material): Mesh {
 
 /** One level of posts with a tie at mid-height. */
 export function pathSupportColumnMesh(style: PathStyle): Mesh {
-  const mat = material(ramp(POST_RAMPS[style]));
+  const mat = material(ramp(PATH_MATERIALS[style].palette));
   return inLevels([...posts(LEVEL, mat), ...ties(LEVEL / 2 - TIE / 2, mat)]);
 }
 
 /** Topmost level: posts joined by a frame that carries the slab. */
 export function pathSupportCapMesh(style: PathStyle): Mesh {
-  const mat = material(ramp(POST_RAMPS[style]));
+  const mat = material(ramp(PATH_MATERIALS[style].palette));
   return inLevels([...posts(LEVEL, mat), ...ties(LEVEL - TIE, mat)]);
 }
 

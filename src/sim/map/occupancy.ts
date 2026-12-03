@@ -4,9 +4,9 @@ import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { DEFAULT_TOWER_HEIGHT } from '../rides/observation-tower';
 import { PIECES_BY_ID } from '../track/catalog';
-import { ElementType, PathFlag } from './tile-map';
+import { ElementType, isWallElement, PathFlag } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
-import { SCENERY_BY_ID, SceneryCategory } from './scenery';
+import { SCENERY_BY_ID } from './scenery/catalog';
 import {
   BOARDING_CLEARANCE_WORLD,
   PARK_ENTRANCE_CLEARANCE_WORLD,
@@ -110,9 +110,9 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
     for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
       const type = map.elType[e];
       const isPath = type === ElementType.Path;
-      const item = SCENERY_BY_ID[map.elData[e]];
-      const wallScenery =
-        type === ElementType.SmallScenery && item?.category === SceneryCategory.Fences;
+      const isScenery = type === ElementType.SmallScenery || type === ElementType.LargeScenery;
+      const item = isScenery ? SCENERY_BY_ID[map.elData[e]] : undefined;
+      const wall = isWallElement(type, map.elData[e]);
       const markedEntrance = isPath && (map.elData[e] & PATH_ENTRANCE_MARK) !== 0;
       const markedExit = isPath && (map.elData[e] & PATH_EXIT_MARK) !== 0;
       out.push({
@@ -128,7 +128,7 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
               ? 'queue'
               : type === ElementType.Path
                 ? 'path'
-                : type === ElementType.Wall || wallScenery
+                : wall
                   ? 'wall'
                   : type === ElementType.Entrance
                     ? 'parkEntrance'
@@ -138,12 +138,8 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
             ? `Ride ${map.elData[e] & PATH_ENTRANCE_MARK ? 'entrance' : 'exit'}`
             : isPath
               ? 'Path'
-              : wallScenery
-                ? item.name
-                : type === ElementType.Wall
-                  ? 'Wall'
-                  : 'Scenery',
-        edgeMask: type === ElementType.Wall || wallScenery ? 1 << (map.elFlags[e] & 3) : undefined,
+              : (item?.name ?? (wall ? 'Wall' : 'Scenery')),
+        edgeMask: wall ? 1 << (map.elFlags[e] & 3) : undefined,
         levelCrossing: isPath && (map.elFlags[e] & (PathFlag.Queue | PathFlag.Sloped)) === 0,
       });
     }

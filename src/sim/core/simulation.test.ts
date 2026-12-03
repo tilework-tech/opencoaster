@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from './simulation';
 import { hashWorld } from './hash';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
+import type { SceneryItem } from '../map/scenery';
 import { SALE_LAND } from '../map/tile-map';
 import { PIECES, PieceId } from '../track/catalog';
 import { RideResult } from '../rides/ride-results';
@@ -115,6 +116,39 @@ describe('Simulation', () => {
     sim.step();
 
     expect(sim.world.rides.cols.queueConnected[sim.world.rides.idToSlot[id]]).toBe(1);
+  });
+
+  it('updates ride access immediately when a wall cuts or restores its queue', () => {
+    const sim = new Simulation({ seed: 1, width: 16, height: 16 });
+    const { world } = sim;
+    prepareFlat(world);
+    world.research.unlocked.add(RideType.MerryGoRound);
+    sim.enqueue({ type: 'createRide', rideType: RideType.MerryGoRound, x: 5, y: 6 });
+    sim.step();
+    const rideId = world.rides.slotToId[0];
+    const rideSlot = world.rides.idToSlot[rideId];
+    sim.enqueue({ type: 'placeRideEntrance', rideId, x: 5, y: 8 });
+    sim.enqueue({
+      type: 'placePathRun',
+      placements: [
+        { x: 5, y: 9, queue: true },
+        { x: 5, y: 10 },
+      ],
+    });
+    sim.step();
+    const queueAccess = () => [
+      world.rides.cols.queueConnected[rideSlot],
+      world.rides.cols.queueLineTiles[rideSlot],
+    ];
+    expect(queueAccess()).toEqual([1, 1]);
+
+    sim.enqueue({ type: 'placeScenery', x: 5, y: 9, item: 1002 as SceneryItem, rotation: 3 });
+    sim.step();
+    expect(queueAccess()).toEqual([0, 0]);
+
+    sim.enqueue({ type: 'removeScenery', x: 5, y: 9, edge: 3 });
+    sim.step();
+    expect(queueAccess()).toEqual([1, 1]);
   });
 
   it('does not create or charge for a ride on land the park cannot build on', () => {

@@ -1,3 +1,4 @@
+import { sceneryResearchName } from '../research/scenery-research';
 import { describe, expect, it } from 'vitest';
 import { LedgerCategory } from '../economy/ledger';
 import { World } from '../core/world';
@@ -155,4 +156,13 @@ describe('ride unlocks per scenario', () => {
       }
     }
   });
+});
+
+it('offers two scenery inventions in Starter Park', () => {
+  const starter = findScenario('starter')!;
+  const planned = starter.inventions.filter((item) => item.category === 6);
+  expect(planned.map(({ itemId }) => sceneryResearchName(itemId))).toEqual([
+    'Starling Aerodrome',
+    'Moonseed Station',
+  ]);
 });

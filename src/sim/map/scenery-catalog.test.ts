@@ -12,6 +12,7 @@ import {
   sceneryPlacementResult,
   SceneryResult,
 } from './scenery';
+import { catalogIdOwner } from '../core/catalog-ids';
 import { World } from '../core/world';
 
 /** Names by saved ID before the scenery expansion. */
@@ -30,6 +31,10 @@ const ORIGINAL = [
   'Palm tree',
   'Cactus',
 ];
+
+const baseDecorations = SCENERY_CATALOG.filter(
+  (item) => item.id >= ORIGINAL.length && catalogIdOwner('scenery', item.id) === 'existing',
+);
 
 function ownedWorld(): World {
   const world = new World({ seed: 8, width: 12, height: 12 });
@@ -52,8 +57,8 @@ describe('scenery catalog', () => {
   });
 
   it('adds at least twelve distinct decorations', () => {
-    expect(SCENERY_CATALOG.length - ORIGINAL.length).toBeGreaterThanOrEqual(12);
-    const added = SCENERY_CATALOG.slice(ORIGINAL.length);
+    expect(baseDecorations.length).toBeGreaterThanOrEqual(12);
+    const added = baseDecorations;
     expect(new Set(added.map((item) => item.name)).size).toBe(added.length);
     expect(new Set(added.map((item) => item.sprite)).size).toBe(added.length);
   });
@@ -72,7 +77,7 @@ describe('scenery catalog', () => {
   });
 
   it('spreads the additions over planting, rocks, fountains and statues, and themed decor', () => {
-    const added = SCENERY_CATALOG.slice(ORIGINAL.length);
+    const added = baseDecorations;
     const count = (category: SceneryCategory): number =>
       added.filter((item) => item.category === category).length;
     expect(count(SceneryCategory.Gardens)).toBeGreaterThanOrEqual(3);
@@ -89,14 +94,14 @@ describe('scenery catalog', () => {
   });
 
   it('draws every new decoration from its own four-view model at native size', () => {
-    for (const item of SCENERY_CATALOG.slice(ORIGINAL.length)) {
+    for (const item of baseDecorations) {
       expect(item.native).toBe(true);
       expect(isWallScenery(item.id)).toBe(false);
     }
   });
 
   it('does not describe decorations as functional facilities', () => {
-    for (const item of SCENERY_CATALOG.slice(ORIGINAL.length))
+    for (const item of baseDecorations)
       expect(item.blurb).not.toMatch(
         /\b(guests? (use|rest|sit|buy|drink)|restores?|heals?|refill)/i,
       );
@@ -104,7 +109,7 @@ describe('scenery catalog', () => {
 });
 
 describe('placing the added scenery', () => {
-  const added = SCENERY_CATALOG.slice(ORIGINAL.length).map(({ id }) => id);
+  const added = baseDecorations.map(({ id }) => id);
 
   it.each(added)('places, blocks a second piece, and removes item %i', (item) => {
     const world = ownedWorld();

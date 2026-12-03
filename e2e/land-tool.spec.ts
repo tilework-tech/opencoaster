@@ -1,3 +1,5 @@
+import { clickGameTile, createStarterWorld, hoverGameTile } from './footpath-helpers';
+import { LandMaterial, TerrainEdgeStyle, terrainAppearance } from '../src/sim/map/styles';
 import { test } from './support/test';
 import type { Locator, Page } from './support/test';
 import { deserialize } from '../src/save/save';
@@ -313,3 +315,20 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
     });
   });
 }
+
+test('paints frost and ice cliff edges without changing how high the land is', async ({ page }) => {
+  const world = createStarterWorld();
+  await startStarterPark(page);
+  await centreOnTile(page, FLAT.x, FLAT.y);
+  await toolbarAction(page, 'Land');
+  await page.getByRole('button', { name: 'Paint', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Terrain surface' }).selectOption({ label: 'Frost' });
+  await page.getByRole('combobox', { name: 'Cliff edge' }).selectOption({ label: 'Ice edge' });
+  await hoverGameTile(page, world, FLAT);
+  await expect(tip(page)).toContainText('Paint land');
+  await clickGameTile(page, world, FLAT);
+  const tile = world.map.index(FLAT.x, FLAT.y);
+  const expected = terrainAppearance(LandMaterial.Frost, 0, TerrainEdgeStyle.Ice);
+  await expect.poll(async () => (await currentWorld(page)).map.terrain[tile]).toBe(expected);
+  expect((await currentWorld(page)).map.heights[tile]).toBe(world.map.heights[tile]);
+});

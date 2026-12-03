@@ -1,11 +1,11 @@
 import { formatMoney } from '../../ui/format';
 import { heightLimitRefusal } from '../../sim/scenario/restrictions';
 import type { SpriteGhost } from '../../render/renderer';
-import { placedSceneryKey, wallSpriteName } from '../../render/world-art';
-import { SCENERY_BY_ID, SceneryResult, isWallScenery } from '../../sim/map/scenery';
+import { placedSceneryKey, sceneryDrawZ } from '../../render/world-art';
+import { SCENERY_BY_ID, SceneryResult } from '../../sim/map/scenery';
 import type { SceneryItem } from '../../sim/map/scenery';
 import type { SimClient } from '../../worker/sim-client';
-import { sceneryBox, sceneryGroundZ } from '../../render/ground-anchor';
+import { sceneryBox } from '../../render/ground-anchor';
 import { Z_STEP } from '../../sim/core/constants';
 
 /** How long a preview answer may be reused before the sim is asked again, ms (cash can change). */
@@ -18,6 +18,7 @@ const REFUSAL_TEXT: Readonly<Record<number, string>> = {
   [SceneryResult.Blocked]: 'Something is in the way.',
   [SceneryResult.InsufficientFunds]: 'Not enough cash.',
   [SceneryResult.HeightLimit]: heightLimitRefusal(),
+  [SceneryResult.ResearchRequired]: 'Research this theme first.',
 };
 
 export interface SceneryHover {
@@ -28,6 +29,8 @@ export interface SceneryHover {
   /** Corner-height bits used to locate the rendered surface at the tile centre. */
   slopeMask: number;
   item: SceneryItem;
+  z?: number;
+  footprintLevel?: number;
   /** Facing requested by the player for a rotatable scenery object. */
   rotation: number;
   /** Camera view used to choose the visible tile-centre ground surface. */
@@ -66,7 +69,7 @@ export class ScenerySpotPreview {
       this.hide();
       return null;
     }
-    const key = `${hover.x}:${hover.y}:${hover.item}:${hover.rotation}`;
+    const key = `${hover.x}:${hover.y}:${hover.item}:${hover.rotation}:${hover.z ?? ''}`;
     if (key !== this.key) {
       this.key = key;
       this.result = null;
@@ -77,7 +80,13 @@ export class ScenerySpotPreview {
       this.lastRequestKey = key;
       this.requestedAt = now;
       void this.sim
-        .previewScenery({ x: hover.x, y: hover.y, item: hover.item, rotation: hover.rotation })
+        .previewScenery({
+          x: hover.x,
+          y: hover.y,
+          item: hover.item,
+          rotation: hover.rotation,
+          z: hover.z,
+        })
         .then((result) => {
           this.pending = false;
           if (key === this.key) this.result = result;
@@ -87,25 +96,23 @@ export class ScenerySpotPreview {
     if (this.result === null) return null;
     const definition = SCENERY_BY_ID[hover.item]!;
     const box = sceneryBox(definition);
-    const wall = isWallScenery(hover.item);
+    const base = hover.z ?? hover.footprintLevel ?? hover.level + Number(hover.slopeMask !== 0);
+    const slope = hover.z !== undefined ? 0 : hover.slopeMask;
     return {
       x: hover.x,
       y: hover.y,
-      level: wall
-        ? hover.level
-        : sceneryGroundZ(hover.level, hover.slopeMask, hover.viewRotation) / Z_STEP,
+      level:
+        sceneryDrawZ(definition, hover.level, hover.slopeMask, base, hover.viewRotation) / Z_STEP,
       width: box.width,
       height: box.height,
-      sprite: wall
-        ? wallSpriteName(definition.sprite, hover.rotation, hover.slopeMask, hover.viewRotation)
-        : placedSceneryKey(
-            definition,
-            hover.x,
-            hover.y,
-            hover.rotation,
-            hover.slopeMask,
-            hover.viewRotation,
-          ),
+      sprite: placedSceneryKey(
+        definition,
+        hover.x,
+        hover.y,
+        hover.rotation,
+        slope,
+        hover.viewRotation,
+      ),
       kind: 'scenery',
       tone: this.result === SceneryResult.Ok ? 'ok' : 'refused',
     };

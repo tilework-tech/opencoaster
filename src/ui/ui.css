@@ -581,6 +581,17 @@
 .ride-card.has-thumbnail .ui-icon {
   display: none;
 }
+.scenery-groups[hidden],
+.scenery-piece-option[hidden],
+.station-style-row[hidden] {
+  display: none;
+}
+
+.scenery-piece-option input[type='text'] {
+  min-width: 0;
+  width: 9rem;
+}
+
 .scenery-groups {
   display: flex;
   flex-wrap: wrap;
@@ -1038,6 +1049,19 @@
   display: flex;
   gap: 4px;
   margin: 4px 0;
+}
+.path-material-options,
+.land-paint-options {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+}
+.path-material-options select,
+.land-paint-options select {
+  width: 58%;
+}
+.land-paint-options[hidden] {
+  display: none;
 }
 .path-surface {
   flex: 1;
@@ -1884,6 +1908,9 @@
   align-items: center;
   gap: 6px;
   margin: 6px 0;
+}
+.land-mode-row {
+  flex-wrap: wrap;
 }
 .land-size-row > span {
   flex: 1;
