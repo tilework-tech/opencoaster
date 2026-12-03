@@ -4,7 +4,20 @@ import { project } from '../src/render/projection';
 import { TILE_UNITS, Z_STEP } from '../src/sim/core/constants';
 import { OWNED } from '../src/sim/map/tile-map';
 import type { World } from '../src/sim/core/world';
-import { createStarterWorld, dragThrough, startStarterPark, toolbarTool } from './footpath-helpers';
+import {
+  centerCameraOn,
+  createStarterWorld,
+  dragThrough,
+  startStarterPark,
+  toolbarTool,
+} from './footpath-helpers';
+import { importWorld, toolbarAction } from './support/park';
+import { changedArea, takeShot } from './support/shots';
+import type { Box, Shot } from './support/shots';
+import { flatWorld } from '../src/sim/integration/fixtures';
+import { serialize } from '../src/save/save';
+import { BarrierId } from '../src/sim/zoo/barriers';
+import { applyZooCommand, ZooResult } from '../src/sim/zoo/commands';
 import type { Tile } from './footpath-helpers';
 
 type SceneryRecord = { x: number; y: number; edge: number; item: number };
@@ -229,3 +242,133 @@ test.describe('wall edge placement', () => {
       .toBe(run.length);
   });
 });
+
+function redPixels(shot: Shot, box: Box): number {
+  const left = Math.round((box.x - shot.origin.x) * shot.scale);
+  const top = Math.round((box.y - shot.origin.y) * shot.scale);
+  const width = Math.round(box.width * shot.scale);
+  const height = Math.round(box.height * shot.scale);
+  let count = 0;
+  for (let y = top; y < top + height; y++) {
+    for (let x = left; x < left + width; x++) {
+      const pixel = (y * shot.width + x) * 4;
+      if (
+        shot.data[pixel] > shot.data[pixel + 1] + 30 &&
+        shot.data[pixel] > shot.data[pixel + 2] + 30
+      )
+        count++;
+    }
+  }
+  return count / (shot.scale * shot.scale);
+}
+
+for (const backend of ['WebGL2', 'Canvas2D']) {
+  test(`renders fence, Zoo barrier run, and keeper gate ghosts before placement on ${backend}`, async ({
+    page,
+  }, testInfo) => {
+    if (backend === 'Canvas2D') {
+      await page.addInitScript(() => {
+        const original = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+          if (type === 'webgl2') return null;
+          return original.call(this, type as never, ...(args as []));
+        };
+      });
+    }
+    await startStarterPark(page);
+    await expect(page.locator('.hud')).toContainText(backend);
+    await toolbarAction(page, 'Pause');
+    const world = flatWorld();
+    world.scenario.zoo = { enabled: true };
+    // The taller wall on the neighbouring tile blocks the middle segment and can hide the ghost.
+    for (const x of [12, 15]) {
+      applyZooCommand(world, {
+        type: 'placeBarrier',
+        x,
+        y: 13,
+        edge: 3,
+        barrierId: BarrierId.Concrete,
+      });
+      expect(world.feedback.code).toBe(ZooResult.Ok);
+    }
+    await importWorld(page, serialize(world));
+    await centerCameraOn(page, world, { x: 12, y: 12 }, 1);
+    const atEdge = (x: number) => edgeScreenPoint(page, world, { x, y: 12 }, 1);
+    const boxAt = ([x, y]: readonly [number, number]) => ({
+      x: Math.round(x) - 12,
+      y: Math.round(y) - 35,
+      width: 24,
+      height: 31,
+    });
+
+    await chooseWall(page);
+    const fencePoint = await atEdge(10);
+    const fenceBox = boxAt(fencePoint);
+    const clearFence = await takeShot(page, fenceBox);
+    await page.mouse.move(...fencePoint);
+    await expect
+      .poll(async () => changedArea(clearFence, await takeShot(page, fenceBox), fenceBox))
+      .toBeGreaterThan(20);
+
+    await page
+      .getByRole('group', { name: 'Zoo', exact: true })
+      .getByRole('button', { name: 'Zoo tools' })
+      .click();
+    const tools = page.getByRole('group', { name: 'Zoo tools' });
+    await tools.getByRole('button', { name: 'Barrier', exact: true }).click();
+    await tools
+      .getByRole('combobox', { name: 'Barrier type' })
+      .selectOption(String(BarrierId.Glass));
+    const points = await Promise.all([11, 12, 13].map(atEdge));
+    const boxes = points.map(boxAt);
+    const clip = {
+      x: Math.min(...boxes.map((b) => b.x)),
+      y: Math.min(...boxes.map((b) => b.y)),
+      width: Math.max(...boxes.map((b) => b.x + b.width)) - Math.min(...boxes.map((b) => b.x)),
+      height: Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y)),
+    };
+    const zooWallCount = () =>
+      page.evaluate(() => {
+        const { sceneryElements } = (
+          window as unknown as { __map: { sceneryElements: Int32Array } }
+        ).__map;
+        return sceneryElements.filter((item, index) => index % 5 === 4 && item < 0).length;
+      });
+    const clearBarrier = await takeShot(page, clip);
+    await page.mouse.move(...points[0]!);
+    await page.mouse.down();
+    await page.mouse.move(...points[2]!, { steps: 6 });
+    await expect
+      .poll(
+        async () => {
+          const shot = await takeShot(page, clip);
+          return {
+            span: boxes.every((box) => changedArea(clearBarrier, shot, box) > 20),
+            blocked: redPixels(shot, boxes[1]!) - redPixels(clearBarrier, boxes[1]!) > 10,
+          };
+        },
+        { timeout: 12_000 },
+      )
+      .toEqual({ span: true, blocked: true });
+    const drag = await takeShot(page, clip);
+    const addedRed = boxes.map((box) => redPixels(drag, box) - redPixels(clearBarrier, box));
+    expect(addedRed[0]).toBeLessThan(5);
+    expect(addedRed[2]).toBeLessThan(5);
+    await testInfo.attach(`${backend} barrier drag preview`, {
+      body: drag.png,
+      contentType: 'image/png',
+    });
+    expect(await zooWallCount()).toBe(2);
+    await page.mouse.up();
+    await expect.poll(zooWallCount).toBe(4);
+
+    await tools.getByRole('button', { name: 'Gate', exact: true }).click();
+    const gatePoint = await atEdge(15);
+    const gateBox = boxAt(gatePoint);
+    const clearGate = await takeShot(page, gateBox);
+    await page.mouse.move(...gatePoint);
+    await expect
+      .poll(async () => changedArea(clearGate, await takeShot(page, gateBox), gateBox))
+      .toBeGreaterThan(20);
+  });
+}

@@ -4,6 +4,7 @@ import type { ScenarioDef } from '../sim/scenario/scenario';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
 import type { SceneryResult } from '../sim/map/scenery';
+import type { WallPlacement, WallPreview } from '../sim/map/wall-preview';
 import type { Snapshot } from './snapshot';
 import type { LandEdit, LandPlan } from '../sim/map/land-tool';
 import type { AreaEdit, AreaPlan } from '../sim/map/area-tools';
@@ -40,7 +41,8 @@ export type ToWorker =
   /** Evaluates a Clear scenery or Water edit without applying it; answered with `areaPreview`. */
   | { type: 'previewArea'; id: number; edit: AreaEdit }
   /** Asks whether a scenery placement would be accepted now; answered with `scenerySpotPreview`. */
-  | { type: 'previewScenery'; id: number; spot: ScenerySpot };
+  | { type: 'previewScenery'; id: number; spot: ScenerySpot }
+  | { type: 'previewWalls'; id: number; placements: WallPlacement[] };
 
 export interface MapMessage {
   type: 'map';
@@ -89,7 +91,8 @@ export type FromWorker =
   | { type: 'pathPreview'; id: number; pieces: PathPiecePreview[] }
   | { type: 'landPreview'; id: number; plan: LandPlan }
   | { type: 'areaPreview'; id: number; plan: AreaPlan }
-  | { type: 'scenerySpotPreview'; id: number; result: SceneryResult };
+  | { type: 'scenerySpotPreview'; id: number; result: SceneryResult }
+  | { type: 'wallPreview'; id: number; walls: WallPreview[] };
 
 export type PreviewRequest = Extract<ToWorker, { id: number }>;
 export type PreviewReply = Extract<FromWorker, { id: number }>;

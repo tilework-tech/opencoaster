@@ -4,6 +4,7 @@ import { undergroundTile } from '../../sim/track/clearance';
 import { SimClient } from '../../worker/sim-client';
 import { showsLandOverlay } from '../tools/land-overlay';
 import { createRenderer } from '../../render/create-renderer';
+import { spritePages } from '../../render/sprite-pages';
 import type { Camera } from '../../render/renderer';
 import { Hud } from '../../ui/hud';
 import { GameUI } from '../../ui/game-ui';
@@ -28,6 +29,7 @@ import { TerrainAidOverlay } from '../terrain-aids';
 import type { ConstructionTarget } from '../terrain-aids';
 import { HeightReadoutTip, heightReadoutText } from '../tools/height-readout';
 import type { SpriteGhost } from '../../render/renderer';
+import { WallRunPreview } from '../tools/wall-preview';
 import { ScenerySpotPreview } from '../tools/scenery-preview';
 import { sceneryFootprintBase, elevatedSceneryBase } from '../tools/scenery-placement';
 import { pathAdditionPreviewGhosts } from '../tools/path-addition-preview';
@@ -133,6 +135,7 @@ export async function bootstrap(): Promise<void> {
   const terrainAids = new TerrainAidOverlay(root);
   const heightReadout = new HeightReadoutTip(root);
   const scenerySpot = new ScenerySpotPreview(root, sim);
+  const wallRun = new WallRunPreview(sim);
   const pathFeedback = new PathFeedback(root);
   const pathTool = new PathTool({
     sim,
@@ -260,6 +263,7 @@ export async function bootstrap(): Promise<void> {
     },
     setTool(tool) {
       selectedTool = tool;
+      if (tool === 'zoo-barrier' || tool === 'zoo-gate') spritePages.requestCategory('zoo-walls');
       rideSetupState.current?.clearNotice();
       coasterPanel.setTool(tool);
     },
@@ -695,7 +699,22 @@ export async function bootstrap(): Promise<void> {
         : null;
     if (rideGhost && sim.map)
       spriteGhosts.push(...rideGhostSprites(rideGhost, sim.map, camera.rotation));
-    if (selectedTool === 'scenery' && sceneryItem >= 0 && placementHover && sim.map) {
+    spriteGhosts.push(
+      ...wallRun.update(
+        toolController.previewWallPlacements(placementHover),
+        sim.map,
+        camera.rotation,
+        now,
+      ),
+    );
+    if (
+      selectedTool === 'scenery' &&
+      sceneryItem >= 0 &&
+      placementHover &&
+      sim.map &&
+      !toolController.hasWallDrag() &&
+      (!isWallScenery(sceneryItem) || (!alternate && !placementHover.shiftKey))
+    ) {
       const [x, y] = placementHover.tile;
       const rect = canvas.getBoundingClientRect();
       const edge = isWallScenery(sceneryItem)

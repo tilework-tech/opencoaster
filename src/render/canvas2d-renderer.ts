@@ -1545,7 +1545,8 @@ export class Canvas2DRenderer implements Renderer {
     cam: Camera,
     ghost: SpriteGhost,
   ): void {
-    if (!this.atlas) return;
+    const atlas = this.atlas;
+    if (!atlas) return;
     this.anchor(
       ghost.x * TILE_UNITS + TILE_UNITS / 2,
       ghost.y * TILE_UNITS + TILE_UNITS / 2,
@@ -1555,31 +1556,20 @@ export class Canvas2DRenderer implements Renderer {
       cam.rotation,
       this.pathLow,
     );
-    if (!this.isVisible(this.pathLow[0]!, this.pathLow[1]!, cam, 40)) return;
-    if (
+    const [x, y] = this.pathLow;
+    if (!this.isVisible(x, y, cam, 40)) return;
+    const native =
       ghost.sprite.startsWith('scenery/flower-bed/') ||
       ghost.sprite.includes('/edge-') ||
-      this.atlas.resolve(ghost.sprite.split('#')[0]!)?.native
-    )
-      drawGhostSprite(
-        ctx,
-        this.atlas,
-        ghost.sprite,
-        Math.round(this.pathLow[0]!),
-        Math.round(this.pathLow[1]!),
-        ghost.tone,
-      );
-    else
-      drawGhostSprite(
-        ctx,
-        this.atlas,
-        ghost.sprite,
-        this.pathLow[0]!,
-        this.pathLow[1]!,
-        ghost.tone,
-        ghost.width,
-        ghost.height,
-      );
+      atlas.resolve(ghost.sprite.split('#')[0]!)?.native;
+    const draw = () => {
+      if (native)
+        drawGhostSprite(ctx, atlas, ghost.sprite, Math.round(x), Math.round(y), ghost.tone);
+      else drawGhostSprite(ctx, atlas, ghost.sprite, x, y, ghost.tone, ghost.width, ghost.height);
+    };
+    // The tint canvas is reused, so prepare it only when this sprite is actually drawn.
+    if (this.surface) this.surface.overlay(draw);
+    else draw();
   }
 
   private drawPathGhost(

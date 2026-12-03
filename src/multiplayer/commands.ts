@@ -2,7 +2,7 @@ import type { Command } from '../sim/core/commands';
 import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../sim/map/land';
 import { LandAction } from '../sim/map/land-tool';
 import { PATH_RAILINGS, PATH_STYLES } from '../sim/map/styles';
-import { SCENERY_BY_ID, SCENERY_SIGN_LENGTH } from '../sim/map/scenery';
+import { isWallScenery, SCENERY_BY_ID, SCENERY_SIGN_LENGTH } from '../sim/map/scenery';
 import { MAX_ELEMENT_BASE, MAX_HEIGHT } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideMode } from '../sim/rides/ride-modes';
@@ -236,10 +236,24 @@ export function readCommand(value: unknown): Command | null {
   return record(value) && allowed(value) ? (value as Command) : null;
 }
 
+function wallPlacement(value: unknown): boolean {
+  if (!record(value)) return false;
+  if (value.type === 'placeScenery')
+    return isSceneryPlacement(value) && dir(value.rotation) && isWallScenery(Number(value.item));
+  return (value.type === 'placeBarrier' || value.type === 'setGate') && isZooAction(value);
+}
+
 function preview(value: Record<string, unknown>): boolean {
   switch (value.type) {
     case 'previewPaths':
       return pathRun(value.placements);
+    case 'previewWalls':
+      return (
+        Array.isArray(value.placements) &&
+        value.placements.length > 0 &&
+        value.placements.length <= 256 &&
+        value.placements.every(wallPlacement)
+      );
     case 'previewScenery':
       return record(value.spot) && isSceneryPlacement(value.spot) && dir(value.spot.rotation);
     case 'previewLand':

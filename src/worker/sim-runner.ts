@@ -12,6 +12,7 @@ import { planLand } from '../sim/map/land-tool';
 import { planArea } from '../sim/map/area-tools';
 import { extractMapData } from './map-data';
 import { previewPathRun, previewScenery } from '../sim/map/map-commands';
+import { previewWallRun } from '../sim/map/wall-preview';
 import type { ScenerySpot } from '../sim/map/map-commands';
 import { SceneryResult } from '../sim/map/scenery';
 import { overlappingRideNames } from '../sim/map/occupancy';
@@ -157,6 +158,13 @@ export class SimRunner {
             id: msg.id,
             plan: planArea(this.sim.world, msg.edit),
           });
+        break;
+      case 'previewWalls':
+        this.port.post({
+          type: 'wallPreview',
+          id: msg.id,
+          walls: this.sim ? previewWallRun(this.sim.world, msg.placements) : [],
+        });
         break;
       case 'previewScenery':
         this.previewScenery(msg.id, msg.spot);

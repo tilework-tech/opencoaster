@@ -139,6 +139,12 @@ export class DepthSurface {
     this.image = null;
   }
 
+  /** Render onto the composited frame, including any temporary image preparation for the draw. */
+  overlay(draw: () => void): void {
+    if (this.composing) this.deferred.push(draw);
+    else draw();
+  }
+
   /** Ids, recorded sprites and kinds of the last composite started with `recordIds`. */
   capture(): { ids: Int32Array; sprites: OracleSprite[]; kinds: Map<number, string> } {
     return { ids: this.target.ids ?? new Int32Array(0), sprites: this.sprites, kinds: this.kinds };

@@ -67,32 +67,50 @@ function findBarrier(map: TileMap, tile: number, edge: number): number {
   return -1;
 }
 
-function placeBarrier(
-  world: World,
-  tile: number,
-  edge: number,
-  def: BarrierDef,
-  gate = false,
-  open = false,
-): ZooActionResult {
-  const { map } = world;
-  if (!zooResearchAvailable(world.research, barrierResearchId(def.id)))
-    return { code: ZooResult.ResearchRequired };
-  if (!map.canBuild(tile)) return { code: ZooResult.NotOwned };
+function existingBarrierAt(map: TileMap, tile: number, edge: number) {
+  const element = findBarrier(map, tile, edge);
+  if (element >= 0) return { tile, element, edge };
+  const owner = map.neighbor(tile, edge);
+  if (owner < 0) return null;
+  const opposite = findBarrier(map, owner, edge ^ 2);
+  return opposite < 0 ? null : { tile: owner, element: opposite, edge: edge ^ 2 };
+}
+
+function gateEditResult(map: TileMap, tile: number, data: number, gate: boolean): ZooResult {
+  if (!map.canBuild(tile)) return ZooResult.NotOwned;
+  return gate && barrierDefinition(data)?.guestOnly ? ZooResult.Invalid : ZooResult.Ok;
+}
+
+function barrierLevels(map: TileMap, tile: number, edge: number, def: BarrierDef) {
   const x = tile % map.width;
   const y = Math.floor(tile / map.width);
   const [a, b] = EDGE_CORNERS[edge];
   const h0 = map.cornerHeight(x, y, a);
   const h1 = map.cornerHeight(x, y, b);
-  const base = Math.min(h0, h1);
-  const clear = Math.max(h0, h1) + def.height;
+  return { base: Math.min(h0, h1), clear: Math.max(h0, h1) + def.height };
+}
+
+function checkBarrierPlacement(
+  world: World,
+  tile: number,
+  edge: number,
+  def: BarrierDef,
+  levels: { base: number; clear: number },
+  cash = world.economy.cash,
+  occupancy = () => worldOccupancies(world),
+): ZooActionResult {
+  const { map } = world;
+  if (!zooResearchAvailable(world.research, barrierResearchId(def.id)))
+    return { code: ZooResult.ResearchRequired };
+  if (!map.canBuild(tile)) return { code: ZooResult.NotOwned };
+  const { base, clear } = levels;
   if (exceedsHeightCap(world, tile, clear * Z_STEP))
     return { code: ZooResult.HeightLimit, detail: heightCapDetail(world) };
-  if (world.economy.cash < def.cost) return { code: ZooResult.InsufficientFunds };
+  if (cash < def.cost) return { code: ZooResult.InsufficientFunds };
 
   const volume: OccupancyVolume = {
-    tileX: x,
-    tileY: y,
+    tileX: tile % map.width,
+    tileY: Math.floor(tile / map.width),
     base: base * Z_STEP,
     clearance: clear * Z_STEP,
     kind: 'wall',
@@ -102,8 +120,24 @@ function placeBarrier(
   const neighbor = map.neighbor(tile, edge);
   if (neighbor >= 0 && map.wallOnEdge(neighbor, edge ^ 2, base, clear))
     return { code: ZooResult.Blocked };
-  const blocker = firstOccupancyBlocker([volume], worldOccupancies(world));
+  const blocker = firstOccupancyBlocker([volume], occupancy());
   if (blocker) return { code: ZooResult.Blocked, detail: blocker.name };
+  return { code: ZooResult.Ok };
+}
+
+function placeBarrier(
+  world: World,
+  tile: number,
+  edge: number,
+  def: BarrierDef,
+  gate = false,
+  open = false,
+): ZooActionResult {
+  const { map } = world;
+  const levels = barrierLevels(map, tile, edge, def);
+  const result = checkBarrierPlacement(world, tile, edge, def, levels);
+  if (result.code !== ZooResult.Ok) return result;
+  const { base, clear } = levels;
   const element = map.addElement(
     tile,
     ElementType.Wall,
@@ -134,25 +168,63 @@ export const barrierActions = actionHandler(accepts, (world: World, action): Zoo
   if (action.type === 'placeBarrier')
     return placeBarrier(world, tile, edge, BARRIER_CATALOG[action.barrierId]);
 
-  let owner = tile;
-  let element = findBarrier(map, owner, edge);
-  if (element < 0) {
-    owner = map.neighbor(tile, edge);
-    if (owner >= 0) element = findBarrier(map, owner, edge ^ 2);
-  }
-  if (element < 0) {
+  const existing = existingBarrierAt(map, tile, edge);
+  if (!existing) {
     return action.type === 'setGate' && action.gate
       ? placeBarrier(world, tile, edge, BARRIER_CATALOG[BarrierId.Wood], true, action.open)
       : { code: ZooResult.NotFound };
   }
-  if (!map.canBuild(owner)) return { code: ZooResult.NotOwned };
+  const { tile: owner, element } = existing;
+  const data = map.elData[element];
+  const result = gateEditResult(map, owner, data, action.type === 'setGate' && action.gate);
+  if (result !== ZooResult.Ok) return { code: result };
 
-  if (action.type === 'removeBarrier') {
-    map.removeElement(owner, element);
-  } else {
-    const data = map.elData[element];
-    if (action.gate && barrierDefinition(data)?.guestOnly) return { code: ZooResult.Invalid };
-    map.setBarrierData(owner, element, withGateState(data, action.gate, action.open));
-  }
+  if (action.type === 'removeBarrier') map.removeElement(owner, element);
+  else map.setBarrierData(owner, element, withGateState(data, action.gate, action.open));
   return { code: ZooResult.Ok };
 });
+
+/** Describes the resulting wall and checks the same rules as the Zoo construction command. */
+export function previewZooWall(
+  world: World,
+  action: Extract<BarrierAction, { type: 'placeBarrier' | 'setGate' }>,
+  cash: number,
+  occupancy: () => OccupancyVolume[],
+) {
+  const { map } = world;
+  const { x, y, edge } = action;
+  if (!world.scenario.zoo?.enabled || !map.inBounds(x, y)) return null;
+  const tile = map.index(x, y);
+  if (action.type === 'setGate') {
+    const existing = existingBarrierAt(map, tile, edge);
+    if (existing) {
+      const data = map.elData[existing.element];
+      return {
+        x: existing.tile % map.width,
+        y: Math.floor(existing.tile / map.width),
+        edge: existing.edge,
+        base: map.elBase[existing.element],
+        item: -1 - withGateState(data, action.gate, action.open),
+        valid: gateEditResult(map, existing.tile, data, action.gate) === ZooResult.Ok,
+        cost: 0,
+        addsElement: false,
+      };
+    }
+    if (!action.gate) return null;
+  }
+  const def = BARRIER_CATALOG[action.type === 'placeBarrier' ? action.barrierId : BarrierId.Wood];
+  if (!def) return null;
+  const levels = barrierLevels(map, tile, edge, def);
+  const gate = action.type === 'setGate';
+  return {
+    x,
+    y,
+    edge,
+    base: levels.base,
+    item: -1 - newBarrierData(def.id, gate, gate && action.open),
+    valid:
+      checkBarrierPlacement(world, tile, edge, def, levels, cash, occupancy).code === ZooResult.Ok,
+    cost: def.cost,
+    addsElement: true,
+  };
+}

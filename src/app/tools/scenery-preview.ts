@@ -114,6 +114,7 @@ export class ScenerySpotPreview {
         hover.viewRotation,
       ),
       kind: 'scenery',
+      edgeWall: definition.edgeWall,
       tone: this.result === SceneryResult.Ok ? 'ok' : 'refused',
     };
   }
