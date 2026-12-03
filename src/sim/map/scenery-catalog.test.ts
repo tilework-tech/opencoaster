@@ -31,6 +31,9 @@ const ORIGINAL = [
   'Cactus',
 ];
 
+/** Items the player places from the scenery menu; ride-only pieces belong to their ride's tools. */
+const PLACEABLE = SCENERY_CATALOG.filter((item) => !item.rideOnly);
+
 function ownedWorld(): World {
   const world = new World({ seed: 8, width: 12, height: 12 });
   world.map.ownership.fill(0);
@@ -53,15 +56,15 @@ describe('scenery catalog', () => {
 
   it('adds at least twelve distinct decorations', () => {
     expect(SCENERY_CATALOG.length - ORIGINAL.length).toBeGreaterThanOrEqual(12);
-    const added = SCENERY_CATALOG.slice(ORIGINAL.length);
+    const added = PLACEABLE.slice(ORIGINAL.length);
     expect(new Set(added.map((item) => item.name)).size).toBe(added.length);
     expect(new Set(added.map((item) => item.sprite)).size).toBe(added.length);
   });
 
   it('gives every item a unique name, sprite, price, height and description', () => {
     expect(new Set(SCENERY_CATALOG.map((item) => item.name)).size).toBe(SCENERY_CATALOG.length);
-    expect(new Set(SCENERY_CATALOG.map((item) => item.sprite)).size).toBe(SCENERY_CATALOG.length);
-    for (const item of SCENERY_CATALOG) {
+    expect(new Set(PLACEABLE.map((item) => item.sprite)).size).toBe(PLACEABLE.length);
+    for (const item of PLACEABLE) {
       expect(item.priceCents).toBeGreaterThan(0);
       expect(item.removalPriceCents).toBeGreaterThanOrEqual(0);
       expect(item.removalPriceCents).toBeLessThanOrEqual(item.priceCents);
@@ -72,7 +75,7 @@ describe('scenery catalog', () => {
   });
 
   it('spreads the additions over planting, rocks, fountains and statues, and themed decor', () => {
-    const added = SCENERY_CATALOG.slice(ORIGINAL.length);
+    const added = PLACEABLE.slice(ORIGINAL.length);
     const count = (category: SceneryCategory): number =>
       added.filter((item) => item.category === category).length;
     expect(count(SceneryCategory.Gardens)).toBeGreaterThanOrEqual(3);
@@ -89,14 +92,14 @@ describe('scenery catalog', () => {
   });
 
   it('draws every new decoration from its own four-view model at native size', () => {
-    for (const item of SCENERY_CATALOG.slice(ORIGINAL.length)) {
+    for (const item of PLACEABLE.slice(ORIGINAL.length)) {
       expect(item.native).toBe(true);
       expect(isWallScenery(item.id)).toBe(false);
     }
   });
 
   it('does not describe decorations as functional facilities', () => {
-    for (const item of SCENERY_CATALOG.slice(ORIGINAL.length))
+    for (const item of PLACEABLE.slice(ORIGINAL.length))
       expect(item.blurb).not.toMatch(
         /\b(guests? (use|rest|sit|buy|drink)|restores?|heals?|refill)/i,
       );
@@ -104,7 +107,7 @@ describe('scenery catalog', () => {
 });
 
 describe('placing the added scenery', () => {
-  const added = SCENERY_CATALOG.slice(ORIGINAL.length).map(({ id }) => id);
+  const added = PLACEABLE.slice(ORIGINAL.length).map(({ id }) => id);
 
   it.each(added)('places, blocks a second piece, and removes item %i', (item) => {
     const world = ownedWorld();
@@ -129,6 +132,13 @@ describe('placing the added scenery', () => {
     const tile = map.index(6, 5);
     map.waterLevel[tile] = map.heights[tile] + 1;
     expect(sceneryPlacementResult(map, 6, 5, item)).toBe(SceneryResult.Underwater);
+  });
+
+  it('refuses to place a maze hedge as free-standing scenery', () => {
+    const world = ownedWorld();
+    expect(sceneryPlacementResult(world.map, 5, 5, SceneryItem.MazeHedge, 0)).toBe(
+      SceneryResult.Invalid,
+    );
   });
 
   it('refuses a rotation outside the four quarter turns', () => {

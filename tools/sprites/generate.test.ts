@@ -313,6 +313,7 @@ describe('generated sprite catalogue', () => {
       (ride) =>
         ride.id !== RideType.GoKarts &&
         ride.id !== RideType.ObservationTower &&
+        ride.id !== RideType.Maze &&
         !ride.usesTrack &&
         (ride.category === 'gentle' || ride.category === 'thrill'),
     );

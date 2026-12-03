@@ -41,7 +41,9 @@ describe('flat rides from the base game', () => {
       const world = new World({ seed: 3, width: 32, height: 32 });
       world.map.fillFlat(4);
       world.map.ownership.fill(OWNED);
-      expect(validateRidePlacement(world, definition(name).id, 12, 12, 0), name).toBe(RideResult.Ok);
+      expect(validateRidePlacement(world, definition(name).id, 12, 12, 0), name).toBe(
+        RideResult.Ok,
+      );
     }
   });
 

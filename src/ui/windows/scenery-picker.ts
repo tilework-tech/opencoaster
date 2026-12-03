@@ -23,7 +23,9 @@ export interface SceneryEntry {
 /** Catalog items of one browse group, in catalog order. */
 export function sceneryInGroup(category: SceneryCategory): SceneryEntry[] {
   return SCENERY_CATALOG.flatMap((definition) =>
-    definition.category === category ? [{ index: definition.id, definition }] : [],
+    definition.category === category && !definition.rideOnly
+      ? [{ index: definition.id, definition }]
+      : [],
   );
 }
 

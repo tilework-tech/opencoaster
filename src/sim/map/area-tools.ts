@@ -2,7 +2,7 @@ import type { World } from '../core/world';
 import { ElementType, MAX_HEIGHT, OWNED, PathFlag, WATER_TILE_ACTION_COST_CENTS } from './tile-map';
 import type { TileMap } from './tile-map';
 import { capBreachTile, LandResult, ownedSelection, structureConflict } from './land-tool';
-import { isTreeScenery, SCENERY_BY_ID } from './scenery';
+import { isRideOnlyScenery, isTreeScenery, SCENERY_BY_ID } from './scenery';
 import { landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import type { SceneryItem } from './scenery';
 
@@ -54,6 +54,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     const before = scenery.length + paths.length;
     for (let e = m.firstElement(tile); e >= 0; e = m.nextElement(e)) {
       if (m.elType[e] === ElementType.SmallScenery) {
+        if (isRideOnlyScenery(m.elData[e] as SceneryItem)) continue;
         if (keepTrees && isTreeScenery(m.elData[e] as SceneryItem)) {
           keptTrees++;
           continue;

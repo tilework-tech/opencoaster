@@ -171,6 +171,11 @@
         "itemId": 210,
         "category": 3,
         "workUnits": 2115
+      },
+      {
+        "itemId": 211,
+        "category": 1,
+        "workUnits": 2160
       }
     ]
   },

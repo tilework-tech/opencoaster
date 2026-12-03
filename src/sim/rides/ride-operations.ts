@@ -1,3 +1,4 @@
+import { refreshMaze, syncMazePerimeter } from './maze';
 import type { World } from '../core/world';
 import { Surface } from '../map/tile-map';
 import { maxCarsForRide, maxTrainsForRide, RIDERS_PER_CAR } from '../vehicles/ride-trains';
@@ -157,6 +158,10 @@ export function createRide(
   ride.entranceX[slot] = x;
   ride.entranceY[slot] = y;
   if (isShopCategory(definition.category)) syncStallFront(world, slot);
+  if (type === RideTypeId.Maze) {
+    syncMazePerimeter(world, slot);
+    refreshMaze(world, slot);
+  }
   return world.rides.slotToId[slot];
 }
 

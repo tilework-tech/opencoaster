@@ -44,6 +44,7 @@ export const FLAT_RIDE_SIZES: Partial<
   [RideType.MotionSimulator]: { width: 2, length: 2 },
   [RideType.SpaceRings]: { width: 3, length: 3 },
   [RideType.SwingingInverterShip]: { width: 1, length: 4 },
+  [RideType.Maze]: { width: 5, length: 5, supportLevels: 0 },
 };
 
 /** Vertical space the two drop towers reserve above their base: the tower is 14 levels tall. */
@@ -418,4 +419,21 @@ export const FLAT_RIDES = {
     43,
     12,
   ),
+  [RideType.Maze]: {
+    ...addedRide(
+      RideType.Maze,
+      'Hedge Maze',
+      'gentle',
+      140_000,
+      16,
+      [130, 50, 0],
+      [modeDef(RideMode.Maze, 'Maze')],
+      2_800,
+      1,
+      44,
+      0,
+      { breakdowns: [] },
+    ),
+    clearanceWorld: 2 * Z_STEP,
+  },
 } satisfies Partial<Record<RideType, RideTypeDef>>;

@@ -1,4 +1,5 @@
 import { Z_STEP } from '../core/constants';
+import { WALL_SCENERY_IDS } from './scenery/walls';
 
 /** Draw class of a tile's top face. Terrain types are the first four plus Dirt and Rock. */
 export const enum Surface {
@@ -676,5 +677,5 @@ export class TileMap {
 }
 
 function isWallSceneryElement(type: number, data: number): boolean {
-  return type === ElementType.SmallScenery && data >= 5 && data <= 7;
+  return type === ElementType.SmallScenery && WALL_SCENERY_IDS.has(data);
 }

@@ -5,7 +5,7 @@ import { DEFAULT_TOWER_HEIGHT } from '../rides/observation-tower';
 import { PIECES_BY_ID } from '../track/catalog';
 import { ElementType, PathFlag } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
-import { SCENERY_BY_ID, SceneryCategory } from './scenery';
+import { SCENERY_BY_ID, isWallScenery } from './scenery';
 import {
   BOARDING_CLEARANCE_WORLD,
   PARK_ENTRANCE_CLEARANCE_WORLD,
@@ -111,7 +111,7 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
       const isPath = type === ElementType.Path;
       const item = SCENERY_BY_ID[map.elData[e]];
       const wallScenery =
-        type === ElementType.SmallScenery && item?.category === SceneryCategory.Fences;
+        type === ElementType.SmallScenery && item !== undefined && isWallScenery(item.id);
       const markedEntrance = isPath && (map.elData[e] & PATH_ENTRANCE_MARK) !== 0;
       const markedExit = isPath && (map.elData[e] & PATH_EXIT_MARK) !== 0;
       out.push({

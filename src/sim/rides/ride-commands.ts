@@ -32,6 +32,15 @@ import { RidePhase, RideState } from './ride-store';
 import { RideResult } from './ride-results';
 import { firstOccupancyBlocker, worldOccupancies } from '../map/occupancy';
 import { demolitionRefund } from './ride-refund';
+import {
+  clearMazeHedges,
+  currentMazeRoute,
+  isInteriorMazeEdge,
+  isMaze,
+  refreshMaze,
+  setMazeHedge,
+  syncMazePerimeter,
+} from './maze';
 
 export type RideCommand =
   | { type: 'placeRideEntrance'; rideId: number; x: number; y: number }
@@ -44,6 +53,8 @@ export type RideCommand =
   /** `minutes` is one of `INSPECTION_INTERVAL_MINUTES`, or 0 for never. */
   | { type: 'setRideInspection'; rideId: number; minutes: number }
   | { type: 'setObservationTowerHeight'; rideId: number; height: number }
+  /** Adds (`on`) or removes the hedge on edge `edge` (0 = +x .. 3 = -y) of a maze tile. */
+  | { type: 'setMazeWall'; rideId: number; x: number; y: number; edge: number; on: boolean }
   | { type: 'demolishRide'; rideId: number };
 
 function rideFootprintAt(world: World, x: number, y: number): boolean {
@@ -192,6 +203,35 @@ function placeBoardingTile(
     faceBoardingAwayFromRide(world, slot);
     if (ride.entrancePlaced[slot]) connectQueueFromEntrance(world, slot);
   }
+  if (isMaze(world, slot)) {
+    syncMazePerimeter(world, slot);
+    refreshMaze(world, slot);
+  }
+  return RideResult.Ok;
+}
+
+function setMazeWall(
+  world: World,
+  rideId: number,
+  x: number,
+  y: number,
+  edge: number,
+  on: boolean,
+): RideResult {
+  if (!world.rides.isAlive(rideId)) return RideResult.NoSuchRide;
+  const slot = world.rides.idToSlot[rideId];
+  if (!isMaze(world, slot)) return RideResult.Blocked;
+  if (isBusy(world, slot)) return RideResult.Busy;
+  if (
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    !Number.isInteger(edge) ||
+    edge < 0 ||
+    edge > 3 ||
+    !isInteriorMazeEdge(world, slot, x, y, edge)
+  )
+    return RideResult.Blocked;
+  setMazeHedge(world, slot, x, y, edge, on === true);
   return RideResult.Ok;
 }
 
@@ -210,6 +250,7 @@ function openRide(world: World, rideId: number): RideResult {
     if (!ride.exitPlaced[slot]) return RideResult.NoExit;
     connectQueueFromEntrance(world, slot);
     if (!ride.queueConnected[slot]) return RideResult.NoQueue;
+    if (isMaze(world, slot) && !currentMazeRoute(world, slot)) return RideResult.MazeNoRoute;
   }
   return setRideOpen(world, rideId, true) ? RideResult.Ok : RideResult.Busy;
 }
@@ -289,6 +330,7 @@ function demolishRide(world: World, rideId: number): RideResult {
     guests.navSteps[guest] = 0;
     guests.state[guest] = GuestState.Wandering;
   }
+  if (isMaze(world, slot)) clearMazeHedges(world, slot);
   earn(world, LedgerCategory.RideConstruction, refund);
   world.rides.despawnId(rideId);
   return RideResult.Ok;
@@ -330,6 +372,8 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
         : setRideMode(world, c.rideId, c.mode)
           ? RideResult.Ok
           : RideResult.Busy;
+      if (result === RideResult.Ok && isMaze(world, world.rides.idToSlot[c.rideId]))
+        refreshMaze(world, world.rides.idToSlot[c.rideId]);
       break;
     case 'setRideInspection':
       result = !world.rides.isAlive(c.rideId)
@@ -340,6 +384,9 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
       break;
     case 'setObservationTowerHeight':
       result = setObservationTowerHeight(world, c.rideId, c.height);
+      break;
+    case 'setMazeWall':
+      result = setMazeWall(world, c.rideId, c.x, c.y, c.edge, c.on);
       break;
     case 'demolishRide':
       result = demolishRide(world, c.rideId);

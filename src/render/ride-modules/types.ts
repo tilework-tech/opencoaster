@@ -1,3 +1,4 @@
+import type { MapData } from '../renderer';
 import type { RideType } from '../../sim/rides/ride-types/ids';
 import type { Snapshot } from '../../worker/snapshot';
 import type { Rotation } from '../projection';
@@ -12,10 +13,11 @@ export interface TrackRideArt {
   seatedRiders: boolean;
 }
 
-export interface RendererMapDimensions {
-  width: number;
-  height: number;
-}
+/** The map a ride renderer reads: its size and, for rides drawn from placed elements, its scenery. */
+export type RendererMapDimensions = Pick<
+  MapData,
+  'width' | 'height' | 'sceneryElements' | 'sceneryCount'
+>;
 
 export type RideCellRenderer = (
   snapshot: Snapshot,

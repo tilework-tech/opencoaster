@@ -43,4 +43,6 @@ export const enum RideResult {
   HeightLimit = 27,
   /** The scenario forbids this ride type. */
   RideTypeForbidden = 28,
+  /** Hedges cut the maze entrance off from its exit. */
+  MazeNoRoute = 29,
 }

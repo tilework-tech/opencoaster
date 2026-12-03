@@ -4,6 +4,7 @@ import type { SceneryDefinition } from './scenery/definitions';
 import { BASE_SCENERY } from './scenery/themes/base';
 import { MAZE_SCENERY } from './scenery/themes/maze';
 import { WORLD_SCENERY } from './scenery/themes/world';
+import { RIDE_ONLY_SCENERY_IDS, WALL_SCENERY_IDS } from './scenery/walls';
 import { ElementType, MAX_ELEMENT_BASE, OWNED, RIGHTS_OWNED } from './tile-map';
 import type { TileMap } from './tile-map';
 import { markPathsChanged } from '../pathfinding/graph';
@@ -51,11 +52,12 @@ export function isTreeScenery(item: SceneryItem): boolean {
 }
 
 export function isWallScenery(item: SceneryItem): boolean {
-  return (
-    item === SceneryItem.Hedge ||
-    item === SceneryItem.WoodenFence ||
-    item === SceneryItem.StoneFence
-  );
+  return WALL_SCENERY_IDS.has(item);
+}
+
+/** Whether the item is part of a ride (maze hedges) rather than free-standing park scenery. */
+export function isRideOnlyScenery(item: SceneryItem): boolean {
+  return RIDE_ONLY_SCENERY_IDS.has(item);
 }
 
 /** Why a scenery item cannot be placed on a tile; `Ok` means it can. */
@@ -81,6 +83,7 @@ export function sceneryPlacementResult(
   const definition = SCENERY_BY_ID[item];
   if (
     !definition ||
+    definition.rideOnly ||
     !map.inBounds(x, y) ||
     !Number.isInteger(rotation) ||
     rotation < 0 ||
@@ -138,6 +141,7 @@ export function removeScenery(
     if (map.elType[element] !== ElementType.SmallScenery) continue;
     const item = map.elData[element] as SceneryItem;
     if (keepTrees && isTreeScenery(item)) continue;
+    if (isRideOnlyScenery(item)) continue;
     if (isWallScenery(item) && edge !== undefined && map.elFlags[element] !== edge) continue;
     if (!isWallScenery(item) && edge !== undefined) continue;
     map.removeElement(tile, element);

@@ -47,6 +47,12 @@ export function rideHutFacing(rideX: number, rideY: number, partX: number, partY
 
 export type ObservationTowerPart = 'base' | 'shaft' | 'top' | 'cabin';
 
+/** A guest walking through a Hedge Maze, facing world direction `heading` (0 = +x .. 3 = -y). */
+export function mazeWalkerSpriteKey(heading: number, rotation: number): string {
+  const view = ((rotation % 4) + 4) % 4;
+  return `${rideSpriteName(RideType.Maze)}/parts/walker/dir-${(((heading - rotation) % 4) + 4) % 4}/view-${view}`;
+}
+
 export function observationTowerPartSpriteKey(
   part: ObservationTowerPart,
   rotation: number,

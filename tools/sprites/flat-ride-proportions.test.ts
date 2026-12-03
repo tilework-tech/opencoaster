@@ -93,6 +93,7 @@ describe('flat-ride art proportions', () => {
       'Motion Simulator': [2.5, 5],
       'Space Rings': [2, 4],
       'Swinging Inverter Ship': [6, 10],
+      'Hedge Maze': [0, 0.5],
     };
     for (const ride of FLAT_RIDES) {
       const target = targets[ride.name];

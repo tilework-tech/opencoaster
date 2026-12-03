@@ -22,6 +22,7 @@ import { model as magicCarpet } from './flat-rides/magic-carpet';
 import { model as motionSimulator } from './flat-rides/motion-simulator';
 import { model as spaceRings } from './flat-rides/space-rings';
 import { model as swingingInverterShip } from './flat-rides/swinging-inverter-ship';
+import { hedgeMazeWalkerSprites, model as hedgeMaze } from './flat-rides/hedge-maze';
 import { model as enterprise } from './rides/enterprise';
 import { model as ferrisWheel } from './rides/ferris-wheel';
 import { model as goKarts } from './rides/go-karts';
@@ -55,11 +56,14 @@ export const detailedRideModels = [
   motionSimulator,
   spaceRings,
   swingingInverterShip,
+  hedgeMaze,
 ];
 
 interface FlatSpriteModule {
   worldModel?: RideModel;
+  /** Separately rendered parts; they replace the model's slices unless `sliced` is set. */
   parts?: () => SpriteDef[];
+  sliced?: true;
 }
 
 /** Optional world-model overrides or separately rendered parts for flat rides. */
@@ -69,6 +73,7 @@ export const FLAT_SPRITE_MODULES: ReadonlyMap<string, FlatSpriteModule> = new Ma
 >([
   [GO_KARTS_MODEL.key, { worldModel: GO_KARTS_MODEL }],
   [observationTower.key, { parts: observationTowerPartSprites }],
+  [hedgeMaze.key, { parts: hedgeMazeWalkerSprites, sliced: true }],
 ]);
 
 function observationTowerPartSprites(): SpriteDef[] {
