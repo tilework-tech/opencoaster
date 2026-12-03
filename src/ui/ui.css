@@ -2122,3 +2122,36 @@
   font-size: 0.85em;
   opacity: 0.85;
 }
+
+.toolbar-zoo[hidden],
+.zoo-picker[hidden],
+.zoo-actions[hidden],
+.live-viewport[hidden] {
+  display: none;
+}
+.zoo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 4px;
+}
+.zoo-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 4px;
+}
+.zoo-picker select {
+  min-width: 0;
+  max-width: 70%;
+}
+.zoo-heading {
+  margin: 8px 0 4px;
+  font-size: inherit;
+}
+.zoo-actions .ui-button[aria-pressed='true'],
+[data-panel='zoo'] > .ui-body .ui-button[aria-pressed='true'] {
+  border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+  background: var(--chrome-dark);
+}

@@ -11,6 +11,7 @@ import type { PathMode, PathToolState } from '../app/tools/path/state';
 import type { PieceSlope } from '../app/tools/path/run';
 import type { PathRailing, PathStyle } from '../sim/map/styles';
 import type { TrackDesign } from '../designs/format';
+import type { ZooTool } from '../app/tools/zoo-tools';
 
 export type ToolMode =
   | 'select'
@@ -29,7 +30,8 @@ export type ToolMode =
   | 'patrol'
   | 'clear'
   | 'water'
-  | 'maze';
+  | 'maze'
+  | ZooTool;
 
 /** Footpath construction as the Footpaths window drives it. */
 export interface FootpathControls {

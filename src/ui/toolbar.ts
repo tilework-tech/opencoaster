@@ -26,8 +26,14 @@ export class Toolbar {
   private readonly actionsButton: HTMLButtonElement;
   private readonly menu: HTMLElement;
   private readonly compass: HTMLElement;
+  private readonly zooGroup: HTMLElement;
 
-  constructor(parent: HTMLElement, left: readonly ToolbarItem[], right: readonly ToolbarItem[]) {
+  constructor(
+    parent: HTMLElement,
+    left: readonly ToolbarItem[],
+    right: readonly ToolbarItem[],
+    zoo: readonly ToolbarItem[] = [],
+  ) {
     this.root = element('nav', 'game-toolbar');
     this.root.setAttribute('aria-label', 'Park controls');
     this.actionsButton = element('button', 'toolbar-actions', 'Actions');
@@ -39,9 +45,14 @@ export class Toolbar {
     this.actionsButton.setAttribute('aria-controls', this.menu.id);
     const leftGroup = element('div', 'toolbar-group toolbar-left');
     const rightGroup = element('div', 'toolbar-group toolbar-right');
+    this.zooGroup = element('div', 'toolbar-group toolbar-zoo');
+    this.zooGroup.setAttribute('role', 'group');
+    this.zooGroup.setAttribute('aria-label', 'Zoo');
+    this.zooGroup.hidden = true;
     for (const [group, items] of [
       [leftGroup, left],
       [rightGroup, right],
+      [this.zooGroup, zoo],
     ] as const) {
       for (const item of items) {
         if ('control' in item) {
@@ -68,7 +79,7 @@ export class Toolbar {
         group.append(b);
       }
     }
-    this.menu.append(leftGroup, rightGroup);
+    this.menu.append(leftGroup, rightGroup, this.zooGroup);
     this.compass = element('div', 'camera-compass');
     this.compass.setAttribute('role', 'img');
     this.compass.setAttribute('aria-label', 'North is up');
@@ -89,6 +100,10 @@ export class Toolbar {
   private closeMenu(): void {
     this.actionsButton.setAttribute('aria-expanded', 'false');
     this.menu.classList.remove('open');
+  }
+
+  setZooEnabled(enabled: boolean): void {
+    this.zooGroup.hidden = !enabled;
   }
 
   setPressed(id: string, pressed: boolean): void {

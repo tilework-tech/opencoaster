@@ -74,7 +74,7 @@ export interface CameraInputDependencies {
   removePathAt: (x: number, y: number) => void;
   pathDrag: PathDragHandlers;
   wallDrag: {
-    start(x: number, y: number): boolean;
+    start(x: number, y: number, shiftKey: boolean): boolean;
     move(x: number, y: number): void;
     end(): void;
     cancel(): void;
@@ -271,8 +271,8 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     pathDragCancel() {
       deps.pathDrag.cancel();
     },
-    wallDragStart(x, y) {
-      return deps.wallDrag.start(x, y);
+    wallDragStart(x, y, shiftKey) {
+      return deps.wallDrag.start(x, y, shiftKey);
     },
     wallDragMove(x, y) {
       deps.wallDrag.move(x, y);
