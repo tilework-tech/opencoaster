@@ -68,7 +68,9 @@ test('a returning visitor reloads from the installed worker and keeps their save
     })
     .toBe(true);
   // The precache holds the bundle, shell, atlas and icons, not the per-sprite packer inputs.
-  expect(workerDownloads).toContain(`${base.href}sprites/manifest.json`);
+  expect(workerDownloads.map((url) => new URL(url).pathname)).toEqual(
+    expect.arrayContaining([expect.stringMatching(/\/sprites\/[a-f0-9]{20}\/manifest\.json$/)]),
+  );
   expect(workerDownloads.length).toBeLessThan(1000);
 
   await page.waitForLoadState('networkidle');

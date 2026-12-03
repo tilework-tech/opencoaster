@@ -412,10 +412,21 @@ function viewIndex(key: string): number | null {
 
 describe('rotation consistency', () => {
   beforeEach(() => {
+    vi.stubGlobal(
+      'Path2D',
+      class {
+        moveTo() {}
+        lineTo() {}
+        closePath() {}
+      },
+    );
     const atlas = new FakeAtlas();
     vi.spyOn(spritePages, 'resolve').mockImplementation((name: string) => atlas.resolve(name));
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it.each(ROTATIONS)(
     'places every cell of a real coaster circuit at its world tile in rotation %i',

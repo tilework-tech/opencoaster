@@ -14,6 +14,9 @@ class FakeRequest {
     public url: string,
     public init: { cache?: string } = {},
   ) {}
+  get cache(): string | undefined {
+    return this.init.cache;
+  }
 }
 
 interface FakeResponse {
@@ -21,11 +24,18 @@ interface FakeResponse {
   status?: number;
   type: string;
   body: string;
+  headers: Headers;
   clone(): FakeResponse;
 }
 
-function response(body: string): FakeResponse {
-  return { ok: true, type: 'basic', body, clone: () => response(body) };
+function response(body: string, mime = 'text/html'): FakeResponse {
+  return {
+    ok: true,
+    type: 'basic',
+    body,
+    headers: new Headers({ 'Content-Type': mime }),
+    clone: () => response(body, mime),
+  };
 }
 
 /** Runs the worker script against an in-memory Cache Storage and a scripted network. */
@@ -35,6 +45,7 @@ function startWorker(options: {
   stores?: Map<string, Map<string, FakeResponse>>;
   precache?: string[];
   latencyMs?: number;
+  mimeTypes?: Map<string, string>;
 }) {
   const listeners = new Map<string, Listener>();
   const stores = options.stores ?? new Map<string, Map<string, FakeResponse>>();
@@ -84,7 +95,10 @@ function startWorker(options: {
       if (!online) throw new Error('offline');
       const body = options.network.get(input);
       if (body === undefined) return { ...response('Too Many Requests'), ok: false, status: 503 };
-      return response(body);
+      return response(
+        body,
+        options.mimeTypes?.get(input) ?? (input.endsWith('.png') ? 'image/png' : 'text/html'),
+      );
     } finally {
       inFlight--;
     }
@@ -111,8 +125,8 @@ function startWorker(options: {
       dispatch('fetch', {
         request: { url, method: 'GET', mode: 'navigate' },
       }) as Promise<FakeResponse>,
-    load: (url: string) =>
-      dispatch('fetch', { request: new FakeRequest(url) }) as Promise<FakeResponse>,
+    load: (url: string, cache?: string) =>
+      dispatch('fetch', { request: new FakeRequest(url, { cache }) }) as Promise<FakeResponse>,
   };
 }
 
@@ -217,5 +231,43 @@ describe('service worker', () => {
     expect(worker.fetched.every((entry) => entry.cache === 'reload')).toBe(true);
     expect(worker.peakInFlight()).toBeGreaterThan(1);
     expect(worker.peakInFlight()).toBeLessThanOrEqual(8);
+  });
+
+  it('does not install or persist HTML returned for a sprite PNG', async () => {
+    const atlas = `${SCOPE}sprites/release/atlas/world-0.png`;
+    const network = new Map([[atlas, '<!doctype html>']]);
+    const mimeTypes = new Map([[atlas, 'text/html']]);
+    const worker = startWorker({ version: 'test', network, mimeTypes, precache: [atlas] });
+    await expect(worker.install()).rejects.toThrow(atlas);
+    expect((await worker.load(atlas)).headers.get('Content-Type')).toBe('text/html');
+    network.set(atlas, 'sprite pixels');
+    mimeTypes.set(atlas, 'image/png');
+    expect((await worker.load(atlas)).body).toBe('sprite pixels');
+    await worker.install();
+  });
+
+  it('ignores a sprite response stored in another worker generation', async () => {
+    const atlas = `${SCOPE}sprites/release/atlas/world-0.png`;
+    const network = new Map([[atlas, 'current sprite pixels']]);
+    const stores = new Map([
+      [
+        'opencoaster-static-previous',
+        new Map([[atlas, response('stale sprite pixels', 'image/png')]]),
+      ],
+    ]);
+    const worker = startWorker({ version: 'test', network, stores });
+    expect((await worker.load(atlas)).body).toBe('current sprite pixels');
+  });
+
+  it('replaces an invalid PNG cached under the current URL on a loader retry', async () => {
+    const atlas = `${SCOPE}sprites/release/atlas/world-0.png`;
+    const network = new Map([[atlas, 'correct PNG']]);
+    const stores = new Map([
+      ['opencoaster-static-test', new Map([[atlas, response('wrong size PNG', 'image/png')]])],
+    ]);
+    const worker = startWorker({ version: 'test', network, stores });
+    expect((await worker.load(atlas, 'reload')).body).toBe('correct PNG');
+    worker.setOnline(false);
+    expect((await worker.load(atlas)).body).toBe('correct PNG');
   });
 });

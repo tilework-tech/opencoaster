@@ -1,3 +1,5 @@
+import { spriteAssetBase } from '../sprite-assets';
+
 /** Pixel-art icon ids shared by toolbar, windows, and compact controls. */
 export const ICON_NAMES = [
   'pause',
@@ -100,7 +102,7 @@ export function iconArtKind(name: IconName): 'pixel-art' {
 }
 
 export function iconAssetPath(name: IconName, size: 16 | 24): string {
-  return `${import.meta.env.BASE_URL}sprites/ui-icons/${size}/${name}.png`;
+  return `${spriteAssetBase()}ui-icons/${size}/${name}.png`;
 }
 
 /** A decorative generated pixel-art icon; its containing control supplies the accessible name. */

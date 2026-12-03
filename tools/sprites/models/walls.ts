@@ -27,7 +27,7 @@ function edgeEnds(
   edge: number,
   slopeMask: number,
 ): [[number, number, number], [number, number, number]] {
-  const heights = [0, 1, 2, 3].map((corner) => (slopeMask >> corner) & 1);
+  const heights = [0, 1, 2, 3].map((corner) => ((slopeMask >> corner) & 1) / PHYSICAL_Z);
   switch (edge & 3) {
     case 0:
       return [
@@ -276,10 +276,10 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
     return mesh;
   }
   const open = style === 'keeper-gate-open';
+  const leafLength = Math.hypot(postB[0] - postA[0], postB[1] - postA[1]);
+  const inward = (edge & 2) === 0 ? -leafLength : leafLength;
   const end: Point = open
-    ? edge % 2 === 0
-      ? [0, postA[1], postA[2]]
-      : [postA[0], 0, postA[2]]
+    ? [postA[0] + (edge % 2 === 0 ? inward : 0), postA[1] + (edge % 2 === 1 ? inward : 0), postA[2]]
     : postB;
   const levels = glass ? [0.09, height] : [height * 0.34, height * 0.78];
   for (const z of levels) mesh.push(...beam(up(postA, z), up(end, z), 0.027, rails));

@@ -315,8 +315,13 @@ export function scenerySpriteName(name: string, rotation = 0): string {
   return name.startsWith('tree-') ? `trees/${name}` : `scenery/${name}`;
 }
 
+export function themedWallSpriteName(name: string, edgeProfile: number, view: number): string {
+  const slope = edgeProfile ? `/edge-profile-${edgeProfile}` : '';
+  return `scenery/${name}${slope}/view-${view}`;
+}
+
 /**
- * Atlas key of a placed non-wall scenery piece. `facing` is the stored placement rotation;
+ * Atlas key of a placed scenery piece. `facing` is the stored placement rotation;
  * directional models turn with it, the rest only follow the camera.
  */
 export function placedSceneryKey(
@@ -329,10 +334,15 @@ export function placedSceneryKey(
 ): string {
   if (definition.sprite === 'flower-bed') return flowerBedSpriteName(x, y, rotation, slopeMask);
   if (definition.sprite === 'shrub') return shrubSpriteName(x, y, rotation);
-  if (definition.edgeWall && !definition.native)
-    return wallSpriteName(definition.sprite, facing, slopeMask, rotation);
+  if (definition.edgeWall) {
+    if (!definition.native) return wallSpriteName(definition.sprite, facing, slopeMask, rotation);
+    // The authored wall runs from corner 1 to 2 on edge 0. Placement rotates that edge.
+    const first = (slopeMask >> ((facing + 1) & 3)) & 1;
+    const second = (slopeMask >> ((facing + 2) & 3)) & 1;
+    return themedWallSpriteName(definition.sprite, first | (second << 1), (facing + rotation) & 3);
+  }
   if (definition.native)
-    return `scenery/${definition.sprite}/view-${(((definition.directional || definition.footprint || definition.edgeWall ? facing + rotation : rotation) % 4) + 4) % 4}`;
+    return `scenery/${definition.sprite}/view-${(((definition.directional || definition.footprint ? facing + rotation : rotation) % 4) + 4) % 4}`;
   return scenerySpriteName(definition.sprite, rotation);
 }
 
@@ -343,8 +353,9 @@ export function sceneryDrawZ(
   base: number,
   view: number,
 ): number {
-  if (definition.theme || base > ground + Number(slope !== 0)) return base * Z_STEP;
-  return definition.edgeWall ? ground * Z_STEP : sceneryGroundZ(ground, slope, view);
+  if (base > ground + Number(slope !== 0)) return base * Z_STEP;
+  if (definition.edgeWall) return ground * Z_STEP;
+  return definition.theme ? base * Z_STEP : sceneryGroundZ(ground, slope, view);
 }
 
 /** Draw a multi-tile model at its anchor, sorted with its nearest occupied tile. */

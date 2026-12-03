@@ -66,6 +66,22 @@ describe('DepthComposite', () => {
     }
   });
 
+  it('samples each source texel across two pixels in both axes at double zoom', () => {
+    const p = page(4, 4, (x, y) => x + y * 4);
+    const target = composite(8, 8);
+    const item = sprite(1, 0, p, { width: 8, height: 8 });
+    draw(target, [p], item);
+    const expected = Array.from(
+      { length: 64 },
+      (_, pixel) => Math.floor((pixel % 8) / 2) + Math.floor(pixel / 16) * 4,
+    );
+    expect([...target.heights]).toEqual(expected);
+    expect([
+      ...compositeScene({ width: 8, height: 8, pages: [p], sprites: [item], triangles: [] })
+        .heights,
+    ]).toEqual(expected);
+  });
+
   it('gives a tie to the sprite drawn later', () => {
     const p = page(2, 2, () => 0.5);
     const target = composite(2, 2);
