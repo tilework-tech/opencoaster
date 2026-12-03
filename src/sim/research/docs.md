@@ -6,7 +6,7 @@ Path: @/src/sim/research
 
 - Owns scenario research state, category-gated progress, funding levels, invention priority, and the set of unlocked items.
 - The research system updates progress at weekly boundaries and pays one quarter of the selected monthly funding amount at each weekly boundary.
-- Research state governs which ride types and scenery themes the player can build.
+- Research state governs available ride types, scenery themes and Zoo catalog items.
 
 ### How it fits into the larger codebase
 
@@ -29,6 +29,7 @@ Path: @/src/sim/research
 - An empty category mask pauses progress but does not pause monthly funding charges. Items available at scenario start are already in `unlocked`; an empty remaining invention queue starts with no funding and no enabled research categories.
 - Priority actions reject unknown or duplicate item IDs. An empty priority list follows scenario order.
 - Themes are available by default. A scenario restricts a theme by adding its research key as an invention. The built-in [scenario catalog](../scenario/catalog.ts) adds Starling Aerodrome and Moonseed Station inventions to new Starter Park games.
+- New scenario parks start with Lion, Plains zebra, African savanna elephant, American bison, Red fox and Common ostrich by default. [Zoo research](zoo-research.ts) appends the remaining species to the scenario invention queue and preserves explicit starting or research assignments. Sandbox starts with the full species catalog available.
 - Saves store their own invention list, unlocked ids, funding, category mask and progress. Loading restores this saved research state instead of reapplying the current scenario catalog, preserving parks created with older scenario availability. Legacy saves stored invention cost and progress in cents; `upgradeLegacyResearchSave` converts those values to current work units. Saves without a priority list resume in scenario order.
 
 Created and maintained by Nori.

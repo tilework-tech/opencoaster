@@ -15,7 +15,7 @@ import {
 } from '../sim/guests/guest-store';
 import type { GUEST_ITEM_COLUMNS } from '../sim/guests/guest-store';
 import { restoreLedger, saveLedger } from '../sim/economy/ledger';
-import { parseZooScenario } from '../sim/zoo/scenario';
+import { readZooScenario } from '../sim/zoo/scenario';
 import { hasZooState } from '../sim/zoo/state';
 import { refreshExhibits } from '../sim/zoo/exhibits';
 import { restoreZooSection } from './zoo-section';
@@ -597,16 +597,11 @@ export function deserialize(bytes: Uint8Array): World {
       ? upgradeLegacyResearchSave(header.research as unknown as LegacyResearchSave)
       : header.research;
   restoreResearch(world.research, research);
-  Object.assign(world.scenario, header.scenario);
-  world.scenario.restrictions =
-    header.scenario.restrictions === undefined
-      ? {}
-      : parseRestrictions(header.scenario.restrictions);
-  if (header.version >= ZOO_FOUNDATIONS_SAVE_VERSION && header.scenario.zoo !== undefined) {
-    world.scenario.zoo = parseZooScenario(header.scenario.zoo);
-  } else {
-    delete world.scenario.zoo;
-  }
+  const { zoo: legacyZoo, restrictions, ...scenario } = header.scenario;
+  if (header.version >= ZOO_FOUNDATIONS_SAVE_VERSION && legacyZoo !== undefined)
+    readZooScenario(legacyZoo);
+  Object.assign(world.scenario, scenario);
+  world.scenario.restrictions = restrictions === undefined ? {} : parseRestrictions(restrictions);
   if (header.park) Object.assign(world.park, header.park);
   runSaveMigrations(header.version, 'park', world);
   const { map } = world;

@@ -6,6 +6,9 @@ test('UI icon controls keep their accessible names and use native pixel art', as
   await expect(page.locator('.game-toolbar')).toBeVisible();
 
   const toolbar = page.locator('.game-toolbar');
+  const zoo = toolbar.getByRole('button', { name: 'Zoo tools' });
+  await expect(zoo).toBeVisible();
+  await expect(zoo).toHaveAttribute('title', 'Zoo tools');
   const buttons = toolbar.locator('button[data-action]');
   const labels = await buttons.evaluateAll((items) =>
     items.map((item) => item.getAttribute('aria-label')),
@@ -14,6 +17,10 @@ test('UI icon controls keep their accessible names and use native pixel art', as
   expect(labels).toContain('New ride');
   expect(labels).toContain('Rotate right');
   expect(labels).toContain('Rotate left');
+  expect(labels.slice(labels.indexOf('Rides'), labels.indexOf('Rides') + 2)).toEqual([
+    'Rides',
+    'Zoo tools',
+  ]);
   expect(await toolbar.locator('svg.ui-icon').count()).toBe(0);
 
   const actionIcons = Object.fromEntries(
@@ -28,6 +35,7 @@ test('UI icon controls keep their accessible names and use native pixel art', as
   expect(actionIcons['save-load']).toBe('saveLoad');
   expect(actionIcons['ride-select']).toBe('newRide');
   expect(actionIcons['ride-list']).toBe('wheel');
+  expect(actionIcons['zoo']).toBe('shelter');
 
   await toolbar.getByRole('button', { name: 'Game options' }).click();
   const optionTabs = page.locator('.ui-window[data-panel="options"] .ui-tab');
@@ -116,9 +124,19 @@ test('UI icon controls keep their accessible names and use native pixel art', as
       expect(new Set(icons).size, `${title} tab icons`).toBe(icons.length);
   }
 
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(zoo).toBeInViewport({ ratio: 1 });
+  await expect(toolbar.getByRole('button', { name: 'Save / Load' })).toBeInViewport({ ratio: 1 });
+
   await page.setViewportSize({ width: 412, height: 915 });
   await page.getByRole('button', { name: 'Actions', exact: true }).click();
   await expect(page.locator('#toolbar-actions-menu')).toHaveClass(/open/);
+  await expect(zoo).toBeVisible();
+  const ridesBounds = await toolbar
+    .getByRole('button', { name: 'Rides', exact: true })
+    .boundingBox();
+  const zooBounds = await zoo.boundingBox();
+  expect(zooBounds?.y).toBe(ridesBounds?.y);
   expect(await page.locator('#toolbar-actions-menu img.ui-icon').count()).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Rotate right' })).toHaveAttribute(
     'title',
@@ -128,4 +146,28 @@ test('UI icon controls keep their accessible names and use native pixel art', as
     'title',
     /Shift\+Enter or X/,
   );
+});
+
+test('keeps Zoo window controls below the two-row toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 800 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'New game', exact: true }).click();
+  await page
+    .locator('.scenario-card')
+    .filter({ hasText: 'Acacia Reserve' })
+    .getByRole('button', { name: 'Start', exact: true })
+    .click();
+  const toolbar = page.getByRole('navigation', { name: 'Park controls' });
+  await expect(page.locator('.hud')).toContainText('tick');
+  await toolbar.getByRole('button', { name: 'Zoo tools' }).click();
+  await page
+    .getByRole('group', { name: 'Zoo tools' })
+    .getByRole('button', { name: 'Buy animal' })
+    .click();
+  const shop = page.getByRole('group', { name: 'Buy animal' });
+  await expect(shop.getByRole('listbox', { name: 'Species' }).getByRole('option')).toHaveCount(6);
+  const toolbarBox = (await toolbar.boundingBox())!;
+  const toolbarBottom = toolbarBox.y + toolbarBox.height;
+  expect((await shop.boundingBox())!.y).toBeGreaterThanOrEqual(toolbarBottom);
+  await shop.getByRole('button', { name: 'Close Buy animal' }).click();
 });

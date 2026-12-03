@@ -172,7 +172,7 @@ export const barrierActions = actionHandler(accepts, (world: World, action): Zoo
   if (!existing) {
     return action.type === 'setGate' && action.gate
       ? placeBarrier(world, tile, edge, BARRIER_CATALOG[BarrierId.Wood], true, action.open)
-      : { code: ZooResult.NotFound };
+      : { code: ZooResult.NotFound, detail: 'There is no barrier on that edge.' };
   }
   const { tile: owner, element } = existing;
   const data = map.elData[element];

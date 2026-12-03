@@ -64,8 +64,25 @@
   display: flex;
   gap: 2px;
 }
+@media (700px <= width < 1160px) {
+  :root {
+    --toolbar-h: 82px;
+  }
+  .game-toolbar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+}
 .toolbar-button .icon-caption {
   display: none;
+}
+.toolbar-button[data-action='zoo'] {
+  width: 64px;
+}
+.toolbar-button[data-action='zoo'] .icon-caption {
+  display: block;
+  font-weight: 700;
 }
 .toolbar-button,
 .ui-titlebtn,
@@ -253,7 +270,7 @@
   --title: #5a6f8c;
   position: absolute;
   left: var(--x, 40px);
-  top: var(--y, 60px);
+  top: max(var(--y, 60px), calc(env(safe-area-inset-top) + var(--toolbar-h)));
   width: var(--w, 340px);
   height: var(--h, auto);
   max-width: calc(100vw - 8px);
@@ -1656,6 +1673,9 @@
     flex-direction: column;
     flex-wrap: wrap;
     text-align: center;
+  }
+  .toolbar-button[data-action='zoo'] {
+    width: auto;
   }
   .toolbar-menu .toolbar-button .icon-caption {
     display: block;

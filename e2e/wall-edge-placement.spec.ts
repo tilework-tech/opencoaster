@@ -310,10 +310,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       .poll(async () => changedArea(clearFence, await takeShot(page, fenceBox), fenceBox))
       .toBeGreaterThan(20);
 
-    await page
-      .getByRole('group', { name: 'Zoo', exact: true })
-      .getByRole('button', { name: 'Zoo tools' })
-      .click();
+    await toolbarAction(page, 'Zoo tools');
     const tools = page.getByRole('group', { name: 'Zoo tools' });
     await tools.getByRole('button', { name: 'Barrier', exact: true }).click();
     await tools
