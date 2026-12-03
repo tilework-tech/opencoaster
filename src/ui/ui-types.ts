@@ -31,6 +31,7 @@ export type ToolMode =
   | 'clear'
   | 'water'
   | 'maze'
+  | 'zoo-inspect'
   | ZooTool;
 
 /** Footpath construction as the Footpaths window drives it. */

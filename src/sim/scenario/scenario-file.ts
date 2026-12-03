@@ -14,7 +14,7 @@ import { MAX_HEIGHT, OWNED } from '../map/tile-map';
 import { buildApron, DEFAULT_LAND, landOwnership } from './scenario-map';
 import { PREBUILT_TYPES } from './scenario-prebuilt';
 import { parseRestrictions } from './restrictions';
-import { parseZooScenario } from '../zoo/scenario';
+import { readZooScenario } from '../zoo/scenario';
 import type {
   EntranceSide,
   LandParcel,
@@ -237,11 +237,9 @@ export function parseScenarioFile(raw: unknown): ScenarioDef {
     check(() => checkForbiddenRides(def));
   }
   if (root.zoo !== undefined) {
-    def.zoo = check(() => parseZooScenario(root.zoo));
-    const zoo = object(root.zoo, 'zoo');
+    const zoo = check(() => readZooScenario(root.zoo));
     if (zoo.research !== undefined)
       check(() => {
-        if (!def.zoo?.enabled) throw new Error('zoo.research needs an enabled zoo');
         const assigned = new Set([
           ...def.availableItemIds,
           ...def.inventions.map(({ itemId }) => itemId),
@@ -264,8 +262,6 @@ export function parseScenarioFile(raw: unknown): ScenarioDef {
         def.inventions.unshift(...inventions);
       });
   }
-  if (def.objective.minimumDonations !== undefined && !def.zoo?.enabled)
-    fail('objective.minimumDonations needs an enabled zoo');
   return def;
 }
 

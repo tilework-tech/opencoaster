@@ -16,11 +16,12 @@ import type { UiContext, WindowController } from '../ui-types';
 import { animalDetail, animalName, animalSlot, animalSpecies, zooView } from '../zoo-data';
 import type { ZooExhibitView, ZooSpecies } from '../zoo-data';
 
-const BUILD_TOOLS = [
+const ZOO_TOOLS = [
   ['zoo-barrier', 'Barrier'],
   ['zoo-gate', 'Gate'],
   ['zoo-biome', 'Biome brush'],
-] as const satisfies readonly (readonly [ZooTool, string])[];
+  ['zoo-inspect', 'Inspect exhibit'],
+] as const satisfies readonly (readonly [ZooTool | 'zoo-inspect', string])[];
 
 function actionButton(label: string, run: () => void): HTMLButtonElement {
   return button(label, run, 'ui-button');
@@ -97,13 +98,14 @@ export function openZooTools(
     kind: 'tool',
     width: 310,
     onClose: () => {
-      if (isZooTool(ctx.currentTool())) ctx.chooseTool('select');
+      const tool = ctx.currentTool();
+      if (isZooTool(tool) || tool === 'zoo-inspect') ctx.chooseTool('select');
     },
   });
   const pane = win.pane();
   const tools = element('div', 'zoo-actions');
   const controls = element('div', 'zoo-tool-settings');
-  const toolButtons = BUILD_TOOLS.map(([tool, label]) =>
+  const toolButtons = ZOO_TOOLS.map(([tool, label]) =>
     actionButton(label, () => {
       ctx.chooseTool(ctx.currentTool() === tool ? 'select' : tool);
       updateTool();
@@ -180,7 +182,7 @@ export function openZooTools(
 
   function updateTool(): void {
     const tool = ctx.currentTool();
-    for (const [index, [mode]] of BUILD_TOOLS.entries())
+    for (const [index, [mode]] of ZOO_TOOLS.entries())
       toolButtons[index]!.setAttribute('aria-pressed', String(mode === tool));
     barrier.parentElement!.hidden = tool !== 'zoo-barrier';
     removeLabel.hidden = tool !== 'zoo-barrier';
@@ -316,6 +318,7 @@ export function openBuyAnimal(
   const { window: win } = ctx.windows.open({ id, title: 'Buy animal', kind: 'park', width: 340 });
   const pane = win.pane();
   const species = picker(pane, 'Species');
+  species.size = 6;
   const exhibit = picker(pane, 'Exhibit');
   const details = element('div');
   const note = element('p', 'ui-help');
@@ -336,11 +339,12 @@ export function openBuyAnimal(
         ({ id }) => !data?.lockedResearchIds?.includes(speciesResearchId(id)),
       ),
     );
-    syncChoices(
-      exhibit,
-      (data?.exhibits ?? []).filter(({ open }) => !open),
+    if (species.selectedIndex < 0 && species.options.length) species.selectedIndex = 0;
+    const destinations = (data?.exhibits ?? []).filter(
+      ({ open, quarantined }) => !open && !quarantined,
     );
-    if (selectionPending && data?.exhibits.some(({ id }) => id === initialExhibit)) {
+    syncChoices(exhibit, destinations);
+    if (selectionPending && destinations.some(({ id }) => id === initialExhibit)) {
       exhibit.value = String(initialExhibit);
       selectionPending = false;
     }
@@ -490,7 +494,7 @@ export function openExhibit(
         })),
       );
       updateAssignment();
-      buy.disabled = !current || current.open === true;
+      buy.disabled = !current || current.open === true || current.quarantined === true;
     },
   };
 }

@@ -7,6 +7,12 @@ import { IMPORTED_ID, SANDBOX_ID, ObjectiveKind } from './scenario';
 import { applyScenario } from './scenario';
 import { SCENARIOS, buildCatalog, findScenario, scenarioDisplayName } from './catalog';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
+import { SPECIES_CATALOG } from '../zoo/species';
+import {
+  ZOO_RESEARCH_CATEGORY,
+  speciesResearchId,
+  zooResearchAvailable,
+} from '../research/zoo-research';
 
 const minimal = (id: string) => ({
   id,
@@ -82,6 +88,27 @@ describe('scenario catalog', () => {
     it('fills the beginner, challenging, expert and real tabs', () => {
       for (const tab of ['beginner', 'challenging', 'expert', 'real'] as const) {
         expect(SCENARIOS.filter((s) => s.category === tab).length, tab).toBeGreaterThanOrEqual(1);
+      }
+    });
+
+    it('starts each park with a varied roster and queues the other species for Zoo research', () => {
+      for (const scenario of SCENARIOS) {
+        const world = new World({ seed: scenario.seed, width: 8, height: 8, maxGuests: 10 });
+        applyScenario(world, scenario);
+        const unlocked = SPECIES_CATALOG.filter(({ id }) =>
+          zooResearchAvailable(world.research, speciesResearchId(id)),
+        );
+        expect(unlocked, scenario.name).toHaveLength(6);
+        expect(new Set(unlocked.map(({ diet }) => diet)).size, scenario.name).toBeGreaterThan(1);
+        for (const species of SPECIES_CATALOG.filter((species) => !unlocked.includes(species))) {
+          expect(world.research.inventions, scenario.name).toContainEqual(
+            expect.objectContaining({
+              itemId: speciesResearchId(species.id),
+              category: ZOO_RESEARCH_CATEGORY,
+            }),
+          );
+        }
+        expect(world.research.enabledCategoryMask & (1 << ZOO_RESEARCH_CATEGORY)).toBeTruthy();
       }
     });
 
