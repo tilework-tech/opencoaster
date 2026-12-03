@@ -2173,6 +2173,17 @@
   display: none;
 }
 
+.design-rotate {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-self: start;
+}
+
+.design-rotate[hidden] {
+  display: none;
+}
+
 .design-row > .secondary {
   justify-self: end;
 }

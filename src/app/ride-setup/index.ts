@@ -594,7 +594,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
     rotateButton.hidden =
       ridePlacement !== null ||
       deps.selectedTool() !== 'ride' ||
-      (!pendingDesign && !placingStall && selectedDef.footprint.length <= 1);
+      pendingDesign !== null ||
+      (!placingStall && selectedDef.footprint.length <= 1);
     const rotateLabel = placingStall ? 'Rotate stall (T)' : 'Rotate ride (T)';
     if (rotateButton.getAttribute('aria-label') !== rotateLabel) {
       rotateButton.setAttribute('aria-label', rotateLabel);

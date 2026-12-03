@@ -40,7 +40,9 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await design.focus();
   await design.press('Enter');
   await expect(design).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Rotate ride (T)', exact: true })).toBeVisible();
+  const rotate = page.getByRole('button', { name: 'Rotate design', exact: true });
+  await rotate.click();
+  await expect(page.locator('.tool-status')).toContainText('Garden Loop turned');
   const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
   await page.mouse.click(x, y);
 

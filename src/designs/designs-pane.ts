@@ -1,6 +1,7 @@
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { button, element, fileChooser } from '../ui/dom';
 import { formatMoney } from '../ui/format';
+import { icon } from '../ui/icons';
 import type { UiContext } from '../ui/ui-types';
 import type { Snapshot } from '../worker/snapshot';
 import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from './builtin';
@@ -55,8 +56,17 @@ export function designsPane(
     'ui-help',
     'Research the ride types used by your saved designs to build them.',
   );
+  const rotate = button(
+    'Rotate design',
+    () => ctx.actions.rotatePiece(),
+    'ui-button build-action design-rotate',
+  );
+  rotate.prepend(icon('rotateRight', 16));
+  rotate.setAttribute('aria-keyshortcuts', 'T');
+  rotate.hidden = true;
   function updateSelection(): void {
     const selected = ctx.currentTool() === 'ride' ? ctx.actions.selectedDesign() : null;
+    rotate.hidden = selected === null;
     for (const [card, design] of entries) {
       const pressed = String(selected === design);
       if (card.getAttribute('aria-pressed') !== pressed) card.setAttribute('aria-pressed', pressed);
@@ -68,6 +78,7 @@ export function designsPane(
       'build-guide',
       'Pick a design, then tap owned land for the station. Press T or use Rotate to turn it. The site and test run can change ratings.',
     ),
+    rotate,
     element('h3', 'design-heading', 'Starter designs'),
     builtIn,
     unavailable,
