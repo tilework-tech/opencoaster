@@ -128,6 +128,10 @@ export const RIDE_SCHEMA = {
   itemRevenue0: Uint32Array,
   itemRevenue1: Uint32Array,
   stationStyle: Uint8Array,
+  /** Test-run average speed, track length and air-time ticks (introduced in save version 39). */
+  testAverageSpeed: Int32Array,
+  testRideLength: Uint32Array,
+  testAirtimeTicks: Uint32Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */
@@ -135,6 +139,9 @@ export const RIDE_COLUMNS_ADDED_IN_V37 = 5;
 
 /** Columns `RIDE_SCHEMA` gained in save version 30: eight downtime buckets, the percent, a tick. */
 export const RIDE_COLUMNS_ADDED_IN_V30 = 10;
+
+/** Columns `RIDE_SCHEMA` gained in save version 39: test-run average speed, length and air time. */
+export const RIDE_COLUMNS_ADDED_IN_V39 = 3;
 
 /** Columns appended to the schema after each released save version, newest last. */
 export const RIDE_COLUMNS_ADDED_IN_V10 = 5;

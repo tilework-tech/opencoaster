@@ -213,7 +213,7 @@ describe('save', () => {
     const reloadedIntermediate = deserialize(withSaveVersion(migrated, 33));
     expect(ambientTreePlacements(reloadedIntermediate)).toEqual(placements);
     expect(hashWorld(reloadedIntermediate)).toBe(hashWorld(migrated));
-    expect(SAVE_VERSION).toBe(38);
+    expect(SAVE_VERSION).toBe(39);
   });
 
   it('loads a version 34 save and lets its tired guests use benches afterwards', () => {
@@ -229,7 +229,7 @@ describe('save', () => {
 
     expect(loaded.guests.count).toBe(1);
     expect(loaded.guests.cols.state[0]).toBe(GuestState.Wandering);
-    const system = createGuestSystem(() => ({ parkRating: 0, entranceFee: 0 }));
+    const system = createGuestSystem(() => ({ generationProbability: 0, entranceFee: 0 }));
     for (let i = 0; i < 3000 && loaded.guests.cols.state[0] !== GuestState.Sitting; i++) {
       system.update(loaded);
       loaded.tick++;
@@ -253,7 +253,7 @@ describe('save', () => {
   });
 
   it('writes the current version with climate metadata', () => {
-    expect(SAVE_VERSION).toBe(38);
+    expect(SAVE_VERSION).toBe(39);
     const sim = new Simulation({ seed: 1, width: 8, height: 8 });
     sim.world.weather.climate = Climate.Cold;
     expect(spawnStaff(sim.world, StaffKind.Security)).toBe(true);
@@ -266,6 +266,32 @@ describe('save', () => {
     const restored = deserialize(bytes);
     expect(restored.weather.climate).toBe(Climate.Cold);
     expect(restored.staff.cols.vandalsStopped[0]).toBe(27);
+  });
+
+  it('keeps test-run speed, length and air time, and loads v38 rides with them zeroed', () => {
+    const sim = flatOwnedSim(1);
+    const rideId = createCoaster(sim, RideType.WoodenCoaster);
+    const slot = sim.world.rides.idToSlot[rideId]!;
+    const rides = sim.world.rides.cols;
+    rides.testAverageSpeed[slot] = 81_920;
+    rides.testRideLength[slot] = 10_280_448;
+    rides.testAirtimeTicks[slot] = 15;
+    rides.testMaxSpeed[slot] = 140_000;
+
+    const current = deserialize(serialize(sim.world)).rides.cols;
+    expect([
+      current.testAverageSpeed[slot],
+      current.testRideLength[slot],
+      current.testAirtimeTicks[slot],
+    ]).toEqual([81_920, 10_280_448, 15]);
+
+    const legacy = deserialize(withSaveVersion(sim.world, 38)).rides.cols;
+    expect([
+      legacy.testAverageSpeed[slot],
+      legacy.testRideLength[slot],
+      legacy.testAirtimeTicks[slot],
+    ]).toEqual([0, 0, 0]);
+    expect(legacy.testMaxSpeed[slot]).toBe(140_000);
   });
 
   it('materializes legacy ambient trees except where the saved park is occupied', () => {

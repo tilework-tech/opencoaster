@@ -16,7 +16,7 @@ import { hashWorld } from '../core/hash';
 import { deserialize, serialize } from '../../save/save';
 import type { World } from '../core/world';
 
-const system = createGuestSystem(() => ({ parkRating: 0, entranceFee: 0 }));
+const system = createGuestSystem(() => ({ generationProbability: 0, entranceFee: 0 }));
 
 function run(w: World, ticks: number, until?: () => boolean): void {
   for (let i = 0; i < ticks; i++) {

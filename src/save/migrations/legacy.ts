@@ -110,6 +110,9 @@ export function migrateFlatWaterRides(world: World): void {
     rides.testHighestDrop[slot] = 0;
     rides.testInversionCount[slot] = 0;
     rides.testDurationTicks[slot] = 0;
+    rides.testAverageSpeed[slot] = 0;
+    rides.testRideLength[slot] = 0;
+    rides.testAirtimeTicks[slot] = 0;
   }
   const guests = world.guests.cols;
   for (let slot = 0; slot < world.guests.count; slot++) {

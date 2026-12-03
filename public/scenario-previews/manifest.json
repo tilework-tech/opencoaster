@@ -2,7 +2,7 @@
   "rendererVersion": 2,
   "scenarios": {
     "bramblewood-hollow": {
-      "sourceHash": "eac84199dc3937bd59fad81beb77872487623db18cf335ce0550178e24e256f6",
+      "sourceHash": "9336e81fb61e3a2df0de3076cb95157266e9b580f50a8630477d62a37ea79fa8",
       "oneX": "bramblewood-hollow@1x.png",
       "twoX": "bramblewood-hollow@2x.png",
       "width": 72,
@@ -23,14 +23,14 @@
       "height": 96
     },
     "lantern-bay": {
-      "sourceHash": "cb3cd428a8c46645317622f09988ca22d395e4f42632934928da399ee62c0acd",
+      "sourceHash": "5f9ebc579d5597ca6d7ef116642041219030ea60588b065a77f0984b3eea6a2d",
       "oneX": "lantern-bay@1x.png",
       "twoX": "lantern-bay@2x.png",
       "width": 80,
       "height": 80
     },
     "meadowbrook": {
-      "sourceHash": "5fa71efd4b93466bb02fa55554bdcaec74abbaa61a33f9f7937e1c8b5dbcca87",
+      "sourceHash": "a78f7b58134667ae6061ed2c80680b91bb3e92c83cdaad93af2e9476b8bbebcf",
       "oneX": "meadowbrook@1x.png",
       "twoX": "meadowbrook@2x.png",
       "width": 72,
@@ -51,28 +51,28 @@
       "height": 96
     },
     "riverside-fairground": {
-      "sourceHash": "53f04647b2c7e41327c332902bedcfbec77fb1478e1bdd081c7862e529d54f97",
+      "sourceHash": "8a041eef7bcaaa4234d90d6226abca8d01c297181d99e60114104a8a5c8bb62a",
       "oneX": "riverside-fairground@1x.png",
       "twoX": "riverside-fairground@2x.png",
       "width": 88,
       "height": 88
     },
     "seaside-promenade": {
-      "sourceHash": "f7cf982ccb03d80b0856af056ce4150808aa715296e04cae5964c6bbba7e7a36",
+      "sourceHash": "0789e120419726c842ba03bed9cc4a7cb4c3fe2cd34f83613105fb871adcd9ae",
       "oneX": "seaside-promenade@1x.png",
       "twoX": "seaside-promenade@2x.png",
       "width": 80,
       "height": 80
     },
     "starter": {
-      "sourceHash": "6f7e8b331863e55f25c006debdc7c2fb218b55a74a93a39c7c5a12c6021ae929",
+      "sourceHash": "c89ebee112b03045044811dcdfbe993857d9041360972d6894200420fccc2300",
       "oneX": "starter@1x.png",
       "twoX": "starter@2x.png",
       "width": 64,
       "height": 64
     },
     "thunderhead-mesa": {
-      "sourceHash": "c1879104f5c79c8184d9166577e5a141beac6aa1d7b2f7281d6788606ec65570",
+      "sourceHash": "54207e8e7a38b0f6d9bb7d0b380d443ea66448653d383a15962c14a032f7c0e2",
       "oneX": "thunderhead-mesa@1x.png",
       "twoX": "thunderhead-mesa@2x.png",
       "width": 96,

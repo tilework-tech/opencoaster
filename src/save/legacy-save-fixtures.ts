@@ -3,6 +3,7 @@ import type { World } from '../sim/core/world';
 import { GUEST_ITEM_COLUMNS, GUEST_REST_COLUMNS } from '../sim/guests/guest-store';
 import { STAFF_STAT_COLUMNS } from '../sim/staff/staff-store';
 import { sceneryStylesMigration } from './migrations/v38-scenery-styles';
+import { testMetricsMigration } from './migrations/v39-test-metrics';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
 export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
@@ -110,6 +111,13 @@ export function withoutColumns(
         ]
       : []),
     ...(version < 36 ? [newWorld.rides.cols.towerHeight] : []),
+    ...(version < testMetricsMigration.version
+      ? [
+          newWorld.rides.cols.testAverageSpeed,
+          newWorld.rides.cols.testRideLength,
+          newWorld.rides.cols.testAirtimeTicks,
+        ]
+      : []),
     ...(version < 23
       ? [
           newWorld.guests.cols.queueSeq,

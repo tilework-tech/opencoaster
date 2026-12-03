@@ -8,7 +8,7 @@ import { rotateDirection } from './projection';
 import type { Rotation } from './projection';
 import { flatWorld, guestAt, layPath, row } from '../sim/integration/fixtures';
 
-const system = createGuestSystem(() => ({ parkRating: 0, entranceFee: 0 }));
+const system = createGuestSystem(() => ({ generationProbability: 0, entranceFee: 0 }));
 
 function benchPark() {
   const w = flatWorld(16, 9);
