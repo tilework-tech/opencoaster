@@ -1,12 +1,14 @@
 import type { World } from '../core/world';
-import { PIECES_BY_ID, TANGENT_ONE } from '../track/catalog';
+import { PieceId, PIECES_BY_ID, TANGENT_ONE } from '../track/catalog';
 import { getTrackPath } from '../track/track-path';
 import { MAX_TRACK_RIDES } from '../track/track-store';
 import { PieceFlag, PieceMode } from '../track/track-types';
 import type { TrackPath } from '../track/track-path';
 import { RideMode } from '../rides/ride-modes';
 import { RIDE_CATALOG } from '../rides/ride-types';
-import { RideType } from '../rides/ride-types';
+import type { RideType } from '../rides/ride-types';
+import { getHireRoute, hireBoatSpeed } from '../rides/boat-hire';
+import { liftRoute, rideCourse } from '../rides/special-courses';
 import { CREST_CRASH_SPEED_Q8, DROP_CRASH_SPEED_Q8 } from './speed-units';
 import { measureTrackElements, NO_TRACK_ELEMENTS } from './track-elements';
 import type { TrackElementStats } from './vehicle-ratings';
@@ -24,6 +26,7 @@ export const enum VehicleSegmentFlag {
   StationDrive = 1 << 8,
   WaterLift = 1 << 9,
   WaterCurrent = 1 << 10,
+  Putting = 1 << 11,
 }
 
 export interface VehicleTrackInput {
@@ -60,6 +63,10 @@ export interface VehicleTrackInput {
   crestCrashSpeedQ8?: number;
   dropCrashSpeedQ8?: number;
   sourceVersion?: number;
+  /** Limit for driven rides. A zero preserves gravity and existing control flags. */
+  driveSpeedQ8?: number;
+  /** A generated dock or lift loop uses one vehicle. */
+  serviceLoop?: 'hire' | 'lift' | null;
 }
 
 export interface VehicleTrack extends Required<VehicleTrackInput> {
@@ -143,7 +150,8 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
   let currentPiece = -1;
   const rideType = world.rides.cols.typeId[world.rides.idToSlot[path.rideId]];
   const blockSectioned = rideIsBlockSectioned(world, path.rideId);
-  const waterRide = rideType === RideType.LogFlume || rideType === RideType.RiverRapids;
+  const rules = RIDE_CATALOG[rideType as RideType]?.trackRules;
+  const waterRide = rules?.waterCurrent;
   let entryTx = 0;
   let entryTy = 0;
   let entryTz = 0;
@@ -153,6 +161,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     const pieceDef = PIECES_BY_ID[pieceCols.pieceType[pieceSlot]];
     const firstPieceSegment = pieceId !== currentPiece;
     if (waterRide) segmentFlags[segment] |= VehicleSegmentFlag.WaterCurrent;
+    if (pieceDef.id === PieceId.puttingGreen) segmentFlags[segment] |= VehicleSegmentFlag.Putting;
     const mode = pieceCols.mode[pieceSlot];
     if (firstPieceSegment) {
       currentPiece = pieceId;
@@ -215,6 +224,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     blockSectioned,
     ...rideCrashRules(world, path.rideId),
     elements: measureTrackElements(world, path),
+    driveSpeedQ8: rules?.driveSpeedQ8,
     sourceVersion: path.version,
   });
 }
@@ -354,6 +364,8 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
     crestCrashSpeedQ8: input.crestCrashSpeedQ8 ?? CREST_CRASH_SPEED_Q8,
     dropCrashSpeedQ8: input.dropCrashSpeedQ8 ?? DROP_CRASH_SPEED_Q8,
     sourceVersion: input.sourceVersion ?? -1,
+    driveSpeedQ8: input.driveSpeedQ8 ?? 0,
+    serviceLoop: input.serviceLoop ?? null,
     segmentLengths,
     cumulativeLengthsQ8,
     totalLengthQ8: cumulativeLengthsQ8[segmentCount],
@@ -408,6 +420,39 @@ export function syncVehicleTracks(world: World, tracks: VehicleTrackRegistry): v
       continue;
     }
     const current = tracks.get(rideId);
+    const course = rideCourse(world, rideId);
+    if (course === 'hire' || course === 'lift') {
+      const slot = world.rides.idToSlot[rideId];
+      const mode = world.rides.cols.mode[slot];
+      const points = course === 'hire' ? getHireRoute(world, rideId) : null;
+      if (course === 'hire' && !points) {
+        tracks.delete(rideId);
+        continue;
+      }
+      const speed = course === 'hire' ? hireBoatSpeed(mode) : 580;
+      if (
+        current?.sourceVersion === path.version &&
+        (course === 'lift' || (current.points === points && current.driveSpeedQ8 === speed))
+      )
+        continue;
+      const route = points ?? liftRoute(world, rideId);
+      const flags = new Uint16Array(route.length / 3 - 1);
+      flags[0] = VehicleSegmentFlag.Station | VehicleSegmentFlag.StationDrive;
+      tracks.set(
+        createVehicleTrack({
+          rideId,
+          points: route,
+          segmentFlags: flags,
+          loop: true,
+          blockSectioned: false,
+          crashable: false,
+          driveSpeedQ8: speed,
+          sourceVersion: path.version,
+          serviceLoop: course,
+        }),
+      );
+      continue;
+    }
     if (
       current?.sourceVersion !== path.version ||
       current.blockSectioned !== rideIsBlockSectioned(world, rideId)

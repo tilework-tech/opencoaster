@@ -66,6 +66,9 @@ export const enum TrackResult {
   HeightLimit = 19,
   /** The ride is open, testing, or still has a train out or riders aboard. */
   RideBusy = 20,
+  /** The submarine guideway must remain below the water plane. */
+  NeedsWater = 21,
+  SinglePlatform = 22,
 }
 
 /**
@@ -107,7 +110,8 @@ export type PieceShape =
   | 'largeHelixRightDown'
   | 'largeHelixLeftUp'
   | 'largeHelixRightUp'
-  | 'waterSplashDrop';
+  | 'waterSplashDrop'
+  | 'puttingGreen';
 
 /** A placeable track piece type; geometry lives in the shared sample table (see catalog.ts). */
 export interface TrackPieceDef {

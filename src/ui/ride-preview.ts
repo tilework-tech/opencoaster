@@ -1,6 +1,7 @@
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
-import { PIECES_BY_ID, SAMPLES, pieceByName } from '../sim/track/catalog';
+import { PieceId, PIECES_BY_ID, SAMPLES, pieceByName } from '../sim/track/catalog';
 import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
+import { LIFT_RISE_LEVELS } from '../sim/track/pieces/water-transport';
 import { CAR_LENGTH_Q8 } from '../sim/vehicles/vehicle-system';
 import { pieceExit } from '../sim/track/construction';
 import type { TrackPoint } from '../sim/track/construction';
@@ -115,7 +116,15 @@ function canBuild(type: RideType, names: readonly string[]): boolean {
 export function previewLoop(type: RideType): LoopPiece[] {
   const pieces: LoopPiece[] = [];
   let cursor: TrackPoint = { x: LOOP_ORIGIN.x, y: LOOP_ORIGIN.y, z: 0, dir: 0 };
-  for (const name of loopNames(canBuild(type, HILL_LEG))) {
+  const course = RIDE_CATALOG[type].trackRules?.course;
+  if (course === 'hire' || course === 'lift') {
+    return [
+      { ...cursor, pieceType: course === 'hire' ? PieceId.harborDock : PieceId.liftPlatform },
+    ];
+  }
+  const names = loopNames(canBuild(type, HILL_LEG));
+  if (course === 'golf') names[names.indexOf('flat')] = 'puttingGreen';
+  for (const name of names) {
     const piece = pieceByName(name)!;
     pieces.push({ pieceType: piece.id, x: cursor.x, y: cursor.y, z: cursor.z, dir: cursor.dir });
     cursor = pieceExit(piece.id, cursor.x, cursor.y, cursor.z, cursor.dir);
@@ -247,6 +256,13 @@ function trackLoopItems(req: RidePreviewRequest): PreviewItem[] {
         depth: depthOf(tileX + 0.5, tileY + 0.5, req.rotation),
       });
     }
+  }
+  const course = RIDE_CATALOG[req.type].trackRules?.course;
+  if (course === 'lift' || course === 'hire') {
+    const level = course === 'lift' ? LIFT_RISE_LEVELS / 2 : 0;
+    const [x, y] = projectPoint(LOOP_ORIGIN.x + 0.5, LOOP_ORIGIN.y + 0.5, level, req.rotation);
+    items.push({ key: transportCarSpriteKey(transport!, 0, 0, req.rotation), x, y, order: 1 });
+    return items;
   }
   const track = loopTrack(loop);
   for (let car = 0; car < TRAIN_CARS; car++) {

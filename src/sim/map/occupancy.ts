@@ -1,3 +1,4 @@
+import { liftLandingLevel } from '../rides/special-courses';
 import type { World } from '../core/world';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
@@ -201,7 +202,8 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
       [rc.exitPlaced[slot], rc.exitX[slot], rc.exitY[slot], 'rideExit'],
     ] as const) {
       if (!placed || !map.inBounds(x, y)) continue;
-      const base = map.heights[map.index(x, y)] * Z_STEP;
+      const base =
+        (liftLandingLevel(world, id, kind === 'rideExit') ?? map.heights[map.index(x, y)]) * Z_STEP;
       out.push({
         tileX: x,
         tileY: y,

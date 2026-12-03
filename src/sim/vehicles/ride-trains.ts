@@ -151,7 +151,7 @@ export function blockSectionsForRide(world: World, rideId: number): number {
  */
 export function maxTrainsForRide(world: World, rideId: number): number {
   const track = currentTrack(world, rideId);
-  if (!track) return 1;
+  if (!track || track.serviceLoop) return 1;
   const slot = world.rides.idToSlot[rideId];
   return trainLimit({
     blockSectioned: track.blockSectioned,
