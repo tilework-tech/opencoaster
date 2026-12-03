@@ -10,6 +10,7 @@ import type { WindowManager } from './window-manager';
 import type { PathMode, PathToolState } from '../app/tools/path/state';
 import type { PieceSlope } from '../app/tools/path/run';
 import type { PathRailing, PathStyle } from '../sim/map/styles';
+import type { TrackDesign } from '../designs/format';
 
 export type ToolMode =
   | 'select'
@@ -110,6 +111,8 @@ export interface GameUIActions {
   locate(x: number, y: number): void;
   /** Selects the ride type the Ride tool places. */
   chooseRideType(type: RideType): void;
+  /** Arms the Ride tool to place a whole track design at the next tile tapped. */
+  chooseDesign(design: TrackDesign): void;
   /** Opens Footpaths with Queue line on and points at the ride's entrance, to build its queue. */
   buildRideQueue(rideId: number): void;
   /** Reopens a track ride in the construction window, with `pieceId` selected when given. */

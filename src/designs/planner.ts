@@ -1,0 +1,111 @@
+import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
+import type { Command } from '../sim/core/commands';
+import { PATH_COST_CENTS } from '../sim/map/tile-map';
+import { RIDE_CATALOG } from '../sim/rides/ride-types';
+import type { RideType } from '../sim/rides/ride-types';
+import { pieceByName } from '../sim/track/catalog';
+import { pieceExit, rotateTile } from '../sim/track/construction';
+import { rulesAllowPiece, trackRulesRefusal } from '../sim/track/piece-rules';
+import { PieceFlag, TrackResult } from '../sim/track/track-types';
+import type { TrackPieceDef } from '../sim/track/track-types';
+import type { TrackDesign } from './format';
+
+/** Where a design's first station piece goes: its tile, ground level and heading (0 = +x). */
+export interface DesignAnchor {
+  x: number;
+  y: number;
+  /** Land height level the station sits on. */
+  level: number;
+  dir: number;
+}
+
+export interface DesignPlan {
+  /** Every piece, then the entrance and exit beside the station, then a test run. */
+  commands: Command[];
+  /** Tiles under the track, for previews and pre-checks. */
+  tiles: [number, number][];
+}
+
+const pieceOf = (name: string): TrackPieceDef => pieceByName(name)!;
+
+/** Readable piece name for messages, e.g. `verticalLoopRight` → "vertical loop right". */
+function pieceLabel(name: string): string {
+  return name
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/(\d+)/g, ' $1')
+    .toLowerCase()
+    .trim();
+}
+
+/** Why `rideType` cannot build this design, or null when it can build every piece. */
+export function designRefusal(
+  design: TrackDesign,
+  rideType: RideType = design.rideType,
+): string | null {
+  const ride = RIDE_CATALOG[rideType];
+  if (!ride?.usesTrack) return `${ride?.name ?? 'This ride'} does not run on track.`;
+  for (const { piece, mode } of design.pieces) {
+    const def = pieceOf(piece);
+    const refused = ride.trackRules
+      ? trackRulesRefusal(ride.trackRules, def, mode, ride.trackRules.waterCurrent ?? false) !==
+        TrackResult.Ok
+      : !rulesAllowPiece(undefined, def);
+    if (refused) return `${ride.name} cannot build the ${pieceLabel(piece)} piece.`;
+  }
+  return null;
+}
+
+/**
+ * Price in cents of the ride, all of its track and the path tiles laid under its entrance and exit
+ * (less when those tiles are already path).
+ */
+export function designCost(design: TrackDesign): number {
+  return design.pieces.reduce(
+    (total, { piece }) => total + pieceOf(piece).cost,
+    RIDE_CATALOG[design.rideType].cost + 2 * PATH_COST_CENTS,
+  );
+}
+
+/**
+ * The commands that build `design` for an already created ride. Piece positions are chained from
+ * the anchor exactly as the construction cursor would, so the plan needs no round trip to the
+ * simulation. The entrance and exit go either side of the first station tile with both sides clear.
+ */
+export function planDesign(design: TrackDesign, rideId: number, anchor: DesignAnchor): DesignPlan {
+  const commands: Command[] = [];
+  const tiles: [number, number][] = [];
+  const occupied = new Set<string>();
+  const stations: { x: number; y: number; dir: number }[] = [];
+  let at = { x: anchor.x, y: anchor.y, z: anchor.level * TRACK_STEPS_PER_LEVEL, dir: anchor.dir };
+  let leadingStations = true;
+  for (const { piece, mode } of design.pieces) {
+    const def = pieceOf(piece);
+    commands.push({ type: 'placeTrack', rideId, pieceType: def.id, ...at, mode });
+    for (const cell of def.footprint) {
+      const [dx, dy] = rotateTile(cell.i, cell.j, at.dir);
+      const tile: [number, number] = [at.x + dx, at.y + dy];
+      if (!occupied.has(`${tile[0]},${tile[1]}`)) tiles.push(tile);
+      occupied.add(`${tile[0]},${tile[1]}`);
+    }
+    leadingStations &&= (def.flags & PieceFlag.Station) !== 0;
+    if (leadingStations) stations.push({ x: at.x, y: at.y, dir: at.dir });
+    const next = pieceExit(def.id, at.x, at.y, at.z, at.dir);
+    at = { x: next.x, y: next.y, z: next.z, dir: next.dir };
+  }
+  const free = ([x, y]: [number, number]) => !occupied.has(`${x},${y}`);
+  for (const station of stations) {
+    const side = (j: number): [number, number] => {
+      const [dx, dy] = rotateTile(0, j, station.dir);
+      return [station.x + dx, station.y + dy];
+    };
+    const [entrance, exit] = [side(-1), side(1)];
+    if (!free(entrance) || !free(exit)) continue;
+    commands.push(
+      { type: 'placeRideEntrance', rideId, x: entrance[0], y: entrance[1] },
+      { type: 'placeRideExit', rideId, x: exit[0], y: exit[1] },
+      { type: 'setRideStatus', rideId, status: 'test' },
+    );
+    break;
+  }
+  return { commands, tiles };
+}

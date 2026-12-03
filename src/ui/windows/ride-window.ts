@@ -26,6 +26,7 @@ import { stallItemRows } from './stall-items';
 import { spritePages } from '../../render/sprite-pages';
 import { drawRidePreview } from '../ride-preview';
 import { liveViewport } from '../live-viewport';
+import { saveRideDesign } from '../../designs/save-ride';
 
 export const RIDE_WINDOW_TABS: readonly TabSpec[] = [
   { id: 'main', label: 'View', icon: 'rides' },
@@ -129,6 +130,21 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     button('Place exit', () => ctx.actions.placeRidePart(rideId, 'exit'), 'ui-button'),
   );
   const buildTrack = button('Edit track', () => ctx.actions.editTrack(rideId), 'ui-button');
+  let latest: Snapshot | null = null;
+  const designStatus = element('span', 'ui-help');
+  designStatus.setAttribute('role', 'status');
+  const saveDesignButton = button(
+    'Save design',
+    () => {
+      if (!latest) return;
+      try {
+        designStatus.textContent = `${saveRideDesign(latest, rideId, rideName).name} saved to your designs.`;
+      } catch (error) {
+        designStatus.textContent = (error as Error).message;
+      }
+    },
+    'ui-button',
+  );
   const editFromPiece = button(
     'Edit from this piece',
     () => ctx.actions.editTrack(rideId, ctx.clickedTrackPiece(rideId)),
@@ -333,6 +349,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       partButtons,
       turnStall,
       buildTrack,
+      saveDesignButton,
+      designStatus,
       editFromPiece,
       locate,
     );
@@ -392,6 +410,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
 
   return {
     update(snapshot: Snapshot | null) {
+      latest = snapshot;
       if (!snapshot) return;
       const row = findRow(snapshot, rideId);
       if (row === null) {
@@ -532,6 +551,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       const missing = blockers.map((blocker) => blocker.label);
       setText(mainFacts.setup.value, missing.length ? missing.join(' · ') : 'Ride setup complete');
       buildTrack.hidden = !def?.usesTrack;
+      saveDesignButton.hidden = !def?.usesTrack;
+      designStatus.hidden = !def?.usesTrack;
       editFromPiece.hidden = !def?.usesTrack || ctx.clickedTrackPiece(rideId) === undefined;
       trainsRow.hidden = !def?.usesTrack;
       partButtons.hidden = serviceRide;
