@@ -48,7 +48,7 @@ import {
   recordThought,
   spawnGuest,
 } from './guest-store';
-import { benchHasFreeSeat, nearestFreeBench } from './benches';
+import { benchHasFreeSeat, nearestFreeBench, releaseSeat } from './benches';
 import {
   beginSitting,
   BENCH_RETRY_TICKS,
@@ -87,7 +87,8 @@ import {
 } from './navigation';
 import { hasParkEntrance, parkEntranceTile } from './park';
 import { exceedsNauseaLimit, intensityCeilingOf, preferredIntensityOf } from './preferences';
-import { recountRideLines } from './ride-lines';
+import { recountRideLines, releaseBoardingPlace } from './ride-lines';
+import { animalDistance, EscapedAnimals, startleGuest } from '../zoo/animal-safety';
 import { WeatherKind } from '../weather/weather';
 import { updateGuestSurroundings } from './surroundings';
 import {
@@ -103,6 +104,7 @@ import type { ViewingDestination } from '../zoo/guest-viewing';
 
 const UPDATE_STRIDE = GUEST_UPDATE_STRIDE;
 const GUEST_SPEED = 12;
+const FLEE_SPEED = 20;
 const TILE_CENTRE = TILE_UNITS >> 1;
 /** Needs change once every 128 world ticks. */
 const NEED_DECAY_TICKS = 128;
@@ -631,7 +633,7 @@ function joinTileHasEarlierGuest(world: World, slot: number, tile: number): bool
 }
 
 /** Steps along the heading; true when the step ends on the next tile centre. */
-function moveAlongHeading(world: World, slot: number): boolean {
+function moveAlongHeading(world: World, slot: number, speed = GUEST_SPEED): boolean {
   const g = world.guests.cols;
   const heading = g.heading[slot];
   if (heading > 3) {
@@ -648,8 +650,7 @@ function moveAlongHeading(world: World, slot: number): boolean {
       ? centre - TILE_UNITS
       : centre;
   const remaining = destination - position;
-  const reach =
-    remaining > GUEST_SPEED ? GUEST_SPEED : remaining < -GUEST_SPEED ? -GUEST_SPEED : remaining;
+  const reach = Math.max(-speed, Math.min(speed, remaining));
   if (horizontal) g.x[slot] += reach;
   else g.y[slot] += reach;
   g.z[slot] = world.map.heightNear(g.x[slot], g.y[slot], g.z[slot]);
@@ -874,15 +875,7 @@ function arriveAtDestination(world: World, slot: number, ride: number): void {
  */
 function leaveQueue(world: World, slot: number, gaveUp: boolean): void {
   const g = world.guests.cols;
-  const ride = targetRideSlot(world, slot);
-  if (
-    ride >= 0 &&
-    g.state[slot] === GuestState.Waiting &&
-    isThrillCategory(rideCategory(world, ride)) &&
-    world.rides.cols.queueLength[ride] > 0
-  ) {
-    world.rides.cols.queueLength[ride]--;
-  }
+  releaseBoardingPlace(world, slot);
   if (gaveUp) {
     recordThought(world, slot, GuestThought.QueueTooLong);
     g.activityTicks[slot] = RIDE_COOLDOWN;
@@ -911,7 +904,7 @@ function tickQueuePatience(world: World, slot: number, guestTick: number): boole
  * Walks a guest standing on a queue tile one step toward the line's open end and out onto the
  * ordinary path. Returns false when no step exists. The guest keeps its state.
  */
-function stepOutOfQueue(world: World, slot: number, tile: number): boolean {
+function stepOutOfQueue(world: World, slot: number, tile: number, speed = GUEST_SPEED): boolean {
   const g = world.guests.cols;
   const q = world.queues;
   const map = world.map;
@@ -938,7 +931,7 @@ function stepOutOfQueue(world: World, slot: number, tile: number): boolean {
   }
   if (dir < 0) return false;
   g.heading[slot] = dir;
-  moveAlongHeading(world, slot);
+  moveAlongHeading(world, slot, speed);
   return true;
 }
 
@@ -1201,12 +1194,81 @@ function beginLeaving(world: World, slot: number): void {
   if (g.viewingGoal[slot] > 0) clearViewingGoal(world, slot);
 }
 
+function fleeAnimal(world: World, slot: number, animal: number): void {
+  const { map, guests, animals } = world;
+  const g = guests.cols;
+  const a = animals.cols;
+  const tile = map.index(g.x[slot] >> 8, g.y[slot] >> 8);
+  startleGuest(world, slot);
+  if (g.viewingGoal[slot] > 0) abortViewing(world, slot);
+  if (g.state[slot] === GuestState.Sitting) {
+    releaseSeat(world, slot);
+    snapToTileCentre(world, slot);
+  }
+  g.benchGoal[slot] = 0;
+  g.activityTicks[slot] = RIDE_COOLDOWN;
+  if (g.state[slot] !== GuestState.Leaving) {
+    if (g.state[slot] === GuestState.Waiting || g.state[slot] === GuestState.Queuing) {
+      leaveQueue(world, slot, false);
+    } else {
+      clearDestination(world, slot);
+      g.state[slot] = GuestState.Wandering;
+    }
+  }
+
+  const x = g.x[slot];
+  const y = g.y[slot];
+  const ax = a.x[animal];
+  const ay = a.y[animal];
+  if (!atTileCentre(world, slot)) {
+    const heading = g.heading[slot];
+    if (heading < 4 && (x - ax) * DIR_DX[heading] + (y - ay) * DIR_DY[heading] < 0) {
+      g.heading[slot] = (heading + 2) & 3;
+    }
+    moveAlongHeading(world, slot, FLEE_SPEED);
+    return;
+  }
+
+  const node = guestNode(world, slot, tile);
+  if (node === tile && map.isQueue(tile) && stepOutOfQueue(world, slot, tile, FLEE_SPEED)) return;
+  const mask = map.edgeMask(node);
+  let best = animalDistance(x, y, ax, ay);
+  let heading = HEADING_NONE;
+  for (let dir = 0; dir < 4; dir++) {
+    if (!(mask & (1 << dir))) continue;
+    const distance = animalDistance(
+      x + DIR_DX[dir] * TILE_UNITS,
+      y + DIR_DY[dir] * TILE_UNITS,
+      ax,
+      ay,
+    );
+    if (distance > best) {
+      heading = dir;
+      best = distance;
+    }
+  }
+  g.heading[slot] = heading;
+  if (heading < 4) moveAlongHeading(world, slot, FLEE_SPEED);
+}
+
 /** Returns true when the guest has left the park and should be despawned. */
-function updateGuest(world: World, slot: number, nav: NavOptions): boolean {
+function updateGuest(
+  world: World,
+  slot: number,
+  nav: NavOptions,
+  escapedAnimals: EscapedAnimals,
+): boolean {
   const g = world.guests.cols;
   updateGuestSurroundings(world, slot);
   tickLost(world, slot, UPDATE_STRIDE);
   g.visitTicks[slot] = Math.min(0x7fffffff, g.visitTicks[slot] + UPDATE_STRIDE);
+  if (escapedAnimals.count > 0) {
+    const threat = escapedAnimals.nearby(world, slot);
+    if (threat >= 0) {
+      fleeAnimal(world, slot, threat);
+      return false;
+    }
+  }
   const guestTick = world.tick + world.guests.slotToId[slot];
   if (guestTick > 0 && guestTick % NEED_DECAY_TICKS === 0) {
     ageNeeds(world, slot);
@@ -1442,6 +1504,7 @@ export function createGuestSystem(
   admissionProvider: GuestAdmissionProvider = admissionFromEconomy,
 ): System {
   const nav: NavOptions = { ...DEFAULT_GUEST_OPTS };
+  const escapedAnimals = new EscapedAnimals();
   return {
     name: 'guests',
     update(world) {
@@ -1460,9 +1523,10 @@ export function createGuestSystem(
           }
         }
       }
+      escapedAnimals.refresh(world);
       for (let slot = 0; slot < world.guests.count;) {
         if ((world.tick + world.guests.slotToId[slot]) % UPDATE_STRIDE === 0) {
-          if (updateGuest(world, slot, nav)) {
+          if (updateGuest(world, slot, nav, escapedAnimals)) {
             world.guests.despawnSlot(slot);
             continue;
           }

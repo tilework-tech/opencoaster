@@ -77,8 +77,9 @@ export interface GameUIActions {
   setPaused(paused: boolean): void;
   setSpeed(speed: number): void;
   rotate(direction: -1 | 1): void;
-  /** Turns the ride about to be placed a quarter turn; false when nothing is being placed. */
+  /** Contextual design rotation and height shortcuts. Return false to use the normal shortcut. */
   rotateConstruction(): boolean;
+  adjustConstructionHeight(direction: -1 | 1): boolean;
   zoom(direction: -1 | 1): void;
   setTool(tool: ToolMode): void;
   spawnGuests(): void;
