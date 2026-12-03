@@ -61,6 +61,18 @@ const STAFF_ORDERS_BY_KIND: readonly (readonly StaffOrder[])[] = [
   [StaffOrder.EntertainGuests],
 ];
 
+export function isStaffKind(value: unknown): value is StaffKind {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    STAFF_ORDERS_BY_KIND[value] !== undefined
+  );
+}
+
+export function isStaffOrderId(value: unknown): value is StaffOrderId {
+  return STAFF_ORDER_IDS.some((id) => id === value);
+}
+
 export function staffOrdersForKind(kind: number): readonly StaffOrder[] {
   return STAFF_ORDERS_BY_KIND[kind] ?? [];
 }
@@ -81,7 +93,7 @@ export const STAFF_SCHEMA = {
   kind: Uint8Array,
   state: Uint8Array,
   patrolArea: Uint16Array,
-  orderFlags: Uint8Array,
+  orderFlags: Uint16Array,
   sweeps: Uint16Array,
   vandalsStopped: Uint16Array,
   lawnsMown: Uint16Array,
@@ -111,8 +123,7 @@ export const STAFF_STAT_COLUMNS = [
 ] as const;
 
 export function spawnStaff(w: World, kind: number): boolean {
-  if (!Number.isInteger(kind) || kind < StaffKind.Handyman || kind > StaffKind.Entertainer)
-    return false;
+  if (!isStaffKind(kind)) return false;
   const s = w.staff;
   const slot = s.spawn();
   if (slot < 0) return false;
@@ -261,13 +272,7 @@ export function setStaffKindPatrolTile(
   y: number,
   enabled: boolean,
 ): boolean {
-  if (
-    !Number.isInteger(kind) ||
-    kind < StaffKind.Handyman ||
-    kind > StaffKind.Entertainer ||
-    !w.map.inBounds(x, y)
-  )
-    return false;
+  if (!isStaffKind(kind) || !w.map.inBounds(x, y)) return false;
   for (let slot = 0; slot < w.staff.count; slot++) {
     if (w.staff.cols.kind[slot] === kind)
       setStaffPatrolTile(w, w.staff.slotToId[slot], x, y, enabled);

@@ -24,6 +24,7 @@ Guest UI    ◀── view updates and replies ───────────
 - [view.ts](view.ts) trims the worker's pooled buffers to live rows, samples guests and other moving layers, and includes the full guest count for the HUD and park statistics. An initial baseline contains the render map and view. Later updates include changed snapshot fields and runs of changed map values.
 - [frames.ts](frames.ts) compresses updates and splits them into frames of at most 16 KiB or the negotiated message limit, whichever is smaller. The host attempts a view update at most five times per second per peer and bounds the send queue and bulk payload rate. Each delta names the previous revision so a guest can request a new baseline if it misses an update.
 
+- Zoo actions also travel as ordinary commands. The host calls the [zoo validator](../sim/zoo/commands.ts) for the action payload and the worker reports the result through ordinary command feedback. The peer view sends every live animal row with its matching stable ID and detail row.
 - Peers issue the same theme, path, terrain, and station commands as the host. Map deltas carry terrain appearance separately from the visible surface and carry sign text keyed to the current scenery rows.
 
 ### Things to Know

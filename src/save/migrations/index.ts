@@ -23,6 +23,7 @@ import { vehicleAttachmentMigration } from './v40-vehicle-attachments';
 import { guestWayfindingMigration } from './v41-guest-wayfinding';
 import { rideColoursMigration } from './v42-ride-colours';
 import { rideMusicMigration } from './v43-ride-music';
+import { ZOO_FOUNDATIONS_SAVE_VERSION } from './v44-zoo-foundations';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -58,7 +59,10 @@ const migrations: readonly SaveMigration[] = [
   rideMusicMigration,
 ];
 
-export const SAVE_VERSION = Math.max(...migrations.map(({ version }) => version));
+export const SAVE_VERSION = Math.max(
+  ZOO_FOUNDATIONS_SAVE_VERSION,
+  ...migrations.map(({ version }) => version),
+);
 
 /** Number of trailing columns the reader must leave at their defaults for an older save. */
 export function appendedColumnsAbsent(version: number, store: StoreName): number {

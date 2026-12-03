@@ -1,4 +1,6 @@
 import type { World } from './world';
+import { HISTORY_MONTHS, LedgerCategory, LEGACY_LEDGER_CATEGORY_COUNT } from '../economy/ledger';
+import { hasZooState } from '../zoo/state';
 
 /** FNV-1a over the live portion of all sim state; used by determinism tests and desync checks. */
 export function hashWorld(world: World): number {
@@ -68,8 +70,14 @@ export function hashWorld(world: World): number {
   ]) {
     mix(v);
   }
-  for (const v of e.monthlyTotals) mix(v);
-  for (const v of e.history) mix(v);
+  for (let category = 0; category < LEGACY_LEDGER_CATEGORY_COUNT; category++) {
+    mix(e.monthlyTotals[category]);
+  }
+  for (let month = 0; month < HISTORY_MONTHS; month++) {
+    for (let category = 0; category < LEGACY_LEDGER_CATEGORY_COUNT; category++) {
+      mix(e.history[month * LedgerCategory.COUNT + category]);
+    }
+  }
   for (const award of e.activeAwards) {
     mix(award.awardId);
     mix(award.expiresTick);
@@ -114,5 +122,40 @@ export function hashWorld(world: World): number {
     mix(spawn.y);
   }
   mix(world.track.lastResult);
+  for (let category = LEGACY_LEDGER_CATEGORY_COUNT; category < LedgerCategory.COUNT; category++) {
+    const current = e.monthlyTotals[category];
+    for (let month = 0; month <= HISTORY_MONTHS; month++) {
+      const value =
+        month === HISTORY_MONTHS ? current : e.history[month * LedgerCategory.COUNT + category];
+      if (value) {
+        mix(0x4c454447); // LEDG
+        mix(category);
+        mix(month);
+        mix(value);
+      }
+    }
+  }
+  if (hasZooState(world)) {
+    mix(0x5a4f4f); // ZOO
+    mix(world.scenario.zoo?.enabled ? 1 : 0);
+    const animals = world.animals;
+    mix(animals.count);
+    for (let slot = 0; slot < animals.count; slot++) mix(animals.slotToId[slot]);
+    const freeIds = animals.arrays()[2] as Uint32Array;
+    for (let i = 0; i < animals.freeCount; i++) mix(freeIds[i]);
+    for (const column of Object.values(animals.cols)) {
+      for (let slot = 0; slot < animals.count; slot++) mix(column[slot]);
+    }
+    mix(world.exhibitMetadata.nextId);
+    mix(world.exhibitMetadata.size);
+    for (const [id, metadata] of Array.from(world.exhibitMetadata).sort(([a], [b]) => a - b)) {
+      mix(id);
+      mix(metadata.quarantined ? 1 : 0);
+      mix(metadata.anchorTile ?? -1);
+      const name = metadata.name ?? '';
+      mix(name.length);
+      for (let i = 0; i < name.length; i++) mix(name.charCodeAt(i));
+    }
+  }
   return h >>> 0;
 }

@@ -1,0 +1,59 @@
+import type { World } from '../sim/core/world';
+import type { SaveHeader } from './header';
+
+export function restoreZooSection(
+  world: World,
+  section: NonNullable<SaveHeader['zoo']>,
+  bytes: Uint8Array,
+  offset: number,
+): void {
+  const { animals } = world;
+  const header = section.animals;
+  const views = animals.arrays();
+  const length = views.reduce((sum, view) => sum + view.byteLength, 0);
+  if (
+    !header ||
+    header.capacity !== animals.capacity ||
+    !Number.isInteger(header.count) ||
+    header.count < 0 ||
+    header.count > animals.capacity ||
+    header.freeTop !== animals.capacity - header.count ||
+    header.byteLength !== length ||
+    offset + length > bytes.byteLength
+  ) {
+    throw new Error('Save has an invalid animals section');
+  }
+  for (const view of views) {
+    new Uint8Array(view.buffer, view.byteOffset, view.byteLength).set(
+      bytes.subarray(offset, offset + view.byteLength),
+    );
+    offset += view.byteLength;
+  }
+  animals.restore(header.count, header.freeTop);
+  if (
+    !Number.isInteger(section.nextExhibitId) ||
+    section.nextExhibitId < 1 ||
+    section.nextExhibitId > 0x1_0000
+  ) {
+    throw new Error('Save has an invalid next exhibit id');
+  }
+  world.exhibitMetadata.nextId = section.nextExhibitId;
+  const tileCount = world.map.width * world.map.height;
+  for (const [id, metadata] of section.exhibitMetadata) {
+    if (
+      !Number.isInteger(id) ||
+      id < 1 ||
+      id > 0xffff ||
+      !metadata ||
+      (metadata.name !== undefined && typeof metadata.name !== 'string') ||
+      (metadata.quarantined !== undefined && typeof metadata.quarantined !== 'boolean') ||
+      (metadata.anchorTile !== undefined &&
+        (!Number.isInteger(metadata.anchorTile) ||
+          metadata.anchorTile < 0 ||
+          metadata.anchorTile >= tileCount))
+    ) {
+      throw new Error('Save has invalid exhibit metadata');
+    }
+    world.exhibitMetadata.set(id, metadata);
+  }
+}

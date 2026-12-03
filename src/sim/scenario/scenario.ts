@@ -8,6 +8,8 @@ import type { Climate } from '../weather/weather';
 import type { ScenarioRestrictions } from './restrictions';
 
 /** Save-slot ids for games that are not scenarios: the development sandbox, and imported files. */
+import type { ZooScenario } from '../zoo/scenario';
+
 export const SANDBOX_ID = 'sandbox';
 export const IMPORTED_ID = 'imported';
 /** RCT2's common guest-cash setting; individual scenarios may choose another average. */
@@ -224,6 +226,7 @@ export interface ScenarioDef {
   trees?: ScenarioTrees;
   prebuilt?: PrebuiltRide[];
   restrictions?: ScenarioRestrictions;
+  zoo?: ZooScenario;
   objective: ScenarioObjective;
 }
 
@@ -233,6 +236,7 @@ export interface ScenarioState {
   averageGuestCashCents: number;
   /** The rules the park started with; saves without them load unrestricted. */
   restrictions: ScenarioRestrictions;
+  zoo?: ZooScenario;
 }
 
 export function createScenarioState(): ScenarioState {
@@ -272,6 +276,8 @@ export function applyScenario(world: World, def: ScenarioDef): void {
   world.scenario.status = ScenarioStatus.Active;
   world.scenario.averageGuestCashCents = def.averageGuestCashCents;
   world.scenario.restrictions = structuredClone(def.restrictions ?? {});
+  if (def.zoo) world.scenario.zoo = { ...def.zoo };
+  else delete world.scenario.zoo;
   world.weather.climate = def.climate ?? DEFAULT_CLIMATE;
 }
 

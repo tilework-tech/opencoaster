@@ -1,24 +1,12 @@
 import { TICK_MS } from '../src/sim/core/constants';
 import { nearestRankPercentile, withinBudget } from './stats';
 import { createBenchScenario } from './scenario';
+import { parseArgs } from './options';
 
 const BUDGET_MS = 3;
 
-function arg(name: string, fallback: number): number {
-  const i = process.argv.indexOf(`--${name}`);
-  return i >= 0 ? Number(process.argv[i + 1]) : fallback;
-}
-
-const guests = arg('guests', 5000);
-const ticks = arg('ticks', 400);
-const warmup = arg('warmup', 150);
-const staff = arg('staff', 100);
-const litter = arg('litter', 1000);
-const benches = arg('benches', 0);
-const tired = process.argv.includes('--tired');
-const strict = process.argv.includes('--strict');
-
-const sim = createBenchScenario({ guests, staff, litter, benches, tired });
+const { ticks, warmup, strict, ...options } = parseArgs(process.argv.slice(2));
+const sim = createBenchScenario(options);
 
 for (let i = 0; i < warmup; i++) sim.step();
 

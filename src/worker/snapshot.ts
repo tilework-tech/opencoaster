@@ -58,6 +58,8 @@ import {
 /** Ints per entity in a layer: fixed-point x, y, z, then layer-specific render metadata. */
 import { SCENERY_RESEARCH_CATEGORY, sceneryResearchName } from '../sim/research/scenery-research';
 
+import { ANIMAL_INFO_STRIDE, writeAnimals } from './animal-snapshot';
+
 export const SNAPSHOT_STRIDE = 4;
 export const SNAPSHOT_RIDE_CAPACITY = 256;
 export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
@@ -265,10 +267,15 @@ export interface Snapshot {
   }>;
   guests: SnapshotLayer;
   staff: SnapshotLayer;
+  /** Four ints per live animal row, packed by writeAnimals. */
+  animals: SnapshotLayer;
+  /** Stable IDs and details follow the same live row order as animals. */
+  animalIds: Int32Array;
+  animalInfo: Int32Array;
   /** Stable staff id per staff slot, in the same order as `staff`. */
   staffIds: Int32Array;
   /** Per-worker enabled task orders, using StaffOrder bit positions. */
-  staffOrders: Uint8Array;
+  staffOrders: Uint16Array;
   /**
    * Activity totals per staff slot, `STAFF_STAT_STRIDE` values each: litter swept, lawns mown,
    * gardens watered, bins emptied, rides inspected, rides fixed, vandals stopped, guests
@@ -366,6 +373,7 @@ export interface SnapshotResearch {
 }
 
 export interface SnapshotScenario {
+  zooEnabled: boolean;
   status: ScenarioStatus;
   /** Null for sandbox games, which have no objective. */
   objective: ScenarioObjective | null;
@@ -379,6 +387,7 @@ export interface SnapshotScenario {
 export interface SnapshotCapacities {
   guests: number;
   staff: number;
+  animals?: number;
   vehicles: number;
   cars?: number;
   litter: number;
@@ -401,7 +410,10 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     guests: layer(caps.guests),
     staff: layer(caps.staff),
     staffIds: new Int32Array(caps.staff),
-    staffOrders: new Uint8Array(caps.staff),
+    staffOrders: new Uint16Array(caps.staff),
+    animals: layer(caps.animals ?? 0),
+    animalIds: new Int32Array(caps.animals ?? 0),
+    animalInfo: new Int32Array((caps.animals ?? 0) * ANIMAL_INFO_STRIDE),
     staffStats: new Int32Array(caps.staff * STAFF_STAT_STRIDE),
     staffNames: new Map(),
     vehicles: layer(caps.vehicles),
@@ -423,6 +435,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     patrolAreaIds: new Uint16Array(caps.staff),
     park: { cash: 0, loan: 0, rides: 0, entranceX: -1, entranceY: -1, orphanQueueTiles: 0 },
     scenario: {
+      zooEnabled: false,
       status: ScenarioStatus.Active,
       objective: null,
       metric: 0,
@@ -469,7 +482,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
 }
 
 export function snapshotBuffers(s: Snapshot): ArrayBuffer[] {
-  return [s.guests, s.staff, s.vehicles, s.cars, s.litter, s.rides, s.tracks]
+  return [s.guests, s.staff, s.vehicles, s.cars, s.litter, s.rides, s.tracks, s.animals]
     .map((l) => l.data.buffer as ArrayBuffer)
     .concat(
       s.rideInfo.buffer as ArrayBuffer,
@@ -478,6 +491,8 @@ export function snapshotBuffers(s: Snapshot): ArrayBuffer[] {
       s.grounds.buffer as ArrayBuffer,
       s.patrolAreas.buffer as ArrayBuffer,
       s.staffIds.buffer as ArrayBuffer,
+      s.animalIds.buffer as ArrayBuffer,
+      s.animalInfo.buffer as ArrayBuffer,
       s.staffOrders.buffer as ArrayBuffer,
       s.staffStats.buffer as ArrayBuffer,
       s.patrolAreaIds.buffer as ArrayBuffer,
@@ -650,6 +665,7 @@ function drawnItems(world: World, slot: number): number {
 }
 
 export function writeSnapshot(world: World, out: Snapshot): void {
+  writeAnimals(world.animals, out);
   out.tick = world.tick;
   out.occupancies = worldOccupancies(world);
   out.audioEvents = world.audioEvents.map((event) => ({ ...event }));
@@ -806,6 +822,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   out.park.orphanQueueTiles = world.queues.orphanTiles;
   const scenario = world.scenario;
   out.scenario.status = scenario.status;
+  out.scenario.zooEnabled = scenario.zoo?.enabled ?? false;
   out.scenario.objective = scenario.objective ? { ...scenario.objective } : null;
   out.scenario.metric = scenario.objective ? objectiveMetric(world, scenario.objective) : 0;
   out.scenario.parkRating = world.economy.parkRating;

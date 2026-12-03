@@ -13,6 +13,7 @@ import { MAX_HEIGHT, OWNED } from '../map/tile-map';
 import { buildApron, DEFAULT_LAND, landOwnership } from './scenario-map';
 import { PREBUILT_TYPES } from './scenario-prebuilt';
 import { parseRestrictions } from './restrictions';
+import { parseZooScenario } from '../zoo/scenario';
 import type {
   EntranceSide,
   LandParcel,
@@ -233,6 +234,7 @@ export function parseScenarioFile(raw: unknown): ScenarioDef {
     def.restrictions = check(() => parseRestrictions(root.restrictions));
     check(() => checkForbiddenRides(def));
   }
+  if (root.zoo !== undefined) def.zoo = check(() => parseZooScenario(root.zoo));
   return def;
 }
 

@@ -55,6 +55,9 @@ import { scenarioSystem } from '../scenario/scenario-system';
 import { applyEconomyCommand } from '../economy/actions';
 import { applyResearchAction, isUnlocked } from '../research/research';
 
+import { animalSystem } from '../zoo/animal-system';
+import { applyZooCommand } from '../zoo/commands';
+
 /**
  * Fixed execution order. Adding a system means adding one line here; ordering is part of the
  * determinism contract, so changes should be deliberate and reviewed.
@@ -67,14 +70,22 @@ export const SYSTEM_ORDER: readonly System[] = [
   rideQueueSystem,
   vehicleSystem,
   coasterSystem,
-  guestSystem,
   staffSystem,
+  animalSystem,
+  guestSystem,
   vandalismSystem,
   litterSystem,
   parkInputsSystem,
   economySystem,
   scenarioSystem,
 ];
+
+// Phase 1 parks share the same systems, with guests preceding staff.
+const LEGACY_SYSTEM_ORDER = SYSTEM_ORDER.flatMap((system) => {
+  if (system === staffSystem) return [guestSystem, staffSystem];
+  if (system === animalSystem || system === guestSystem) return [];
+  return [system];
+});
 
 function applyCreateRide(
   w: World,
@@ -161,13 +172,17 @@ export class Simulation {
   step(): void {
     const w = this.world;
     this.applyPendingCommands();
-    for (const system of SYSTEM_ORDER) system.update(w);
+    const systems = w.scenario.zoo?.enabled ? SYSTEM_ORDER : LEGACY_SYSTEM_ORDER;
+    for (const system of systems) system.update(w);
     w.tick++;
   }
 
   private apply(c: Command): void {
     const w = this.world;
     switch (c.type) {
+      case 'zoo':
+        applyZooCommand(w, c.action);
+        break;
       case 'spawnGuests':
         for (let i = 0; i < c.count; i++) if (!spawnGuest(w)) break;
         break;

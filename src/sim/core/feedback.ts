@@ -15,6 +15,8 @@ export const enum FeedbackDomain {
   Water = 6,
   /** `LandResult` from the Clear scenery tool */
   Clear = 7,
+  /** `ZooResult` */
+  Zoo = 8,
 }
 
 /**

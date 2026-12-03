@@ -25,6 +25,8 @@ export enum PriceMode {
 
 export const BASIS_POINTS = 10_000;
 export const HISTORY_MONTHS = 5;
+/** Persisted category count through save v43. Keep these IDs and their order stable. */
+export const LEGACY_LEDGER_CATEGORY_COUNT = 14;
 export const NO_CAMPAIGN = -1;
 export const NO_TARGET = -1;
 
@@ -187,6 +189,12 @@ export function rollMonth(l: Ledger): void {
   l.monthsCompleted++;
 }
 
+interface LedgerCategorySave {
+  current: number;
+  /** Physical ring order, indexed by historyHead. */
+  history: number[];
+}
+
 export interface LedgerSave {
   cash: number;
   loan: number;
@@ -196,8 +204,10 @@ export interface LedgerSave {
   priceMode: PriceMode;
   admissionPrice: number;
   inputs: EconomyInputs;
-  monthlyTotals: number[];
-  history: number[];
+  categories?: Record<string, LedgerCategorySave>;
+  /** Positional ring in saves through v43. */
+  monthlyTotals?: number[];
+  history?: number[];
   historyHead: number;
   monthsCompleted: number;
   campaignId: number;
@@ -211,6 +221,16 @@ export interface LedgerSave {
 }
 
 export function saveLedger(l: Ledger): LedgerSave {
+  const categories: Record<string, LedgerCategorySave> = {};
+  for (let category = 0; category < LedgerCategory.COUNT; category++) {
+    categories[category] = {
+      current: l.monthlyTotals[category],
+      history: Array.from(
+        { length: HISTORY_MONTHS },
+        (_, month) => l.history[month * LedgerCategory.COUNT + category],
+      ),
+    };
+  }
   return {
     cash: l.cash,
     loan: l.loan,
@@ -220,8 +240,7 @@ export function saveLedger(l: Ledger): LedgerSave {
     priceMode: l.priceMode,
     admissionPrice: l.admissionPrice,
     inputs: { ...l.inputs },
-    monthlyTotals: Array.from(l.monthlyTotals),
-    history: Array.from(l.history),
+    categories,
     historyHead: l.historyHead,
     monthsCompleted: l.monthsCompleted,
     campaignId: l.campaignId,
@@ -244,8 +263,18 @@ export function restoreLedger(l: Ledger, s: LedgerSave): void {
   l.priceMode = s.priceMode;
   l.admissionPrice = s.admissionPrice;
   l.inputs = { ...createLedger().inputs, ...s.inputs };
-  l.monthlyTotals.set(s.monthlyTotals);
-  l.history.set(s.history);
+  l.monthlyTotals.fill(0);
+  l.history.fill(0);
+  for (let category = 0; category < LedgerCategory.COUNT; category++) {
+    const saved = s.categories?.[category];
+    const legacy = !s.categories && category < LEGACY_LEDGER_CATEGORY_COUNT;
+    l.monthlyTotals[category] = saved?.current ?? (legacy ? (s.monthlyTotals?.[category] ?? 0) : 0);
+    for (let month = 0; month < HISTORY_MONTHS; month++) {
+      l.history[month * LedgerCategory.COUNT + category] =
+        saved?.history?.[month] ??
+        (legacy ? (s.history?.[month * LEGACY_LEDGER_CATEGORY_COUNT + category] ?? 0) : 0);
+    }
+  }
   l.historyHead = s.historyHead;
   l.monthsCompleted = s.monthsCompleted;
   l.campaignId = s.campaignId;
