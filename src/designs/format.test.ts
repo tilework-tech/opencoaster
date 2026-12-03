@@ -28,8 +28,9 @@ const file = (overrides: Record<string, unknown>) => ({
 });
 
 describe('.ocdesign files', () => {
-  it('reads back exactly the design it wrote', () => {
+  it('reads back exactly the design it wrote, as text or as parsed JSON', () => {
     expect(parseDesign(serializeDesign(loop))).toEqual(loop);
+    expect(parseDesign(JSON.parse(serializeDesign(loop)))).toEqual(loop);
   });
 
   it('reads the piece list as [name, mode] pairs', () => {
@@ -41,10 +42,6 @@ describe('.ocdesign files', () => {
         { piece: 'flat', mode: PieceMode.Normal },
       ],
     });
-  });
-
-  it('reads an already-parsed JSON object', () => {
-    expect(parseDesign(JSON.parse(serializeDesign(loop)))).toEqual(loop);
   });
 
   it.each([

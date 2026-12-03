@@ -5,7 +5,7 @@ import { RideState } from '../sim/rides/ride-store';
 import { PieceMode } from '../sim/track/track-types';
 import type { Simulation } from '../sim/core/simulation';
 import { BUILTIN_DESIGNS } from './builtin';
-import { designCost, designRefusal, planDesign } from './planner';
+import { designCost, designRefusal, designSiteProblem, planDesign } from './planner';
 import type { DesignAnchor } from './planner';
 import type { TrackDesign } from './format';
 
@@ -46,24 +46,10 @@ describe('built-in coaster designs', () => {
   });
 
   it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
-    '%s builds as a complete circuit with an entrance and exit, then runs its test',
+    '%s builds as a complete circuit with an entrance, exit and test run facing any direction',
     (_name, design) => {
       expect(designRefusal(design)).toBeNull();
-      const sim = flatOwnedSim();
-      const rideId = place(sim, design, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
-      expect(rideState(sim, rideId)).toEqual({
-        closed: 1,
-        entrance: 1,
-        exit: 1,
-        state: RideState.Testing,
-      });
-    },
-  );
-
-  it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
-    '%s builds the same way facing each of the four directions',
-    (_name, design) => {
-      for (const dir of [1, 2, 3]) {
+      for (const dir of [0, 1, 2, 3]) {
         const sim = flatOwnedSim();
         const rideId = place(sim, design, { x: CENTRE, y: CENTRE, level: GROUND, dir });
         expect(rideState(sim, rideId), `dir ${dir}`).toEqual({
@@ -111,5 +97,28 @@ describe('design compatibility', () => {
     expect(designRefusal(looping(RideType.SteelLoopingCoaster), RideType.WoodenCoaster)).toMatch(
       /loop/i,
     );
+  });
+});
+
+describe('checking a site before building', () => {
+  const garden = () => BUILTIN_DESIGNS[0]!;
+
+  it('accepts a site on land the park owns', () => {
+    const sim = flatOwnedSim();
+    const plan = planDesign(garden(), 0, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
+    expect(designSiteProblem(plan, sim.world.map)).toBeNull();
+  });
+
+  it('refuses a site that runs off the map', () => {
+    const sim = flatOwnedSim();
+    const plan = planDesign(garden(), 0, { x: 45, y: CENTRE, level: GROUND, dir: 0 });
+    expect(designSiteProblem(plan, sim.world.map)).toMatch(/map/i);
+  });
+
+  it('refuses a site that crosses land the park does not own', () => {
+    const sim = flatOwnedSim();
+    sim.world.map.ownership.fill(0);
+    const plan = planDesign(garden(), 0, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
+    expect(designSiteProblem(plan, sim.world.map)).toMatch(/own/i);
   });
 });

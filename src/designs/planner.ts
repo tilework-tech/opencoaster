@@ -1,6 +1,6 @@
 import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
 import type { Command } from '../sim/core/commands';
-import { PATH_COST_CENTS } from '../sim/map/tile-map';
+import { OWNED, PATH_COST_CENTS, RIGHTS_OWNED } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType } from '../sim/rides/ride-types';
 import { pieceByName } from '../sim/track/catalog';
@@ -22,7 +22,7 @@ export interface DesignAnchor {
 export interface DesignPlan {
   /** Every piece, then the entrance and exit beside the station, then a test run. */
   commands: Command[];
-  /** Tiles under the track, for previews and pre-checks. */
+  /** Tiles under the track, for site checks. */
   tiles: [number, number][];
 }
 
@@ -108,4 +108,26 @@ export function planDesign(design: TrackDesign, rideId: number, anchor: DesignAn
     break;
   }
   return { commands, tiles };
+}
+
+/** The map fields a site check reads; both the simulation's map and snapshot map data have them. */
+interface SiteMap {
+  width: number;
+  height: number;
+  ownership?: Uint8Array;
+}
+
+/**
+ * Why the planned track cannot go on this map, or null when every tile is on the map and owned
+ * (land or construction rights). Terrain, occupancy and height are left to the simulation.
+ */
+export function designSiteProblem(plan: DesignPlan, map: SiteMap): string | null {
+  for (const [x, y] of plan.tiles) {
+    if (x < 1 || y < 1 || x >= map.width - 1 || y >= map.height - 1)
+      return 'The design runs off the edge of the map here.';
+    const owned = map.ownership ? map.ownership[y * map.width + x]! : OWNED;
+    if ((owned & (OWNED | RIGHTS_OWNED)) === 0)
+      return 'The design crosses land the park does not own.';
+  }
+  return null;
 }

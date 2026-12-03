@@ -50,3 +50,11 @@ export function removeDesign(name: string, storage: Storage = localStorage): voi
     storage,
   );
 }
+
+/** `name`, or `name (2)`, `name (3)` … whichever no saved design uses yet. */
+export function unusedDesignName(name: string, storage: Storage = localStorage): string {
+  const taken = new Set(loadDesigns(storage).map((d) => d.name));
+  let candidate = name;
+  for (let n = 2; taken.has(candidate); n++) candidate = `${name} (${n})`;
+  return candidate;
+}

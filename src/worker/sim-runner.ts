@@ -31,6 +31,7 @@ function isConstructionCommand(command: Command): boolean {
     case 'createRide':
     case 'setStationStyle':
     case 'setRideColours':
+    case 'setRideMusic':
     case 'placeRideEntrance':
     case 'placeRideExit':
     case 'placeTrack':

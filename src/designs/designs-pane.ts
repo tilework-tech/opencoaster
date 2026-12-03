@@ -7,7 +7,7 @@ import { BUILTIN_DESIGNS } from './builtin';
 import { DESIGN_EXTENSION, parseDesign } from './format';
 import type { TrackDesign } from './format';
 import { designsRevision, loadDesigns, removeDesign, saveDesign } from './library';
-import { designCost } from './planner';
+import { designCost, designRefusal } from './planner';
 
 /**
  * Fills the New Ride window's Designs tab: the built-in blueprints and the player's saved designs,
@@ -25,6 +25,11 @@ export function designsPane(
     void file.text().then((text) => {
       try {
         const design = parseDesign(text);
+        const refusal = designRefusal(design);
+        if (refusal) {
+          status.textContent = refusal;
+          return;
+        }
         saveDesign(design);
         status.textContent = `${design.name} added to your designs.`;
       } catch (error) {

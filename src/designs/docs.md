@@ -6,7 +6,7 @@ Path: @/src/designs
 
 - Saved and built-in coaster blueprints in an original `.ocdesign` JSON format (not TD6). A design stores a name, the ride type and an ordered list of `[pieceName, mode]` pairs that starts at a station. It does not store positions, terrain, scenery or colours.
 - [builtin.ts](builtin.ts) ships original starter designs for several coaster types, written as space-separated piece names (`:lift` marks a chain lift) with a helper that mirrors a circuit left-for-right.
-- Players place a design from the New Ride window's **Designs** tab, save a finished coaster from its ride window with **Save design** (which also downloads an `.ocdesign` file), and add a file to their designs with **Import design file**.
+- Players place a design from the New Ride window's **Designs** tab, save a finished coaster from its ride window with **Save design** (under a fresh name such as "Wooden Roller Coaster 1 (2)" when the name is taken; it also downloads an `.ocdesign` file), and add a file to their designs with **Import design file**.
 
 ### How it fits into the larger codebase
 
@@ -35,9 +35,10 @@ Path: @/src/designs
 
 ### Things to Know
 
-- Placement is not transactional. If the simulation refuses a piece partway through (an occupied tile, unowned land, height cap or scenario restriction), the pieces before it stay. The player finishes the circuit with the normal construction window, which opens on the new ride.
+- Before the ride is created, ride-setup refuses a tap when the park cannot afford `designCost`, or when `designSiteProblem` finds a planned tile off the map or on land the park neither owns nor holds construction rights for. Picking or importing a design that its ride type cannot build is refused with `designRefusal`'s message.
+- Placement is still not transactional. If the simulation refuses a piece partway through (occupied tile, terrain, height cap or scenario restriction), the pieces before it stay, and the player finishes the circuit in the normal construction window, which opens on the new ride. A pending design is dropped when the player switches away from the Ride tool or starts placing an entrance or exit.
 - There is no multi-piece ghost yet. The placement prompt shows the price, and the simulation's normal feedback reports refusals.
-- Designs can be placed in single-player parks only; `chooseDesign` refuses in a shared park. Guests in a shared park are rate-limited per second, and the guest command reader still checks `pieceType` against the dense `PIECES` array, so it rejects the sparse ids of later track catalogs.
+- Designs can be placed in single-player parks only; `chooseDesign` refuses in a shared park. A design is a burst of commands, and guests in a shared park are rate-limited per second, so a guest's placement would be cut short.
 - Choosing an ordinary ride type clears `pendingDesign`, so a design is only laid on the next ride created through the Designs tab.
 - Every built-in design stays at or above its station level, so it can be placed on any flat buildable ground. Their tests place each one facing all four directions in a real `Simulation` and require a closed circuit with an entrance, an exit and a test run.
 - The browser flow is covered by [e2e/track-designs.spec.ts](../../e2e/track-designs.spec.ts).

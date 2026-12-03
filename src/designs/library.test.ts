@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RideType } from '../sim/rides/ride-types';
 import { PieceMode } from '../sim/track/track-types';
-import { DESIGNS_KEY, loadDesigns, removeDesign, saveDesign } from './library';
+import { DESIGNS_KEY, loadDesigns, removeDesign, saveDesign, unusedDesignName } from './library';
 import type { TrackDesign } from './format';
 
 class MemoryStorage {
@@ -40,6 +40,15 @@ describe('saved design library', () => {
     saveDesign(design('Hill Run'), storage);
     saveDesign(design('Hill Run', RideType.WildMouseCoaster), storage);
     expect(loadDesigns(storage)).toEqual([design('Hill Run', RideType.WildMouseCoaster)]);
+  });
+
+  it('suggests a name that no saved design uses yet', () => {
+    const storage = new MemoryStorage() as unknown as Storage;
+    expect(unusedDesignName('Hill Run', storage)).toBe('Hill Run');
+    saveDesign(design('Hill Run'), storage);
+    expect(unusedDesignName('Hill Run', storage)).toBe('Hill Run (2)');
+    saveDesign(design('Hill Run (2)'), storage);
+    expect(unusedDesignName('Hill Run', storage)).toBe('Hill Run (3)');
   });
 
   it('removes a design by name', () => {

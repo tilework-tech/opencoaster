@@ -36,7 +36,7 @@ import {
 } from '../../sim/rides/stall-front';
 import type { FootpathControls } from '../../ui/ui-types';
 import type { TrackDesign } from '../../designs/format';
-import { designCost, planDesign } from '../../designs/planner';
+import { designCost, designRefusal, designSiteProblem, planDesign } from '../../designs/planner';
 
 interface RidePlacement {
   rideId: number;
@@ -177,6 +177,11 @@ export function createRideSetup(deps: RideSetupDependencies) {
       gameUi.setToolStatus('Track designs can be placed in single-player parks only.');
       return;
     }
+    const refusal = designRefusal(design);
+    if (refusal) {
+      gameUi.setToolStatus(refusal);
+      return;
+    }
     chooseRideType(design.rideType);
     pendingDesign = design;
     gameUi.setToolStatus(
@@ -249,6 +254,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   }
 
   function placeRidePart(rideId: number, part: 'entrance' | 'exit'): void {
+    pendingDesign = null;
     ridePlacement = { rideId, part };
     ridePlacementCommandPending = false;
     ridePlacementFeedbackMessage = null;
@@ -357,11 +363,12 @@ export function createRideSetup(deps: RideSetupDependencies) {
     } else {
       if (sim.sharedPark && pendingRideCreation) return;
       const latest = sim.latest;
-      if (pendingDesign && latest && latest.park.cash < designCost(pendingDesign)) {
-        gameUi.setToolStatus(
-          `${pendingDesign.name} costs ${formatMoney(designCost(pendingDesign))}; the park cannot afford it yet.`,
-        );
-        return;
+      if (pendingDesign) {
+        const problem = designPlacementProblem(pendingDesign, x, y);
+        if (problem) {
+          gameUi.setToolStatus(problem);
+          return;
+        }
       }
       pendingRideCreation = {
         rideIds: latest
@@ -387,6 +394,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
 
   function advanceRideSetup(snapshot: NonNullable<typeof sim.latest>): void {
     advanceQueuePrompt(snapshot);
+    if (pendingDesign && !pendingRideCreation && deps.selectedTool() !== 'ride')
+      pendingDesign = null;
     if (pendingRideCreation) {
       const pending = pendingRideCreation;
       const receipt = sim.rideCreation;
@@ -518,16 +527,30 @@ export function createRideSetup(deps: RideSetupDependencies) {
     }
   }
 
+  function designAnchor(x: number, y: number) {
+    const map = sim.map!;
+    return { x, y, level: map.heights[y * map.width + x] ?? 0, dir: placementDir };
+  }
+
+  /** Why `design` cannot start at this tile (cash, map edge, unowned land), or null. */
+  function designPlacementProblem(design: TrackDesign, x: number, y: number): string | null {
+    const latest = sim.latest;
+    if (latest && latest.park.cash < designCost(design))
+      return `${design.name} costs ${formatMoney(designCost(design))}; the park cannot afford it yet.`;
+    if (!sim.map) return null;
+    return designSiteProblem(planDesign(design, -1, designAnchor(x, y)), sim.map);
+  }
+
   /** Lays every piece of `design` from the new ride's anchor tile, then its entrance, exit and test. */
   function placeDesign(design: TrackDesign, rideId: number, row: number): void {
+    pendingDesign = null;
+    if (sim.sharedPark) return;
     const snapshot = sim.latest!;
-    const map = sim.map!;
     const x = snapshot.rideInfo[row * RIDE_INFO_STRIDE + RideInfo.RideX];
     const y = snapshot.rideInfo[row * RIDE_INFO_STRIDE + RideInfo.RideY];
-    const anchor = { x, y, level: map.heights[y * map.width + x] ?? 0, dir: placementDir };
-    for (const command of planDesign(design, rideId, anchor).commands) sim.command(command);
-    pendingDesign = null;
-    rideSetupNotice = `${design.name} built. Its test run starts once the circuit is complete.`;
+    for (const command of planDesign(design, rideId, designAnchor(x, y)).commands)
+      sim.command(command);
+    rideSetupNotice = `Laying ${design.name}. If a piece is blocked, finish the circuit in the construction window.`;
     gameUi.setToolStatus(rideSetupNotice);
   }
 
