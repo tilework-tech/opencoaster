@@ -49,7 +49,8 @@ export function drawAnchoredSprite(
 
 const GHOST_ALPHA = 0.55;
 const REFUSED_TINT = 'rgba(232, 40, 32, 0.6)';
-let tintCanvas: HTMLCanvasElement | null = null;
+// The depth surface can replay canvas draws after the sprite list has been submitted.
+const ghostFrames = new WeakMap<PageFrame, Partial<Record<'ok' | 'refused', HTMLCanvasElement>>>();
 
 /**
  * Draws a native-size sprite as a translucent placement preview, anchored like drawAnchoredSprite.
@@ -70,32 +71,38 @@ export function drawGhostSprite(
   const { entry, frame, image } = found;
   const renderedWidth = width ?? frame.width;
   const renderedHeight = height ?? frame.height;
-  tintCanvas ??= document.createElement('canvas');
-  tintCanvas.width = frame.width;
-  tintCanvas.height = frame.height;
-  const sprite = tintCanvas.getContext('2d');
-  if (!sprite) return false;
-  sprite.drawImage(
-    image,
-    frame.x,
-    frame.y,
-    frame.width,
-    frame.height,
-    0,
-    0,
-    frame.width,
-    frame.height,
-  );
-  if (tone === 'refused') {
-    sprite.globalCompositeOperation = 'source-atop';
-    sprite.fillStyle = REFUSED_TINT;
-    sprite.fillRect(0, 0, frame.width, frame.height);
+  let cached = ghostFrames.get(frame);
+  if (!cached) ghostFrames.set(frame, (cached = {}));
+  let pixels = cached[tone];
+  if (!pixels) {
+    pixels = document.createElement('canvas');
+    pixels.width = frame.width;
+    pixels.height = frame.height;
+    const sprite = pixels.getContext('2d');
+    if (!sprite) return false;
+    sprite.drawImage(
+      image,
+      frame.x,
+      frame.y,
+      frame.width,
+      frame.height,
+      0,
+      0,
+      frame.width,
+      frame.height,
+    );
+    if (tone === 'refused') {
+      sprite.globalCompositeOperation = 'source-atop';
+      sprite.fillStyle = REFUSED_TINT;
+      sprite.fillRect(0, 0, frame.width, frame.height);
+    }
+    cached[tone] = pixels;
   }
   ctx.save();
   ctx.globalAlpha *= GHOST_ALPHA;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(
-    tintCanvas,
+    pixels,
     0,
     0,
     frame.width,

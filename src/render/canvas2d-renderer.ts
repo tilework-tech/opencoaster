@@ -1458,6 +1458,7 @@ export class Canvas2DRenderer implements Renderer {
     if (!this.spriteGhostsByTile) {
       this.spriteGhostsByTile = new Map();
       for (const ghost of this.spriteGhosts) {
+        if (ghost.kind === 'ride') continue;
         const index = (ghost.tileY ?? ghost.y) * map.width + (ghost.tileX ?? ghost.x);
         const list = this.spriteGhostsByTile.get(index);
         if (list) list.push(ghost);
@@ -1484,11 +1485,19 @@ export class Canvas2DRenderer implements Renderer {
       cam.rotation,
       this.pathLow,
     );
-    if (!this.isVisible(this.pathLow[0]!, this.pathLow[1]!, cam, 40)) return;
+    const [name, frameIndex] = ghost.sprite.split('#');
+    const entry = this.atlas.resolve(name);
+    const frame = entry?.frames[Number(frameIndex ?? 0)] ?? entry?.frames[0];
+    const radius = Math.max(
+      40,
+      ghost.width ?? frame?.width ?? 0,
+      ghost.height ?? frame?.height ?? 0,
+    );
+    if (!this.isVisible(this.pathLow[0]!, this.pathLow[1]!, cam, radius)) return;
     if (
       ghost.sprite.startsWith('scenery/flower-bed/') ||
       ghost.sprite.includes('/edge-') ||
-      this.atlas.resolve(ghost.sprite.split('#')[0]!)?.native
+      entry?.native
     )
       drawGhostSprite(
         ctx,
