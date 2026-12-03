@@ -1,3 +1,4 @@
+import { createScenarioEditor } from '../editor/scenario-editor';
 import type { ScenarioProgress } from '../save/scenario-progress';
 import { restrictionLines } from '../sim/scenario/restrictions';
 import type { SaveSlotMeta, SlotStore } from '../save/slot-store';
@@ -36,6 +37,7 @@ export class TitleScreen {
   private readonly panel = element('div', 'title-panel');
   private readonly message = element('p', 'title-message');
   private readonly chooser: HTMLInputElement;
+  private editor: HTMLElement | undefined;
   private selectedCategory: ScenarioCategory = 'beginner';
   private selectedScenarioId = '';
 
@@ -70,13 +72,14 @@ export class TitleScreen {
     this.message.textContent = text;
   }
 
-  private async showMenu(): Promise<void> {
+  private async showMenu(restoreEditorFocus = false): Promise<void> {
     this.panel.classList.remove('scenario-panel');
     const saves = await this.listSaves();
     const continueButton = button('Continue', () => {
       if (saves[0]) this.actions.loadSlot(saves[0]);
     });
     continueButton.disabled = saves.length === 0;
+    const editorButton = button('Scenario Editor', () => this.showEditor());
     this.panel.replaceChildren(
       element('h1', 'title-heading', 'OpenCoaster'),
       element('p', 'title-tagline', 'Build the park, keep the guests happy, balance the books.'),
@@ -84,11 +87,23 @@ export class TitleScreen {
       button('Sandbox', () => this.actions.sandbox(), 'menu-button secondary'),
       continueButton,
       button('Multiplayer', () => this.actions.multiplayer()),
+      editorButton,
       button('Load game', () => this.showSaves(saves.slice())),
       button('Import save file', () => this.chooser.click()),
       this.message,
       sourceFooter(),
     );
+    if (restoreEditorFocus) editorButton.focus();
+  }
+
+  private showEditor(): void {
+    this.editor ??= createScenarioEditor({
+      back: () => void this.showMenu(true),
+      play: (def) => this.actions.newGame(def),
+    });
+    this.panel.classList.add('scenario-panel');
+    this.panel.replaceChildren(this.editor);
+    this.editor.querySelector('h1')?.focus();
   }
 
   private showScenarios(): void {

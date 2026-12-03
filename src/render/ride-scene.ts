@@ -1,5 +1,6 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import { rideColourRgb } from '../sim/rides/ride-colours';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
@@ -16,6 +17,7 @@ export interface RideCellDraw {
   /** Ride phase, which selects the animation frame of the slice. */
   phase: number;
   phaseProgress: number;
+  colour: number;
   x: number;
   y: number;
   z: number;
@@ -63,11 +65,12 @@ export class RideCellScene {
       const base = snapshot.rideInfo[o + RideInfo.BaseLevel];
       const phase = snapshot.rideInfo[o + RideInfo.Phase];
       const phaseProgress = snapshot.rideInfo[o + RideInfo.PhaseProgress];
+      const colour = rideColourRgb(snapshot.rideInfo[o + RideInfo.VehicleColour]);
       const render = rideCellArtByRide.get(type);
       if (render) {
         const rideId = snapshot.rideInfo[o + RideInfo.Id]!;
         render(snapshot, o, map, rotation, (key, x, y, z, depth) =>
-          this.push(key, rideId, phase, phaseProgress, x, y, z, depth),
+          this.push(key, rideId, phase, phaseProgress, colour, x, y, z, depth),
         );
         continue;
       }
@@ -90,6 +93,7 @@ export class RideCellScene {
           snapshot.rideInfo[o + RideInfo.Id]!,
           phase,
           phaseProgress,
+          colour,
           x,
           y,
           base * Z_STEP,
@@ -104,6 +108,7 @@ export class RideCellScene {
     rideId: number,
     phase: number,
     phaseProgress: number,
+    colour: number,
     x: number,
     y: number,
     z: number,
@@ -111,13 +116,14 @@ export class RideCellScene {
   ): void {
     let item = this.items[this.count];
     if (!item) {
-      item = { key, rideId, phase, phaseProgress, x, y, z, depth };
+      item = { key, rideId, phase, phaseProgress, colour, x, y, z, depth };
       this.items.push(item);
     } else {
       item.key = key;
       item.rideId = rideId;
       item.phase = phase;
       item.phaseProgress = phaseProgress;
+      item.colour = colour;
       item.x = x;
       item.y = y;
       item.z = z;

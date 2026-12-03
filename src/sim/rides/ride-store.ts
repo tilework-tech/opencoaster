@@ -132,6 +132,9 @@ export const RIDE_SCHEMA = {
   testAverageSpeed: Int32Array,
   testRideLength: Uint32Array,
   testAirtimeTicks: Uint32Array,
+  /** Track and vehicle indexes into the ride colour presets. */
+  trackColour: Uint8Array,
+  vehicleColour: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */

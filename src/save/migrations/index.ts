@@ -21,6 +21,7 @@ import { sceneryStylesMigration } from './v38-scenery-styles';
 import { testMetricsMigration } from './v39-test-metrics';
 import { vehicleAttachmentMigration } from './v40-vehicle-attachments';
 import { guestWayfindingMigration } from './v41-guest-wayfinding';
+import { rideColoursMigration } from './v42-ride-colours';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -52,6 +53,7 @@ const migrations: readonly SaveMigration[] = [
   testMetricsMigration,
   vehicleAttachmentMigration,
   guestWayfindingMigration,
+  rideColoursMigration,
 ];
 
 export const SAVE_VERSION = Math.max(...migrations.map(({ version }) => version));

@@ -36,6 +36,7 @@ import { TrenchIndex } from './trench-index';
 import { trenchPaintTriangles } from './trench-paint';
 import { RideCellScene, isSlicedRide } from './ride-scene';
 import type { RideCellDraw } from './ride-scene';
+import { rideColourRgb } from '../sim/rides/ride-colours';
 import type { CanvasAtlas } from './canvas-atlas';
 import type { PathSurface } from './world-art';
 import {
@@ -1827,6 +1828,9 @@ export class Canvas2DRenderer implements Renderer {
       this.enqueue(map, cam, worldX, worldY, z, () => {
         this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);
         const isFacility = ['shop', 'stall', 'facility'].includes(definition.category);
+        const colour = isFacility
+          ? 0
+          : rideColourRgb(snapshot.rideInfo[offset + RideInfo.VehicleColour]);
         const key = isFacility
           ? facilitySpriteKey(type, snapshot.rideInfo[offset + RideInfo.Dir]!, cam.rotation)
           : rideSpriteKey(type, cam.rotation);
@@ -1841,7 +1845,9 @@ export class Canvas2DRenderer implements Renderer {
         if (frame && this.atlas) {
           const margin = Math.max(frame.width - entry!.anchor.x, entry!.anchor.x, frame.height);
           if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, margin)) return;
+          if (this.surface) this.surface.spriteTint = colour;
           drawAnchoredSprite(ctx, this.atlas, key, this.tmp[0]!, this.tmp[1]!, frameIndex);
+          if (this.surface) this.surface.spriteTint = 0;
         } else {
           if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, 8)) return;
           ctx.fillStyle = '#6f75bd';
@@ -1881,7 +1887,9 @@ export class Canvas2DRenderer implements Renderer {
     const frame = entry.frames[frameIndex] ?? entry.frames[0]!;
     const margin = Math.max(frame.width - entry.anchor.x, entry.anchor.x, frame.height);
     if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, margin)) return;
+    if (this.surface) this.surface.spriteTint = item.colour;
     drawAnchoredSprite(ctx, atlas, item.key, this.tmp[0]!, this.tmp[1]!, frameIndex);
+    if (this.surface) this.surface.spriteTint = 0;
     this.visibleCount++;
   }
 
@@ -1912,7 +1920,9 @@ export class Canvas2DRenderer implements Renderer {
           if (this.surface) this.surface.anchorHeight += XRAY_HEIGHT_BOOST;
           ctx.globalAlpha = XRAY_ALPHA;
         }
+        if (this.surface) this.surface.spriteTint = scene.colourOf(item);
         const drawn = drawAnchoredSprite(ctx, atlas, item.key, t[0]!, t[1]!);
+        if (this.surface) this.surface.spriteTint = 0;
         if (item.xray) ctx.globalAlpha = 1;
         if (drawn) {
           this.visibleCount++;
