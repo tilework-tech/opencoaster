@@ -9,6 +9,7 @@ function scenario(
 ): SnapshotScenario {
   const { byTick = TICKS_PER_YEAR - 1, kind = ObjectiveKind.GuestsAndRating, ...rest } = overrides;
   return {
+    zooEnabled: false,
     status: ScenarioStatus.Active,
     objective: { kind, target: 10, rating: 600, categoryMask: 0, byTick },
     metric: 4,

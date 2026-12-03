@@ -1,3 +1,4 @@
+import { MAX_ANIMALS } from '../sim/zoo/animal-store';
 import { Simulation } from '../sim/core/simulation';
 import type { World } from '../sim/core/world';
 import { MAX_GUESTS, MAX_LITTER, MAX_STAFF, MAX_VEHICLES } from '../sim/core/constants';
@@ -28,6 +29,7 @@ const STATS_INTERVAL_MS = 500;
 
 function isConstructionCommand(command: Command): boolean {
   switch (command.type) {
+    case 'zoo':
     case 'createRide':
     case 'setStationStyle':
     case 'setRideColours':
@@ -268,6 +270,7 @@ export class SimRunner {
         createSnapshot({
           guests: MAX_GUESTS,
           staff: MAX_STAFF,
+          animals: MAX_ANIMALS,
           vehicles: MAX_VEHICLES,
           litter: MAX_LITTER,
           rides: SNAPSHOT_RIDE_CAPACITY,

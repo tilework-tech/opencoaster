@@ -15,6 +15,10 @@ import {
 } from '../sim/guests/guest-store';
 import type { GUEST_ITEM_COLUMNS } from '../sim/guests/guest-store';
 import { restoreLedger, saveLedger } from '../sim/economy/ledger';
+import { parseZooScenario } from '../sim/zoo/scenario';
+import { hasZooState } from '../sim/zoo/state';
+import { restoreZooSection } from './zoo-section';
+import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
 import { restoreResearch, saveResearch, upgradeLegacyResearchSave } from '../sim/research/research';
 import type { LegacyResearchSave } from '../sim/research/research';
 import {
@@ -140,16 +144,17 @@ const PRE_ORDER_STAFF_SCHEMA = Object.fromEntries(
       !isStatColumn(name),
   ),
 ) as Omit<typeof STAFF_SCHEMA, 'orderFlags' | 'sweeps' | 'vandalsStopped' | StatColumn>;
+const LEGACY_STAFF_SCHEMA = { ...STAFF_SCHEMA, orderFlags: Uint8Array };
 const PRE_SWEEP_STAFF_SCHEMA = Object.fromEntries(
-  legacySchemaEntries(STAFF_SCHEMA, STAFF_SWEEP_SAVE_VERSION - 1, 'staff').filter(
+  legacySchemaEntries(LEGACY_STAFF_SCHEMA, STAFF_SWEEP_SAVE_VERSION - 1, 'staff').filter(
     ([name]) => name !== 'sweeps' && name !== 'vandalsStopped' && !isStatColumn(name),
   ),
-) as Omit<typeof STAFF_SCHEMA, 'sweeps' | 'vandalsStopped' | StatColumn>;
+) as Omit<typeof LEGACY_STAFF_SCHEMA, 'sweeps' | 'vandalsStopped' | StatColumn>;
 const PRE_VANDAL_STOP_STAFF_SCHEMA = Object.fromEntries(
-  legacySchemaEntries(STAFF_SCHEMA, PREVIOUS_SAVE_VERSION, 'staff').filter(
+  legacySchemaEntries(LEGACY_STAFF_SCHEMA, PREVIOUS_SAVE_VERSION, 'staff').filter(
     ([name]) => name !== 'vandalsStopped' && !isStatColumn(name),
   ),
-) as Omit<typeof STAFF_SCHEMA, 'vandalsStopped' | StatColumn>;
+) as Omit<typeof LEGACY_STAFF_SCHEMA, 'vandalsStopped' | StatColumn>;
 const LEGACY_LITTER_SCHEMA = Object.fromEntries(
   legacySchemaEntries(LITTER_SCHEMA, LITTER_ORDER_SAVE_VERSION - 1, 'litter').filter(
     ([name]) => name !== 'birthOrder',
@@ -327,6 +332,7 @@ export function serialize(world: World): Uint8Array {
     const s = world[n] as EntityStore<Schema>;
     stores[n] = { capacity: s.capacity, count: s.count, freeTop: s.freeCount };
   }
+  const zooViews = hasZooState(world) ? world.animals.arrays() : [];
   const header: SaveHeader = {
     version: SAVE_VERSION,
     seed: world.seed,
@@ -347,6 +353,20 @@ export function serialize(world: World): Uint8Array {
     ...(world.map.scenerySignText.size > 0
       ? { scenerySignText: Array.from(world.map.scenerySignText).sort(([a], [b]) => a - b) }
       : {}),
+    ...(zooViews.length
+      ? {
+          zoo: {
+            animals: {
+              capacity: world.animals.capacity,
+              count: world.animals.count,
+              freeTop: world.animals.freeCount,
+              byteLength: zooViews.reduce((sum, view) => sum + view.byteLength, 0),
+            },
+            exhibitMetadata: [...world.exhibitMetadata].sort(([a], [b]) => a - b),
+            nextExhibitId: world.exhibitMetadata.nextId,
+          },
+        }
+      : {}),
     track: {
       pieces: {
         capacity: world.track.pieces.capacity,
@@ -358,7 +378,7 @@ export function serialize(world: World): Uint8Array {
     },
   };
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
-  const vs = views(world);
+  const vs = [...views(world), ...zooViews];
   const total = 8 + headerBytes.length + vs.reduce((n, v) => n + v.byteLength, 0);
   const out = new Uint8Array(total);
   const dv = new DataView(out.buffer);
@@ -472,6 +492,18 @@ export function deserialize(bytes: Uint8Array): World {
   const staffViewEnd = staffViewStart + world.staff.arrays().length;
   const vehicleViewEnd = staffViewEnd + world.vehicles.arrays().length;
   const litterViewEnd = vehicleViewEnd + world.litter.arrays().length;
+  const staffOrderBytes =
+    header.version < ZOO_FOUNDATIONS_SAVE_VERSION ? new Uint8Array(world.staff.capacity) : null;
+  const staffViews = allViews
+    .slice(
+      staffViewStart,
+      staffViewEnd -
+        (header.version < STAFF_STATS_SAVE_VERSION ? STAFF_STAT_COLUMNS.length : 0) -
+        appendedColumnsAbsent(header.version, 'staff'),
+    )
+    .map((view) =>
+      staffOrderBytes && view === world.staff.cols.orderFlags ? staffOrderBytes : view,
+    );
   const serializedViews = [
     ...savedMapViews,
     ...guestPayloadViews,
@@ -481,12 +513,7 @@ export function deserialize(bytes: Uint8Array): World {
         ? version13Staff.arrays()
         : version15Staff
           ? version15Staff.arrays()
-          : allViews.slice(
-              staffViewStart,
-              staffViewEnd -
-                (header.version < STAFF_STATS_SAVE_VERSION ? STAFF_STAT_COLUMNS.length : 0) -
-                appendedColumnsAbsent(header.version, 'staff'),
-            )),
+          : staffViews),
     ...allViews.slice(
       staffViewEnd,
       vehicleViewEnd - appendedColumnsAbsent(header.version, 'vehicles'),
@@ -513,6 +540,7 @@ export function deserialize(bytes: Uint8Array): World {
     const h = header.stores[n];
     (world[n] as EntityStore<Schema>).restore(h.count, h.freeTop);
   }
+  if (staffOrderBytes) world.staff.cols.orderFlags.set(staffOrderBytes);
   if (legacyStaff) {
     legacyStaff.restore(header.stores.staff.count, header.stores.staff.freeTop);
     migratePreOrderStaff(world, legacyStaff);
@@ -550,11 +578,10 @@ export function deserialize(bytes: Uint8Array): World {
   world.track.pieces.restore(header.track.pieces.count, header.track.pieces.freeTop);
   world.track.lastResult = header.track.lastResult;
   world.track.lastPiece = header.track.lastPiece;
-  let economySave = header.economy;
-  if (header.version < PRE_PATH_STYLE_SAVE_VERSION) {
-    economySave = header.economy;
+  if (header.version >= ZOO_FOUNDATIONS_SAVE_VERSION && header.zoo) {
+    restoreZooSection(world, header.zoo, bytes, off);
   }
-  restoreLedger(world.economy, economySave);
+  restoreLedger(world.economy, header.economy);
   if (header.version < PRE_PATH_STYLE_SAVE_VERSION) {
     world.economy.inputs.wageBillPerWeek = calculateStaffWageBill(world);
   }
@@ -572,6 +599,11 @@ export function deserialize(bytes: Uint8Array): World {
     header.scenario.restrictions === undefined
       ? {}
       : parseRestrictions(header.scenario.restrictions);
+  if (header.version >= ZOO_FOUNDATIONS_SAVE_VERSION && header.scenario.zoo !== undefined) {
+    world.scenario.zoo = parseZooScenario(header.scenario.zoo);
+  } else {
+    delete world.scenario.zoo;
+  }
   if (header.park) Object.assign(world.park, header.park);
   runSaveMigrations(header.version, 'park', world);
   const { map } = world;

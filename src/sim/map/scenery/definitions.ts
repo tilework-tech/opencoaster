@@ -1,3 +1,5 @@
+import type { HabitatRole } from '../../zoo/habitat';
+
 export const enum SceneryCategory {
   Trees = 'trees',
   Shrubs = 'shrubs',
@@ -80,4 +82,8 @@ export interface SceneryDefinition {
   directional?: true;
   /** Part of a ride, placed and removed only by that ride's own tools. */
   rideOnly?: true;
+  /** Biome membership bitmask for habitat scoring. */
+  biome?: number;
+  habitat?: HabitatRole;
+  shelterCapacity?: number;
 }

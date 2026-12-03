@@ -8,6 +8,10 @@ export interface BenchScenarioOptions {
   guests: number;
   staff: number;
   litter: number;
+  /** Reserved zoo workload counts. A zoo benchmark scenario will consume them. */
+  animals?: number;
+  exhibits?: number;
+  keepers?: number;
   /** Park benches placed on spaced path tiles; zero leaves the paths bare. */
   benches?: number;
   /** Starts every guest tired enough to look for a bench. */

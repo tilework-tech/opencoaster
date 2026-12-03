@@ -1,3 +1,6 @@
+import { AnimalStore } from '../zoo/animal-store';
+import { EMPTY_EXHIBIT_INDEX, ExhibitMetadataStore } from '../zoo/exhibits';
+import type { ExhibitIndex } from '../zoo/exhibits';
 import { Prng } from './prng';
 import { EntityStore } from './entity-store';
 import { MAX_GUESTS, MAX_LITTER, MAX_STAFF, MAX_VEHICLES } from './constants';
@@ -50,6 +53,9 @@ export class World {
   /** Guest id holding each bench seat, keyed by `tile * 8 + seat code - 1`; rebuilt from guests on load. */
   readonly seatOwners = new Map<number, number>();
   readonly staff: EntityStore<typeof STAFF_SCHEMA>;
+  readonly animals = new AnimalStore();
+  exhibits: ExhibitIndex = EMPTY_EXHIBIT_INDEX;
+  readonly exhibitMetadata = new ExhibitMetadataStore();
   /** Player-given staff names by stable staff id; not simulated, saved with the game. */
   readonly staffNames = new Map<number, string>();
   /** Per-tile grass overgrowth and flower-bed state (see staff/grounds.ts). */

@@ -4,12 +4,14 @@ import type { ResearchAction } from '../research/research';
 import type { RideCommand } from '../rides/ride-commands';
 import type { RideType } from '../rides/ride-types';
 import type { StaffOrderId } from '../staff/staff-store';
+import type { ZooCommand } from '../zoo/commands';
 
 /**
  * Player/debug inputs. Commands are applied at the start of a tick, in arrival order, so
  * replaying (seed, [(tick, command)...]) reproduces a game exactly.
  */
 export type Command =
+  | ZooCommand
   | { type: 'spawnGuests'; count: number }
   | { type: 'spawnStaff'; count: number; kind: number }
   | { type: 'setParkEntrance'; x: number; y: number }

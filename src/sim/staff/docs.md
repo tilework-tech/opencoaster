@@ -29,7 +29,7 @@ Path: @/src/sim/staff
 
 ### Things to Know
 
-- Task orders are stored per worker and persisted from save version 13. Older saves initialize the available orders for each worker's role. Disabled orders prevent the corresponding litter, garden, bin, ride-inspection, repair, vandalism-watch, or entertainment work.
+- Task orders are stored per worker and persisted from save version 13. Version 44 widens `orderFlags` and `Snapshot.staffOrders` to 16 bits, preserving the original bit positions. The save loader reads the older order bytes and widens their values. Saves before version 13 initialize the available orders for each worker's role. Disabled orders prevent the corresponding litter, garden, bin, ride-inspection, repair, vandalism-watch, or entertainment work.
 
 - `patrolArea` is a pooled area id, not a staff or entity id. The first enabled tile allocates a free row for that worker; clearing the final block or firing the worker releases the row. Tiles map to 4×4 patrol blocks, and the staff system expands a worker's selected blocks to the tile-level navigation mask used for task reachability and movement.
 - Movement falls back to a direct relocation onto the nearest walkable marked tile that joins the path network, preferring the entrance's network, when pathfinding cannot return a direction. Patrol masks constrain staff destinations and pathfinding, but are not a generic job-assignment system.

@@ -11,6 +11,8 @@ import { validRideColours } from '../sim/rides/ride-colours';
 import { PIECES_BY_ID } from '../sim/track/catalog';
 import { PieceMode } from '../sim/track/track-types';
 import { isRideMusicStyle } from '../sim/rides/ride-music';
+import { isStaffKind, isStaffOrderId } from '../sim/staff/staff-store';
+import { isZooAction } from '../sim/zoo/commands';
 import type { GameInput, PreviewRequest } from '../worker/protocol';
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -113,20 +115,11 @@ function research(value: unknown): boolean {
   }
 }
 
-const STAFF_ORDERS = new Set([
-  'sweep-paths',
-  'empty-bins',
-  'water-gardens',
-  'inspect-rides',
-  'repair-rides',
-  'watch-for-vandalism',
-  'entertain-guests',
-  'mow-grass',
-]);
-
 function allowed(command: Record<string, unknown>): boolean {
   const { x, y, z, rideId, staffId } = command;
   switch (command.type) {
+    case 'zoo':
+      return isZooAction(command.action);
     case 'placePath':
       return isPath(command);
     case 'placePathRun':
@@ -212,22 +205,17 @@ function allowed(command: Record<string, unknown>): boolean {
     case 'demolishRide':
       return integer(rideId);
     case 'hireStaff':
-      return integer(command.kind, 0, 3);
+      return isStaffKind(command.kind);
     case 'fireStaff':
       return integer(staffId);
     case 'renameStaff':
       return integer(staffId) && typeof command.name === 'string' && command.name.length <= 64;
     case 'setStaffOrder':
-      return (
-        integer(staffId) &&
-        typeof command.order === 'string' &&
-        STAFF_ORDERS.has(command.order) &&
-        bool(command.enabled)
-      );
+      return integer(staffId) && isStaffOrderId(command.order) && bool(command.enabled);
     case 'setStaffPatrolTile':
       return integer(staffId) && position(command) && bool(command.enabled);
     case 'setStaffKindPatrolTile':
-      return integer(command.kind, 0, 3) && position(command) && bool(command.enabled);
+      return isStaffKind(command.kind) && position(command) && bool(command.enabled);
     case 'setPersonPosition':
       return (
         (command.person === 'guest' || command.person === 'staff') &&

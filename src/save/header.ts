@@ -2,6 +2,7 @@ import type { LedgerSave } from '../sim/economy/ledger';
 import type { ParkState } from '../sim/guests/park';
 import type { ResearchSave } from '../sim/research/research';
 import type { ScenarioState } from '../sim/scenario/scenario';
+import type { ExhibitMetadata } from '../sim/zoo/exhibits';
 
 export const SAVE_MAGIC = 0x56534f43; // "COSV" little-endian
 
@@ -30,6 +31,11 @@ export interface SaveHeader {
   staffNames?: Record<string, string>;
   /** Player text associated with placed scenery element pool slots. */
   scenerySignText?: Array<[number, string]>;
+  zoo?: {
+    animals: StoreHeader & { byteLength: number };
+    exhibitMetadata: [number, ExhibitMetadata][];
+    nextExhibitId: number;
+  };
   track: { pieces: StoreHeader; lastResult: number; lastPiece: number };
 }
 

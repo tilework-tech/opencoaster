@@ -1,3 +1,5 @@
+import { HISTORY_MONTHS, LEGACY_LEDGER_CATEGORY_COUNT } from '../sim/economy/ledger';
+import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
 import { Simulation } from '../sim/core/simulation';
 import type { World } from '../sim/core/world';
 import { GUEST_ITEM_COLUMNS, GUEST_REST_COLUMNS } from '../sim/guests/guest-store';
@@ -70,6 +72,24 @@ export function withoutColumns(
   const headerEnd = 8 + headerLength;
   const header = JSON.parse(new TextDecoder().decode(current.subarray(8, headerEnd)));
   header.version = version;
+  if (version < ZOO_FOUNDATIONS_SAVE_VERSION) {
+    delete header.zoo;
+    delete header.scenario.zoo;
+    const economy = header.economy;
+    const categories = economy.categories;
+    economy.monthlyTotals = Array.from(
+      { length: LEGACY_LEDGER_CATEGORY_COUNT },
+      (_, category) => categories[category]?.current ?? 0,
+    );
+    economy.history = Array.from(
+      { length: HISTORY_MONTHS * LEGACY_LEDGER_CATEGORY_COUNT },
+      (_, i) =>
+        categories[i % LEGACY_LEDGER_CATEGORY_COUNT]?.history[
+          Math.floor(i / LEGACY_LEDGER_CATEGORY_COUNT)
+        ] ?? 0,
+    );
+    delete economy.categories;
+  }
   if (version < 15) delete header.weather.climate;
   if (version < sceneryStylesMigration.version) delete header.scenerySignText;
   const encoded = new TextEncoder().encode(JSON.stringify(header));
@@ -160,10 +180,21 @@ export function withoutColumns(
     ...additions.map((column) => views[currentViews.indexOf(column)]),
   ]);
   const kept: Uint8Array[] = [];
+  const orderFlags = views[currentViews.indexOf(newWorld.staff.cols.orderFlags)];
   let offset = 0;
   for (const view of views) {
     if (!absentSet.has(view)) {
-      kept.push(body.subarray(offset, offset + view.byteLength));
+      const column = body.subarray(offset, offset + view.byteLength);
+      if (version < ZOO_FOUNDATIONS_SAVE_VERSION && view === orderFlags) {
+        const words = new DataView(column.buffer, column.byteOffset, column.byteLength);
+        kept.push(
+          Uint8Array.from({ length: column.byteLength / 2 }, (_, i) =>
+            words.getUint16(i * 2, true),
+          ),
+        );
+      } else {
+        kept.push(column);
+      }
     }
     offset += view.byteLength;
   }

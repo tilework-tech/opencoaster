@@ -19,14 +19,14 @@ The simulation owns all game state and runs in a Web Worker. The main thread ren
 - 40 ticks per second (`TICK_RATE`), fixed step, 25 ms per tick at 1x speed.
 - The worker polls a timer; `FixedStepScheduler` converts elapsed wall time to a whole number of ticks (speed multiplier, pause, catch-up cap of 8 ticks). Timer jitter changes _when_ ticks run, never _what_ they compute.
 - If the sim falls behind past the cap, ticks are dropped and counted (`droppedTicks` in stats) instead of spiralling.
-- `Simulation.step()`: apply queued commands, run `SYSTEM_ORDER` in fixed order, increment `tick`. Pausing drains commands already queued for the next tick. During pause, shared parks apply accepted edits from every player immediately. Solo parks apply construction and person movement immediately. A save also flushes deferred local commands before serialization. These flushes publish changed state without running systems or incrementing `tick`.
+- `Simulation.step()` applies queued commands, runs the park’s fixed system order and increments `tick`. Zoo-enabled parks run staff → animals → guests. Other parks run guests → staff. Pausing drains commands already queued for the next tick. During pause, shared parks apply accepted edits from every player immediately. Solo parks apply construction, person movement and zoo commands immediately. A save also flushes deferred local commands before serialization. These flushes publish changed state without running systems or incrementing `tick`.
 
 ## Determinism
 
 Same seed + same ordered commands ⇒ bit-identical state, on every machine.
 
 - All randomness comes from `Prng` (sfc32, 32-bit integer ops via `Math.imul`).
-- Stored state is integers only (typed arrays, no Float32/64). Positions are fixed-point: `TILE_UNITS` = 256 per tile, `Z_STEP` = 64 per land height level, and track heights count `TRACK_Z_STEP` = 32 track steps (half a level, as in RCT2's track grid). Money is integer cents.
+- Stored simulation values are integers. Entity fields use integer typed arrays, and the ledger uses double-width storage for integer cents. Fixed-point positions use 256 units per tile (`TILE_UNITS`), 64 per land height level (`Z_STEP`) and 32 per track height step (`TRACK_Z_STEP`).
 - No clock or `Math.random` in `src/sim` (ESLint `no-restricted-properties`).
 - The simulation drains its command queue in order at tick boundaries and when the worker requests a flush. The worker holds deferred local commands during pause and submits them on resume or save. Paused flushes run between tick boundaries.
 - `hashWorld` hashes all live state; tests assert equal hashes for equal runs and for save→load→continue.
@@ -34,7 +34,7 @@ Same seed + same ordered commands ⇒ bit-identical state, on every machine.
 
 ## Entity storage
 
-`EntityStore` is struct-of-arrays: one typed array per field, entities densely packed in slots `[0, count)`. Despawn swap-removes the last entity into the hole. Stable ids map to slots via `idToSlot`; cross-entity references store ids. Stores exist for guests, staff, vehicles, litter and rides. Capacities are fixed at construction, so there is no allocation or GC pressure in steady state.
+`EntityStore` is struct-of-arrays: one typed array per field, entities densely packed in slots `[0, count)`. Despawn swap-removes the last entity into the hole. Stable ids map to slots via `idToSlot`; cross-entity references store ids. Stores exist for guests, staff, animals, vehicles, litter and rides. Capacities are fixed at construction, so there is no allocation or GC pressure in steady state.
 
 ## Content catalog IDs
 
@@ -57,6 +57,7 @@ The existing track catalog uses IDs 0–90. IDs 91–98 remain reserved for the 
 Chosen: **transferable snapshot buffers**, three pooled per run.
 
 - After ticks run, the worker writes positions into a pooled `Snapshot` (4 Int32 per entity: x, y, z, state/variant), guest details and stable IDs, a per-ride `rideInfo` table, and latest command `feedback`, then transfers its `ArrayBuffer`s to the main thread (zero copy). The main thread returns the previous snapshot with a `recycle` message. If no buffer is free the worker skips publishing, which gives natural backpressure.
+- [Animal rows](../src/sim/zoo/docs.md) travel with stable IDs and row-aligned details through the same worker buffers and multiplayer views.
 - Live guest rows use 104 bytes each across render, detail and ID arrays, about 520 KB for 5,000 guests. Pooled buffers also cover unused entity capacity. Map data is sent separately when the map revision changes.
 - Why not SharedArrayBuffer: it requires cross-origin isolation (COOP/COEP), which static hosts like GitHub Pages cannot set, and shared mutable memory invites torn reads without extra synchronisation. The renderer only needs a consistent frame, which snapshots give for free.
 - Headers: `vite.config.ts` serves COOP `same-origin` and COEP `require-corp` in dev/preview anyway, so a later SAB upgrade (e.g. a double-buffered shared position array with an atomic frame index) does not hit surprises. Nothing depends on them today; production hosting does not need to set them.
@@ -100,7 +101,7 @@ Playwright's iPhone 15 and Pixel 8 profiles use Chromium DevTools touch injectio
 
 Target: **5000 guests at 40 ticks/s using at most 3 ms of sim per tick at p99** in the benchmark workload (5,000 guests, 100 mixed staff, and 1,000 litter items). This leaves headroom within the 25 ms fixed tick for snapshotting, rendering, and other runtime work. Strict benchmark mode enforces the 3 ms p99 limit; the performance work's optimization goal is at most 2 ms, which the strict benchmark does not enforce.
 
-- Measure with `pnpm bench` (`--guests N --staff N --litter N --ticks N --warmup N --strict`; `--strict` exits non-zero if p99 exceeds 3 ms). Defaults are 5,000 guests, 100 staff, 1,000 litter, 400 measured ticks, and 40 warmup ticks. The staff mix is 60% handymen, 10% mechanics, 10% security, and 20% entertainers; the seeded map includes a path lattice and full bins. The benchmark times individual `Simulation.step()` calls and uses nearest-rank percentiles, so short samples remain sensitive to a few slow ticks. It does not include worker snapshot copying or browser rendering.
+- Measure with `pnpm bench` (`--guests N --staff N --litter N --ticks N --warmup N --strict`; `--strict` exits non-zero if p99 exceeds 3 ms). Defaults are 5,000 guests, 100 staff, 1,000 litter, 400 measured ticks, and 150 warmup ticks. The staff mix is 60% handymen, 10% mechanics, 10% security, and 20% entertainers; the seeded map includes a path lattice and full bins. The benchmark times individual `Simulation.step()` calls and uses nearest-rank percentiles, so short samples remain sensitive to a few slow ticks. It does not include worker snapshot copying or browser rendering.
 - The runtime HUD shows EMA and max ms/tick and dropped ticks.
 - Rules of thumb: avoid per-tick allocation; iterate columns, not objects; spread staff decisions across ticks by stable entity id; cache map-derived data and use tile indexes for local litter and guest lookups.
 - Guest updates are staggered across four ticks and reuse a path buffer. Re-profile these systems before changing their schedule or state-update order.
@@ -131,6 +132,8 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 ## Save/load
 
 [Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
+
+Version 44 adds the optional zoo save section, widens staff orders and stores ledger history by category ID. The [save format notes](../src/save/docs.md) describe how v43 and older parks are read.
 
 Version 41 persists guest wayfinding clocks and junction history. The migration resumes active ride and exit searches with empty history. Version 40 stores train swing, spin and holding-brake state. Version 39 stores ride test-run speed, length and airtime.
 

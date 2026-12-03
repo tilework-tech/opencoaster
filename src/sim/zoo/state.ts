@@ -1,0 +1,11 @@
+import type { World } from '../core/world';
+
+/** Controls the optional save and hash section. */
+export function hasZooState(world: World): boolean {
+  return (
+    world.scenario.zoo?.enabled === true ||
+    world.animals.count > 0 ||
+    world.exhibitMetadata.size > 0 ||
+    world.exhibitMetadata.nextId > 1
+  );
+}

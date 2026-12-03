@@ -9,6 +9,7 @@ import {
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import type { MapMessage } from '../worker/protocol';
 import { encode } from './serialization';
+import { ANIMAL_INFO_STRIDE } from '../worker/animal-snapshot';
 
 const CROWD_SAMPLE = 128;
 const LITTER_SAMPLE = 256;
@@ -93,10 +94,14 @@ function crowd(source: Snapshot) {
 /** Copy live rows before SimClient recycles their worker buffers. */
 export function captureView(map: MapMessage, source: Snapshot, status: ParkStatus): View {
   const staff = layer(source.staff);
+  const animals = layer(source.animals);
   const snapshot: Snapshot = {
     ...source,
     ...crowd(source),
     staff,
+    animals,
+    animalIds: source.animalIds.slice(0, animals.count),
+    animalInfo: source.animalInfo.slice(0, animals.count * ANIMAL_INFO_STRIDE),
     staffIds: source.staffIds.slice(0, staff.count),
     staffOrders: source.staffOrders.slice(0, staff.count),
     staffStats: source.staffStats.slice(0, staff.count * STAFF_STAT_STRIDE),
