@@ -188,10 +188,17 @@ class MapExhibits implements ExhibitIndex {
   edgeOpen(tile: number, edge: number): boolean {
     const { map } = this.world;
     const neighbor = map.neighbor(tile, edge);
+    if (neighbor < 0 || crossesCliff(map, tile, neighbor, edge)) return false;
+    const x = tile % map.width;
+    const y = Math.floor(tile / map.width);
+    const [a, b] = EDGE_CORNERS[edge];
+    const first = map.cornerHeight(x, y, a);
+    const second = map.cornerHeight(x, y, b);
+    const base = Math.min(first, second);
+    const clear = Math.max(first, second) + 1;
     return (
-      neighbor >= 0 &&
-      !crossesCliff(map, tile, neighbor, edge) &&
-      !map.wallAcrossEdge(tile, edge, Math.max(map.heights[tile], map.heights[neighbor]))
+      !map.wallOnEdge(tile, edge, base, clear, true) &&
+      !map.wallOnEdge(neighbor, edge ^ 2, base, clear, true)
     );
   }
 
