@@ -20,6 +20,7 @@ import { GuestState, Souvenir } from '../sim/guests/guest-store';
 import { recountRideLines } from '../sim/guests/ride-lines';
 import { isSeated } from '../sim/guests/resting';
 import { circuitStatus, getConstructionCursor } from '../sim/track/construction';
+import { Slope } from '../sim/track/track-types';
 import { MAX_TRACK_PIECES, MAX_TRACK_RIDES } from '../sim/track/track-store';
 import { ScenarioStatus } from '../sim/scenario/scenario';
 import {
@@ -223,15 +224,20 @@ export interface DecodedCursor {
   bank: number;
 }
 
+// The remaining slope code fits a vertical drop without changing the original cursor codes.
+const CURSOR_DOWN_90 = 7;
+
 export function encodeCursor(hasTrack: boolean, dir: number, slope: number, bank: number): number {
-  return (hasTrack ? 1 << 7 : 0) | (bank << 5) | ((slope + 2) << 2) | dir;
+  const packedSlope = slope === Slope.Down90 ? CURSOR_DOWN_90 : slope + 2;
+  return (hasTrack ? 1 << 7 : 0) | (bank << 5) | (packedSlope << 2) | dir;
 }
 
 export function decodeCursor(packed: number): DecodedCursor {
+  const packedSlope = (packed >> 2) & 7;
   return {
     hasTrack: (packed & (1 << 7)) !== 0,
     dir: packed & 3,
-    slope: ((packed >> 2) & 7) - 2,
+    slope: packedSlope === CURSOR_DOWN_90 ? Slope.Down90 : packedSlope - 2,
     bank: (packed >> 5) & 3,
   };
 }

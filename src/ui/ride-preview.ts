@@ -1,3 +1,4 @@
+import { RideMode } from '../sim/rides/ride-modes';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { PieceId, PIECES_BY_ID, SAMPLES, pieceByName } from '../sim/track/catalog';
 import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
@@ -54,6 +55,17 @@ const HILL_LEG = [
 ] as const;
 /** Cars in the preview train. */
 const TRAIN_CARS = 6;
+const SHUTTLE_PREVIEW = [
+  'station',
+  'flat',
+  'flat',
+  'flat',
+  'flatToUp25',
+  'up25ToUp60',
+  'up60ToUp90',
+  'up90',
+  'up90',
+];
 /** Arclength of the track the train's head has covered when drawn, in tiles from the station. */
 const TRAIN_HEAD_TILES = 5.2;
 
@@ -116,13 +128,16 @@ function canBuild(type: RideType, names: readonly string[]): boolean {
 export function previewLoop(type: RideType): LoopPiece[] {
   const pieces: LoopPiece[] = [];
   let cursor: TrackPoint = { x: LOOP_ORIGIN.x, y: LOOP_ORIGIN.y, z: 0, dir: 0 };
-  const course = RIDE_CATALOG[type].trackRules?.course;
+  const ride = RIDE_CATALOG[type];
+  const course = ride.trackRules?.course;
   if (course === 'hire' || course === 'lift') {
     return [
       { ...cursor, pieceType: course === 'hire' ? PieceId.harborDock : PieceId.liftPlatform },
     ];
   }
-  const names = loopNames(canBuild(type, HILL_LEG));
+  const names = ride.modes.every(({ mode }) => mode === RideMode.Shuttle)
+    ? SHUTTLE_PREVIEW
+    : loopNames(canBuild(type, HILL_LEG));
   if (course === 'golf') names[names.indexOf('flat')] = 'puttingGreen';
   for (const name of names) {
     const piece = pieceByName(name)!;
@@ -156,7 +171,7 @@ function pieceSamples(piece: LoopPiece): TrackSample[] {
     const [qx, qy] = rotateQuarter(tx, ty, turns);
     const horizontal = Math.hypot(qx, qy);
     const angle = (Math.atan2(Math.abs(SAMPLES.tz[k]), horizontal) * 180) / Math.PI;
-    const magnitude = angle < 13 ? 0 : angle < 45 ? 1 : 2;
+    const magnitude = angle < 13 ? 0 : angle < 45 ? 1 : angle < 77 ? 2 : 3;
     out.push({
       x: (piece.x * TILE_UNITS + half + px) / TILE_UNITS,
       y: (piece.y * TILE_UNITS + half + py) / TILE_UNITS,

@@ -1,3 +1,4 @@
+import { Z_STEP } from '../sim/core/constants';
 import { describe, expect, it } from 'vitest';
 import { PIECES, pieceByName } from '../sim/track/catalog';
 import { PieceMode } from '../sim/track/track-types';
@@ -165,6 +166,13 @@ describe('cars', () => {
 });
 
 describe('supports', () => {
+  it('places hanging-track support caps beneath the rails on both sides of a roll', () => {
+    const flat = pieceByName('flat')!;
+    const inverted = pieceByName('invertedFlat')!;
+    expect(supportStack(flat.id, 0, 2, 5, Z_STEP)).toEqual({ full: 3, quarters: 3 });
+    expect(supportStack(inverted.id, 0, 2, 5, Z_STEP)).toEqual({ full: 1, quarters: 3 });
+  });
+
   it('stops support columns below the track with a quarter-level cap', () => {
     const flat = pieceByName('flat')!;
     expect(supportStack(flat.id, 0, 2, 5)).toEqual({ full: 2, quarters: 3 });

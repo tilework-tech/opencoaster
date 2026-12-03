@@ -18,9 +18,10 @@ import { applyScenario } from '../sim/scenario/scenario';
 import { findScenario } from '../sim/scenario/catalog';
 import { Funding } from '../sim/research/research';
 import { prepareFlat } from '../sim/integration/fixtures';
+import { applyTrackCommand } from '../sim/track/track-commands';
 import { snapshotPiece } from '../ui/track-selection';
-import { PieceMode } from '../sim/track/track-types';
-import { PIECES } from '../sim/track/catalog';
+import { Bank, PieceMode, Slope, TrackResult } from '../sim/track/track-types';
+import { PIECES, PieceId } from '../sim/track/catalog';
 import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG } from '../sim/rides/ride-types';
 import { StaffKind, StaffOrder } from '../sim/staff/staff-store';
 import {
@@ -464,6 +465,31 @@ describe('render snapshot', () => {
       bank: 0,
     });
     expect([info[o + RideInfo.CursorX], info[o + RideInfo.CursorY]]).toEqual([21, 20]);
+  });
+
+  it('keeps the construction cursor aligned at the start of a vertical drop', () => {
+    const sim = flatOwnedSim();
+    const rideId = createCoaster(sim, RideType.SteelLoopingCoaster);
+    expect(
+      applyTrackCommand(sim.world, {
+        type: 'placeTrack',
+        rideId,
+        x: 20,
+        y: 20,
+        z: 24,
+        dir: 2,
+        pieceType: PieceId.Down60ToDown90,
+        mode: PieceMode.Normal,
+      }),
+    ).toBe(TrackResult.Ok);
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0 });
+    writeSnapshot(sim.world, snapshot);
+    expect(decodeCursor(snapshot.rideInfo[RideInfo.Cursor])).toEqual({
+      hasTrack: true,
+      dir: 2,
+      slope: Slope.Down90,
+      bank: Bank.None,
+    });
   });
 
   it('publishes the guest needs and thought history for click-to-inspect windows', () => {

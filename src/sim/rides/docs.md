@@ -25,7 +25,8 @@ Path: @/src/sim/rides
 ### Core Implementation
 
 - [ride-types.ts](ride-types.ts) assembles `RIDE_CATALOG` from category modules. Add a definition in the matching category and assign an explicit value in [ride IDs](ride-types/ids.ts). Sandbox makes the entire catalog available when a new park starts. The [scenario catalog](../scenario/catalog.ts) places new ride families in built-in parks.
-- The [coaster definitions](ride-types/coasters.ts) supply permitted pieces, operating modes, and rating profiles for the shared vehicle simulation. Water, transport, and tracked gentle additions share [track rules and rating defaults](ride-types/district-track.ts) with family-specific piece lists, costs, and research categories.
+- Coaster definitions supply permitted pieces, operating modes, and rating profiles for the shared vehicle simulation. The first operating mode is the default. The vehicle kind is set in track rules, while the render registry supplies the family’s procedural track, cars and support art. [Coaster definitions](ride-types/coasters.ts), [render registry](../../render/ride-modules/coasters.ts).
+- Water, transport, and tracked gentle additions share track-rule and rating defaults with family-specific piece lists, costs, and research categories. [Tracked ride defaults](ride-types/district-track.ts).
 - [Shop item definitions](shop-items.ts) use explicit item IDs. Follow the [workstream ranges](../../../docs/ARCHITECTURE.md#content-catalog-ids) when adding a ride or shop item.
 
 - [station-styles.ts](station-styles.ts) assigns stable IDs to boarding-gate appearances. The ride’s `stationStyle` column is saved and published to the renderer as `RideInfo.StationStyle`. The `setStationStyle` command validates the ID and requires a ride with boarding gates. A zero ID uses the ride family’s original gate art, which is also the default when loading older saves.
