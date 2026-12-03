@@ -410,6 +410,18 @@ export function planPathPlacement(m: TileMap, p: PathPlacement): PathPlan {
   return { result: PathResult.Ok, i, z, dir, clear, existing, flags, style };
 }
 
+const PATH_GEOMETRY = PathFlag.Queue | PathFlag.Sloped | PathFlag.SlopeDir;
+
+export function pathAlreadyPlaced(map: TileMap, plan: PathPlan): boolean {
+  const { existing, flags, clear, style } = plan;
+  return (
+    existing >= 0 &&
+    (map.elFlags[existing] & PATH_GEOMETRY) === flags &&
+    map.elClear[existing] === clear &&
+    map.pathStyle[existing] === style
+  );
+}
+
 /**
  * Places (or replaces in place) a path piece and reports the outcome. Validation is
  * `planPathPlacement`; this applies the plan.
@@ -420,13 +432,8 @@ export function placePathOutcome(m: TileMap, p: PathPlacement): PathResult {
   const { i, z, clear, existing, flags, style } = plan;
   repairPathElement(m, existing);
 
-  const keep = PathFlag.Queue | PathFlag.Sloped | PathFlag.SlopeDir;
   if (existing >= 0) {
-    if (
-      (m.elFlags[existing] & keep) === flags &&
-      m.elClear[existing] === clear &&
-      m.pathStyle[existing] === style
-    ) {
+    if (pathAlreadyPlaced(m, plan)) {
       if (p.queue && (p.linkFrom !== undefined || p.linkEnd)) {
         attachQueuePiece(m, i, existing, p);
         recomputePathEdges(m, i);
@@ -434,7 +441,7 @@ export function placePathOutcome(m: TileMap, p: PathPlacement): PathResult {
       return PathResult.Ok;
     }
     unlinkQueuePiece(m, i, existing);
-    m.elFlags[existing] = (m.elFlags[existing] & ~keep) | flags;
+    m.elFlags[existing] = (m.elFlags[existing] & ~PATH_GEOMETRY) | flags;
     m.elClear[existing] = clear;
     m.pathStyle[existing] = style;
   } else if (m.addElement(i, ElementType.Path, z, clear, flags, 0) < 0) {

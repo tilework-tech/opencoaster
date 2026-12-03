@@ -1,8 +1,19 @@
 import type { Command } from '../sim/core/commands';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
-import type { SceneryResult } from '../sim/map/scenery';
-import type { InitMessage, MapMessage, Stats, ToWorker, FromWorker } from './protocol';
+import { SceneryResult } from '../sim/map/scenery';
+import type {
+  InitMessage,
+  MapMessage,
+  Stats,
+  ToWorker,
+  FromWorker,
+  GameInput,
+  PreviewRequest,
+  PreviewReply,
+} from './protocol';
+import { createFeedback } from '../sim/core/feedback';
+import type { CommandFeedback } from '../sim/core/feedback';
 import type { LandEdit, LandPlan } from '../sim/map/land-tool';
 import type { AreaEdit, AreaPlan } from '../sim/map/area-tools';
 import { snapshotBuffers } from './snapshot';
@@ -21,11 +32,19 @@ export class SimClient {
   private previews = new Map<number, (pieces: PathPiecePreview[]) => void>();
   private sceneryPreviews = new Map<number, (result: SceneryResult) => void>();
   private nextPreviewId = 1;
+  private nextPeerRequest = 0;
+  private peerPreviews = new Map<number, (reply: PreviewReply) => void>();
+  private peerCommands = new Map<number, (feedback: CommandFeedback | null) => void>();
+  private sharing = false;
+  private remoteInput: ((message: GameInput) => void) | null = null;
+  private remoteFeedback: Snapshot['feedback'] = createFeedback();
   /** True from a start or load request until the worker confirms it; older snapshots are stale. */
   private starting = false;
   latest: Snapshot | null = null;
   map: MapMessage | null = null;
   stats: Stats | null = null;
+  rideCreation: CommandFeedback | null = null;
+  private rideCreationSeq = 0;
   /** Newest land preview answer and the edit it answers; null until one arrives. */
   landPreview: { edit: LandEdit; plan: LandPlan } | null = null;
   private previewSeq = 0;
@@ -40,7 +59,7 @@ export class SimClient {
 
   constructor() {
     this.worker = new Worker(new URL('./sim.worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = (e: MessageEvent<FromWorker>) => this.onMessage(e.data);
+    this.worker.onmessage = (e: MessageEvent<FromWorker>) => this.onWorkerMessage(e.data);
     // A crashed worker sends no replies, so pending requests are failed rather than left hanging.
     this.worker.onerror = (e: ErrorEvent) =>
       this.failPending(new Error(e.message || 'The simulation worker stopped unexpectedly.'));
@@ -51,6 +70,23 @@ export class SimClient {
     for (const request of this.pending.splice(0)) request.reject(err);
     this.previews.clear();
     this.sceneryPreviews.clear();
+    this.peerPreviews.clear();
+    this.peerCommands.clear();
+  }
+
+  private onWorkerMessage(msg: FromWorker): void {
+    if (msg.type === 'commandResult') {
+      const reply = this.peerCommands.get(msg.requestId);
+      this.peerCommands.delete(msg.requestId);
+      reply?.(msg.feedback);
+    } else if ('id' in msg && msg.id < 0) {
+      const reply = this.peerPreviews.get(msg.id);
+      this.peerPreviews.delete(msg.id);
+      reply?.(msg);
+    } else if (this.remoteInput) {
+      if (msg.type === 'snapshot')
+        this.send({ type: 'recycle', snapshot: msg.snapshot }, msg.snapshot);
+    } else this.onMessage(msg);
   }
 
   private onMessage(msg: FromWorker): void {
@@ -110,7 +146,7 @@ export class SimClient {
 
   private recycleLatest(): void {
     if (!this.latest) return;
-    this.send({ type: 'recycle', snapshot: this.latest }, this.latest);
+    if (!this.remoteInput) this.send({ type: 'recycle', snapshot: this.latest }, this.latest);
     this.latest = null;
   }
 
@@ -126,15 +162,98 @@ export class SimClient {
     this.worker.postMessage(msg, transfer);
   }
 
+  private input(message: GameInput): void {
+    if (this.remoteInput) this.remoteInput(message);
+    else this.send(message);
+  }
+
+  get isRemote(): boolean {
+    return this.remoteInput !== null;
+  }
+
+  get sharedPark(): boolean {
+    return this.sharing || this.isRemote;
+  }
+
+  private recordRideCreation(feedback: CommandFeedback): void {
+    this.rideCreation = { ...feedback, seq: ++this.rideCreationSeq };
+  }
+
+  enterRemote(input: (message: GameInput) => void): void {
+    this.recycleLatest();
+    this.resetPreviews();
+    this.send({ type: 'setPaused', paused: true });
+    this.remoteInput = input;
+    this.rideCreation = null;
+    this.remoteFeedback = createFeedback();
+    this.map = null;
+    this.stats = null;
+  }
+
+  leaveRemote(): void {
+    this.resetPreviews();
+    this.latest = null;
+    this.map = null;
+    this.stats = null;
+    this.remoteInput = null;
+    this.rideCreation = null;
+  }
+
+  private resetPreviews(): void {
+    for (const resolve of this.previews.values()) resolve([]);
+    for (const resolve of this.sceneryPreviews.values()) resolve(SceneryResult.Invalid);
+    this.previews.clear();
+    this.sceneryPreviews.clear();
+    this.clearLandPreview();
+    this.clearAreaPreview();
+  }
+
+  receiveRemoteView(snapshot: Snapshot, map: MapMessage | null, guests: number): void {
+    if (!this.remoteInput) return;
+    const first = this.map === null;
+    this.latest = { ...snapshot, feedback: this.remoteFeedback };
+    this.stats = { tick: snapshot.tick, guests, msPerTick: 0, maxMsPerTick: 0, droppedTicks: 0 };
+    if (map) {
+      this.map = map;
+      this.onMap?.(map, first);
+    }
+  }
+
+  receiveRemoteFeedback(feedback: CommandFeedback, command: Command['type']): void {
+    if (!this.remoteInput) return;
+    if (command === 'createRide') this.recordRideCreation(feedback);
+    this.remoteFeedback = { ...feedback, command, seq: this.remoteFeedback.seq + 1 };
+    if (this.latest) this.latest = { ...this.latest, feedback: this.remoteFeedback };
+  }
+
+  receiveRemotePreview(reply: PreviewReply): void {
+    if (this.remoteInput) this.onMessage(reply);
+  }
+
+  previewFromPeer(request: PreviewRequest, reply: (answer: PreviewReply) => void): void {
+    const id = --this.nextPeerRequest;
+    this.peerPreviews.set(id, (answer) => reply({ ...answer, id: request.id }));
+    this.send({ ...request, id });
+  }
+
+  commandFromPeer(command: Command, reply: (feedback: CommandFeedback | null) => void): void {
+    const requestId = --this.nextPeerRequest;
+    this.peerCommands.set(requestId, reply);
+    this.send({ type: 'command', command, requestId });
+  }
+
   /** Starts a new game in the worker, replacing any game already running. */
   startGame(init: Omit<InitMessage, 'type'>): void {
     this.recycleLatest();
+    this.peerCommands.clear();
+    this.peerPreviews.clear();
     this.starting = true;
     this.send({ type: 'init', ...init });
   }
 
   /** Serialises the running game. Rejects when no game is running. */
   save(): Promise<Uint8Array> {
+    if (this.remoteInput) return Promise.reject(new Error('Only the host can save the park.'));
     return new Promise((resolve, reject) => {
       this.pending.push({ kind: 'save', resolve: resolve as (v: unknown) => void, reject });
       this.worker.postMessage({ type: 'save' } satisfies ToWorker);
@@ -143,6 +262,9 @@ export class SimClient {
 
   /** Replaces the running game with a save. Rejects with the reason when the bytes are not a save. */
   load(bytes: Uint8Array): Promise<void> {
+    if (this.remoteInput) return Promise.reject(new Error('Only the host can load a park.'));
+    this.peerCommands.clear();
+    this.peerPreviews.clear();
     const copy = bytes.slice();
     this.recycleLatest();
     this.starting = true;
@@ -157,7 +279,7 @@ export class SimClient {
     const id = ++this.previewSeq;
     this.previewEdits.clear();
     this.previewEdits.set(id, edit);
-    this.worker.postMessage({ type: 'previewLand', id, edit } satisfies ToWorker);
+    this.input({ type: 'previewLand', id, edit });
   }
   clearLandPreview(): void {
     this.previewSeq++;
@@ -170,7 +292,7 @@ export class SimClient {
     const id = ++this.areaSeq;
     this.areaEdits.clear();
     this.areaEdits.set(id, edit);
-    this.worker.postMessage({ type: 'previewArea', id, edit } satisfies ToWorker);
+    this.input({ type: 'previewArea', id, edit });
   }
   clearAreaPreview(): void {
     this.areaSeq++;
@@ -179,7 +301,11 @@ export class SimClient {
   }
 
   command(command: Command): void {
-    this.send({ type: 'command', command });
+    if (this.sharing && command.type === 'createRide') {
+      this.commandFromPeer(command, (feedback) => {
+        if (feedback) this.recordRideCreation(feedback);
+      });
+    } else this.input({ type: 'command', command });
   }
 
   /** What each footpath placement would become if the run were laid now. */
@@ -187,7 +313,11 @@ export class SimClient {
     const id = this.nextPreviewId++;
     return new Promise((resolve) => {
       this.previews.set(id, resolve);
-      this.send({ type: 'previewPaths', id, placements });
+      this.input({ type: 'previewPaths', id, placements });
+      if (this.remoteInput)
+        setTimeout(() => {
+          if (this.previews.delete(id)) resolve([]);
+        }, 2_500);
     });
   }
   /** Whether a scenery placement would be accepted now, and why not if it would be refused. */
@@ -195,16 +325,26 @@ export class SimClient {
     const id = this.nextPreviewId++;
     return new Promise((resolve) => {
       this.sceneryPreviews.set(id, resolve);
-      this.send({ type: 'previewScenery', id, spot });
+      this.input({ type: 'previewScenery', id, spot });
+      if (this.remoteInput)
+        setTimeout(() => {
+          if (this.sceneryPreviews.delete(id)) resolve(SceneryResult.Invalid);
+        }, 2_500);
     });
   }
   setSpeed(multiplier: number): void {
-    this.send({ type: 'setSpeed', multiplier });
+    if (!this.remoteInput) this.send({ type: 'setSpeed', multiplier });
   }
   setPaused(paused: boolean): void {
-    this.send({ type: 'setPaused', paused });
+    if (!this.remoteInput) this.send({ type: 'setPaused', paused });
+  }
+  setSharedPark(enabled: boolean): void {
+    if (this.remoteInput) return;
+    this.sharing = enabled;
+    this.rideCreation = null;
+    this.send({ type: 'setSharedPark', enabled });
   }
   setSnapshotInterval(ms: number): void {
-    this.send({ type: 'setSnapshotInterval', ms });
+    if (!this.remoteInput) this.send({ type: 'setSnapshotInterval', ms });
   }
 }

@@ -7,6 +7,7 @@ import { applyArea } from './area-tools';
 import type { LandEdit } from './land-tool';
 import {
   PathResult,
+  pathAlreadyPlaced,
   placePathOutcome,
   planPathPlacement,
   queueLinks,
@@ -102,7 +103,8 @@ function applyPathPlacement(w: World, c: PathPlacement): void {
   const m = w.map;
   const plan = planPathPlacement(m, c);
   const blocker = plan.result === PathResult.Ok ? pathOccupancyBlocker(w, m, c, plan) : undefined;
-  const result = !canAfford(w, PATH_COST_CENTS)
+  const cost = pathAlreadyPlaced(m, plan) ? 0 : PATH_COST_CENTS;
+  const result = !canAfford(w, cost)
     ? PathResult.InsufficientFunds
     : plan.result !== PathResult.Ok
       ? plan.result
@@ -111,8 +113,9 @@ function applyPathPlacement(w: World, c: PathPlacement): void {
         : blocker
           ? PathResult.Blocked
           : placePathOutcome(m, c);
-  if (result === PathResult.Ok) charge(w, LedgerCategory.Landscaping, PATH_COST_CENTS);
-  else
+  if (result === PathResult.Ok) {
+    if (cost) charge(w, LedgerCategory.Landscaping, cost);
+  } else
     reportFeedback(
       w.feedback,
       FeedbackDomain.Path,
@@ -508,9 +511,10 @@ export function previewPathRun(w: World, placements: readonly PathPlacement[]): 
     if (plan.result !== PathResult.Ok) return plan;
     if (pathAboveCap(w, p, plan)) return { ...plan, result: PathResult.HeightLimit };
     if (pathOccupancyBlocker(w, m, p, plan)) return { ...plan, result: PathResult.Blocked };
-    if (cash < PATH_COST_CENTS) return { ...plan, result: PathResult.InsufficientFunds };
+    const cost = pathAlreadyPlaced(m, plan) ? 0 : PATH_COST_CENTS;
+    if (cash < cost) return { ...plan, result: PathResult.InsufficientFunds };
     placePathOutcome(m, p);
-    cash -= PATH_COST_CENTS;
+    cash -= cost;
     return plan;
   });
   return plans.map((plan) => {

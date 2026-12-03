@@ -25,6 +25,7 @@ const SCENARIO_CATEGORIES: ReadonlyArray<{ id: ScenarioCategory; label: string }
 export interface TitleActions {
   newGame(def: ScenarioDef): void;
   sandbox(): void;
+  multiplayer(): void;
   loadSlot(slot: SaveSlotMeta): void;
   importFile(file: File): void;
 }
@@ -82,6 +83,7 @@ export class TitleScreen {
       button('New game', () => this.showScenarios()),
       button('Sandbox', () => this.actions.sandbox(), 'menu-button secondary'),
       continueButton,
+      button('Multiplayer', () => this.actions.multiplayer()),
       button('Load game', () => this.showSaves(saves.slice())),
       button('Import save file', () => this.chooser.click()),
       this.message,

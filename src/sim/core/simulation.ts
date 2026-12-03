@@ -22,6 +22,7 @@ import { vehicleSystem } from '../vehicles/vehicle-system';
 import { litterSystem } from '../guests/litter-system';
 import { rideSystem } from '../rides/ride-system';
 import { FeedbackDomain, reportFeedback } from './feedback';
+import type { CommandFeedback } from './feedback';
 import { RideResult } from '../rides/ride-results';
 import { coasterSystem } from '../rides/coaster-system';
 import {
@@ -114,15 +115,16 @@ function applyCreateRide(
 
 export class Simulation {
   readonly world: World;
-  private pending: Command[] = [];
+  private pending: { command: Command; complete?: (feedback: CommandFeedback | null) => void }[] =
+    [];
 
   /** Accepts options for a new world, or an existing world (for example one just deserialised). */
   constructor(opts: WorldOptions | World) {
     this.world = opts instanceof World ? opts : new World(opts);
   }
 
-  enqueue(command: Command): void {
-    this.pending.push(command);
+  enqueue(command: Command, complete?: (feedback: CommandFeedback | null) => void): void {
+    this.pending.push({ command, complete });
   }
 
   /** Applies accepted commands without advancing time or running simulation systems. */
@@ -131,11 +133,17 @@ export class Simulation {
     const w = this.world;
     const commands = this.pending;
     this.pending = [];
-    for (const command of commands) {
+    for (const { command, complete } of commands) {
+      const priorFeedback = complete ? { ...w.feedback } : null;
       const mapRevision = w.map.revision;
       const rides = w.rides.count;
       const tracks = w.track.pieces.count;
       this.apply(command);
+      if (complete && priorFeedback) {
+        const feedback = w.feedback.seq === priorFeedback.seq ? null : { ...w.feedback };
+        Object.assign(w.feedback, priorFeedback);
+        complete(feedback);
+      }
       if (
         w.map.revision !== mapRevision ||
         w.rides.count !== rides ||

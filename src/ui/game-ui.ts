@@ -329,6 +329,7 @@ export class GameUI {
   }
 
   togglePause(): void {
+    if (this.actions.canControlTime?.() === false) return;
     this.syncPaused(!this.paused);
     this.actions.setPaused(this.paused);
   }
@@ -355,6 +356,7 @@ export class GameUI {
 
   /** Sets the speed the player asked for. Choosing a speed while paused also resumes the sim. */
   setSpeed(requested: GameSpeed): void {
+    if (this.actions.canControlTime?.() === false) return;
     this.requestedSpeed = requested;
     if (this.paused) this.togglePause();
     this.applySpeed();
@@ -668,10 +670,11 @@ export class GameUI {
     const speeds = new Map<number, HTMLButtonElement>();
     if (created) {
       const gamePane = win.pane('game');
-      gamePane.append(
-        button('Save, load and quit…', () => this.actions.openMenu(), 'ui-button'),
-        element('p', 'ui-help', 'Game speed'),
-      );
+      gamePane.append(button('Save, load and quit…', () => this.actions.openMenu(), 'ui-button'));
+      if (this.actions.openMultiplayer) {
+        gamePane.append(button('Multiplayer', () => this.actions.openMultiplayer?.(), 'ui-button'));
+      }
+      gamePane.append(element('p', 'ui-help', 'Game speed'));
       const row = element('div', 'button-row');
       for (const speed of GAME_SPEEDS) {
         const b = button(speedLabel(speed), () => this.setSpeed(speed), 'ui-button');

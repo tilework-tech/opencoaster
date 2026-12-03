@@ -1,3 +1,5 @@
+import { MultiplayerRoom } from '../../multiplayer/room';
+import { MultiplayerModal } from '../../ui/multiplayer-modal';
 import { undergroundTile } from '../../sim/track/clearance';
 import { SimClient } from '../../worker/sim-client';
 import { showsLandOverlay } from '../tools/land-overlay';
@@ -89,6 +91,7 @@ export async function bootstrap(): Promise<void> {
   let speed: GameSpeed = settings.speed;
   let userPaused = settings.paused;
   let hiddenPaused = document.visibilityState === 'hidden';
+  let remotePaused = false;
   let lastSentPause: boolean | null = null;
   sim.setSpeed(speed);
 
@@ -113,6 +116,7 @@ export async function bootstrap(): Promise<void> {
   const selectionReveal = new SelectionReveal();
   const coasterPanel = new CoasterPanel(windows, {
     command: (command) => sim.command(command),
+    sharedPark: () => sim.sharedPark,
     selectTool: (tool) => gameUi.selectTool(tool),
     snapshot: () => sim.latest,
     map: () => sim.map,
@@ -153,6 +157,7 @@ export async function bootstrap(): Promise<void> {
       syncPause();
     },
     setSpeed(next) {
+      if (sim.isRemote) return;
       speed = next as GameSpeed;
       sim.setSpeed(next);
       persistSettings();
@@ -245,8 +250,11 @@ export async function bootstrap(): Promise<void> {
       sim.command({ type: 'spawnGuests', count: 1000 });
     },
     openMenu() {
-      saveLoad.openSaveMenu();
+      if (sim.isRemote) multiplayer.open();
+      else saveLoad.openSaveMenu();
     },
+    openMultiplayer: () => multiplayer.open(),
+    canControlTime: () => !sim.isRemote,
     hireStaff(kind) {
       sim.command({ type: 'hireStaff', kind });
     },
@@ -325,6 +333,7 @@ export async function bootstrap(): Promise<void> {
     {
       newGame: (def) => saveLoad.startNewGame(def),
       sandbox: () => saveLoad.startSandbox(),
+      multiplayer: () => multiplayer.open(),
       loadSlot: (slot) => void saveLoad.loadSlotFromTitle(slot),
       importFile: (file) => void saveLoad.importFromTitle(file),
     },
@@ -354,15 +363,53 @@ export async function bootstrap(): Promise<void> {
     saveMenu,
     outcomeDialog,
     syncPause: () => syncPause(),
+    beforeReplacingGame: () => {
+      if (room.role !== 'idle') room.leave();
+    },
+  });
+
+  const room = new MultiplayerRoom({
+    sim,
+    game: () => {
+      const game = saveLoad.current();
+      return game ? { name: game.scenarioName, paused: lastSentPause ?? userPaused } : null;
+    },
+    enter: (name) => {
+      keys.clear();
+      gameUi.syncPaused(false);
+      saveLoad.begin({ scenarioId: 'multiplayer', scenarioName: name }, true);
+    },
+    exit: () => {
+      multiplayer.close();
+      remotePaused = false;
+      gameUi.syncPaused(userPaused);
+      gameUi.syncSpeed(speed);
+      lastSentPause = null;
+      saveLoad.goToTitle();
+    },
+    statusChanged: () => multiplayer.refresh(),
+    setGuestPause: (paused) => {
+      if (remotePaused === paused) return;
+      remotePaused = paused;
+      gameUi.syncPaused(paused);
+    },
+    notify: (message) => {
+      multiplayer.notify(message);
+      if (!multiplayer.visible) gameUi.setToolStatus(message);
+    },
+  });
+  const multiplayer = new MultiplayerModal(root, room, () => {
+    if (!saveLoad.current()) saveLoad.startSandbox();
   });
 
   function overlayOpen(): boolean {
-    return titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
+    return multiplayer.visible || titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
   }
 
   /** The worker pauses while the player has paused or a menu/outcome dialog is open. */
   function syncPause(): void {
-    const effective = userPaused || hiddenPaused || overlayOpen();
+    const menuOpen = titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
+    const effective = userPaused || hiddenPaused || menuOpen;
     if (effective === lastSentPause) return;
     lastSentPause = effective;
     sim.setPaused(effective);
@@ -385,7 +432,7 @@ export async function bootstrap(): Promise<void> {
     gameUi,
     viewport,
     active: () => selectedTool === 'land',
-    paused: () => userPaused || hiddenPaused,
+    paused: () => (sim.isRemote ? remotePaused : userPaused || hiddenPaused),
   });
   landHolder.controller = landController;
   const areaController = (tool: 'clear' | 'water'): AreaController =>
@@ -530,7 +577,7 @@ export async function bootstrap(): Promise<void> {
     if (import.meta.env.DEV)
       (window as unknown as { __snapshot?: typeof latest }).__snapshot = latest;
     const session = saveLoad.current();
-    if (session && latest) {
+    if (session && latest && !sim.isRemote) {
       if (latest.scenario.status === ScenarioStatus.Won && !session.winRecorded) {
         session.winRecorded = true;
         saveLoad.recordScenarioWin(session.scenarioId);

@@ -36,12 +36,15 @@ function isConstructionCommand(command: Command): boolean {
     case 'setTileHeight':
     case 'raiseLand':
     case 'lowerLand':
+    case 'smoothLand':
+    case 'flattenLand':
     case 'setWater':
     case 'raiseWater':
     case 'lowerWater':
     case 'clearScenery':
     case 'paintLand':
     case 'placePath':
+    case 'placePathRun':
     case 'removePath':
     case 'setPathAddition':
     case 'placeScenery':
@@ -76,7 +79,8 @@ export class SimRunner {
   private lastSnapshot = -Infinity;
   /** Ticks have advanced since the last published snapshot. */
   private snapshotDue = false;
-  private pausedCommands: Command[] = [];
+  private sharedPark = false;
+  private pausedCommands: Extract<ToWorker, { type: 'command' }>[] = [];
 
   constructor(
     private readonly port: Port,
@@ -90,26 +94,30 @@ export class SimRunner {
         break;
       case 'command':
         if (this.sim) {
-          if (this.sched.paused && !isConstructionCommand(msg.command)) {
-            this.pausedCommands.push(msg.command);
+          if (this.sched.paused && !this.sharedPark && !isConstructionCommand(msg.command)) {
+            this.pausedCommands.push(msg);
             break;
           }
-          this.sim.enqueue(msg.command);
-          if (this.sched.paused && this.sim.applyPendingCommands()) {
-            if (this.sim.world.map.revision !== this.mapRevision) this.postMap(this.sim);
-            this.snapshotDue = true;
-          }
+          this.enqueue(this.sim, msg);
+          if (this.sched.paused) this.flush(this.sim);
         }
         break;
       case 'setSpeed':
         this.sched.speed = msg.multiplier;
         break;
       case 'setPaused':
-        if (!msg.paused && this.sim && this.pausedCommands.length > 0) {
-          for (const command of this.pausedCommands) this.sim.enqueue(command);
-          this.pausedCommands = [];
+        if (this.sim) {
+          if (msg.paused && !this.sched.paused) this.flush(this.sim);
+          if (!msg.paused) this.enqueuePaused(this.sim);
         }
         this.sched.paused = msg.paused;
+        break;
+      case 'setSharedPark':
+        this.sharedPark = msg.enabled;
+        if (this.sim && this.sched.paused && msg.enabled) {
+          this.enqueuePaused(this.sim);
+          this.flush(this.sim);
+        }
         break;
       case 'setSnapshotInterval':
         this.snapshotIntervalMs = Math.max(0, msg.ms);
@@ -170,8 +178,33 @@ export class SimRunner {
       this.fail('save', 'No game is running.');
       return;
     }
+    this.enqueuePaused(this.sim);
+    this.flush(this.sim);
     const bytes = serialize(this.sim.world);
     this.port.post({ type: 'saved', bytes }, [bytes.buffer as ArrayBuffer]);
+  }
+
+  private enqueue(sim: Simulation, msg: Extract<ToWorker, { type: 'command' }>): void {
+    const { command, requestId } = msg;
+    sim.enqueue(
+      command,
+      requestId === undefined
+        ? undefined
+        : (feedback) => {
+            this.port.post({ type: 'commandResult', requestId, feedback });
+          },
+    );
+  }
+
+  private enqueuePaused(sim: Simulation): void {
+    for (const msg of this.pausedCommands) this.enqueue(sim, msg);
+    this.pausedCommands = [];
+  }
+
+  private flush(sim: Simulation): void {
+    if (!sim.applyPendingCommands()) return;
+    if (sim.world.map.revision !== this.mapRevision) this.postMap(sim);
+    this.snapshotDue = true;
   }
 
   private previewPaths(id: number, placements: PathPlacement[]): void {
@@ -211,6 +244,7 @@ export class SimRunner {
     this.sim = sim;
     this.pausedCommands = [];
     this.ensurePool(sim.world.map.width, sim.world.map.height);
+    this.snapshotDue = true;
     this.postMap(sim);
   }
 

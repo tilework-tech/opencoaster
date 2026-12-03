@@ -71,6 +71,11 @@ function artCoveragePlugin(): Plugin {
 // Production builds default to a relative base so the same dist/ works at the site root or under a
 // path prefix such as GitHub Pages' /opencoaster/. Set OC_BASE to pin an absolute base instead.
 export default defineConfig(({ command }) => ({
+  define: {
+    'import.meta.env.VITE_MULTIPLAYER_BUILD': JSON.stringify(
+      command === 'build' ? Date.now().toString(36) : 'dev',
+    ),
+  },
   base: command === 'build' ? (process.env.OC_BASE ?? './') : '/',
   plugins: [pwaPlugin(), artCoveragePlugin()],
   server: {

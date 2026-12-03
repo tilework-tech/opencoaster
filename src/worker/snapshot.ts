@@ -13,6 +13,7 @@ import {
 } from '../sim/rides/ride-maintenance';
 import { RidePhase } from '../sim/rides/ride-store';
 import { observationTowerCabinMilli } from '../sim/rides/observation-tower';
+import type { Command } from '../sim/core/commands';
 import type { CommandFeedback } from '../sim/core/feedback';
 import { WeatherKind } from '../sim/weather/weather';
 import { GuestState, Souvenir } from '../sim/guests/guest-store';
@@ -270,7 +271,7 @@ export interface Snapshot {
   guestIds: Int32Array;
   weather: { kind: number; temperature: number };
   /** Outcome of the latest player command. */
-  feedback: CommandFeedback;
+  feedback: CommandFeedback & { command?: Command['type'] };
   buildable: Uint8Array;
   /** Per-tile grass overgrowth and flower-bed bits (see staff/grounds.ts). */
   grounds: Uint8Array;
