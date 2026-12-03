@@ -18,6 +18,8 @@ const CASH_MACHINE_MIN_ENERGY = 80;
 /** The urge to withdraw needs `rand(0..127) + this <= happiness`, the same roll as a souvenir. */
 const CASH_MACHINE_HAPPINESS_BASE = 115;
 const CASH_MACHINE_ROLLS = 128;
+/** The roll changes every 2,048 ticks, so an unlucky guest may try again later. */
+const CASH_MACHINE_ROLL_EPOCH_SHIFT = 11;
 export const CASH_MACHINE_WITHDRAWAL_CENTS = 5000;
 
 const MAX_NEED = 255;
@@ -25,6 +27,14 @@ const MAX_NEED = 255;
 function canWithdraw(world: World, slot: number): boolean {
   const g = world.guests.cols;
   return g.cash[slot] <= CASH_MACHINE_MAX_CENTS && g.energy[slot] >= CASH_MACHINE_MIN_ENERGY;
+}
+
+/** The guest's 0-127 draw for the withdrawal urge: a stable hash, so it leaves the shared PRNG alone. */
+function cashMachineRoll(world: World, slot: number): number {
+  const mix =
+    Math.imul(world.guests.slotToId[slot] + 1, 0x9e3779b1) ^
+    Math.imul((world.tick >> CASH_MACHINE_ROLL_EPOCH_SHIFT) + 1, 0x85ebca77);
+  return (Math.imul(mix ^ (mix >>> 15), 0x2c1b3c6d) >>> 8) % CASH_MACHINE_ROLLS;
 }
 
 /**
@@ -37,7 +47,7 @@ export function wantsCashMachine(world: World, slot: number): boolean {
     g.cash[slot] < CASH_MACHINE_SEEK_CENTS &&
     g.happiness[slot] >= CASH_MACHINE_SEEK_HAPPINESS &&
     canWithdraw(world, slot) &&
-    world.rng.int(CASH_MACHINE_ROLLS) + CASH_MACHINE_HAPPINESS_BASE <= g.happiness[slot]
+    cashMachineRoll(world, slot) + CASH_MACHINE_HAPPINESS_BASE <= g.happiness[slot]
   );
 }
 
