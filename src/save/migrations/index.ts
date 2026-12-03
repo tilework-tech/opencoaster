@@ -19,6 +19,7 @@ import type { MigrationStage, SaveMigration, StoreName } from './types';
 import { towerHeightMigration } from './v36-tower-height';
 import { shopItemMigration } from './v37-shop-items';
 import { sceneryStylesMigration } from './v38-scenery-styles';
+import { testMetricsMigration } from './v39-test-metrics';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -48,6 +49,7 @@ const migrations: readonly SaveMigration[] = [
   { version: 34, after: 'park', apply: migrateLegacyAmbientTrees },
   towerHeightMigration,
   sceneryStylesMigration,
+  testMetricsMigration,
 ];
 
 export const SAVE_VERSION = Math.max(...migrations.map(({ version }) => version));
