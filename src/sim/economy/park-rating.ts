@@ -102,18 +102,6 @@ export function ratingFactorValues(b: ParkRatingBreakdown): number[] {
   ];
 }
 
-/** Shared by the simulation rating and its snapshot breakdown. */
-export function worldParkRating(world: World): ParkRatingBreakdown {
-  const ledger = world.economy;
-  const base = ledger.difficultRating ? DIFFICULT_RATING_BASE : RATING_BASE;
-  return parkRatingBreakdown(
-    world.guests.count,
-    ledger.inputs,
-    base,
-    recentAnimalIncidentPenalty(world),
-  );
-}
-
 function rideMixFactor(inputs: EconomyInputs): number {
   const rated = inputs.ratedRideCount;
   if (rated <= 0) return -PROXIMITY_PENALTY_START;
@@ -159,13 +147,9 @@ export function parkRatingBreakdown(
     Math.min(VARIETY_TOTAL_CAP, inputs.ratedIntensityEighths);
   const rideVariety = Math.trunc(varietyTotal / VARIETY_DIVISOR) - VARIETY_PENALTY_START;
   const litter = 0 - Math.min(LITTER_CAP, inputs.litter) * LITTER_PENALTY_EACH;
-  const typedCasualties = inputs.drowningCasualtyPenalty + inputs.fatalRideCrashPenalty;
-  const casualties =
-    0 -
-    Math.min(
-      CASUALTY_PENALTY_CAP,
-      typedCasualties + inputs.casualties * 100 + animalIncidentPenalty,
-    );
+  const typedCasualties =
+    inputs.drowningCasualtyPenalty + inputs.fatalRideCrashPenalty + animalIncidentPenalty;
+  const casualties = 0 - Math.min(CASUALTY_PENALTY_CAP, typedCasualties + inputs.casualties * 100);
   const raw =
     base +
     guestFactor +
@@ -197,4 +181,16 @@ export function computeParkRating(
   base: number = RATING_BASE,
 ): number {
   return parkRatingBreakdown(guests, inputs, base).total;
+}
+
+/** Apply the saved incident history alongside the regular park inputs. */
+export function worldParkRating(world: World): ParkRatingBreakdown {
+  const ledger = world.economy;
+  const base = ledger.difficultRating ? DIFFICULT_RATING_BASE : RATING_BASE;
+  return parkRatingBreakdown(
+    world.guests.count,
+    ledger.inputs,
+    base,
+    recentAnimalIncidentPenalty(world),
+  );
 }
