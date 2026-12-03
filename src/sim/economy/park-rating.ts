@@ -1,3 +1,5 @@
+import type { World } from '../core/world';
+import { recentAnimalIncidentPenalty } from '../zoo/animal-news';
 import type { EconomyInputs, ParkValueRide } from './ledger';
 
 export const MAX_RATING = 999;
@@ -100,6 +102,18 @@ export function ratingFactorValues(b: ParkRatingBreakdown): number[] {
   ];
 }
 
+/** Shared by the simulation rating and its snapshot breakdown. */
+export function worldParkRating(world: World): ParkRatingBreakdown {
+  const ledger = world.economy;
+  const base = ledger.difficultRating ? DIFFICULT_RATING_BASE : RATING_BASE;
+  return parkRatingBreakdown(
+    world.guests.count,
+    ledger.inputs,
+    base,
+    recentAnimalIncidentPenalty(world),
+  );
+}
+
 function rideMixFactor(inputs: EconomyInputs): number {
   const rated = inputs.ratedRideCount;
   if (rated <= 0) return -PROXIMITY_PENALTY_START;
@@ -127,6 +141,7 @@ export function parkRatingBreakdown(
   guests: number,
   inputs: EconomyInputs,
   base: number = RATING_BASE,
+  animalIncidentPenalty = 0,
 ): ParkRatingBreakdown {
   const guestFactor =
     Math.trunc(Math.min(guests, GUEST_TERM_MAX_GUESTS) / GUEST_TERM_DIVISOR) - GUEST_TERM_FLOOR;
@@ -145,7 +160,12 @@ export function parkRatingBreakdown(
   const rideVariety = Math.trunc(varietyTotal / VARIETY_DIVISOR) - VARIETY_PENALTY_START;
   const litter = 0 - Math.min(LITTER_CAP, inputs.litter) * LITTER_PENALTY_EACH;
   const typedCasualties = inputs.drowningCasualtyPenalty + inputs.fatalRideCrashPenalty;
-  const casualties = 0 - Math.min(CASUALTY_PENALTY_CAP, typedCasualties + inputs.casualties * 100);
+  const casualties =
+    0 -
+    Math.min(
+      CASUALTY_PENALTY_CAP,
+      typedCasualties + inputs.casualties * 100 + animalIncidentPenalty,
+    );
   const raw =
     base +
     guestFactor +

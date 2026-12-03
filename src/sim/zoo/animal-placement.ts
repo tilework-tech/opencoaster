@@ -1,6 +1,7 @@
 import { TILE_SHIFT, TILE_UNITS, Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
-import { AnimalFlag, AnimalSex } from './animal-store';
+import { AnimalFlag } from './animal-store';
+import type { AnimalSex } from './animal-store';
 import { AnimalPoseState } from './animal-presentation';
 import { SPECIES_BY_ID } from './species';
 import type { SpeciesDef } from './species';
@@ -37,7 +38,7 @@ export function placeAnimal(world: World, slot: number, exhibit: number, tile: n
 export function availableAnimalSpace(world: World, species: SpeciesDef, exhibit: number): number {
   if (!exhibit || world.exhibitMetadata.get(exhibit)?.quarantined) return 0;
   const area =
-    world.exhibits.composition(exhibit)?.area ?? world.exhibits.tiles?.(exhibit).length ?? 0;
+    world.exhibits.tiles?.(exhibit).length ?? world.exhibits.composition(exhibit)?.area ?? 0;
   const { cols, count } = world.animals;
   let groupSize = 0;
   let areaUsed = 0;

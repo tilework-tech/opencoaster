@@ -30,11 +30,9 @@ import {
   completedMonthTotal,
 } from '../sim/economy/ledger';
 import {
-  DIFFICULT_RATING_BASE,
-  RATING_BASE,
   RATING_FACTOR_LABELS,
-  parkRatingBreakdown,
   ratingFactorValues,
+  worldParkRating,
 } from '../sim/economy/park-rating';
 import type { ActiveAward, ParkNewsItem } from '../sim/economy/ledger';
 import type { ScenarioObjective } from '../sim/scenario/scenario';
@@ -839,13 +837,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   economy.campaignWeeksLeft = ledger.campaignWeeksLeft;
   economy.wageBillPerWeek = ledger.inputs.wageBillPerWeek;
   economy.monthsCompleted = ledger.monthsCompleted;
-  const factors = ratingFactorValues(
-    parkRatingBreakdown(
-      world.guests.count,
-      ledger.inputs,
-      ledger.difficultRating ? DIFFICULT_RATING_BASE : RATING_BASE,
-    ),
-  );
+  const factors = ratingFactorValues(worldParkRating(world));
   for (let i = 0; i < factors.length; i++) economy.ratingFactors[i] = factors[i];
   economy.guestProbability = ledger.guestGeneration.probability;
   economy.suggestedGuestMax = ledger.guestGeneration.suggestedGuestMax;

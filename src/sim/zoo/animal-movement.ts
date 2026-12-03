@@ -5,6 +5,16 @@ import { AnimalPoseState } from './animal-presentation';
 import { animalRoll } from './animal-welfare';
 import { ExhibitGrid } from './exhibit-grid';
 import type { HabitatRole } from './habitat';
+
+type ResourceNeed = 'hunger' | 'thirst' | 'rest' | 'enrichment';
+const NEED_RESOURCES: Readonly<Record<ResourceNeed, HabitatRole>> = {
+  hunger: 'feeder',
+  thirst: 'water',
+  rest: 'shelter',
+  enrichment: 'enrichment',
+};
+const THIRST_FIRST: readonly ResourceNeed[] = ['thirst', 'hunger', 'rest', 'enrichment'];
+const HUNGER_FIRST: readonly ResourceNeed[] = ['hunger', 'thirst', 'rest', 'enrichment'];
 import type { SpeciesDef } from './species';
 
 const CARE_THRESHOLD = 172;
@@ -80,15 +90,11 @@ export class AnimalMovement {
   private chooseStep(slot: number, id: number, tile: number): number {
     const { world, grid } = this;
     const { cols } = world.animals;
-    let resource: HabitatRole | undefined;
     if (cols.exhibit[slot]) {
-      if (cols.thirst[slot] < CARE_THRESHOLD && cols.thirst[slot] <= cols.hunger[slot])
-        resource = 'water';
-      else if (cols.hunger[slot] < CARE_THRESHOLD) resource = 'feeder';
-      else if (cols.rest[slot] < CARE_THRESHOLD) resource = 'shelter';
-      else if (cols.enrichment[slot] < CARE_THRESHOLD) resource = 'enrichment';
-      if (resource) {
-        const next = grid.nextStep(tile, resource);
+      const priorities = cols.thirst[slot] <= cols.hunger[slot] ? THIRST_FIRST : HUNGER_FIRST;
+      for (const need of priorities) {
+        if (cols[need][slot] >= CARE_THRESHOLD) continue;
+        const next = grid.nextStep(tile, NEED_RESOURCES[need]);
         if (next >= 0 && next !== tile) return next;
       }
     }

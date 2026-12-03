@@ -50,7 +50,8 @@ export class ExhibitGrid implements PathGraph {
 
   edgeMask(tile: number): number {
     let mask = 0;
-    if (tile < 0 || this.index.exhibitOf(tile) !== this.exhibit) return mask;
+    if (tile < 0 || tile >= this.visited.length || this.index.exhibitOf(tile) !== this.exhibit)
+      return mask;
     for (let direction = 0; direction < 4; direction++) {
       const other = this.step(tile, direction);
       if (

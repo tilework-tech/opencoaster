@@ -7,11 +7,13 @@ import { TILE_UNITS } from '../core/constants';
 import { hashWorld } from '../core/hash';
 import { Simulation } from '../core/simulation';
 import { TICKS_PER_MONTH } from '../economy/calendar';
+import { economySystem } from '../economy/economy-system';
 import { flatWorld } from '../integration/fixtures';
 import { AnimalFlag } from './animal-store';
 import { animalSystem } from './animal-system';
 import { ZooResult } from './commands';
 import type { ExhibitIndex } from './exhibits';
+import { SPECIES_BY_ID } from './species';
 
 const FOX = 8;
 const PEN = 7;
@@ -224,6 +226,45 @@ describe('zoo animal commands and simulation', () => {
     sim.world.exhibits = habitat().exhibitIndex;
     expect(send(sim, { type: 'captureAnimal', animalId: id, exhibitId: PEN })).toBe(ZooResult.Ok);
     expect(sim.world.animals.cols.exhibit[0]).toBe(PEN);
+  });
+
+  it('reaches an available feeder when the more urgent water need cannot be met', () => {
+    const { sim } = park();
+    const world = sim.world;
+    world.map.waterLevel.fill(0);
+    world.exhibits = { ...world.exhibits, foodAvailable: (tile) => tile === PEN_TILES[69] };
+    buy(sim);
+    world.animals.cols.thirst[0] = 40;
+    world.animals.cols.hunger[0] = 100;
+    stepAnimals(sim, 800);
+    expect(world.animals.cols.hunger[0]).toBeGreaterThan(200);
+  });
+
+  it('rechecks the surviving adults before conception at the month boundary', () => {
+    const { sim } = park();
+    const mother = buy(sim, 0);
+    const sire = buy(sim, 1);
+    const { animals } = sim.world;
+    animals.cols.ageDays[animals.idToSlot[sire]] = SPECIES_BY_ID[FOX]!.lifespanDays - 1;
+    sim.world.tick = TICKS_PER_MONTH;
+    stepAnimals(sim, 1);
+    expect(animals.isAlive(sire)).toBe(false);
+    expect(animals.cols.pregnancyTicks[animals.idToSlot[mother]]).toBe(0);
+  });
+
+  it('recovers park rating after the latest escape ages out', () => {
+    const { sim } = park({ weak: true });
+    buy(sim);
+    const { world } = sim;
+    world.guests.spawn();
+    world.economy.inputs.happyGuests = 1;
+    world.tick = TICKS_PER_MONTH;
+    animalSystem.update(world);
+    economySystem.update(world);
+    const withEscape = world.economy.parkRating;
+    world.tick = 2 * TICKS_PER_MONTH;
+    economySystem.update(world);
+    expect(world.economy.parkRating).toBeGreaterThan(withEscape);
   });
 
   it('produces the same result for a seed and command sequence without drawing from the park RNG', () => {

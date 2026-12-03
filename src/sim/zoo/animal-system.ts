@@ -4,6 +4,7 @@ import { charge } from '../economy/api';
 import { isBoundary, TICKS_PER_MONTH } from '../economy/calendar';
 import { LedgerCategory } from '../economy/ledger';
 import { AnimalMovement } from './animal-movement';
+import { AnimalNews, reportAnimalNews } from './animal-news';
 import { animalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
 import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
@@ -14,25 +15,6 @@ import type { SpeciesDef } from './species';
 
 const DAYS_PER_MONTH = 30;
 const BREEDING_HAPPINESS = 174;
-const ANIMAL_NEWS_LIMIT = 32;
-
-const enum NewsKind {
-  Birth,
-  Escape,
-  Death,
-}
-
-function news(world: World, id: number, kind: NewsKind, text: string): void {
-  const items = world.economy.parkNews;
-  items.push({
-    tick: world.tick,
-    awardId: -(1 + id * 3 + kind),
-    text,
-    positive: kind === NewsKind.Birth,
-  });
-  if (items.length > ANIMAL_NEWS_LIMIT) items.splice(0, items.length - ANIMAL_NEWS_LIMIT);
-}
-
 function reconcileExhibit(world: World, slot: number): void {
   const { cols, slotToId } = world.animals;
   if (cols.exhibit[slot] === 0) return;
@@ -48,8 +30,12 @@ function reconcileExhibit(world: World, slot: number): void {
 }
 
 function reportEscape(world: World, id: number, species: SpeciesDef): void {
-  news(world, id, NewsKind.Escape, `${species.name} #${id + 1} escaped from its exhibit.`);
-  world.economy.inputs.casualties++;
+  reportAnimalNews(
+    world,
+    id,
+    AnimalNews.Escape,
+    `${species.name} #${id + 1} escaped from its exhibit.`,
+  );
 }
 
 function powerAt(world: World, slot: number): number {
@@ -170,7 +156,12 @@ function advancePregnancy(world: World, mother: number, species: SpeciesDef): vo
   }
   cols.pregnancyTicks[mother] = 0;
   cols.stateTimer[mother] = 0;
-  news(world, motherId, NewsKind.Birth, `${species.name} #${motherId + 1} had ${litter} young.`);
+  reportAnimalNews(
+    world,
+    motherId,
+    AnimalNews.Birth,
+    `${species.name} #${motherId + 1} had ${litter} young.`,
+  );
 }
 
 function monthlyUpdate(world: World, checked: Set<number>): void {
@@ -188,12 +179,13 @@ function monthlyUpdate(world: World, checked: Set<number>): void {
         continue;
       }
       if (cols.ageDays[slot] >= species.maturityAgeDays) cols.flags[slot] &= ~AnimalFlag.Juvenile;
-      if (cols.exhibit[slot]) {
-        foodCost += species.monthlyFoodCost;
-        startPregnancy(world, slot, species);
-      }
+      if (cols.exhibit[slot]) foodCost += species.monthlyFoodCost;
     }
     slot++;
+  }
+  for (let slot = 0; slot < world.animals.count; slot++) {
+    const species = SPECIES_BY_ID[cols.species[slot]];
+    if (species && cols.exhibit[slot]) startPregnancy(world, slot, species);
   }
   // Keeper-managed feeders book their stock on refill.
   if (foodCost && !world.exhibits.takeFood) charge(world, LedgerCategory.AnimalFood, foodCost);
@@ -201,8 +193,12 @@ function monthlyUpdate(world: World, checked: Set<number>): void {
 
 function removeAnimal(world: World, slot: number, species: SpeciesDef, oldAge: boolean): void {
   const id = world.animals.slotToId[slot];
-  news(world, id, NewsKind.Death, `${species.name} #${id + 1} died${oldAge ? ' of old age' : ''}.`);
-  if (!oldAge) world.economy.inputs.casualties++;
+  reportAnimalNews(
+    world,
+    id,
+    oldAge ? AnimalNews.OldAge : AnimalNews.Neglect,
+    `${species.name} #${id + 1} died${oldAge ? ' of old age' : ''}.`,
+  );
   world.animals.despawnSlot(slot);
 }
 
