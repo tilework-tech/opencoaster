@@ -1,6 +1,6 @@
 import { catalogIdOwner } from '../core/catalog-ids';
-import { SceneryCategory, SceneryItem } from './scenery/definitions';
-import type { SceneryDefinition } from './scenery/definitions';
+import { SceneryCategory } from './scenery/definitions';
+import type { SceneryDefinition, SceneryItem } from './scenery/definitions';
 import { BASE_SCENERY } from './scenery/themes/base';
 import { MAZE_SCENERY } from './scenery/themes/maze';
 import { WORLD_SCENERY } from './scenery/themes/world';

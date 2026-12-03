@@ -8,11 +8,13 @@ import {
 } from './scenery-picker';
 
 describe('scenery picker', () => {
-  it('offers every catalog item exactly once across the groups', () => {
+  it('offers every placeable catalog item exactly once across the groups', () => {
     const offered = SCENERY_GROUPS.flatMap((group) => sceneryInGroup(group.category)).map(
       (entry) => entry.index,
     );
-    expect(offered.sort((a, b) => a - b)).toEqual(SCENERY_CATALOG.map(({ id }) => id));
+    expect(offered.sort((a, b) => a - b)).toEqual(
+      SCENERY_CATALOG.filter((item) => !item.rideOnly).map(({ id }) => id),
+    );
   });
 
   it('keeps each group small enough to browse at a glance', () => {

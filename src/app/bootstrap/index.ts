@@ -96,6 +96,7 @@ export async function bootstrap(): Promise<void> {
   if (import.meta.env.DEV) (window as unknown as { __camera: Camera }).__camera = camera;
   const hud = new Hud(root);
   let selectedTool: ToolMode = 'select';
+  let mazeRideId: number | null = null;
   let selectedGuest: GuestSelection | null = null;
   let placementHover: PlacementHover | null = null;
   let buildHoverTile: [number, number] | null = null;
@@ -220,6 +221,9 @@ export async function bootstrap(): Promise<void> {
       gameUi.selectTool('track');
       if (pieceId !== undefined) gameUi.setToolStatus(coasterPanel.selectPiece(rideId, pieceId));
     },
+    editMaze(rideId) {
+      armMazeTool(rideId);
+    },
     map: () => sim.map,
     camera: () => camera,
     audioSettings: () => settings,
@@ -301,7 +305,16 @@ export async function bootstrap(): Promise<void> {
     targets: ridePlacementTargets,
     setPlacementHover: (hover) => (placementHover = hover),
     footpath: pathTool,
+    editMaze: armMazeTool,
   });
+
+  function armMazeTool(rideId: number): void {
+    mazeRideId = rideId;
+    gameUi.selectTool('maze');
+    gameUi.setToolStatus(
+      'Maze tool: tap a tile edge inside the maze to plant or clear a hedge. Close the maze first.',
+    );
+  }
 
   const outcomeDialog = new ScenarioDialog(root);
   const outcomeActions = {
@@ -423,6 +436,7 @@ export async function bootstrap(): Promise<void> {
     clearRideSetupNotice: rideSetupState.current.clearNotice,
     rideTileClick: rideSetupState.current.rideTileClick,
     trackGhostAt: (x, y) => trackPreview.hits(x, y),
+    mazeRideId: () => mazeRideId,
   });
 
   const resolution = new AdaptiveResolution();

@@ -127,6 +127,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     button('Place exit', () => ctx.actions.placeRidePart(rideId, 'exit'), 'ui-button'),
   );
   const buildTrack = button('Edit track', () => ctx.actions.editTrack(rideId), 'ui-button');
+  const editMaze = button('Edit maze', () => ctx.actions.editMaze(rideId), 'ui-button');
   const editFromPiece = button(
     'Edit from this piece',
     () => ctx.actions.editTrack(rideId, ctx.clickedTrackPiece(rideId)),
@@ -303,6 +304,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       partButtons,
       turnStall,
       buildTrack,
+      editMaze,
       editFromPiece,
       locate,
     );
@@ -500,6 +502,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       const missing = blockers.map((blocker) => blocker.label);
       setText(mainFacts.setup.value, missing.length ? missing.join(' · ') : 'Ride setup complete');
       buildTrack.hidden = !def?.usesTrack;
+      editMaze.hidden = def?.id !== RideType.Maze;
       editFromPiece.hidden = !def?.usesTrack || ctx.clickedTrackPiece(rideId) === undefined;
       trainsRow.hidden = !def?.usesTrack;
       partButtons.hidden = serviceRide;

@@ -2,84 +2,84 @@
   "rendererVersion": 2,
   "scenarios": {
     "bramblewood-hollow": {
-      "sourceHash": "eb0f4926a53fb8864702efeb662ad7794d3c4763c871dd7ea05b9e5438240daa",
+      "sourceHash": "89f1b3a985dfd72f0bf08d3121dd29603b2d0921b6c734dc05c80fe581b0aa61",
       "oneX": "bramblewood-hollow@1x.png",
       "twoX": "bramblewood-hollow@2x.png",
       "width": 72,
       "height": 72
     },
     "copper-ridge": {
-      "sourceHash": "c225c2224d25772dc78f03c86c49235636caa500d05e8bb563d3cdb50daffa85",
+      "sourceHash": "a19b502d1d3f1211dd4cdfc5f14f0d67f333d910078096bacd6270871a0da5d6",
       "oneX": "copper-ridge@1x.png",
       "twoX": "copper-ridge@2x.png",
       "width": 96,
       "height": 96
     },
     "glacier-point": {
-      "sourceHash": "5863dba5fd44051e61a4ae01ae2ac4714c57e8f86993d0a1ce5fa883e1631677",
+      "sourceHash": "fccf499c858c8a83c1ae046272b05e6a7ca309067cbef7e2213da44cbca9237b",
       "oneX": "glacier-point@1x.png",
       "twoX": "glacier-point@2x.png",
       "width": 96,
       "height": 96
     },
     "lantern-bay": {
-      "sourceHash": "59394ac34fdaa500c82174c3b7427d2cee0e79cfe841f26217b1c5a4a9883c1a",
+      "sourceHash": "f02213e173b49286e544f2646c7988ca7e4f281c4a4a81814b111f21dca188f1",
       "oneX": "lantern-bay@1x.png",
       "twoX": "lantern-bay@2x.png",
       "width": 80,
       "height": 80
     },
     "meadowbrook": {
-      "sourceHash": "596414a7559a1a7d40c628adf975406edb927f680495fc419c00c831a5fe7862",
+      "sourceHash": "e9438833922fdc6f8c277fcfb986171b85a1860e521312949f819647dadca725",
       "oneX": "meadowbrook@1x.png",
       "twoX": "meadowbrook@2x.png",
       "width": 72,
       "height": 72
     },
     "mossgrove-isle": {
-      "sourceHash": "69737960abc359897939e98d747c5c2904cfae2ed94c27aa68aaf39163dab41d",
+      "sourceHash": "2568a61734a615511b5f30b5aac3d10ae3a1bd2104486bdafa44fa694626808a",
       "oneX": "mossgrove-isle@1x.png",
       "twoX": "mossgrove-isle@2x.png",
       "width": 72,
       "height": 72
     },
     "open-grounds": {
-      "sourceHash": "32e0313e90d14269e569d45813af079b25792e1ba85a4786119e7a05161746e5",
+      "sourceHash": "5b8033a3aff71b7fe6b8700fd0724cecce798fd876202bfa91a76ece03cba4b0",
       "oneX": "open-grounds@1x.png",
       "twoX": "open-grounds@2x.png",
       "width": 96,
       "height": 96
     },
     "riverside-fairground": {
-      "sourceHash": "05bc4f4227f84685ac2b2386bd449f3639d879ecc6a74c5db7c78ebf71f201fa",
+      "sourceHash": "00d2f7659a89e51f066916e53281ec01936afe0b20263996309529eb33978d3b",
       "oneX": "riverside-fairground@1x.png",
       "twoX": "riverside-fairground@2x.png",
       "width": 88,
       "height": 88
     },
     "seaside-promenade": {
-      "sourceHash": "2fdcee725b078b56e7fe34ffc3112a1a43de458e2a612e763f6ba37147549880",
+      "sourceHash": "44f16f62d1740e3871847309586ba952c5cab8798225c37daa177dbd6b1dfb5d",
       "oneX": "seaside-promenade@1x.png",
       "twoX": "seaside-promenade@2x.png",
       "width": 80,
       "height": 80
     },
     "starter": {
-      "sourceHash": "f46af2df3b747b647be4b9450ee39f3b4564d4250371b4dd061abdad441d8133",
+      "sourceHash": "653fbef2cfff5f917b2ac7b134478c3f45cfe09ebfa94bb76f9fc70d4bf247e0",
       "oneX": "starter@1x.png",
       "twoX": "starter@2x.png",
       "width": 64,
       "height": 64
     },
     "thunderhead-mesa": {
-      "sourceHash": "839255fdc885bf70c6cec9acef8cecbd2b91b6342247f559ff05feda9ce86732",
+      "sourceHash": "30a00c062b00155b439f8c7e82a83ed253742bbd015a714478b2e7e58d89e760",
       "oneX": "thunderhead-mesa@1x.png",
       "twoX": "thunderhead-mesa@2x.png",
       "width": 96,
       "height": 96
     },
     "tidewater-docks": {
-      "sourceHash": "ea55308c76e78a0881755e82eac0c622fab371301d48715c2a5e4e6df882a0a7",
+      "sourceHash": "0f626ea0334771fbe9adab5e4636b83250eb5e404ec776ef662fee9ad72a1d28",
       "oneX": "tidewater-docks@1x.png",
       "twoX": "tidewater-docks@2x.png",
       "width": 80,

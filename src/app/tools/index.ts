@@ -7,6 +7,7 @@ import type { CoasterPanel } from '../../ui/coaster-panel';
 import type { SceneryItem } from '../../sim/map/scenery';
 import { isWallScenery } from '../../sim/map/scenery';
 import { nearestWallEdge } from '../../input/wall-edge';
+import { mazeWallCommand } from './maze/controller';
 import {
   handleFlowerbedTool,
   handleLandPurchase,
@@ -79,6 +80,8 @@ export interface ToolControllerDependencies {
   rideTileClick: (x: number, y: number) => void;
   /** Whether a viewport point lies on the track tool's build preview. */
   trackGhostAt: (x: number, y: number) => boolean;
+  /** The Hedge Maze the Maze tool edits, or null. */
+  mazeRideId: () => number | null;
 }
 
 export function createToolController(deps: ToolControllerDependencies) {
@@ -574,7 +577,24 @@ export function createToolController(deps: ToolControllerDependencies) {
       else if (selectedTool === 'flowerbed') handleFlowerbedTool(handlerDeps, x, y, shiftKey);
       else if (selectedTool === 'patrol') handlePatrolTool(handlerDeps, x, y, shiftKey);
       else if (selectedTool === 'ride') deps.rideTileClick(x, y);
-      else trackToolClick(localX, localY, x, y, rect);
+      else if (selectedTool === 'maze') {
+        const rideId = deps.mazeRideId();
+        if (rideId === null) return;
+        const edge = nearestWallEdge(
+          localX,
+          localY,
+          map,
+          deps.camera,
+          { width: rect.width, height: rect.height },
+          x,
+          y,
+        );
+        const command = mazeWallCommand(map, rideId, x, y, edge);
+        deps.sim.command(command);
+        deps.gameUi.setToolStatus(
+          `${command.on ? 'Planting' : 'Clearing'} a hedge at ${x}, ${y}. Shapes the route from entrance to exit.`,
+        );
+      } else trackToolClick(localX, localY, x, y, rect);
       return;
     }
     if (object) {

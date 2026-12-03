@@ -27,7 +27,8 @@ export type ToolMode =
   | 'buy-rights'
   | 'patrol'
   | 'clear'
-  | 'water';
+  | 'water'
+  | 'maze';
 
 /** Footpath construction as the Footpaths window drives it. */
 export interface FootpathControls {
@@ -106,6 +107,8 @@ export interface GameUIActions {
   buildRideQueue(rideId: number): void;
   /** Reopens a track ride in the construction window, with `pieceId` selected when given. */
   editTrack(rideId: number, pieceId?: number): void;
+  /** Arms the Maze tool for a Hedge Maze, so taps on its tile edges plant or clear hedges. */
+  editMaze(rideId: number): void;
   map(): MapData | null;
   camera(): Camera;
   audioSettings(): Pick<PlayerSettings, 'soundVolume' | 'musicVolume' | 'musicOn' | 'muted'>;

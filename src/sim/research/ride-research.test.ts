@@ -46,6 +46,7 @@ describe('ride research catalog', () => {
         [208, 3, 2025],
         [209, 1, 2070],
         [210, 3, 2115],
+        [211, 1, 2160],
       ];
     expect(
       starter.inventions.map(({ itemId, category, workUnits }) => [itemId, category, workUnits]),
