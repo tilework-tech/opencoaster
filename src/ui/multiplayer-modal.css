@@ -1,0 +1,94 @@
+#app .multiplayer-dialog {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 0;
+  border: 2px solid;
+  border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+  background: #c8c4b2;
+  color: var(--ink);
+  box-shadow: 3px 4px 0 #0008;
+  font:
+    14px/1.4 Arial,
+    sans-serif;
+}
+
+#app .multiplayer-dialog::backdrop {
+  background: #171a15b8;
+}
+
+#app .multiplayer-dialog h2 {
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 2px solid var(--bevel-dark);
+  background: linear-gradient(#7489a2, #465a72);
+  color: white;
+  font-size: 18px;
+  text-shadow: 1px 1px #223;
+}
+
+#app .multiplayer-dialog .mp-body,
+#app .multiplayer-dialog .mp-section,
+#app .multiplayer-dialog .mp-code-field {
+  display: grid;
+  gap: 8px;
+}
+
+#app .multiplayer-dialog [hidden],
+#app .multiplayer-dialog .mp-status:empty {
+  display: none;
+}
+
+#app .multiplayer-dialog .mp-body,
+#app .multiplayer-dialog footer {
+  padding: 12px;
+}
+
+#app .multiplayer-dialog p {
+  margin: 0;
+}
+
+#app .multiplayer-dialog .mp-players {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--bevel-dark);
+  background: #dedac9;
+  list-style: none;
+}
+
+#app .multiplayer-dialog .mp-players li + li {
+  border-top: 1px solid #aba691;
+}
+
+#app .multiplayer-dialog .mp-players li {
+  padding: 4px 0;
+}
+
+#app .multiplayer-dialog .mp-code-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px;
+  resize: vertical;
+  border: 1px solid var(--bevel-dark);
+  background: #f7f4e6;
+  color: #221f19;
+  font: 14px/1.3 monospace;
+  overflow-wrap: anywhere;
+}
+
+#app .multiplayer-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--bevel-dark);
+}
+
+#app .multiplayer-dialog button {
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  #app .multiplayer-dialog button {
+    min-height: 44px;
+  }
+}

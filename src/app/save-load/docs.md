@@ -16,6 +16,7 @@ Path: @/src/app/save-load
 ### Core Implementation
 
 - `createSaveLoadController` owns the current session metadata and transitions among new game, sandbox, loaded game, import and title states.
+- A guest enters through the same session transition once the host's view is ready. Guest Save / Load opens the multiplayer dialog. When the host returns to the title or replaces the park, bootstrap closes the room through the lifecycle callback.
 - Save and export operations use the shared save services. Load and import read [the save header](../../save/header.ts) before asking the worker to decode and migrate the game. This keeps simulation and migration code off the main-thread save menu path.
 - Scenario completion progress is read and written through the save progress helper and observed by bootstrap from snapshots.
 

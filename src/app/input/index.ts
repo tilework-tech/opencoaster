@@ -162,8 +162,8 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       event.target instanceof HTMLSelectElement ||
       event.target instanceof HTMLTextAreaElement;
     const onButton = event.target instanceof HTMLButtonElement;
-    keys.add(event.key.toLowerCase());
     if (!deps.gameActive() || deps.overlayOpen()) return;
+    keys.add(event.key.toLowerCase());
     if (event.ctrlKey && event.key.toLowerCase() === 's' && !typing) {
       event.preventDefault();
       downloadScreenshot();

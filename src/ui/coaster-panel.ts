@@ -48,6 +48,7 @@ import type { BuildEnd, BuildPoint, SnapshotPiece } from './track-selection';
 
 export interface CoasterPanelActions {
   command(command: Command): void;
+  sharedPark?(): boolean;
   selectTool(tool: ToolMode): void;
   /** Latest published snapshot; read on demand because consumed snapshots are recycled. */
   snapshot(): Snapshot | null;
@@ -557,7 +558,7 @@ export class CoasterPanel {
   createRideAt(x: number, y: number, dir = 0, towerHeight?: number): string {
     const def = RIDE_CATALOG[this.rideType];
     this.hover = [x, y];
-    this.awaitingCreate = true;
+    this.awaitingCreate = !this.actions.sharedPark?.();
     this.actions.command({
       type: 'createRide',
       rideType: this.rideType,
