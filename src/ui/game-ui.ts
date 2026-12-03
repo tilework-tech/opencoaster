@@ -342,7 +342,6 @@ export class GameUI {
       [ZooResult.Disabled]: 'Zoo tools are disabled in this park.',
       [ZooResult.NotImplemented]: 'This zoo action is unavailable.',
       [ZooResult.PaintRefused]: 'The biome brush could not paint that area.',
-      [ZooResult.NotFound]: 'No zoo object was found at that location.',
       [ZooResult.Invalid]: 'That zoo action is invalid.',
       [ZooResult.NotOwned]: 'The park does not have construction rights there.',
       [ZooResult.Blocked]: feedback.detail

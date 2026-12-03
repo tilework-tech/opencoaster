@@ -2,6 +2,7 @@ import type { World } from '../sim/core/world';
 import { SceneryItem } from '../sim/map/scenery';
 import { ElementType } from '../sim/map/tile-map';
 import { StaffKind } from '../sim/staff/staff-store';
+import { barrierIssue, type BarrierIssue } from '../sim/zoo/barriers';
 import { scoreHabitatValue, type HabitatComposition } from '../sim/zoo/habitat';
 import { exhibitWaste, feederStock } from '../sim/zoo/keeper-state';
 import { SPECIES_BY_ID, SPECIES_CATALOG, type SpeciesDef } from '../sim/zoo/species';
@@ -9,7 +10,16 @@ import { lockedZooResearch } from '../sim/research/zoo-research';
 
 export type ZooSpecies = Pick<
   SpeciesDef,
-  'id' | 'name' | 'price' | 'diet' | 'habitat' | 'groupSize' | 'barrier' | 'maturityAgeDays'
+  | 'id'
+  | 'name'
+  | 'price'
+  | 'popularity'
+  | 'compatibilityMask'
+  | 'diet'
+  | 'habitat'
+  | 'groupSize'
+  | 'barrier'
+  | 'maturityAgeDays'
 >;
 
 export interface ZooExhibitView {
@@ -24,6 +34,7 @@ export interface ZooExhibitView {
   readonly viewingTiles?: readonly number[];
   readonly healthCheck?: { readonly tick: number; readonly lowestHealth: number };
   readonly feederCount?: number;
+  readonly barrierRisks?: readonly { readonly speciesId: number; readonly issue: BarrierIssue }[];
   readonly waste?: number;
   readonly food?: number;
   readonly donations?: number;
@@ -49,6 +60,7 @@ interface Geometry {
   readonly revision: number;
   readonly membership: Uint16Array;
   feeders: Map<number, number[]>;
+  barrierIssues: Map<number, Map<number, BarrierIssue | undefined>>;
   mapRevision: number;
 }
 
@@ -67,12 +79,14 @@ function geometryOf(world: World): Geometry {
         exhibits.exhibitOf(tile),
       ),
       feeders: new Map(),
+      barrierIssues: new Map(),
       mapRevision: -1,
     };
     geometryByWorld.set(world, geometry);
   }
   if (geometry.mapRevision !== map.revision) {
     geometry.feeders.clear();
+    geometry.barrierIssues.clear();
     for (const id of world.exhibitMetadata.keys()) {
       for (const tile of exhibits.tiles?.(id) ?? []) {
         for (let el = map.firstElement(tile); el >= 0; el = map.nextElement(el)) {
@@ -140,6 +154,19 @@ export function projectZoo(world: World): ZooView {
           )
         : undefined;
     const feeders = geometry.feeders.get(id) ?? [];
+    const barrierRisks = [];
+    if (!open && group.length) {
+      const issues = geometry.barrierIssues.get(id) ?? new Map<number, BarrierIssue | undefined>();
+      geometry.barrierIssues.set(id, issues);
+      for (const species of new Set(group)) {
+        if (!issues.has(species.id)) {
+          const boundary = world.exhibits.weakestBarrier?.(id, species.barrier);
+          issues.set(species.id, boundary ? barrierIssue(boundary, species.barrier) : undefined);
+        }
+        const issue = issues.get(species.id);
+        if (issue) barrierRisks.push({ speciesId: species.id, issue });
+      }
+    }
     exhibits.push({
       id,
       name: metadata.name ?? `Exhibit ${id}`,
@@ -152,6 +179,7 @@ export function projectZoo(world: World): ZooView {
       waste: exhibitWaste(world, id),
       food: open ? undefined : feeders.reduce((sum, tile) => sum + feederStock(world, tile), 0),
       feederCount: open ? undefined : feeders.length,
+      ...(barrierRisks.length ? { barrierRisks } : {}),
       healthCheck: world.keepers.healthChecks.get(id),
       donations: metadata.donationTotal ?? 0,
       keeperIds: assignments.get(id) ?? [],

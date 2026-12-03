@@ -1,7 +1,7 @@
 import { RIDE_CATALOG } from '../../sim/rides/ride-types';
 import { RideInfo, RIDE_INFO_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
-import { element, setText } from '../dom';
+import { button, element, setText } from '../dom';
 import { formatMoney } from '../format';
 import type { UiContext, WindowController } from '../ui-types';
 
@@ -33,6 +33,13 @@ export function openRideList(ctx: UiContext): WindowController {
     width: 360,
     tabs: LIST_TABS.map(({ id, label, icon }) => ({ id, label, icon })),
   });
+  const build = button(
+    'New attraction',
+    () => ctx.openWindow('ride-select'),
+    'ui-button build-primary',
+  );
+  build.title = 'Browse attractions to build';
+  win.body.append(build);
   const lists = new Map<string, HTMLElement>();
   const renderedRows = new Map<string, Map<string, RideListRow>>();
   for (const tab of LIST_TABS) {
@@ -42,7 +49,18 @@ export function openRideList(ctx: UiContext): WindowController {
       const row = (event.target as HTMLElement).closest<HTMLButtonElement>('.list-row');
       if (row?.dataset.rideId) ctx.openRide(Number(row.dataset.rideId));
     });
-    win.pane(tab.id).append(list);
+    win
+      .pane(tab.id)
+      .append(
+        element(
+          'p',
+          'build-guide',
+          tab.id === 'rides'
+            ? 'Select a ride to see its queue, change admission, or test and open it.'
+            : 'Select an attraction to see its status, prices and sales.',
+        ),
+        list,
+      );
     lists.set(tab.id, list);
     renderedRows.set(tab.id, new Map());
   }
@@ -76,7 +94,13 @@ export function openRideList(ctx: UiContext): WindowController {
           for (const row of rendered.values()) row.item.remove();
           rendered.clear();
           if (!list.querySelector('.ui-help'))
-            list.replaceChildren(element('li', 'ui-help', 'None have been built yet.'));
+            list.replaceChildren(
+              element(
+                'li',
+                'ui-help',
+                `No ${tabId === 'stalls' ? 'shops or stalls' : tabId === 'facilities' ? 'facilities' : 'rides'} built yet.`,
+              ),
+            );
           continue;
         }
         list.querySelector('.ui-help')?.remove();
@@ -91,6 +115,7 @@ export function openRideList(ctx: UiContext): WindowController {
           if (!nodes) {
             const item = element('li');
             const open = element('button', 'list-row');
+            open.title = 'Open attraction details';
             open.type = 'button';
             open.dataset.rideId = row.id;
             const name = element('span', 'list-name');

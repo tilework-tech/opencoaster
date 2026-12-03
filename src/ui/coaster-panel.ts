@@ -355,8 +355,13 @@ export class CoasterPanel {
     this.feedbackLine.className = 'coaster-feedback';
     this.feedbackLine.setAttribute('role', 'status');
 
+    const guide = document.createElement('p');
+    guide.className = 'build-guide coaster-guide';
+    guide.textContent =
+      'Complete the circuit, place an entrance and exit by the station, then test the ride before opening.';
     this.root.append(
       rideRow,
+      guide,
       modes,
       this.trackControls,
       actionsRow,

@@ -105,6 +105,24 @@ export const BARRIER_CATALOG: readonly BarrierDef[] = [
 
 export const FULL_BARRIER_CONDITION = 255;
 
+type BarrierRequirements = Pick<BarrierDef, 'strength' | 'height' | 'climbProof'>;
+export type BarrierIssue = 'short' | 'climbable' | 'weak' | 'worn';
+
+/** Compares a barrier's current condition and material to a species' needs. */
+export function barrierIssue(
+  barrier: BarrierRequirements & { condition: number },
+  required: BarrierRequirements,
+): BarrierIssue | undefined {
+  if (barrier.height < required.height) return 'short';
+  if (required.climbProof && !barrier.climbProof) return 'climbable';
+  if (barrier.strength < required.strength) return 'weak';
+  if (
+    Math.floor((barrier.strength * barrier.condition) / FULL_BARRIER_CONDITION) < required.strength
+  )
+    return 'worn';
+  return undefined;
+}
+
 const CONDITION_SHIFT = 8;
 const CONDITION_MASK = 0xff << CONDITION_SHIFT;
 const GATE = 1 << 16;

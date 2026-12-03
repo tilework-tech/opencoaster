@@ -116,6 +116,7 @@ export interface GameUIActions {
   chooseRideType(type: RideType): void;
   /** Arms the Ride tool to place a whole track design at the next tile tapped. */
   chooseDesign(design: TrackDesign): void;
+  selectedDesign(): TrackDesign | null;
   /** Opens Footpaths with Queue line on and points at the ride's entrance, to build its queue. */
   buildRideQueue(rideId: number): void;
   /** Reopens a track ride in the construction window, with `pieceId` selected when given. */

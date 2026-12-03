@@ -29,7 +29,18 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await page.getByRole('tab', { name: 'Designs' }).click();
   // Steel designs need a ride type this park has not researched.
   await expect(page.getByRole('button', { name: /^Build Sky Sprint/ })).toBeHidden();
-  await page.getByRole('button', { name: /^Build Garden Loop/ }).click();
+  const design = page.getByRole('button', { name: /^Build Garden Loop/ });
+  await expect(design.locator('svg')).toBeVisible();
+  for (const stat of ['Excitement', 'Intensity', 'Nausea']) {
+    await expect(design.getByText(stat, { exact: true })).toBeVisible();
+  }
+  await expect(design).toContainText(/\d+ × \d+ tiles/);
+  await expect(design).toContainText(/≈\s*\$/);
+  await expect(design).toHaveAttribute('aria-pressed', 'false');
+  await design.focus();
+  await design.press('Enter');
+  await expect(design).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Rotate ride (T)', exact: true })).toBeVisible();
   const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
   await page.mouse.click(x, y);
 

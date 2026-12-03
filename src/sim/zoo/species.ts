@@ -37,6 +37,15 @@ export interface SpeciesDef {
   readonly callVoice: string;
 }
 
+type Compatibility = Pick<SpeciesDef, 'id' | 'compatibilityMask'>;
+
+export function speciesCanShare(first: Compatibility, second: Compatibility): boolean {
+  return (
+    (first.compatibilityMask & (1 << second.id)) !== 0 &&
+    (second.compatibilityMask & (1 << first.id)) !== 0
+  );
+}
+
 const decayByDiet = {
   herbivore: {
     hunger: 5,

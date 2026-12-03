@@ -10,6 +10,15 @@ import { spritePages } from '../../render/sprite-pages';
 import { drawRidePreview } from '../ride-preview';
 import { designsPane } from '../../designs/designs-pane';
 
+const BUILD_HELP: Record<string, string> = {
+  coaster:
+    'Choose a coaster type to place a station and lay track piece by piece. Open Designs to build a complete layout.',
+  shops:
+    'Choose a stall and face its service window toward a regular footpath so guests can reach it.',
+};
+const RIDE_BUILD_HELP =
+  'Place an attraction on owned land. Connect a queue to its entrance and a footpath to its exit before opening.';
+
 export interface RideTab extends TabSpec {
   categories: readonly RideCategory[];
 }
@@ -89,20 +98,21 @@ export function openRideSelect(ctx: UiContext): WindowController {
     paneControllers.set(win.root, designs);
     for (const tab of RIDE_TABS) {
       const pane = win.pane(tab.id);
-      pane.append(
-        element('p', 'ui-help', 'Choose an attraction, then tap a tile you own to build it.'),
-      );
-      const empty = element('p', 'ui-help', 'Nothing in this group is unlocked yet.');
+      pane.append(element('p', 'build-guide', BUILD_HELP[tab.id] ?? RIDE_BUILD_HELP));
+      const empty = element('p', 'ui-help', 'Research this category to unlock attractions here.');
       empty.dataset.empty = '';
       empty.hidden = true;
       pane.append(empty);
       const grid = element('div', 'card-grid');
       const defs = ridesInTab(tab);
-      if (defs.length === 0)
-        grid.append(element('p', 'ui-help', 'Nothing in this group has been invented yet.'));
       for (const def of defs) {
         const card = button('', () => ctx.actions.chooseRideType(def.id), 'ride-card');
         card.dataset.rideType = String(def.id);
+        card.title = def.usesTrack
+          ? 'Choose a location for the station, then build track.'
+          : tab.id === 'shops'
+            ? 'Place next to a footpath. Use Rotate to face the window toward it.'
+            : 'Choose a site on owned land.';
         card.setAttribute('aria-label', `${def.name}, ${formatMoney(def.cost)}`);
         const thumbnail = element('canvas', 'ride-card-thumbnail');
         thumbnail.setAttribute('aria-hidden', 'true');
@@ -112,6 +122,7 @@ export function openRideSelect(ctx: UiContext): WindowController {
           art,
           element('span', 'ride-card-name', def.name),
           element('span', 'ride-card-cost', formatMoney(def.cost)),
+          ...(def.usesTrack ? [element('span', 'ride-card-detail', 'Build track')] : []),
         );
         grid.append(card);
       }
@@ -123,7 +134,9 @@ export function openRideSelect(ctx: UiContext): WindowController {
       button('Open research', () => ctx.openWindow('research'), 'ui-button'),
     );
     win.showTab('coaster');
-    const list = button('Ride list', () => ctx.openWindow('ride-list'), 'ui-button');
+    const list = button('Ride list', () => ctx.openWindow('ride-list'), 'ui-button build-action');
+    list.prepend(icon('rides', 16));
+    list.title = 'Manage attractions already in your park';
     win.body.append(list);
   }
   const rotationOf = (): number => ctx.actions.camera().rotation;

@@ -1,5 +1,6 @@
 import { RideType } from '../sim/rides/ride-types';
 import { PieceMode } from '../sim/track/track-types';
+import type { TrackedRideRatings } from '../sim/vehicles/vehicle-ratings';
 import type { DesignPiece, TrackDesign } from './format';
 
 /**
@@ -94,3 +95,14 @@ export const BUILTIN_DESIGNS: readonly TrackDesign[] = [
     `),
   },
 ];
+
+/** Completed test runs on flat ground with the default train and no scenery. */
+export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings>>> = {
+  'Garden Loop': { excitement: 433, intensity: 340, nausea: 122 },
+  'River Bend Run': { excitement: 215, intensity: 154, nausea: 62 },
+  'Switchback Hollow': { excitement: 224, intensity: 173, nausea: 70 },
+  'Pocket Coil': { excitement: 429, intensity: 330, nausea: 120 },
+  'Mill Race Mouse': { excitement: 483, intensity: 402, nausea: 172 },
+  'Corkscrew Cove': { excitement: 309, intensity: 282, nausea: 103 },
+  'Sky Sprint': { excitement: 601, intensity: 657, nausea: 233 },
+};

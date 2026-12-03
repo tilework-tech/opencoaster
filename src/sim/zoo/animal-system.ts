@@ -9,6 +9,7 @@ import { animalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './an
 import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
 import { ANIMAL_UPDATE_STRIDE, AnimalWelfare, animalRoll } from './animal-welfare';
+import { barrierIssue, type BarrierIssue } from './barriers';
 import { EMPTY_EXHIBIT_INDEX } from './exhibits';
 import { SPECIES_BY_ID } from './species';
 import type { SpeciesDef } from './species';
@@ -29,12 +30,19 @@ function reconcileExhibit(world: World, slot: number): void {
   }
 }
 
-function reportEscape(world: World, id: number, species: SpeciesDef): void {
+const ESCAPE_CAUSE: Record<BarrierIssue, string> = {
+  short: 'A barrier was too low.',
+  climbable: 'A barrier could be climbed.',
+  weak: 'A barrier was too weak.',
+  worn: 'A worn barrier broke.',
+};
+
+function reportEscape(world: World, id: number, species: SpeciesDef, issue?: BarrierIssue): void {
   reportAnimalNews(
     world,
     id,
     AnimalNews.Escape,
-    `${species.name} #${id + 1} escaped from its exhibit.`,
+    `${species.name} #${id + 1} escaped. ${issue ? ESCAPE_CAUSE[issue] : 'The enclosure opened.'} Secure an exhibit, then use Capture animal.`,
   );
 }
 
@@ -71,13 +79,8 @@ function checkBarriers(world: World, checked: Set<number>): void {
     const species = SPECIES_BY_ID[animals.cols.species[strongest]]!;
     const barrier = exhibits.weakestBarrier(exhibit, species.barrier);
     if (!barrier) continue;
-    const resistance = Math.floor((barrier.strength * barrier.condition) / 255);
-    if (
-      power <= resistance &&
-      species.barrier.height <= barrier.height &&
-      (!species.barrier.climbProof || barrier.climbProof)
-    )
-      continue;
+    const issue = barrierIssue(barrier, { ...species.barrier, strength: power });
+    if (!issue) continue;
 
     const outside = barrier.outsideTile;
     if (outside < 0 || outside >= world.map.heights.length) continue;
@@ -87,7 +90,7 @@ function checkBarriers(world: World, checked: Set<number>): void {
       (species.swims || world.map.waterLevel[outside] <= world.map.heights[outside])
     ) {
       placeAnimal(world, strongest, 0, outside);
-      reportEscape(world, animals.slotToId[strongest], species);
+      reportEscape(world, animals.slotToId[strongest], species, issue);
     }
   }
 }

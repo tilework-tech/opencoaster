@@ -35,6 +35,27 @@ describe('saving a built coaster as a design', () => {
     },
   );
 
+  it('keeps a completed test run’s ratings with the exported route', () => {
+    const design = BUILTIN_DESIGNS[0]!;
+    const sim = flatOwnedSim();
+    const rideId = createCoaster(sim, design.rideType, 24, 24);
+    const anchor = { x: 24, y: 24, level: GROUND, dir: 0 };
+    for (const command of planDesign(design, rideId, anchor).commands) {
+      sim.enqueue(command);
+      sim.step();
+    }
+    const ride = sim.world.rides.cols;
+    for (let tick = 0; tick < 2_500 && !ride.tested[rideId]; tick++) sim.step();
+    expect(ride.tested[rideId]).toBe(1);
+    expect(exportDesign(snapshotOf(sim), rideId, 'Tested copy')).toMatchObject({
+      ratings: {
+        excitement: ride.excitement[rideId],
+        intensity: ride.intensity[rideId],
+        nausea: ride.nausea[rideId],
+      },
+    });
+  });
+
   it('starts the saved circuit at the station even when building began elsewhere', () => {
     const sim = flatOwnedSim();
     const rideId = createCoaster(sim, RideType.WoodenCoaster, 24, 24);
