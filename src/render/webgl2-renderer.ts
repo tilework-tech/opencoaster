@@ -1,4 +1,5 @@
-import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
+import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
+import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import {
   SNAPSHOT_STRIDE,
   guestRowHeading,
@@ -12,8 +13,7 @@ import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
 import { SCENERY_BY_ID, isWallScenery } from '../sim/map/scenery';
-import { RIDE_CATALOG } from '../sim/rides/ride-types';
-import type { RideType } from '../sim/rides/ride-types';
+import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import {
   terrainEdgeFace,
   terrainEdgeFacesViewer,
@@ -2839,7 +2839,13 @@ export class WebGL2Renderer implements Renderer {
         const x = snapshot.rideInfo[o + xField];
         const y = snapshot.rideInfo[o + yField];
         const index = y * map.width + x;
-        const z = map.heights[index] * Z_STEP + 1;
+        const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
+        const z =
+          type === RideType.TerraceLift
+            ? snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
+              (part === 'exit' ? LIFT_RISE_WORLD : 0) +
+              1
+            : map.heights[index] * Z_STEP + 1;
         const centerX = x * TILE_UNITS + 128;
         const centerY = y * TILE_UNITS + 128;
         const depth = anchorKey(map, camera.rotation, centerX, centerY, z);
@@ -2855,7 +2861,6 @@ export class WebGL2Renderer implements Renderer {
             14,
           )
         ) {
-          const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
           const facing = rideHutFacingForFootprint(
             type,
             snapshot.rideInfo[o + RideInfo.RideX],

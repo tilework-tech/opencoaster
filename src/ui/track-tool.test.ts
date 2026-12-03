@@ -75,14 +75,22 @@ describe('resolvePiece', () => {
   it('can reach every piece in the catalog from some cursor', () => {
     const reachable = new Set<number>();
     const turns = TURN_LABELS.map(([turn]) => turn);
+    const rideTypes = [
+      undefined,
+      RideType.HarborBoatHire,
+      RideType.TerraceLift,
+      RideType.PocketPutt,
+    ];
     for (const piece of PIECES) {
-      for (const turn of turns) {
-        const found = resolvePiece(
-          { hasTrack: true, slope: piece.entrySlope, bank: piece.entryBank },
-          { turn, slope: piece.exitSlope, bank: piece.exitBank },
-        );
-        if (found) reachable.add(found.id);
-      }
+      for (const turn of turns)
+        for (const rideType of rideTypes) {
+          const found = resolvePiece(
+            { hasTrack: true, slope: piece.entrySlope, bank: piece.entryBank },
+            { turn, slope: piece.exitSlope, bank: piece.exitBank },
+            rideType,
+          );
+          if (found) reachable.add(found.id);
+        }
     }
     expect(reachable.size).toBe(PIECES.length);
   });
@@ -91,6 +99,7 @@ describe('resolvePiece', () => {
     const seen = new Map<string, string>();
     for (const piece of PIECES) {
       const key = [
+        piece.id === PieceId.harborDock || piece.id === PieceId.liftPlatform ? piece.id : '',
         classifyPiece(piece),
         piece.entrySlope,
         piece.entryBank,

@@ -1,3 +1,4 @@
+import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
 import type {
   Camera,
   MapData,
@@ -14,9 +15,8 @@ import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { SCENERY_BY_ID, SceneryCategory, isWallScenery } from '../sim/map/scenery';
-import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { RIDE_CATALOG } from '../sim/rides/ride-types';
-import type { RideType } from '../sim/rides/ride-types';
+import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
+import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import {
   drawAnchoredSprite,
   drawBoxedSprite,
@@ -1714,7 +1714,11 @@ export class Canvas2DRenderer implements Renderer {
         const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
         const worldX = x * TILE_UNITS + 128;
         const worldY = y * TILE_UNITS + 128;
-        const z = map.heights[y * map.width + x]! * Z_STEP;
+        const z =
+          type === RideType.TerraceLift
+            ? snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
+              (part === 'exit' ? LIFT_RISE_WORLD : 0)
+            : map.heights[y * map.width + x]! * Z_STEP;
         this.enqueue(map, cam, worldX, worldY, z, () => {
           this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);
           if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, 24)) return;

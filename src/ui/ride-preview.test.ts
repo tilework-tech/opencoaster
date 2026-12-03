@@ -47,10 +47,12 @@ describe('ride preview items', () => {
     }
   });
 
-  it('shows every track ride as a loop of its own track with a car, not just the station hut', () => {
+  it('shows every tracked attraction with its ride-specific track and vehicle', () => {
     for (const def of Object.values(RIDE_CATALOG).filter((d) => d.usesTrack)) {
       const keys = ridePreviewItems(request(def.id)).map((i) => i.key);
-      expect(keys.length, def.name).toBeGreaterThan(8);
+      expect(keys.length, def.name).toBeGreaterThan(
+        def.trackRules?.course === 'lift' || def.trackRules?.course === 'hire' ? 1 : 8,
+      );
       expect(
         keys.some((k) => k.includes('/stations/')),
         def.name,

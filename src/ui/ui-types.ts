@@ -74,6 +74,8 @@ export interface GameUIActions {
   setTool(tool: ToolMode): void;
   spawnGuests(): void;
   openMenu(): void;
+  openMultiplayer?(): void;
+  canControlTime?(): boolean;
   hireStaff(kind: number): void;
   setPatrolStaff(staffId: number | null): void;
   renameStaff(staffId: number, name: string): void;

@@ -240,15 +240,19 @@ export class PathTool implements FootpathControls {
     }
     const placement = this.pieceAt(cursor);
     const [piece] = await this.deps.sim.previewPaths([placement]);
-    if (piece!.result !== PathResult.Ok) {
-      this.deps.setStatus(`${cursor.x}, ${cursor.y}: ${pathRefusalText(piece!.result)}`);
+    if (!piece) {
+      this.deps.setStatus('The footpath preview did not arrive. Try again.');
+      return;
+    }
+    if (piece.result !== PathResult.Ok) {
+      this.deps.setStatus(`${cursor.x}, ${cursor.y}: ${pathRefusalText(piece.result)}`);
       return;
     }
     this.deps.sim.command({ type: 'placePathRun', placements: [placement] });
-    this.history.push({ tile: cursor, z: piece!.z, level: state.cursorLevel });
+    this.history.push({ tile: cursor, z: piece.z, level: state.cursorLevel });
     const next = stepCursor(cursor, state.dir);
     state.cursor = next;
-    state.cursorLevel = exitLevel(piece!.z, piece!.dir, state.dir);
+    state.cursorLevel = exitLevel(piece.z, piece.dir, state.dir);
     this.deps.setStatus(
       `Built at ${cursor.x}, ${cursor.y}. Cursor moved to ${next.x}, ${next.y}` +
         (state.cursorLevel === null
@@ -401,6 +405,10 @@ export class PathTool implements FootpathControls {
     }
     const placements = unpaved.map((tile) => this.placement(tile, slope));
     const pieces = await this.deps.sim.previewPaths(placements);
+    if (pieces.length !== placements.length) {
+      this.deps.setStatus('The footpath preview did not arrive. Try again.');
+      return;
+    }
     const laid = pieces.filter((piece) => piece.result === PathResult.Ok).length;
     const refused = pieces.find((piece) => piece.result !== PathResult.Ok);
     if (laid > 0) this.deps.sim.command({ type: 'placePathRun', placements });

@@ -4,7 +4,7 @@ import { Simulation } from '../core/simulation';
 import { hashWorld } from '../core/hash';
 import { TRACK_STEPS_PER_LEVEL, TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { OWNED } from '../map/tile-map';
-import { PIECES, PieceId, pieceByName } from './catalog';
+import { PIECES_BY_ID, PIECES, PieceId, pieceByName } from './catalog';
 import {
   circuitStatus,
   connectablePieces,
@@ -124,7 +124,9 @@ describe('construction', () => {
 
   it('lists the pieces that can follow the cursor', () => {
     start(w, ride, 'flat');
-    const names = connectablePieces(getConstructionCursor(w, ride)).map((i) => PIECES[i].name);
+    const names = connectablePieces(getConstructionCursor(w, ride)).map(
+      (i) => PIECES_BY_ID[i].name,
+    );
     expect(names).toContain('smallLeft');
     expect(names).toContain('flatToUp25');
     expect(names).toContain('verticalLoopRight');

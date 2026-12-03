@@ -19,7 +19,7 @@ The simulation owns all game state and runs in a Web Worker. The main thread ren
 - 40 ticks per second (`TICK_RATE`), fixed step, 25 ms per tick at 1x speed.
 - The worker polls a timer; `FixedStepScheduler` converts elapsed wall time to a whole number of ticks (speed multiplier, pause, catch-up cap of 8 ticks). Timer jitter changes _when_ ticks run, never _what_ they compute.
 - If the sim falls behind past the cap, ticks are dropped and counted (`droppedTicks` in stats) instead of spiralling.
-- `Simulation.step()`: apply queued commands, run `SYSTEM_ORDER` in fixed order, increment `tick`. While paused, `SimRunner` drains each arriving command immediately and publishes changed state without running systems or incrementing `tick`, allowing construction while time is frozen.
+- `Simulation.step()`: apply queued commands, run `SYSTEM_ORDER` in fixed order, increment `tick`. Pausing drains commands already queued for the next tick. During pause, shared parks apply accepted edits from every player immediately. Solo parks apply construction and person movement immediately. A save also flushes deferred local commands before serialization. These flushes publish changed state without running systems or incrementing `tick`.
 
 ## Determinism
 
@@ -28,7 +28,7 @@ Same seed + same ordered commands ⇒ bit-identical state, on every machine.
 - All randomness comes from `Prng` (sfc32, 32-bit integer ops via `Math.imul`).
 - Stored state is integers only (typed arrays, no Float32/64). Positions are fixed-point: `TILE_UNITS` = 256 per tile, `Z_STEP` = 64 per land height level, and track heights count `TRACK_Z_STEP` = 32 track steps (half a level, as in RCT2's track grid). Money is integer cents.
 - No clock or `Math.random` in `src/sim` (ESLint `no-restricted-properties`).
-- Commands apply in arrival order. During active simulation they apply at tick boundaries; while paused the worker applies commands immediately without a tick. Replay ordering remains deterministic, with paused commands occurring between tick boundaries.
+- The simulation drains its command queue in order at tick boundaries and when the worker requests a flush. The worker holds deferred local commands during pause and submits them on resume or save. Paused flushes run between tick boundaries.
 - `hashWorld` hashes all live state; tests assert equal hashes for equal runs and for save→load→continue.
 - Avoid `Map`/`Set` iteration in hot sim paths (`ResearchState.unlocked` is cold).
 
@@ -56,12 +56,20 @@ The existing track catalog uses IDs 0–90. IDs 91–98 remain reserved for the 
 
 Chosen: **transferable snapshot buffers**, three pooled per run.
 
-- After ticks run, the worker writes positions into a pooled `Snapshot` (4 Int32 per entity: x, y, z, state/variant), guest details (12 Int32 per guest: needs, cash, and thought history), a 22-Int32-per-ride `rideInfo` table, and latest command `feedback`, then transfers its `ArrayBuffer`s to the main thread (zero copy). The main thread returns the previous snapshot with a `recycle` message. If no buffer is free the worker skips publishing, which gives natural backpressure.
-- Snapshot storage is 64 B per guest (16 B render layer plus 48 B details), plus staff, litter, vehicle, ride, and feedback arrays. At 5000 guests, guest data alone is about 320 KB per snapshot; map data is sent separately when the map revision changes.
+- After ticks run, the worker writes positions into a pooled `Snapshot` (4 Int32 per entity: x, y, z, state/variant), guest details and stable IDs, a per-ride `rideInfo` table, and latest command `feedback`, then transfers its `ArrayBuffer`s to the main thread (zero copy). The main thread returns the previous snapshot with a `recycle` message. If no buffer is free the worker skips publishing, which gives natural backpressure.
+- Live guest rows use 100 bytes each across render, detail and ID arrays, about 500 KB for 5,000 guests. Pooled buffers also cover unused entity capacity. Map data is sent separately when the map revision changes.
 - Why not SharedArrayBuffer: it requires cross-origin isolation (COOP/COEP), which static hosts like GitHub Pages cannot set, and shared mutable memory invites torn reads without extra synchronisation. The renderer only needs a consistent frame, which snapshots give for free.
 - Headers: `vite.config.ts` serves COOP `same-origin` and COEP `require-corp` in dev/preview anyway, so a later SAB upgrade (e.g. a double-buffered shared position array with an atomic frame index) does not hit surprises. Nothing depends on them today; production hosting does not need to set them.
 - Static data (terrain heights, corner slopes, surface class, water levels, ownership flags, and path element stacks for elevation, queues, and accessories) is sent in a `map` message and re-sent whenever `TileMap.revision` changes, not per frame. The ownership flags drive a renderer overlay for unowned boundaries and sale markers.
 - Rendering uses the latest snapshot without interpolation for now. Interpolating between the last two snapshots is a planned renderer-side change that needs no protocol change.
+
+## Multiplayer transport
+
+The [multiplayer module](../src/multiplayer/docs.md) links each guest directly to the host over an ordered WebRTC DataChannel. Players exchange SDP invite and answer codes by hand. The static site supplies the frontend, and ICE uses STUN to help discover direct connections.
+
+The host's worker is the simulation authority. The host browser validates incoming request shapes and rate limits, then dispatches approved commands and previews through the worker's existing rules. Command outcomes are scoped to the requesting player. Guest browsers control their own camera and tools, render the host's view and forward edits to the host. Saving and time controls belong to the host.
+
+Guests receive a chunked, compressed baseline followed by revisioned updates with changed view fields and map runs. The network view sends only a sample of the crowd and retains the actual guest count. A rejoining player starts with a fresh baseline and can then resume building.
 
 ## Rendering
 

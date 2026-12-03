@@ -1,3 +1,5 @@
+import { catalogIdOwner } from '../core/catalog-ids';
+import { RIDE_CATALOG } from '../rides/ride-types';
 import { parseScenarioFile } from './scenario-file';
 import { SANDBOX_ID } from './scenario';
 import type { ScenarioDef } from './scenario';
@@ -30,6 +32,34 @@ export function buildCatalog(modules: Record<string, unknown>): ScenarioDef[] {
     .sort()
     .map((path) => {
       const def = parseScenarioFile(modules[path]);
+      const forbidden = new Set(def.restrictions?.forbiddenRideTypeIds ?? []);
+      const rides = Object.values(RIDE_CATALOG);
+      const legacyAllowed = new Set(
+        rides
+          .filter(
+            (ride) => catalogIdOwner('ride', ride.id) === 'existing' && !forbidden.has(ride.id),
+          )
+          .map((ride) => ride.category),
+      );
+      const existing = new Set([
+        ...def.availableItemIds,
+        ...def.inventions.map(({ itemId }) => itemId),
+        ...(def.restrictions?.forbiddenRideTypeIds ?? []),
+      ]);
+      for (const ride of rides) {
+        if (catalogIdOwner('ride', ride.id) !== 'W5' || existing.has(ride.id)) continue;
+        if (!legacyAllowed.has(ride.category)) {
+          forbidden.add(ride.id);
+          continue;
+        }
+        def.inventions.push({
+          itemId: ride.id,
+          category: ride.researchCategory!,
+          workUnits: ride.researchWorkUnits!,
+        });
+      }
+      if (forbidden.size > 0)
+        def.restrictions = { ...def.restrictions, forbiddenRideTypeIds: [...forbidden] };
       if (seen.has(def.id)) throw new Error(`Duplicate scenario id ${def.id} in ${path}`);
       seen.add(def.id);
       return def;

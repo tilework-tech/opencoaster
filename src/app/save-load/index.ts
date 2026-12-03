@@ -43,6 +43,7 @@ export interface SaveLoadDependencies {
   saveMenu: SaveMenu;
   outcomeDialog: ScenarioDialog;
   syncPause: () => void;
+  beforeReplacingGame?: () => void;
 }
 
 export function readScenarioProgress(): ScenarioProgress {
@@ -82,6 +83,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
   }
 
   function startNewGame(def: ScenarioDef): void {
+    deps.beforeReplacingGame?.();
     deps.sim.startGame({
       seed: def.seed,
       width: def.mapWidth,
@@ -93,6 +95,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
   }
 
   function startSandbox(): void {
+    deps.beforeReplacingGame?.();
     deps.sim.startGame({
       seed: 1,
       width: DEFAULT_MAP_SIZE,
@@ -104,6 +107,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
 
   async function loadBytes(bytes: Uint8Array, game: GameInfo): Promise<void> {
     summarizeSave(bytes);
+    deps.beforeReplacingGame?.();
     const previous = session;
     session = null;
     try {
@@ -160,6 +164,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
   }
 
   function goToTitle(): void {
+    deps.beforeReplacingGame?.();
     session = null;
     deps.saveMenu.close();
     deps.outcomeDialog.hide();

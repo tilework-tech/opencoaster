@@ -1,0 +1,279 @@
+import type { Command } from '../sim/core/commands';
+import { MAX_EDIT_SIZE } from '../sim/map/land';
+import { SCENERY_BY_ID } from '../sim/map/scenery';
+import { MAX_ELEMENT_BASE, MAX_HEIGHT, TERRAIN_TYPES } from '../sim/map/tile-map';
+import { RIDE_CATALOG } from '../sim/rides/ride-types';
+import { RideMode } from '../sim/rides/ride-modes';
+import { PIECES } from '../sim/track/catalog';
+import type { GameInput, PreviewRequest } from '../worker/protocol';
+
+export function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function integer(value: unknown, min = 0, max = 0x7fff_ffff): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function optional(value: unknown, check: (value: unknown) => boolean): boolean {
+  return value === undefined || check(value);
+}
+
+const dir = (value: unknown) => integer(value, 0, 3);
+const bool = (value: unknown) => typeof value === 'boolean';
+const tile = (value: unknown) => integer(value, 0, 65_535);
+const height = (value: unknown) => integer(value, 0, MAX_HEIGHT);
+const position = (value: Record<string, unknown>) => tile(value.x) && tile(value.y);
+const area = (value: Record<string, unknown>) =>
+  position(value) &&
+  integer(value.width, 1, MAX_EDIT_SIZE) &&
+  integer(value.height, 1, MAX_EDIT_SIZE);
+const scenery = (value: unknown) => integer(value) && Object.hasOwn(SCENERY_BY_ID, value);
+const rideType = (value: unknown) => integer(value) && Object.hasOwn(RIDE_CATALOG, value);
+
+function isPath(value: unknown): boolean {
+  return (
+    record(value) &&
+    position(value) &&
+    optional(value.z, (v) => integer(v, 0, MAX_ELEMENT_BASE)) &&
+    optional(value.slope, (v) => integer(v, -1, 3)) &&
+    optional(value.queue, bool) &&
+    optional(value.style, (v) => integer(v, 0, 2)) &&
+    optional(value.linkFrom, dir) &&
+    optional(value.linkEnd, bool)
+  );
+}
+
+function pathRun(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0 && value.length <= 256 && value.every(isPath);
+}
+
+function economy(value: unknown): boolean {
+  if (!record(value)) return false;
+  switch (value.type) {
+    case 'borrow':
+    case 'repay':
+    case 'setAdmissionPrice':
+      return integer(value.cents);
+    case 'setPriceMode':
+      return integer(value.mode, 0, 2);
+    case 'startCampaign':
+      return (
+        integer(value.campaignId, 0, 255) &&
+        integer(value.weeks, 1, 255) &&
+        optional(value.targetId, integer)
+      );
+    default:
+      return false;
+  }
+}
+
+function research(value: unknown): boolean {
+  if (!record(value)) return false;
+  switch (value.type) {
+    case 'setFunding':
+      return integer(value.level, 0, 3);
+    case 'setCategories':
+      return integer(value.mask);
+    case 'setPriority':
+      return (
+        Array.isArray(value.itemIds) &&
+        value.itemIds.length <= 256 &&
+        value.itemIds.every((id) => integer(id))
+      );
+    default:
+      return false;
+  }
+}
+
+const STAFF_ORDERS = new Set([
+  'sweep-paths',
+  'empty-bins',
+  'water-gardens',
+  'inspect-rides',
+  'repair-rides',
+  'watch-for-vandalism',
+  'entertain-guests',
+  'mow-grass',
+]);
+
+function allowed(command: Record<string, unknown>): boolean {
+  const { x, y, z, rideId, staffId } = command;
+  switch (command.type) {
+    case 'placePath':
+      return isPath(command);
+    case 'placePathRun':
+      return pathRun(command.placements);
+    case 'removePath':
+      return position(command) && optional(z, (v) => integer(v, 0, MAX_ELEMENT_BASE));
+    case 'setPathAddition':
+      return position(command) && integer(command.addition, 0, 4);
+    case 'placeScenery':
+      return position(command) && scenery(command.item) && optional(command.rotation, dir);
+    case 'removeScenery':
+      return position(command) && optional(command.edge, dir);
+    case 'setTileHeight':
+      return position(command) && height(command.height);
+    case 'raiseLand':
+    case 'lowerLand':
+      return (
+        area(command) &&
+        optional(command.corner, dir) &&
+        optional(command.corners, (v) => integer(v, 1, 15))
+      );
+    case 'flattenLand':
+      return area(command) && tile(command.anchorX) && tile(command.anchorY);
+    case 'smoothLand':
+    case 'raiseWater':
+    case 'lowerWater':
+    case 'clearScenery':
+      return area(command);
+    case 'setWater':
+      return area(command) && height(command.level);
+    case 'paintLand':
+      return (
+        area(command) &&
+        typeof command.surface === 'number' &&
+        TERRAIN_TYPES.includes(command.surface)
+      );
+    case 'buyLand':
+      return area(command) && bool(command.rights);
+    case 'setFlowerBed':
+      return position(command) && bool(command.enabled);
+    case 'createRide':
+      return (
+        position(command) &&
+        rideType(command.rideType) &&
+        optional(command.dir, dir) &&
+        optional(command.towerHeight, (v) => integer(v, 0, 255))
+      );
+    case 'placeTrack':
+      return (
+        position(command) &&
+        integer(rideId) &&
+        integer(z, 0, 255) &&
+        dir(command.dir) &&
+        integer(command.mode, 0, 5) &&
+        integer(command.pieceType) &&
+        Object.hasOwn(PIECES, command.pieceType)
+      );
+    case 'removeTrack':
+      return integer(rideId) && integer(command.pieceId);
+    case 'placeRideEntrance':
+    case 'placeRideExit':
+      return integer(rideId) && position(command);
+    case 'setRideStatus':
+      return (
+        integer(rideId) &&
+        typeof command.status === 'string' &&
+        ['open', 'close', 'test'].includes(command.status)
+      );
+    case 'setRidePrice':
+      return integer(rideId) && integer(command.priceCents) && optional(command.item, integer);
+    case 'setRideQueueLimit':
+      return integer(rideId) && integer(command.limit, 0, 65_535);
+    case 'setRideTrains':
+      return integer(rideId) && integer(command.trains, 1, 255) && integer(command.cars, 1, 255);
+    case 'setRideMode':
+      return integer(rideId) && integer(command.mode) && Object.hasOwn(RideMode, command.mode);
+    case 'setRideInspection':
+      return integer(rideId) && integer(command.minutes, 0, 255);
+    case 'setObservationTowerHeight':
+      return integer(rideId) && integer(command.height, 0, 255);
+    case 'demolishRide':
+      return integer(rideId);
+    case 'hireStaff':
+      return integer(command.kind, 0, 3);
+    case 'fireStaff':
+      return integer(staffId);
+    case 'renameStaff':
+      return integer(staffId) && typeof command.name === 'string' && command.name.length <= 64;
+    case 'setStaffOrder':
+      return (
+        integer(staffId) &&
+        typeof command.order === 'string' &&
+        STAFF_ORDERS.has(command.order) &&
+        bool(command.enabled)
+      );
+    case 'setStaffPatrolTile':
+      return integer(staffId) && position(command) && bool(command.enabled);
+    case 'setStaffKindPatrolTile':
+      return integer(command.kind, 0, 3) && position(command) && bool(command.enabled);
+    case 'setPersonPosition':
+      return (
+        (command.person === 'guest' || command.person === 'staff') &&
+        integer(command.personId) &&
+        integer(x, 0, 0xff_ffff) &&
+        integer(y, 0, 0xff_ffff)
+      );
+    case 'economy':
+      return economy(command.action);
+    case 'research':
+      return research(command.action);
+    default:
+      return false;
+  }
+}
+
+export function readCommand(value: unknown): Command | null {
+  return record(value) && allowed(value) ? (value as Command) : null;
+}
+
+function preview(value: Record<string, unknown>): boolean {
+  switch (value.type) {
+    case 'previewPaths':
+      return pathRun(value.placements);
+    case 'previewScenery':
+      return (
+        record(value.spot) &&
+        position(value.spot) &&
+        scenery(value.spot.item) &&
+        dir(value.spot.rotation)
+      );
+    case 'previewLand':
+      return (
+        record(value.edit) &&
+        area(value.edit) &&
+        integer(value.edit.action, 0, 3) &&
+        optional(value.edit.corners, (v) => integer(v, 1, 15)) &&
+        optional(value.edit.anchorX, tile) &&
+        optional(value.edit.anchorY, tile)
+      );
+    case 'previewArea':
+      return (
+        record(value.edit) &&
+        area(value.edit) &&
+        (value.edit.tool === 'clear' || (value.edit.tool === 'water' && bool(value.edit.lower)))
+      );
+    default:
+      return false;
+  }
+}
+
+export function readInput(value: unknown): GameInput | null {
+  if (!record(value)) return null;
+  if (value.type === 'command') {
+    const command = readCommand(value.command);
+    return command ? { type: 'command', command } : null;
+  }
+  return integer(value.id, 1) && preview(value) ? (value as PreviewRequest) : null;
+}
+
+/** Ordered requests are unique within a connection. Preview work has its own rate limit. */
+export class PlayerRequests {
+  private lastId = 0;
+  private windowStart = -Infinity;
+  private commands = 0;
+  private previews = 0;
+
+  accept(id: unknown, kind: 'command' | 'preview', now: number): boolean {
+    if (!integer(id, this.lastId + 1)) return false;
+    this.lastId = id;
+    if (now - this.windowStart >= 1_000) {
+      this.windowStart = now;
+      this.commands = 0;
+      this.previews = 0;
+    }
+    return kind === 'command' ? ++this.commands <= 20 : ++this.previews <= 20;
+  }
+}

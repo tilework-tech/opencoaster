@@ -18,6 +18,12 @@ export enum RideMode {
   BoatHire,
   Shuttle,
   StationToStation,
+  HireRowboat,
+  HirePedalBoat,
+  HireCanoe,
+  HireKayak,
+  HireSailboat,
+  HireElectricLaunch,
 }
 
 /** Rating change a mode applies on top of the ride type's base ratings, in hundredths. */

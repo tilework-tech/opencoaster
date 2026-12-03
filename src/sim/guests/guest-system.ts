@@ -1,3 +1,4 @@
+import { liftExitPath, liftLandingLevel } from '../rides/special-courses';
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { TILE_UNITS } from '../core/constants';
@@ -704,10 +705,25 @@ function placeOnTile(world: World, slot: number, tx: number, ty: number): void {
 function stepOffRide(world: World, slot: number, ride: number): void {
   const r = world.rides.cols;
   const map = world.map;
-  const exitUsable =
-    r.exitPlaced[ride] === 1 && map.isWalkable(map.index(r.exitX[ride], r.exitY[ride]));
-  if (exitUsable) placeOnTile(world, slot, r.exitX[ride], r.exitY[ride]);
-  else placeOnTile(world, slot, r.entranceX[ride], r.entranceY[ride]);
+  const x = r.exitX[ride];
+  const y = r.exitY[ride];
+  const rideId = world.rides.slotToId[ride];
+  const liftLevel = liftLandingLevel(world, rideId, true);
+  const exit =
+    liftLevel !== undefined
+      ? liftExitPath(world, rideId, ride)
+      : r.exitPlaced[ride] === 1
+        ? map.pathElement(map.index(x, y), -1)
+        : -1;
+  if (exit < 0) {
+    placeOnTile(world, slot, r.entranceX[ride], r.entranceY[ride]);
+    return;
+  }
+  placeOnTile(world, slot, x, y);
+  if (liftLevel !== undefined) {
+    const g = world.guests.cols;
+    g.z[slot] = map.pathHeightAt(exit, g.x[slot], g.y[slot]);
+  }
 }
 
 function finishRide(world: World, slot: number, ride: number): void {
