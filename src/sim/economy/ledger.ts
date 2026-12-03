@@ -14,6 +14,10 @@ export enum LedgerCategory {
   Marketing,
   Research,
   Interest,
+  Donations,
+  AnimalPurchase,
+  AnimalFood,
+  KeeperWages,
   COUNT,
 }
 
@@ -94,6 +98,8 @@ export interface EconomyInputs {
   /** Remaining rating penalty after monthly decay, in points. */
   drowningCasualtyPenalty: number;
   fatalRideCrashPenalty: number;
+  /** Rating and attendance contribution of viewable exhibits. */
+  zooAppeal?: number;
 }
 
 export interface Ledger {

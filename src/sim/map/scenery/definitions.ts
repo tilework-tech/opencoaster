@@ -50,6 +50,10 @@ export const enum SceneryItem {
   // W4 maze scenery (9000–9099).
   MazeHedge = 9000,
 
+  // Z6 viewing scenery.
+  ExhibitInfoSign = 9200,
+  DonationBox = 9201,
+
   SavannaAcacia = 10000,
   BroadleafFern = 10001,
   TundraWillow = 10002,

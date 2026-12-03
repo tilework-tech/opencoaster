@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createBalancePark } from './balance-park';
 import { TICKS_PER_MONTH } from '../src/sim/economy/calendar';
 import { GENERATION_ROLL_RANGE } from '../src/sim/economy/guest-generation';
-import { parkRatingBreakdown, RATING_BASE } from '../src/sim/economy/park-rating';
+import {
+  parkRatingBreakdown,
+  RATING_BASE,
+  ratingFactorValues,
+} from '../src/sim/economy/park-rating';
 
 const MONTHS = 6;
 const LONG_RUN_TIMEOUT_MS = 60_000;
@@ -82,10 +86,7 @@ describe('reference park trajectory over six months', () => {
   it('computes the final rating from the RCT2 factors of the published inputs', () => {
     const l = run.world.economy;
     const factors = parkRatingBreakdown(run.world.guests.count, l.inputs, RATING_BASE);
-    const names = Object.keys(factors).filter((k) => k !== 'raw' && k !== 'total' && k !== 'base');
-    expect(names.reduce((sum, k) => sum + factors[k as keyof typeof factors], factors.base)).toBe(
-      factors.raw,
-    );
+    expect(ratingFactorValues(factors).reduce((sum, value) => sum + value, 0)).toBe(factors.raw);
     expect(Math.abs(l.parkRating - factors.total)).toBeLessThan(250);
   });
 });

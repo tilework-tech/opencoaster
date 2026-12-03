@@ -303,6 +303,14 @@ describe('render snapshot', () => {
     expect(snapshot.economy.guestProbability).toBe(450);
     expect(snapshot.economy.suggestedGuestMax).toBe(100);
     expect(snapshot.economy.rideValueForMoney).toBe(900);
+
+    world.scenario.zoo = { enabled: true };
+    world.economy.inputs.zooAppeal = 180;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.economy.ratingFactors.at(-1)).toBe(180);
+    delete world.economy.inputs.zooAppeal;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.economy.ratingFactors.at(-1)).toBe(0);
   });
 
   it('publishes whether each tile allows construction', () => {

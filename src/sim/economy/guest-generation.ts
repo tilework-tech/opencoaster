@@ -78,6 +78,7 @@ export function suggestedGuestMaximum(world: World): number {
         ? DEFAULT_SHOP_BONUS
         : DEFAULT_ATTRACTION_BONUS);
   }
+  if (world.scenario.zoo?.enabled) total += world.economy.inputs.zooAppeal ?? 0;
   return Math.min(MAX_SUGGESTED_GUESTS, total);
 }
 
@@ -96,6 +97,7 @@ export function totalRideValueForMoney(world: World): number {
     if (perRide) value -= world.rides.cols.price[slot];
     if (value > 0) total += value * 2;
   }
+  if (world.scenario.zoo?.enabled) total += (world.economy.inputs.zooAppeal ?? 0) * 10;
   return total;
 }
 

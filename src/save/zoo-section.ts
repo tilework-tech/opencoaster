@@ -47,6 +47,8 @@ export function restoreZooSection(
       !metadata ||
       (metadata.name !== undefined && typeof metadata.name !== 'string') ||
       (metadata.quarantined !== undefined && typeof metadata.quarantined !== 'boolean') ||
+      (metadata.donationTotal !== undefined &&
+        (!Number.isSafeInteger(metadata.donationTotal) || metadata.donationTotal < 0)) ||
       (metadata.anchorTile !== undefined &&
         (!Number.isInteger(metadata.anchorTile) ||
           metadata.anchorTile < 0 ||

@@ -1,0 +1,78 @@
+import { ElementType, isBoardingGate, PathFlag } from '../map/tile-map';
+import type { TileMap } from '../map/tile-map';
+
+export const VIEW_RANGE = 5;
+const NO_TILES: readonly number[] = Object.freeze([]);
+
+/**
+ * Z1 supplies exhibit membership, the barrier catalog lookup and its wall revision.
+ * A new topology can either replace this index or call invalidate().
+ */
+export function createViewingIndex(
+  map: TileMap,
+  exhibitOf: (tile: number) => number,
+  canSeeThrough: (wall: number) => boolean,
+  wallVersion = () => map.pathVersion,
+) {
+  const byExhibit = new Map<number, number[]>();
+  let lastPathVersion = -1;
+  let lastWallVersion = -1;
+
+  function transparentWall(tile: number, dir: number, level: number): boolean {
+    for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
+      if (
+        map.elType[e] === ElementType.Wall &&
+        (map.elFlags[e] & 3) === dir &&
+        map.elBase[e] <= level &&
+        map.elClear[e] > level &&
+        canSeeThrough(e)
+      )
+        return true;
+    }
+    return false;
+  }
+
+  function rebuild() {
+    byExhibit.clear();
+    for (let tile = 0; tile < map.width * map.height; tile++) {
+      const path = viewingPath(map, tile);
+      if (path < 0 || exhibitOf(tile) !== 0) continue;
+      for (let dir = 0; dir < 4; dir++) {
+        const inside = map.neighbor(tile, dir);
+        if (inside < 0) continue;
+        const id = exhibitOf(inside);
+        if (id === 0) continue;
+        const level = map.pathEdgeHeight(path, dir);
+        if (level < 0) continue;
+        if (!transparentWall(tile, dir, level) && !transparentWall(inside, dir ^ 2, level))
+          continue;
+        const tiles = byExhibit.get(id);
+        if (!tiles) byExhibit.set(id, [tile]);
+        else if (tiles[tiles.length - 1] !== tile) tiles.push(tile);
+      }
+    }
+  }
+
+  return {
+    viewingTiles(id: number): readonly number[] {
+      const wall = wallVersion();
+      if (lastPathVersion !== map.pathVersion || lastWallVersion !== wall) {
+        rebuild();
+        lastPathVersion = map.pathVersion;
+        lastWallVersion = wall;
+      }
+      return byExhibit.get(id) ?? NO_TILES;
+    },
+    invalidate(): void {
+      lastPathVersion = -1;
+    },
+  };
+}
+
+/** Viewing tiles refer to ordinary paths on the lowest walk layer. */
+export function viewingPath(map: TileMap, tile: number): number {
+  const path = map.pathElement(tile, -1);
+  return path >= 0 && (map.elFlags[path] & PathFlag.Queue) === 0 && !isBoardingGate(map, path)
+    ? path
+    : -1;
+}

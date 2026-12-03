@@ -90,6 +90,16 @@ import { exceedsNauseaLimit, intensityCeilingOf, preferredIntensityOf } from './
 import { recountRideLines } from './ride-lines';
 import { WeatherKind } from '../weather/weather';
 import { updateGuestSurroundings } from './surroundings';
+import {
+  abortViewing,
+  aimForViewing,
+  approachViewing,
+  clearViewingGoal,
+  selectViewingDestination,
+  updateViewing,
+  viewingRoll,
+} from '../zoo/guest-viewing';
+import type { ViewingDestination } from '../zoo/guest-viewing';
 
 const UPDATE_STRIDE = GUEST_UPDATE_STRIDE;
 const GUEST_SPEED = 12;
@@ -338,9 +348,20 @@ function guestNode(world: World, slot: number, tile: number): number {
   return world.map.walkNode(tile, world.guests.cols.z[slot]);
 }
 
-function chooseRide(world: World, slot: number, tile: number): number {
+const viewingDestination: ViewingDestination = { tile: 0, exhibit: 0, score: 0 };
+
+function chooseAttraction(
+  world: World,
+  slot: number,
+  tile: number,
+  includeExhibits = false,
+): number {
   let selected = -1;
   let bestScore = 0;
+  if (includeExhibits) {
+    selectViewingDestination(world, slot, tile, guestNode(world, slot, tile), viewingDestination);
+    bestScore = viewingDestination.score;
+  }
   let tooIntense = false;
   let tooNauseous = false;
   let full = false;
@@ -358,7 +379,9 @@ function chooseRide(world: World, slot: number, tile: number): number {
     selected = ride;
   }
   if (selected < 0) {
-    if (tooIntense) recordThought(world, slot, GuestThought.TooIntense);
+    if (includeExhibits && viewingDestination.score > 0)
+      aimForViewing(world, slot, viewingDestination);
+    else if (tooIntense) recordThought(world, slot, GuestThought.TooIntense);
     else if (tooNauseous) recordThought(world, slot, GuestThought.TooNauseous);
     else if (full) recordThought(world, slot, GuestThought.QueueTooLong);
     else if (tooExpensive) recordThought(world, slot, GuestThought.BadValue);
@@ -442,7 +465,7 @@ function feelsLikeSouvenir(world: World, slot: number): boolean {
   return (Math.imul(mix ^ (mix >>> 16), 0x45d9f3b) >>> 8) % SOUVENIR_URGE_ONE_IN === 0;
 }
 
-/** Picks what a wandering guest heads for next: a need first, then a ride. */
+/** Picks what a wandering guest heads for next: a need first, then an attraction. */
 function chooseDestination(world: World, slot: number, tile: number): number {
   const g = world.guests.cols;
   if (isLost(world, slot)) {
@@ -489,7 +512,7 @@ function chooseDestination(world: World, slot: number, tile: number): number {
       const stall = nearestStall(world, slot, tile, 'souvenir');
       if (stall >= 0) return stall;
     }
-    return chooseRide(world, slot, tile);
+    return chooseAttraction(world, slot, tile, world.scenario.zoo?.enabled === true);
   }
   return -1;
 }
@@ -1066,6 +1089,11 @@ function thinkAboutNeeds(world: World, slot: number): void {
 /** The junction memory of the guest being stepped, loaded from and saved back to its columns. */
 const memory = createJunctionMemory();
 
+// Navigation occasionally breaks ties. Viewing routes use a per-step hash to avoid changing the
+// random stream used by arrivals, weather, ride behavior and the rest of the simulation.
+let viewingDirectionSeed = 0;
+const viewingNavigation = { int: (count: number) => viewingDirectionSeed % count };
+
 /** Walks one step toward `target` (or wanders when negative). Returns false if no step exists. */
 function stepToward(
   world: World,
@@ -1073,6 +1101,7 @@ function stepToward(
   tile: number,
   target: number,
   nav: NavOptions,
+  rng: Pick<World['rng'], 'int'> = world.rng,
 ): boolean {
   const g = world.guests.cols;
   nav.fromDir = g.heading[slot] > 3 ? DIR_NONE : g.heading[slot];
@@ -1086,7 +1115,7 @@ function stepToward(
     memory.slots[2] = g.pathHistory2[slot];
     memory.slots[3] = g.pathHistory3[slot];
   }
-  const dir = nextDirection(world, guestNode(world, slot, tile), target, world.rng, nav);
+  const dir = nextDirection(world, guestNode(world, slot, tile), target, rng, nav);
   if (target >= 0) {
     g.navGoal[slot] = memory.goal;
     g.pathCursor[slot] = memory.cursor;
@@ -1101,6 +1130,17 @@ function stepToward(
   return true;
 }
 
+function walkToViewing(world: World, slot: number, tile: number, nav: NavOptions): boolean {
+  const g = world.guests.cols;
+  const target = approachViewing(world, slot, guestNode(world, slot, tile));
+  if (target < 0) return false;
+  if (g.state[slot] === GuestState.Viewing) return true;
+  viewingDirectionSeed = viewingRoll(world, slot, g.viewingExhibit[slot], world.tick);
+  if (stepToward(world, slot, tile, target, nav, viewingNavigation)) return true;
+  abortViewing(world, slot);
+  return false;
+}
+
 /**
  * Checks run each time a guest reaches a tile centre: feeling lost after a long aimless walk,
  * giving up on a ride it cannot find, and failing to find the way out.
@@ -1112,16 +1152,24 @@ function checkWayfinding(world: World, slot: number): void {
 }
 
 /**
- * Idle check for a wandering guest. One who has waited five periods without riding and has no
- * ride to choose is bored and leaves; otherwise a guest short of energy, happiness or cash leaves
+ * Idle check for a wandering guest. One who has gone five periods without a visit and has no
+ * attraction to choose is bored and leaves; otherwise a guest short of energy, happiness or cash leaves
  * on about one check in twenty.
  */
 function decideToLeave(world: World, slot: number): boolean {
   const g = world.guests.cols;
-  if (g.state[slot] !== GuestState.Wandering) return false;
-  if (g.ridesTaken[slot] === 0 && g.visitTicks[slot] >= LEAVE_CHECK_TICKS) {
+  if (g.state[slot] !== GuestState.Wandering || g.viewingGoal[slot] > 0) return false;
+  if (
+    g.ridesTaken[slot] === 0 &&
+    g.exhibitsSeen[slot] === 0 &&
+    g.visitTicks[slot] >= LEAVE_CHECK_TICKS
+  ) {
     const tile = world.map.index(g.x[slot] >> 8, g.y[slot] >> 8);
-    const firstRide = g.targetRide[slot] >= 0 ? g.targetRide[slot] : chooseRide(world, slot, tile);
+    const firstRide =
+      g.targetRide[slot] >= 0
+        ? g.targetRide[slot]
+        : chooseAttraction(world, slot, tile, world.scenario.zoo?.enabled === true);
+    if (g.viewingGoal[slot] > 0) return false;
     if (firstRide < 0) {
       g.happinessTarget[slot] = Math.max(0, g.happinessTarget[slot] - 128);
       startLeaving(world, slot);
@@ -1150,6 +1198,7 @@ function beginLeaving(world: World, slot: number): void {
   if (g.state[slot] !== GuestState.Leaving) g.lostCountdown[slot] = LEAVING_COUNTDOWN;
   g.state[slot] = GuestState.Leaving;
   clearDestination(world, slot);
+  if (g.viewingGoal[slot] > 0) clearViewingGoal(world, slot);
 }
 
 /** Returns true when the guest has left the park and should be despawned. */
@@ -1260,6 +1309,10 @@ function updateGuest(world: World, slot: number, nav: NavOptions): boolean {
 
   const map = world.map;
   const tile = map.index(g.x[slot] >> 8, g.y[slot] >> 8);
+  if (state === GuestState.Viewing) {
+    updateViewing(world, slot, guestNode(world, slot, tile));
+    return false;
+  }
 
   if (state === GuestState.Leaving) {
     if (!atTileCentre(world, slot)) {
@@ -1284,10 +1337,19 @@ function updateGuest(world: World, slot: number, nav: NavOptions): boolean {
   if (g.restCooldown[slot] > 0)
     g.restCooldown[slot] = Math.max(0, g.restCooldown[slot] - UPDATE_STRIDE);
 
+  if (world.scenario.zoo?.enabled) {
+    if (g.viewingCooldown[slot] > 0)
+      g.viewingCooldown[slot] = Math.max(0, g.viewingCooldown[slot] - UPDATE_STRIDE);
+    if (g.viewingGoal[slot] > 0)
+      g.viewingTicks[slot] = Math.max(0, g.viewingTicks[slot] - UPDATE_STRIDE);
+  }
+
   if (!atTileCentre(world, slot)) {
     walkOn(world, slot);
     return false;
   }
+
+  if (g.viewingGoal[slot] > 0 && walkToViewing(world, slot, tile, nav)) return false;
 
   if (g.container[slot] !== Container.None && useBin(world, g.x[slot] >> 8, g.y[slot] >> 8))
     g.container[slot] = Container.None;
@@ -1313,6 +1375,7 @@ function updateGuest(world: World, slot: number, nav: NavOptions): boolean {
   if (ride < 0) {
     ride = chooseDestination(world, slot, tile);
     if (ride >= 0) setDestination(world, slot, ride);
+    else if (g.viewingGoal[slot] > 0 && walkToViewing(world, slot, tile, nav)) return false;
     else if (g.benchGoal[slot] > 0) {
       walkToBench(world, slot, tile, nav);
       return false;

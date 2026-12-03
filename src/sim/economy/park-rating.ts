@@ -68,6 +68,7 @@ export interface ParkRatingBreakdown {
   rideVariety: number;
   litter: number;
   casualties: number;
+  zooAppeal?: number;
   /** Sum of the factors before clamping to 0..999. */
   raw: number;
   total: number;
@@ -84,10 +85,11 @@ export const RATING_FACTOR_LABELS = [
   'Ride variety',
   'Litter',
   'Casualties',
+  'Zoo appeal',
 ] as const;
 
 export function ratingFactorValues(b: ParkRatingBreakdown): number[] {
-  return [
+  const values = [
     b.base,
     b.guests,
     b.happiness,
@@ -98,6 +100,8 @@ export function ratingFactorValues(b: ParkRatingBreakdown): number[] {
     b.litter,
     b.casualties,
   ];
+  if (b.zooAppeal !== undefined) values.push(b.zooAppeal);
+  return values;
 }
 
 function rideMixFactor(inputs: EconomyInputs): number {
@@ -146,6 +150,7 @@ export function parkRatingBreakdown(
   const litter = 0 - Math.min(LITTER_CAP, inputs.litter) * LITTER_PENALTY_EACH;
   const typedCasualties = inputs.drowningCasualtyPenalty + inputs.fatalRideCrashPenalty;
   const casualties = 0 - Math.min(CASUALTY_PENALTY_CAP, typedCasualties + inputs.casualties * 100);
+  const zooAppeal = inputs.zooAppeal ?? 0;
   const raw =
     base +
     guestFactor +
@@ -155,7 +160,8 @@ export function parkRatingBreakdown(
     rideMix +
     rideVariety +
     litter +
-    casualties;
+    casualties +
+    zooAppeal;
   return {
     base,
     guests: guestFactor,
@@ -166,6 +172,7 @@ export function parkRatingBreakdown(
     rideVariety,
     litter,
     casualties,
+    ...(inputs.zooAppeal !== undefined ? { zooAppeal } : {}),
     raw,
     total: Math.min(MAX_RATING, Math.max(0, raw)),
   };

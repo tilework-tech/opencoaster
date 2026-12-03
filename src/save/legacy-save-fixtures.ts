@@ -2,7 +2,11 @@ import { HISTORY_MONTHS, LEGACY_LEDGER_CATEGORY_COUNT } from '../sim/economy/led
 import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
 import { Simulation } from '../sim/core/simulation';
 import type { World } from '../sim/core/world';
-import { GUEST_ITEM_COLUMNS, GUEST_REST_COLUMNS } from '../sim/guests/guest-store';
+import {
+  GUEST_ITEM_COLUMNS,
+  GUEST_REST_COLUMNS,
+  GUEST_ZOO_SCHEMA,
+} from '../sim/guests/guest-store';
 import { STAFF_STAT_COLUMNS } from '../sim/staff/staff-store';
 import { sceneryStylesMigration } from './migrations/v38-scenery-styles';
 import { testMetricsMigration } from './migrations/v39-test-metrics';
@@ -11,6 +15,7 @@ import { vehicleAttachmentMigration } from './migrations/v40-vehicle-attachments
 import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
 import { rideMusicMigration } from './migrations/v43-ride-music';
+import { guestViewingMigration } from './migrations/v45-guest-viewing';
 import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
@@ -28,6 +33,12 @@ export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
 /** Train swing, spin and holding-brake columns absent before version 40. */
 export function vehicleAttachmentVersionColumns(world: World): ArrayBufferView[] {
   return VEHICLE_COLUMNS_ADDED_IN_V40.map((name) => world.vehicles.cols[name]);
+}
+
+export function guestViewingVersionColumns(world: World): ArrayBufferView[] {
+  return (Object.keys(GUEST_ZOO_SCHEMA) as (keyof typeof GUEST_ZOO_SCHEMA)[]).map(
+    (column) => world.guests.cols[column],
+  );
 }
 
 /** Columns that saves before version 32 did not store: guest sight memory and staff activity, plus everything newer. */
@@ -111,6 +122,7 @@ export function withoutColumns(
     ...newWorld.track.rideTables(),
   ];
   const additions = [
+    ...(version < guestViewingMigration.version ? guestViewingVersionColumns(newWorld) : []),
     ...(version < 15
       ? [
           newWorld.guests.cols.litterMemory,
@@ -198,6 +210,8 @@ export function withoutColumns(
     }
     offset += view.byteLength;
   }
+  // Z0 appended an optional zoo section beyond the ordinary columns listed in views.
+  if (header.zoo) kept.push(body.subarray(offset));
   const bodyBytes = kept.reduce((n, part) => n + part.byteLength, 0);
   const out = new Uint8Array(8 + encoded.length + bodyBytes);
   out.set(current.subarray(0, 8));
