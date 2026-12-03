@@ -1,5 +1,6 @@
 import { TILE_SHIFT } from '../core/constants';
 import type { World } from '../core/world';
+import { AnimalNews, reportAnimalNews } from './animal-news';
 import { AnimalFlag } from './animal-store';
 import type { HabitatBand, HabitatComposition } from './habitat';
 import { SPECIES_BY_ID } from './species';
@@ -154,6 +155,7 @@ export class AnimalWelfare {
         (cols.health[slot] < 120 && animalRoll(world.seed, world.tick, id, 0x13c62b5) % 16 === 0))
     ) {
       cols.flags[slot] |= AnimalFlag.Sick;
+      reportAnimalNews(world, id, AnimalNews.Sickness, `${species.name} #${id + 1} is sick.`);
     } else if (sick && cols.health[slot] > 175) {
       cols.flags[slot] &= ~AnimalFlag.Sick;
     }

@@ -177,6 +177,7 @@ describe('zoo animal commands and simulation', () => {
     cols.happiness[0] = 0;
     stepAnimals(sim, 513);
     expect(cols.flags[0] & AnimalFlag.Sick).toBeTruthy();
+    expect(sim.world.economy.parkNews.some((item) => /sick/i.test(item.text))).toBe(true);
     stepAnimals(sim, 4096);
     expect(sim.world.animals.isAlive(id)).toBe(false);
     expect(sim.world.economy.parkNews.some((item) => /died/i.test(item.text))).toBe(true);
