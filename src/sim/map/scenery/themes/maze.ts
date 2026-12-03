@@ -12,7 +12,7 @@ export const MAZE_SCENERY: readonly SceneryDefinition[] = [
     removalPriceCents: 0,
     height: 2,
     width: 34,
-    wall: true,
+    edgeWall: true,
     rideOnly: true,
   },
 ];

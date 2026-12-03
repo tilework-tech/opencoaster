@@ -1,3 +1,6 @@
+import { COASTER_FAMILIES } from '../../src/render/coaster-art';
+import { PATH_RAILINGS } from '../../src/sim/map/styles';
+import type { PathRailing } from '../../src/sim/map/styles';
 import { alignFrames, writeSpriteDef } from './output';
 import type { SpriteDef } from './output';
 import { TILE_W, renderMesh } from './raster';
@@ -32,10 +35,12 @@ import {
 import type { Mesh } from './mesh';
 import { FACILITY_MODELS } from './models/facilities';
 import { parkEntranceMesh } from './models/park-entrance';
-import { STATION_CATEGORIES, stationHutMesh } from './models/stations';
+import { STATION_CATEGORIES, stationHutMesh, themedStationHutMesh } from './models/stations';
+import { STATION_STYLES } from '../../src/sim/rides/station-styles';
 import { cactusTreeMesh, palmTreeMesh } from './models/trees';
 import { flowerBedMesh } from './models/flower-bed';
 import { SCENERY_MODELS } from './models/scenery';
+import { worldSceneryAnimation } from './models/scenery-themes/world';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { shrubMesh } from './models/shrub';
 import { wallMesh } from './models/walls';
@@ -126,17 +131,21 @@ function hex2(value: number): string {
 
 function pathSprites(): SpriteDef[] {
   const out: SpriteDef[] = [];
-  for (const style of PATH_STYLES) {
+  for (const key of [...PATH_STYLES, 'queue-bare'] as const) {
+    const style = key === 'queue-bare' ? 'queue' : key;
+    const bare = key === 'queue-bare' ? true : undefined;
     for (let mask = 0; mask < 16; mask++)
       out.push({
-        key: `paths/${style}/connection-${hex2(mask)}`,
-        frames: [renderMesh(pathMesh({ style, mask }), { outline: false })],
+        key: `paths/${key}/connection-${hex2(mask)}`,
+        frames: [renderMesh(pathMesh({ style, mask, bare }), { outline: false })],
         footprint: ONE_TILE,
       });
     for (let direction = 0; direction < 4; direction++)
       out.push({
-        key: `paths/${style}/ramp-${direction}`,
-        frames: [renderMesh(pathMesh({ style, mask: 0, slope: direction }), { outline: false })],
+        key: `paths/${key}/ramp-${direction}`,
+        frames: [
+          renderMesh(pathMesh({ style, mask: 0, slope: direction, bare }), { outline: false }),
+        ],
         footprint: ONE_TILE,
       });
   }
@@ -164,6 +173,20 @@ function pathSprites(): SpriteDef[] {
       frames: [renderMesh(queueRailMesh(direction), { outline: false })],
       footprint: ONE_TILE,
     });
+  for (const [railing, { key }] of PATH_RAILINGS.entries()) {
+    for (let edge = 0; edge < 4; edge++) {
+      for (const slope of [undefined, (edge + 1) & 3, (edge + 3) & 3]) {
+        const suffix = slope === undefined ? '' : `-ramp-${slope}`;
+        out.push({
+          key: `paths/rail/${key}/edge-${edge}${suffix}`,
+          frames: [
+            renderMesh(queueRailMesh(edge, railing as PathRailing, slope), { outline: false }),
+          ],
+          footprint: ONE_TILE,
+        });
+      }
+    }
+  }
   return out;
 }
 
@@ -301,8 +324,7 @@ function stationSprites(): SpriteDef[] {
   const combinations: { category: RideCategory; family: string }[] = [];
   for (const category of STATION_CATEGORIES) {
     if (category === 'coaster') {
-      for (const family of ['wood', 'steel', 'junior', 'mouse'])
-        combinations.push({ category, family });
+      for (const family of COASTER_FAMILIES) combinations.push({ category, family });
     } else combinations.push({ category, family: '' });
   }
   for (const { category, family } of combinations) {
@@ -325,6 +347,19 @@ function stationSprites(): SpriteDef[] {
             ],
             footprint: ONE_TILE,
           });
+  }
+  for (const style of STATION_STYLES) {
+    if (!style.sprite) continue;
+    for (const part of ['entrance', 'exit'] as const) {
+      const mesh = physicalToLevels(themedStationHutMesh(style.id, part));
+      for (let facing = 0; facing < 4; facing++)
+        for (let view = 0; view < 4; view++)
+          out.push({
+            key: `rides/stations/${style.sprite}/${part}/facing-${facing}/view-${view}`,
+            frames: [renderMesh(rotateMesh(mesh, (facing + 3 + view) & 3))],
+            footprint: ONE_TILE,
+          });
+    }
   }
   return out;
 }
@@ -374,13 +409,17 @@ function shrubSprites(): SpriteDef[] {
 }
 
 function decorationSprites(): SpriteDef[] {
-  return SCENERY_CATALOG.filter((item) => item.native).flatMap((item) =>
-    Array.from({ length: 4 }, (_, view) => ({
+  return SCENERY_CATALOG.filter((item) => item.native).flatMap((item) => {
+    const frames = worldSceneryAnimation(item) ?? [SCENERY_MODELS[item.sprite]!()];
+    const footprint = item.footprint
+      ? { width: item.footprint[0], height: item.footprint[1] }
+      : ONE_TILE;
+    return Array.from({ length: 4 }, (_, view) => ({
       key: `scenery/${item.sprite}/view-${view}`,
-      frames: [renderMesh(rotateMesh(physicalToLevels(SCENERY_MODELS[item.sprite]!()), view))],
-      footprint: ONE_TILE,
-    })),
-  );
+      frames: frames.map((mesh) => renderMesh(rotateMesh(physicalToLevels(mesh), view))),
+      footprint,
+    }));
+  });
 }
 
 function wallSprites(): SpriteDef[] {
@@ -533,15 +572,16 @@ function transportTrackCellSprites(style: string, piece: TrackPieceDef, local: M
 export function transportSprites(): SpriteDef[] {
   const out: SpriteDef[] = [];
   for (const transport of TRANSPORT_STYLES) {
-    for (const piece of TRANSPORT_PIECES)
+    for (const piece of transport.pieces ?? TRANSPORT_PIECES)
       out.push(...transportTrackCellSprites(transport.style, piece, transport.track(piece)));
     for (const pitch of ['flat', 'up25', 'up60', 'down25', 'down60'] as const)
       for (let heading = 0; heading < 8; heading++)
-        out.push({
-          key: `vehicles/${transport.style}/car/${pitch}/heading-${heading}`,
-          frames: [renderMesh(transport.car(heading, pitch))],
-          footprint: ONE_TILE,
-        });
+        for (let variant = 0; variant < (transport.variants ?? 1); variant++)
+          out.push({
+            key: `vehicles/${transport.style}/car${transport.variants ? `/variant-${variant}` : ''}/${pitch}/heading-${heading}`,
+            frames: [renderMesh(transport.car(heading, pitch, variant))],
+            footprint: ONE_TILE,
+          });
   }
   return out;
 }

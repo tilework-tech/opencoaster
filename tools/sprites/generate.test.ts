@@ -3,7 +3,7 @@ import { FLOWER_BED_LIFT_PX } from './models/flower-bed';
 import { describe, expect, it } from 'vitest';
 import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
 import { facilitySpriteKey, rideSpriteName } from '../../src/render/world-art';
-import { TRACK_ARTS, artPieces } from '../../src/render/coaster-art';
+import { COASTER_FAMILIES, TRACK_ARTS, artPieces } from '../../src/render/coaster-art';
 import { buildSprites, rideFitScale } from './generate';
 import { alignFrames } from './output';
 import { TRANSPARENT } from './raster';
@@ -422,7 +422,7 @@ describe('generated sprite catalogue', () => {
   });
 
   it('has support segments, quarter caps and a base for every family in 4 rotations', () => {
-    for (const family of ['wood', 'steel', 'junior', 'mouse'])
+    for (const family of COASTER_FAMILIES)
       for (const part of ['column', 'cap1', 'cap2', 'cap3', 'base'])
         for (let view = 0; view < 4; view++)
           expect(sprites.has(`rides/coaster/${family}/support-${part}/view-${view}`)).toBe(true);
@@ -434,10 +434,7 @@ describe('generated sprite catalogue', () => {
       'rides/flat/stations/thrill',
       'transport/stations/water',
       'transport/stations/transport',
-      'rides/coaster/wood/stations',
-      'rides/coaster/steel/stations',
-      'rides/coaster/junior/stations',
-      'rides/coaster/mouse/stations',
+      ...COASTER_FAMILIES.map((family) => `rides/coaster/${family}/stations`),
     ];
     for (const group of groups)
       for (const part of ['entrance', 'exit'])
@@ -477,7 +474,7 @@ describe('generated sprite catalogue', () => {
     }
   });
 
-  it('renders visible riders above every coaster car family', () => {
+  it('keeps the baked riders in the original four coaster car sprites', () => {
     for (const family of ['wood', 'steel', 'junior', 'mouse']) {
       const car = sprites.get(`rides/coaster/${family}/vehicles/car/flat/level/heading-0`);
       expect(car, family).toBeDefined();
@@ -499,7 +496,7 @@ describe('generated sprite catalogue', () => {
   });
 
   it('has cars at 8 headings for every pitch and bank class of every family', () => {
-    for (const family of ['wood', 'steel', 'junior', 'mouse'])
+    for (const family of COASTER_FAMILIES)
       for (const pitch of ['down90', 'down60', 'down25', 'flat', 'up25', 'up60', 'up90'])
         for (const bank of ['level', 'left', 'right', 'inverted'])
           for (let heading = 0; heading < 8; heading++)
@@ -677,27 +674,34 @@ describe('generated sprite catalogue', () => {
   });
 
   it('generates transport track and vehicle keys matching the runtime family names', () => {
-    for (const { style } of TRANSPORT_STYLES) {
-      expect(sprites.has(`track/${style}/flat/view-0/cell-0`), style).toBe(true);
-      expect(sprites.has(`vehicles/${style}/car/flat/heading-0`), style).toBe(true);
+    for (const { style, pieces, variants } of TRANSPORT_STYLES) {
+      expect(sprites.has(`track/${style}/${pieces?.[0].name ?? 'flat'}/view-0/cell-0`), style).toBe(
+        true,
+      );
+      for (let i = 0; i < (variants ?? 1); i++)
+        expect(
+          sprites.has(`vehicles/${style}/car${variants ? `/variant-${i}` : ''}/flat/heading-0`),
+          style,
+        ).toBe(true);
     }
   });
 
   it('draws the small turns used by normal transport circuits', () => {
-    for (const { style } of TRANSPORT_STYLES)
+    for (const { style, pieces } of TRANSPORT_STYLES)
       for (const turn of ['smallLeft', 'smallRight'])
-        for (let view = 0; view < 4; view++) {
-          const keys = [...sprites.keys()].filter((key) =>
-            key.startsWith(`track/${style}/${turn}/view-${view}/`),
-          );
-          expect(keys.length, `${style} ${turn} view ${view} keys`).toBeGreaterThan(0);
-          for (const key of keys)
-            for (const [frameIndex, frame] of sprites.get(key)!.frames.entries())
-              expect(
-                frame.pixels.some((pixel) => pixel !== TRANSPARENT),
-                `${key} frame ${frameIndex}`,
-              ).toBe(true);
-        }
+        if (!pieces || pieces.some((piece) => piece.name === turn))
+          for (let view = 0; view < 4; view++) {
+            const keys = [...sprites.keys()].filter((key) =>
+              key.startsWith(`track/${style}/${turn}/view-${view}/`),
+            );
+            expect(keys.length, `${style} ${turn} view ${view} keys`).toBeGreaterThan(0);
+            for (const key of keys)
+              for (const [frameIndex, frame] of sprites.get(key)!.frames.entries())
+                expect(
+                  frame.pixels.some((pixel) => pixel !== TRANSPARENT),
+                  `${key} frame ${frameIndex}`,
+                ).toBe(true);
+          }
   });
 
   it('keeps the water pattern to a few low-contrast ripple shades', () => {

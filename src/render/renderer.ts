@@ -9,6 +9,8 @@ export interface MapData {
   entranceY?: number;
   heights: Uint8Array;
   surface: Uint8Array;
+  /** Persisted terrain material and cliff-edge appearance below paths and water. */
+  terrain?: Uint8Array;
   slope: Uint8Array;
   waterLevel?: Uint8Array;
   ownership?: Uint8Array;
@@ -16,6 +18,7 @@ export interface MapData {
   pathCount?: number;
   sceneryElements?: Int32Array;
   sceneryCount?: number;
+  scenerySignText?: Readonly<Record<number, string>>;
 }
 
 /**
@@ -29,7 +32,7 @@ export interface PathPieceGhost {
   level: number;
   /** PathFlag bits: connections, queue, and slope with its direction. */
   flags: number;
-  /** Index into the footpath surfaces: tarmac, crazy paving, dirt. */
+  /** Packed footpath surface and railing appearance. */
   surface: number;
   tone: 'ok' | 'refused';
 }

@@ -57,6 +57,18 @@ export interface SceneryDefinition {
   removalPriceCents: number;
   height: number;
   width: number;
+  /** Tile dimensions measured from the anchor before rotation. */
+  footprint?: readonly [number, number];
+  /** Occupies one edge, with the rotation selecting the edge. */
+  edgeWall?: true;
+  /** Can be set above the ground and other construction. */
+  roof?: true;
+  /** Accepts a player-written label. */
+  sign?: true;
+  /** Theme ID used for browsing sets and scenario research. */
+  theme?: string;
+  /** Native sprite has animation frames. */
+  animated?: true;
   /** One-line description shown as the menu tooltip. */
   blurb: string;
   /**
@@ -66,8 +78,6 @@ export interface SceneryDefinition {
   native?: true;
   /** The placement rotation turns the model; otherwise the piece looks the same at every rotation. */
   directional?: true;
-  /** Stands on one tile edge (`elFlags` holds the edge) rather than filling the tile. */
-  wall?: true;
   /** Part of a ride, placed and removed only by that ride's own tools. */
   rideOnly?: true;
 }

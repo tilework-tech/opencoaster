@@ -13,6 +13,11 @@ import { RideType } from './ride-types';
 import { refreshQueueIndex } from './queue-lines';
 import { DEFAULT_GUEST_OPTS, DIR_E, DIR_NONE, isReachable, nextDirection } from '../pathfinding';
 import type { World } from '../core/world';
+import { QueueLink, queueLinks } from '../map/paths';
+import { placeScenery, removeScenery } from '../map/scenery';
+import type { SceneryItem } from '../map/scenery';
+
+const themedWall = 1002 as SceneryItem;
 
 /** Ride covering (10..12, 2..4) entered from (11, 5) along a queue running west to (9, 5), exit at (13, 4). */
 function parkWithQueue(): { w: World; slot: number } {
@@ -38,6 +43,39 @@ describe('queue lines', () => {
     expect(q.tiles[slot]).toBe(2);
     expect(q.openTile[slot]).toBe(T(w, 9, 5));
     expect(q.joinTile[slot]).toBe(T(w, 8, 5));
+  });
+
+  it('blocks a linked queue only at the wall level and restores it when the lower wall is removed', () => {
+    const { w, slot } = parkWithQueue();
+    const map = w.map;
+    const open = T(w, 9, 5);
+    const ground = map.heights[open];
+    expect(placeScenery(map, 10, 5, themedWall, 2, ground + 4)).toBe(true);
+    refreshQueueIndex(w);
+    expect(w.queues.joinTile[slot]).toBe(T(w, 8, 5));
+
+    expect(placeScenery(map, 10, 5, themedWall, 2, ground)).toBe(true);
+    refreshQueueIndex(w);
+    expect(w.queues.owner[open]).toBe(-1);
+    expect(w.queues.joinTile[slot]).toBe(-1);
+    expect(queueLinks(map, open)).toBe(QueueLink.OpenEnd);
+
+    expect(removeScenery(map, 10, 5, 2, false, ground)).toBe(themedWall);
+    refreshQueueIndex(w);
+    expect(w.queues.owner[open]).toBe(slot);
+    expect(w.queues.joinTile[slot]).toBe(T(w, 8, 5));
+    expect(queueLinks(map, open)).toBe(QueueLink.Entrance | QueueLink.OpenEnd);
+  });
+
+  it('prevents a queue from opening through a wall on its ordinary approach', () => {
+    const { w, slot } = parkWithQueue();
+    const map = w.map;
+    const open = T(w, 9, 5);
+    expect(placeScenery(map, 8, 5, themedWall, 0)).toBe(true);
+    refreshQueueIndex(w);
+    expect(w.queues.owner[open]).toBe(slot);
+    expect(w.queues.joinTile[slot]).toBe(-1);
+    expect(queueLinks(map, open)).toBe(QueueLink.Entrance);
   });
 
   it('are not part of the walking network', () => {

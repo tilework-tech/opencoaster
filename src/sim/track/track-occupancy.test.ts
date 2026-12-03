@@ -1,3 +1,4 @@
+import { SCENERY_BY_ID } from '../map/scenery';
 import { describe, expect, it } from 'vitest';
 import { World } from '../core/world';
 import { ElementType, OWNED } from '../map/tile-map';
@@ -17,6 +18,7 @@ describe('track placement against rides', () => {
     materializeAmbientTrees(world);
     let treeX = -1;
     let treeY = -1;
+    let treeName = '';
     for (let y = 2; y < world.map.height - 2 && treeX < 0; y++)
       for (let x = 2; x < world.map.width - 2 && treeX < 0; x++) {
         const tile = world.map.index(x, y);
@@ -28,6 +30,7 @@ describe('track placement against rides', () => {
           if (world.map.elType[element] === ElementType.SmallScenery) {
             treeX = x;
             treeY = y;
+            treeName = SCENERY_BY_ID[world.map.elData[element]].name;
             break;
           }
       }
@@ -47,7 +50,7 @@ describe('track placement against rides', () => {
     });
 
     expect(result).toBe(TrackResult.Blocked);
-    expect(world.track.lastBlockerName).toBe(`Scenery at (${treeX}, ${treeY})`);
+    expect(world.track.lastBlockerName).toBe(`${treeName} at (${treeX}, ${treeY})`);
   });
 
   it('refuses track through any tile of the Merry-Go-Round footprint', () => {

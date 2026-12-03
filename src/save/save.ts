@@ -34,6 +34,7 @@ import { normalizeStallFronts } from '../sim/rides/stall-front';
 import { repairSavedRideTrains } from '../sim/vehicles/ride-trains';
 import { purgeExteriorMess } from '../sim/guests/park-interior';
 import { rebuildSeatOwners } from '../sim/guests/benches';
+import { cleanScenerySignText, isSceneryAnchor, SCENERY_BY_ID } from '../sim/map/scenery';
 
 export { SAVE_VERSION } from './migrations';
 export { summarizeSave } from './header';
@@ -343,6 +344,9 @@ export function serialize(world: World): Uint8Array {
     umbrellas: Array.from(world.umbrellas),
     grounds: Array.from(world.grounds),
     staffNames: Object.fromEntries(world.staffNames),
+    ...(world.map.scenerySignText.size > 0
+      ? { scenerySignText: Array.from(world.map.scenerySignText).sort(([a], [b]) => a - b) }
+      : {}),
     track: {
       pieces: {
         capacity: world.track.pieces.capacity,
@@ -570,6 +574,24 @@ export function deserialize(bytes: Uint8Array): World {
       : parseRestrictions(header.scenario.restrictions);
   if (header.park) Object.assign(world.park, header.park);
   runSaveMigrations(header.version, 'park', world);
+  const { map } = world;
+  if (Array.isArray(header.scenerySignText)) {
+    for (const entry of header.scenerySignText) {
+      if (!Array.isArray(entry)) continue;
+      const [element, rawText] = entry;
+      if (
+        Number.isInteger(element) &&
+        element >= 0 &&
+        element < map.elementCapacity &&
+        isSceneryAnchor(map.elType[element], map.elFlags[element]) &&
+        SCENERY_BY_ID[map.elData[element]]?.sign &&
+        typeof rawText === 'string'
+      ) {
+        const text = cleanScenerySignText(rawText);
+        if (text) map.scenerySignText.set(element, text);
+      }
+    }
+  }
   purgeExteriorMess(world);
   rebuildSeatOwners(world);
   runSaveMigrations(header.version, 'seatOwners', world);

@@ -5,7 +5,8 @@ import type { SimClient } from '../../worker/sim-client';
 import { findRideIdAtTile, pickTrackPiece } from '../../input/object-picking';
 import type { CoasterPanel } from '../../ui/coaster-panel';
 import type { SceneryItem } from '../../sim/map/scenery';
-import { isWallScenery } from '../../sim/map/scenery';
+import { SCENERY_BY_ID, isWallScenery, sceneryFootprint } from '../../sim/map/scenery';
+import { elevatedSceneryBase } from './scenery-placement';
 import { nearestWallEdge } from '../../input/wall-edge';
 import { mazeWallCommand } from './maze/controller';
 import {
@@ -74,6 +75,8 @@ export interface ToolControllerDependencies {
   pathTool: PathTool;
   sceneryItem: () => SceneryItem;
   sceneryRotation: () => number;
+  sceneryHeight: () => number;
+  sceneryText: () => string;
   sceneryEdge: () => number | null;
   patrolStaffId: () => number | null;
   clearRideSetupNotice: () => void;
@@ -105,6 +108,8 @@ export function createToolController(deps: ToolControllerDependencies) {
     pathTool: deps.pathTool,
     sceneryItem: deps.sceneryItem,
     sceneryRotation: deps.sceneryRotation,
+    sceneryHeight: deps.sceneryHeight,
+    sceneryText: deps.sceneryText,
     patrolStaffId: deps.patrolStaffId,
   };
 
@@ -322,14 +327,16 @@ export function createToolController(deps: ToolControllerDependencies) {
       });
       popup.append(control);
     };
-    if (target.kind === 'scenery')
-      button('Remove', () => {
-        const scenery = deps.sim.map?.sceneryElements ?? [];
-        const offset = (target.sceneryIndex ?? -1) * 5;
-        const item = scenery[offset + 4] as SceneryItem | undefined;
-        const edge = item !== undefined && isWallScenery(item) ? scenery[offset + 3] : undefined;
-        deps.sim.command({ type: 'removeScenery', x: target.tileX, y: target.tileY, edge });
-      });
+    if (target.kind === 'scenery') {
+      const scenery = deps.sim.map?.sceneryElements ?? [];
+      const offset = (target.sceneryIndex ?? -1) * 5;
+      const item = scenery[offset + 4] as SceneryItem | undefined;
+      const edge = item !== undefined && isWallScenery(item) ? scenery[offset + 3] : undefined;
+      const z = scenery[offset + 2];
+      button('Remove', () =>
+        deps.sim.command({ type: 'removeScenery', x: target.tileX, y: target.tileY, edge, z }),
+      );
+    }
     if (target.kind === 'path-addition') {
       const flags = deps.sim.map?.pathElements?.[target.pathIndex! * 6 + 3] ?? 0;
       const addition = flags & 0x1000 ? 1 : flags & 0x2000 ? 2 : flags & 0x4000 ? 3 : 4;
@@ -448,6 +455,13 @@ export function createToolController(deps: ToolControllerDependencies) {
           y: tile.y,
           item: deps.sceneryItem(),
           rotation: wallDragEdge,
+          z: elevatedSceneryBase(
+            deps.sim.map,
+            tile.x,
+            tile.y,
+            deps.sceneryItem(),
+            deps.sceneryHeight(),
+          ),
         });
       if (wallDragTiles.size)
         deps.gameUi.setToolStatus(`Wall run placement requested · ${wallDragTiles.size} tiles.`);
@@ -483,7 +497,15 @@ export function createToolController(deps: ToolControllerDependencies) {
     const sceneryElements = map.sceneryElements ?? [];
     for (let item = 0; item < (map.sceneryCount ?? 0); item++) {
       const offset = item * 5;
-      if (sceneryElements[offset] === tile[0] && sceneryElements[offset + 1] === tile[1]) {
+      const definition = SCENERY_BY_ID[sceneryElements[offset + 4]];
+      if (
+        definition &&
+        sceneryFootprint(definition, sceneryElements[offset + 3]).some(
+          ([dx, dy]) =>
+            sceneryElements[offset] + dx === tile[0] &&
+            sceneryElements[offset + 1] + dy === tile[1],
+        )
+      ) {
         hasScenery = true;
         break;
       }

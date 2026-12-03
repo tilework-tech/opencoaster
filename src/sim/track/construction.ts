@@ -1,6 +1,8 @@
 import type { World } from '../core/world';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
-import { PIECES, PIECES_BY_ID } from './catalog';
+import { getHireRoute } from '../rides/boat-hire';
+import { rideCourse, submarineCourseIsWet } from '../rides/special-courses';
+import { PieceId, PIECES, PIECES_BY_ID } from './catalog';
 import { MAX_PIECES_PER_RIDE, MAX_TRACK_LEVEL, MAX_TRACK_RIDES } from './track-store';
 import { PieceFlag, PieceMode, TrackResult } from './track-types';
 import type { Bank, Direction, Slope } from './track-types';
@@ -445,19 +447,25 @@ export function circuitStatus(world: World, rideId: number): CircuitStatus {
   if (rideId < 0 || rideId >= MAX_TRACK_RIDES || t.head[rideId] < 0) return none;
   const p = t.pieces;
   let stations = 0;
+  let greens = 0;
   for (let slot = 0; slot < p.count; slot++) {
-    if (
-      p.cols.rideId[slot] === rideId &&
-      PIECES_BY_ID[p.cols.pieceType[slot]].flags & PieceFlag.Station
-    )
-      stations++;
+    if (p.cols.rideId[slot] !== rideId) continue;
+    const piece = p.cols.pieceType[slot];
+    if (PIECES_BY_ID[piece].flags & PieceFlag.Station) stations++;
+    if (piece === PieceId.puttingGreen) greens++;
   }
   const closed = t.closed[rideId] === 1;
+  const course = rideCourse(world, rideId);
+  let complete = closed && stations > 0;
+  if (course === 'hire') complete = stations === 1 && getHireRoute(world, rideId) !== null;
+  if (course === 'lift') complete = stations === 1 && t.count[rideId] === 1;
+  if (course === 'golf') complete &&= greens > 0;
+  if (course === 'submarine' && complete) complete = submarineCourseIsWet(world, rideId);
   return {
     pieces: t.count[rideId],
     closed,
     stations,
-    complete: closed && stations > 0,
+    complete,
     length: t.length[rideId],
   };
 }

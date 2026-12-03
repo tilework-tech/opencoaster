@@ -1,17 +1,20 @@
+import { WORLD_THEMES } from '../../sim/map/scenery/themes/world';
 import { describe, expect, it } from 'vitest';
 import { SCENERY_CATALOG, SCENERY_GROUPS, SceneryItem } from '../../sim/map/scenery';
 import {
   sceneryInGroup,
+  sceneryInTheme,
   sceneryRotates,
   sceneryThumbnailKey,
   sceneryTooltip,
 } from './scenery-picker';
 
 describe('scenery picker', () => {
-  it('offers every placeable catalog item exactly once across the groups', () => {
-    const offered = SCENERY_GROUPS.flatMap((group) => sceneryInGroup(group.category)).map(
-      (entry) => entry.index,
-    );
+  it('offers every placeable catalog item exactly once across the groups and themes', () => {
+    const offered = [
+      ...SCENERY_GROUPS.flatMap((group) => sceneryInGroup(group.category)),
+      ...WORLD_THEMES.flatMap((theme) => sceneryInTheme(theme.id)),
+    ].map((entry) => entry.index);
     expect(offered.sort((a, b) => a - b)).toEqual(
       SCENERY_CATALOG.filter((item) => !item.rideOnly).map(({ id }) => id),
     );

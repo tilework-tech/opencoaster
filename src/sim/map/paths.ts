@@ -1,8 +1,10 @@
 import { rampMask } from './land';
+import { PATH_RAILINGS, PATH_STYLES, PathRailing, pathAppearance } from './styles';
 import {
   boardingAllows,
   boardingFront,
   ElementType,
+  isWallElement,
   MAX_ELEMENT_BASE,
   PATH_ENTRANCE_MARK,
   PATH_EXIT_MARK,
@@ -46,6 +48,7 @@ export interface PathPlacement {
   slope?: number;
   queue?: boolean;
   style?: PathStyle;
+  railing?: PathRailing;
   /**
    * Direction (0..3) from this tile to the tile it continues, for a queue piece laid as part of a
    * drag. The piece links to that tile when it has a free link slot.
@@ -234,9 +237,9 @@ function attachQueuePiece(m: TileMap, i: number, e: number, p: PathPlacement): v
 /**
  * Direction in which queue element `e` of tile `i` joins an ordinary path, or -1. Only the open end
  * of a queue line has one: a piece with at most one link that is not a ride entrance already
- * joined to a line. It prefers continuing straight on from its link, and never joins a ride exit.
+ * joined to a line. It prefers continuing straight on from its link and skips ride exits.
  */
-export function queueOpening(m: TileMap, i: number, e: number): number {
+function queueOpeningDirection(m: TileMap, i: number, e: number): number {
   const links = queueLinkMask(m, e);
   const linked = popcount4(links);
   if (linked >= QUEUE_LINK_SLOTS) return -1;
@@ -260,6 +263,24 @@ export const enum QueueLink {
   OpenEnd = 2,
 }
 
+/** The queue's approach is usable only if the crossing is clear at its path level. */
+export function queueOpening(m: TileMap, i: number, e: number): number {
+  const direction = queueOpeningDirection(m, i, e);
+  return direction >= 0 && !m.wallAcrossEdge(i, direction, m.pathEdgeHeight(e, direction))
+    ? direction
+    : -1;
+}
+
+/** Usable crossings along a queue. Walls interrupt the route without changing the saved links. */
+export function queueRouteEdges(m: TileMap, tile: number, element: number): number {
+  let edges = m.pathEdgesOf(element);
+  for (let d = 0; d < 4; d++) {
+    if (edges & (1 << d) && m.wallAcrossEdge(tile, d, m.pathEdgeHeight(element, d)))
+      edges &= ~(1 << d);
+  }
+  return edges;
+}
+
 /** Walks the queue line through tile `i` and reports what it connects to (0 for a non-queue tile). */
 export function queueLinks(m: TileMap, i: number): number {
   if (!m.isQueue(i)) return 0;
@@ -271,7 +292,7 @@ export function queueLinks(m: TileMap, i: number): number {
     const e = m.pathElement(tile, -1);
     if (m.elData[e] & PATH_ENTRANCE_MARK) links |= QueueLink.Entrance;
     if (queueOpening(m, tile, e) >= 0) links |= QueueLink.OpenEnd;
-    const edges = m.pathEdgesOf(e);
+    const edges = queueRouteEdges(m, tile, e);
     for (let d = 0; d < 4; d++) {
       if (!(edges & (1 << d))) continue;
       const n = m.neighbor(tile, d);
@@ -294,9 +315,9 @@ function joins(m: TileMap, i: number, e: number, dir: number, f: number): boolea
     return (queueLinkMask(m, e) & (1 << dir)) !== 0 && (queueLinkMask(m, f) & (1 << back)) !== 0;
   }
   if (!qe && !qf) return true;
-  if (qe) return queueOpening(m, i, e) === dir;
+  if (qe) return queueOpeningDirection(m, i, e) === dir;
   const n = m.neighbor(i, dir);
-  return queueOpening(m, n, f) === ((dir + 2) & 3) && !(m.elData[e] & PATH_EXIT_MARK);
+  return queueOpeningDirection(m, n, f) === ((dir + 2) & 3) && !(m.elData[e] & PATH_EXIT_MARK);
 }
 
 function recomputeTileEdges(m: TileMap, i: number): void {
@@ -350,7 +371,8 @@ export interface PathPlan {
   /** Existing path element at `z` that the piece would replace, or -1. */
   existing: number;
   flags: number;
-  style: PathStyle;
+  /** Serialized surface and railing choice. */
+  style: number;
 }
 
 function refusedPlan(result: PathResult, i = -1): PathPlan {
@@ -379,7 +401,13 @@ export function planPathPlacement(m: TileMap, p: PathPlacement): PathPlan {
   if (!Number.isInteger(requested) || requested < -1 || requested > 3)
     return refusedPlan(PathResult.InvalidPiece, i);
   const style = p.style ?? PathStyle.Tarmac;
-  if (!Number.isInteger(style) || style < PathStyle.Tarmac || style > PathStyle.Dirt)
+  const railing = p.railing ?? PathRailing.Default;
+  if (
+    !Number.isInteger(style) ||
+    !PATH_STYLES[style] ||
+    !Number.isInteger(railing) ||
+    !PATH_RAILINGS[railing]
+  )
     return refusedPlan(PathResult.InvalidPiece, i);
   const z = p.z ?? m.heights[i];
   const floating = p.z !== undefined && z >= m.heights[i] + (m.slope[i] !== 0 ? 1 : 0);
@@ -397,6 +425,7 @@ export function planPathPlacement(m: TileMap, p: PathPlacement): PathPlan {
   const clear = z + PATH_CLEARANCE + (ramp ? 1 : 0);
   const existing = m.pathElement(i, z);
   for (let e = m.firstElement(i); e >= 0; e = m.nextElement(e)) {
+    if (isWallElement(m.elType[e]!, m.elData[e]!) && m.elBase[e] === z) continue;
     if (e !== existing && m.elBase[e] < clear && z < m.elClear[e])
       return refusedPlan(PathResult.Blocked, i);
   }
@@ -407,7 +436,28 @@ export function planPathPlacement(m: TileMap, p: PathPlacement): PathPlan {
   }
   const flags =
     (p.queue ? PathFlag.Queue : 0) | (ramp ? PathFlag.Sloped | (dir << SLOPE_DIR_SHIFT) : 0);
-  return { result: PathResult.Ok, i, z, dir, clear, existing, flags, style };
+  return {
+    result: PathResult.Ok,
+    i,
+    z,
+    dir,
+    clear,
+    existing,
+    flags,
+    style: pathAppearance(style, railing),
+  };
+}
+
+const PATH_GEOMETRY = PathFlag.Queue | PathFlag.Sloped | PathFlag.SlopeDir;
+
+export function pathAlreadyPlaced(map: TileMap, plan: PathPlan): boolean {
+  const { existing, flags, clear, style } = plan;
+  return (
+    existing >= 0 &&
+    (map.elFlags[existing] & PATH_GEOMETRY) === flags &&
+    map.elClear[existing] === clear &&
+    map.pathStyle[existing] === style
+  );
 }
 
 /**
@@ -420,13 +470,12 @@ export function placePathOutcome(m: TileMap, p: PathPlacement): PathResult {
   const { i, z, clear, existing, flags, style } = plan;
   repairPathElement(m, existing);
 
-  const keep = PathFlag.Queue | PathFlag.Sloped | PathFlag.SlopeDir;
   if (existing >= 0) {
-    if (
-      (m.elFlags[existing] & keep) === flags &&
-      m.elClear[existing] === clear &&
-      m.pathStyle[existing] === style
-    ) {
+    if ((m.elFlags[existing] & PATH_GEOMETRY) === flags && m.elClear[existing] === clear) {
+      if (m.pathStyle[existing] !== style) {
+        m.pathStyle[existing] = style;
+        m.revision++;
+      }
       if (p.queue && (p.linkFrom !== undefined || p.linkEnd)) {
         attachQueuePiece(m, i, existing, p);
         recomputePathEdges(m, i);
@@ -434,7 +483,7 @@ export function placePathOutcome(m: TileMap, p: PathPlacement): PathResult {
       return PathResult.Ok;
     }
     unlinkQueuePiece(m, i, existing);
-    m.elFlags[existing] = (m.elFlags[existing] & ~keep) | flags;
+    m.elFlags[existing] = (m.elFlags[existing] & ~PATH_GEOMETRY) | flags;
     m.elClear[existing] = clear;
     m.pathStyle[existing] = style;
   } else if (m.addElement(i, ElementType.Path, z, clear, flags, 0) < 0) {

@@ -1,3 +1,5 @@
+import { MultiplayerRoom } from '../../multiplayer/room';
+import { MultiplayerModal } from '../../ui/multiplayer-modal';
 import { undergroundTile } from '../../sim/track/clearance';
 import { SimClient } from '../../worker/sim-client';
 import { showsLandOverlay } from '../tools/land-overlay';
@@ -27,6 +29,7 @@ import type { ConstructionTarget } from '../terrain-aids';
 import { HeightReadoutTip, heightReadoutText } from '../tools/height-readout';
 import type { SpriteGhost } from '../../render/renderer';
 import { ScenerySpotPreview } from '../tools/scenery-preview';
+import { sceneryFootprintBase, elevatedSceneryBase } from '../tools/scenery-placement';
 import { pathAdditionPreviewGhosts } from '../tools/path-addition-preview';
 import { flowerbedPreviewGhost } from '../tools/flowerbed-preview';
 import type { PlacementHover } from '../input';
@@ -89,6 +92,7 @@ export async function bootstrap(): Promise<void> {
   let speed: GameSpeed = settings.speed;
   let userPaused = settings.paused;
   let hiddenPaused = document.visibilityState === 'hidden';
+  let remotePaused = false;
   let lastSentPause: boolean | null = null;
   sim.setSpeed(speed);
 
@@ -108,12 +112,15 @@ export async function bootstrap(): Promise<void> {
   let alternate = false;
   const pathState = createPathState();
   let sceneryItem = SceneryItem.OakTree;
+  let sceneryHeight = 0;
+  let sceneryText = '';
   const landHolder: { controller?: LandController } = {};
   const areaHolder: { clear?: AreaController; water?: AreaController } = {};
   const windows = new WindowManager(root);
   const selectionReveal = new SelectionReveal();
   const coasterPanel = new CoasterPanel(windows, {
     command: (command) => sim.command(command),
+    sharedPark: () => sim.sharedPark,
     selectTool: (tool) => gameUi.selectTool(tool),
     snapshot: () => sim.latest,
     map: () => sim.map,
@@ -154,6 +161,7 @@ export async function bootstrap(): Promise<void> {
       syncPause();
     },
     setSpeed(next) {
+      if (sim.isRemote) return;
       speed = next as GameSpeed;
       sim.setSpeed(next);
       persistSettings();
@@ -183,6 +191,12 @@ export async function bootstrap(): Promise<void> {
       areaHolder.water?.configure(settings);
     },
     footpath: pathTool,
+    setSceneryHeight(levels) {
+      sceneryHeight = levels;
+    },
+    setSceneryText(text) {
+      sceneryText = text;
+    },
     setSceneryItem(item) {
       sceneryItem = item as SceneryItem;
       sceneryWallEdge = null;
@@ -249,8 +263,11 @@ export async function bootstrap(): Promise<void> {
       sim.command({ type: 'spawnGuests', count: 1000 });
     },
     openMenu() {
-      saveLoad.openSaveMenu();
+      if (sim.isRemote) multiplayer.open();
+      else saveLoad.openSaveMenu();
     },
+    openMultiplayer: () => multiplayer.open(),
+    canControlTime: () => !sim.isRemote,
     hireStaff(kind) {
       sim.command({ type: 'hireStaff', kind });
     },
@@ -338,6 +355,7 @@ export async function bootstrap(): Promise<void> {
     {
       newGame: (def) => saveLoad.startNewGame(def),
       sandbox: () => saveLoad.startSandbox(),
+      multiplayer: () => multiplayer.open(),
       loadSlot: (slot) => void saveLoad.loadSlotFromTitle(slot),
       importFile: (file) => void saveLoad.importFromTitle(file),
     },
@@ -367,15 +385,53 @@ export async function bootstrap(): Promise<void> {
     saveMenu,
     outcomeDialog,
     syncPause: () => syncPause(),
+    beforeReplacingGame: () => {
+      if (room.role !== 'idle') room.leave();
+    },
+  });
+
+  const room = new MultiplayerRoom({
+    sim,
+    game: () => {
+      const game = saveLoad.current();
+      return game ? { name: game.scenarioName, paused: lastSentPause ?? userPaused } : null;
+    },
+    enter: (name) => {
+      keys.clear();
+      gameUi.syncPaused(false);
+      saveLoad.begin({ scenarioId: 'multiplayer', scenarioName: name }, true);
+    },
+    exit: () => {
+      multiplayer.close();
+      remotePaused = false;
+      gameUi.syncPaused(userPaused);
+      gameUi.syncSpeed(speed);
+      lastSentPause = null;
+      saveLoad.goToTitle();
+    },
+    statusChanged: () => multiplayer.refresh(),
+    setGuestPause: (paused) => {
+      if (remotePaused === paused) return;
+      remotePaused = paused;
+      gameUi.syncPaused(paused);
+    },
+    notify: (message) => {
+      multiplayer.notify(message);
+      if (!multiplayer.visible) gameUi.setToolStatus(message);
+    },
+  });
+  const multiplayer = new MultiplayerModal(root, room, () => {
+    if (!saveLoad.current()) saveLoad.startSandbox();
   });
 
   function overlayOpen(): boolean {
-    return titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
+    return multiplayer.visible || titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
   }
 
   /** The worker pauses while the player has paused or a menu/outcome dialog is open. */
   function syncPause(): void {
-    const effective = userPaused || hiddenPaused || overlayOpen();
+    const menuOpen = titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
+    const effective = userPaused || hiddenPaused || menuOpen;
     if (effective === lastSentPause) return;
     lastSentPause = effective;
     sim.setPaused(effective);
@@ -398,7 +454,7 @@ export async function bootstrap(): Promise<void> {
     gameUi,
     viewport,
     active: () => selectedTool === 'land',
-    paused: () => userPaused || hiddenPaused,
+    paused: () => (sim.isRemote ? remotePaused : userPaused || hiddenPaused),
   });
   landHolder.controller = landController;
   const areaController = (tool: 'clear' | 'water'): AreaController =>
@@ -431,6 +487,8 @@ export async function bootstrap(): Promise<void> {
     pathTool,
     sceneryItem: () => sceneryItem,
     sceneryRotation: () => sceneryRotation,
+    sceneryHeight: () => sceneryHeight,
+    sceneryText: () => sceneryText,
     sceneryEdge: () => sceneryWallEdge,
     patrolStaffId: () => patrolStaffId,
     clearRideSetupNotice: rideSetupState.current.clearNotice,
@@ -544,7 +602,7 @@ export async function bootstrap(): Promise<void> {
     if (import.meta.env.DEV)
       (window as unknown as { __snapshot?: typeof latest }).__snapshot = latest;
     const session = saveLoad.current();
-    if (session && latest) {
+    if (session && latest && !sim.isRemote) {
       if (latest.scenario.status === ScenarioStatus.Won && !session.winRecorded) {
         session.winRecorded = true;
         saveLoad.recordScenarioWin(session.scenarioId);
@@ -631,7 +689,7 @@ export async function bootstrap(): Promise<void> {
         : null;
     if (rideGhost && sim.map)
       spriteGhosts.push(...rideGhostSprites(rideGhost, sim.map, camera.rotation));
-    if (selectedTool === 'scenery' && placementHover && sim.map) {
+    if (selectedTool === 'scenery' && sceneryItem >= 0 && placementHover && sim.map) {
       const [x, y] = placementHover.tile;
       const rect = canvas.getBoundingClientRect();
       const edge = isWallScenery(sceneryItem)
@@ -653,6 +711,8 @@ export async function bootstrap(): Promise<void> {
           level: sim.map.heights[y * sim.map.width + x] ?? 0,
           slopeMask: sim.map.slope[y * sim.map.width + x] ?? 0,
           item: sceneryItem,
+          z: elevatedSceneryBase(sim.map, x, y, sceneryItem, sceneryHeight),
+          footprintLevel: sceneryFootprintBase(sim.map, x, y, sceneryItem, edge),
           rotation: edge,
           viewRotation: camera.rotation,
           clientX: placementHover.clientX,
@@ -759,6 +819,7 @@ export async function bootstrap(): Promise<void> {
       viewport,
       pixelRatio: capDevicePixelRatio(window.devicePixelRatio || 1),
       heightMarks: displayOptionEnabled('height-labels'),
+      hideSigns: displayOptionEnabled('underground-view'),
       construction,
     });
     if (buildHoverTile && sim.map)

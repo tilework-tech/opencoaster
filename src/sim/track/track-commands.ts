@@ -1,7 +1,8 @@
+import { catalogIdOwner } from '../core/catalog-ids';
 import type { World } from '../core/world';
 import { exceedsHeightCap, heightCapDetail } from '../scenario/restrictions';
 import type { Command } from '../core/commands';
-import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
+import { TRACK_STEPS_PER_LEVEL, TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { FeedbackDomain, reportFeedback } from '../core/feedback';
 import { charge } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
@@ -9,6 +10,8 @@ import { ElementType, Surface } from '../map/tile-map';
 import { rideCoversTile } from '../rides/ride-footprint';
 import { badTunnelEntry, undergroundTiles } from './clearance';
 import { invalidateRideTest, isTrackRide, loadedTrips } from '../rides/coaster';
+import { submergedGuideway } from '../rides/special-courses';
+import { LIFT_RISE_WORLD } from './pieces/water-transport';
 import { detachStrandedGates } from '../rides/ride-boarding';
 import { isBusy } from '../rides/ride-commands';
 import { enableBlockSections } from '../rides/ride-operations';
@@ -37,6 +40,11 @@ function checkRideRules(world: World, req: PlaceRequest): TrackResult {
   }
   const rules =
     RIDE_CATALOG[world.rides.cols.typeId[world.rides.idToSlot[req.rideId]] as RideType]?.trackRules;
+  if (
+    catalogIdOwner('track', req.pieceType) === 'W5' &&
+    !rules?.allowedPieces?.includes(req.pieceType)
+  )
+    return TrackResult.PieceNotAllowed;
   if (!rules) return TrackResult.Ok;
   if (rules.allowedPieces && !rules.allowedPieces.includes(req.pieceType)) {
     return TrackResult.PieceNotAllowed;
@@ -47,9 +55,11 @@ function checkRideRules(world: World, req: PlaceRequest): TrackResult {
   if (steep && !rules.steepSlopes) return TrackResult.PieceNotAllowed;
   if (def.flags & PieceFlag.Inverted && !rules.inversions) return TrackResult.PieceNotAllowed;
   if (req.mode === PieceMode.Launch && !rules.launch) return TrackResult.PieceNotAllowed;
-  const waterRide =
-    RIDE_CATALOG[world.rides.cols.typeId[world.rides.idToSlot[req.rideId]] as RideType]
-      ?.category === 'water';
+  if ((rules.course === 'hire' || rules.course === 'lift') && world.track.count[req.rideId] > 0)
+    return TrackResult.SinglePlatform;
+  if (rules.course === 'lift' && req.z % TRACK_STEPS_PER_LEVEL !== 0)
+    return TrackResult.NotConnected;
+  const waterRide = rules.waterCurrent;
   if (
     req.mode === PieceMode.WaterLift &&
     (!waterRide || (def.entrySlope <= 0 && def.exitSlope <= 0))
@@ -65,9 +75,16 @@ function checkRideRules(world: World, req: PlaceRequest): TrackResult {
 /** Whether the piece's structure rises above the scenario's height cap on any tile it covers. */
 function trackAboveCap(world: World, req: PlaceRequest): boolean {
   const base = req.z * TRACK_Z_STEP;
+  const slot = world.rides.idToSlot[req.rideId];
+  const course = RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType]?.trackRules?.course;
+  const liftRise = course === 'lift' ? LIFT_RISE_WORLD : 0;
   return PIECES_BY_ID[req.pieceType].footprint.some((cell) => {
     const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
-    return exceedsHeightCap(world, world.map.index(req.x + rx, req.y + ry), base + cell.zMax);
+    return exceedsHeightCap(
+      world,
+      world.map.index(req.x + rx, req.y + ry),
+      base + Math.max(cell.zMax, liftRise),
+    );
   });
 }
 
@@ -107,7 +124,15 @@ export function validatePlaceCommand(world: World, req: PlaceRequest): TrackResu
   if (trackAboveCap(world, req)) return TrackResult.HeightLimit;
   const rideSlot = world.rides.idToSlot[req.rideId];
   const rideType = world.rides.cols.typeId[rideSlot] as RideType;
-  if (!RIDE_CATALOG[rideType]?.allowsWater) {
+  const def = RIDE_CATALOG[rideType];
+  const piece = PIECES_BY_ID[req.pieceType];
+  if (
+    def?.trackRules?.course === 'submarine' &&
+    piece.shape !== 'station' &&
+    !submergedGuideway(world.map, piece, req.x, req.y, req.z, req.dir)
+  )
+    return TrackResult.NeedsWater;
+  if (!def?.allowsWater) {
     for (const cell of PIECES_BY_ID[req.pieceType].footprint) {
       const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
       const tile = world.map.index(req.x + rx, req.y + ry);

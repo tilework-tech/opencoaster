@@ -1,3 +1,4 @@
+import { sceneryResearchName } from '../sim/research/scenery-research';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideState } from '../sim/rides/ride-store';
 import { ScenarioStatus } from '../sim/scenario/scenario';
@@ -37,6 +38,7 @@ export class NewsTracker {
   private nextId = 1;
   private primed = false;
   private awardKeys = new Set<string>();
+  private lockedScenery = new Set<number>();
   private unlockedItems = new Set<number>();
 
   constructor(private readonly capacity = 50) {}
@@ -81,6 +83,14 @@ export class NewsTracker {
       if (name) say('ride', `New ride/attraction now available: ${name}`);
     }
     this.unlockedItems = unlockedItems;
+    const lockedScenery = new Set(snapshot.research.lockedSceneryThemes);
+    if (this.primed)
+      for (const id of this.lockedScenery) {
+        if (lockedScenery.has(id)) continue;
+        const name = sceneryResearchName(id);
+        if (name) say('park', `New scenery theme now available: ${name}`);
+      }
+    this.lockedScenery = lockedScenery;
 
     const milestone = Math.floor(snapshot.guests.count / GUEST_MILESTONE) * GUEST_MILESTONE;
     if (this.primed && milestone > this.guestMilestone && milestone > 0)
@@ -140,6 +150,7 @@ export class NewsTracker {
     this.primed = false;
     this.awardKeys = new Set();
     this.unlockedItems = new Set();
+    this.lockedScenery = new Set();
     this.rides = new Map();
     this.guestMilestone = 0;
     this.status = ScenarioStatus.Active;

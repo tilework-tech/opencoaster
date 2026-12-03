@@ -33,7 +33,9 @@ function actionOf(mode: LandMode): LandAction {
       ? LandAction.Lower
       : mode === 'flatten'
         ? LandAction.Flatten
-        : LandAction.Smooth;
+        : mode === 'paint'
+          ? LandAction.Paint
+          : LandAction.Smooth;
 }
 
 const GERUND: Record<LandMode, string> = {
@@ -41,6 +43,7 @@ const GERUND: Record<LandMode, string> = {
   lower: 'Lowering',
   flatten: 'Flattening',
   smooth: 'Smoothing',
+  paint: 'Painting',
 };
 
 interface Drag {
@@ -81,6 +84,7 @@ export class LandController {
 
   configure(settings: LandSettings): void {
     this.settings = settings;
+    this.mode = settings.mode;
     this.requestedKey = '';
   }
 
@@ -274,6 +278,10 @@ export class LandController {
       height: selection.height,
     };
     if (mode === 'raise' || mode === 'lower') edit.corners = selection.corners;
+    if (mode === 'paint') {
+      edit.material = this.settings.material;
+      edit.edge = this.settings.edge;
+    }
     if (mode === 'flatten') {
       edit.anchorX = anchor.cursorX;
       edit.anchorY = anchor.cursorY;
@@ -305,6 +313,13 @@ export class LandController {
         ...area,
         anchorX: anchor.cursorX,
         anchorY: anchor.cursorY,
+      });
+    else if (mode === 'paint')
+      this.deps.sim.command({
+        type: 'paintLand',
+        ...area,
+        surface: this.settings.material,
+        edge: this.settings.edge,
       });
     else this.deps.sim.command({ type: 'smoothLand', ...area });
   }

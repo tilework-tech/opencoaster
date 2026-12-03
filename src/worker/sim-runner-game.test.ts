@@ -58,6 +58,16 @@ describe('SimRunner game lifecycle', () => {
     expect(snap.scenario.objective?.target).toBe(def.objective.target);
   });
 
+  it('publishes the initialized park even when it starts paused', () => {
+    const { runner, out } = harness();
+    runner.handle({ type: 'setPaused', paused: true });
+    runner.handle({ type: 'init', width: 32, height: 32, seed: 4, initialGuests: 3 });
+    runner.pump();
+    const view = latestSnapshot(out);
+    expect(view.tick).toBe(0);
+    expect(view.guests.count).toBe(3);
+  });
+
   it('round-trips a running game through save and load', () => {
     const a = harness();
     const def = starter();
@@ -81,7 +91,26 @@ describe('SimRunner game lifecycle', () => {
     expect(b.take('map')).toHaveLength(1);
     b.runner.handle({ type: 'save' });
     expect(Buffer.compare(Buffer.from(b.take('saved')[0].bytes), Buffer.from(bytes))).toBe(0);
-    expect(deserialize(bytes).economy.cash).toBe(def.startingCash);
+    const restored = deserialize(bytes);
+    expect(restored.economy.cash).toBe(def.startingCash);
+    expect(restored.tick).toBe(0);
+    expect(restored.guests.count).toBe(5);
+    b.pumpTicks();
+    expect(latestSnapshot(b.out).guests.count).toBe(5);
+  });
+
+  it('saves commands deferred while paused exactly once without running a tick', () => {
+    const { runner, take, pumpTicks, out } = harness();
+    runner.handle({ type: 'init', seed: 4, width: 32, height: 32, initialGuests: 0 });
+    runner.handle({ type: 'setPaused', paused: true });
+    runner.handle({ type: 'command', command: { type: 'spawnGuests', count: 3 } });
+    runner.handle({ type: 'save' });
+    const saved = deserialize(take('saved')[0]!.bytes);
+    expect(saved.tick).toBe(0);
+    expect(saved.guests.count).toBe(3);
+    runner.handle({ type: 'setPaused', paused: false });
+    pumpTicks();
+    expect(latestSnapshot(out).guests.count).toBe(3);
   });
 
   it('reports a load of bytes that are not a save without touching the running game', () => {

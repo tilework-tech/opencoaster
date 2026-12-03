@@ -18,7 +18,7 @@ import { ScenerySpotPreview } from '../app/tools/scenery-preview';
 import { flowerbedPreviewGhost } from '../app/tools/flowerbed-preview';
 import { pathAdditionPreviewGhosts } from '../app/tools/path-addition-preview';
 import { FLOWER_BED } from '../sim/staff/grounds';
-import { flowerBedSpriteName, wallSpriteName } from './world-art';
+import { flowerBedSpriteName } from './world-art';
 
 class RecordingContext {
   readonly canvas = { width: 1, height: 1 };
@@ -470,12 +470,17 @@ describe('Canvas2D fallback map art', () => {
           map.heights.fill(2);
           map.slope[tile] = 0b0110;
           const facing = isWallScenery(item as SceneryItem) ? 0 : (rotation + 1) % 4;
-          map.sceneryElements = Int32Array.of(tileX, tileY, 0, facing, item);
+          map.sceneryElements = Int32Array.of(tileX, tileY, 3, facing, item);
           map.sceneryCount = 1;
           const wall = isWallScenery(item as SceneryItem);
-          const key = wall
-            ? wallSpriteName(definition.sprite, 0, map.slope[tile]!, rotation)
-            : placedSceneryKey(definition, tileX, tileY, facing, map.slope[tile]!, rotation);
+          const key = placedSceneryKey(
+            definition,
+            tileX,
+            tileY,
+            facing,
+            map.slope[tile]!,
+            rotation,
+          );
           const placed = await renderWithAtlas(map, [key], null, {
             x: 0,
             y: 0,

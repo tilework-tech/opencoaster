@@ -1,3 +1,4 @@
+import { isSceneryAnchor } from './scenery';
 import { ElementType, isPathElementBroken, type TileMap } from './tile-map';
 
 /** Half-open width of the guest's surroundings window, in tiles. */
@@ -51,7 +52,7 @@ function sceneryIndex(map: TileMap): SceneryIndex {
             small[cell]++;
             break;
           case ElementType.LargeScenery:
-            large[cell]++;
+            if (isSceneryAnchor(map.elType[element], map.elFlags[element])) large[cell]++;
             break;
           case ElementType.Path:
             if (isPathElementBroken(map, element)) broken[cell]++;

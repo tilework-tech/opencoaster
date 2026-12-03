@@ -1,6 +1,9 @@
 import { RideType } from './ids';
 import { RideMode, modeDef } from '../ride-modes';
-import { TRANSPORT_PIECES } from '../../track/catalog';
+import { PieceId, TRANSPORT_PIECES } from '../../track/catalog';
+import { LIFT_RISE_WORLD } from '../../track/pieces/water-transport';
+import { GRADED_GUIDEWAY, districtTrackRide } from './district-track';
+import { Z_STEP } from '../../core/constants';
 import { RCT2_COORDINATE_WORLD } from '../../map/occupancy-constants';
 import {
   CUT_OUT_ONLY,
@@ -74,5 +77,37 @@ export const TRANSPORT_RIDES = {
       maxLevel: 40,
       allowedPieces: TRANSPORT_PIECES.map(({ id }) => id),
     },
+  ),
+  [RideType.TerraceLift]: districtTrackRide(
+    RideType.TerraceLift,
+    'Terrace Lift',
+    'transport',
+    115_000,
+    4,
+    [270, 70, 30],
+    { allowedPieces: [PieceId.liftPlatform], driveSpeedQ8: 580, course: 'lift' },
+    {
+      modes: [modeDef(RideMode.StationToStation, 'Vertical shuttle')],
+      clearance: LIFT_RISE_WORLD + Z_STEP,
+    },
+  ),
+  [RideType.SkylinePedalRail]: districtTrackRide(
+    RideType.SkylinePedalRail,
+    'Skyline Pedal Rail',
+    'transport',
+    135_000,
+    2,
+    [335, 115, 50],
+    { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 690 },
+  ),
+  [RideType.HangingTramway]: districtTrackRide(
+    RideType.HangingTramway,
+    'Hanging Tramway',
+    'transport',
+    235_000,
+    8,
+    [400, 115, 55],
+    { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 980 },
+    { breakdowns: DOORED_TRANSPORT_BREAKDOWNS },
   ),
 } satisfies Partial<Record<RideType, RideTypeDef>>;

@@ -57,6 +57,7 @@ interface StallGhost {
 interface PendingRideCreation {
   rideIds: number[];
   rideType: number;
+  receipt: number;
 }
 
 export interface RideSetupDependencies {
@@ -330,6 +331,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       ridePlacementCommandPending = true;
       ridePlacementFeedbackSeq = sim.latest?.feedback.seq ?? -1;
     } else {
+      if (sim.sharedPark && pendingRideCreation) return;
       const latest = sim.latest;
       pendingRideCreation = {
         rideIds: latest
@@ -339,6 +341,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
             )
           : [],
         rideType: coasterPanel.rideType,
+        receipt: sim.rideCreation?.seq ?? 0,
       };
       const stall = stallPlacement(x, y);
       gameUi.setToolStatus(
@@ -354,19 +357,32 @@ export function createRideSetup(deps: RideSetupDependencies) {
 
   function advanceRideSetup(snapshot: NonNullable<typeof sim.latest>): void {
     advanceQueuePrompt(snapshot);
-    if (pendingRideCreation && snapshot.rides.count > pendingRideCreation.rideIds.length) {
-      const created = rideRow(
-        snapshot,
-        pendingRideCreation.rideType,
-        undefined,
-        pendingRideCreation.rideIds,
-      );
-      pendingRideCreation = null;
+    if (pendingRideCreation) {
+      const pending = pendingRideCreation;
+      const receipt = sim.rideCreation;
+      let created: number | null = null;
+      if (sim.sharedPark && receipt && receipt.seq !== pending.receipt) {
+        if (receipt.code !== RideResult.Ok) {
+          pendingRideCreation = null;
+          gameUi.setToolStatus(
+            feedbackMessage(FeedbackDomain.Ride, receipt.code, receipt.detail).text,
+          );
+        } else {
+          created = rideRow(snapshot, pending.rideType, receipt.subject);
+        }
+      } else if (!sim.sharedPark && snapshot.rides.count > pending.rideIds.length) {
+        pendingRideCreation = null;
+        created = rideRow(snapshot, pending.rideType, undefined, pending.rideIds);
+      }
       if (created !== null) {
+        pendingRideCreation = null;
         const type = snapshot.rideInfo[created * RIDE_INFO_STRIDE + RideInfo.Type];
         const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
-        if (!def?.usesTrack) {
-          const rideId = snapshot.rideInfo[created * RIDE_INFO_STRIDE + RideInfo.Id];
+        const rideId = snapshot.rideInfo[created * RIDE_INFO_STRIDE + RideInfo.Id];
+        if (def?.usesTrack && sim.sharedPark) {
+          coasterPanel.setActiveRide(rideId);
+          gameUi.selectTool('track');
+        } else if (!def?.usesTrack) {
           if (isShopCategory(def.category)) {
             ridePlacement = null;
             ridePlacementCommandPending = false;
@@ -402,7 +418,15 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const type = snapshot.rideInfo[offset + RideInfo.Type];
     const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
     const flags = snapshot.rideInfo[offset + RideInfo.Flags];
-    if (ridePlacementCommandPending && snapshot.feedback.seq !== ridePlacementFeedbackSeq) {
+    const placementReply =
+      !sim.isRemote ||
+      snapshot.feedback.command === 'placeRideEntrance' ||
+      snapshot.feedback.command === 'placeRideExit';
+    if (
+      ridePlacementCommandPending &&
+      placementReply &&
+      snapshot.feedback.seq !== ridePlacementFeedbackSeq
+    ) {
       ridePlacementCommandPending = false;
       if (
         snapshot.feedback.domain === FeedbackDomain.Ride &&

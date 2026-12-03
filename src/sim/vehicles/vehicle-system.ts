@@ -140,6 +140,20 @@ function controlSpeed(flags: number, speed: number, timeQ8 = Q8, arriving = fals
   return speed;
 }
 
+function driveSpeed(
+  track: VehicleTrack,
+  flags: number,
+  speed: number,
+  timeQ8: number,
+  arriving: boolean,
+): number {
+  if (track.driveSpeedQ8 && !arriving) {
+    if (flags & VehicleSegmentFlag.Putting) return 128;
+    if (!(flags & (VehicleSegmentFlag.Brake | VehicleSegmentFlag.Block))) return track.driveSpeedQ8;
+  }
+  return controlSpeed(flags, speed, timeQ8, arriving);
+}
+
 /** Control flags acting on the train: any car on a lift, brake or station drive is affected. */
 function trainFlags(
   track: VehicleTrack,
@@ -593,7 +607,7 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       0,
       currentSpeed + speedChange(driving, rollingFriction, timeRemaining, dither),
     );
-    segmentEndSpeed = controlSpeed(flags, segmentEndSpeed, timeRemaining, arriving);
+    segmentEndSpeed = driveSpeed(track, flags, segmentEndSpeed, timeRemaining, arriving);
     const averageSpeed = Math.trunc((currentSpeed + segmentEndSpeed) / 2);
     const availableDistance = Math.trunc((averageSpeed * timeRemaining) / Q8);
     const boundary = track.cumulativeLengthsQ8[segment + 1];
@@ -611,7 +625,7 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       0,
       currentSpeed + speedChange(driving, rollingFriction, timeToBoundary, dither),
     );
-    currentSpeed = controlSpeed(flags, currentSpeed, timeToBoundary, arriving);
+    currentSpeed = driveSpeed(track, flags, currentSpeed, timeToBoundary, arriving);
     cols.maxSpeed[slot] = Math.min(0xffff, Math.max(cols.maxSpeed[slot], currentSpeed));
     nextPosition = boundary;
     timeRemaining -= timeToBoundary;

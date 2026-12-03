@@ -11,6 +11,9 @@ export interface TrackRideArt {
   support?: string;
   carFrames: 'bank' | 'passengers' | 'heading';
   seatedRiders: boolean;
+  variants?: number;
+  submerged?: boolean;
+  riderOnFoot?: boolean;
 }
 
 /** The map a ride renderer reads: its size and, for rides drawn from placed elements, its scenery. */

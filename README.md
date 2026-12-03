@@ -29,6 +29,12 @@ No install, no account. It runs on desktop and on phones, and works offline once
 
 Everything runs locally: the simulation is deterministic and runs in a Web Worker, the world draws with WebGL2 (with a Canvas2D fallback), and all art, music and sound effects are original or procedurally generated.
 
+### Play together
+
+The host can open **Multiplayer** from the title screen to start a shared sandbox, or from **Game options** in an existing park. Choose **Host game**, then **Generate invite** and send the invite code to one player at a time. Each guest opens **Multiplayer → Join game**, pastes the invite, and sends back the answer code. The host pastes that answer and selects **Connect player**. A room supports the host and up to three guests.
+
+Everyone can build in the same park. The host controls the clock and saves the park. Keep the host tab open while playing. If a connection ends, exchange a fresh invite and answer to rejoin. Play requires a direct WebRTC route, so some networks cannot connect.
+
 ### What's not there yet
 
 OpenCoaster is a playable game, not a finished remake. The ride catalog is smaller than the games that inspired it, research unlocks rides but not scenery, there are four weather types rather than a full forecast system, and some rating and guest-behaviour formulas are still being tuned. Open gaps are tracked in [docs/mechanics/gap-audit.md](docs/mechanics/gap-audit.md) and [docs/fidelity/](docs/fidelity/).

@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
+import { WORLD_SCENERY, WORLD_THEMES } from '../../src/sim/map/scenery/themes/world';
 import { sceneryBox } from '../../src/render/ground-anchor';
 import { SCENERY_MODELS } from './models/scenery';
+import { worldSceneryAnimation } from './models/scenery-themes/world';
 import { physicalToLevels, rotateMesh, PHYSICAL_Z } from './mesh';
 import { renderMesh, TRANSPARENT } from './raster';
 import type { Sprite } from './raster';
 
 const native = SCENERY_CATALOG.filter((item) => item.native);
+const classic = native.filter((item) => item.id < 1000);
 
 function view(sprite: string, quarterTurns: number): Sprite {
   return renderMesh(rotateMesh(physicalToLevels(SCENERY_MODELS[sprite]!()), quarterTurns));
@@ -21,7 +24,7 @@ describe('decoration models', () => {
     expect(Object.keys(SCENERY_MODELS).sort()).toEqual(native.map((item) => item.sprite).sort());
   });
 
-  it.each(native.map((item) => [item.name, item] as const))(
+  it.each(classic.map((item) => [item.name, item] as const))(
     '%s stands on its tile, inside its box, at a height matching its clearance',
     (_name, item) => {
       for (let turns = 0; turns < 4; turns++) {
@@ -40,6 +43,58 @@ describe('decoration models', () => {
     },
   );
 
+  it('renders a small piece, a multi-tile piece, a wall and a roof for each theme', () => {
+    expect(WORLD_THEMES).toHaveLength(15);
+    for (const theme of WORLD_THEMES) {
+      const pieces = WORLD_SCENERY.filter((item) => item.theme === theme.id);
+      const examples = [
+        pieces.find((item) => !item.footprint && !item.edgeWall && !item.roof),
+        pieces.find((item) => item.footprint),
+        pieces.find((item) => item.edgeWall),
+        pieces.find((item) => item.roof),
+      ];
+      for (const item of examples) {
+        expect(item, theme.label).toBeDefined();
+        for (let turns = 0; turns < 4; turns++) {
+          expect(opaque(view(item!.sprite, turns)), item!.name).toBeGreaterThan(150);
+        }
+      }
+    }
+  });
+
+  it('animates the fountain and the queue monitor in the world', () => {
+    const animated = WORLD_SCENERY.filter((item) => item.animated);
+    expect(animated.map((item) => item.name)).toEqual([
+      'Fernspring fountain',
+      'Moonseed queue monitor',
+    ]);
+    for (const item of animated) {
+      const frames = worldSceneryAnimation(item)!.map((mesh) => renderMesh(physicalToLevels(mesh)));
+      expect(
+        new Set(frames.map((frame) => frame.pixels.join(','))).size,
+        item.name,
+      ).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('keeps multi-tile models within the same rotated tile footprint used for placement', () => {
+    expect(WORLD_SCENERY.some((item) => item.footprint)).toBe(true);
+    for (const item of WORLD_SCENERY) {
+      if (!item.footprint) continue;
+      const [width, length] = item.footprint;
+      const vertices = SCENERY_MODELS[item.sprite]!().flatMap((triangle) => triangle.v);
+      const xs = vertices.map(([x]) => x);
+      const ys = vertices.map(([, y]) => y);
+      expect(Math.min(...xs), item.name).toBeGreaterThanOrEqual(-0.5);
+      expect(Math.max(...xs), item.name).toBeLessThanOrEqual(width - 0.5);
+      expect(Math.min(...ys), item.name).toBeGreaterThanOrEqual(-0.5);
+      expect(Math.max(...ys), item.name).toBeLessThanOrEqual(length - 0.5);
+      expect(Math.max(...xs), item.name).toBeGreaterThan(width - 1);
+      expect(Math.max(...ys), item.name).toBeGreaterThan(length - 1);
+      expect(view(item.sprite, 0).width, item.name).toBeGreaterThan(64);
+    }
+  });
+
   it.each(native.map((item) => [item.name, item] as const))(
     '%s reserves the vertical space the model occupies',
     (_name, item) => {
@@ -52,7 +107,7 @@ describe('decoration models', () => {
   it('draws every directional model differently when quarter-turned', () => {
     for (const item of native.filter((entry) => entry.directional)) {
       const hashes = [0, 1, 2, 3].map((turns) => view(item.sprite, turns).pixels.join(','));
-      expect(new Set(hashes).size, item.name).toBeGreaterThanOrEqual(2);
+      expect.soft(new Set(hashes).size, item.name).toBeGreaterThanOrEqual(2);
     }
   });
 

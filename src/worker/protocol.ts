@@ -1,3 +1,4 @@
+import type { CommandFeedback } from '../sim/core/feedback';
 import type { Command } from '../sim/core/commands';
 import type { ScenarioDef } from '../sim/scenario/scenario';
 import type { PathPlacement } from '../sim/map/paths';
@@ -20,9 +21,10 @@ export interface InitMessage {
 
 export type ToWorker =
   | InitMessage
-  | { type: 'command'; command: Command }
+  | { type: 'command'; command: Command; requestId?: number }
   | { type: 'setSpeed'; multiplier: number }
   | { type: 'setPaused'; paused: boolean }
+  | { type: 'setSharedPark'; enabled: boolean }
   /** Minimum time between published snapshots; 0 publishes after every batch of ticks. */
   | { type: 'setSnapshotInterval'; ms: number }
   /** Hands a consumed snapshot's buffers back to the worker for reuse. */
@@ -48,6 +50,7 @@ export interface MapMessage {
   entranceY: number;
   heights: Uint8Array;
   surface: Uint8Array;
+  terrain: Uint8Array;
   /** Corner mask per tile (bit c set when corner c is one level above `heights`). */
   slope: Uint8Array;
   waterLevel: Uint8Array;
@@ -59,6 +62,8 @@ export interface MapMessage {
   /** Five ints per scenery element: tile x, tile y, base level, rotation, catalog item. */
   sceneryElements: Int32Array;
   sceneryCount: number;
+  /** Custom sign labels keyed by index in the packed scenery records. */
+  scenerySignText?: Readonly<Record<number, string>>;
 }
 
 export interface Stats {
@@ -73,6 +78,7 @@ export interface Stats {
 
 export type FromWorker =
   | { type: 'ready' }
+  | { type: 'commandResult'; requestId: number; feedback: CommandFeedback | null }
   | MapMessage
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'stats'; stats: Stats }
@@ -84,3 +90,7 @@ export type FromWorker =
   | { type: 'landPreview'; id: number; plan: LandPlan }
   | { type: 'areaPreview'; id: number; plan: AreaPlan }
   | { type: 'scenerySpotPreview'; id: number; result: SceneryResult };
+
+export type PreviewRequest = Extract<ToWorker, { id: number }>;
+export type PreviewReply = Extract<FromWorker, { id: number }>;
+export type GameInput = Extract<ToWorker, { type: 'command' }> | PreviewRequest;

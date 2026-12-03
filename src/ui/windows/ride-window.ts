@@ -2,6 +2,7 @@ import { circuitLabel } from '../coaster-panel';
 import { INSPECTION_INTERVAL_MINUTES, RIDE_CATALOG, RideType } from '../../sim/rides/ride-types';
 import { RideMode } from '../../sim/rides/ride-modes';
 import { RideResult } from '../../sim/rides/ride-results';
+import { STATION_STYLES } from '../../sim/rides/station-styles';
 import { RidePhase, RideState } from '../../sim/rides/ride-store';
 import {
   DEFAULT_TOWER_HEIGHT,
@@ -175,6 +176,20 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     run: statRow('Ride time'),
     unload: statRow('Unloading time'),
   };
+  const styleSelect = element('select', 'ride-mode-select');
+  styleSelect.setAttribute('aria-label', 'Station style');
+  for (const style of STATION_STYLES) {
+    const option = element('option', undefined, style.name);
+    option.value = String(style.id);
+    styleSelect.append(option);
+  }
+  let pendingStyle: { value: number; at: number } | null = null;
+  styleSelect.addEventListener('change', () => {
+    pendingStyle = { value: Number(styleSelect.value), at: performance.now() };
+    ctx.actions.command({ type: 'setStationStyle', rideId, style: pendingStyle.value });
+  });
+  const stationStyleRow = element('div', 'stat-row station-style-row');
+  stationStyleRow.append(element('span', 'stat-label', 'Station style'), styleSelect);
   const trainsInput = element('input', 'count-input');
   trainsInput.type = 'number';
   trainsInput.min = '0';
@@ -315,6 +330,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       element('p', 'ui-help', 'Vehicle choice is fixed for each ride type in this version.'),
     );
     p('operating').append(
+      stationStyleRow,
       modeRow,
       modeReason,
       operating.load.row,
@@ -506,6 +522,14 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       editFromPiece.hidden = !def?.usesTrack || ctx.clickedTrackPiece(rideId) === undefined;
       trainsRow.hidden = !def?.usesTrack;
       partButtons.hidden = serviceRide;
+      stationStyleRow.hidden = serviceRide;
+      const appliedStyle = info[o + RideInfo.StationStyle];
+      if (
+        pendingStyle &&
+        (appliedStyle === pendingStyle.value || performance.now() - pendingStyle.at > 2000)
+      )
+        pendingStyle = null;
+      styleSelect.value = String(pendingStyle?.value ?? appliedStyle);
       turnStall.hidden = !serviceRide;
 
       setText(vehicle.type.value, def?.name ?? 'Ride');

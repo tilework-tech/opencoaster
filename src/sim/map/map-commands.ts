@@ -1,12 +1,14 @@
+import type { PathRailing } from './styles';
 import type { World } from '../core/world';
 import { LedgerCategory, post } from '../economy/ledger';
 import { FeedbackDomain, reportFeedback } from '../core/feedback';
-import { paintLand, planSetTileHeight, setTileHeight, setWaterLevel } from './land';
+import { planSetTileHeight, setTileHeight, setWaterLevel } from './land';
 import { applyLand, capBreachTile, LandAction, LandResult } from './land-tool';
 import { applyArea } from './area-tools';
 import type { LandEdit } from './land-tool';
 import {
   PathResult,
+  pathAlreadyPlaced,
   placePathOutcome,
   planPathPlacement,
   queueLinks,
@@ -21,12 +23,11 @@ import {
   placeScenery,
   removeScenery,
   SCENERY_BY_ID,
-  sceneryPlacementResult,
+  planSceneryPlacement,
   SceneryResult,
   type SceneryItem,
 } from './scenery';
 import {
-  LAND_SURFACE_COST_CENTS,
   LAND_PRICE_CENTS,
   OWNED,
   PATH_COST_CENTS,
@@ -48,6 +49,7 @@ import type { TileMap } from './tile-map';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
 import type { OccupancyVolume } from './occupancy';
+import { sceneryResearchAvailable } from '../research/scenery-research';
 
 /** Map-owned player commands; the core `Command` union includes this type. */
 export type MapCommand =
@@ -79,7 +81,15 @@ export type MapCommand =
   | { type: 'raiseWater' | 'lowerWater'; x: number; y: number; width: number; height: number }
   /** Removes scenery and footpath additions from the owned tiles of the square. */
   | { type: 'clearScenery'; x: number; y: number; width: number; height: number }
-  | { type: 'paintLand'; x: number; y: number; width: number; height: number; surface: number }
+  | {
+      type: 'paintLand';
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      surface?: number;
+      edge?: number;
+    }
   | {
       type: 'placePath';
       x: number;
@@ -88,13 +98,23 @@ export type MapCommand =
       slope?: number;
       queue?: boolean;
       style?: PathStyle;
+      railing?: PathRailing;
     }
   /** Lays a run of footpath pieces in order, each judged against the pieces before it. */
   | { type: 'placePathRun'; placements: PathPlacement[] }
   | { type: 'removePath'; x: number; y: number; z?: number }
   | { type: 'setPathAddition'; x: number; y: number; addition: PathAddition }
-  | { type: 'placeScenery'; x: number; y: number; item: SceneryItem; rotation?: number }
-  | { type: 'removeScenery'; x: number; y: number; edge?: number }
+  | {
+      type: 'placeScenery';
+      x: number;
+      y: number;
+      item: SceneryItem;
+      rotation?: number;
+      /** Absolute elevation in map height levels for a wall or roof. */
+      z?: number;
+      text?: string;
+    }
+  | { type: 'removeScenery'; x: number; y: number; edge?: number; z?: number }
   | { type: 'buyLand'; x: number; y: number; width: number; height: number; rights: boolean };
 
 /** Places one footpath piece, charging for it and reporting a refusal to the UI. */
@@ -102,7 +122,8 @@ function applyPathPlacement(w: World, c: PathPlacement): void {
   const m = w.map;
   const plan = planPathPlacement(m, c);
   const blocker = plan.result === PathResult.Ok ? pathOccupancyBlocker(w, m, c, plan) : undefined;
-  const result = !canAfford(w, PATH_COST_CENTS)
+  const cost = pathAlreadyPlaced(m, plan) ? 0 : PATH_COST_CENTS;
+  const result = !canAfford(w, cost)
     ? PathResult.InsufficientFunds
     : plan.result !== PathResult.Ok
       ? plan.result
@@ -111,8 +132,9 @@ function applyPathPlacement(w: World, c: PathPlacement): void {
         : blocker
           ? PathResult.Blocked
           : placePathOutcome(m, c);
-  if (result === PathResult.Ok) charge(w, LedgerCategory.Landscaping, PATH_COST_CENTS);
-  else
+  if (result === PathResult.Ok) {
+    if (cost) charge(w, LedgerCategory.Landscaping, cost);
+  } else
     reportFeedback(
       w.feedback,
       FeedbackDomain.Path,
@@ -351,10 +373,12 @@ export function applyMapCommand(w: World, c: MapCommand): void {
         );
       break;
     }
-    case 'paintLand':
-      if (canAfford(w, LAND_SURFACE_COST_CENTS))
-        paintLand(m, c.x | 0, c.y | 0, c.width | 0, c.height | 0, c.surface | 0);
+    case 'paintLand': {
+      const plan = applyLand(w, { ...c, action: LandAction.Paint, material: c.surface });
+      if (plan.result !== LandResult.Ok)
+        reportFeedback(w.feedback, FeedbackDomain.Land, plan.result, plan.subject);
       break;
+    }
     case 'placePath':
       applyPathPlacement(w, c);
       break;
@@ -371,10 +395,8 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       const item = SCENERY_BY_ID[c.item];
       if (
         item &&
-        canAfford(w, item.priceCents) &&
-        previewScenery(w, { x: c.x, y: c.y, item: c.item, rotation: c.rotation ?? 0 }) ===
-          SceneryResult.Ok &&
-        placeScenery(m, c.x, c.y, c.item, c.rotation)
+        previewScenery(w, { ...c, rotation: c.rotation ?? 0 }) === SceneryResult.Ok &&
+        placeScenery(m, c.x, c.y, c.item, c.rotation, c.z, c.text)
       ) {
         charge(w, LedgerCategory.Landscaping, item.priceCents);
       }
@@ -382,7 +404,7 @@ export function applyMapCommand(w: World, c: MapCommand): void {
     }
     case 'removeScenery': {
       const keepTrees = treesProtected(w);
-      const item = removeScenery(m, c.x, c.y, c.edge, keepTrees);
+      const item = removeScenery(m, c.x, c.y, c.edge, keepTrees, c.z);
       if (item !== null)
         charge(w, LedgerCategory.Landscaping, SCENERY_BY_ID[item].removalPriceCents);
       else if (keepTrees && c.edge === undefined && hasTree(m, c.x, c.y))
@@ -452,6 +474,8 @@ export interface ScenerySpot {
   y: number;
   item: SceneryItem;
   rotation: number;
+  z?: number;
+  text?: string;
 }
 
 /**
@@ -461,23 +485,22 @@ export interface ScenerySpot {
 export function previewScenery(w: World, spot: ScenerySpot): SceneryResult {
   const item = SCENERY_BY_ID[spot.item];
   if (!item) return SceneryResult.Invalid;
-  const result = sceneryPlacementResult(w.map, spot.x, spot.y, spot.item, spot.rotation);
-  if (result !== SceneryResult.Ok) return result;
-  const tile = w.map.index(spot.x, spot.y);
-  const base = (w.map.heights[tile] + (w.map.slope[tile] ? 1 : 0)) * Z_STEP;
-  const top = base + Math.max(1, item.height) * Z_STEP;
-  if (!isTreeScenery(spot.item) && exceedsHeightCap(w, tile, top)) return SceneryResult.HeightLimit;
-  const edge = item.category === 'fences';
-  const candidate: OccupancyVolume = {
-    tileX: spot.x,
-    tileY: spot.y,
-    base,
-    clearance: base + Math.max(1, item.height) * Z_STEP,
-    kind: edge ? 'wall' : 'scenery',
+  if (!sceneryResearchAvailable(w.research, spot.item)) return SceneryResult.ResearchRequired;
+  const plan = planSceneryPlacement(w.map, spot.x, spot.y, spot.item, spot.rotation, spot.z);
+  if (typeof plan === 'number') return plan;
+  const top = plan.clear * Z_STEP;
+  if (!isTreeScenery(spot.item) && plan.tiles.some((tile) => exceedsHeightCap(w, tile, top)))
+    return SceneryResult.HeightLimit;
+  const candidates: OccupancyVolume[] = plan.tiles.map((tile) => ({
+    tileX: tile % w.map.width,
+    tileY: Math.floor(tile / w.map.width),
+    base: plan.base * Z_STEP,
+    clearance: top,
+    kind: item.edgeWall ? 'wall' : 'scenery',
     name: item.name,
-    edgeMask: edge ? 1 << (spot.rotation & 3) : undefined,
-  };
-  if (firstOccupancyBlocker([candidate], worldOccupancies(w))) return SceneryResult.Blocked;
+    edgeMask: item.edgeWall ? 1 << spot.rotation : undefined,
+  }));
+  if (firstOccupancyBlocker(candidates, worldOccupancies(w))) return SceneryResult.Blocked;
   return canAfford(w, item.priceCents) ? SceneryResult.Ok : SceneryResult.InsufficientFunds;
 }
 
@@ -489,7 +512,7 @@ export interface PathPiecePreview {
   /** Direction the piece rises toward, or -1 for flat. */
   dir: number;
   queue: boolean;
-  style: PathStyle;
+  style: number;
   /** Edges (bit `1 << dir`) the piece joins to its neighbours once the whole run is laid. */
   edges: number;
   /** `QueueLink` bits for a queue piece: what its line connects to once the run is laid. */
@@ -508,9 +531,10 @@ export function previewPathRun(w: World, placements: readonly PathPlacement[]): 
     if (plan.result !== PathResult.Ok) return plan;
     if (pathAboveCap(w, p, plan)) return { ...plan, result: PathResult.HeightLimit };
     if (pathOccupancyBlocker(w, m, p, plan)) return { ...plan, result: PathResult.Blocked };
-    if (cash < PATH_COST_CENTS) return { ...plan, result: PathResult.InsufficientFunds };
+    const cost = pathAlreadyPlaced(m, plan) ? 0 : PATH_COST_CENTS;
+    if (cash < cost) return { ...plan, result: PathResult.InsufficientFunds };
     placePathOutcome(m, p);
-    cash -= PATH_COST_CENTS;
+    cash -= cost;
     return plan;
   });
   return plans.map((plan) => {

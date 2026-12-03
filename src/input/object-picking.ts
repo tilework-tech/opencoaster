@@ -17,21 +17,18 @@ import { peopleSpriteKey } from '../render/people-art';
 import { CoasterScene } from '../render/coaster-scene';
 import type { CoasterPart } from '../render/coaster-scene';
 import { RideCellScene, isSlicedRide } from '../render/ride-scene';
-import {
-  sceneryBox,
-  sceneryGroundZ,
-  pathAdditionBox,
-  pathAdditionPlacements,
-} from '../render/ground-anchor';
+import { sceneryBox, pathAdditionBox, pathAdditionPlacements } from '../render/ground-anchor';
 import {
   facilitySpriteKey,
   pathAdditionSpriteName,
-  rideHutFacing,
+  rideHutFacingForFootprint,
   rideHutSpriteKey,
   rideSpriteFrame,
   rideSpriteKey,
   placedSceneryKey,
-  wallSpriteName,
+  sceneryDepthTile,
+  sceneryDrawZ,
+  scenerySpriteFrame,
 } from '../render/world-art';
 import { project, rotateDirection, rotateTile } from '../render/projection';
 import type { Camera, MapData } from '../render/renderer';
@@ -229,7 +226,21 @@ export function buildObjectPickTargets(
         const px = snapshot.rideInfo[offset + xField]!;
         const py = snapshot.rideInfo[offset + yField]!;
         if (px < 0 || py < 0 || px >= map.width || py >= map.height) continue;
-        const key = rideHutSpriteKey(type, part, rideHutFacing(x, y, px, py), camera.rotation);
+        const facing = rideHutFacingForFootprint(
+          type,
+          x,
+          y,
+          snapshot.rideInfo[offset + RideInfo.Dir],
+          px,
+          py,
+        );
+        const key = rideHutSpriteKey(
+          type,
+          part,
+          facing,
+          camera.rotation,
+          snapshot.rideInfo[offset + RideInfo.StationStyle],
+        );
         add(
           key,
           px * TILE_UNITS + 128,
@@ -371,15 +382,22 @@ export function buildObjectPickTargets(
     const tile = y * map.width + x;
     const flags = scenery[o + 3]!;
     const wall = isWallScenery(item);
-    const z = wall
-      ? map.heights[tile]! * Z_STEP
-      : sceneryGroundZ(map.heights[tile]!, map.slope[tile]!, camera.rotation);
-    const box = sceneryBox(definition);
-    const key = wall
-      ? wallSpriteName(definition.sprite, flags, map.slope[tile]!, camera.rotation)
-      : placedSceneryKey(definition, x, y, flags, map.slope[tile]!, camera.rotation);
+    const base = scenery[o + 2]!;
+    const ground = map.heights[tile]!;
+    const slope = map.slope[tile]!;
+    const z = sceneryDrawZ(definition, ground, slope, base, camera.rotation);
+    const key = placedSceneryKey(
+      definition,
+      x,
+      y,
+      flags,
+      base > ground + Number(slope !== 0) ? 0 : slope,
+      camera.rotation,
+    );
+    const frame = scenerySpriteFrame(snapshot?.tick ?? 0, atlas.resolve(key)?.frames.length ?? 0);
+    const [depthX, depthY] = sceneryDepthTile(definition, x, y, flags, camera.rotation, map);
     add(
-      key,
+      frame === 0 ? key : `${key}#${frame}`,
       x * TILE_UNITS + 128,
       y * TILE_UNITS + 128,
       z,
@@ -387,9 +405,9 @@ export function buildObjectPickTargets(
       definition.name,
       x,
       y,
-      depth(x, y, z / Z_STEP),
-      { sceneryIndex: i, state: 'Placed' },
-      definition.native ? undefined : box,
+      depth(depthX, depthY, z / Z_STEP),
+      { sceneryIndex: i, state: map.scenerySignText?.[i] ?? 'Placed' },
+      wall || definition.native ? undefined : sceneryBox(definition),
     );
   }
   const paths = map.pathElements ?? [];

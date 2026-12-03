@@ -1,8 +1,15 @@
 import type { World } from '../core/world';
-import { ElementType, MAX_HEIGHT, OWNED, PathFlag, WATER_TILE_ACTION_COST_CENTS } from './tile-map';
+import {
+  ElementType,
+  MAX_HEIGHT,
+  OWNED,
+  PATH_KEPT_BITS,
+  PathFlag,
+  WATER_TILE_ACTION_COST_CENTS,
+} from './tile-map';
 import type { TileMap } from './tile-map';
 import { capBreachTile, LandResult, ownedSelection, structureConflict } from './land-tool';
-import { isRideOnlyScenery, isTreeScenery, SCENERY_BY_ID } from './scenery';
+import { isRideOnlyScenery, isTreeScenery, sceneryObjectCells, SCENERY_BY_ID } from './scenery';
 import { landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import type { SceneryItem } from './scenery';
 
@@ -44,30 +51,39 @@ function refuse(result: LandResult, subject = -1, selected: Int32Array = NO_TILE
 
 function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan {
   const m = w.map;
-  const scenery: Array<[number, number]> = [];
-  const paths: Array<[number, number]> = [];
-  const tiles: number[] = [];
+  const scenery = new Map<number, ReadonlyArray<readonly [number, number]>>();
+  const paths: number[] = [];
+  const tiles = new Set<number>();
   let costCents = 0;
   const keepTrees = treesProtected(w);
   let keptTrees = 0;
   for (const tile of selected) {
-    const before = scenery.length + paths.length;
     for (let e = m.firstElement(tile); e >= 0; e = m.nextElement(e)) {
-      if (m.elType[e] === ElementType.SmallScenery) {
-        if (isRideOnlyScenery(m.elData[e] as SceneryItem)) continue;
-        if (keepTrees && isTreeScenery(m.elData[e] as SceneryItem)) {
+      if (m.elType[e] === ElementType.SmallScenery || m.elType[e] === ElementType.LargeScenery) {
+        const item = m.elData[e] as SceneryItem;
+        if (isRideOnlyScenery(item)) continue;
+        if (keepTrees && isTreeScenery(item)) {
           keptTrees++;
           continue;
         }
-        scenery.push([tile, e]);
-        costCents += SCENERY_BY_ID[m.elData[e] as SceneryItem]?.removalPriceCents ?? 0;
+        const cells = sceneryObjectCells(m, tile, e);
+        const anchor = cells[0]?.[1];
+        if (
+          anchor === undefined ||
+          scenery.has(anchor) ||
+          cells.some(([memberTile]) => !(m.ownership[memberTile] & OWNED))
+        )
+          continue;
+        scenery.set(anchor, cells);
+        costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
+        for (const [memberTile] of cells) tiles.add(memberTile);
       } else if (m.elType[e] === ElementType.Path && (m.elFlags[e] & PATH_ADDITIONS) !== 0) {
-        paths.push([tile, e]);
+        paths.push(e);
+        tiles.add(tile);
       }
     }
-    if (scenery.length + paths.length > before) tiles.push(tile);
   }
-  if (tiles.length === 0)
+  if (tiles.size === 0)
     return refuse(keptTrees > 0 ? LandResult.TreesProtected : LandResult.NoChange, -1, selected);
   const plan: AreaPlan = {
     result: LandResult.Ok,
@@ -76,16 +92,16 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     selected,
     tiles: Int32Array.from(tiles),
     level: -1,
-    removed: scenery.length + paths.length,
+    removed: scenery.size + paths.length,
   };
   if (costCents > 0 && w.economy.cash < costCents)
     return { ...plan, result: LandResult.InsufficientFunds };
   if (!commit) return plan;
-  for (const [, e] of paths) {
+  for (const e of paths) {
     m.elFlags[e] &= ~PATH_ADDITIONS;
-    m.elData[e] = 0;
+    m.elData[e] &= PATH_KEPT_BITS;
   }
-  for (const [tile, e] of scenery) m.removeElement(tile, e);
+  for (const cells of scenery.values()) for (const [tile, e] of cells) m.removeElement(tile, e);
   for (const tile of tiles) m.refreshTile(tile);
   return plan;
 }

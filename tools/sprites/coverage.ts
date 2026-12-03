@@ -1,23 +1,37 @@
+import {
+  PATH_RAILINGS,
+  PATH_STYLES,
+  TERRAIN_EDGES,
+  TERRAIN_MATERIALS,
+  pathAppearance,
+  PathStyle,
+} from '../../src/sim/map/styles';
+import type { PathRailing } from '../../src/sim/map/styles';
+import { PathFlag, SLOPE_DIR_SHIFT } from '../../src/sim/map/tile-map';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { RIDE_CATALOG } from '../../src/sim/rides/ride-types';
 import { RideType } from '../../src/sim/rides/ride-types';
+import { STATION_STYLES } from '../../src/sim/rides/station-styles';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { PIECES } from '../../src/sim/track/catalog';
 import { PieceMode } from '../../src/sim/track/track-types';
 import {
   CAR_BANK_NAMES,
   familyPieces,
+  COASTER_FAMILIES,
   coasterFamily,
   carSpriteKey,
   trackCellSprites,
   trackedRideFamily,
-  transportCarSpriteKey,
+  rideCarKey,
   transportFamily,
 } from '../../src/render/coaster-art';
 import {
   facilitySpriteKey,
   observationTowerPartSpriteKey,
+  pathElementSprite,
+  queueRailSprites,
   rideHutSpriteKey,
   rideSpriteKey,
   rideSpriteName,
@@ -32,7 +46,7 @@ import { isSlicedRide } from '../../src/render/ride-scene';
 import { buildSprites } from './generate';
 import { TRANSPORT_PIECES, TRANSPORT_STYLES } from './models/transport';
 import { ICON_NAMES } from '../../src/ui/icons';
-import { preparedSpriteKeys } from '../art/prepared-assets';
+import { PREPARED_TERRAIN_MATERIALS, preparedSpriteKeys } from '../art/prepared-assets';
 
 export interface ArtCoverageRow {
   group: string;
@@ -44,8 +58,7 @@ export interface ArtCoverageRow {
   notes: string;
 }
 
-const SURFACES = ['grass', 'dirt', 'sand', 'rock'] as const;
-const PATHS = ['tarmac', 'crazy-paving', 'dirt', 'queue'] as const;
+const PATHS = [...PATH_STYLES.map(({ key }) => key), 'queue'];
 const STAFF_ROLES = ['handyman', 'mechanic', 'security', 'entertainer'];
 let cachedRows: ArtCoverageRow[] | undefined;
 let cachedAvailable: Set<string> | undefined;
@@ -158,7 +171,8 @@ export function buildArtCoverage(): ArtCoverageRow[] {
     }
     const transport = transportFamily(ride.id as RideType);
     if (transport) {
-      for (const piece of TRANSPORT_PIECES)
+      const art = trackArtByFamily.get(transport)!;
+      for (const piece of PIECES.filter((p) => ride.trackRules?.allowedPieces?.includes(p.id)))
         for (let rotation = 0; rotation < 4; rotation++)
           keys.push(
             ...transportTrackCells(piece.id, 0, rotation, transport).map((cell) => cell.key),
@@ -166,7 +180,8 @@ export function buildArtCoverage(): ArtCoverageRow[] {
       for (let heading = 0; heading < 8; heading++)
         for (let pitch = -2; pitch <= 2; pitch++)
           for (let rotation = 0; rotation < 4; rotation++)
-            keys.push(transportCarSpriteKey(transport, heading, pitch, rotation));
+            for (let variant = 0; variant < (art.variants ?? 1); variant++)
+              keys.push(rideCarKey(art, heading, pitch, 0, rotation, 0, variant));
     } else if (ride.id === RideType.ObservationTower) {
       for (const part of ['base', 'shaft', 'top', 'cabin'] as const)
         for (let rotation = 0; rotation < 4; rotation++)
@@ -192,7 +207,23 @@ export function buildArtCoverage(): ArtCoverageRow[] {
     );
   }
 
-  for (const family of ['wood', 'steel', 'junior', 'mouse'] as const) {
+  for (const style of STATION_STYLES) {
+    if (!style.sprite) continue;
+    const directions = [0, 1, 2, 3];
+    add(
+      'Station style',
+      style.name,
+      (['entrance', 'exit'] as const).flatMap((part) =>
+        directions.flatMap((facing) =>
+          directions.map((rotation) =>
+            rideHutSpriteKey(RideType.MerryGoRound, part, facing, rotation, style.id),
+          ),
+        ),
+      ),
+      'Shared boarding huts for both parts, all facings and camera views.',
+    );
+  }
+  for (const family of COASTER_FAMILIES) {
     for (const piece of familyPieces(family)) {
       const keys = [0, 1, 2, 3].flatMap((rotation) =>
         [
@@ -214,7 +245,7 @@ export function buildArtCoverage(): ArtCoverageRow[] {
     }
   }
   for (const style of TRANSPORT_STYLES) {
-    for (const piece of TRANSPORT_PIECES) {
+    for (const piece of style.pieces ?? TRANSPORT_PIECES) {
       const keys = [0, 1, 2, 3].flatMap((rotation) =>
         transportTrackCells(
           piece.id,
@@ -275,8 +306,44 @@ export function buildArtCoverage(): ArtCoverageRow[] {
       [`paths/queue/rail-${direction}`],
       'Generated queue rail drawn after the people on the tile.',
     );
-  for (const surface of SURFACES) {
-    for (let slope = 0; slope < 16; slope++)
+  for (const [index, railing] of PATH_RAILINGS.entries()) {
+    const appearance = pathAppearance(PathStyle.QueueBlue, index as PathRailing);
+    const flags = [
+      PathFlag.Queue,
+      ...[0, 1, 2, 3].map((dir) => PathFlag.Queue | PathFlag.Sloped | (dir << SLOPE_DIR_SHIFT)),
+    ];
+    add(
+      'Path railing',
+      railing.label,
+      flags.flatMap((flag) =>
+        [0, 1, 2, 3].flatMap((rotation) =>
+          queueRailSprites(flag, rotation, appearance).map(({ sprite }) => sprite),
+        ),
+      ),
+      'Separate rails share depth with the path slab and guests.',
+    );
+    if (index > 0)
+      add(
+        'Path',
+        `Rose queue with ${railing.label} railing`,
+        [
+          ...Array.from({ length: 16 }, (_, edges) =>
+            pathElementSprite(PathFlag.Queue | edges, pathAppearance(PathStyle.Tarmac, index), 0),
+          ),
+          ...flags
+            .slice(1)
+            .map((flag) => pathElementSprite(flag, pathAppearance(PathStyle.Tarmac, index), 0)),
+        ],
+        'Rose paving without the rails built into the default sprite.',
+      );
+  }
+  for (const edge of TERRAIN_EDGES) {
+    if (edge.key === 'natural') continue;
+    add('Cliff', edge.label, [`terrain/edge/${edge.key}`], 'Procedural retaining face.');
+  }
+  const sheetTerrain: readonly string[] = PREPARED_TERRAIN_MATERIALS;
+  for (const { key: surface } of TERRAIN_MATERIALS) {
+    for (let slope = 0; sheetTerrain.includes(surface) && slope < 16; slope++)
       add(
         'Terrain surface',
         `${surface} / corner mask ${slope.toString(16)}`,

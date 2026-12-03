@@ -1,6 +1,7 @@
+import { LandMaterial } from './styles';
 import type { Prng } from '../core/prng';
 import { relaxTerrain } from './land';
-import { expansionOwnership, MAP_BORDER, Surface } from './tile-map';
+import { expansionOwnership, MAP_BORDER } from './tile-map';
 import type { TileMap } from './tile-map';
 
 const CELL = 8;
@@ -44,7 +45,7 @@ export function generateTerrain(map: TileMap, rng: Prng): void {
     for (let x = 0; x < map.width; x++) {
       const i = map.index(x, y);
       const h = map.heights[i];
-      map.terrain[i] = Surface.Grass;
+      map.terrain[i] = LandMaterial.Grass;
       map.waterLevel[i] = h < SEA_LEVEL ? SEA_LEVEL : 0;
       const border =
         x < MAP_BORDER ||

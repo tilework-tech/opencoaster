@@ -10,6 +10,8 @@ Each scenario supplies its own ordered invention list. The next invention is the
 
 Newly unlocked rides produce the RCT2-style “New ride/attraction now available” news item. The first snapshot seeds already available items without announcements, preserving the starter scenario's starting ride set from PR #162. The game's strings also establish the category labels and new-ride message wording. [RCT2 game string inventory](https://github-wiki-see.page/m/openrct2/openrct2/wiki/Strings-used-in-the-game)
 
+OpenCoaster treats each researchable scenery theme as one invention. When it completes, every piece in the theme becomes available and a park news item names the theme. A scenario opts into a lock by including that theme in its invention list. Starter Park includes Starling Aerodrome and Moonseed Station. Existing parks keep the invention list from their saves. [Scenery research implementation](../../src/sim/research/docs.md)
+
 ## Marketing
 
 Marketing has six campaign types, each available for one to six weeks. The weekly prices used by the game are:

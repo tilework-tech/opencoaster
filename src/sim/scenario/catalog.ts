@@ -1,6 +1,12 @@
+import { catalogIdOwner } from '../core/catalog-ids';
+import { RIDE_CATALOG } from '../rides/ride-types';
+import { BATCH_ONE_COASTERS } from '../rides/ride-types/coasters';
 import { parseScenarioFile } from './scenario-file';
 import { SANDBOX_ID } from './scenario';
 import type { ScenarioDef } from './scenario';
+import { WORLD_THEMES } from '../map/scenery/themes/world';
+import { SCENERY_RESEARCH_CATEGORY, sceneryThemeResearchId } from '../research/scenery-research';
+import type { ResearchInvention } from '../research/research';
 
 /** The starter scenario heads the list (and its tab), so New game offers it first; the rest follow in file-name order. */
 export const STARTER_ID = 'starter';
@@ -11,8 +17,64 @@ export const STARTER_ID = 'starter';
  */
 const files = import.meta.glob<unknown>('./scenarios/*.json', { eager: true, import: 'default' });
 
+const legacyRides = Object.values(RIDE_CATALOG).filter(
+  (ride) => catalogIdOwner('ride', ride.id) === 'existing',
+);
+const scenarioAdditions = [
+  ...Object.values(RIDE_CATALOG).filter((ride) => catalogIdOwner('ride', ride.id) === 'W5'),
+  ...BATCH_ONE_COASTERS.map((id) => RIDE_CATALOG[id]),
+];
+
+/** Preserves authored availability and carries category bans forward to new ride types. */
+function addCatalogRides(scenario: ScenarioDef): void {
+  const forbidden = new Set(scenario.restrictions?.forbiddenRideTypeIds ?? []);
+  const allowedCategories = new Set(
+    legacyRides.filter((ride) => !forbidden.has(ride.id)).map((ride) => ride.category),
+  );
+  const assigned = new Set([
+    ...scenario.availableItemIds,
+    ...scenario.inventions.map(({ itemId }) => itemId),
+    ...forbidden,
+  ]);
+  for (const ride of scenarioAdditions) {
+    if (assigned.has(ride.id)) continue;
+    if (!allowedCategories.has(ride.category)) {
+      forbidden.add(ride.id);
+    } else if (scenario.id === 'open-grounds') {
+      scenario.availableItemIds.push(ride.id);
+    } else {
+      scenario.inventions.push({
+        itemId: ride.id,
+        category: ride.researchCategory!,
+        workUnits: ride.researchWorkUnits!,
+      });
+    }
+  }
+  if (forbidden.size > 0) {
+    scenario.restrictions = { ...scenario.restrictions, forbiddenRideTypeIds: [...forbidden] };
+  }
+}
+
 /** Parsed, validated scenarios in file-name order. Throws on a malformed file or duplicate id. */
-export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files);
+export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files).map((scenario) => {
+  if (scenario.id !== STARTER_ID) return scenario;
+  const scenery = starterSceneryResearch();
+  const [firstRide, ...laterRides] = scenario.inventions;
+  return {
+    ...scenario,
+    inventions: firstRide ? [firstRide, ...scenery, ...laterRides] : scenery,
+  };
+});
+
+function starterSceneryResearch(): ResearchInvention[] {
+  const workByTheme = { 'starling-aerodrome': 140, 'moonseed-station': 196 };
+  return WORLD_THEMES.flatMap((theme) => {
+    const workUnits = workByTheme[theme.id as keyof typeof workByTheme];
+    return workUnits
+      ? [{ itemId: sceneryThemeResearchId(theme), category: SCENERY_RESEARCH_CATEGORY, workUnits }]
+      : [];
+  });
+}
 
 export function findScenario(id: string): ScenarioDef | undefined {
   return SCENARIOS.find((s) => s.id === id);
@@ -30,6 +92,7 @@ export function buildCatalog(modules: Record<string, unknown>): ScenarioDef[] {
     .sort()
     .map((path) => {
       const def = parseScenarioFile(modules[path]);
+      addCatalogRides(def);
       if (seen.has(def.id)) throw new Error(`Duplicate scenario id ${def.id} in ${path}`);
       seen.add(def.id);
       return def;

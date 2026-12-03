@@ -18,6 +18,12 @@ export enum RideMode {
   BoatHire,
   Shuttle,
   StationToStation,
+  HireRowboat,
+  HirePedalBoat,
+  HireCanoe,
+  HireKayak,
+  HireSailboat,
+  HireElectricLaunch,
   /** 3D Cinema films and Motion Simulator programmes: a seated show with its own ratings. */
   FilmReefExplorers,
   FilmThunderValley,

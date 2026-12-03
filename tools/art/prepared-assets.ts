@@ -1,3 +1,5 @@
+import { TERRAIN_EDGES, TERRAIN_MATERIALS } from '../../src/sim/map/styles';
+
 export const PREPARED_TERRAIN_MATERIALS = ['grass', 'sand', 'dirt', 'rock'] as const;
 
 export const PREPARED_PROP_SPRITES = [
@@ -22,6 +24,7 @@ export const PREPARED_PROP_SPRITES = [
 export function preparedSpriteKeys(): string[] {
   return [
     ...PREPARED_PROP_SPRITES,
+    ...proceduralTerrainSpriteKeys(),
     ...PREPARED_TERRAIN_MATERIALS.flatMap((material) => [
       ...Array.from(
         { length: 16 },
@@ -30,5 +33,16 @@ export function preparedSpriteKeys(): string[] {
       `terrain/${material}/surface`,
       ...Array.from({ length: 4 }, (_, direction) => `terrain/${material}/cliff-face-${direction}`),
     ]),
+  ];
+}
+
+export function proceduralTerrainSpriteKeys(): string[] {
+  const sheets: readonly string[] = PREPARED_TERRAIN_MATERIALS;
+  return [
+    ...TERRAIN_MATERIALS.filter(({ key }) => !sheets.includes(key)).flatMap(({ key }) => [
+      `terrain/${key}/surface`,
+      ...Array.from({ length: 4 }, (_, direction) => `terrain/${key}/cliff-face-${direction}`),
+    ]),
+    ...TERRAIN_EDGES.filter(({ key }) => key !== 'natural').map(({ key }) => `terrain/edge/${key}`),
   ];
 }

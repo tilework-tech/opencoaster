@@ -67,3 +67,56 @@ export function stationHutMesh(category: RideCategory, part: 'entrance' | 'exit'
     v: triangle.v.map(([x, y, z]) => [x, y, z * 0.8]) as unknown as typeof triangle.v,
   }));
 }
+
+/** Different roofs and supports identify each themed boarding gate from either side. */
+export function themedStationHutMesh(style: number, part: 'entrance' | 'exit'): Mesh {
+  const frame = style === 1 ? BRICK : style === 2 ? STEEL : TIMBER;
+  const roof = style === 1 ? ORANGE : style === 2 ? WATER : GREEN;
+  const indicator = part === 'entrance' ? YELLOW : WHITE;
+  const mesh: Mesh = [
+    ...box([-0.39, -0.04, 0], [-0.26, 0.35, 0.49], frame),
+    ...box([0.26, -0.04, 0], [0.39, 0.35, 0.49], frame),
+    ...box([-0.22, 0.25, 0.37], [0.22, 0.37, 0.46], indicator),
+  ];
+  if (style === 1) {
+    for (let i = 0; i < 3; i++) {
+      const inset = i * 0.055;
+      mesh.push(
+        ...box(
+          [-0.43 + inset, -0.12, 0.45 + i * 0.065],
+          [0.43 - inset, 0.41, 0.52 + i * 0.065],
+          roof,
+        ),
+      );
+    }
+  } else if (style === 2) {
+    mesh.push(
+      ...box([-0.44, -0.14, 0.49], [0.44, 0.42, 0.57], roof),
+      ...beam([-0.43, -0.13, 0.58], [0.43, -0.13, 0.58], 0.035, WHITE),
+      ...beam([-0.43, 0.41, 0.58], [0.43, 0.41, 0.58], 0.035, WHITE),
+    );
+  } else {
+    mesh.push(
+      ...quad(
+        [
+          [-0.45, -0.13, 0.45],
+          [0, -0.13, 0.7],
+          [0, 0.43, 0.7],
+          [-0.45, 0.43, 0.45],
+        ],
+        roof,
+      ),
+      ...quad(
+        [
+          [0, -0.13, 0.7],
+          [0.45, -0.13, 0.45],
+          [0.45, 0.43, 0.45],
+          [0, 0.43, 0.7],
+        ],
+        roof,
+      ),
+      ...beam([0, -0.14, 0.7], [0, 0.44, 0.7], 0.05, frame),
+    );
+  }
+  return mesh;
+}

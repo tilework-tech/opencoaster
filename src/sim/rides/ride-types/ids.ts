@@ -34,6 +34,15 @@ export enum RideType {
   SouvenirStall = 32,
 
   // W3 coasters (100–199).
+  CopperCoil = 100,
+  QuarryRunner = 101,
+  SpiralSummit = 102,
+  SaddleSprint = 103,
+  SkylineFlyer = 104,
+  TimberSwitchback = 105,
+  WhirlpoolTubs = 106,
+  BoardwalkDipper = 107,
+  AlpineSled = 108,
 
   // W4 flat rides (200–249).
   Cinema3D = 200,
@@ -50,6 +59,19 @@ export enum RideType {
   Maze = 211,
 
   // W5 water, transport and tracked gentle rides (250–299).
+  HarborBoatHire = 250,
+  SpiralCreekDinghies = 251,
+  MeadowRafts = 252,
+  BreakwaterSplashBoats = 253,
+  GlassfinSubmarines = 254,
+  TerraceLift = 255,
+  SkylinePedalRail = 256,
+  HangingTramway = 257,
+  OrchardMotorTrail = 258,
+  LanternGhostTrain = 259,
+  PocketPutt = 260,
+  BumblebeeHelicopters = 261,
+  QuarryTrucks = 262,
 
   // W6 stalls and facilities (300–349).
 }

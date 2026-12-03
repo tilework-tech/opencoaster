@@ -1,11 +1,24 @@
+import {
+  PATH_RAILINGS,
+  PathRailing,
+  pathRailingAppearance,
+  pathSurfaceAppearance,
+  terrainEdge,
+  terrainMaterial,
+} from '../sim/map/styles';
+import type { PathSpriteStyle, TerrainMaterialKey } from '../sim/map/styles';
 import { Z_STEP } from '../sim/core/constants';
+import { sceneryGroundZ } from './ground-anchor';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RidePhase } from '../sim/rides/ride-store';
+import { stationStyle } from '../sim/rides/station-styles';
 import { PathFlag, PATH_ADDITION_BROKEN, SLOPE_DIR_SHIFT } from '../sim/map/tile-map';
+import { sceneryFootprint } from '../sim/map/scenery';
 import type { SceneryDefinition } from '../sim/map/scenery';
 import type { MapData } from './renderer';
-import { Z_PIXELS, rotateDirection } from './projection';
+import { coasterFamily } from './coaster-art';
+import { Z_PIXELS, rotateDirection, viewDepth } from './projection';
 import type { Rotation } from './projection';
 
 /** Native display size of litter marks over a projected path tile. */
@@ -87,26 +100,19 @@ export function rideHutSpriteKey(
   part: 'entrance' | 'exit',
   facing: number,
   rotation: number,
+  style = 0,
 ): string {
+  const facingView = `facing-${facing & 3}/view-${rotation & 3}`;
+  const themed = stationStyle(style)?.sprite;
+  if (themed) return `rides/stations/${themed}/${part}/${facingView}`;
   const def = RIDE_CATALOG[type];
-  const slug = def.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const family =
-    def.category !== 'coaster'
-      ? ''
-      : slug.includes('junior')
-        ? 'junior'
-        : slug.includes('mouse')
-          ? 'mouse'
-          : slug.includes('wood')
-            ? 'wood'
-            : 'steel';
+  const family = coasterFamily(type);
   const group = family
     ? `rides/coaster/${family}`
     : def.category === 'transport' || def.category === 'water'
       ? 'transport'
       : 'rides/flat';
   const categorySegment = family ? '' : `${def.category}/`;
-  const facingView = `facing-${((facing % 4) + 4) % 4}/view-${((rotation % 4) + 4) % 4}`;
   return `${group}/stations/${categorySegment}${part}/${facingView}`;
 }
 
@@ -180,8 +186,22 @@ export const TERRAIN_SLOPE_NAMES = Array.from(
   (_, index) => `shape-${index.toString(16).padStart(2, '0')}`,
 );
 
-export type TerrainSurface = 'grass' | 'dirt' | 'sand' | 'rock';
-export type PathSurface = 'tarmac' | 'crazy-paving' | 'dirt' | 'queue';
+export type TerrainSurface = TerrainMaterialKey;
+export type PathSurface = PathSpriteStyle;
+
+export function terrainTileAppearance(
+  map: Pick<MapData, 'terrain' | 'surface'>,
+  tile: number,
+): number {
+  return map.terrain?.[tile] ?? map.surface[tile]!;
+}
+
+export function terrainTileCliffSprite(appearance: number, direction: number): string {
+  const edge = terrainEdge(appearance);
+  return edge.key === 'natural'
+    ? terrainCliffSpriteName(terrainMaterial(appearance).key, direction)
+    : `terrain/edge/${edge.key}`;
+}
 
 export function terrainSpriteName(surface: TerrainSurface, slopeMask: number): string {
   const shape = Number.isInteger(slopeMask) && slopeMask >= 0 && slopeMask <= 15 ? slopeMask : 0;
@@ -215,11 +235,9 @@ export function pathSpriteName(
   return `paths/${surface}/connection-${viewMask.toString(16).padStart(2, '0')}`;
 }
 
-const PATH_SURFACES: readonly PathSurface[] = ['tarmac', 'crazy-paving', 'dirt'];
-
 /** Surface style of a footpath element, from its PathFlag bits and surface index. */
 export function pathElementSurface(flags: number, surface: number): PathSurface {
-  return flags & PathFlag.Queue ? 'queue' : (PATH_SURFACES[surface] ?? 'tarmac');
+  return pathSurfaceAppearance(surface, (flags & PathFlag.Queue) !== 0).key;
 }
 
 /** Atlas sprite for a footpath element at the camera rotation, from its PathFlag bits and surface index. */
@@ -227,12 +245,11 @@ export function pathElementSprite(flags: number, surface: number, rotation: numb
   const sloped = (flags & PathFlag.Sloped) !== 0;
   const direction = (flags & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT;
   const edges = (flags & PathFlag.Edges) | ((flags & PathFlag.Forced) >> 4);
-  return pathSpriteName(
-    pathElementSurface(flags, surface),
-    edges,
-    sloped ? direction : undefined,
-    rotation,
-  );
+  const style = pathElementSurface(flags, surface);
+  const key = pathSpriteName(style, edges, sloped ? direction : undefined, rotation);
+  return style === 'queue' && pathRailingAppearance(surface) !== PathRailing.Default
+    ? key.replace('paths/queue/', 'paths/queue-bare/')
+    : key;
 }
 
 /**
@@ -243,15 +260,27 @@ export function pathElementSprite(flags: number, surface: number, rotation: numb
 export function queueRailSprites(
   flags: number,
   rotation: number,
+  appearance = 0,
 ): Array<{ sprite: string; worldDir: number }> {
-  if (!(flags & PathFlag.Queue) || flags & PathFlag.Sloped) return [];
+  const railing = pathRailingAppearance(appearance);
+  const queue = (flags & PathFlag.Queue) !== 0;
+  if (!queue && railing === PathRailing.Default) return [];
+  const legacy =
+    queue && pathElementSurface(flags, appearance) === 'queue' && railing === PathRailing.Default;
+  const ramp = (flags & PathFlag.Sloped) !== 0;
+  if (ramp && legacy) return [];
   const turns = ((rotation % 4) + 4) % 4;
   const edges = (flags & PathFlag.Edges) | ((flags & PathFlag.Forced) >> 4);
+  const rampDir = (flags & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT;
+  const rail = PATH_RAILINGS[railing]!.key;
   const out: Array<{ sprite: string; worldDir: number }> = [];
-  for (let view = 0; view < 2; view++) {
+  for (let view = 0; view < (legacy ? 2 : 4); view++) {
     const worldDir = (view - turns + 4) & 3;
-    if (edges & (1 << worldDir)) continue;
-    out.push({ sprite: `paths/queue/rail-${view}`, worldDir });
+    if (ramp ? worldDir % 2 === rampDir % 2 : (edges & (1 << worldDir)) !== 0) continue;
+    const sprite = legacy
+      ? `paths/queue/rail-${view}`
+      : `paths/rail/${rail}/edge-${view}${ramp ? `-ramp-${(rampDir + turns) & 3}` : ''}`;
+    out.push({ sprite, worldDir });
   }
   return out;
 }
@@ -299,9 +328,47 @@ export function placedSceneryKey(
 ): string {
   if (definition.sprite === 'flower-bed') return flowerBedSpriteName(x, y, rotation, slopeMask);
   if (definition.sprite === 'shrub') return shrubSpriteName(x, y, rotation);
+  if (definition.edgeWall && !definition.native)
+    return wallSpriteName(definition.sprite, facing, slopeMask, rotation);
   if (definition.native)
-    return `scenery/${definition.sprite}/view-${(((definition.directional ? facing + rotation : rotation) % 4) + 4) % 4}`;
+    return `scenery/${definition.sprite}/view-${(((definition.directional || definition.footprint || definition.edgeWall ? facing + rotation : rotation) % 4) + 4) % 4}`;
   return scenerySpriteName(definition.sprite, rotation);
+}
+
+export function sceneryDrawZ(
+  definition: SceneryDefinition,
+  ground: number,
+  slope: number,
+  base: number,
+  view: number,
+): number {
+  if (definition.theme || base > ground + Number(slope !== 0)) return base * Z_STEP;
+  return definition.edgeWall ? ground * Z_STEP : sceneryGroundZ(ground, slope, view);
+}
+
+/** Draw a multi-tile model at its anchor, sorted with its nearest occupied tile. */
+export function sceneryDepthTile(
+  definition: SceneryDefinition,
+  x: number,
+  y: number,
+  facing: number,
+  view: Rotation,
+  map: { width: number; height: number },
+): readonly [number, number] {
+  let result: readonly [number, number] = [x, y];
+  if (!definition.footprint) return result;
+  let depth = viewDepth(x, y, view, map);
+  for (const [dx, dy] of sceneryFootprint(definition, facing)) {
+    const next = viewDepth(x + dx, y + dy, view, map);
+    if (next <= depth) continue;
+    depth = next;
+    result = [x + dx, y + dy];
+  }
+  return result;
+}
+
+export function scenerySpriteFrame(tick: number, count: number): number {
+  return count > 0 ? Math.floor(tick / 3) % count : 0;
 }
 
 export function wallSpriteName(

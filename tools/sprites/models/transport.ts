@@ -1,3 +1,4 @@
+import { DISTRICT_STYLES } from './district-attractions';
 import { TRANSPORT_PIECES } from '../../../src/sim/track/catalog';
 import { CHAIRLIFT_STYLE } from './chairlift';
 import { MINIATURE_RAILWAY_STYLE } from './miniature-railway';
@@ -9,6 +10,7 @@ export const TRANSPORT_STYLES: readonly TransportStyle[] = [
   MINIATURE_RAILWAY_STYLE,
   MONORAIL_STYLE,
   CHAIRLIFT_STYLE,
+  ...DISTRICT_STYLES,
 ];
 
 export { TRANSPORT_PIECES };

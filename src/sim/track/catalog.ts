@@ -165,6 +165,7 @@ const CURVE_SIZE: Record<number, string> = { 1.5: 'small', 2.5: 'medium', 3.5: '
 
 function shapeOf(spec: PieceSpec): PieceShape {
   if (spec.name === 'waterSplashDrop') return 'waterSplashDrop';
+  if (spec.name === 'puttingGreen') return 'puttingGreen';
   const h = spec.horizontal;
   const side = (h.kind !== 'straight' && h.side === 1 ? 'Right' : 'Left') as 'Left' | 'Right';
   switch (h.kind) {
@@ -344,6 +345,7 @@ export const SAMPLES: SampleTable = catalog.samples;
 const TRANSPORT_TURNS = new Set(['smallLeft', 'smallRight']);
 export const TRANSPORT_PIECES: readonly TrackPieceDef[] = PIECES.filter(
   (piece) =>
+    catalogIdOwner('track', piece.id) === 'existing' &&
     !(piece.flags & PieceFlag.Inverted) &&
     Math.abs(piece.entrySlope) < Math.abs(Slope.Up60) &&
     Math.abs(piece.exitSlope) < Math.abs(Slope.Up60) &&

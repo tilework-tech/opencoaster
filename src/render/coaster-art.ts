@@ -1,3 +1,4 @@
+import type { DISTRICT_RIDES } from './ride-modules/district-tracks';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { PIECES, PIECES_BY_ID, SAMPLES } from '../sim/track/catalog';
 import { PieceFlag, PieceMode } from '../sim/track/track-types';
@@ -16,7 +17,8 @@ import type { Rotation } from './projection';
 export type CoasterFamily = (typeof COASTERS)[number]['family'];
 export type WaterRideFamily = (typeof WATER_RIDES)[number]['family'];
 export type TrackRideFamily = CoasterFamily | WaterRideFamily;
-export type TransportFamily = (typeof TRANSPORT_RIDES)[number]['family'];
+export type TransportFamily =
+  (typeof TRANSPORT_RIDES)[number]['family'] | (typeof DISTRICT_RIDES)[number]['family'];
 export const COASTER_FAMILIES = COASTERS.map(({ family }) => family);
 
 /** Animation frames of a chain lift, and ticks each is shown for. */
@@ -155,11 +157,12 @@ export function rideCarKey(
   bank: number,
   rotation: number,
   passengers = 0,
+  variant = 0,
 ): string {
   const view = rotateDirection(heading >>> 1, normalizeRotation(rotation)) * 2 + (heading & 1);
   if (art.carFrames === 'heading') {
     const pitchName = PITCH_NAMES[Math.max(1, Math.min(5, pitch + 3))];
-    return `${art.car}/${pitchName}/heading-${view}`;
+    return `${art.car}${art.variants ? `/variant-${variant}` : ''}/${pitchName}/heading-${view}`;
   }
   const pitchName = PITCH_NAMES[pitch + 3];
   if (art.carFrames === 'passengers')

@@ -1,3 +1,4 @@
+import type { Snapshot } from '../../worker/snapshot';
 import { button, element } from '../dom';
 import type { IconName } from '../icons';
 import type { ToolMode, UiContext, WindowController } from '../ui-types';
@@ -72,7 +73,7 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
 };
 
 /** The scenery picker built into a window, found again when the window is reopened. */
-const pickersByWindow = new WeakMap<HTMLElement, { update(): void }>();
+const pickersByWindow = new WeakMap<HTMLElement, { update(snapshot?: Snapshot | null): void }>();
 
 /** A window of build-tool tabs: choosing a tab picks its map tool; closing the window returns to Select. */
 export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowController {
@@ -119,8 +120,8 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
     if (spec.tabs.length === 1) select(spec.tabs[0]);
   }
   return {
-    update() {
-      pickersByWindow.get(win.root)?.update();
+    update(snapshot) {
+      pickersByWindow.get(win.root)?.update(snapshot);
     },
   };
 }

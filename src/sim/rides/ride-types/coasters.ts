@@ -1,4 +1,6 @@
 import { RideType } from './ids';
+import { PieceId } from '../../track/catalog';
+import type { RatingProfile } from '../../vehicles/vehicle-ratings';
 import { RCT2_COORDINATE_WORLD } from '../../map/occupancy-constants';
 import { kmhToSpeedQ8 } from '../../vehicles/speed-units';
 import { INSPECTION_INTERVAL_TICKS, COASTER_BREAKDOWNS, TRACK_MODES, addedRide } from './shared';
@@ -56,6 +58,115 @@ const WILD_MOUSE_PIECES = [
   65,
   ...SLOPED_CURVE_PIECES,
 ];
+
+const COMPACT_CIRCUIT = [
+  PieceId.Station,
+  PieceId.Flat,
+  PieceId.Up25,
+  PieceId.Down25,
+  PieceId.FlatToUp25,
+  PieceId.Up25ToFlat,
+  PieceId.FlatToDown25,
+  PieceId.Down25ToFlat,
+  PieceId.SmallLeft,
+  PieceId.SmallRight,
+];
+const MEDIUM_TURNS = [PieceId.MediumLeft, PieceId.MediumRight];
+const LARGE_TURNS = [PieceId.LargeLeft, PieceId.LargeRight];
+const S_BENDS = [PieceId.SBendLeft, PieceId.SBendRight];
+const STEEP = [
+  PieceId.Up60,
+  PieceId.Down60,
+  PieceId.Up25ToUp60,
+  PieceId.Up60ToUp25,
+  PieceId.Down25ToDown60,
+  PieceId.Down60ToDown25,
+];
+const SMALL_HELICES = [
+  PieceId.SmallHelixLeftDown,
+  PieceId.SmallHelixRightDown,
+  PieceId.SmallHelixLeftUp,
+  PieceId.SmallHelixRightUp,
+];
+const LARGE_HELICES = [
+  PieceId.LargeHelixLeftDown,
+  PieceId.LargeHelixRightDown,
+  PieceId.LargeHelixLeftUp,
+  PieceId.LargeHelixRightUp,
+];
+const BANKED = [
+  PieceId.FlatToLeftBank,
+  PieceId.LeftBankToFlat,
+  PieceId.FlatToRightBank,
+  PieceId.RightBankToFlat,
+  PieceId.LeftBank,
+  PieceId.RightBank,
+  PieceId.SmallLeftBanked,
+  PieceId.SmallRightBanked,
+  PieceId.MediumLeftBanked,
+  PieceId.MediumRightBanked,
+  PieceId.LargeLeftBanked,
+  PieceId.LargeRightBanked,
+];
+const BANKED_CIRCUIT = [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...LARGE_TURNS, ...BANKED];
+
+function batchCoaster(
+  id: RideType,
+  name: string,
+  tuning: {
+    cost: number;
+    capacity: number;
+    unreliability: number;
+    researchOrder: number;
+    researchWorkUnits: number;
+    base: RatingProfile['base'];
+    multiplierPercent: RatingProfile['multiplierPercent'];
+    requirements: NonNullable<RatingProfile['requirements']>;
+    rules: Pick<NonNullable<RideTypeDef['trackRules']>, 'maxLevel' | 'allowedPieces'> &
+      Partial<
+        Pick<
+          NonNullable<RideTypeDef['trackRules']>,
+          'inversions' | 'steepSlopes' | 'unattachedCars'
+        >
+      >;
+    limitedAirTime?: boolean;
+  },
+): RideTypeDef {
+  const { base, multiplierPercent, requirements, limitedAirTime } = tuning;
+  return {
+    id,
+    name,
+    category: 'coaster',
+    cost: tuning.cost,
+    footprint: [],
+    usesTrack: true,
+    trackClearanceWorld: 24 * RCT2_COORDINATE_WORLD,
+    capacity: tuning.capacity,
+    loadTicks: 120,
+    runTicks: 1,
+    unloadTicks: 80,
+    baseExcitement: base.excitement,
+    baseIntensity: base.intensity,
+    baseNausea: base.nausea,
+    valueWeights: [51, 32, 10],
+    modes: TRACK_MODES,
+    unreliability: tuning.unreliability,
+    breakdowns: COASTER_BREAKDOWNS,
+    defaultPriceCents: 0,
+    inspectionIntervalTicks: INSPECTION_INTERVAL_TICKS,
+    researchOrder: tuning.researchOrder,
+    researchWorkUnits: tuning.researchWorkUnits,
+    trackRules: {
+      steepSlopes: false,
+      inversions: false,
+      launch: false,
+      crashable: true,
+      unattachedCars: false,
+      ...tuning.rules,
+    },
+    ratingProfile: { base, multiplierPercent, requirements, limitedAirTime },
+  };
+}
 
 export const COASTER_RIDES = {
   [RideType.WoodenCoaster]: {
@@ -179,4 +290,136 @@ export const COASTER_RIDES = {
       trackClearanceWorld: 24 * RCT2_COORDINATE_WORLD,
     },
   ),
+  [RideType.CopperCoil]: batchCoaster(RideType.CopperCoil, 'Copper Coil', {
+    cost: 410_000,
+    capacity: 16,
+    unreliability: 17,
+    researchOrder: 33,
+    researchWorkUnits: 560,
+    base: { excitement: 170, intensity: 100, nausea: 58 },
+    multiplierPercent: { excitement: 112, intensity: 104, nausea: 104 },
+    requirements: { minLength: 1536, minMaxSpeedQ8: kmhToSpeedQ8(34), minInversions: 1 },
+    rules: {
+      maxLevel: 72,
+      steepSlopes: true,
+      inversions: true,
+      allowedPieces: [
+        ...BANKED_CIRCUIT,
+        ...STEEP,
+        ...S_BENDS,
+        PieceId.CorkscrewLeft,
+        PieceId.CorkscrewRight,
+      ],
+    },
+  }),
+  [RideType.QuarryRunner]: batchCoaster(RideType.QuarryRunner, 'Quarry Runner', {
+    cost: 245_000,
+    capacity: 12,
+    unreliability: 16,
+    researchOrder: 34,
+    researchWorkUnits: 390,
+    base: { excitement: 148, intensity: 65, nausea: 36 },
+    multiplierPercent: { excitement: 107, intensity: 93, nausea: 94 },
+    requirements: { minLength: 1024, minDropHeight: 64, minDropCount: 1 },
+    rules: { maxLevel: 52, allowedPieces: [...BANKED_CIRCUIT, ...S_BENDS, ...SMALL_HELICES] },
+  }),
+  [RideType.SpiralSummit]: batchCoaster(RideType.SpiralSummit, 'Spiral Summit', {
+    cost: 345_000,
+    capacity: 12,
+    unreliability: 18,
+    researchOrder: 35,
+    researchWorkUnits: 495,
+    base: { excitement: 162, intensity: 92, nausea: 64 },
+    multiplierPercent: { excitement: 109, intensity: 101, nausea: 116 },
+    requirements: { minLength: 1536, minDropCount: 1 },
+    rules: { maxLevel: 68, allowedPieces: [...BANKED_CIRCUIT, ...SMALL_HELICES, ...LARGE_HELICES] },
+  }),
+  [RideType.SaddleSprint]: batchCoaster(RideType.SaddleSprint, 'Saddle Sprint', {
+    cost: 207_000,
+    capacity: 6,
+    unreliability: 15,
+    researchOrder: 36,
+    researchWorkUnits: 430,
+    base: { excitement: 141, intensity: 70, nausea: 35 },
+    multiplierPercent: { excitement: 103, intensity: 99, nausea: 96 },
+    requirements: { minLength: 896, minDropCount: 1 },
+    rules: { maxLevel: 38, allowedPieces: [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...S_BENDS] },
+  }),
+  [RideType.SkylineFlyer]: batchCoaster(RideType.SkylineFlyer, 'Skyline Flyer', {
+    cost: 540_000,
+    capacity: 20,
+    unreliability: 15,
+    researchOrder: 37,
+    researchWorkUnits: 705,
+    base: { excitement: 195, intensity: 110, nausea: 42 },
+    multiplierPercent: { excitement: 120, intensity: 114, nausea: 96 },
+    requirements: { minLength: 3072, minDropHeight: 256, minMaxSpeedQ8: kmhToSpeedQ8(48) },
+    rules: {
+      maxLevel: 96,
+      steepSlopes: true,
+      allowedPieces: [...BANKED_CIRCUIT, ...STEEP, ...LARGE_HELICES],
+    },
+  }),
+  [RideType.TimberSwitchback]: batchCoaster(RideType.TimberSwitchback, 'Timber Switchback', {
+    cost: 179_000,
+    capacity: 4,
+    unreliability: 21,
+    researchOrder: 38,
+    researchWorkUnits: 355,
+    base: { excitement: 155, intensity: 85, nausea: 47 },
+    multiplierPercent: { excitement: 109, intensity: 108, nausea: 104 },
+    requirements: { minLength: 768, minDropHeight: 64, minDropCount: 1 },
+    rules: { maxLevel: 35, steepSlopes: true, allowedPieces: [...COMPACT_CIRCUIT, ...STEEP] },
+  }),
+  [RideType.WhirlpoolTubs]: batchCoaster(RideType.WhirlpoolTubs, 'Whirlpool Tubs', {
+    cost: 166_000,
+    capacity: 8,
+    unreliability: 20,
+    researchOrder: 39,
+    researchWorkUnits: 350,
+    base: { excitement: 122, intensity: 54, nausea: 61 },
+    multiplierPercent: { excitement: 102, intensity: 91, nausea: 112 },
+    requirements: { minLength: 768, minDropCount: 1 },
+    rules: { maxLevel: 31, allowedPieces: [...COMPACT_CIRCUIT, ...S_BENDS] },
+  }),
+  [RideType.BoardwalkDipper]: batchCoaster(RideType.BoardwalkDipper, 'Boardwalk Dipper', {
+    cost: 212_000,
+    capacity: 8,
+    unreliability: 22,
+    researchOrder: 40,
+    researchWorkUnits: 400,
+    base: { excitement: 133, intensity: 72, nausea: 32 },
+    multiplierPercent: { excitement: 101, intensity: 98, nausea: 94 },
+    requirements: { minLength: 1024, minDropHeight: 64, minDropCount: 1 },
+    rules: {
+      maxLevel: 33,
+      unattachedCars: true,
+      allowedPieces: [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...LARGE_TURNS],
+    },
+    limitedAirTime: true,
+  }),
+  [RideType.AlpineSled]: batchCoaster(RideType.AlpineSled, 'Alpine Sled', {
+    cost: 265_000,
+    capacity: 8,
+    unreliability: 19,
+    researchOrder: 41,
+    researchWorkUnits: 470,
+    base: { excitement: 151, intensity: 79, nausea: 48 },
+    multiplierPercent: { excitement: 107, intensity: 107, nausea: 102 },
+    requirements: { minLength: 1280, minDropHeight: 64, minDropCount: 1 },
+    rules: { maxLevel: 47, allowedPieces: [...BANKED_CIRCUIT, ...S_BENDS] },
+  }),
 } satisfies Partial<Record<RideType, RideTypeDef>>;
+
+/** Additional inventions appended to the authored queues of new built-in parks. */
+export const BATCH_ONE_COASTERS = [
+  RideType.CopperCoil,
+  RideType.QuarryRunner,
+  RideType.SpiralSummit,
+  RideType.SaddleSprint,
+  RideType.SkylineFlyer,
+  RideType.TimberSwitchback,
+  RideType.WhirlpoolTubs,
+  RideType.BoardwalkDipper,
+  RideType.AlpineSled,
+] as const;
