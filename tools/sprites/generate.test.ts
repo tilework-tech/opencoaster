@@ -670,27 +670,34 @@ describe('generated sprite catalogue', () => {
   });
 
   it('generates transport track and vehicle keys matching the runtime family names', () => {
-    for (const { style } of TRANSPORT_STYLES) {
-      expect(sprites.has(`track/${style}/flat/view-0/cell-0`), style).toBe(true);
-      expect(sprites.has(`vehicles/${style}/car/flat/heading-0`), style).toBe(true);
+    for (const { style, pieces, variants } of TRANSPORT_STYLES) {
+      expect(sprites.has(`track/${style}/${pieces?.[0].name ?? 'flat'}/view-0/cell-0`), style).toBe(
+        true,
+      );
+      for (let i = 0; i < (variants ?? 1); i++)
+        expect(
+          sprites.has(`vehicles/${style}/car${variants ? `/variant-${i}` : ''}/flat/heading-0`),
+          style,
+        ).toBe(true);
     }
   });
 
   it('draws the small turns used by normal transport circuits', () => {
-    for (const { style } of TRANSPORT_STYLES)
+    for (const { style, pieces } of TRANSPORT_STYLES)
       for (const turn of ['smallLeft', 'smallRight'])
-        for (let view = 0; view < 4; view++) {
-          const keys = [...sprites.keys()].filter((key) =>
-            key.startsWith(`track/${style}/${turn}/view-${view}/`),
-          );
-          expect(keys.length, `${style} ${turn} view ${view} keys`).toBeGreaterThan(0);
-          for (const key of keys)
-            for (const [frameIndex, frame] of sprites.get(key)!.frames.entries())
-              expect(
-                frame.pixels.some((pixel) => pixel !== TRANSPARENT),
-                `${key} frame ${frameIndex}`,
-              ).toBe(true);
-        }
+        if (!pieces || pieces.some((piece) => piece.name === turn))
+          for (let view = 0; view < 4; view++) {
+            const keys = [...sprites.keys()].filter((key) =>
+              key.startsWith(`track/${style}/${turn}/view-${view}/`),
+            );
+            expect(keys.length, `${style} ${turn} view ${view} keys`).toBeGreaterThan(0);
+            for (const key of keys)
+              for (const [frameIndex, frame] of sprites.get(key)!.frames.entries())
+                expect(
+                  frame.pixels.some((pixel) => pixel !== TRANSPARENT),
+                  `${key} frame ${frameIndex}`,
+                ).toBe(true);
+          }
   });
 
   it('keeps the water pattern to a few low-contrast ripple shades', () => {

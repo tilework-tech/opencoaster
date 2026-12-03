@@ -13,7 +13,7 @@ import {
   carSpriteKey,
   trackCellSprites,
   trackedRideFamily,
-  transportCarSpriteKey,
+  rideCarKey,
   transportFamily,
 } from '../../src/render/coaster-art';
 import {
@@ -159,7 +159,8 @@ export function buildArtCoverage(): ArtCoverageRow[] {
     }
     const transport = transportFamily(ride.id as RideType);
     if (transport) {
-      for (const piece of TRANSPORT_PIECES)
+      const art = trackArtByFamily.get(transport)!;
+      for (const piece of PIECES.filter((p) => ride.trackRules?.allowedPieces?.includes(p.id)))
         for (let rotation = 0; rotation < 4; rotation++)
           keys.push(
             ...transportTrackCells(piece.id, 0, rotation, transport).map((cell) => cell.key),
@@ -167,7 +168,8 @@ export function buildArtCoverage(): ArtCoverageRow[] {
       for (let heading = 0; heading < 8; heading++)
         for (let pitch = -2; pitch <= 2; pitch++)
           for (let rotation = 0; rotation < 4; rotation++)
-            keys.push(transportCarSpriteKey(transport, heading, pitch, rotation));
+            for (let variant = 0; variant < (art.variants ?? 1); variant++)
+              keys.push(rideCarKey(art, heading, pitch, 0, rotation, 0, variant));
     } else if (ride.id === RideType.ObservationTower) {
       for (const part of ['base', 'shaft', 'top', 'cabin'] as const)
         for (let rotation = 0; rotation < 4; rotation++)
@@ -215,7 +217,7 @@ export function buildArtCoverage(): ArtCoverageRow[] {
     }
   }
   for (const style of TRANSPORT_STYLES) {
-    for (const piece of TRANSPORT_PIECES) {
+    for (const piece of style.pieces ?? TRANSPORT_PIECES) {
       const keys = [0, 1, 2, 3].flatMap((rotation) =>
         transportTrackCells(
           piece.id,

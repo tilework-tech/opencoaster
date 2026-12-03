@@ -158,7 +158,24 @@ const MAIN_TURNS: readonly TurnKind[] = [
 const SPECIAL_TURNS = TURN_LABELS.filter(([turn]) => !MAIN_TURNS.includes(turn));
 
 /** RCT2-style circuit wording, kept apart from the ride's Open/Closed status. */
-export function circuitLabel(flags: number): string {
+export function circuitLabel(
+  flags: number,
+  course?: NonNullable<RideTypeDef['trackRules']>['course'],
+): string {
+  if (course === 'hire')
+    return flags & RideFlag.CircuitComplete
+      ? 'Dock ready'
+      : 'Point the dock toward connected water';
+  if (course === 'lift')
+    return flags & RideFlag.CircuitComplete ? 'Shaft ready' : 'Build the lift platform';
+  if (course === 'golf' && flags & RideFlag.CircuitClosed && !(flags & RideFlag.CircuitComplete))
+    return 'Add a putting green to finish the course';
+  if (
+    course === 'submarine' &&
+    flags & RideFlag.CircuitClosed &&
+    !(flags & RideFlag.CircuitComplete)
+  )
+    return 'The guideway must stay submerged';
   if (flags & RideFlag.CircuitComplete) return 'Circuit complete';
   return flags & RideFlag.CircuitClosed ? 'Circuit incomplete (no station)' : 'Circuit incomplete';
 }
@@ -594,6 +611,7 @@ export class CoasterPanel {
     let level: number;
     let piece: TrackPieceDef | undefined;
     const cursor = decodeCursor(info[RideInfo.Cursor]);
+    if (this.singlePlatformBuilt(ride)) return null;
     if (this.selection) {
       const point = this.selectionBuildPoint();
       const build = point && resolveBuild(point, this.choice, ride.type);
@@ -655,6 +673,7 @@ export class CoasterPanel {
   }
 
   private place(ride: RideSummary): string {
+    if (this.singlePlatformBuilt(ride)) return 'This attraction uses one platform.';
     if (this.selection) return this.placeAtSelection(ride);
     const map = this.actions.map();
     const info = this.infoAt(ride);
@@ -796,16 +815,23 @@ export class CoasterPanel {
     }
     const info = this.infoAt(ride);
     const flags = info[RideInfo.Flags];
-    const closed = (flags & RideFlag.CircuitClosed) !== 0;
+    const course = ride.def.trackRules?.course;
+    const singlePlatform = this.singlePlatformBuilt(ride);
+    const closed = (flags & RideFlag.CircuitClosed) !== 0 || singlePlatform;
+    const layout = singlePlatform ? circuitLabel(flags, course) : 'Circuit complete';
     const hasEntrance = (flags & RideFlag.EntrancePlaced) !== 0;
     const hasExit = (flags & RideFlag.ExitPlaced) !== 0;
     const tested = (flags & RideFlag.Tested) !== 0;
     if (closed && !hasEntrance && this.buildMode !== 'entrance') {
       this.buildMode = 'entrance';
-      this.actions.status('Circuit complete. Place entrance next to the station.');
+      this.actions.status(`${layout}. Place entrance next to the station.`);
     } else if (closed && hasEntrance && !hasExit && this.buildMode !== 'exit') {
       this.buildMode = 'exit';
-      this.actions.status('Place exit next to the station.');
+      this.actions.status(
+        course === 'lift'
+          ? 'Place the upper exit beside the shaft.'
+          : 'Place exit next to the station.',
+      );
     } else if (closed && hasEntrance && hasExit && !tested && this.buildMode !== 'track') {
       this.buildMode = 'track';
       this.actions.status(
@@ -836,7 +862,7 @@ export class CoasterPanel {
           ? `Track end at height ${info[RideInfo.CursorZ] / TRACK_STEPS_PER_LEVEL}`
           : '';
     const piece = this.selection ? build?.piece : resolvePiece(cursor, this.choice, ride.type);
-    this.placeButton.disabled = !piece || (closed && !this.selection);
+    this.placeButton.disabled = !piece || singlePlatform || (closed && !this.selection);
     const modes = piece ? allowedModes(piece, ride.type) : [PieceMode.Normal];
     const current = this.modeSelect.dataset.options;
     if (current !== modes.join(',')) {
@@ -862,14 +888,16 @@ export class CoasterPanel {
           : 'Press Build before this piece to extend the track backward from here.'
         : closed && !this.selection
           ? !hasEntrance
-            ? 'Circuit complete. Place an entrance next to the station.'
+            ? `${layout}. Place an entrance next to the station.`
             : !hasExit
-              ? 'Place an exit next to the station.'
+              ? course === 'lift'
+                ? 'Place the upper exit beside the shaft.'
+                : 'Place an exit next to the station.'
               : !tested
                 ? 'Test the ride before opening it.'
-                : 'Circuit complete. Remove a piece to change the layout.'
+                : `${layout}. Remove a piece to change the layout.`
           : piece
-            ? `${circuitLabel(flags)}. ${piece.name}: ${dollars(piece.cost)} of ${dollars(snapshot.park.cash)} cash`
+            ? `${circuitLabel(flags, course)}. ${piece.name}: ${dollars(piece.cost)} of ${dollars(snapshot.park.cash)} cash`
             : 'No piece fits those controls here.';
   }
 
@@ -893,6 +921,11 @@ export class CoasterPanel {
     this.removeButton.textContent = piece ? 'Demolish selected piece' : 'Demolish last piece';
   }
 
+  private singlePlatformBuilt(ride: RideSummary): boolean {
+    const course = ride.def.trackRules?.course;
+    return (course === 'lift' || course === 'hire') && this.infoAt(ride)[RideInfo.TrackPieces] > 0;
+  }
+
   private describeRide(ride: RideSummary): string {
     const o = ride.index * RIDE_INFO_STRIDE;
     const info = this.actions.snapshot()!.rideInfo;
@@ -904,7 +937,7 @@ export class CoasterPanel {
       : 'Ratings: run a test';
     return [
       `${ride.def.name} ${ride.id + 1} · ${state}, ${PHASE_NAMES[info[o + RideInfo.Phase]] ?? ''}`,
-      `Track ${info[o + RideInfo.TrackPieces]} pieces · ${circuitLabel(flags)}`,
+      `Track ${info[o + RideInfo.TrackPieces]} pieces · ${circuitLabel(flags, ride.def.trackRules?.course)}`,
       `Entrance ${flags & RideFlag.EntrancePlaced ? 'yes' : 'no'} · Exit ${flags & RideFlag.ExitPlaced ? 'yes' : 'no'} · Queue ${flags & RideFlag.QueueConnected ? 'linked' : 'not linked'}`,
       `Waiting ${info[o + RideInfo.QueueLength]} · Served ${info[o + RideInfo.GuestsServed]}`,
       ratings,

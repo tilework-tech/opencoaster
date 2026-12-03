@@ -23,6 +23,12 @@ export interface TrackRules {
   unattachedCars: boolean;
   /** Exact piece IDs offered by the family in the current shared track vocabulary. */
   allowedPieces?: readonly number[];
+  /** A powered ride holds this Q8 speed on the guideway. */
+  driveSpeedQ8?: number;
+  /** Floating channel ride with current and powered climbs. */
+  waterCurrent?: boolean;
+  /** A complete layout requires the named single-station facility or playable course. */
+  course?: 'hire' | 'lift' | 'golf' | 'submarine';
 }
 
 /** Static, data-driven ride definition. Values are original OpenCoaster tuning data. */
@@ -178,6 +184,8 @@ export function addedRide(
     inversions?: boolean;
     trackClearanceWorld?: number;
     breakdowns?: readonly BreakdownWeight[];
+    trackRules?: Partial<TrackRules>;
+    ratingRequirements?: RatingProfile['requirements'];
   } = {},
 ): RideTypeDef {
   const usesTrack = opts.usesTrack ?? false;
@@ -217,11 +225,12 @@ export function addedRide(
             crashable: true,
             unattachedCars: false,
             allowedPieces: opts.allowedPieces,
+            ...opts.trackRules,
           },
           ratingProfile: {
             base: { excitement: ratings[0], intensity: ratings[1], nausea: ratings[2] },
             multiplierPercent: { excitement: 100, intensity: 100, nausea: 100 },
-            requirements: {
+            requirements: opts.ratingRequirements ?? {
               minLength: 768,
               minDropHeight: 64,
               minMaxSpeedQ8: kmhToSpeedQ8(20),

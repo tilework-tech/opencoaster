@@ -9,6 +9,7 @@ import { COASTER_RIDES } from './ride-types/coasters';
 import { FLAT_RIDES, FLAT_RIDE_SIZES } from './ride-types/flat';
 import { WATER_RIDES } from './ride-types/water';
 import { TRANSPORT_RIDES } from './ride-types/transport';
+import { TRACKED_GENTLE_RIDES } from './ride-types/tracked-gentle';
 import { STALL_RIDES } from './ride-types/stalls';
 
 export {
@@ -29,6 +30,7 @@ const RIDE_GROUPS: readonly (readonly [
   ['W4', FLAT_RIDES],
   ['W5', WATER_RIDES],
   ['W5', TRANSPORT_RIDES],
+  ['W5', TRACKED_GENTLE_RIDES],
   ['W6', STALL_RIDES],
 ];
 

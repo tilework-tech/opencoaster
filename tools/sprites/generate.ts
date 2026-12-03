@@ -533,15 +533,16 @@ function transportTrackCellSprites(style: string, piece: TrackPieceDef, local: M
 export function transportSprites(): SpriteDef[] {
   const out: SpriteDef[] = [];
   for (const transport of TRANSPORT_STYLES) {
-    for (const piece of TRANSPORT_PIECES)
+    for (const piece of transport.pieces ?? TRANSPORT_PIECES)
       out.push(...transportTrackCellSprites(transport.style, piece, transport.track(piece)));
     for (const pitch of ['flat', 'up25', 'up60', 'down25', 'down60'] as const)
       for (let heading = 0; heading < 8; heading++)
-        out.push({
-          key: `vehicles/${transport.style}/car/${pitch}/heading-${heading}`,
-          frames: [renderMesh(transport.car(heading, pitch))],
-          footprint: ONE_TILE,
-        });
+        for (let variant = 0; variant < (transport.variants ?? 1); variant++)
+          out.push({
+            key: `vehicles/${transport.style}/car${transport.variants ? `/variant-${variant}` : ''}/${pitch}/heading-${heading}`,
+            frames: [renderMesh(transport.car(heading, pitch, variant))],
+            footprint: ONE_TILE,
+          });
   }
   return out;
 }

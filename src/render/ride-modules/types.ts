@@ -10,6 +10,9 @@ export interface TrackRideArt {
   support?: string;
   carFrames: 'bank' | 'passengers' | 'heading';
   seatedRiders: boolean;
+  variants?: number;
+  submerged?: boolean;
+  riderOnFoot?: boolean;
 }
 
 export interface RendererMapDimensions {

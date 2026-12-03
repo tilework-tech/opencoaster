@@ -1,3 +1,4 @@
+import { catalogIdOwner } from '../core/catalog-ids';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import { BATCH_ONE_COASTERS } from '../rides/ride-types/coasters';
 import { parseScenarioFile } from './scenario-file';
@@ -13,23 +14,46 @@ export const STARTER_ID = 'starter';
  */
 const files = import.meta.glob<unknown>('./scenarios/*.json', { eager: true, import: 'default' });
 
-/** Parsed, validated scenarios in file-name order. Throws on a malformed file or duplicate id. */
-export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files).map((scenario) => {
+const legacyRides = Object.values(RIDE_CATALOG).filter(
+  (ride) => catalogIdOwner('ride', ride.id) === 'existing',
+);
+const scenarioAdditions = [
+  ...Object.values(RIDE_CATALOG).filter((ride) => catalogIdOwner('ride', ride.id) === 'W5'),
+  ...BATCH_ONE_COASTERS.map((id) => RIDE_CATALOG[id]),
+];
+
+/** Preserves authored availability and carries category bans forward to new ride types. */
+function addCatalogRides(scenario: ScenarioDef): void {
+  const forbidden = new Set(scenario.restrictions?.forbiddenRideTypeIds ?? []);
+  const allowedCategories = new Set(
+    legacyRides.filter((ride) => !forbidden.has(ride.id)).map((ride) => ride.category),
+  );
   const assigned = new Set([
     ...scenario.availableItemIds,
     ...scenario.inventions.map(({ itemId }) => itemId),
-    ...(scenario.restrictions?.forbiddenRideTypeIds ?? []),
+    ...forbidden,
   ]);
-  const newCoasters = BATCH_ONE_COASTERS.filter((id) => !assigned.has(id));
-  if (scenario.id === 'open-grounds') {
-    return { ...scenario, availableItemIds: [...scenario.availableItemIds, ...newCoasters] };
+  for (const ride of scenarioAdditions) {
+    if (assigned.has(ride.id)) continue;
+    if (!allowedCategories.has(ride.category)) {
+      forbidden.add(ride.id);
+    } else if (scenario.id === 'open-grounds') {
+      scenario.availableItemIds.push(ride.id);
+    } else {
+      scenario.inventions.push({
+        itemId: ride.id,
+        category: ride.researchCategory!,
+        workUnits: ride.researchWorkUnits!,
+      });
+    }
   }
-  const additions = newCoasters.map((itemId) => {
-    const { researchCategory, researchWorkUnits } = RIDE_CATALOG[itemId];
-    return { itemId, category: researchCategory!, workUnits: researchWorkUnits! };
-  });
-  return { ...scenario, inventions: [...scenario.inventions, ...additions] };
-});
+  if (forbidden.size > 0) {
+    scenario.restrictions = { ...scenario.restrictions, forbiddenRideTypeIds: [...forbidden] };
+  }
+}
+
+/** Parsed, validated scenarios in file-name order. Throws on a malformed file or duplicate id. */
+export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files);
 
 export function findScenario(id: string): ScenarioDef | undefined {
   return SCENARIOS.find((s) => s.id === id);
@@ -47,6 +71,7 @@ export function buildCatalog(modules: Record<string, unknown>): ScenarioDef[] {
     .sort()
     .map((path) => {
       const def = parseScenarioFile(modules[path]);
+      addCatalogRides(def);
       if (seen.has(def.id)) throw new Error(`Duplicate scenario id ${def.id} in ${path}`);
       seen.add(def.id);
       return def;
