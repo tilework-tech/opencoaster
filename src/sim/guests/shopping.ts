@@ -5,7 +5,6 @@ import { addRideIncome } from '../rides/ride-operations';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
 import {
-  ICE_CREAM_MIN_TEMPERATURE,
   ShopItem,
   consumptionRelief,
   itemValueAtTemperature,
@@ -51,6 +50,10 @@ export function ownsItem(world: World, slot: number, item: ShopItem): boolean {
       return (g.souvenirs[slot] & Souvenir.Hat) !== 0;
     case ShopItem.TShirt:
       return (g.souvenirs[slot] & Souvenir.TShirt) !== 0;
+    case ShopItem.Sunglasses:
+      return (g.souvenirs[slot] & Souvenir.Sunglasses) !== 0;
+    case ShopItem.CuddlyToy:
+      return (g.souvenirs[slot] & Souvenir.CuddlyToy) !== 0;
     case ShopItem.Umbrella:
       return world.umbrellas[world.guests.slotToId[slot]] === 1;
     case ShopItem.Map:
@@ -64,14 +67,11 @@ export function ownsItem(world: World, slot: number, item: ShopItem): boolean {
 export function itemAllowed(world: World, slot: number, item: ShopItem): boolean {
   const g = world.guests.cols;
   if (ownsItem(world, slot, item)) return false;
-  const kind = shopItemDef(item).kind;
+  const def = shopItemDef(item);
+  const kind = def.kind;
   if (kind !== 'souvenir' && g.nausea[slot] >= NAUSEA_REFUSES_ITEMS) return false;
-  if (
-    raining(world) &&
-    (item === ShopItem.Balloon || item === ShopItem.IceCream || item === ShopItem.Candyfloss)
-  )
-    return false;
-  if (item === ShopItem.IceCream && world.weather.temperature < ICE_CREAM_MIN_TEMPERATURE)
+  if (def.notInRain && raining(world)) return false;
+  if (def.minTemperature !== undefined && world.weather.temperature < def.minTemperature)
     return false;
   if (kind === 'food') return g.hunger[slot] <= FOOD_HUNGER_LIMIT;
   if (kind === 'drink') return g.thirst[slot] <= DRINK_THIRST_LIMIT;
@@ -218,6 +218,12 @@ function giveSouvenir(world: World, slot: number, item: ShopItem): void {
       break;
     case ShopItem.TShirt:
       g.souvenirs[slot] |= Souvenir.TShirt;
+      break;
+    case ShopItem.Sunglasses:
+      g.souvenirs[slot] |= Souvenir.Sunglasses;
+      break;
+    case ShopItem.CuddlyToy:
+      g.souvenirs[slot] |= Souvenir.CuddlyToy;
       break;
     case ShopItem.Umbrella:
       world.umbrellas[world.guests.slotToId[slot]] = 1;

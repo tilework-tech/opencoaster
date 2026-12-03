@@ -21,8 +21,8 @@ function run(ticks: number, seed?: number) {
 
 const FOUR_MONTHS = TICKS_PER_MONTH * 4;
 const FULL_YEAR = TICKS_PER_MONTH * 8;
-/** Multi-month sim runs take 1.5–6 s locally and more on shared CI runners; 5 s is too tight. */
-const LONG_RUN_TIMEOUT_MS = 30_000;
+/** Multi-month sim runs take 1.5–9 s locally and up to about 30 s on shared CI runners. */
+const LONG_RUN_TIMEOUT_MS = 90_000;
 describe('sensible starter park balance', () => {
   it(
     'breaks even by month two and earns profit by month four with the target starter park',
