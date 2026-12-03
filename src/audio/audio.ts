@@ -1,11 +1,21 @@
+import { TICK_RATE } from '../sim/core/constants';
 import type { PlayerSettings } from '../ui/settings';
-import { RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
+import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
+import { animalSpecies, animalState } from '../render/animal-art';
+import { AnimalPoseState } from '../sim/zoo/animal-presentation';
+import type { AnimalCallVoice } from '../sim/zoo/animal-presentation';
 import { project } from '../render/projection';
 import type { Camera } from '../render/renderer';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType, RideTypeDef } from '../sim/rides/ride-types';
-import { renderCrowdMurmur, renderMusicLoop, renderRain, rideMusicStyle } from './synth';
+import {
+  renderAnimalCall,
+  renderCrowdMurmur,
+  renderMusicLoop,
+  renderRain,
+  rideMusicStyle,
+} from './synth';
 import type { MusicStyle, RideMusicStyle } from './synth';
 
 export interface AudioLevels {
@@ -20,6 +30,10 @@ const RIDE_MUSIC_LEVEL = 0.35;
 const PARK_THEME_LEVEL = 0.3;
 /** Park theme steps back while a ride's music is audible, so the two never pile up. */
 const PARK_THEME_DUCK = 0.4;
+/** Snapshot cadence spaces calls at normal speed; the audio clock bounds them at fast speed. */
+const ANIMAL_CALL_INTERVAL = 4 * TICK_RATE;
+const ANIMAL_CALL_COOLDOWN = 3;
+const ANIMAL_CALL_GAIN = 0.25;
 
 export function soundLevels(
   settings: Pick<PlayerSettings, 'soundVolume' | 'musicVolume' | 'musicOn' | 'muted'>,
@@ -72,10 +86,12 @@ export class AudioEngine {
   private lastWeather = 0;
   private lastAudioEvent = 0;
   private lastRegisterTime = Number.NEGATIVE_INFINITY;
+  private lastAnimalCallTime = Number.NEGATIVE_INFINITY;
   private lastRideCount = 0;
   private updateFrame = 0;
   private readonly rideStates = new Map<number, number>();
   private readonly pendingUiSounds: Array<'click' | 'open' | 'close' | 'news'> = [];
+  private readonly animalCallBuffers = new Map<AnimalCallVoice, AudioBuffer>();
   private readonly musicBuffers = new Map<MusicStyle, AudioBuffer>();
   private readonly musicVoices = new Map<number, MusicVoice>();
   private readonly projected = new Float64Array(2);
@@ -102,6 +118,7 @@ export class AudioEngine {
     this.lastWeather = 0;
     this.lastAudioEvent = 0;
     this.lastRegisterTime = Number.NEGATIVE_INFINITY;
+    this.lastAnimalCallTime = Number.NEGATIVE_INFINITY;
     this.lastRideCount = 0;
     this.updateFrame = 0;
   }
@@ -150,6 +167,7 @@ export class AudioEngine {
       this.lastWeather = 0;
       this.lastAudioEvent = 0;
       this.lastRegisterTime = Number.NEGATIVE_INFINITY;
+      this.lastAnimalCallTime = Number.NEGATIVE_INFINITY;
       this.rideStates.clear();
       this.lastRideCount = 0;
     }
@@ -176,6 +194,7 @@ export class AudioEngine {
         this.play(event.type, Math.min(1, (event.intensity ?? 100) / 100));
         this.lastAudioEvent = event.id;
       }
+      if (level.sound > 0) this.updateAnimalCalls(snapshot, viewport, camera, ctx);
       this.lastTick = snapshot.tick;
       this.lastWeather = snapshot.weather.kind;
     }
@@ -242,8 +261,77 @@ export class AudioEngine {
     const now = this.context?.currentTime ?? 0;
     for (const voice of this.musicVoices.values()) this.stopVoice(voice, now);
     this.musicVoices.clear();
+    this.animalCallBuffers.clear();
     void this.context?.close();
     this.context = null;
+  }
+
+  private updateAnimalCalls(
+    snapshot: Snapshot,
+    viewport: { width: number; height: number; mapWidth: number; mapHeight: number },
+    camera: Camera,
+    ctx: AudioContext,
+  ): void {
+    const { count, data } = snapshot.animals;
+    const bucket = Math.floor(snapshot.tick / ANIMAL_CALL_INTERVAL);
+    if (
+      count === 0 ||
+      this.lastTick < 0 ||
+      bucket === Math.floor(this.lastTick / ANIMAL_CALL_INTERVAL) ||
+      ctx.currentTime - this.lastAnimalCallTime < ANIMAL_CALL_COOLDOWN
+    )
+      return;
+    for (let i = 0; i < count; i++) {
+      const offset = ((bucket + i) % count) * SNAPSHOT_STRIDE;
+      const packed = data[offset + 3]!;
+      const species = animalSpecies(packed);
+      if (!species || animalState(packed) === AnimalPoseState.Sleeping) continue;
+      project(
+        data[offset]!,
+        data[offset + 1]!,
+        data[offset + 2]!,
+        viewport.mapWidth,
+        viewport.mapHeight,
+        camera.rotation,
+        this.projected,
+      );
+      const dx = ((this.projected[0]! - camera.x) * camera.zoom) / Math.max(1, viewport.width / 2);
+      const dy = ((this.projected[1]! - camera.y) * camera.zoom) / Math.max(1, viewport.height / 2);
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) continue;
+      this.playAnimalCall(ctx, species.callVoice, dx, Math.hypot(dx, dy));
+      this.lastAnimalCallTime = ctx.currentTime;
+      return;
+    }
+  }
+
+  private playAnimalCall(
+    ctx: AudioContext,
+    voice: AnimalCallVoice,
+    pan: number,
+    distance: number,
+  ): void {
+    let buffer = this.animalCallBuffers.get(voice);
+    if (!buffer) {
+      const samples = renderAnimalCall(voice, ctx.sampleRate);
+      buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+      buffer.getChannelData(0).set(samples);
+      this.animalCallBuffers.set(voice, buffer);
+    }
+    const source = ctx.createBufferSource();
+    const panner = ctx.createStereoPanner();
+    const gain = ctx.createGain();
+    panner.pan.value = pan;
+    gain.gain.value = ANIMAL_CALL_GAIN / (1 + distance);
+    source.buffer = buffer;
+    source.connect(panner);
+    panner.connect(gain);
+    gain.connect(this.effects!);
+    source.onended = () => {
+      source.disconnect();
+      panner.disconnect();
+      gain.disconnect();
+    };
+    source.start();
   }
 
   private startAmbience(): void {

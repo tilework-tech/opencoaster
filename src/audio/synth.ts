@@ -1,3 +1,4 @@
+import type { AnimalCallVoice } from '../sim/zoo/animal-presentation';
 import type { RideCategory } from '../sim/rides/ride-types';
 import { rideMusic } from '../sim/rides/ride-music';
 import type { RideMusicKey } from '../sim/rides/ride-music';
@@ -152,6 +153,48 @@ export function renderCrowdMurmur(sampleRate: number): Float32Array {
 /** Rain hiss kept in the upper mids so it does not read as broadband static. */
 export function renderRain(sampleRate: number): Float32Array {
   return bandNoise(sampleRate, 4, 11, { low: 1500, high: 6000 }, false);
+}
+
+interface CallProfile {
+  seconds: number;
+  fromHz: number;
+  toHz: number;
+  vibrato: number;
+  rasp: number;
+  syllables: number;
+}
+
+const ANIMAL_CALLS: Record<AnimalCallVoice, CallProfile> = {
+  roar: { seconds: 1.05, fromHz: 102, toHz: 44, vibrato: 14, rasp: 0.82, syllables: 1 },
+  bray: { seconds: 0.9, fromHz: 340, toHz: 140, vibrato: 22, rasp: 0.55, syllables: 2 },
+  trumpet: { seconds: 0.95, fromHz: 175, toHz: 445, vibrato: 28, rasp: 0.48, syllables: 1 },
+  grunt: { seconds: 0.55, fromHz: 111, toHz: 58, vibrato: 9, rasp: 0.66, syllables: 2 },
+  growl: { seconds: 0.75, fromHz: 75, toHz: 40, vibrato: 12, rasp: 0.73, syllables: 1 },
+  howl: { seconds: 1.4, fromHz: 345, toHz: 290, vibrato: 66, rasp: 0.13, syllables: 1 },
+  bark: { seconds: 0.52, fromHz: 507, toHz: 228, vibrato: 38, rasp: 0.58, syllables: 2 },
+  chirp: { seconds: 0.6, fromHz: 1090, toHz: 710, vibrato: 220, rasp: 0.15, syllables: 3 },
+};
+
+/** Seeded, band-limited calls with a pitch contour and one or more tapered syllables. */
+export function renderAnimalCall(voice: AnimalCallVoice, sampleRate: number): Float32Array {
+  const { seconds, fromHz, toHz, vibrato, rasp, syllables } = ANIMAL_CALLS[voice];
+  const signal = new Float32Array(Math.max(2, Math.round(seconds * sampleRate)));
+  const random = makeRng(fromHz);
+  let phase = 0;
+  let breath = 0;
+  for (let i = 0; i < signal.length; i++) {
+    const progress = i / (signal.length - 1);
+    const time = i / sampleRate;
+    const frequency = fromHz + (toHz - fromHz) * progress + vibrato * Math.sin(time * 32);
+    phase += (2 * Math.PI * Math.min(frequency, sampleRate / 8)) / sampleRate;
+    breath += (random() * 2 - 1 - breath) * 0.22;
+    const envelope =
+      Math.sin(Math.PI * progress) *
+      Math.abs(Math.sin(Math.PI * progress * syllables)) ** (syllables === 1 ? 0.3 : 1.5);
+    const harmonics = Math.sin(2 * phase + 0.9) * 0.52 + Math.sin(3 * phase) * 0.26;
+    signal[i] = envelope * (Math.sin(phase) + rasp * (harmonics + breath * 1.5));
+  }
+  return normalize(signal, 0.5);
 }
 
 /** PolyBLEP correction that removes most aliasing from a step in a naive oscillator. */

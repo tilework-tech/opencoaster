@@ -68,6 +68,7 @@ import { HEIGHT_OFFSET, HEIGHT_RESOLUTION } from './height-encoding';
 import { spritePages } from './sprite-pages';
 import { SPRITE_TINT_SHADER } from './sprite-tint';
 import { PARK_FENCE, landOverlayTiles, parkBoundaryEdges } from './park-boundary';
+import { animalSprite } from './animal-art';
 import { CARRIED_SPRITES, peopleSpriteKey, walkingFrame } from './people-art';
 import type { PageFrame, SpriteEntry } from './sprite-pages';
 import { CoasterScene } from './coaster-scene';
@@ -1201,6 +1202,14 @@ export class WebGL2Renderer implements Renderer {
         coasterSprites ? (word) => this.coasterScene.drawsRide(word >>> 16) : undefined,
       );
       this.appendStaff(snapshot.staff, snapshot.tick, map, camera, viewportWidth, viewportHeight);
+      this.appendAnimals(
+        snapshot.animals,
+        snapshot.tick,
+        map,
+        camera,
+        viewportWidth,
+        viewportHeight,
+      );
       this.appendGuests(snapshot.guests, snapshot.tick, map, camera, viewportWidth, viewportHeight);
     }
     this.uploadInPainterOrder();
@@ -3235,6 +3244,41 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         this.append(x, y, z, width, height, entry ? key : staffSpriteName(kind), depth);
+    }
+  }
+
+  private appendAnimals(
+    layer: SnapshotLayer,
+    tick: number,
+    map: MapData,
+    camera: Camera,
+    viewportWidth: number,
+    viewportHeight: number,
+  ): void {
+    for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
+      const sprite = animalSprite(layer.data[offset + 3], tick, camera.rotation);
+      if (!sprite) continue;
+      const frame = spritePages.resolve(sprite.slice(0, sprite.lastIndexOf('#')))?.frames[0];
+      if (!frame) continue;
+      const depth = anchorKey(
+        map,
+        camera.rotation,
+        layer.data[offset],
+        layer.data[offset + 1],
+        layer.data[offset + 2],
+      );
+      this.appendLayerSprite(
+        layer,
+        offset,
+        sprite,
+        map,
+        camera,
+        viewportWidth,
+        viewportHeight,
+        frame.width,
+        frame.height,
+        depth,
+      );
     }
   }
 

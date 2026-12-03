@@ -44,6 +44,7 @@ import { worldSceneryAnimation } from './models/scenery-themes/world';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { shrubMesh } from './models/shrub';
 import { wallMesh } from './models/walls';
+import { animalSprites } from './models/animals';
 import { benchSitterMesh, carriedItemMesh, personMesh, seatedRiderMesh } from './models/people';
 import { rideMesh as transportRideMesh } from './models/ride-model';
 import {
@@ -656,6 +657,7 @@ export function buildSprites(): SpriteDef[] {
     ...waterTrackSprites(),
     ...transportSprites(),
     ...peopleSprites(),
+    ...animalSprites(),
   ];
 }
 

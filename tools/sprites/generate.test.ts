@@ -1,3 +1,4 @@
+import { categoryForSprite } from '../art/categories';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { FLOWER_BED_LIFT_PX } from './models/flower-bed';
 import { describe, expect, it } from 'vitest';
@@ -742,4 +743,26 @@ describe('generated sprite catalogue', () => {
       }
     }
   });
+});
+
+it('generates distinct walking, eating and sleeping poses with scaled juvenile depth', () => {
+  const key = 'animals/lion/adult/walk/direction-0';
+  expect(categoryForSprite(key)).toEqual({ name: 'animals', lazy: true });
+  const adult = sprites.get(key)?.frames;
+  const frames = (pose: string, direction: number) =>
+    sprites.get(`animals/lion/adult/${pose}/direction-${direction}`)?.frames;
+  for (const direction of [0, 1, 2, 3]) {
+    const walking = frames('walk', direction) ?? [];
+    expect(new Set(walking.map(({ pixels }) => Buffer.from(pixels).toString('base64'))).size).toBe(
+      4,
+    );
+    expect(frames('eat', direction)).toHaveLength(3);
+    expect(frames('sleep', direction)).toHaveLength(2);
+  }
+  expect(frames('eat', 0)![0]!.pixels).not.toEqual(frames('sleep', 0)![0]!.pixels);
+  const juvenile = sprites.get('animals/lion/juvenile/walk/direction-0')!.frames[0]!;
+  expect(juvenile.width).toBeLessThan(adult![0]!.width);
+  const tallestPixel = (heights: Float32Array) =>
+    heights.reduce((max, value) => (Number.isFinite(value) ? Math.max(max, value) : max), 0);
+  expect(tallestPixel(juvenile.heights!)).toBeLessThan(tallestPixel(adult![0]!.heights!));
 });

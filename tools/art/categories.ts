@@ -15,6 +15,7 @@ export interface AtlasCategoryRule {
 
 /** First matching rule wins. Sprites matching no rule belong to the eager `world` category. */
 export const ATLAS_CATEGORIES: readonly AtlasCategoryRule[] = [
+  { category: 'animals', prefixes: ['animals/'], lazy: true },
   { category: 'people', prefixes: ['people/', 'guests/', 'staff/'], lazy: false },
   { category: 'flat-rides', prefixes: ['rides/flat/'], lazy: true },
   { category: 'transport', prefixes: ['transport/', 'rides/transport/'], lazy: true },

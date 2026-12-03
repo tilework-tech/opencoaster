@@ -1,3 +1,4 @@
+import { renderAnimalCall } from './synth';
 import { describe, expect, it } from 'vitest';
 import {
   musicLoopLength,
@@ -155,4 +156,13 @@ describe('selectable ride music styles', () => {
       }
     }
   });
+});
+
+it('synthesizes repeatable, distinct animal calls with quiet endpoints', () => {
+  const roar = renderAnimalCall('roar', 8000);
+  expect(roar).toEqual(renderAnimalCall('roar', 8000));
+  expect(roar).not.toEqual(renderAnimalCall('chirp', 8000));
+  expect(Math.max(...roar.map(Math.abs))).toBeCloseTo(0.5, 4);
+  expect(Math.abs(roar[0]!)).toBeLessThan(0.01);
+  expect(Math.abs(roar.at(-1)!)).toBeLessThan(0.01);
 });

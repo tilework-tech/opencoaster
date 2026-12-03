@@ -75,6 +75,7 @@ import { buildObjectPickTargets, pickTopmostObject } from '../input/object-picki
 import type { ObjectPickTarget } from '../input/object-picking';
 import { guestSpriteName, staffSpriteName } from './webgl2-renderer';
 import { anchorKey } from './depth-key';
+import { animalSprite } from './animal-art';
 import { CARRIED_SPRITES, peopleSpriteKey, walkingFrame } from './people-art';
 import { FLOWER_BED } from '../sim/staff/grounds';
 import { FLOWER_BED_BOX, GUEST_BOX, STAFF_BOX } from './sprite-layout';
@@ -370,6 +371,7 @@ export class Canvas2DRenderer implements Renderer {
           '#de8840',
         ]);
       this.drawRides(ctx, snapshot, map, cam);
+      this.appendAnimals(ctx, snapshot.animals, snapshot.tick, map, cam);
       this.drawGuests(ctx, snapshot.guests, snapshot.tick, map, cam);
     }
     this.drawOrder.sort((a, b) => a.depth - b.depth || a.order - b.order);
@@ -1995,6 +1997,32 @@ export class Canvas2DRenderer implements Renderer {
           ctx.fillRect(t[0]! - 2, t[1]! - 1, 4, 2);
         }
         this.visibleCount++;
+      });
+    }
+  }
+
+  private appendAnimals(
+    ctx: CanvasRenderingContext2D,
+    layer: SnapshotLayer,
+    tick: number,
+    map: MapData,
+    cam: Camera,
+  ): void {
+    const atlas = this.atlas;
+    if (!atlas) return;
+    const t = this.tmp;
+    for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
+      const sprite = animalSprite(layer.data[offset + 3]!, tick, cam.rotation);
+      if (!sprite) continue;
+      const frame = atlas.resolve(sprite.slice(0, sprite.lastIndexOf('#')))?.frames[0];
+      if (!frame) continue;
+      const x = layer.data[offset]!;
+      const y = layer.data[offset + 1]!;
+      const z = layer.data[offset + 2]!;
+      this.enqueue(map, cam, x, y, z, () => {
+        this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
+        if (!this.isVisible(t[0]!, t[1]!, cam, Math.max(frame.width, frame.height))) return;
+        if (drawAnchoredSprite(ctx, atlas, sprite, t[0]!, t[1]!)) this.visibleCount++;
       });
     }
   }

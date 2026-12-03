@@ -265,3 +265,43 @@ describe('audio level controls', () => {
     engine.dispose();
   });
 });
+
+it('calls from visible animals on the effects bus and stays quiet offscreen, paused or muted', async () => {
+  const context = new RecordingContext();
+  const settings = { ...DEFAULT_SETTINGS, soundVolume: 1, musicOn: false, muted: false };
+  const engine = new AudioEngine(settings, () => context as unknown as AudioContext);
+  await engine.unlock();
+  const ambienceSources = RecordingContext.started;
+  const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, animals: 1 });
+  snapshot.animals.count = 1;
+  snapshot.animalIds[0] = 42;
+  snapshot.animals.data.set([128, 128, 0, 1 << 8]);
+  const viewport = { width: 160, height: 120, mapWidth: 8, mapHeight: 8 };
+  const visible = { x: 0, y: 0, zoom: 1, rotation: 0 as const };
+
+  engine.update(snapshot, viewport, visible);
+  snapshot.tick = 600;
+  engine.update(snapshot, viewport, { ...visible, x: 1000 });
+  expect(RecordingContext.started).toBe(ambienceSources);
+  engine.update(snapshot, viewport, visible);
+  expect(RecordingContext.started).toBe(ambienceSources);
+
+  context.currentTime = 15;
+  snapshot.tick = 1200;
+  engine.update(snapshot, viewport, visible);
+  engine.update(snapshot, viewport, visible);
+  expect(RecordingContext.started).toBe(ambienceSources + 1);
+  expect(RecordingNode.sources.at(-1)?.loop).toBe(false);
+
+  context.currentTime = 16;
+  snapshot.tick = 1800;
+  engine.update(snapshot, viewport, visible);
+  expect(RecordingContext.started).toBe(ambienceSources + 1);
+
+  engine.setSettings({ ...settings, muted: true });
+  context.currentTime = 30;
+  snapshot.tick = 2400;
+  engine.update(snapshot, viewport, visible);
+  expect(RecordingContext.started).toBe(ambienceSources + 1);
+  engine.dispose();
+});
