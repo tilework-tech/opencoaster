@@ -61,6 +61,16 @@ describe('First Aid', () => {
     expect(w.guests.cols.cash[slot]).toBe(5000);
   });
 
+  it('cheers a patient up without pulling their mood down to its target', () => {
+    const { w, ride } = facilityWorld(RideType.FirstAid);
+    const slot = settledGuest(w);
+    w.guests.cols.nausea[slot] = 220;
+    w.guests.cols.happiness[slot] = 200;
+    w.guests.cols.happinessTarget[slot] = 100;
+    runUntil(w, () => w.rides.cols.guestsServed[ride] === 1);
+    expect(w.guests.cols.happiness[slot]).toBeGreaterThan(200);
+  });
+
   it('is ignored by a guest who only feels a little queasy', () => {
     const { w, ride } = facilityWorld(RideType.FirstAid);
     const slot = settledGuest(w);
@@ -87,6 +97,25 @@ describe('Cash Machine', () => {
     run(w, 400);
     expect(w.rides.cols.guestsServed[ride]).toBe(0);
     expect(w.guests.cols.cash[slot]).toBe(5000);
+  });
+
+  it('is ignored by a guest too tired to withdraw', () => {
+    const { w, ride } = facilityWorld(RideType.CashMachine);
+    const slot = settledGuest(w);
+    w.guests.cols.cash[slot] = 800;
+    w.guests.cols.energy[slot] = 75;
+    run(w, 400);
+    expect(w.rides.cols.guestsServed[ride]).toBe(0);
+  });
+
+  it('is never visited by a guest not happy enough to pass the withdrawal roll', () => {
+    const { w, ride } = facilityWorld(RideType.CashMachine);
+    const slot = settledGuest(w);
+    w.guests.cols.cash[slot] = 800;
+    w.guests.cols.happiness[slot] = 110;
+    w.guests.cols.happinessTarget[slot] = 110;
+    run(w, 1200);
+    expect(w.rides.cols.guestsServed[ride]).toBe(0);
   });
 
   it('is ignored by a guest too unhappy to bother', () => {

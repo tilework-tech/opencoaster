@@ -141,7 +141,6 @@ const SOUVENIR_URGE_ONE_IN = 64;
 const TOILET_SEEK = 128;
 /** How far (Chebyshev tiles) a guest notices a stall or toilets. */
 const SIGHT_TILES = 10;
-const SHOP_HAPPINESS = 8;
 const ARRIVAL_RANDOM_RANGE = 65_536;
 const ARRIVAL_INPUT_REFRESH_TICKS = 512;
 const rideValueByWorld = new WeakMap<
@@ -778,7 +777,6 @@ function finishShopping(world: World, slot: number, ride: number): void {
     earn(world, LedgerCategory.ShopSales, price);
     addRideIncome(world, ride, price);
   }
-  g.happinessTarget[slot] = Math.min(255, g.happinessTarget[slot] + SHOP_HAPPINESS);
   r.guestsServed[ride]++;
 }
 

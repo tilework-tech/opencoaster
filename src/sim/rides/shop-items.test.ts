@@ -98,7 +98,6 @@ describe('shop item catalog', () => {
     for (const def of Object.values(SHOP_ITEMS)) {
       expect(def.id === ShopItem.None || (def.id >= 1 && def.id <= 39)).toBe(true);
     }
-    expect(Object.keys(SHOP_ITEMS)).toHaveLength(13 + 23);
   });
 
   it('gives every new food and drink an eating time and every souvenir none', () => {

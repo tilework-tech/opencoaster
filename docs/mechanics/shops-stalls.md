@@ -105,8 +105,8 @@ The Food Stall is the starter's generic food stall and sells burgers. Toilets se
 
 Sources: [`Guest.cpp`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/entity/Guest.cpp): the very-sick thought and head-for-First-Aid at nausea 200, the First Aid nausea gate (128) and recovery (`rct2: 0x0068FA89` area), the running-out-of-cash thought (cash $9 or less, happiness 105 or more, energy 70 or more), `PeepShouldUseCashMachine` (`rct2: 0x0069AEB7`) and the $50 withdrawal in `Guest::updateBuying` (`rct2: 0x006912A3`).
 
-- **First Aid.** A guest with nausea 200 or more heads for the nearest First Aid after toilets. On finishing, nausea drops to 0 and happiness and its target rise by 30. It is free.
-- **Cash Machine.** A guest with less than $9, happiness 105 or more and energy 70 or more heads for the nearest Cash Machine after First Aid. On finishing, the guest withdraws $50 if they hold $20 or less, have energy 80 or more and pass `rand(0..127) + 115 <= happiness`. The withdrawal is not park income. It is free. A guest short of money still may leave the park first through the usual leave check (cash under $5).
+- **First Aid.** A guest with nausea 200 or more heads for the nearest First Aid after toilets. On finishing, nausea drops to 0 and happiness and its target rise by 30. Its price starts at nothing.
+- **Cash Machine.** A guest with less than $9, happiness 105 or more and energy 80 or more who passes `rand(0..127) + 115 <= happiness` heads for the nearest Cash Machine after First Aid, and withdraws $50 there if they still hold $20 or less and have energy 80 or more. The source makes the roll and the energy-80 check at the machine and seeks at energy 70; OpenCoaster makes them before setting off, so no guest walks to a machine it will not use and keeps coming back. The withdrawal is not park income and its price starts at nothing. A guest short of money still may leave the park first through the usual leave check (cash under $5).
 
 ## When a guest buys
 
