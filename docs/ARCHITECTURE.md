@@ -132,4 +132,6 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 
 [Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
 
+Version 41 persists guest wayfinding clocks and junction history. The migration resumes active ride and exit searches with empty history. Version 40 stores train swing, spin and holding-brake state. Version 39 stores ride test-run speed, length and airtime.
+
 Version 37 stores guest souvenirs and containers plus separate stall prices, sales and revenue. The kiosk migration preserves the former umbrella price and supplies the map price from the catalog. Earlier versions cover changes such as variable Observation Tower height, bench rest state, persisted ambient trees and park edge spawns.

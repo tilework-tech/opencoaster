@@ -85,9 +85,9 @@ const LEGACY_GUEST_SCHEMA = Object.fromEntries(
       ![
         'heading',
         'happinessTarget',
-        'approachGap',
+        'wanderSteps',
         'navGoal',
-        'navGap',
+        'pathCursor',
         'navSteps',
         'lostTicks',
         'hasMap',
@@ -111,9 +111,9 @@ const LEGACY_GUEST_SCHEMA = Object.fromEntries(
   | (typeof GUEST_SIGHT_COLUMNS)[number]
   | (typeof GUEST_REST_COLUMNS)[number]
   | (typeof GUEST_ITEM_COLUMNS)[number]
-  | 'approachGap'
+  | 'wanderSteps'
   | 'navGoal'
-  | 'navGap'
+  | 'pathCursor'
   | 'navSteps'
   | 'lostTicks'
   | 'hasMap'

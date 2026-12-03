@@ -182,7 +182,7 @@ The single rail and trough change the rendered cross-section of existing pieces.
 
 #### Coaster families with specialized track and vehicles
 
-The coaster catalog gives each family a piece allowlist, operating modes, and a rating profile. The shared builder and train simulation apply those settings. The Batch 2 ride IDs extend the catalog in save version 40. Costs, height limits and ratings are OpenCoaster tuning. [W3 scope](https://github.com/tilework-tech/opencoaster/pull/199), [coaster catalog](../../src/sim/rides/ride-types/coasters.ts).
+The coaster catalog gives each family a piece allowlist, operating modes, and a rating profile. The shared builder and train simulation apply those settings. The Batch 2 ride IDs extend the catalog without a save-version bump. Costs, height limits and ratings are OpenCoaster tuning. [W3 scope](https://github.com/tilework-tech/opencoaster/pull/199), [coaster catalog](../../src/sim/rides/ride-types/coasters.ts).
 
 | OpenCoaster ride | Track and vehicle behavior | Reference |
 | ---------------- | -------------------------- | --------- |
