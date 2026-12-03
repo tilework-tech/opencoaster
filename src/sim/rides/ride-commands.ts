@@ -221,7 +221,7 @@ function setMazeWall(
   if (!world.rides.isAlive(rideId)) return RideResult.NoSuchRide;
   const slot = world.rides.idToSlot[rideId];
   if (!isMaze(world, slot)) return RideResult.Blocked;
-  if (isBusy(world, slot)) return RideResult.Busy;
+  if (isBusy(world, slot)) return RideResult.MazeOpen;
   if (
     !Number.isInteger(x) ||
     !Number.isInteger(y) ||
@@ -230,7 +230,7 @@ function setMazeWall(
     edge > 3 ||
     !isInteriorMazeEdge(world, slot, x, y, edge)
   )
-    return RideResult.Blocked;
+    return RideResult.MazeOuterEdge;
   setMazeHedge(world, slot, x, y, edge, on === true);
   return RideResult.Ok;
 }
@@ -372,8 +372,6 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
         : setRideMode(world, c.rideId, c.mode)
           ? RideResult.Ok
           : RideResult.Busy;
-      if (result === RideResult.Ok && isMaze(world, world.rides.idToSlot[c.rideId]))
-        refreshMaze(world, world.rides.idToSlot[c.rideId]);
       break;
     case 'setRideInspection':
       result = !world.rides.isAlive(c.rideId)

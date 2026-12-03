@@ -3,11 +3,12 @@ import { SceneryItem } from '../../../sim/map/scenery';
 import type { MapData } from '../../../render/renderer';
 import { mazeWallCommand } from './controller';
 
-function mapWith(hedges: ReadonlyArray<readonly [number, number, number]>): MapData {
+function mapWith(
+  hedges: ReadonlyArray<readonly [number, number, number]>,
+  item: number = SceneryItem.MazeHedge,
+): MapData {
   const sceneryElements = new Int32Array(hedges.length * 5);
-  hedges.forEach(([x, y, edge], i) =>
-    sceneryElements.set([x, y, 0, edge, SceneryItem.MazeHedge], i * 5),
-  );
+  hedges.forEach(([x, y, edge], i) => sceneryElements.set([x, y, 0, edge, item], i * 5));
   return {
     width: 16,
     height: 16,
@@ -37,8 +38,7 @@ describe('maze tool', () => {
   });
 
   it('ignores ordinary park fences on the edge', () => {
-    const fenced = mapWith([[5, 6, 0]]);
-    fenced.sceneryElements![4] = SceneryItem.WoodenFence;
+    const fenced = mapWith([[5, 6, 0]], SceneryItem.WoodenFence);
     expect(mazeWallCommand(fenced, 3, 5, 6, 0).on).toBe(true);
   });
 });

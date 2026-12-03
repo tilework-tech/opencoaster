@@ -136,6 +136,19 @@ function setHedge(map: TileMap, x: number, y: number, edge: number, on: boolean)
   return true;
 }
 
+/** Adds or removes the hedge stored on this tile's own side of an edge, leaving a neighbour's alone. */
+function setOwnHedge(map: TileMap, x: number, y: number, edge: number, on: boolean): void {
+  const element = hedgeElement(map, x, y, edge);
+  if (on === element >= 0) return;
+  const tile = map.index(x, y);
+  if (on) {
+    const base = map.heights[tile] + (map.slope[tile] ? 1 : 0);
+    const clear = Math.min(MAX_ELEMENT_BASE, base + SCENERY_BY_ID[SceneryItem.MazeHedge]!.height);
+    map.addElement(tile, ElementType.SmallScenery, base, clear, edge, SceneryItem.MazeHedge);
+  } else map.removeElement(tile, element);
+  markPathsChanged(map);
+}
+
 export function isMaze(world: World, slot: number): boolean {
   return world.rides.cols.typeId[slot] === RideType.Maze;
 }
@@ -220,7 +233,7 @@ export function syncMazePerimeter(world: World, slot: number): void {
         const nx = x + DX[edge];
         const ny = y + DY[edge];
         if (inGrid(grid, nx, ny)) continue;
-        setHedge(world.map, x, y, edge, !isGate(nx, ny));
+        setOwnHedge(world.map, x, y, edge, !isGate(nx, ny));
       }
 }
 
@@ -237,12 +250,12 @@ export function setMazeHedge(
   refreshMaze(world, slot);
 }
 
-/** Removes every hedge the maze owns. */
+/** Removes every hedge stored on the maze's own tiles; a neighbouring maze keeps its outer hedge. */
 export function clearMazeHedges(world: World, slot: number): void {
   const grid = mazeGrid(world, slot);
   for (let y = grid.y0; y < grid.y0 + grid.height; y++)
     for (let x = grid.x0; x < grid.x0 + grid.width; x++)
-      for (let edge = 0; edge < 4; edge++) setHedge(world.map, x, y, edge, false);
+      for (let edge = 0; edge < 4; edge++) setOwnHedge(world.map, x, y, edge, false);
 }
 
 /** Recomputes the maze's run time and ratings from its layout. */

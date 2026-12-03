@@ -45,4 +45,8 @@ export const enum RideResult {
   RideTypeForbidden = 28,
   /** Hedges cut the maze entrance off from its exit. */
   MazeNoRoute = 29,
+  /** Only edges between two tiles of a maze can be changed; the outer hedge follows its gates. */
+  MazeOuterEdge = 30,
+  /** Hedges change only while the maze is closed and empty. */
+  MazeOpen = 31,
 }

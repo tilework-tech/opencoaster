@@ -8,7 +8,7 @@ import { RideInfo } from '../../worker/snapshot';
 import { rotateTile } from '../projection';
 import { mazeWalkerSpriteKey } from '../world-art';
 import { appendRideSlices } from './slices';
-import type { RideCellRenderer } from './types';
+import type { RendererMapDimensions, RideCellRenderer } from './types';
 
 const DX = [1, 0, -1, 0] as const;
 const DY = [0, 1, 0, -1] as const;
@@ -18,15 +18,59 @@ const WALKERS = 4;
 const WALKER_SPACING = 140;
 const PROGRESS_MAX = 1000;
 
-/**
- * Draws a Hedge Maze: its floor slices, then guests walking the shortest route from the entrance
- * to the exit while the maze runs. The hedges themselves are wall scenery drawn with the map.
- */
-export const renderMaze: RideCellRenderer = (snapshot, offset, map, rotation, append) => {
-  appendRideSlices(snapshot, offset, map, rotation, append);
-  const info = snapshot.rideInfo;
-  if (info[offset + RideInfo.State] !== RideState.Open) return;
-  if (info[offset + RideInfo.Phase] !== RidePhase.Running) return;
+interface SolvedMaze {
+  x0: number;
+  y0: number;
+  width: number;
+  cells: number[];
+}
+
+interface RouteCacheEntry {
+  elements: Int32Array | undefined;
+  count: number;
+  layout: string;
+  route: SolvedMaze | null;
+}
+
+/** Last solved route per maze; reused until the map's scenery or the maze's gates change. */
+const routeCache = new Map<number, RouteCacheEntry>();
+
+function cachedRoute(
+  info: Int32Array,
+  offset: number,
+  map: RendererMapDimensions,
+): SolvedMaze | null {
+  const rideId = info[offset + RideInfo.Id];
+  const layout = [
+    RideInfo.RideX,
+    RideInfo.RideY,
+    RideInfo.Dir,
+    RideInfo.EntranceX,
+    RideInfo.EntranceY,
+    RideInfo.ExitX,
+    RideInfo.ExitY,
+  ]
+    .map((field) => info[offset + field])
+    .join(',');
+  const cached = routeCache.get(rideId);
+  if (
+    cached &&
+    cached.elements === map.sceneryElements &&
+    cached.count === (map.sceneryCount ?? 0) &&
+    cached.layout === layout
+  )
+    return cached.route;
+  const route = solve(info, offset, map);
+  routeCache.set(rideId, {
+    elements: map.sceneryElements,
+    count: map.sceneryCount ?? 0,
+    layout,
+    route,
+  });
+  return route;
+}
+
+function solve(info: Int32Array, offset: number, map: RendererMapDimensions): SolvedMaze | null {
   const tiles = rideFootprintTiles(
     RIDE_CATALOG[RideType.Maze],
     info[offset + RideInfo.RideX],
@@ -45,7 +89,7 @@ export const renderMaze: RideCellRenderer = (snapshot, offset, map, rotation, ap
   };
   const start = access(info[offset + RideInfo.EntranceX], info[offset + RideInfo.EntranceY]);
   const goal = access(info[offset + RideInfo.ExitX], info[offset + RideInfo.ExitY]);
-  if (start < 0 || goal < 0) return;
+  if (start < 0 || goal < 0) return null;
 
   const hedges = new Set<number>();
   const elements = map.sceneryElements;
@@ -55,8 +99,12 @@ export const renderMaze: RideCellRenderer = (snapshot, offset, map, rotation, ap
     const x = elements[o];
     const y = elements[o + 1];
     const edge = elements[o + 3] & 3;
+    if (!inside(x, y) && !inside(x + DX[edge], y + DY[edge])) continue;
     hedges.add((y * map.width + x) * 4 + edge);
-    hedges.add(((y + DY[edge]) * map.width + x + DX[edge]) * 4 + ((edge + 2) & 3));
+    const nx = x + DX[edge];
+    const ny = y + DY[edge];
+    if (nx >= 0 && ny >= 0 && nx < map.width && ny < map.height)
+      hedges.add((ny * map.width + nx) * 4 + ((edge + 2) & 3));
   }
   const route = mazeRoute(
     width,
@@ -66,7 +114,21 @@ export const renderMaze: RideCellRenderer = (snapshot, offset, map, rotation, ap
     start,
     goal,
   );
+  return route ? { x0, y0, width, cells: route.cells } : null;
+}
+
+/**
+ * Draws a Hedge Maze: its floor slices, then guests walking the shortest route from the entrance
+ * to the exit while the maze runs. The hedges themselves are wall scenery drawn with the map.
+ */
+export const renderMaze: RideCellRenderer = (snapshot, offset, map, rotation, append) => {
+  appendRideSlices(snapshot, offset, map, rotation, append);
+  const info = snapshot.rideInfo;
+  if (info[offset + RideInfo.State] !== RideState.Open) return;
+  if (info[offset + RideInfo.Phase] !== RidePhase.Running) return;
+  const route = cachedRoute(snapshot.rideInfo, offset, map);
   if (!route) return;
+  const { x0, y0, width } = route;
 
   const cells = route.cells;
   const base = info[offset + RideInfo.BaseLevel];

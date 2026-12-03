@@ -5,7 +5,8 @@ import { applyMapCommand } from '../map/map-commands';
 import type { World } from '../core/world';
 import { applyRideCommand } from './ride-commands';
 import type { RideCommand } from './ride-commands';
-import { createRide, getRideRatings } from './ride-operations';
+import { createRide, getRideRatings, setRideMode } from './ride-operations';
+import { RideMode } from './ride-modes';
 import { RideResult } from './ride-results';
 import { RideType } from './ride-types';
 import { hasMazeHedge, mazeRoute } from './maze';
@@ -92,15 +93,34 @@ describe('hedge maze', () => {
   it('only lets the maze tool change interior edges of a closed maze', () => {
     const { rideId, apply } = mazeWithAccess();
     expect(apply({ type: 'setMazeWall', rideId, x: 12, y: 10, edge: 0, on: false })).toBe(
-      RideResult.Blocked,
+      RideResult.MazeOuterEdge,
     );
     expect(apply({ type: 'setMazeWall', rideId, x: 3, y: 3, edge: 0, on: true })).toBe(
-      RideResult.Blocked,
+      RideResult.MazeOuterEdge,
     );
     expect(apply({ type: 'setRideStatus', rideId, status: 'open' })).toBe(RideResult.Ok);
     expect(apply({ type: 'setMazeWall', rideId, x: 9, y: 9, edge: 0, on: true })).toBe(
-      RideResult.Busy,
+      RideResult.MazeOpen,
     );
+  });
+
+  it('keeps its layout ratings when its mode is set again', () => {
+    const { world, rideId, apply } = mazeWithAccess();
+    for (let x = 8; x <= 11; x++)
+      apply({ type: 'setMazeWall', rideId, x, y: 10, edge: 3, on: true });
+    const ratings = getRideRatings(world, rideId);
+    const ticks = runTicks(world, rideId);
+    expect(setRideMode(world, rideId, RideMode.Maze)).toBe(true);
+    expect(getRideRatings(world, rideId)).toEqual(ratings);
+    expect(runTicks(world, rideId)).toBe(ticks);
+  });
+
+  it('leaves a neighbouring maze fully hedged when it is demolished', () => {
+    const world = flatWorld(24);
+    const west = createRide(world, RideType.Maze, 6, 10);
+    createRide(world, RideType.Maze, 11, 10);
+    applyRideCommand(world, { type: 'demolishRide', rideId: west });
+    for (let y = 8; y <= 12; y++) expect(hasMazeHedge(world.map, 9, y, 2), `row ${y}`).toBe(true);
   });
 
   it('refuses to open while hedges cut the entrance off from the exit', () => {

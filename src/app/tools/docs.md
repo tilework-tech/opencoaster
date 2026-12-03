@@ -37,6 +37,7 @@ Path: @/src/app/tools
 
 ### Things to Know
 
+- Ride-only scenery (maze hedges) is not a pick target, so a click on a hedge selects the maze underneath rather than opening a scenery popup.
 - Forced selection (a Select-mode right-click or a right-click on a ride tile under a construction tool) bypasses the active build tool. Ordinary Select clicks use renderer draw order and alpha masks before terrain tile fallback, so the topmost visible sprite receives the selection. Touch holds first attempt person pickup in Select mode, with other holds retaining forced selection except Footpaths path removal.
 - Land and area tool previews come from the worker's own planners (`planLand`, `planArea`), so the tooltip price and refusal match what the command will do unless the world changes in between. `SimClient` keeps only the newest preview answer, and the controllers compare its edit with the current one before drawing it.
 - Tool status text reports requests, while command acceptance and resulting state remain authoritative in the simulation worker.

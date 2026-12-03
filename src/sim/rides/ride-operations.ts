@@ -681,6 +681,7 @@ export function applyRideModeRatings(world: World, slot: number): void {
   ride.excitement[slot] = Math.max(0, definition.baseExcitement + mode.excitement);
   ride.intensity[slot] = Math.max(0, definition.baseIntensity + mode.intensity);
   ride.nausea[slot] = Math.max(0, definition.baseNausea + mode.nausea);
+  if (definition.id === RideTypeId.Maze) refreshMaze(world, slot);
 }
 
 export function getRideMode(world: World, rideId: number): RideMode | undefined {
