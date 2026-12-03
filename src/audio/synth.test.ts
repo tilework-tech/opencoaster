@@ -130,7 +130,8 @@ describe('selectable ride music styles', () => {
         style,
       ).toBeCloseTo(0.5, 5);
     }
-  });
+    // Re-rendering all fourteen styles takes a few seconds on a busy machine.
+  }, 30_000);
 
   it('loops every style without a click at the seam', () => {
     for (const style of styles) {

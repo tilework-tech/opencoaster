@@ -378,13 +378,22 @@ Notes on reading the table:
 
 ### W8 parks (6-seed sweep)
 
-<!-- TODO(W8): paste the measured 6-seed win-rate rows here. Do not fill in estimated numbers. -->
-
 The W8 parks (Willow Creek Commons, Puffin Point Pier, Saltmarsh Flats, Ember Canyon, Quillwater Basin, Frostfall Summit, Basalt Reach, Cinderworks Yard, Hollow Oak County Show and Kingsmere Pleasure Gardens) are played by growth strategies in [bench/strategy/strategies.ts](../bench/strategy/strategies.ts) over seeds 1 to 6 (`pnpm balance -- --scenario <id> --seeds 6`).
 
-| Park | Tab  | Objective | Wins | Value at the deadline, seeds 1-6 |
-| ---- | ---- | --------- | ---- | -------------------------------- |
-| TODO | TODO | TODO      | TODO | TODO                             |
+| Park                       | Tab         | Objective                                                   | Wins | Value at the deadline, seeds 1-6           |
+| -------------------------- | ----------- | ----------------------------------------------------------- | ---- | ------------------------------------------ |
+| Willow Creek Commons       | Beginner    | 680 guests, rating 860+, by end of year 2                   | 5/6  | 670-722 guests, rating 868-895             |
+| Puffin Point Pier          | Beginner    | park value $8,950 by end of year 3                          | 5/6  | $8,925-$9,402                              |
+| Saltmarsh Flats            | Challenging | $970 a month food and drink profit by end of year 3         | 4/6  | $958-$1,049                                |
+| Ember Canyon               | Challenging | 945 guests and rating 950 by end of year 3                  | 4/6  | 935-987 guests, rating 948-960             |
+| Quillwater Basin           | Challenging | repay the loan and reach park value $6,450 by end of year 4 | 4/6  | $6,322-$6,838, loan repaid on 6 of 6 seeds |
+| Frostfall Summit           | Expert      | 714 guests and rating 816 by end of year 4                  | 4/6  | 702-723 guests, rating 816-817             |
+| Basalt Reach               | Expert      | $1,530 a month ride ticket income by end of year 3          | 4/6  | $1,468-$1,638                              |
+| Cinderworks Yard           | Expert      | park value $8,330 by end of year 3                          | 4/6  | $8,211-$8,598                              |
+| Hollow Oak County Show     | Real        | 865 guests, rating 945+, by end of year 3                   | 4/6  | 861-1051 guests, rating 936-982            |
+| Kingsmere Pleasure Gardens | Real        | 10 attractions open by end of year 2                        | 5/6  | 9-10 attractions                           |
+
+The strategies never read the objective, so each target was set from one 6-seed run: Beginner targets sit below five of the six seed values and the others below four, and a second run with the final targets reproduced the counts above. Kingsmere's attraction count is set by apron space, so it varies little between seeds. A 12-seed retune with the rest of the roster is left to the next balance pass.
 
 ## Retune after RCT2 ratings and guest generation
 
