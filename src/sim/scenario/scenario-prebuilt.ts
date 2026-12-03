@@ -1,7 +1,7 @@
 import type { World } from '../core/world';
 import { applyMapCommand } from '../map/map-commands';
 import { applyRideCommand } from '../rides/ride-commands';
-import { createRide } from '../rides/ride-operations';
+import { createRide, isShopCategory } from '../rides/ride-operations';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { ParkGrid, rideFrontage } from './park-grid';
 import type { EntranceSide, PrebuiltRide } from './scenario';
@@ -16,6 +16,11 @@ export const PREBUILT_TYPES: Record<string, RideType> = {
   drinkStall: RideType.DrinkStall,
   informationKiosk: RideType.InformationKiosk,
   toilets: RideType.Toilets,
+  hotDogStall: RideType.HotDogStall,
+  coffeeStall: RideType.CoffeeStall,
+  lemonadeStall: RideType.LemonadeStall,
+  firstAid: RideType.FirstAid,
+  cashMachine: RideType.CashMachine,
 };
 
 /**
@@ -39,11 +44,7 @@ export function placePrebuilt(
   for (const spec of rides) {
     const rideType = PREBUILT_TYPES[spec.type];
     const frontage = rideFrontage(grid, spec.row, spec.lateral, RIDE_CATALOG[rideType].footprint);
-    const serviceRide =
-      rideType === RideType.FoodStall ||
-      rideType === RideType.DrinkStall ||
-      rideType === RideType.InformationKiosk ||
-      rideType === RideType.Toilets;
+    const serviceRide = isShopCategory(RIDE_CATALOG[rideType].category);
     for (const [x, y] of frontage.queue) {
       applyMapCommand(world, { type: 'placePath', x, y, queue: !serviceRide });
     }

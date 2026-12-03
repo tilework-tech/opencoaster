@@ -1,0 +1,319 @@
+{
+  "id": "frostfall-summit",
+  "name": "Frostfall Summit",
+  "category": "expert",
+  "climate": "cold",
+  "description": "A ski field above the tree line. Guests are hard to please up here: reach 714 guests and a park rating of 816 by the end of year four.",
+  "landscape": "A frosted saddle between two peaks, with old pines on every slope.",
+  "challenge": "The pines are protected, so no tree may be removed, and the cold keeps guests away for much of the year.",
+  "seed": 3301,
+  "map": {
+    "width": 96,
+    "height": 96
+  },
+  "finance": {
+    "startingCash": 3000000,
+    "startingLoan": 3000000,
+    "maxLoan": 8000000,
+    "annualInterestBps": 1000
+  },
+  "difficultRating": true,
+  "pricing": {
+    "mode": "admission",
+    "admissionPrice": 350
+  },
+  "research": {
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28, 255, 317],
+    "inventions": [
+      {
+        "itemId": 4,
+        "category": 3,
+        "workUnits": 360
+      },
+      {
+        "itemId": 67436,
+        "category": 6,
+        "workUnits": 420
+      },
+      {
+        "itemId": 10,
+        "category": 2,
+        "workUnits": 630
+      },
+      {
+        "itemId": 11,
+        "category": 3,
+        "workUnits": 675
+      },
+      {
+        "itemId": 13,
+        "category": 3,
+        "workUnits": 765
+      },
+      {
+        "itemId": 14,
+        "category": 3,
+        "workUnits": 810
+      },
+      {
+        "itemId": 15,
+        "category": 3,
+        "workUnits": 855
+      },
+      {
+        "itemId": 16,
+        "category": 4,
+        "workUnits": 900
+      },
+      {
+        "itemId": 17,
+        "category": 4,
+        "workUnits": 945
+      },
+      {
+        "itemId": 67536,
+        "category": 6,
+        "workUnits": 960
+      },
+      {
+        "itemId": 18,
+        "category": 0,
+        "workUnits": 990
+      },
+      {
+        "itemId": 19,
+        "category": 0,
+        "workUnits": 1035
+      },
+      {
+        "itemId": 20,
+        "category": 0,
+        "workUnits": 1080
+      },
+      {
+        "itemId": 21,
+        "category": 2,
+        "workUnits": 1125
+      },
+      {
+        "itemId": 22,
+        "category": 2,
+        "workUnits": 1170
+      },
+      {
+        "itemId": 23,
+        "category": 1,
+        "workUnits": 1215
+      },
+      {
+        "itemId": 24,
+        "category": 5,
+        "workUnits": 1260
+      },
+      {
+        "itemId": 29,
+        "category": 5,
+        "workUnits": 1485
+      },
+      {
+        "itemId": 30,
+        "category": 5,
+        "workUnits": 1530
+      },
+      {
+        "itemId": 31,
+        "category": 5,
+        "workUnits": 1575
+      },
+      {
+        "itemId": 32,
+        "category": 5,
+        "workUnits": 1620
+      },
+      {
+        "itemId": 300,
+        "category": 5,
+        "workUnits": 1665
+      },
+      {
+        "itemId": 301,
+        "category": 5,
+        "workUnits": 1710
+      },
+      {
+        "itemId": 302,
+        "category": 5,
+        "workUnits": 1755
+      },
+      {
+        "itemId": 316,
+        "category": 5,
+        "workUnits": 1800
+      },
+      {
+        "itemId": 319,
+        "category": 5,
+        "workUnits": 1845
+      },
+      {
+        "itemId": 305,
+        "category": 5,
+        "workUnits": 1890
+      },
+      {
+        "itemId": 325,
+        "category": 5,
+        "workUnits": 1935
+      },
+      {
+        "itemId": 303,
+        "category": 5,
+        "workUnits": 1980
+      },
+      {
+        "itemId": 324,
+        "category": 5,
+        "workUnits": 2070
+      },
+      {
+        "itemId": 318,
+        "category": 5,
+        "workUnits": 2115
+      },
+      {
+        "itemId": 308,
+        "category": 5,
+        "workUnits": 2160
+      },
+      {
+        "itemId": 323,
+        "category": 5,
+        "workUnits": 2205
+      },
+      {
+        "itemId": 306,
+        "category": 5,
+        "workUnits": 2250
+      },
+      {
+        "itemId": 307,
+        "category": 5,
+        "workUnits": 2295
+      },
+      {
+        "itemId": 304,
+        "category": 5,
+        "workUnits": 2340
+      },
+      {
+        "itemId": 320,
+        "category": 5,
+        "workUnits": 2385
+      },
+      {
+        "itemId": 309,
+        "category": 5,
+        "workUnits": 2430
+      },
+      {
+        "itemId": 310,
+        "category": 5,
+        "workUnits": 2475
+      },
+      {
+        "itemId": 311,
+        "category": 5,
+        "workUnits": 2520
+      },
+      {
+        "itemId": 312,
+        "category": 5,
+        "workUnits": 2565
+      },
+      {
+        "itemId": 313,
+        "category": 5,
+        "workUnits": 2610
+      },
+      {
+        "itemId": 314,
+        "category": 5,
+        "workUnits": 2655
+      },
+      {
+        "itemId": 315,
+        "category": 5,
+        "workUnits": 2700
+      },
+      {
+        "itemId": 321,
+        "category": 5,
+        "workUnits": 2745
+      },
+      {
+        "itemId": 322,
+        "category": 5,
+        "workUnits": 2790
+      }
+    ]
+  },
+  "entrance": {
+    "side": "south",
+    "length": 4
+  },
+  "terrain": {
+    "seaLevel": 2,
+    "baseLevel": 10,
+    "relief": 5,
+    "cell": 12,
+    "surface": "frost",
+    "buildLevel": 10,
+    "buildLength": 32,
+    "buildWidth": 27,
+    "lakes": [
+      {
+        "x": 80,
+        "y": 75,
+        "rx": 7,
+        "ry": 5,
+        "depth": 2
+      }
+    ],
+    "hills": [
+      {
+        "x": 20,
+        "y": 20,
+        "radius": 12,
+        "height": 7
+      },
+      {
+        "x": 78,
+        "y": 18,
+        "radius": 12,
+        "height": 7
+      }
+    ],
+    "highland": {
+      "surface": "rock",
+      "level": 15
+    }
+  },
+  "land": {
+    "ownedMarginPercent": 24,
+    "saleMarginPercent": 3
+  },
+  "trees": {
+    "count": 260,
+    "groves": 12,
+    "species": ["conifer"]
+  },
+  "objective": {
+    "kind": "guestsAndRating",
+    "target": 714,
+    "rating": 816,
+    "byYear": 4
+  },
+  "restrictions": {
+    "forbidTreeRemoval": true
+  }
+}

@@ -1,4 +1,5 @@
-import { sceneryResearchName } from '../research/scenery-research';
+import { SCENERY_RESEARCH_CATEGORY, sceneryResearchName } from '../research/scenery-research';
+import { catalogIdOwner } from '../core/catalog-ids';
 import { describe, expect, it } from 'vitest';
 import { LedgerCategory } from '../economy/ledger';
 import { World } from '../core/world';
@@ -165,4 +166,31 @@ it('offers two scenery inventions in Starter Park', () => {
     'Starling Aerodrome',
     'Moonseed Station',
   ]);
+});
+
+describe('v1 scenario roster', () => {
+  const playable = SCENARIOS.filter((s) => s.objective.kind !== ObjectiveKind.HaveFun);
+  const tab = (category: string) => playable.filter((s) => s.category === category);
+
+  it('ships at least 21 scenarios with objectives, spread across the difficulty tabs', () => {
+    expect(playable.length).toBeGreaterThanOrEqual(21);
+    expect(tab('beginner').length).toBeGreaterThanOrEqual(5);
+    expect(tab('challenging').length).toBeGreaterThanOrEqual(5);
+    expect(tab('expert').length).toBeGreaterThanOrEqual(5);
+    expect(tab('real').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('gives at least ten parks a scenery theme to research and a v1 ride or stall from day one', () => {
+    const v1Rides = new Set(
+      Object.values(RIDE_CATALOG)
+        .filter((ride) => catalogIdOwner('ride', ride.id) !== 'existing')
+        .map((ride) => ride.id),
+    );
+    const v1Start = playable.filter((s) => s.availableItemIds.some((id) => v1Rides.has(id)));
+    const themed = playable.filter((s) =>
+      s.inventions.some((item) => item.category === SCENERY_RESEARCH_CATEGORY),
+    );
+    expect(v1Start.length).toBeGreaterThanOrEqual(10);
+    expect(themed.length).toBeGreaterThanOrEqual(10);
+  });
 });
