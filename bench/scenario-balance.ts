@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseScenarioFile } from '../src/sim/scenario/scenario-file';
 import { ScenarioStatus } from '../src/sim/scenario/scenario';
 import type { ScenarioDef } from '../src/sim/scenario/scenario';
+import { ZOO_RESEARCH_CATEGORY } from '../src/sim/research/zoo-research';
 import { TICKS_PER_YEAR } from '../src/sim/economy/calendar';
 import { objectiveMetric } from '../src/sim/scenario/scenario-system';
 import type { Simulation } from '../src/sim/core/simulation';
@@ -49,8 +50,9 @@ function runSeeds(def: ScenarioDef, seeds: number[]): RunResult[] {
         );
       }
     : undefined;
+  const realResearch = def.inventions.some(({ category }) => category === ZOO_RESEARCH_CATEGORY);
   return seeds.map((seed) =>
-    runScenario(def, factory, { seed, horizonTicks, onMonth, realResearch: def.zoo?.enabled }),
+    runScenario(def, factory, { seed, horizonTicks, onMonth, realResearch }),
   );
 }
 

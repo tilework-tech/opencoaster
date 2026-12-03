@@ -10,7 +10,7 @@ async function waitForSprites(page: Page): Promise<void> {
     spritePages.start();
     while (spritePages.pageInfos.length === 0)
       await new Promise((resolve) => setTimeout(resolve, 25));
-    const categories = ['world', 'people', 'flat-rides'];
+    const categories = ['world', 'people'];
     categories.forEach((category) => spritePages.requestCategory(category));
     const deadline = Date.now() + 120_000;
     while (categories.some((category) => !spritePages.isLoaded(category))) {

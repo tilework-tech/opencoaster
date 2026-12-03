@@ -4,6 +4,7 @@ import { LedgerCategory } from '../sim/economy/ledger';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { LandMaterial } from '../sim/map/styles';
 import { ZooResult } from '../sim/zoo/action';
+import { AnimalResult } from '../sim/zoo/animal-actions';
 import { isZooTool } from '../app/tools/zoo-tools';
 import type { ZooToolSettings } from '../app/tools/zoo-tools';
 import { zooView } from './zoo-data';
@@ -102,6 +103,7 @@ const TOOL_LABELS: Record<ToolMode, string> = {
   'zoo-barrier': 'Barrier',
   'zoo-gate': 'Gate',
   'zoo-biome': 'Biome brush',
+  'zoo-inspect': 'Inspect exhibit',
 };
 
 /** Windows that arm a map tool; only one of them is open at a time. */
@@ -242,6 +244,7 @@ export class GameUI {
         id,
         icon: spec.icon,
         label: spec.label,
+        caption: id === 'zoo' ? 'Zoo' : undefined,
         tooltip: toolbarTooltip(spec),
         onClick: handlers[id] ?? open(spec.windowId ?? id),
       };
@@ -261,15 +264,16 @@ export class GameUI {
       'paths',
       'ride-select',
       'finance',
-      'research',
       'ride-list',
+      'zoo',
+      'research',
       'park',
       'staff',
       'guests',
       'news',
       'save-load',
     ].map(item);
-    this.toolbar = new Toolbar(parent, left, right, [item('zoo')]);
+    this.toolbar = new Toolbar(parent, left, right);
     this.statusBar = new StatusBar(parent, {
       openFinance: () => this.openWindow('finance'),
       openGuests: () => this.openWindow('guests'),
@@ -325,7 +329,6 @@ export class GameUI {
 
   private updateZoo(snapshot: Snapshot | null): void {
     const enabled = snapshot?.scenario.zooEnabled === true;
-    this.toolbar.setZooEnabled(enabled);
     const previous = this.zooSnapshot;
     this.zooSnapshot = enabled ? snapshot : null;
     if (!enabled && previous) {
@@ -349,16 +352,22 @@ export class GameUI {
         : 'The map edge is blocked.',
       [ZooResult.InsufficientFunds]: 'Insufficient park funds.',
       [ZooResult.HeightLimit]: feedback.detail || 'The barrier would exceed the height limit.',
+      [AnimalResult.ExhibitUnavailable]:
+        feedback.detail || 'Choose a closed exhibit with dry land for the animal.',
+      [AnimalResult.ExhibitFull]: feedback.detail || 'The exhibit needs more room for this animal.',
+      [AnimalResult.InsufficientFunds]: 'Insufficient park funds for this animal.',
     };
     this.setToolStatus(messages[feedback.code] || feedback.detail || 'Zoo action refused.');
-    if (feedback.code !== ZooResult.Ok || this.tool !== 'zoo-barrier') return;
+    if (feedback.code !== ZooResult.Ok || (this.tool !== 'zoo-barrier' && this.tool !== 'zoo-gate'))
+      return;
     const previousExhibits = zooView(previous)?.exhibits ?? [];
-    const created = zooView(snapshot)?.exhibits.find(
-      ({ id }) => !previousExhibits.some((exhibit) => exhibit.id === id),
+    const enclosed = zooView(snapshot)?.exhibits.find(
+      ({ id, open }) =>
+        !open && !previousExhibits.some((exhibit) => exhibit.id === id && !exhibit.open),
     );
-    if (created) {
-      this.setToolStatus('Exhibit created.');
-      this.openWindow(`exhibit-${created.id}`);
+    if (enclosed) {
+      this.chooseTool('zoo-inspect');
+      this.openWindow(`exhibit-${enclosed.id}`);
     }
   }
 
@@ -389,7 +398,6 @@ export class GameUI {
     this.zooSnapshot = null;
     this.zooFeedbackSeq = 0;
     this.zooOverlay.enabled = false;
-    this.toolbar.setZooEnabled(false);
     this.zooTools.barrierId = null;
     this.zooTools.gate = 'closed';
     this.zooTools.material = LandMaterial.SavannaGrass;
@@ -630,7 +638,10 @@ export class GameUI {
   private createController(id: string): WindowController | null {
     if (id === 'zoo') return openZooTools(this.ctx, this.zooTools, this.zooOverlay);
     const buy = /^buy-animal(?:-(\d+))?$/.exec(id);
-    if (buy) return openBuyAnimal(this.ctx, id, buy[1] === undefined ? undefined : Number(buy[1]));
+    if (buy) {
+      if (isZooTool(this.tool)) this.chooseTool('zoo-inspect');
+      return openBuyAnimal(this.ctx, id, buy[1] === undefined ? undefined : Number(buy[1]));
+    }
     const exhibitId = /^exhibit-(\d+)$/.exec(id)?.[1];
     if (exhibitId !== undefined)
       return openExhibit(
@@ -934,10 +945,14 @@ export class GameUI {
   }
 
   private chooseTool(tool: ToolMode): void {
-    if (isZooTool(tool) && !this.zooSnapshot) return;
+    if ((isZooTool(tool) || tool === 'zoo-inspect') && !this.zooSnapshot) return;
     this.tool = tool;
     this.actions.setTool(tool);
     this.applySpeed();
+    if (tool === 'zoo-inspect') {
+      this.setToolStatus('Click inside a closed exhibit to inspect it and buy animals.');
+      return;
+    }
     this.status.textContent =
       tool === 'select'
         ? 'Select a guest or tile. Drag to pan; Page Up/Down or pinch to zoom.'

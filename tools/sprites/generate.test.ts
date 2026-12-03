@@ -3,7 +3,12 @@ import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { FLOWER_BED_LIFT_PX } from './models/flower-bed';
 import { describe, expect, it } from 'vitest';
 import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
-import { facilitySpriteKey, rideSpriteName } from '../../src/render/world-art';
+import {
+  facilitySpriteKey,
+  placedSceneryKey,
+  rideSpriteName,
+  sceneryDrawZ,
+} from '../../src/render/world-art';
 import { COASTER_FAMILIES, TRACK_ARTS, artPieces } from '../../src/render/coaster-art';
 import { buildSprites, rideFitScale } from './generate';
 import { alignFrames } from './output';
@@ -12,10 +17,31 @@ import { TRANSPORT_STYLES } from './models/transport';
 import { PALETTE } from './palette';
 import { SHIP_SWING_DEGREES } from './models/flat-rides';
 import { terrainMeshTriangles } from '../../src/render/terrain-geometry';
+import { Z_STEP } from '../../src/sim/core/constants';
 
 const sprites = new Map(buildSprites().map((s) => [s.key, s]));
 
 describe('generated sprite catalogue', () => {
+  it('grounds every themed wall on its own edge across camera rotations', () => {
+    const walls = SCENERY_CATALOG.filter((item) => item.edgeWall && item.native);
+    expect(walls.length).toBeGreaterThan(0);
+    for (const wall of walls)
+      for (let facing = 0; facing < 4; facing++) {
+        const first = 1 << ((facing + 1) & 3);
+        const second = 1 << ((facing + 2) & 3);
+        for (let camera = 0; camera < 4; camera++) {
+          const pose = (mask: number) =>
+            sprites.get(placedSceneryKey(wall, 0, 0, facing, mask, camera))?.frames[0];
+          const flat = pose(0)!;
+          expect(pose(first | second)?.anchor.y).toBe(flat.anchor.y + 16);
+          expect(pose(first)?.pixels).not.toEqual(pose(second)?.pixels);
+          expect(pose(15 ^ (first | second))).toBe(flat);
+          expect(sceneryDrawZ(wall, 3, first, 4, camera)).toBe(3 * Z_STEP);
+          expect(sceneryDrawZ(wall, 3, first, 5, camera)).toBe(5 * Z_STEP);
+        }
+      }
+  });
+
   it('generates visible whole-ride previews for every sliced flat ride and animation frame', () => {
     const previews = [...sprites.entries()].filter(([key]) => key.includes('/preview/view-'));
     expect(previews.length).toBeGreaterThan(4);

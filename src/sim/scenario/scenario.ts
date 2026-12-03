@@ -2,6 +2,7 @@ import type { TerrainMaterialKey } from '../map/styles';
 import type { World } from '../core/world';
 import type { LedgerCategory, PriceMode } from '../economy/ledger';
 import type { ResearchInvention } from '../research/research';
+import { additionalSpeciesInventions } from '../research/zoo-research';
 import { Funding } from '../research/research';
 import { DEFAULT_CLIMATE } from '../weather/weather';
 import type { Climate } from '../weather/weather';
@@ -228,7 +229,6 @@ export interface ScenarioDef {
   trees?: ScenarioTrees;
   prebuilt?: PrebuiltRide[];
   restrictions?: ScenarioRestrictions;
-  zoo?: ZooScenario;
   objective: ScenarioObjective;
 }
 
@@ -238,6 +238,7 @@ export interface ScenarioState {
   averageGuestCashCents: number;
   /** The rules the park started with; saves without them load unrestricted. */
   restrictions: ScenarioRestrictions;
+  /** Absent only in historical simulation fixtures that replay pre-Zoo behavior. */
   zoo?: ZooScenario;
 }
 
@@ -247,6 +248,7 @@ export function createScenarioState(): ScenarioState {
     status: ScenarioStatus.Active,
     averageGuestCashCents: DEFAULT_AVERAGE_GUEST_CASH_CENTS,
     restrictions: {},
+    zoo: { enabled: true },
   };
 }
 
@@ -262,10 +264,15 @@ export function applyScenario(world: World, def: ScenarioDef): void {
   l.admissionPrice = def.admissionPrice;
 
   const r = world.research;
-  r.inventions = def.inventions.map((inv) => ({ ...inv }));
   r.unlocked = new Set(def.availableItemIds);
+  r.inventions = [
+    ...def.inventions.map((inv) => ({ ...inv })),
+    ...additionalSpeciesInventions(r.unlocked, def.inventions),
+  ];
   const researchable = r.inventions.filter((invention) => !r.unlocked.has(invention.itemId));
-  r.funding = researchable.length > 0 ? Funding.Normal : Funding.None;
+  r.funding = def.inventions.some(({ itemId }) => !r.unlocked.has(itemId))
+    ? Funding.Normal
+    : Funding.None;
   r.enabledCategoryMask = researchable.reduce(
     (mask, invention) => mask | (1 << invention.category),
     0,
@@ -278,8 +285,6 @@ export function applyScenario(world: World, def: ScenarioDef): void {
   world.scenario.status = ScenarioStatus.Active;
   world.scenario.averageGuestCashCents = def.averageGuestCashCents;
   world.scenario.restrictions = structuredClone(def.restrictions ?? {});
-  if (def.zoo) world.scenario.zoo = { ...def.zoo };
-  else delete world.scenario.zoo;
   world.weather.climate = def.climate ?? DEFAULT_CLIMATE;
 }
 

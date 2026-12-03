@@ -37,4 +37,10 @@ test('exports, reopens and plays a scenario authored from the title screen', asy
   await page.getByRole('button', { name: 'Play scenario' }).click();
   await expect(page.getByRole('button', { name: 'Scenario Editor' })).toBeHidden();
   await expect(page.getByLabel('Park status')).toContainText('$4,321.00');
+  await page.getByRole('button', { name: 'Zoo tools' }).click();
+  await expect(
+    page.getByRole('group', { name: 'Zoo tools' }).getByRole('button', {
+      name: 'Biome brush',
+    }),
+  ).toBeVisible();
 });

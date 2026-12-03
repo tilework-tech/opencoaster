@@ -55,21 +55,34 @@ describe('zoo foundations', () => {
       readFileSync(new URL('./fixtures/non-zoo-v43.ocsave.gz', import.meta.url)),
     );
     expect(summarizeSave(source).version).toBe(43);
-    const sim = new Simulation(deserialize(source));
-    const { world } = sim;
-    expect(world.scenario.zoo).toBeUndefined();
+    const world = deserialize(source);
+    delete world.scenario.zoo;
+    const sim = new Simulation(world);
     expect(hashWorld(world)).toBe(835224022);
     expect(completedMonthTotal(world.economy, LedgerCategory.Admission, 1)).toBe(500);
     expect(completedMonthTotal(world.economy, LedgerCategory.Land, 0)).toBe(-100);
     const migrated = serialize(world);
     expect(summarizeSave(migrated).version).toBeGreaterThan(43);
-    const resumed = new Simulation(deserialize(migrated));
+    const reloaded = deserialize(migrated);
+    delete reloaded.scenario.zoo;
+    const resumed = new Simulation(reloaded);
     for (let i = 0; i < 128; i++) {
       sim.step();
       resumed.step();
     }
     expect(hashWorld(sim.world)).toBe(4077075603);
     expect(hashWorld(resumed.world)).toBe(4077075603);
+  });
+
+  it.each([43, 44, 45, 46])('allows hiring a zookeeper after importing a v%i park', (version) => {
+    const world = flatWorld(8, 84);
+    if (version === 45) world.scenario.zoo = { enabled: false };
+    else delete world.scenario.zoo;
+    const bytes = withoutColumns(serialize(world), version, allWorldViews(world), []);
+    const sim = new Simulation(deserialize(bytes));
+    sim.enqueue({ type: 'hireStaff', kind: StaffKind.Zookeeper });
+    sim.applyPendingCommands();
+    expect(sim.world.staff.cols.kind[0]).toBe(StaffKind.Zookeeper);
   });
 
   it('persists zoo data, staff order bits and multiple months of totals', () => {
@@ -115,7 +128,7 @@ describe('zoo foundations', () => {
     },
   );
 
-  it('enables zoo settings through scenario JSON and keeps absent and disabled parks equivalent', () => {
+  it('enables Zoo commands for scenarios with or without a legacy opt-in', () => {
     const apply = (zoo?: unknown) => {
       const world = flatWorld(8, 84);
       applyScenario(
@@ -124,28 +137,26 @@ describe('zoo foundations', () => {
       );
       return world;
     };
-    expect(hashWorld(apply({ enabled: false }))).toBe(hashWorld(apply()));
-    const enabled = apply({ enabled: true });
-    expect(hashWorld(enabled)).not.toBe(hashWorld(apply()));
-    expect(deserialize(serialize(enabled)).scenario.zoo).toEqual({ enabled: true });
+    for (const legacyFlag of [undefined, { enabled: false }, { enabled: true }]) {
+      const sim = new Simulation(apply(legacyFlag));
+      sim.enqueue({ type: 'hireStaff', kind: StaffKind.Zookeeper });
+      sim.applyPendingCommands();
+      expect(sim.world.staff.cols.kind[0]).toBe(StaffKind.Zookeeper);
+    }
     expect(() => apply({ enabled: 'yes' })).toThrow(/zoo.enabled/);
   });
 
-  it('accepts a plain peer command and reports unavailable or unknown exhibit through feedback', () => {
+  it('accepts a plain peer command and reports an unknown exhibit through feedback', () => {
     const value = { type: 'zoo', action: { type: 'renameExhibit', exhibitId: 7, name: 'Meadow' } };
     expect(readCommand({ ...value, action: { ...value.action, exhibitId: -1 } })).toBeNull();
     expect(readCommand({ ...value, action: { type: 'unknown' } })).toBeNull();
     expect(readCommand(value)).toEqual(value);
     const command = readCommand(value)!;
     const sim = new Simulation(flatWorld(8, 84));
-    sim.enqueue(command);
-    sim.applyPendingCommands();
-    expect(sim.world.feedback.domain).toBe(FeedbackDomain.Zoo);
-    expect(sim.world.feedback.code).toBe(ZooResult.Disabled);
-    sim.world.scenario.zoo = { enabled: true };
     const before = hashWorld(sim.world);
     sim.enqueue(command);
     sim.applyPendingCommands();
+    expect(sim.world.feedback.domain).toBe(FeedbackDomain.Zoo);
     expect(sim.world.feedback.code).toBe(ZooResult.NotFound);
     expect(hashWorld(sim.world)).toBe(before);
   });

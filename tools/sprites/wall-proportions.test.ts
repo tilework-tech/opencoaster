@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { personMesh } from './models/people';
-import { wallMesh } from './models/walls';
+import { wallMesh, zooWallMesh } from './models/walls';
 import { physicalToLevels } from './mesh';
 import type { Mesh } from './mesh';
 import { LEVEL_PX } from './raster';
@@ -52,10 +52,29 @@ describe('wall proportions against the guest sprite', () => {
     expect(z(wallOnly)).toBeLessThan(0.2);
   });
 
-  it('follows slopes: raised corners lift the matching end', () => {
-    const flat = wallMesh('hedge', 0, 0);
-    const sloped = wallMesh('hedge', 0, 0b0110);
-    const top = (m: Mesh) => Math.max(...m.flatMap((t) => t.v.map((p) => p[2])));
-    expect(top(sloped)).toBeGreaterThan(top(flat) + 0.9);
+  it('lifts both fence ends by the height of the raised terrain edge', () => {
+    const highest = (mesh: Mesh) =>
+      Math.max(...physicalToLevels(mesh).flatMap((t) => t.v.map((p) => p[2])));
+    for (const [edge, mask] of [0b0110, 0b1100, 0b1001, 0b0011].entries()) {
+      for (const mesh of [
+        (slope: number) => wallMesh('hedge', edge, slope),
+        (slope: number) => wallMesh('park-fence', edge, slope),
+        (slope: number) => zooWallMesh('barrier-chain-link', edge, slope),
+        (slope: number) => zooWallMesh('keeper-gate-closed', edge, slope),
+        (slope: number) => zooWallMesh('keeper-gate-open', edge, slope),
+      ]) {
+        expect(highest(mesh(mask)) - highest(mesh(0))).toBeCloseTo(1);
+      }
+    }
+  });
+
+  it('swings the full keeper gate leaf into the tile in every direction', () => {
+    for (let edge = 0; edge < 4; edge++) {
+      const inward = edge < 2 ? -1 : 1;
+      const points = zooWallMesh('keeper-gate-open', edge, 0).flatMap((triangle) => triangle.v);
+      const tip = Math.max(...points.map((point) => point[edge & 1]! * inward));
+      expect(tip).toBeGreaterThan(0.4);
+      expect(tip).toBeLessThan(0.5);
+    }
   });
 });

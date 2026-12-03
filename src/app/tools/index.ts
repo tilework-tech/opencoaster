@@ -431,7 +431,8 @@ export function createToolController(deps: ToolControllerDependencies) {
       const tool = deps.selectedTool();
       const zoo = isZooTool(tool);
       if (zoo && !deps.sim.latest?.scenario.zooEnabled) return false;
-      if (!zoo && (!isWallScenery(deps.sceneryItem()) || deps.alternate())) return false;
+      if (!zoo && (tool !== 'scenery' || !isWallScenery(deps.sceneryItem()) || deps.alternate()))
+        return false;
       const tile = tileAt(clientX, clientY);
       const map = deps.sim.map;
       if (!tile || !map) return false;
@@ -578,6 +579,21 @@ export function createToolController(deps: ToolControllerDependencies) {
       width: rect.width,
       height: rect.height,
     });
+    const zoo = zooView(deps.sim.latest);
+    const exhibitId =
+      tile && zoo?.exhibitOf.length === map.width * map.height
+        ? zoo.exhibitOf[tile[1] * map.width + tile[0]]
+        : 0;
+    const openExhibit = (id: number) => {
+      deps.setSelectedGuest(null);
+      deps.gameUi.openWindow(`exhibit-${id}`);
+      deps.gameUi.update(deps.sim.latest, deps.sim.stats, null);
+    };
+    if (selectedTool === 'zoo-inspect' && !forceSelect) {
+      if (exhibitId) openExhibit(exhibitId);
+      else deps.gameUi.setToolStatus('Click inside a closed exhibit to inspect it.');
+      return;
+    }
     const object = selectedTool === 'select' || forceSelect ? pickedObject(clientX, clientY) : null;
     if (movingPerson && selectedTool === 'select' && !forceSelect) {
       const person = movingPerson;
@@ -715,11 +731,8 @@ export function createToolController(deps: ToolControllerDependencies) {
       deps.gameUi.update(deps.sim.latest, deps.sim.stats, deps.selectedGuest());
       return;
     }
-    const exhibitId = tile ? zooView(deps.sim.latest)?.exhibitOf[tile[1] * map.width + tile[0]] : 0;
-    if (exhibitId && tile) {
-      deps.setSelectedGuest(null);
-      deps.gameUi.openWindow(`exhibit-${exhibitId}`);
-      deps.gameUi.update(deps.sim.latest, deps.sim.stats, null);
+    if (exhibitId) {
+      openExhibit(exhibitId);
       return;
     }
     const rideId =

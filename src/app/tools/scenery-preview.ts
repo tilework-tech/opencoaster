@@ -97,7 +97,10 @@ export class ScenerySpotPreview {
     const definition = SCENERY_BY_ID[hover.item]!;
     const box = sceneryBox(definition);
     const base = hover.z ?? hover.footprintLevel ?? hover.level + Number(hover.slopeMask !== 0);
-    const slope = hover.z !== undefined ? 0 : hover.slopeMask;
+    const elevated = definition.edgeWall
+      ? base > hover.level + Number(hover.slopeMask !== 0)
+      : hover.z !== undefined;
+    const slope = elevated ? 0 : hover.slopeMask;
     return {
       x: hover.x,
       y: hover.y,

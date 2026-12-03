@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PATH_ADDITION_BROKEN, PathFlag, PathStyle } from '../sim/map/tile-map';
 import { SceneryItem, isWallScenery } from '../sim/map/scenery';
 import { SCENERY_CATALOG } from '../sim/map/scenery';
 import { SceneryResult } from '../sim/map/scenery';
 import { sceneryBox } from './ground-anchor';
 import { Canvas2DRenderer } from './canvas2d-renderer';
+import { drawTextureTriangle } from './canvas-atlas';
 import type { CanvasAtlas } from './canvas-atlas';
 import { RideInfo, createSnapshot } from '../worker/snapshot';
 import { TILE_UNITS } from '../sim/core/constants';
@@ -186,25 +187,23 @@ function flatMap(): MapData {
 }
 
 describe('Canvas2D fallback map art', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'Path2D',
+      class {
+        moveTo() {}
+        lineTo() {}
+        closePath() {}
+      },
+    );
+  });
+
   it('draws terrain cliff atlas frames without image smoothing', () => {
     const context = new RecordingContext();
-    const renderer = new Canvas2DRenderer();
-    const drawTriangle = (
-      renderer as unknown as {
-        drawCliffTextureTriangle: (
-          ctx: RecordingContext,
-          image: PageImage,
-          frame: { x: number; y: number; width: number; height: number },
-          source: readonly [[number, number], [number, number], [number, number]],
-          target: readonly [Float64Array, Float64Array, Float64Array],
-        ) => void;
-      }
-    ).drawCliffTextureTriangle;
-
-    drawTriangle(
-      context,
+    drawTextureTriangle(
+      context as unknown as CanvasRenderingContext2D,
       {} as PageImage,
-      { x: 0, y: 0, width: 16, height: 16 },
+      { page: 0, x: 0, y: 0, width: 16, height: 16 },
       [
         [0, 0],
         [16, 0],

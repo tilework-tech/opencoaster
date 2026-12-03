@@ -83,7 +83,7 @@ export const SYSTEM_ORDER: readonly System[] = [
   scenarioSystem,
 ];
 
-// Phase 1 parks share the same systems, with guests preceding staff.
+// Preserves pre-Zoo tick order for historical continuation tests.
 const LEGACY_SYSTEM_ORDER = SYSTEM_ORDER.flatMap((system) => {
   if (system === staffSystem) return [guestSystem, staffSystem];
   if (system === animalSystem || system === barrierSystem || system === guestSystem) return [];

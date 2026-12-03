@@ -16,6 +16,6 @@ The game is served at https://opencoaster.noriagentic.com/ over HTTPS. `public/C
 
 ## Service worker precache
 
-The production service worker precaches only what the game requests at runtime, a few files at a time, and resumes a failed install instead of restarting it ([src/pwa](../../src/pwa/docs.md)). `dist/` still contains the per-sprite atlas inputs copied from `public/sprites/`; precaching them all once caused GitHub Pages to answer with 503s and every reload to re-flood the site, so keep the precache list small.
+The production build puts the sprite manifest, atlas pages and UI icons under `sprites/<content hash>/`. The game and service worker use those same paths. Per-sprite packer inputs stay in the local generation tree. The worker precaches a few files at a time and retains valid entries after a failed install. [PWA implementation](../../src/pwa/docs.md)
 
 Dev and preview builds keep the root base and the COOP/COEP headers the Vite dev server sends.

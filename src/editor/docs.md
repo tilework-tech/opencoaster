@@ -9,7 +9,7 @@ Path: @/src/editor
 
 ### How it fits into the larger codebase
 
-- The editor opens inside the [title screen](../ui/title-screen.ts), which keeps the draft in memory when players return to the title menu. **Play scenario** hands the validated scenario definition to the regular [new-game flow](../app/save-load/docs.md).
+- The editor opens inside the [title screen](../ui/title-screen.ts), which keeps the draft in memory when players return to the title menu. **Play scenario** hands the validated scenario definition to the regular [new-game flow](../app/save-load/docs.md), where the park has the same Zoo tools as a built-in scenario.
 - The editor and the built-in scenario catalog share the [scenario JSON parser](../sim/scenario/scenario-file.ts). The editor prepares an isolated world using [the same map and entrance generation as the worker](../sim/scenario/scenario-layout.ts) and renders it with the [scenario preview renderer](../sim/scenario/scenario-preview.ts). The preview regenerates when a map setting changes or a paint stroke commits.
 
 ### Core Implementation
@@ -21,7 +21,7 @@ Path: @/src/editor
 
 ### Things to Know
 
-- Imports need an entrance and terrain recipe. The editor limits hills and lakes to 64 combined to keep preview generation bounded. Existing recipe fields such as tree stands and prebuilt rides are carried through. Imported IDs outside the custom namespace are prefixed with `custom-` to keep them out of the built-in scenario progress records.
+- Imports need an entrance and terrain recipe. The editor limits hills and lakes to 64 combined to keep preview generation bounded. Existing recipe fields such as tree stands, prebuilt rides and named Zoo research are carried through. The [draft reader](scenario-draft.ts) preserves named Zoo research in the source document so the scenario parser resolves those entries once per parse. Imported IDs outside the custom namespace are prefixed with `custom-` to keep them out of the built-in scenario progress records.
 - The authored draft stays in memory until the page is closed or reloaded. Save the JSON and reopen it to continue editing across visits.
 
 Created and maintained by Nori.

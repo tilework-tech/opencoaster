@@ -2,11 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { World } from '../sim/core/world';
 import { OWNED, SALE_LAND } from '../sim/map/tile-map';
 import { WORLD_THEMES } from '../sim/map/scenery/themes/world';
+import { barrierResearchId, zooResearchAvailable } from '../sim/research/zoo-research';
+import { BarrierId } from '../sim/zoo/barriers';
 import { sceneryThemeResearchId } from '../sim/research/scenery-research';
 import { RideType } from '../sim/rides/ride-types';
 import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
 import { ObjectiveKind } from '../sim/scenario/scenario';
-import { createDraft, paintDraft, readDraft, scenarioFromDraft } from './scenario-draft';
+import {
+  createDraft,
+  paintDraft,
+  readDraft,
+  scenarioDocument,
+  scenarioFromDraft,
+} from './scenario-draft';
 
 describe('custom scenarios', () => {
   it('plays the exported terrain, land rights, entrance, finances and objective', () => {
@@ -62,6 +70,22 @@ describe('custom scenarios', () => {
     expect(world.research.unlocked.has(selectedTheme!)).toBe(true);
     expect(world.research.unlocked.has(lockedTheme!)).toBe(false);
     expect(world.research.inventions.some(({ itemId }) => itemId === lockedTheme)).toBe(true);
+  });
+
+  it('imports Zoo research without an opt-in and preserves its lock through editing and export', () => {
+    const original = createDraft('custom-meadow');
+    let draft = readDraft(
+      JSON.stringify({
+        ...original,
+        zoo: { research: [{ kind: 'barrier', key: 'glass', workUnits: 40 }] },
+      }),
+    );
+    draft = paintDraft(draft, { mode: 'raise', level: 9, run: 1 }, [20, 10, 22, 11]);
+    const def = scenarioFromDraft(readDraft(JSON.stringify(scenarioDocument(draft))));
+    const world = new World({ seed: def.seed, width: def.mapWidth, height: def.mapHeight });
+    prepareScenarioPark(world, def);
+    expect(zooResearchAvailable(world.research, barrierResearchId(BarrierId.Glass))).toBe(false);
+    expect(zooResearchAvailable(world.research, barrierResearchId(BarrierId.ChainLink))).toBe(true);
   });
 
   it('rejects imported terrain recipes with too many procedural features to preview', () => {

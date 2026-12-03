@@ -1,7 +1,7 @@
 import { SCENERY_BY_ID, SCENERY_CATALOG } from '../map/scenery';
 import { BARRIER_CATALOG } from '../zoo/barriers';
 import { SPECIES_BY_ID, SPECIES_CATALOG } from '../zoo/species';
-import type { ResearchState } from './research';
+import type { ResearchInvention, ResearchState } from './research';
 
 export const ZOO_RESEARCH_CATEGORY = 7;
 
@@ -12,6 +12,28 @@ const HABITAT_BASE = 0x40000;
 export const speciesResearchId = (id: number): number => SPECIES_BASE + id;
 export const barrierResearchId = (id: number): number => BARRIER_BASE + id;
 export const habitatResearchId = (id: number): number => HABITAT_BASE + id;
+
+const STARTER_SPECIES = new Set<string>([
+  'lion',
+  'zebra',
+  'elephant',
+  'bison',
+  'red-fox',
+  'ostrich',
+]);
+
+/** Add research for the remaining species while preserving explicit scenario assignments. */
+export function additionalSpeciesInventions(
+  available: ReadonlySet<number>,
+  inventions: readonly ResearchInvention[],
+): ResearchInvention[] {
+  const scheduled = new Set(inventions.map(({ itemId }) => itemId));
+  return SPECIES_CATALOG.flatMap(({ id, key }) => {
+    const itemId = speciesResearchId(id);
+    if (STARTER_SPECIES.has(key) || available.has(itemId) || scheduled.has(itemId)) return [];
+    return [{ itemId, category: ZOO_RESEARCH_CATEGORY, workUnits: 112 }];
+  });
+}
 
 export function zooResearchName(id: number): string | undefined {
   if (id >= HABITAT_BASE) {

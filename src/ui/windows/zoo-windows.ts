@@ -26,7 +26,18 @@ const BUILD_TOOLS = [
   ['zoo-barrier', 'Barrier', 'build', 'Place barriers along tile edges to close the exhibit.'],
   ['zoo-gate', 'Gate', 'entrance', 'Turn a barrier edge into a keeper gate facing a regular path.'],
   ['zoo-biome', 'Biome brush', 'land', 'Paint terrain to match the species’ habitat.'],
-] as const satisfies readonly (readonly [ZooTool, string, Parameters<typeof icon>[0], string])[];
+  [
+    'zoo-inspect',
+    'Inspect exhibit',
+    'locate',
+    'Select the inside of a closed exhibit to inspect it.',
+  ],
+] as const satisfies readonly (readonly [
+  ZooTool | 'zoo-inspect',
+  string,
+  Parameters<typeof icon>[0],
+  string,
+])[];
 
 function actionButton(label: string, run: () => void): HTMLButtonElement {
   return button(label, run, 'ui-button');
@@ -103,7 +114,8 @@ export function openZooTools(
     kind: 'tool',
     width: 310,
     onClose: () => {
-      if (isZooTool(ctx.currentTool())) ctx.chooseTool('select');
+      const tool = ctx.currentTool();
+      if (isZooTool(tool) || tool === 'zoo-inspect') ctx.chooseTool('select');
     },
   });
   const pane = win.pane();
@@ -402,6 +414,7 @@ export function openBuyAnimal(
   const { window: win } = ctx.windows.open({ id, title: 'Buy animal', kind: 'park', width: 360 });
   const pane = win.pane();
   const species = picker(pane, 'Species');
+  species.size = 6;
   const card = element('div', 'species-card');
   const name = element('h3', 'species-name');
   const facts = element('div', 'species-facts');
@@ -413,8 +426,7 @@ export function openBuyAnimal(
   const exhibit = picker(pane, 'Exhibit');
   const note = element('p', 'purchase-note');
   note.setAttribute('role', 'status');
-  let selectionPending = initialExhibit !== undefined;
-  let preserveDestination = selectionPending;
+  let selectedExhibit = initialExhibit;
   let latest: Snapshot | null = null;
   let feedbackSeq: number | undefined;
   let refusal = '';
@@ -437,21 +449,16 @@ export function openBuyAnimal(
         ({ id }) => !data?.lockedResearchIds?.includes(speciesResearchId(id)),
       ),
     );
-    const previousExhibit = choiceId(exhibit);
+    if (species.selectedIndex < 0 && species.options.length) species.selectedIndex = 0;
     const destinations = (data?.exhibits ?? []).filter(
       ({ open, quarantined }) => !open && !quarantined,
     );
     syncChoices(exhibit, destinations);
-    if (selectionPending && data) {
-      exhibit.value = String(initialExhibit);
-      selectionPending = false;
-    } else if (preserveDestination && !destinations.some(({ id }) => id === previousExhibit)) {
-      exhibit.selectedIndex = -1;
-    }
+    if (selectedExhibit === undefined) selectedExhibit = choiceId(exhibit) ?? undefined;
+    else exhibit.value = String(selectedExhibit);
     const selected = data?.species.find(({ id }) => id === choiceId(species));
     const destination = choiceId(exhibit);
     const unavailable = destination === null;
-    if (!unavailable) preserveDestination = true;
     const affordable = selected && (latest?.park.cash ?? 0) >= selected.price;
     buy.disabled = unavailable || !affordable;
     const warning =
@@ -509,7 +516,10 @@ export function openBuyAnimal(
     refresh();
   };
   species.addEventListener('change', changeSelection);
-  exhibit.addEventListener('change', changeSelection);
+  exhibit.addEventListener('change', () => {
+    selectedExhibit = choiceId(exhibit) ?? undefined;
+    changeSelection();
+  });
   refresh();
   return {
     update(snapshot) {
