@@ -1,0 +1,33 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`W3 Batch 2 coaster families > completes testing, assigns ratings and survives a save/load for coaster 111 > Horizon Giant 1`] = `
+[
+  142,
+  1219,
+  460,
+]
+`;
+
+exports[`W3 Batch 2 coaster families > completes testing, assigns ratings and survives a save/load for coaster 115 > Canopy Swing 1`] = `
+[
+  530,
+  371,
+  157,
+]
+`;
+
+exports[`W3 Batch 2 coaster families > completes testing, assigns ratings and survives a save/load for coaster 124 > Pinwheel Dash 1`] = `
+[
+  482,
+  383,
+  214,
+]
+`;
+
+exports[`W3 Batch 2 coaster families > completes testing, assigns ratings and survives a save/load for coaster 125 > Timber Turnabout 1`] = `
+[
+  484,
+  353,
+  148,
+]
+`;

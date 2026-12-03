@@ -417,6 +417,23 @@ describe('generated sprite catalogue', () => {
         }
   });
 
+  it('generates a complete atlas footprint for suspended banked turns and vertical climbs', () => {
+    const pieces = artPieces('suspended');
+    for (const name of ['smallRightBanked', 'up90']) {
+      const piece = pieces.find((piece) => piece.name === name)!;
+      for (let view = 0; view < 4; view++) {
+        let visiblePixels = 0;
+        for (const [cell] of piece.footprint.entries()) {
+          const key = `rides/coaster/suspended/track/${name}/view-${view}/cell-${cell}`;
+          const frame = sprites.get(key)?.frames[0];
+          expect(frame, key).toBeDefined();
+          visiblePixels += frame!.pixels.filter((pixel) => pixel !== TRANSPARENT).length;
+        }
+        expect(visiblePixels, name).toBeGreaterThan(100);
+      }
+    }
+  });
+
   it('has support segments, quarter caps and a base for every family in 4 rotations', () => {
     for (const family of COASTER_FAMILIES)
       for (const part of ['column', 'cap1', 'cap2', 'cap3', 'base'])

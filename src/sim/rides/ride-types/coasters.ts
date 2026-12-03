@@ -5,7 +5,8 @@ import { RCT2_COORDINATE_WORLD } from '../../map/occupancy-constants';
 import { kmhToSpeedQ8 } from '../../vehicles/speed-units';
 import { INSPECTION_INTERVAL_TICKS, COASTER_BREAKDOWNS, TRACK_MODES, addedRide } from './shared';
 import { RideMode, modeDef } from '../ride-modes';
-import type { RideTypeDef } from './shared';
+import type { RideTypeDef, TrackRules } from './shared';
+import { VehicleKind } from '../../vehicles/vehicle-kind';
 
 const JUNIOR_PIECES = [0, 1, 2, 3, 6, 7, 8, 9, 14, 15, 16, 17, 18, 19, 34, 35];
 const SLOPED_CURVE_PIECES = Array.from({ length: 24 }, (_, index) => 67 + index);
@@ -123,13 +124,10 @@ function batchCoaster(
     base: RatingProfile['base'];
     multiplierPercent: RatingProfile['multiplierPercent'];
     requirements: NonNullable<RatingProfile['requirements']>;
-    rules: Pick<NonNullable<RideTypeDef['trackRules']>, 'maxLevel' | 'allowedPieces'> &
-      Partial<
-        Pick<
-          NonNullable<RideTypeDef['trackRules']>,
-          'inversions' | 'steepSlopes' | 'unattachedCars'
-        >
-      >;
+    rules: Pick<TrackRules, 'maxLevel'> & Partial<TrackRules>;
+    modes?: RideTypeDef['modes'];
+    allowsWater?: boolean;
+    guestGenerationBonus?: number;
     limitedAirTime?: boolean;
   },
 ): RideTypeDef {
@@ -150,7 +148,9 @@ function batchCoaster(
     baseIntensity: base.intensity,
     baseNausea: base.nausea,
     valueWeights: [51, 32, 10],
-    modes: TRACK_MODES,
+    modes: tuning.modes ?? TRACK_MODES,
+    allowsWater: tuning.allowsWater,
+    guestGenerationBonus: tuning.guestGenerationBonus,
     unreliability: tuning.unreliability,
     breakdowns: COASTER_BREAKDOWNS,
     defaultPriceCents: 0,
@@ -167,6 +167,92 @@ function batchCoaster(
     },
     ratingProfile: { base, multiplierPercent, requirements, limitedAirTime },
   };
+}
+
+const VERTICAL = [
+  PieceId.Up60ToUp90,
+  PieceId.Up90,
+  PieceId.Up90ToUp60,
+  PieceId.Down60ToDown90,
+  PieceId.Down90,
+  PieceId.Down90ToDown60,
+];
+const LOOPS = [PieceId.VerticalLoopLeft, PieceId.VerticalLoopRight];
+const CORKSCREWS = [PieceId.CorkscrewLeft, PieceId.CorkscrewRight];
+const HALF_LOOPS = [PieceId.HalfLoopUp, PieceId.HalfLoopDown, PieceId.InvertedFlat];
+const QUARTER_LOOPS = [PieceId.QuarterLoopUp, PieceId.QuarterLoopDown, PieceId.InvertedFlat];
+const TWISTS = [
+  PieceId.TwistLeftToInverted,
+  PieceId.TwistRightToInverted,
+  PieceId.TwistLeftFromInverted,
+  PieceId.TwistRightFromInverted,
+  PieceId.InvertedFlat,
+];
+const BARREL_ROLLS = [
+  PieceId.BarrelRollLeftToInverted,
+  PieceId.BarrelRollRightToInverted,
+  PieceId.BarrelRollLeftFromInverted,
+  PieceId.BarrelRollRightFromInverted,
+  PieceId.InvertedFlat,
+];
+const HEARTLINE_ROLLS = [PieceId.HeartlineRollLeft, PieceId.HeartlineRollRight];
+const STEEL_CIRCUIT = [...BANKED_CIRCUIT, ...STEEP, ...S_BENDS, PieceId.OnRidePhoto];
+const FAST_CIRCUIT = [...STEEL_CIRCUIT, ...LARGE_HELICES, ...VERTICAL];
+const SPIKE = [
+  ...COMPACT_CIRCUIT.filter((piece) => piece !== PieceId.SmallLeft && piece !== PieceId.SmallRight),
+  ...STEEP,
+  ...VERTICAL,
+];
+
+const SHUTTLE = modeDef(RideMode.Shuttle, 'Shuttle');
+const STEEP_RULES = { steepSlopes: true };
+const VERTICAL_RULES = { ...STEEP_RULES, verticalSlopes: true };
+const INVERTING_RULES = { ...STEEP_RULES, inversions: true };
+const VERTICAL_INVERTING_RULES = { ...VERTICAL_RULES, inversions: true };
+const HANGING_RULES = { vehicle: VehicleKind.Inverted };
+const SWINGING_RULES = { vehicle: VehicleKind.Swinging };
+const FLYING_RULES = { ...INVERTING_RULES, vehicle: VehicleKind.Flying };
+const SPIKE_RULES = { ...VERTICAL_RULES, launch: true };
+
+interface CoasterTuning {
+  cost: number;
+  capacity: number;
+  /** Excitement, intensity and nausea in hundredths. */
+  ratings: readonly [number, number, number];
+  /** Excitement, intensity and nausea multipliers as percentages. */
+  multipliers: readonly [number, number, number];
+  guestBonus: number;
+  maxLevel: number;
+  pieces: readonly number[];
+  rules?: Partial<TrackRules>;
+  requirements?: RatingProfile['requirements'];
+  modes?: RideTypeDef['modes'];
+  allowsWater?: boolean;
+}
+
+/** Build costs, guest bonuses and rating profiles are tuned for OpenCoaster. */
+function batchTwoCoaster(id: RideType, name: string, tuning: CoasterTuning): RideTypeDef {
+  const [excitement, intensity, nausea] = tuning.ratings;
+  const [excitementPercent, intensityPercent, nauseaPercent] = tuning.multipliers;
+  const researchOrder = 42 + id - RideType.IronVortex;
+  return batchCoaster(id, name, {
+    cost: tuning.cost,
+    capacity: tuning.capacity,
+    unreliability: 16 + Math.floor(intensity / 40),
+    researchOrder,
+    researchWorkUnits: 280 + Math.floor(tuning.cost / 1_200),
+    guestGenerationBonus: tuning.guestBonus,
+    base: { excitement, intensity, nausea },
+    multiplierPercent: {
+      excitement: excitementPercent,
+      intensity: intensityPercent,
+      nausea: nauseaPercent,
+    },
+    requirements: tuning.requirements ?? { minLength: 1024, minDropCount: 1 },
+    rules: { maxLevel: tuning.maxLevel, allowedPieces: tuning.pieces, ...tuning.rules },
+    modes: tuning.modes,
+    allowsWater: tuning.allowsWater,
+  });
 }
 
 export const COASTER_RIDES = {
@@ -412,17 +498,243 @@ export const COASTER_RIDES = {
     requirements: { minLength: 1280, minDropHeight: 64, minDropCount: 1 },
     rules: { maxLevel: 47, allowedPieces: [...BANKED_CIRCUIT, ...S_BENDS] },
   }),
+  [RideType.IronVortex]: batchTwoCoaster(RideType.IronVortex, 'Iron Vortex', {
+    cost: 565_000,
+    capacity: 20,
+    ratings: [197, 112, 54],
+    multipliers: [114, 108, 104],
+    guestBonus: 110,
+    maxLevel: 92,
+    pieces: [...FAST_CIRCUIT, ...LOOPS, ...CORKSCREWS, ...HALF_LOOPS, ...QUARTER_LOOPS, ...TWISTS],
+    rules: VERTICAL_INVERTING_RULES,
+    requirements: { minLength: 2048, minInversions: 1 },
+  }),
+  [RideType.Cloudbreaker]: batchTwoCoaster(RideType.Cloudbreaker, 'Cloudbreaker', {
+    cost: 610_000,
+    capacity: 24,
+    ratings: [208, 111, 45],
+    multipliers: [120, 109, 96],
+    guestBonus: 115,
+    maxLevel: 106,
+    pieces: [...FAST_CIRCUIT, ...SLOPED_CURVE_PIECES],
+    rules: VERTICAL_RULES,
+    requirements: { minLength: 3072, minDropHeight: 320, minMaxSpeedQ8: kmhToSpeedQ8(55) },
+  }),
+  [RideType.HorizonGiant]: batchTwoCoaster(RideType.HorizonGiant, 'Horizon Giant', {
+    cost: 735_000,
+    capacity: 24,
+    ratings: [225, 122, 49],
+    multipliers: [123, 111, 99],
+    guestBonus: 120,
+    maxLevel: 120,
+    pieces: FAST_CIRCUIT,
+    rules: { ...VERTICAL_RULES, cableLift: true },
+    requirements: { minLength: 4096, minDropHeight: 448, minMaxSpeedQ8: kmhToSpeedQ8(65) },
+  }),
+  [RideType.CliffPlunge]: batchTwoCoaster(RideType.CliffPlunge, 'Cliff Plunge', {
+    cost: 560_000,
+    capacity: 18,
+    ratings: [200, 145, 62],
+    multipliers: [116, 119, 105],
+    guestBonus: 96,
+    maxLevel: 94,
+    pieces: [...STEEL_CIRCUIT, ...VERTICAL, ...HALF_LOOPS, ...TWISTS],
+    rules: VERTICAL_INVERTING_RULES,
+    requirements: { minLength: 1536, minDropHeight: 256 },
+  }),
+  [RideType.Highstep]: batchTwoCoaster(RideType.Highstep, 'Highstep', {
+    cost: 420_000,
+    capacity: 16,
+    ratings: [169, 118, 67],
+    multipliers: [105, 113, 107],
+    guestBonus: 86,
+    maxLevel: 69,
+    pieces: [...STEEL_CIRCUIT, ...LOOPS, ...CORKSCREWS],
+    rules: INVERTING_RULES,
+    requirements: { minLength: 1536, minDropCount: 1 },
+  }),
+  [RideType.NightTalon]: batchTwoCoaster(RideType.NightTalon, 'Night Talon', {
+    cost: 605_000,
+    capacity: 20,
+    ratings: [202, 132, 71],
+    multipliers: [113, 118, 112],
+    guestBonus: 102,
+    maxLevel: 89,
+    pieces: [...FAST_CIRCUIT, ...LOOPS, ...HALF_LOOPS, ...QUARTER_LOOPS, ...TWISTS, ...CORKSCREWS],
+    rules: { ...VERTICAL_INVERTING_RULES, ...HANGING_RULES },
+    requirements: { minLength: 1792, minInversions: 1 },
+  }),
+  [RideType.CanopySwing]: batchTwoCoaster(RideType.CanopySwing, 'Canopy Swing', {
+    cost: 390_000,
+    capacity: 16,
+    ratings: [172, 90, 56],
+    multipliers: [110, 102, 107],
+    guestBonus: 84,
+    maxLevel: 70,
+    pieces: [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...LARGE_TURNS, ...STEEP, ...S_BENDS],
+    rules: { ...STEEP_RULES, ...SWINGING_RULES },
+  }),
+  [RideType.LanternGliders]: batchTwoCoaster(RideType.LanternGliders, 'Lantern Gliders', {
+    cost: 215_000,
+    capacity: 8,
+    ratings: [139, 60, 40],
+    multipliers: [99, 94, 96],
+    guestBonus: 49,
+    maxLevel: 42,
+    pieces: [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...S_BENDS],
+    rules: SWINGING_RULES,
+  }),
+  [RideType.Crosswind]: batchTwoCoaster(RideType.Crosswind, 'Crosswind', {
+    cost: 365_000,
+    capacity: 12,
+    ratings: [169, 122, 67],
+    multipliers: [108, 114, 108],
+    guestBonus: 77,
+    maxLevel: 65,
+    pieces: [...STEEL_CIRCUIT, ...VERTICAL, ...LOOPS, ...HALF_LOOPS, ...CORKSCREWS],
+    rules: { ...VERTICAL_INVERTING_RULES, ...HANGING_RULES, launch: true },
+    modes: [...TRACK_MODES, SHUTTLE],
+  }),
+  [RideType.KiteSwitchback]: batchTwoCoaster(RideType.KiteSwitchback, 'Kite Switchback', {
+    cost: 224_000,
+    capacity: 8,
+    ratings: [151, 87, 66],
+    multipliers: [104, 111, 113],
+    guestBonus: 54,
+    maxLevel: 42,
+    pieces: [...COMPACT_CIRCUIT, ...STEEP],
+    rules: { ...STEEP_RULES, ...HANGING_RULES },
+  }),
+  [RideType.RailPulse]: batchTwoCoaster(RideType.RailPulse, 'Rail Pulse', {
+    cost: 475_000,
+    capacity: 12,
+    ratings: [189, 131, 62],
+    multipliers: [112, 115, 107],
+    guestBonus: 74,
+    maxLevel: 88,
+    pieces: SPIKE,
+    rules: { ...SPIKE_RULES, ...HANGING_RULES },
+    modes: [SHUTTLE],
+    requirements: { minLength: 1024, minMaxSpeedQ8: kmhToSpeedQ8(40) },
+  }),
+  [RideType.SunrayFlight]: batchTwoCoaster(RideType.SunrayFlight, 'Sunray Flight', {
+    cost: 588_000,
+    capacity: 16,
+    ratings: [212, 122, 67],
+    multipliers: [117, 111, 108],
+    guestBonus: 100,
+    maxLevel: 78,
+    pieces: [...STEEL_CIRCUIT, ...HALF_LOOPS, ...TWISTS, ...LARGE_HELICES],
+    rules: FLYING_RULES,
+    requirements: { minLength: 1536, minInversions: 1 },
+  }),
+  [RideType.StarboardGlide]: batchTwoCoaster(RideType.StarboardGlide, 'Starboard Glide', {
+    cost: 492_000,
+    capacity: 16,
+    ratings: [182, 115, 71],
+    multipliers: [110, 110, 112],
+    guestBonus: 91,
+    maxLevel: 73,
+    pieces: [...STEEL_CIRCUIT, ...HALF_LOOPS, ...BARREL_ROLLS, ...CORKSCREWS],
+    rules: FLYING_RULES,
+    requirements: { minLength: 1280, minInversions: 1 },
+  }),
+  [RideType.AxisShift]: batchTwoCoaster(RideType.AxisShift, 'Axis Shift', {
+    cost: 677_000,
+    capacity: 20,
+    ratings: [211, 153, 92],
+    multipliers: [119, 125, 122],
+    guestBonus: 106,
+    maxLevel: 88,
+    pieces: [...FAST_CIRCUIT, ...HALF_LOOPS, ...QUARTER_LOOPS, ...HEARTLINE_ROLLS, ...BARREL_ROLLS],
+    rules: VERTICAL_INVERTING_RULES,
+    requirements: { minLength: 1792, minInversions: 1 },
+  }),
+  [RideType.RibbonRoll]: batchTwoCoaster(RideType.RibbonRoll, 'Ribbon Roll', {
+    cost: 314_000,
+    capacity: 8,
+    ratings: [170, 102, 70],
+    multipliers: [108, 110, 116],
+    guestBonus: 69,
+    maxLevel: 50,
+    pieces: [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...HEARTLINE_ROLLS],
+    rules: { inversions: true },
+    requirements: { minLength: 1024, minInversions: 1 },
+  }),
+  [RideType.PinwheelDash]: batchTwoCoaster(RideType.PinwheelDash, 'Pinwheel Dash', {
+    cost: 248_000,
+    capacity: 8,
+    ratings: [155, 88, 84],
+    multipliers: [104, 107, 123],
+    guestBonus: 61,
+    maxLevel: 45,
+    pieces: [...COMPACT_CIRCUIT, ...STEEP, ...S_BENDS],
+    rules: { ...STEEP_RULES, vehicle: VehicleKind.Spinning },
+  }),
+  [RideType.TimberTurnabout]: batchTwoCoaster(RideType.TimberTurnabout, 'Timber Turnabout', {
+    cost: 296_000,
+    capacity: 12,
+    ratings: [161, 90, 58],
+    multipliers: [105, 105, 106],
+    guestBonus: 68,
+    maxLevel: 44,
+    pieces: [...BANKED_CIRCUIT, ...SMALL_HELICES, PieceId.Reverser],
+    rules: { reverser: true },
+  }),
+  [RideType.EstuaryRun]: batchTwoCoaster(RideType.EstuaryRun, 'Estuary Run', {
+    cost: 364_000,
+    capacity: 12,
+    ratings: [177, 79, 44],
+    multipliers: [109, 96, 94],
+    guestBonus: 65,
+    maxLevel: 54,
+    allowsWater: true,
+    pieces: [...BANKED_CIRCUIT, ...STEEP, ...S_BENDS, PieceId.WaterSplashDrop, PieceId.OnRidePhoto],
+    rules: STEEP_RULES,
+  }),
+  [RideType.PocketSled]: batchTwoCoaster(RideType.PocketSled, 'Pocket Sled', {
+    cost: 198_000,
+    capacity: 8,
+    ratings: [135, 66, 34],
+    multipliers: [97, 97, 96],
+    guestBonus: 51,
+    maxLevel: 37,
+    pieces: [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...STEEP],
+    rules: STEEP_RULES,
+  }),
+  [RideType.MaglineLoop]: batchTwoCoaster(RideType.MaglineLoop, 'Magline Loop', {
+    cost: 434_000,
+    capacity: 16,
+    ratings: [188, 124, 63],
+    multipliers: [109, 116, 108],
+    guestBonus: 68,
+    maxLevel: 70,
+    pieces: [...STEEL_CIRCUIT, ...VERTICAL, ...LOOPS, ...HALF_LOOPS, ...CORKSCREWS],
+    rules: { ...VERTICAL_INVERTING_RULES, launch: true },
+    modes: [...TRACK_MODES, SHUTTLE],
+    requirements: { minLength: 1280, minInversions: 1 },
+  }),
+  [RideType.PressureSpike]: batchTwoCoaster(RideType.PressureSpike, 'Pressure Spike', {
+    cost: 510_000,
+    capacity: 12,
+    ratings: [206, 141, 64],
+    multipliers: [116, 122, 109],
+    guestBonus: 72,
+    maxLevel: 102,
+    pieces: [...FAST_CIRCUIT, ...SLOPED_CURVE_PIECES],
+    rules: SPIKE_RULES,
+    requirements: { minLength: 1536, minDropHeight: 320, minMaxSpeedQ8: kmhToSpeedQ8(55) },
+  }),
+  [RideType.EchoDrop]: batchTwoCoaster(RideType.EchoDrop, 'Echo Drop', {
+    cost: 388_000,
+    capacity: 12,
+    ratings: [186, 136, 65],
+    multipliers: [110, 120, 111],
+    guestBonus: 66,
+    maxLevel: 92,
+    pieces: SPIKE,
+    rules: SPIKE_RULES,
+    modes: [SHUTTLE],
+    requirements: { minLength: 1024, minMaxSpeedQ8: kmhToSpeedQ8(40) },
+  }),
 } satisfies Partial<Record<RideType, RideTypeDef>>;
-
-/** Additional inventions appended to the authored queues of new built-in parks. */
-export const BATCH_ONE_COASTERS = [
-  RideType.CopperCoil,
-  RideType.QuarryRunner,
-  RideType.SpiralSummit,
-  RideType.SaddleSprint,
-  RideType.SkylineFlyer,
-  RideType.TimberSwitchback,
-  RideType.WhirlpoolTubs,
-  RideType.BoardwalkDipper,
-  RideType.AlpineSled,
-] as const;

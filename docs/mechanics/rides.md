@@ -180,6 +180,18 @@ Each family in the [coaster catalog](../../src/sim/rides/ride-types/coasters.ts)
 
 The single rail and trough change the rendered cross-section of existing pieces. Car motion, clearance, and placement use the same shared track data. New ride IDs extend the existing save format.
 
+#### Coaster families with specialized track and vehicles
+
+The coaster catalog gives each family a piece allowlist, operating modes, and a rating profile. The shared builder and train simulation apply those settings. The Batch 2 ride IDs extend the catalog in save version 40. Costs, height limits and ratings are OpenCoaster tuning. [W3 scope](https://github.com/tilework-tech/opencoaster/pull/199), [coaster catalog](../../src/sim/rides/ride-types/coasters.ts).
+
+| OpenCoaster ride | Track and vehicle behavior | Reference |
+| ---------------- | -------------------------- | --------- |
+| Horizon Giant | A tall non-inverting coaster with vertical sections and cable lift on eligible climbs. | [Intamin Giga Coaster](https://www.intamin.com/product/giga-coaster/) |
+| Canopy Swing | Cars hang below the rails and lean in response to lateral force. | [Vekoma suspended coasters](https://www.vekoma.com/suspended-family-coasters), [vehicle simulation](../../src/sim/vehicles/docs.md#w2-controls-shuttles-and-car-attachments) |
+| Echo Drop | A launched shuttle climbs a vertical spike and returns along the same track. | [Intamin Reverse Free Fall Coaster](https://www.intamin.com/product/reverse-free-fall-coaster/), [shuttle track rules](../../src/sim/track/docs.md#w2-coaster-vocabulary) |
+
+Spinning cars add yaw from lateral force. The flying and lay-down families use fixed car postures, and multidimension cars roll with the track. The water coaster stays on its rails through the splash drop. [Vehicle simulation](../../src/sim/vehicles/docs.md#w2-controls-shuttles-and-car-attachments), [track vocabulary](../../src/sim/track/docs.md#w2-coaster-vocabulary).
+
 ## 3. Data model proposal and CPU budget
 
 Keep high-volume, frequently updated guest and vehicle state in struct-of-arrays typed storage; rides are lower-volume but can use the same indexed layout for predictable iteration. Static ride definitions remain ordinary immutable tables.

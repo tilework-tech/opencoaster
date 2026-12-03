@@ -1,6 +1,5 @@
 import { catalogIdOwner } from '../core/catalog-ids';
 import { RIDE_CATALOG } from '../rides/ride-types';
-import { BATCH_ONE_COASTERS } from '../rides/ride-types/coasters';
 import { parseScenarioFile } from './scenario-file';
 import { SANDBOX_ID } from './scenario';
 import type { ScenarioDef } from './scenario';
@@ -22,7 +21,7 @@ const legacyRides = Object.values(RIDE_CATALOG).filter(
 );
 const scenarioAdditions = [
   ...Object.values(RIDE_CATALOG).filter((ride) => catalogIdOwner('ride', ride.id) === 'W5'),
-  ...BATCH_ONE_COASTERS.map((id) => RIDE_CATALOG[id]),
+  ...Object.values(RIDE_CATALOG).filter((ride) => catalogIdOwner('ride', ride.id) === 'W3'),
 ];
 
 /** Preserves authored availability and carries category bans forward to new ride types. */

@@ -204,23 +204,43 @@ function supportSample(piece: TrackPieceDef, cell: number): number {
   return best;
 }
 
-/** Centre-line height (world z units) at the support position of a footprint cell. */
-function centreHeight(piece: TrackPieceDef, cell: number): number {
-  return SAMPLES.z[supportSample(piece, cell)];
+/** Offset from the car path to the rail in a sampled cross-section. */
+function raisedRailOffset(at: number, rise: number): [number, number, number] {
+  const { tx, ty, tz, bank } = SAMPLES;
+  const run = Math.hypot(tx[at], ty[at]);
+  const length = Math.hypot(run, tz[at]);
+  const forwardX = run ? tx[at] / run : 1;
+  const forwardY = run ? ty[at] / run : 0;
+  const roll = (bank[at] * Math.PI) / 180;
+  const tilt = rise * Math.cos(roll);
+  const sideways = rise * Math.sin(roll);
+  const longitudinal = (-tz[at] / length) * tilt;
+  return [
+    forwardX * longitudinal - forwardY * sideways,
+    forwardY * longitudinal + forwardX * sideways,
+    (run / length) * tilt,
+  ];
 }
 
 /**
  * Offset in world units from a cell's tile centre to its support column, for a piece placed with
  * `dir` quarter turns.
  */
-export function supportOffset(pieceType: number, cell: number, dir: number): [number, number] {
+export function supportOffset(
+  pieceType: number,
+  cell: number,
+  dir: number,
+  railRise = 0,
+): [number, number] {
   const piece = PIECES_BY_ID[pieceType];
   const def = piece?.footprint[cell];
   if (!piece || !def) return [0, 0];
   const at = supportSample(piece, cell);
   const x = SAMPLES.x[at] - (def.i + 0.5) * TILE_UNITS;
   const y = SAMPLES.y[at] - (def.j + 0.5) * TILE_UNITS;
-  return rotateOffset(x, y, normalizeRotation(dir));
+  if (!railRise) return rotateOffset(x, y, normalizeRotation(dir));
+  const [railX, railY] = raisedRailOffset(at, railRise);
+  return rotateOffset(x + railX, y + railY, normalizeRotation(dir));
 }
 
 export interface SupportStack {
@@ -239,9 +259,12 @@ export function supportStack(
   cell: number,
   groundLevel: number,
   pieceLevel: number,
+  railRise = 0,
 ): SupportStack {
   const piece = PIECES_BY_ID[pieceType];
-  const underside = pieceLevel + (piece ? centreHeight(piece, cell) : 0) / Z_STEP - BED_LEVELS;
+  const at = piece ? supportSample(piece, cell) : -1;
+  const railZ = railRise && piece ? raisedRailOffset(at, railRise)[2] : 0;
+  const underside = pieceLevel + ((SAMPLES.z[at] ?? 0) + railZ) / Z_STEP - BED_LEVELS;
   const quarters = Math.round((underside - groundLevel) * 4);
   if (quarters <= 0) return { full: 0, quarters: 0 };
   return { full: Math.floor(quarters / 4), quarters: quarters % 4 };

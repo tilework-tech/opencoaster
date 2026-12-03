@@ -17,8 +17,8 @@ No install, no account. It runs on desktop and on phones, and works offline once
 
 ## What you can do
 
-- **Design coasters piece by piece.** Stations, flat track, 25° and 60° slopes, small to large curves (flat, banked and sloped), vertical loops, corkscrews, S-bends, helices, tunnels, chain lifts, brakes, block brakes and launch sections. Each finished circuit gets a test run that measures speed, G-forces, drops, inversions and airtime to produce excitement, intensity and nausea ratings.
-- **Run 19 rides and 13 stalls and facilities.** Wooden, Steel Looping, Junior and Wild Mouse coasters; a log flume and river rapids; a miniature railway, monorail and chairlift; flat rides from the Merry-Go-Round and Ferris Wheel to the Top Spin and Enterprise; food, drink, souvenir and balloon stalls, information kiosks and toilets. Stalls rotate to face the path and sell items guests carry around the park.
+- **Design coasters piece by piece.** Build lift hills, banked turns, corkscrews, vertical drops and heartline rolls. Each coaster family has its own selection of pieces and drive modes. Test finished circuits and out-and-back shuttles to measure speed, G-forces, drops, inversions and airtime and see their excitement, intensity and nausea ratings.
+- **Run rides, stalls and facilities.** Build wooden, inverted, swinging or spinning coasters, a log flume, railway, chairlift, miniature golf course, or flat rides from the Ferris Wheel to the Top Spin. Serve guests with food, drink and souvenir stalls, information kiosks, toilets, first aid and cash machines.
 - **Watch guests think for themselves.** Every guest tracks hunger, thirst, toilet needs, energy, nausea and happiness, has a thrill preference and a budget, judges ride and ticket prices, queues single file, sits on benches, drops litter and tells you what they think.
 - **Hire and manage staff.** Handymen sweep, mow, water and empty bins; mechanics inspect and repair rides as they wear down and break; security guards deter vandals; entertainers cheer guests up. Assign patrol areas and work orders.
 - **Shape the land.** Raise, lower, flatten and smooth terrain, raise and lower water, buy land and construction rights, lay footpaths, queues, ramps and raised bridges, and decorate with trees, flower beds, fountains, statues, fences, benches, bins and lamps.
@@ -37,7 +37,7 @@ Everyone can build in the same park. The host controls the clock and saves the p
 
 ### What's not there yet
 
-OpenCoaster is a playable game, not a finished remake. The ride catalog is smaller than the games that inspired it, research unlocks rides but not scenery, there are four weather types rather than a full forecast system, and some rating and guest-behaviour formulas are still being tuned. Open gaps are tracked in [docs/mechanics/gap-audit.md](docs/mechanics/gap-audit.md) and [docs/fidelity/](docs/fidelity/).
+OpenCoaster is playable and in active development. Weather changes among four conditions, and some rating and guest-behaviour formulas are still being tuned. Open gaps are tracked in [docs/mechanics/gap-audit.md](docs/mechanics/gap-audit.md) and [docs/fidelity/](docs/fidelity/).
 
 ## Built with Nori Projects
 

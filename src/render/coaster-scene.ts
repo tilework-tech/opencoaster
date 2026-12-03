@@ -194,6 +194,7 @@ export class CoasterScene {
             tileY,
             z,
             depth,
+            art.railRise,
           );
       }
     }
@@ -212,11 +213,12 @@ export class CoasterScene {
     tileY: number,
     z: number,
     depth: number,
+    railRise?: number,
   ): void {
     const ground = map.heights[tileY * map.width + tileX];
-    const stack = supportStack(pieceType, cell, ground, z / Z_STEP);
+    const stack = supportStack(pieceType, cell, ground, z / Z_STEP, railRise);
     const view = rotateDirection(dir, rotation);
-    const [offsetX, offsetY] = supportOffset(pieceType, cell, dir);
+    const [offsetX, offsetY] = supportOffset(pieceType, cell, dir, railRise);
     const x = tileX * TILE_UNITS + TILE_UNITS / 2 + offsetX;
     const y = tileY * TILE_UNITS + TILE_UNITS / 2 + offsetY;
     for (let level = 0; level < stack.full; level++)
