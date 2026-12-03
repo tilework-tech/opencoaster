@@ -6,6 +6,7 @@ Path: @/src/sim/zoo
 
 - Defines barrier, exhibit, habitat and species contracts for zoo workstreams in the same simulated park as rides.
 - Runs animal movement, care, aging, breeding and escapes, with commands for acquiring, rehoming and capturing animals.
+- Applies biome paint edits and computes habitat composition and suitability from exhibit tiles.
 
 ### How it fits into the larger codebase
 
@@ -17,7 +18,11 @@ Path: @/src/sim/zoo
 ### Core Implementation
 
 - Catalog IDs and scenario keys are append-only. The [species catalog](species.ts) shares IDs, sprite keys and call voices with [animal presentation](animal-presentation.ts). The snapshot's state byte uses idle, walking, eating and sleeping poses. The [mechanics reference](../../../docs/mechanics/zoo-animals.md) records species sources and game tuning.
-- The [exhibit index](exhibits.ts) maps tiles to positive exhibit IDs or zero for open terrain. Animal care reads current habitat composition and viewing tiles. Animal movement follows bounded breadth-first searches over traversable edges, including submerged tiles for swimming species. `tiles` gives commands the region's stable tile order, `edgeOpen` supplies gate and wall crossing rules, and `weakestBarrier` exposes the edge and its breach operation. Z3 tests use fixture indexes. [Exhibit grid](exhibit-grid.ts)
+- The [exhibit index](exhibits.ts) maps tiles to positive exhibit IDs or zero for open terrain. Animal care reads current habitat composition and viewing tiles. It uses `scoreHabitatValue` to share the habitat factors without allocating preview rows. Animal movement follows bounded breadth-first searches over traversable edges, including submerged tiles for swimming species. `tiles` gives commands the region's stable tile order, `edgeOpen` supplies gate and wall crossing rules, and `weakestBarrier` exposes the edge and its breach operation. Z3 tests use fixture indexes. [Exhibit grid](exhibit-grid.ts)
+- `paintBiome` takes inclusive rectangle corners in either order, a terrain material ID and an optional cliff edge style. It uses the [Land Paint planner](../map/land-tool.ts), which checks ownership, bounds and scenario rules before changing the rectangle. Without an edge style, it keeps each tile's current cliff edge. [Paint action](habitat-actions.ts)
+- `collectHabitatComposition` reads an exhibit's unique tile indices from its caller. Each tile contributes its stored terrain material and counts toward water coverage when the water level exceeds the ground base. Elevation includes raised corners. Each [scenery](../map/scenery/definitions.ts) anchor counts once, and foliage counts toward every set biome bit. Shelters contribute their catalog capacity.
+- `scoreHabitat` returns an integer per-mille score and each factor's current value, target and score. Terrain, water and foliage factors lose points by their distance from inclusive target bands. Rock, shelter and area factors score the fraction of their minimum attained. Shelter and area targets scale with population, with a one-animal preview for vacant exhibits. Factors contribute equally to the combined score.
+- `HabitatCache` holds derived preview composition per exhibit and scores by requirements and population. Pass a stable, immutable region list until the exhibit changes. Map edits refresh the preview on demand after the rebuild interval. A changed region refreshes immediately. Gameplay can collect current state directly so its results depend on saved map state. [Habitat](habitat.ts)
 - Animal updates stagger by stable ID. Species needs decay and recover through reachable resources and exhibit conditions. Habitat bands, space, group size, compatibility and crowding drive stress and the bounded change in happiness. Prolonged poor care can cause sickness or death. [Welfare](animal-welfare.ts)
 - At each month boundary the [animal system](animal-system.ts) reconciles residents with current exhibit geometry, checks barrier strength and condition, ages animals and pairs eligible adults. A breach updates the exhibit geometry before reconciliation. Births wait for capacity in a valid exhibit. Escaped animals move on open terrain until captured.
 - Purchase, adoption and capture validate the destination's dry arrival tile, quarantine status and available space. Group limits apply to the species and space limits account for all residents. Purchase and adoption charge the park, selling or adopting out credits it, and release is free. [Animal actions](animal-actions.ts)
@@ -37,10 +42,11 @@ Path: @/src/sim/zoo
 
 ### Things to Know
 
+- Z1 supplies region membership to the habitat collector. Z3 supplies species requirements and the resident count. Z7 consumes factor breakdowns and per-exhibit scores. Both renderers accept the same [heatmap data](../../render/habitat-heatmap.ts) for the selected species.
 - Keep the [command dispatcher](commands.ts) fixed. Add animal commands in the owning action module. Use the animal's stable ID for external references because despawns can move dense store rows. The allocator reuses IDs, so departure clears pedigree references to the old occupant. [Animal store](animal-store.ts)
 - The existing `Uint16` gestation countdown stores eight-tick animal updates. During pregnancy `stateTimer` stores the sire's stable ID plus one, with zero for unknown. The save preserves both columns. Animal rolls use the world seed, tick and animal ID through a deterministic integer hash.
 - When the index provides keeper-managed `foodAvailable` and `takeFood`, animals consume stocked food and keepers account for refills. The unstocked path uses feeder scenery and charges each resident's food cost on the month boundary. [Exhibit index](exhibits.ts) · [Ledger](../economy/ledger.ts)
-- Birth, escape and death use the saved park news stream. Negative event IDs keep animal news separate from award IDs in the [news tracker](../../ui/news.ts). Recent escapes and deaths from poor health count toward a temporary park-rating penalty.
+- Birth, sickness, escape and death use the saved park news stream. Negative event IDs keep animal news separate from award IDs in the [news tracker](../../ui/news.ts). Recent escapes and deaths from poor health count toward a temporary park-rating penalty.
 - Ledger category IDs are stable. Zoo donations, purchases, food and keeper wages use IDs 14–17. New nonzero categories enter the world hash after the legacy category range. Use the repository's [clean-room rules](../../../CONTRIBUTING.md) for all catalogs and presentation. [Hash](../core/hash.ts)
 
 Created and maintained by Nori.

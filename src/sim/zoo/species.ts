@@ -1,4 +1,5 @@
 import { TICKS_PER_MONTH } from '../economy/calendar';
+import { LandMaterial } from '../map/styles';
 import { ANIMAL_PRESENTATIONS } from './animal-presentation';
 import { Biome } from './biomes';
 import type { HabitatRequirements } from './habitat';
@@ -35,12 +36,6 @@ export interface SpeciesDef {
   readonly spriteKey: string;
   readonly callVoice: string;
 }
-
-const SAVANNA_GRASS = 13;
-const RAINFOREST_FLOOR = 14;
-const TUNDRA_SNOW = 15;
-const DESERT_SAND = 16;
-const WETLAND_MUD = 17;
 
 const decayByDiet = {
   herbivore: {
@@ -137,7 +132,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 92,
     habitat: habitat(
       15,
-      { [SAVANNA_GRASS]: [500, 900] },
+      { [LandMaterial.SavannaGrass]: [500, 900] },
       { [Biome.Savanna]: [100, 350] },
       [20, 160],
       2,
@@ -160,7 +155,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 62,
     habitat: habitat(
       10,
-      { [SAVANNA_GRASS]: [550, 950] },
+      { [LandMaterial.SavannaGrass]: [550, 950] },
       { [Biome.Savanna]: [50, 300] },
       [20, 140],
     ),
@@ -183,7 +178,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 100,
     habitat: habitat(
       28,
-      { [SAVANNA_GRASS]: [400, 850] },
+      { [LandMaterial.SavannaGrass]: [400, 850] },
       { [Biome.Savanna]: [80, 400] },
       [80, 280],
     ),
@@ -204,7 +199,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 86,
     habitat: habitat(
       18,
-      { [SAVANNA_GRASS]: [500, 900] },
+      { [LandMaterial.SavannaGrass]: [500, 900] },
       { [Biome.Savanna]: [160, 480] },
       [20, 130],
     ),
@@ -225,7 +220,12 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     swims: false,
     power: 145,
     popularity: 70,
-    habitat: habitat(16, { 0: [350, 950] }, { [Biome.Tundra]: [0, 220] }, [20, 120]),
+    habitat: habitat(
+      16,
+      { [LandMaterial.Grass]: [350, 950] },
+      { [Biome.Tundra]: [0, 220] },
+      [20, 120],
+    ),
     groupSize: [2, 12],
     barrier: { strength: 175, height: 2, climbProof: false },
     lifespanYears: 22,
@@ -243,7 +243,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 67,
     habitat: habitat(
       18,
-      { [WETLAND_MUD]: [180, 600] },
+      { [LandMaterial.WetlandMud]: [180, 600] },
       { [Biome.Wetland]: [150, 650] },
       [130, 400],
     ),
@@ -264,7 +264,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 88,
     habitat: habitat(
       22,
-      { [WETLAND_MUD]: [120, 550] },
+      { [LandMaterial.WetlandMud]: [120, 550] },
       { [Biome.Wetland]: [180, 680] },
       [70, 250],
       3,
@@ -286,7 +286,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 76,
     habitat: habitat(
       10,
-      { [RAINFOREST_FLOOR]: [250, 750] },
+      { [LandMaterial.RainforestFloor]: [250, 750] },
       { [Biome.Wetland]: [120, 450] },
       [30, 180],
       2,
@@ -308,7 +308,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     popularity: 48,
     habitat: habitat(
       6,
-      { [RAINFOREST_FLOOR]: [220, 780] },
+      { [LandMaterial.RainforestFloor]: [220, 780] },
       { [Biome.Rainforest]: [140, 520] },
       [20, 180],
       1,
@@ -328,7 +328,13 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     swims: false,
     power: 100,
     popularity: 95,
-    habitat: habitat(17, { [TUNDRA_SNOW]: [430, 900] }, { [Biome.Tundra]: [0, 200] }, [20, 130], 5),
+    habitat: habitat(
+      17,
+      { [LandMaterial.TundraSnow]: [430, 900] },
+      { [Biome.Tundra]: [0, 200] },
+      [20, 130],
+      5,
+    ),
     groupSize: [1, 4],
     barrier: { strength: 145, height: 4, climbProof: true },
     lifespanYears: 19,
@@ -345,7 +351,12 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     swims: false,
     power: 70,
     popularity: 56,
-    habitat: habitat(11, { [DESERT_SAND]: [280, 780] }, { [Biome.Desert]: [40, 250] }, [20, 140]),
+    habitat: habitat(
+      11,
+      { [LandMaterial.DesertSand]: [280, 780] },
+      { [Biome.Desert]: [40, 250] },
+      [20, 140],
+    ),
     groupSize: [2, 10],
     barrier: { strength: 95, height: 2, climbProof: false },
     compatibleWith: [1, 3],
@@ -363,7 +374,13 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     swims: true,
     power: 25,
     popularity: 82,
-    habitat: habitat(5, { [TUNDRA_SNOW]: [220, 650] }, { [Biome.Tundra]: [0, 130] }, [260, 650], 3),
+    habitat: habitat(
+      5,
+      { [LandMaterial.TundraSnow]: [220, 650] },
+      { [Biome.Tundra]: [0, 130] },
+      [260, 650],
+      3,
+    ),
     groupSize: [3, 16],
     barrier: { strength: 45, height: 1, climbProof: false },
     lifespanYears: 18,

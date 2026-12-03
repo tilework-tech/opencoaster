@@ -2,7 +2,7 @@ import { TILE_SHIFT } from '../core/constants';
 import type { World } from '../core/world';
 import { AnimalNews, reportAnimalNews } from './animal-news';
 import { AnimalFlag } from './animal-store';
-import type { HabitatBand, HabitatComposition } from './habitat';
+import { scoreHabitatValue } from './habitat';
 import { SPECIES_BY_ID } from './species';
 import type { SpeciesDef } from './species';
 
@@ -22,44 +22,6 @@ function approach(value: number, target: number, step: number): number {
 
 function fraction(amount: number, required: number, scale = MAX_NEED): number {
   return required <= 0 ? scale : Math.min(scale, Math.floor((amount * scale) / required));
-}
-
-function bandScore(count: number, area: number, band: HabitatBand): number {
-  const amount = area > 0 ? fraction(count, area, 1000) : 0;
-  return 1000 - Math.max(0, band[0] - amount, amount - band[1]);
-}
-
-function suitability(
-  composition: HabitatComposition,
-  species: SpeciesDef,
-  residents: number,
-  areaUsed: number,
-): number {
-  const { habitat } = species;
-  const area = composition.area;
-  let total = fraction(area, areaUsed, 1000);
-  let factors = 1;
-  if (habitat.water) {
-    total += bandScore(composition.water, area, habitat.water);
-    factors++;
-  }
-  for (const key in habitat.terrain) {
-    total += bandScore(composition.terrain[+key] ?? 0, area, habitat.terrain[+key]!);
-    factors++;
-  }
-  for (const key in habitat.foliage) {
-    total += bandScore(composition.foliage[+key] ?? 0, area, habitat.foliage[+key]!);
-    factors++;
-  }
-  if (habitat.rocksMin) {
-    total += fraction(composition.rocks, habitat.rocksMin, 1000);
-    factors++;
-  }
-  if (habitat.shelterPerAnimal) {
-    total += fraction(composition.shelterCapacity, residents * habitat.shelterPerAnimal, 1000);
-    factors++;
-  }
-  return Math.floor((total * MAX_NEED) / (1000 * factors));
 }
 
 export class AnimalWelfare {
@@ -122,7 +84,11 @@ export class AnimalWelfare {
       : 0;
     cols.privacy[slot] = approach(cols.privacy[slot], privacy, decay.privacy);
 
-    const fit = composition ? suitability(composition, species, residents, areaUsed) : 0;
+    const fit = composition
+      ? Math.floor(
+          (scoreHabitatValue(composition, species.habitat, residents, areaUsed) * MAX_NEED) / 1000,
+        )
+      : 0;
     const total =
       cols.hunger[slot] +
       cols.thirst[slot] +

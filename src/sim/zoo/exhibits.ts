@@ -15,6 +15,7 @@ export interface ExhibitBoundary {
 /** Derived from the map. IDs are positive; zero denotes an unenclosed tile. */
 export interface ExhibitIndex {
   exhibitOf(tile: number): number;
+  /** Current habitat composition; the preview cache can refresh on a separate cadence. */
   composition(id: number): HabitatComposition | undefined;
   viewingTiles(id: number): readonly number[];
   /** Stable region tiles in map order. Commands can fall back to exhibitOf. */
