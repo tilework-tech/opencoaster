@@ -329,7 +329,7 @@ export function openBuyAnimal(
       submit(ctx, { type: 'buyAnimal', speciesId, exhibitId });
   });
   pane.append(details, note, buy);
-  let selectionPending = initialExhibit !== undefined;
+  let selectedExhibit = initialExhibit;
   let latest: Snapshot | null = null;
   const refresh = () => {
     const data = zooView(latest);
@@ -344,10 +344,8 @@ export function openBuyAnimal(
       ({ open, quarantined }) => !open && !quarantined,
     );
     syncChoices(exhibit, destinations);
-    if (selectionPending && destinations.some(({ id }) => id === initialExhibit)) {
-      exhibit.value = String(initialExhibit);
-      selectionPending = false;
-    }
+    if (selectedExhibit === undefined) selectedExhibit = choiceId(exhibit) ?? undefined;
+    else exhibit.value = String(selectedExhibit);
     const selected = data?.species.find(({ id }) => id === choiceId(species));
     buy.disabled =
       !selected || choiceId(exhibit) === null || (latest?.park.cash ?? 0) < selected.price;
@@ -379,7 +377,10 @@ export function openBuyAnimal(
     );
   };
   species.addEventListener('change', refresh);
-  exhibit.addEventListener('change', refresh);
+  exhibit.addEventListener('change', () => {
+    selectedExhibit = choiceId(exhibit) ?? undefined;
+    refresh();
+  });
   refresh();
   return {
     update(snapshot) {

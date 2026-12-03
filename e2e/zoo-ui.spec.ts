@@ -99,6 +99,21 @@ test('inspects a closed exhibit from the Acacia Reserve map and buys a zebra', a
   await exhibit.getByRole('button', { name: 'Close Exhibit 1' }).click();
   await page.mouse.click(...(await tileScreenPoint(page, world, interior)));
   await expect(exhibit.getByText('36 tiles')).toBeVisible();
+
+  await tools.getByRole('button', { name: 'Gate', exact: true }).click();
+  const gate = tools.getByRole('combobox', { name: 'Gate action' });
+  await gate.selectOption({ label: 'Open gate' });
+  await clickEdge(25, 14, -1, 0);
+  await expect(exhibit.getByText('Open enclosure')).toBeVisible();
+  await gate.selectOption({ label: 'Add or close gate' });
+  await clickEdge(25, 14, -1, 0);
+  await expect(tools.getByRole('button', { name: 'Inspect exhibit' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(exhibit.getByText('36 tiles')).toBeVisible();
+  await exhibit.getByRole('button', { name: 'Close Exhibit 1' }).click();
+  await page.mouse.click(...(await tileScreenPoint(page, world, interior)));
   await exhibit.getByRole('button', { name: 'Buy animal' }).click();
   const shop = page.getByRole('group', { name: 'Buy animal' });
   const species = shop.getByRole('listbox', { name: 'Species' });

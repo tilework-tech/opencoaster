@@ -345,7 +345,7 @@ export class GameUI {
       [ZooResult.Disabled]: 'Zoo tools are disabled in this park.',
       [ZooResult.NotImplemented]: 'This zoo action is unavailable.',
       [ZooResult.PaintRefused]: 'The biome brush could not paint that area.',
-      [ZooResult.NotFound]: 'No zoo object was found at that location.',
+      [ZooResult.NotFound]: feedback.detail || 'No zoo object was found at that location.',
       [ZooResult.Invalid]: 'That zoo action is invalid.',
       [ZooResult.NotOwned]: 'The park does not have construction rights there.',
       [ZooResult.Blocked]: feedback.detail
@@ -358,15 +358,16 @@ export class GameUI {
       [AnimalResult.InsufficientFunds]: 'Insufficient park funds for this animal.',
     };
     this.setToolStatus(messages[feedback.code] || feedback.detail || 'Zoo action refused.');
-    if (feedback.code !== ZooResult.Ok || this.tool !== 'zoo-barrier') return;
+    if (feedback.code !== ZooResult.Ok || (this.tool !== 'zoo-barrier' && this.tool !== 'zoo-gate'))
+      return;
     const previousExhibits = zooView(previous)?.exhibits ?? [];
-    const created = zooView(snapshot)?.exhibits.find(
-      ({ id }) => !previousExhibits.some((exhibit) => exhibit.id === id),
+    const enclosed = zooView(snapshot)?.exhibits.find(
+      ({ id, open }) =>
+        !open && !previousExhibits.some((exhibit) => exhibit.id === id && !exhibit.open),
     );
-    if (created) {
+    if (enclosed) {
       this.chooseTool('zoo-inspect');
-      this.setToolStatus('Exhibit created. Click inside an exhibit to inspect it.');
-      this.openWindow(`exhibit-${created.id}`);
+      this.openWindow(`exhibit-${enclosed.id}`);
     }
   }
 
