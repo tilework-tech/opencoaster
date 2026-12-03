@@ -23,6 +23,7 @@ Path: @/src/save
 
 ### Core Implementation
 
+- [header.ts](header.ts) defines the shared header and summarizes the version, tick, cash and loan for save listings and import checks. Main-thread consumers can read those fields without loading the simulator or migration registry.
 - [save.ts](save.ts) writes a magic value, header length, UTF-8 JSON header, then each typed-array view in deterministic order. It owns version-specific binary decoding and adapts older store layouts before running world migrations.
 - [The migration registry](migrations/index.ts) applies each entry to saves older than its declared version. It runs entries in registration order within each stage. The `stores` stage follows store and economy restoration, `park` follows weather, research, scenario and park restoration, and `seatOwners` follows exterior cleanup and bench seat reconstruction. Keep the dependency order when adding migrations.
 - [game-saves.ts](game-saves.ts) saves a running game into a slot record and defines the default slot name and export filename. [slot-store.ts](slot-store.ts) provides `SlotStore`, IndexedDB storage, and an in-memory fallback; slot metadata such as scenario id and display name stays outside the simulation bytes.

@@ -1,3 +1,5 @@
+import { SAVE_MAGIC } from './header';
+import type { SaveHeader } from './header';
 import { appendedColumnsAbsent, runSaveMigrations, SAVE_VERSION } from './migrations';
 import type { StoreName } from './migrations/types';
 import { parseRestrictions } from '../sim/scenario/restrictions';
@@ -12,12 +14,9 @@ import {
   HEADING_NONE,
 } from '../sim/guests/guest-store';
 import type { GUEST_ITEM_COLUMNS } from '../sim/guests/guest-store';
-import type { ParkState } from '../sim/guests/park';
 import { restoreLedger, saveLedger } from '../sim/economy/ledger';
-import type { LedgerSave } from '../sim/economy/ledger';
 import { restoreResearch, saveResearch, upgradeLegacyResearchSave } from '../sim/research/research';
-import type { LegacyResearchSave, ResearchSave } from '../sim/research/research';
-import type { ScenarioState } from '../sim/scenario/scenario';
+import type { LegacyResearchSave } from '../sim/research/research';
 import {
   calculateStaffWageBill,
   defaultStaffOrderFlags,
@@ -37,6 +36,8 @@ import { purgeExteriorMess } from '../sim/guests/park-interior';
 import { rebuildSeatOwners } from '../sim/guests/benches';
 
 export { SAVE_VERSION } from './migrations';
+export { summarizeSave } from './header';
+export type { SaveSummary } from './header';
 
 /** Staff activity totals and guest sight memory are stored from this version. */
 const STAFF_STATS_SAVE_VERSION = 32;
@@ -153,35 +154,7 @@ const LEGACY_LITTER_SCHEMA = Object.fromEntries(
     ([name]) => name !== 'birthOrder',
   ),
 ) as Omit<typeof LITTER_SCHEMA, 'birthOrder'>;
-const MAGIC = 0x56534f43; // "COSV" little-endian
-
 const STORE_NAMES: StoreName[] = ['guests', 'staff', 'vehicles', 'litter', 'rides'];
-
-interface StoreHeader {
-  capacity: number;
-  count: number;
-  freeTop: number;
-}
-
-interface Header {
-  version: number;
-  seed: number;
-  width: number;
-  height: number;
-  tick: number;
-  rng: number[];
-  stores: Record<string, StoreHeader>;
-  economy: LedgerSave;
-  weather: { kind: number; temperature: number; ticksUntilChange: number; climate?: number };
-  research: ResearchSave;
-  scenario: ScenarioState;
-  park?: ParkState;
-  patrolAreas?: number[];
-  umbrellas?: number[];
-  grounds?: number[];
-  staffNames?: Record<string, string>;
-  track: { pieces: StoreHeader; lastResult: number; lastPiece: number };
-}
 
 function views(world: World): ArrayBufferView[] {
   const out: ArrayBufferView[] = [...world.map.arrays()];
@@ -333,7 +306,7 @@ const MAX_SAVED_MAP_SIDE = 512;
 const MAX_SAVED_CAPACITY = 65536;
 
 /** Refuses sizes that would allocate unreasonable memory before any column is read. */
-function checkHeaderBounds(header: Header): void {
+function checkHeaderBounds(header: SaveHeader): void {
   const inRange = (n: unknown, max: number) =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= max;
   if (!inRange(header.width, MAX_SAVED_MAP_SIDE) || !inRange(header.height, MAX_SAVED_MAP_SIDE)) {
@@ -348,12 +321,12 @@ function checkHeaderBounds(header: Header): void {
 
 /** Binary layout: [magic u32][headerLen u32][header JSON utf8][raw typed-array bytes...]. */
 export function serialize(world: World): Uint8Array {
-  const stores: Header['stores'] = {};
+  const stores: SaveHeader['stores'] = {};
   for (const n of STORE_NAMES) {
     const s = world[n] as EntityStore<Schema>;
     stores[n] = { capacity: s.capacity, count: s.count, freeTop: s.freeCount };
   }
-  const header: Header = {
+  const header: SaveHeader = {
     version: SAVE_VERSION,
     seed: world.seed,
     width: world.map.width,
@@ -385,7 +358,7 @@ export function serialize(world: World): Uint8Array {
   const total = 8 + headerBytes.length + vs.reduce((n, v) => n + v.byteLength, 0);
   const out = new Uint8Array(total);
   const dv = new DataView(out.buffer);
-  dv.setUint32(0, MAGIC, true);
+  dv.setUint32(0, SAVE_MAGIC, true);
   dv.setUint32(4, headerBytes.length, true);
   out.set(headerBytes, 8);
   let off = 8 + headerBytes.length;
@@ -428,9 +401,11 @@ function rideColumnsAbsent(version: number): number {
 
 export function deserialize(bytes: Uint8Array): World {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (dv.getUint32(0, true) !== MAGIC) throw new Error('Not an OpenCoaster save');
+  if (dv.getUint32(0, true) !== SAVE_MAGIC) throw new Error('Not an OpenCoaster save');
   const headerLen = dv.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headerLen))) as Header;
+  const header = JSON.parse(
+    new TextDecoder().decode(bytes.subarray(8, 8 + headerLen)),
+  ) as SaveHeader;
   if (
     !Number.isInteger(header.version) ||
     header.version < PRE_RIDES_SAVE_VERSION ||
@@ -602,27 +577,4 @@ export function deserialize(bytes: Uint8Array): World {
   closeInvalidOpenRides(world);
   repairSavedRideTrains(world);
   return world;
-}
-
-export interface SaveSummary {
-  version: number;
-  tick: number;
-  cash: number;
-  loan: number;
-}
-
-/** Reads the header only, for save listings. Throws for bytes that are not an OpenCoaster save. */
-export function summarizeSave(bytes: Uint8Array): SaveSummary {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.byteLength < 8 || dv.getUint32(0, true) !== MAGIC) {
-    throw new Error('Not an OpenCoaster save');
-  }
-  const headerLen = dv.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headerLen))) as Header;
-  return {
-    version: header.version,
-    tick: header.tick,
-    cash: header.economy.cash,
-    loan: header.economy.loan,
-  };
 }

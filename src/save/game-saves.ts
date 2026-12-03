@@ -1,4 +1,4 @@
-import { summarizeSave } from './save';
+import { summarizeSave } from './header';
 import type { SaveSlotMeta, SlotStore } from './slot-store';
 
 /** Anything that can produce save bytes for the running game (the worker client in practice). */

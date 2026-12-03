@@ -16,7 +16,7 @@ Path: @/src/app/save-load
 ### Core Implementation
 
 - `createSaveLoadController` owns the current session metadata and transitions among new game, sandbox, loaded game, import and title states.
-- Save, load and export operations use the existing save services; load validates the header before replacing the active worker game.
+- Save and export operations use the shared save services. Load and import read [the save header](../../save/header.ts) before asking the worker to decode and migrate the game. This keeps simulation and migration code off the main-thread save menu path.
 - Scenario completion progress is read and written through the save progress helper and observed by bootstrap from snapshots.
 
 ### Things to Know
