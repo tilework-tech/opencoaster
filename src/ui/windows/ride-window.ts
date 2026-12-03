@@ -130,18 +130,14 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     button('Place exit', () => ctx.actions.placeRidePart(rideId, 'exit'), 'ui-button'),
   );
   const buildTrack = button('Edit track', () => ctx.actions.editTrack(rideId), 'ui-button');
-  let latest: Snapshot | null = null;
+  /** Set by Save design; the next `update` exports the circuit from its current snapshot. */
+  let saveDesignRequested = false;
   const designStatus = element('span', 'ui-help');
   designStatus.setAttribute('role', 'status');
   const saveDesignButton = button(
     'Save design',
     () => {
-      if (!latest) return;
-      try {
-        designStatus.textContent = `${saveRideDesign(latest, rideId, rideName).name} saved to your designs.`;
-      } catch (error) {
-        designStatus.textContent = (error as Error).message;
-      }
+      saveDesignRequested = true;
     },
     'ui-button',
   );
@@ -410,7 +406,14 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
 
   return {
     update(snapshot: Snapshot | null) {
-      latest = snapshot;
+      if (saveDesignRequested && snapshot) {
+        saveDesignRequested = false;
+        try {
+          designStatus.textContent = `${saveRideDesign(snapshot, rideId, rideName).name} saved to your designs.`;
+        } catch (error) {
+          designStatus.textContent = (error as Error).message;
+        }
+      }
       if (!snapshot) return;
       const row = findRow(snapshot, rideId);
       if (row === null) {

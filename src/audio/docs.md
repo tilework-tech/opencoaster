@@ -16,7 +16,7 @@ Path: @/src/audio
 
 ### Core Implementation
 
-- `AudioEngine.unlock()` lazily creates and resumes one `AudioContext` in response to pointer or keyboard input. It renders the crowd bed, rain, and music loops once, then starts the park theme. No game audio assets are used.
+- `AudioEngine.unlock()` lazily creates and resumes one `AudioContext` in response to pointer or keyboard input. It renders the crowd bed and rain loops and the park theme loop, then starts them; ride music loops are rendered later, on first use. No game audio assets are used.
 - [synth.ts](synth.ts) holds the pure, deterministic generators. The crowd murmur and rain are band-limited noise (murmur 180–1200 Hz with a slow swell, rain 1.5–6 kHz) made into seamless loops. Music is written as note events and rendered into one loop per style. Notes wrap past the loop end into its start, so every loop is a whole number of bars and repeats without a seam. Voices: reed, pad, lead (triangle), bass, pluck, kick, hat, bell (FM with an inharmonic 1.4 modulator ratio), steel (FM steel pan), snare (noise plus tone), tom (pitched drum with a falling pitch), square and pulse (PolyBLEP band-limited, 50% and 25% duty), calliope (organ pipe with vibrato) and drive (soft-clipped saw).
 - `park` (C major, 100 BPM, eight bars), `organ` (fairground-style G major waltz, 120 BPM) and `upbeat` (E minor, 150 BPM) are written out in synth.ts. The twelve further ride styles live in [music/styles.ts](music/styles.ts); each loop is at most about 11.5 s:
 
@@ -39,8 +39,8 @@ Path: @/src/audio
 - `rideMusicStyle(category, selected)` picks a ride's loop. `selected` is the ride's `RideInfo.MusicStyle`, an ID from [ride-music.ts](../sim/rides/ride-music.ts). IDs 1 and above name a loop. Automatic (0) and unknown IDs use the category default: `gentle` and `transport` rides get the organ loop, everything else the upbeat loop. Changing a ride's style replaces its voice with a fade.
 - Snapshot updates scale the crowd bed by the guest count, adjust rain ambience, consume purchase and construction cues, detect weather and station-phase changes, and start or stop panned music for active rides inside the camera viewport.
 - Actual vehicle drop and chain-lift segment events produce intensity-scaled screams and ride-specific clanks. Purchases are coalesced to one register event per simulation tick and rate-limited by the audio engine; recurring park income does not produce purchase sounds. Storm transitions can produce thunder.
-- UI callbacks provide click, window open/close, and ticker chime cues. Each ride's procedural tone changes with simulation tick and is positioned from its projected screen location.
-- Shared gain nodes control sound and music levels. Music on turns the music bus to zero and ride voices are not created. The park theme ducks while any ride voice is audible. Audio nodes for completed effects are disconnected. Ride voices fade out before they stop, so leaving view or disposing the engine does not click.
+- UI callbacks provide click, window open/close, and ticker chime cues. A ride voice is a looped buffer of its style; its stereo pan follows the ride's projected horizontal position and its gain falls with distance from the viewport centre. Only open rides inside the viewport get a voice, and a ride state or phase change into the Loading phase plays a bell.
+- Shared gain nodes control sound and music levels. Turning Music off sets the music bus to zero, and no ride voices are created while the music level is zero. The park theme ducks while any ride voice is audible. Audio nodes for completed effects are disconnected. Ride voices fade out before they stop, so leaving view or disposing the engine does not click.
 - `bench:audio` measures the main-thread snapshot update with a warmed synthetic park and reports p50/p95/p99; `--strict` enforces p99 below 0.5 ms.
 
 ### Things to Know
