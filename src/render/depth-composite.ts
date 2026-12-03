@@ -223,7 +223,7 @@ export class DepthComposite {
 
   /**
    * Composites one sprite. Texels are sampled like the WebGL2 renderer samples its atlas (nearest
-   * texel, half a texel inside the frame). An opaque sprite writes height; a translucent one
+   * neighbor over the full frame bounds). An opaque sprite writes height; a translucent one
    * (`alpha` < 1) is height-tested and blended but hides nothing drawn after it.
    */
   sprite(frame: CompositeFrame, at: CompositePlacement, alpha = 1, tint = 0): void {
@@ -237,13 +237,13 @@ export class DepthComposite {
     const columns = this.columns;
     for (let px = x0; px <= x1; px++) {
       const fx = (px + 0.5 - at.left) / at.width;
-      columns[px - x0] = fx < 0 || fx >= 1 ? -1 : Math.floor(0.5 + fx * (frame.width - 1));
+      columns[px - x0] = fx < 0 || fx >= 1 ? -1 : Math.floor(fx * frame.width);
     }
     const opaque = alpha >= 1;
     for (let py = y0; py <= y1; py++) {
       const fy = (py + 0.5 - at.top) / at.height;
       if (fy <= 0 || fy > 1) continue;
-      const row = Math.floor(0.5 + fy * (frame.height - 1)) * frame.width;
+      const row = (Math.ceil(fy * frame.height) - 1) * frame.width;
       const line = py * width;
       for (let px = x0; px <= x1; px++) {
         const column = columns[px - x0];

@@ -40,7 +40,9 @@ const manifest: SpritePageManifest = {
 };
 
 function makeStore() {
-  const image = vi.fn(async (url: string) => ({ url }) as unknown as PageImage);
+  const image = vi.fn(
+    async (url: string) => ({ url, width: 64, height: 64, close() {} }) as unknown as PageImage,
+  );
   const store = new SpritePages('/sprites/', { manifest: async () => manifest, image });
   return { store, image };
 }
@@ -55,7 +57,7 @@ describe('sprite page loading', () => {
     store.start();
     await settle();
 
-    expect(store.pageHeights(0)).toEqual({ url: '/sprites/atlas/world-0.depth.png' });
+    expect(store.pageHeights(0)).toMatchObject({ url: '/sprites/atlas/world-0.depth.png' });
     expect(store.pageHeights(1)).toBeUndefined();
   });
 
@@ -102,4 +104,85 @@ describe('sprite page loading', () => {
 
     expect(store.isLoaded('coaster-steel')).toBe(true);
   });
+
+  it('recovers when the manifest fails during startup', async () => {
+    const time = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const loadManifest = vi
+        .fn<() => Promise<SpritePageManifest>>()
+        .mockRejectedValueOnce(new Error('temporary network failure'))
+        .mockResolvedValue(manifest);
+      const { image } = makeStore();
+      const store = new SpritePages('/sprites/', { manifest: loadManifest, image });
+      store.start();
+      await settle();
+      expect(store.resolve('terrain/grass')).toBeUndefined();
+      expect(loadManifest).toHaveBeenCalledTimes(1);
+      time.mockReturnValue(60_000);
+      store.resolve('terrain/grass');
+      await settle();
+      expect(store.resolve('terrain/grass')).toBeDefined();
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it('retries eager art during draw preparation even if the cached terrain does not look it up', async () => {
+    const time = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const { image } = makeStore();
+      image.mockRejectedValueOnce(new Error('HTTP 503'));
+      const store = new SpritePages('/sprites/', { manifest: async () => manifest, image });
+      store.start();
+      await settle();
+      expect(store.isLoaded('world')).toBe(false);
+      time.mockReturnValue(60_000);
+      store.start();
+      await settle();
+      expect(store.isLoaded('world')).toBe(true);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it.each(['unavailable', 'wrong-size'])(
+    'recovers from a %s height page without publishing mismatched art',
+    async (failure) => {
+      const time = vi.spyOn(Date, 'now').mockReturnValue(0);
+      try {
+        const { image } = makeStore();
+        const store = new SpritePages('/sprites/', { manifest: async () => manifest, image });
+        const key = 'rides/coaster/steel/track';
+        store.start();
+        await settle();
+        const normalImage = image.getMockImplementation()!;
+        image.mockImplementation(async (url) => {
+          if (!url.endsWith('coaster-steel-0.depth.png')) return normalImage(url);
+          if (failure === 'unavailable') throw new Error('HTTP 503');
+          return { width: 32, height: 64, close() {} } as PageImage;
+        });
+        store.resolve(key);
+        await settle();
+        expect(store.resolve(key)).toBeUndefined();
+        expect(store.pageImage(1)).toBeUndefined();
+        expect(store.pageHeights(1)).toBeUndefined();
+        expect(
+          image.mock.calls.filter(([url]) => url.endsWith('coaster-steel-0.depth.png')),
+        ).toHaveLength(1);
+        image.mockImplementation(normalImage);
+        time.mockReturnValue(60_000);
+        store.resolve(key);
+        store.resolve(key);
+        await settle();
+        expect(store.resolve(key)).toBeDefined();
+        expect(store.pageImage(1)).toBeDefined();
+        expect(store.pageHeights(1)).toBeDefined();
+        expect(
+          image.mock.calls.filter(([url]) => url.endsWith('coaster-steel-0.depth.png')),
+        ).toHaveLength(2);
+      } finally {
+        time.mockRestore();
+      }
+    },
+  );
 });

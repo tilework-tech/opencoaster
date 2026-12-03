@@ -1485,6 +1485,7 @@ export class WebGL2Renderer implements Renderer {
 
   /** Uploads atlas pages that have arrived since the last frame. */
   private syncPageTextures(): void {
+    spritePages.start();
     if (this.syncedPageVersion === spritePages.version) return;
     for (const [page, image] of spritePages.loadedPages) {
       if (this.pageTextures.has(page)) continue;
@@ -3396,10 +3397,11 @@ export class WebGL2Renderer implements Renderer {
     if (frame) {
       page = frame.page;
       const { width: pageWidth, height: pageHeight } = spritePages.pageInfos[page];
-      u0 = (frame.x + 0.5) / pageWidth;
-      v0 = 1 - (frame.y + frame.height - 0.5) / pageHeight;
-      u1 = (frame.x + frame.width - 0.5) / pageWidth;
-      v1 = 1 - (frame.y + 0.5) / pageHeight;
+      // Frame edges keep every texel the same width when nearest-neighbor sampling scales the quad.
+      u0 = frame.x / pageWidth;
+      v0 = 1 - (frame.y + frame.height) / pageHeight;
+      u1 = (frame.x + frame.width) / pageWidth;
+      v1 = 1 - frame.y / pageHeight;
       if (!meshMode && entry?.native) {
         width = frame.width;
         height = frame.height;

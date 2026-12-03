@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vitest/config';
-import { precacheUrls } from './tools/pwa/precache-urls';
+import { precacheUrls, publishedPublicFiles, spriteRelease } from './tools/pwa/precache-urls';
 
 // COOP/COEP make the page cross-origin isolated, which unlocks SharedArrayBuffer and
 // high-resolution timers. The current transport (transferable snapshots) does not require
@@ -21,7 +21,7 @@ function buildWorker(urls: string[], version: string): string {
     .replace('self.__CACHE_VERSION__', JSON.stringify(version));
 }
 
-function pwaPlugin(): Plugin {
+function pwaPlugin(publicDirectory: string, release: string): Plugin {
   return {
     name: 'opencoaster-pwa',
     configureServer(server) {
@@ -34,8 +34,16 @@ function pwaPlugin(): Plugin {
     generateBundle(_options, bundle) {
       const urls = precacheUrls(
         Object.keys(bundle).filter((fileName) => fileName !== 'service-worker.js'),
-        resolve('public'),
+        publicDirectory,
+        release,
       );
+      for (const [file, fileName] of publishedPublicFiles(publicDirectory, release)) {
+        this.emitFile({
+          type: 'asset',
+          fileName,
+          source: readFileSync(resolve(publicDirectory, file)),
+        });
+      }
       this.emitFile({
         type: 'asset',
         fileName: 'service-worker.js',
@@ -70,29 +78,34 @@ function artCoveragePlugin(): Plugin {
 
 // Production builds default to a relative base so the same dist/ works at the site root or under a
 // path prefix such as GitHub Pages' /opencoaster/. Set OC_BASE to pin an absolute base instead.
-export default defineConfig(({ command }) => ({
-  define: {
-    'import.meta.env.VITE_MULTIPLAYER_BUILD': JSON.stringify(
-      command === 'build' ? Date.now().toString(36) : 'dev',
-    ),
-  },
-  base: command === 'build' ? (process.env.OC_BASE ?? './') : '/',
-  plugins: [pwaPlugin(), artCoveragePlugin()],
-  server: {
-    headers: isolationHeaders,
-    watch: { ignored: ['**/public/sprites/**'] },
-  },
-  preview: { headers: isolationHeaders },
-  worker: { format: 'es' },
-  build: { target: 'es2022' },
-  test: {
-    environment: 'node',
-    include: [
-      'src/**/*.test.ts',
-      'bench/**/*.test.ts',
-      'tools/art/**/*.test.ts',
-      'tools/sprites/**/*.test.ts',
-      'tools/pwa/**/*.test.ts',
-    ],
-  },
-}));
+export default defineConfig(({ command }) => {
+  const publicDirectory = resolve('public');
+  const release = command === 'build' ? spriteRelease(publicDirectory) : '';
+  return {
+    define: {
+      'import.meta.env.VITE_SPRITE_RELEASE': JSON.stringify(release),
+      'import.meta.env.VITE_MULTIPLAYER_BUILD': JSON.stringify(
+        command === 'build' ? Date.now().toString(36) : 'dev',
+      ),
+    },
+    base: command === 'build' ? (process.env.OC_BASE ?? './') : '/',
+    plugins: [pwaPlugin(publicDirectory, release), artCoveragePlugin()],
+    build: { target: 'es2022', copyPublicDir: false },
+    server: {
+      headers: isolationHeaders,
+      watch: { ignored: ['**/public/sprites/**'] },
+    },
+    preview: { headers: isolationHeaders },
+    worker: { format: 'es' },
+    test: {
+      environment: 'node',
+      include: [
+        'src/**/*.test.ts',
+        'bench/**/*.test.ts',
+        'tools/art/**/*.test.ts',
+        'tools/sprites/**/*.test.ts',
+        'tools/pwa/**/*.test.ts',
+      ],
+    },
+  };
+});

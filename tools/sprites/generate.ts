@@ -19,7 +19,7 @@ import { trenchArchTexture, trenchFloorTexture, trenchWallTexture } from './mode
 import { WATER_FRAMES, waterTexture } from './models/water';
 import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
 import type { RideCategory, RideTypeDef } from '../../src/sim/rides/ride-types';
-import { rideSpriteName, wallSpriteName } from '../../src/render/world-art';
+import { rideSpriteName, themedWallSpriteName, wallSpriteName } from '../../src/render/world-art';
 import { RIDE_MODELS } from './models/ride-catalog';
 import { FLAT_SPRITE_MODULES } from './models/flat-ride-models';
 import { WATER_MODELS } from './models/water-ride-models';
@@ -416,11 +416,27 @@ function decorationSprites(): SpriteDef[] {
     const footprint = item.footprint
       ? { width: item.footprint[0], height: item.footprint[1] }
       : ONE_TILE;
-    return Array.from({ length: 4 }, (_, view) => ({
-      key: `scenery/${item.sprite}/view-${view}`,
-      frames: frames.map((mesh) => renderMesh(rotateMesh(physicalToLevels(mesh), view))),
-      footprint,
-    }));
+    const levels = frames.map(physicalToLevels);
+    return (item.edgeWall ? [0, 1, 2, 3] : [0]).flatMap((profile) => {
+      const first = profile & 1;
+      const second = (profile >> 1) & 1;
+      const fitted =
+        profile === 0
+          ? levels
+          : levels.map((mesh) =>
+              mapMesh(mesh, ([x, y, z]) => {
+                const along = Math.max(0, Math.min(1, y + 0.5));
+                return [x, y, z + first + (second - first) * along];
+              }),
+            );
+      return Array.from({ length: 4 }, (_, view) => ({
+        key: item.edgeWall
+          ? themedWallSpriteName(item.sprite, profile, view)
+          : `scenery/${item.sprite}/view-${view}`,
+        frames: fitted.map((mesh) => renderMesh(rotateMesh(mesh, view))),
+        footprint,
+      }));
+    });
   });
 }
 

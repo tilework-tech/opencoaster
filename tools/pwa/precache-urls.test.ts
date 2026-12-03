@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { precacheUrls } from './precache-urls';
+import { precacheUrls, spriteRelease } from './precache-urls';
 
 let root = '';
 
@@ -49,5 +49,30 @@ describe('service worker precache list', () => {
         'sprites/ui-icons/16/pause.png',
       ].sort(),
     );
+  });
+
+  it('gives a fresh shell new URLs when sprite bytes change under the same filenames', () => {
+    const dir = publicDir([
+      'sprites/manifest.json',
+      'sprites/atlas/world-0.png',
+      'sprites/atlas/world-0.depth.png',
+      'sprites/ui-icons/16/pause.png',
+      'sprites/scenery/packer-input.png',
+    ]);
+    const previous = spriteRelease(dir);
+    writeFileSync(join(dir, 'sprites/atlas/world-0.png'), 'new colour pixels');
+    const current = spriteRelease(dir);
+    expect(current).not.toEqual(previous);
+    expect(spriteRelease(dir)).toEqual(current);
+    const priorWorker = new Set(precacheUrls([], dir, previous));
+    const currentWorker = precacheUrls([], dir, current);
+    const runtimeFiles = currentWorker.filter((url) => url.startsWith(`sprites/${current}/`));
+    expect(runtimeFiles.map((url) => url.replace(`/${current}/`, '/')).sort()).toEqual([
+      'sprites/atlas/world-0.depth.png',
+      'sprites/atlas/world-0.png',
+      'sprites/manifest.json',
+      'sprites/ui-icons/16/pause.png',
+    ]);
+    expect(runtimeFiles.every((url) => !priorWorker.has(url))).toBe(true);
   });
 });

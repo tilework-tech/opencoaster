@@ -188,7 +188,12 @@ describe('world art atlas packing', () => {
     const keys = [
       'terrain/grass',
       'people/guest',
-      'rides/flat/carousel',
+      'rides/flat/carousel/view-0/cell-0',
+      'rides/flat/dodgems/view-0/cell-0',
+      'rides/flat/swinging-ship/view-0/cell-0',
+      'rides/flat/swinging-ship/view-1/cell-0',
+      'rides/flat/swinging-ship/preview/view-0',
+      'rides/flat/swinging-ship/preview/view-1',
       'rides/transport/log-flume',
       'transport/river-rapids',
       'track/chairlift/flat/view-0/cell-0',
@@ -211,7 +216,20 @@ describe('world art atlas packing', () => {
 
     expect(manifest.sprites['terrain/grass'].category).toBe('world');
     expect(manifest.sprites['people/guest'].category).toBe('people');
-    expect(manifest.sprites['rides/flat/carousel'].category).toBe('flat-rides');
+    const carousel = manifest.sprites['rides/flat/carousel/view-0/cell-0'];
+    const dodgems = manifest.sprites['rides/flat/dodgems/view-0/cell-0'];
+    const ship0 = manifest.sprites['rides/flat/swinging-ship/view-0/cell-0'];
+    const ship1 = manifest.sprites['rides/flat/swinging-ship/view-1/cell-0'];
+    const preview0 = manifest.sprites['rides/flat/swinging-ship/preview/view-0'];
+    const preview1 = manifest.sprites['rides/flat/swinging-ship/preview/view-1'];
+    const flatRides = [carousel, dodgems, ship0, ship1, preview0, preview1];
+    expect(new Set(flatRides.map((sprite) => sprite.category)).size).toBe(flatRides.length);
+    for (const sprite of flatRides) {
+      expect(manifest.categories[sprite.category]).toMatchObject({
+        lazy: true,
+        pages: [sprite.frames[0].page],
+      });
+    }
     expect(manifest.sprites['rides/transport/log-flume'].category).toBe('transport');
     expect(manifest.sprites['transport/river-rapids'].category).toBe('transport');
     expect(manifest.sprites['track/chairlift/flat/view-0/cell-0'].category).toBe('track-chairlift');

@@ -176,6 +176,16 @@ describe('WebGL2 object-ID sprites', () => {
       internals.appendSceneryElements(tree, camera, viewport.width, viewport.height, 0);
       expect(internals.count).toBe(1);
 
+      const [u0, v0, u1, v1] = internals.instanceData.subarray(5, 9);
+      const sampledColumns = Array.from({ length: frame.width * 2 }, (_, px) =>
+        Math.floor((u0 + ((u1 - u0) * (px + 0.5)) / (frame.width * 2)) * 256),
+      );
+      const sampledRows = Array.from({ length: frame.height * 2 }, (_, px) =>
+        Math.floor((1 - v1 + ((v1 - v0) * (px + 0.5)) / (frame.height * 2)) * 256),
+      );
+      expect(sampledColumns).toEqual(sampledColumns.map((_, px) => frame.x + Math.floor(px / 2)));
+      expect(sampledRows).toEqual(sampledRows.map((_, px) => frame.y + Math.floor(px / 2)));
+
       const sprite = instanceOracleSprite(
         internals.instanceData,
         0,
