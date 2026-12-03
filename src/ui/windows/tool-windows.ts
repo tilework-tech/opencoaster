@@ -30,7 +30,7 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       label: 'Place scenery',
       icon: 'scenery',
       tool: 'scenery',
-      help: 'Choose a group and a piece, then place it on land you own. These are decorations only; benches, bins, shelters and lamps have their own tabs.',
+      help: 'Pick a piece, then tap owned land. Use the other tabs for path furniture or the Habitat category for feeders.',
       scenery: true,
     },
     {
@@ -46,14 +46,14 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       label: 'Benches',
       icon: 'bench',
       tool: 'bench',
-      help: 'Benches go on footpath tiles you own.',
+      help: 'Place a bench on an owned footpath so tired guests can rest.',
     },
     {
       id: 'bin',
       label: 'Litter bins',
       icon: 'bin',
       tool: 'bin',
-      help: 'Bins go on footpath tiles you own.',
+      help: 'Place bins on owned footpaths. Handymen empty them during their rounds.',
     },
     {
       id: 'shelter',
@@ -100,7 +100,7 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
   if (created) {
     for (const tab of spec.tabs) {
       const pane = win.panes.get(tab.id) ?? win.pane();
-      pane.append(element('p', 'ui-help', tab.help));
+      pane.append(element('p', 'build-guide', tab.help));
       if (tab.alternate) {
         const toggle = button(
           tab.alternate,

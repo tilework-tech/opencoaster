@@ -75,6 +75,10 @@ test('inspects a closed exhibit from the Acacia Reserve map and buys a zebra', a
   await startScenario(page, 'Acacia Reserve');
   await toolbarAction(page, 'Pause');
   const world = await savedWorld(page);
+  if (!world.map.isWalkable(world.map.index(24, 14))) {
+    layPath(world, [[24, 14]]);
+    await importWorld(page, serialize(world));
+  }
   const interior = { x: 28, y: 14 };
   await centerCameraOn(page, world, interior, 1);
   await toolbarAction(page, 'Zoo tools');
@@ -130,6 +134,9 @@ const species = {
   id: 3,
   name: 'Test grazer',
   price: 2400,
+  popularity: 42,
+  compatibilityMask: 1 << 3,
+  predation: 'prey',
   diet: 'herbivore',
   habitat: { tilesPerAnimal: 6, water: [100, 200] },
   groupSize: [1, 4],
@@ -348,10 +355,17 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     const zoo = page.getByRole('button', { name: 'Zoo tools', exact: true });
     await zoo.click();
     const tools = page.getByRole('group', { name: 'Zoo tools' });
+    await tools.getByRole('button', { name: 'Buy animal' }).click();
+    const shop = page.getByRole('group', { name: 'Buy animal' });
+    await expect(shop.getByRole('status')).toContainText(/close.*barriers/i);
+    await expect(shop.getByRole('button', { name: 'Buy', exact: true })).toBeDisabled();
+    await shop.getByRole('button', { name: 'Close Buy animal' }).click();
     await tools.getByRole('button', { name: 'Barrier', exact: true }).click();
-    await tools
-      .getByRole('combobox', { name: 'Barrier type' })
-      .selectOption(String(BarrierId.ChainLink));
+    const barrierPicker = tools.getByRole('combobox', { name: 'Barrier type' });
+    await expect(
+      barrierPicker.getByRole('option', { name: /Chain-link fence.*Strength 160/ }),
+    ).toBeAttached();
+    await barrierPicker.selectOption(String(BarrierId.ChainLink));
     const clickEdge = async (x: number, y: number, dx: number, dy: number) => {
       const [cx, cy] = await tileScreenPoint(page, world, { x, y });
       const [nx, ny] = await tileScreenPoint(page, world, { x: x + dx, y: y + dy });
@@ -364,6 +378,17 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       await clickEdge(13, i, 1, 0);
     }
     await expect(tools.getByRole('button', { name: 'Exhibit 1', exact: true })).toBeVisible();
+    await tools.getByRole('button', { name: 'Buy animal' }).click();
+    await shop.getByRole('listbox', { name: 'Species' }).selectOption({ label: 'Plains zebra' });
+    await expect(shop.getByText('Savanna', { exact: true })).toBeVisible();
+    await expect(shop.getByText('10 tiles per animal', { exact: true })).toBeVisible();
+    await expect(shop.getByText('62 / 100', { exact: true })).toBeVisible();
+    await expect(shop.getByText('Recommended barrier strength', { exact: true })).toBeVisible();
+    await expect(shop.getByText('Giraffe, Common ostrich', { exact: true })).toBeVisible();
+    await shop.getByRole('button', { name: 'Buy', exact: true }).click();
+    await expect(shop.getByRole('status')).toContainText(/closed keeper gate.*path/i);
+    await expect(tools.getByRole('button', { name: /Plains zebra/ })).toHaveCount(0);
+    await shop.getByRole('button', { name: 'Close Buy animal' }).click();
     await tools.getByRole('button', { name: 'Gate', exact: true }).click();
     await clickEdge(9, 11, 0, 1);
     await tools.getByRole('button', { name: 'Biome brush' }).click();
@@ -381,11 +406,14 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     const enclosure = page.getByRole('group', { name: 'Exhibit 1', exact: true });
     await expect(enclosure.getByText('25 tiles')).toBeVisible();
     await enclosure.getByRole('button', { name: 'Buy animal' }).click();
-    const shop = page.getByRole('group', { name: 'Buy animal' });
     await shop.getByRole('listbox', { name: 'Species' }).selectOption({ label: 'Plains zebra' });
     await shop.getByRole('button', { name: 'Buy', exact: true }).click();
     await shop.getByRole('button', { name: 'Close Buy animal' }).click();
     await expect(enclosure.getByRole('button', { name: /Plains zebra/ })).toBeVisible();
+    await enclosure.getByRole('button', { name: 'Buy animal' }).click();
+    await shop.getByRole('listbox', { name: 'Species' }).selectOption({ label: 'Lion' });
+    await expect(shop.getByRole('status')).toContainText(/Lion can hunt Plains zebra/i);
+    await shop.getByRole('button', { name: 'Close Buy animal' }).click();
     await expect(enclosure.getByText('80% / 55–95%')).toBeVisible();
     const [tileX, tileY] = await tileScreenPoint(page, world, { x: 11, y: 9 });
     const tilePatch = { x: Math.floor(tileX) - 6, y: Math.floor(tileY) - 3, width: 12, height: 6 };

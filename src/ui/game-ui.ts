@@ -345,7 +345,6 @@ export class GameUI {
       [ZooResult.Disabled]: 'Zoo tools are disabled in this park.',
       [ZooResult.NotImplemented]: 'This zoo action is unavailable.',
       [ZooResult.PaintRefused]: 'The biome brush could not paint that area.',
-      [ZooResult.NotFound]: feedback.detail || 'No zoo object was found at that location.',
       [ZooResult.Invalid]: 'That zoo action is invalid.',
       [ZooResult.NotOwned]: 'The park does not have construction rights there.',
       [ZooResult.Blocked]: feedback.detail
@@ -353,8 +352,9 @@ export class GameUI {
         : 'The map edge is blocked.',
       [ZooResult.InsufficientFunds]: 'Insufficient park funds.',
       [ZooResult.HeightLimit]: feedback.detail || 'The barrier would exceed the height limit.',
-      [AnimalResult.ExhibitUnavailable]: 'Choose a closed exhibit with dry land for the animal.',
-      [AnimalResult.ExhibitFull]: 'The exhibit needs more room for this animal.',
+      [AnimalResult.ExhibitUnavailable]:
+        feedback.detail || 'Choose a closed exhibit with dry land for the animal.',
+      [AnimalResult.ExhibitFull]: feedback.detail || 'The exhibit needs more room for this animal.',
       [AnimalResult.InsufficientFunds]: 'Insufficient park funds for this animal.',
     };
     this.setToolStatus(messages[feedback.code] || feedback.detail || 'Zoo action refused.');
@@ -372,8 +372,8 @@ export class GameUI {
   }
 
   /** Switches tools as if the player had pressed the toolbar button. */
-  selectTool(tool: ToolMode): void {
-    if (tool === 'ride') this.closeConstruction();
+  selectTool(tool: ToolMode, keepRidePicker = false): void {
+    if (tool === 'ride') this.closeConstruction(keepRidePicker ? 'ride-select' : undefined);
     this.chooseTool(tool);
   }
 
@@ -619,8 +619,10 @@ export class GameUI {
     ];
   }
 
-  private closeConstruction(): void {
-    for (const id of [...CONSTRUCTION_WINDOWS, 'construction']) this.windows.close(id);
+  private closeConstruction(except?: string): void {
+    for (const id of [...CONSTRUCTION_WINDOWS, 'construction']) {
+      if (id !== except) this.windows.close(id);
+    }
   }
 
   private dismissMessage(): void {

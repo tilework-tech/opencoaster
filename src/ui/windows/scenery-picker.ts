@@ -239,7 +239,15 @@ export function buildSceneryPicker(
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
   themeSelect.addEventListener('change', () => showGroup(category));
-  pane.append(themeLabel, groups, grid, heightRow, textRow, footer);
+  pane.append(
+    themeLabel,
+    groups,
+    element('h3', 'build-heading', 'Pieces'),
+    grid,
+    heightRow,
+    textRow,
+    footer,
+  );
   showGroup(category);
 
   return {

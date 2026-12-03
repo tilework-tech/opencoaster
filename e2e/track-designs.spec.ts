@@ -37,7 +37,20 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await page.getByRole('tab', { name: 'Designs' }).click();
   // Steel designs need a ride type this park has not researched.
   await expect(page.getByRole('button', { name: /^Build Sky Sprint/ })).toBeHidden();
-  await page.getByRole('button', { name: /^Build Garden Loop/ }).click();
+  const design = page.getByRole('button', { name: /^Build Garden Loop/ });
+  await expect(design.locator('svg')).toBeVisible();
+  for (const stat of ['Excitement', 'Intensity', 'Nausea']) {
+    await expect(design.getByText(stat, { exact: true })).toBeVisible();
+  }
+  await expect(design).toContainText(/\d+ × \d+ tiles/);
+  await expect(design).toContainText(/≈\s*\$/);
+  await expect(design).toHaveAttribute('aria-pressed', 'false');
+  await design.focus();
+  await design.press('Enter');
+  await expect(design).toHaveAttribute('aria-pressed', 'true');
+  const rotate = page.getByRole('button', { name: 'Rotate design', exact: true });
+  await rotate.click();
+  await expect(page.locator('.tool-status')).toContainText('Garden Loop turned');
   const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
   await page.mouse.click(x, y);
 
@@ -105,6 +118,14 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect
       .poll(async () => changedArea(baseline, await takeShot(page, clip), original), {
         timeout: 15_000,
+      })
+      .toBeGreaterThan(20);
+
+    const picker = page.getByRole('group', { name: 'New attraction', exact: true });
+    await picker.getByText('New attraction', { exact: true }).hover();
+    await expect
+      .poll(async () => changedArea(baseline, await takeShot(page, clip), original), {
+        timeout: 5000,
       })
       .toBeGreaterThan(20);
 

@@ -14,6 +14,7 @@ import {
   BARRIER_CATALOG,
   BarrierId,
   barrierDefinition,
+  barrierIsGate,
   newBarrierData,
   withGateState,
 } from './barriers';
@@ -120,7 +121,12 @@ function placeBarrier(
 export const barrierActions = actionHandler(accepts, (world: World, action): ZooActionResult => {
   if (action.type === 'renameExhibit') {
     const metadata = world.exhibitMetadata.get(action.exhibitId);
-    if (!metadata || metadata.anchorTile === undefined) return { code: ZooResult.NotFound };
+    if (!metadata || metadata.anchorTile === undefined) {
+      return {
+        code: ZooResult.NotFound,
+        detail: 'Open a current exhibit from Zoo tools to rename it.',
+      };
+    }
     const name = action.name.replace(/\p{Cc}/gu, ' ').trim();
     if (name) metadata.name = name;
     else delete metadata.name;
@@ -140,10 +146,20 @@ export const barrierActions = actionHandler(accepts, (world: World, action): Zoo
     owner = map.neighbor(tile, edge);
     if (owner >= 0) element = findBarrier(map, owner, edge ^ 2);
   }
-  if (element < 0) {
-    return action.type === 'setGate' && action.gate
-      ? placeBarrier(world, tile, edge, BARRIER_CATALOG[BarrierId.Wood], true, action.open)
-      : { code: ZooResult.NotFound, detail: 'There is no barrier on that edge.' };
+  const addingGate = action.type === 'setGate' && action.gate && !action.open;
+  if (element < 0 && addingGate)
+    return placeBarrier(world, tile, edge, BARRIER_CATALOG[BarrierId.Wood], true, false);
+  if (
+    element < 0 ||
+    (action.type === 'setGate' && !action.gate && !barrierIsGate(map.elData[element]))
+  ) {
+    const detail =
+      action.type === 'removeBarrier'
+        ? 'Select the tile edge with the existing barrier you want to remove.'
+        : action.open
+          ? 'Add a closed keeper gate first, then select its edge to open it.'
+          : 'Select the tile edge with the existing keeper gate you want to remove.';
+    return { code: ZooResult.NotFound, detail };
   }
   if (!map.canBuild(owner)) return { code: ZooResult.NotOwned };
 

@@ -13,7 +13,7 @@ export enum ZooResult {
   HeightLimit,
   InvalidExhibit,
   InvalidKeeper,
-  // Animal commands use codes 16–23.
+  // Animal commands use codes 16–23 and 25–26.
   ResearchRequired = 24,
 }
 

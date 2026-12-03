@@ -5,6 +5,8 @@ import { modeAllowed } from '../sim/track/construction';
 import { MAX_PIECES_PER_RIDE } from '../sim/track/track-store';
 import { PieceFlag } from '../sim/track/track-types';
 import type { PieceMode } from '../sim/track/track-types';
+import { MAX_RATING } from '../sim/vehicles/vehicle-ratings';
+import type { TrackedRideRatings } from '../sim/vehicles/vehicle-ratings';
 
 /** File extension of a saved track design. */
 export const DESIGN_EXTENSION = '.ocdesign';
@@ -27,10 +29,21 @@ export interface TrackDesign {
   readonly name: string;
   readonly rideType: RideType;
   readonly pieces: readonly DesignPiece[];
+  readonly ratings?: Readonly<TrackedRideRatings>;
 }
 
 function refuse(message: string): never {
   throw new Error(`Track design: ${message}`);
+}
+
+function readRatings(value: unknown): TrackedRideRatings | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { excitement, intensity, nausea } = value as Record<string, unknown>;
+  const valid = (rating: unknown): rating is number =>
+    typeof rating === 'number' && Number.isInteger(rating) && rating >= 0 && rating <= MAX_RATING;
+  if (valid(excitement) && valid(intensity) && valid(nausea))
+    return { excitement, intensity, nausea };
+  return undefined;
 }
 
 /** Reads a design from `.ocdesign` text or its parsed JSON; throws a readable error when invalid. */
@@ -68,7 +81,8 @@ export function parseDesign(input: unknown): TrackDesign {
   });
   if (!(pieceByName(pieces[0]!.piece)!.flags & PieceFlag.Station))
     refuse('the circuit must start with a station piece');
-  return { name, rideType: ride.id as RideType, pieces };
+  const ratings = readRatings(doc.ratings);
+  return { name, rideType: ride.id as RideType, pieces, ...(ratings ? { ratings } : {}) };
 }
 
 /** `.ocdesign` text for a design. */
@@ -79,5 +93,6 @@ export function serializeDesign(design: TrackDesign): string {
     name: design.name,
     rideType: design.rideType,
     pieces: design.pieces.map((p) => [p.piece, p.mode]),
+    ratings: design.ratings,
   });
 }

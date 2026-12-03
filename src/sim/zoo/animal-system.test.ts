@@ -48,6 +48,13 @@ function habitat({ weak = false, food = true } = {}) {
             maxElevation: 4,
           }
         : undefined,
+    keeperAccess: {
+      gates: () => [{ exhibitId: PEN, insideTile: 18, pathTile: 2 }],
+      setGatePassage() {},
+      feederTiles: () => [],
+      barriersAt: () => [],
+      repairBarrier() {},
+    },
     viewingTiles: () => [],
     edgeOpen: () => true,
     foodAvailable: (tile: number) => food && tile === 18,
@@ -228,7 +235,9 @@ describe('zoo animal commands and simulation', () => {
     stepAnimals(sim, 1);
     expect(didBreach()).toBe(true);
     expect(sim.world.animals.cols.exhibit[0]).toBe(0);
-    expect(sim.world.economy.parkNews.some((item) => /escaped/i.test(item.text))).toBe(true);
+    expect(
+      sim.world.economy.parkNews.some((item) => /escaped.*barrier.*capture/i.test(item.text)),
+    ).toBe(true);
     expect(send(sim, { type: 'captureAnimal', animalId: id, exhibitId: PEN })).not.toBe(
       ZooResult.Ok,
     );
@@ -293,6 +302,15 @@ describe('zoo animal commands and simulation', () => {
         wall(start, y, 2);
         wall(start + 2, y, 0);
       }
+    }
+    layPath(world, [
+      [4, 6],
+      [10, 6],
+    ]);
+    for (const x of [4, 10]) {
+      expect(send(sim, { type: 'setGate', x, y: 5, edge: 1, gate: true, open: false })).toBe(
+        ZooResult.Ok,
+      );
     }
     const weakTile = world.map.index(3, 3);
     const weak = world.exhibits.exhibitOf(weakTile);

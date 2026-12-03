@@ -54,7 +54,7 @@ function buildTrail(builder: ParkBuilder): void {
   }
   sim.enqueue({
     type: 'zoo',
-    action: { type: 'setGate', x: west, y: y - 2, edge: 2, gate: true, open: false },
+    action: { type: 'setGate', x: west, y: y - 4, edge: 2, gate: true, open: false },
   });
   sim.enqueue({
     type: 'zoo',
