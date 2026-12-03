@@ -14,6 +14,7 @@ export interface SpeciesDef {
   readonly name: string;
   readonly size: 'small' | 'medium' | 'large';
   readonly diet: 'herbivore' | 'omnivore' | 'carnivore';
+  readonly predation: 'hunter' | 'prey' | 'none';
   readonly needsDecay: Readonly<Record<AnimalNeed, number>>;
   readonly habitat: HabitatRequirements;
   readonly swims: boolean;
@@ -37,13 +38,21 @@ export interface SpeciesDef {
   readonly callVoice: string;
 }
 
-type Compatibility = Pick<SpeciesDef, 'id' | 'compatibilityMask'>;
+type Compatibility = Pick<SpeciesDef, 'id' | 'compatibilityMask' | 'predation'>;
 
-export function speciesCanShare(first: Compatibility, second: Compatibility): boolean {
-  return (
-    (first.compatibilityMask & (1 << second.id)) !== 0 &&
+export function speciesPairing(
+  first: Compatibility,
+  second: Compatibility,
+): 'safe' | 'predation' | 'incompatible' {
+  if (
+    (first.predation === 'hunter' && second.predation === 'prey') ||
+    (second.predation === 'hunter' && first.predation === 'prey')
+  )
+    return 'predation';
+  return (first.compatibilityMask & (1 << second.id)) !== 0 &&
     (second.compatibilityMask & (1 << first.id)) !== 0
-  );
+    ? 'safe'
+    : 'incompatible';
 }
 
 const decayByDiet = {
@@ -136,6 +145,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
   species(0, {
     size: 'large',
     diet: 'carnivore',
+    predation: 'hunter',
     swims: false,
     power: 115,
     popularity: 92,
@@ -159,6 +169,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     name: 'Plains zebra',
     size: 'medium',
     diet: 'herbivore',
+    predation: 'prey',
     swims: false,
     power: 65,
     popularity: 62,
@@ -182,6 +193,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     name: 'African savanna elephant',
     size: 'large',
     diet: 'herbivore',
+    predation: 'prey',
     swims: true,
     power: 210,
     popularity: 100,
@@ -203,6 +215,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
   species(3, {
     size: 'large',
     diet: 'herbivore',
+    predation: 'prey',
     swims: false,
     power: 100,
     popularity: 86,
@@ -226,6 +239,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     name: 'American bison',
     size: 'large',
     diet: 'herbivore',
+    predation: 'prey',
     swims: false,
     power: 145,
     popularity: 70,
@@ -247,6 +261,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
   species(5, {
     size: 'large',
     diet: 'herbivore',
+    predation: 'prey',
     swims: true,
     power: 125,
     popularity: 67,
@@ -268,6 +283,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
   species(6, {
     size: 'large',
     diet: 'omnivore',
+    predation: 'hunter',
     swims: true,
     power: 160,
     popularity: 88,
@@ -290,6 +306,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
   species(7, {
     size: 'medium',
     diet: 'carnivore',
+    predation: 'hunter',
     swims: true,
     power: 85,
     popularity: 76,
@@ -312,6 +329,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
   species(8, {
     size: 'small',
     diet: 'omnivore',
+    predation: 'none',
     swims: false,
     power: 45,
     popularity: 48,
@@ -334,6 +352,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
   species(9, {
     size: 'medium',
     diet: 'carnivore',
+    predation: 'hunter',
     swims: false,
     power: 100,
     popularity: 95,
@@ -357,6 +376,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     name: 'Common ostrich',
     size: 'medium',
     diet: 'omnivore',
+    predation: 'prey',
     swims: false,
     power: 70,
     popularity: 56,
@@ -380,6 +400,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     name: 'Adélie penguin',
     size: 'small',
     diet: 'carnivore',
+    predation: 'none',
     swims: true,
     power: 25,
     popularity: 82,

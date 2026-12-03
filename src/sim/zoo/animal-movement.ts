@@ -1,6 +1,7 @@
 import { TILE_UNITS } from '../core/constants';
 import type { World } from '../core/world';
 import { animalTile, updateAnimalHeight } from './animal-placement';
+import { HUNT_CAUGHT, hunt } from './animal-predation';
 import { AnimalPoseState } from './animal-presentation';
 import { animalRoll } from './animal-welfare';
 import { ExhibitGrid } from './exhibit-grid';
@@ -19,6 +20,7 @@ import type { SpeciesDef } from './species';
 
 const CARE_THRESHOLD = 172;
 const WALK_SPEED = 48;
+const CHASE_SPEED = 96;
 
 export class AnimalMovement {
   private readonly grid: ExhibitGrid;
@@ -27,23 +29,32 @@ export class AnimalMovement {
     this.grid = new ExhibitGrid(world.map);
   }
 
-  update(slot: number, id: number, species: SpeciesDef): void {
+  /** True when a catch removed an entity and the caller should resolve the hunter's slot again. */
+  update(slot: number, id: number, species: SpeciesDef): boolean {
     const { world, grid } = this;
     const { cols } = world.animals;
     const tile = animalTile(world, slot);
     const exhibit = cols.exhibit[slot];
-    if (tile < 0 || world.exhibits.exhibitOf(tile) !== exhibit) return;
+    if (tile < 0 || world.exhibits.exhibitOf(tile) !== exhibit) return false;
     grid.configure(world.exhibits, exhibit, species.swims);
+    const quarryTile =
+      species.predation === 'hunter' ? hunt(world, grid, slot, id, species, tile) : -1;
+    if (quarryTile === HUNT_CAUGHT) return true;
 
     let next = cols.targetTile[slot];
     if (next >= 0 && next !== tile && !(grid.edgeMask(tile) & (1 << cols.heading[slot]))) next = -1;
+    let chasing = quarryTile >= 0;
     if (next < 0) {
-      if (exhibit && this.satisfyResource(slot, tile)) return;
-      next = this.chooseStep(slot, id, tile);
+      next = chasing ? grid.nextStep(tile, quarryTile) : -1;
+      if (next < 0) {
+        chasing = false;
+        if (exhibit && this.satisfyResource(slot, tile)) return false;
+        next = this.chooseStep(slot, id, tile);
+      }
       if (next < 0) {
         cols.state[slot] = AnimalPoseState.Idle;
         cols.targetTile[slot] = -1;
-        return;
+        return false;
       }
       for (let dir = 0; dir < 4; dir++) {
         if (grid.step(tile, dir) === next) {
@@ -56,11 +67,12 @@ export class AnimalMovement {
     cols.state[slot] = AnimalPoseState.Walking;
     const x = (next % world.map.width) * TILE_UNITS + TILE_UNITS / 2;
     const y = Math.floor(next / world.map.width) * TILE_UNITS + TILE_UNITS / 2;
-    const speed = exhibit ? WALK_SPEED : WALK_SPEED + 16;
+    const speed = chasing ? CHASE_SPEED : exhibit ? WALK_SPEED : WALK_SPEED + 16;
     cols.x[slot] += Math.max(-speed, Math.min(speed, x - cols.x[slot]));
     cols.y[slot] += Math.max(-speed, Math.min(speed, y - cols.y[slot]));
     updateAnimalHeight(world, slot);
     if (cols.x[slot] === x && cols.y[slot] === y) cols.targetTile[slot] = -1;
+    return false;
   }
 
   private satisfyResource(slot: number, tile: number): boolean {

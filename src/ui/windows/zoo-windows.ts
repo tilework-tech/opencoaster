@@ -8,7 +8,7 @@ import { TERRAIN_MATERIALS } from '../../sim/map/styles';
 import { AnimalFlag } from '../../sim/zoo/animal-store';
 import { BARRIER_CATALOG } from '../../sim/zoo/barriers';
 import type { BarrierIssue } from '../../sim/zoo/barriers';
-import { speciesCanShare } from '../../sim/zoo/species';
+import { speciesPairing } from '../../sim/zoo/species';
 import { Biome, scoreHabitat } from '../../sim/zoo/habitat';
 import type { HabitatBand, HabitatComposition, HabitatRequirements } from '../../sim/zoo/habitat';
 import type { ZooAction } from '../../sim/zoo/commands';
@@ -374,6 +374,26 @@ function renderRequirements(root: HTMLElement, requirements: readonly Requiremen
   root.replaceChildren(...rows.map(([label, value]) => statRow(label, value).row));
 }
 
+function exhibitPairingWarning(snapshot: Snapshot, species: ZooSpecies, exhibitId: number): string {
+  const data = zooView(snapshot);
+  let warning = '';
+  for (let slot = 0; slot < snapshot.animals.count; slot++) {
+    if (animalDetail(snapshot, slot, AnimalInfo.Exhibit) !== exhibitId) continue;
+    const resident = data?.species.find(({ id }) => id === animalSpecies(snapshot, slot));
+    if (!resident) continue;
+    const pairing = speciesPairing(species, resident);
+    if (pairing === 'incompatible') {
+      return `${species.name} cannot share an exhibit with ${resident.name}. Choose a separate exhibit.`;
+    }
+    if (pairing === 'predation' && !warning) {
+      const [hunter, prey] =
+        species.predation === 'hunter' ? [species, resident] : [resident, species];
+      warning = `${hunter.name} can hunt ${prey.name} in this exhibit. Use separate exhibits to keep prey safe.`;
+    }
+  }
+  return warning;
+}
+
 export function openBuyAnimal(
   ctx: UiContext,
   id: string,
@@ -429,10 +449,15 @@ export function openBuyAnimal(
       exhibit.selectedIndex = -1;
     }
     const selected = data?.species.find(({ id }) => id === choiceId(species));
-    const unavailable = choiceId(exhibit) === null;
+    const destination = choiceId(exhibit);
+    const unavailable = destination === null;
     if (!unavailable) preserveDestination = true;
     const affordable = selected && (latest?.park.cash ?? 0) >= selected.price;
     buy.disabled = unavailable || !affordable;
+    const warning =
+      selected && latest && destination !== null
+        ? exhibitPairingWarning(latest, selected, destination)
+        : '';
     setText(
       note,
       refusal ||
@@ -444,9 +469,9 @@ export function openBuyAnimal(
               : 'Close a loop with barriers and leave dry ground inside to create an exhibit.'
             : !affordable
               ? 'Insufficient park funds.'
-              : 'The animal will be placed inside the selected exhibit.'),
+              : warning || 'The animal will be placed inside the selected exhibit.'),
     );
-    note.classList.toggle('purchase-warning', !!refusal || buy.disabled);
+    note.classList.toggle('purchase-warning', !!(refusal || warning) || buy.disabled);
     card.hidden = !selected;
     if (!selected) return;
     setText(name, selected.name);
@@ -458,10 +483,12 @@ export function openBuyAnimal(
       { label: 'Guest appeal', target: `${selected.popularity} / 100` },
       { label: 'Recommended barrier strength', target: String(selected.barrier.strength) },
       {
-        label: 'Can share with',
+        label: 'Safe companions',
         target:
           (data?.species ?? [])
-            .filter((other) => other.id !== selected.id && speciesCanShare(selected, other))
+            .filter(
+              (other) => other.id !== selected.id && speciesPairing(selected, other) === 'safe',
+            )
             .map(({ name }) => name)
             .join(', ') || 'Own species only',
       },

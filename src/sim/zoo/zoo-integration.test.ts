@@ -64,10 +64,10 @@ it('names conflicting residents while accepting species that can share an exhibi
     applyZooCommand(world, { type: 'buyAnimal', exhibitId, speciesId });
   buy(1);
   const cash = world.economy.cash;
-  buy(0);
+  buy(4);
   expect(world.animals.count).toBe(1);
   expect(world.economy.cash).toBe(cash);
-  expect(world.feedback.detail).toMatch(/lion.*plains zebra/i);
+  expect(world.feedback.detail).toMatch(/American bison.*Plains zebra/i);
   buy(3);
   expect(world.animals.count).toBe(2);
 });

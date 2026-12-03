@@ -7,7 +7,7 @@ import type { ZooActionResult } from './action';
 import { arrivalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
 import { keeperAccessFor } from './map-keeper-access';
-import { SPECIES_BY_ID, speciesCanShare } from './species';
+import { SPECIES_BY_ID, speciesPairing } from './species';
 import type { SpeciesDef } from './species';
 
 type Arrival = {
@@ -69,7 +69,7 @@ function acceptIntoExhibit(
   for (let slot = 0; slot < count; slot++) {
     if (cols.exhibit[slot] !== exhibit) continue;
     const resident = SPECIES_BY_ID[cols.species[slot]];
-    if (resident && !speciesCanShare(species, resident)) {
+    if (resident && speciesPairing(species, resident) === 'incompatible') {
       return {
         code: AnimalResult.IncompatibleSpecies,
         detail: `${species.name} cannot share an exhibit with ${resident.name}. Choose a separate exhibit.`,

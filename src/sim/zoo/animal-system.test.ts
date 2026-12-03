@@ -6,16 +6,23 @@ import { createSnapshot, writeSnapshot } from '../../worker/snapshot';
 import { TILE_UNITS } from '../core/constants';
 import { hashWorld } from '../core/hash';
 import { Simulation } from '../core/simulation';
-import { TICKS_PER_MONTH } from '../economy/calendar';
+import { RATING_REFRESH_TICKS, TICKS_PER_MONTH } from '../economy/calendar';
 import { economySystem } from '../economy/economy-system';
-import { flatWorld, layPath } from '../integration/fixtures';
-import { AnimalFlag } from './animal-store';
+import { worldParkRating } from '../economy/park-rating';
+import { GuestState, GuestThought, HEADING_NONE } from '../guests/guest-store';
+import { beginSitting } from '../guests/resting';
+import { flatWorld, layPath, row } from '../integration/fixtures';
+import { PathAddition, setPathAddition } from '../map/paths';
+import { placeAnimal, spawnAnimal } from './animal-placement';
+import { AnimalFlag, AnimalSex } from './animal-store';
 import { animalSystem } from './animal-system';
 import { BarrierId } from './barriers';
 import { ZooResult } from './commands';
 import type { ExhibitIndex } from './exhibits';
 import { SPECIES_BY_ID } from './species';
 
+const LION = 0;
+const ZEBRA = 1;
 const FOX = 8;
 const PEN = 7;
 const WIDTH = 16;
@@ -86,8 +93,8 @@ function send(sim: Simulation, action: Record<string, unknown>) {
   return sim.world.feedback.code;
 }
 
-function buy(sim: Simulation, sex: 0 | 1 = 0) {
-  expect(send(sim, { type: 'buyAnimal', speciesId: FOX, exhibitId: PEN, sex })).toBe(ZooResult.Ok);
+function buy(sim: Simulation, sex: 0 | 1 = 0, speciesId = FOX) {
+  expect(send(sim, { type: 'buyAnimal', speciesId, exhibitId: PEN, sex })).toBe(ZooResult.Ok);
   return sim.world.feedback.subject;
 }
 
@@ -343,5 +350,194 @@ describe('zoo animal commands and simulation', () => {
       return hashWorld(sim.world);
     };
     expect(run()).toBe(run());
+  });
+});
+
+function guestOnPath(sim: Simulation, x: number, y: number): number {
+  const { guests, map } = sim.world;
+  const slot = guests.spawn();
+  const g = guests.cols;
+  g.x[slot] = x * TILE_UNITS + TILE_UNITS / 2;
+  g.y[slot] = y * TILE_UNITS + TILE_UNITS / 2;
+  g.z[slot] = map.terrainHeightAt(g.x[slot], g.y[slot]);
+  g.heading[slot] = HEADING_NONE;
+  g.targetRide[slot] = -1;
+  g.happiness[slot] = g.happinessTarget[slot] = 220;
+  g.energy[slot] = g.hunger[slot] = g.thirst[slot] = 200;
+  return guests.slotToId[slot];
+}
+
+describe('zoo predation and escapes', () => {
+  it('lets a predator pursue and eat prey bought into the same exhibit, startling a viewer', () => {
+    const { sim } = park({ food: false });
+    const { world } = sim;
+    const { animals, guests } = world;
+    const prey = buy(sim, 0, ZEBRA);
+    const hunter = buy(sim, 0, LION);
+    const preySlot = animals.idToSlot[prey];
+    const hunterSlot = animals.idToSlot[hunter];
+    animals.cols.x[preySlot] += 2 * TILE_UNITS;
+    animals.cols.hunger[hunterSlot] = 95;
+    layPath(world, row(0, 1, 10));
+    world.exhibits = { ...world.exhibits, viewingTiles: () => row(0, 1, 10).map(([x]) => x) };
+    const watcherSlot = guests.idToSlot[guestOnPath(sim, 3, 0)];
+    guests.cols.state[watcherSlot] = GuestState.Viewing;
+    guests.cols.viewingExhibit[watcherSlot] = PEN;
+    guests.cols.viewingGoal[watcherSlot] = 4;
+    const rngBefore = world.rng.state.slice();
+
+    stepAnimals(sim, 8);
+    expect(animals.isAlive(prey)).toBe(true);
+    expect(animals.cols.x[hunterSlot]).toBeGreaterThan(TILE_UNITS * 1.5);
+    const loaded = new Simulation(deserialize(serialize(world)));
+    loaded.world.exhibits = world.exhibits;
+    for (let i = 0; i < 512 && animals.isAlive(prey); i++) {
+      stepAnimals(sim, 1);
+      stepAnimals(loaded, 1);
+    }
+    expect(hashWorld(loaded.world)).toBe(hashWorld(world));
+
+    expect(animals.isAlive(prey)).toBe(false);
+    expect(animals.isAlive(hunter)).toBe(true);
+    expect(animals.cols.hunger[animals.idToSlot[hunter]]).toBeGreaterThan(200);
+    expect(world.economy.parkNews).toContainEqual(
+      expect.objectContaining({
+        text: expect.stringMatching(/lion.*ate.*zebra/i),
+        positive: false,
+      }),
+    );
+    expect(guests.cols.state[watcherSlot]).toBe(GuestState.Wandering);
+    expect(guests.cols.happinessTarget[watcherSlot]).toBeLessThan(220);
+    expect(world.rng.state).toEqual(rngBefore);
+  });
+
+  it('does not deliver a second litter when a newborn reuses an eaten mother’s ID', () => {
+    const { sim } = park({ food: false });
+    const { world } = sim;
+    const { animals } = world;
+    for (let id = 0; id <= 16; id++) {
+      if (id === 0 || id === 8) {
+        const tile = id === 0 ? PEN_TILES[9] : PEN_TILES[0];
+        const slot = spawnAnimal(world, SPECIES_BY_ID[ZEBRA]!, PEN, tile, AnimalSex.Female, 0);
+        animals.cols.pregnancyTicks[slot] = 1;
+      } else if (id === 16) {
+        const slot = spawnAnimal(world, SPECIES_BY_ID[LION]!, PEN, PEN_TILES[0], AnimalSex.Male, 0);
+        animals.cols.hunger[slot] = 95;
+      } else {
+        spawnAnimal(world, SPECIES_BY_ID[FOX]!, 0, 0, AnimalSex.Female, 0);
+      }
+    }
+
+    stepAnimals(sim, 1);
+
+    expect(world.economy.parkNews.filter(({ positive }) => positive)).toHaveLength(1);
+    expect(animals.count).toBe(17);
+  });
+
+  it('makes guests flee a breached exhibit and applies a casualty penalty when the lion catches one', () => {
+    const { sim } = park({ weak: true });
+    const { world } = sim;
+    const hunter = buy(sim, 0, LION);
+    world.animals.cols.hunger[world.animals.idToSlot[hunter]] = 95;
+    layPath(world, row(1, 1, 3));
+    const guest = guestOnPath(sim, 1, 1);
+    const guestSlot = world.guests.idToSlot[guest];
+    // The witness is within sight of the dead end but outside the lion's initial panic radius.
+    layPath(world, [[3, 2]]);
+    const witness = guestOnPath(sim, 3, 2);
+    const startX = world.guests.cols.x[guestSlot];
+    world.tick = TICKS_PER_MONTH;
+
+    sim.step();
+    expect(world.guests.isAlive(guest)).toBe(true);
+    expect(world.guests.cols.x[guestSlot]).toBeGreaterThan(startX);
+    expect(world.guests.cols.thought0[guestSlot]).toBe(GuestThought.FrightenedByAnimal);
+    const escapeRating = worldParkRating(world).casualties;
+    const displayedEscapeRating = world.economy.parkRating;
+    let witnessHappiness = 0;
+    for (let i = 0; i < 640 && world.guests.isAlive(guest); i++) {
+      witnessHappiness = world.guests.cols.happinessTarget[world.guests.idToSlot[witness]];
+      sim.step();
+    }
+
+    expect(world.guests.isAlive(guest)).toBe(false);
+    expect(world.guests.isAlive(witness)).toBe(true);
+    expect(world.guests.cols.happinessTarget[world.guests.idToSlot[witness]]).toBeLessThan(
+      witnessHappiness,
+    );
+    expect(world.animals.cols.hunger[world.animals.idToSlot[hunter]]).toBeGreaterThan(200);
+    expect(world.economy.parkNews).toContainEqual(
+      expect.objectContaining({
+        text: expect.stringMatching(/escaped lion.*ate.*guest/i),
+        positive: false,
+      }),
+    );
+    expect(worldParkRating(world).casualties).toBeLessThan(escapeRating);
+    while (world.tick <= TICKS_PER_MONTH + RATING_REFRESH_TICKS) sim.step();
+    expect(world.economy.parkRating).toBeLessThan(displayedEscapeRating);
+  });
+
+  it('clears a caught guest’s bench claim and leaves riders on the same tile alone', () => {
+    const { sim } = park({ weak: true });
+    const { world } = sim;
+    const lion = buy(sim, 0, LION);
+    world.animals.cols.hunger[world.animals.idToSlot[lion]] = 95;
+    layPath(world, [[0, 1]]);
+    setPathAddition(world.map, 0, 1, PathAddition.Bench);
+    const rider = guestOnPath(sim, 0, 1);
+    world.guests.cols.state[world.guests.idToSlot[rider]] = GuestState.Riding;
+    const sitter = guestOnPath(sim, 0, 1);
+    expect(beginSitting(world, world.guests.idToSlot[sitter], WIDTH)).toBe(true);
+    expect(world.seatOwners.size).toBe(1);
+    world.tick = TICKS_PER_MONTH;
+
+    stepAnimals(sim, 1);
+
+    expect(world.guests.isAlive(sitter)).toBe(false);
+    expect(world.guests.isAlive(rider)).toBe(true);
+    expect(world.seatOwners.size).toBe(0);
+  });
+
+  it('spooks guests on a herbivore escape and allows recapture without casualties', () => {
+    const { sim } = park({ weak: true });
+    const { world } = sim;
+    const zebra = buy(sim, 0, ZEBRA);
+    layPath(world, row(1, 1, 3));
+    const guest = guestOnPath(sim, 1, 1);
+    const slot = world.guests.idToSlot[guest];
+    const startX = world.guests.cols.x[slot];
+    world.tick = TICKS_PER_MONTH;
+
+    sim.step();
+    expect(world.guests.cols.x[slot]).toBeGreaterThan(startX);
+    expect(world.guests.cols.thought0[slot]).toBe(GuestThought.FrightenedByAnimal);
+    for (let i = 0; i < 160; i++) sim.step();
+    expect(world.guests.isAlive(guest)).toBe(true);
+    expect(world.economy.parkNews.some(({ text }) => /ate.*guest/i.test(text))).toBe(false);
+    world.exhibits = habitat().exhibitIndex;
+    expect(send(sim, { type: 'captureAnimal', animalId: zebra, exhibitId: PEN })).toBe(
+      ZooResult.Ok,
+    );
+  });
+
+  it('keeps guest updates and the RNG identical in ordinary parks even with dormant zoo data', () => {
+    const make = (withAnimal: boolean) => {
+      const { sim } = park({ weak: true });
+      if (withAnimal) {
+        const lion = buy(sim, 0, LION);
+        placeAnimal(sim.world, sim.world.animals.idToSlot[lion], 0, WIDTH);
+      }
+      delete sim.world.scenario.zoo;
+      layPath(sim.world, row(1, 0, 4));
+      guestOnPath(sim, 1, 1);
+      sim.world.tick = TICKS_PER_MONTH;
+      for (let i = 0; i < 128; i++) sim.step();
+      return sim.world;
+    };
+    const ordinary = make(false);
+    const dormant = make(true);
+    expect(dormant.guests.arrays()).toEqual(ordinary.guests.arrays());
+    expect(dormant.rng.state).toEqual(ordinary.rng.state);
+    expect(dormant.economy.parkNews).toEqual(ordinary.economy.parkNews);
   });
 });

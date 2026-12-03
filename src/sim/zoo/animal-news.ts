@@ -7,6 +7,8 @@ export const enum AnimalNews {
   Neglect,
   OldAge,
   Sickness,
+  PreyEaten,
+  GuestEaten,
 }
 
 const NEWS_LIMIT = 32;
@@ -32,6 +34,7 @@ export function recentAnimalIncidentPenalty(world: World): number {
     const kind = (-item.awardId - 1) % NEWS_KIND_SLOTS;
     if (kind === AnimalNews.Escape) penalty += 25;
     if (kind === AnimalNews.Neglect) penalty += 40;
+    if (kind === AnimalNews.GuestEaten) penalty += 150;
   }
   return Math.min(200, penalty);
 }

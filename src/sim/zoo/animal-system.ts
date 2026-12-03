@@ -210,6 +210,7 @@ class AnimalUpdates {
   private readonly welfare: AnimalWelfare;
   private readonly checkedBarriers = new Set<number>();
   private readonly births = new Uint32Array(MAX_ANIMALS);
+  private readonly ready = new Uint32Array(MAX_ANIMALS);
 
   constructor(private readonly world: World) {
     this.movement = new AnimalMovement(world);
@@ -220,29 +221,34 @@ class AnimalUpdates {
     const { world } = this;
     const { animals } = world;
     if (isBoundary(world.tick, TICKS_PER_MONTH)) monthlyUpdate(world, this.checkedBarriers);
-    let birthCount = 0;
-    for (let slot = 0; slot < animals.count;) {
+    let readyCount = 0;
+    for (let slot = 0; slot < animals.count; slot++) {
       const id = animals.slotToId[slot];
-      if ((world.tick + id) % ANIMAL_UPDATE_STRIDE === 0) {
-        const species = SPECIES_BY_ID[animals.cols.species[slot]];
-        if (species) {
-          this.movement.update(slot, id, species);
-          this.welfare.update(slot, id, species);
-          if (animals.cols.health[slot] === 0) {
-            removeAnimal(world, slot, species, false);
-            continue;
-          }
-          const pregnancy = animals.cols.pregnancyTicks[slot];
-          if (pregnancy > 1) animals.cols.pregnancyTicks[slot]--;
-          else if (pregnancy === 1) this.births[birthCount++] = id;
-        }
+      if ((world.tick + id) % ANIMAL_UPDATE_STRIDE === 0) this.ready[readyCount++] = id;
+    }
+    let birthCount = 0;
+    for (let i = 0; i < readyCount; i++) {
+      const id = this.ready[i];
+      let slot = animals.idToSlot[id];
+      if (slot < 0) continue;
+      const species = SPECIES_BY_ID[animals.cols.species[slot]];
+      if (!species) continue;
+      if (this.movement.update(slot, id, species)) slot = animals.idToSlot[id];
+      this.welfare.update(slot, id, species);
+      if (animals.cols.health[slot] === 0) {
+        removeAnimal(world, slot, species, false);
+        continue;
       }
-      slot++;
+      const pregnancy = animals.cols.pregnancyTicks[slot];
+      if (pregnancy > 1) animals.cols.pregnancyTicks[slot]--;
+      else if (pregnancy === 1) this.births[birthCount++] = id;
     }
     // Finish iterating before births can append animals to the current tick's cohort.
     for (let i = 0; i < birthCount; i++) {
       const mother = animals.idToSlot[this.births[i]];
-      advancePregnancy(world, mother, SPECIES_BY_ID[animals.cols.species[mother]]!);
+      if (mother >= 0 && animals.cols.pregnancyTicks[mother] === 1) {
+        advancePregnancy(world, mother, SPECIES_BY_ID[animals.cols.species[mother]]!);
+      }
     }
   }
 }

@@ -15,6 +15,7 @@ export type ZooSpecies = Pick<
   | 'price'
   | 'popularity'
   | 'compatibilityMask'
+  | 'predation'
   | 'diet'
   | 'habitat'
   | 'groupSize'

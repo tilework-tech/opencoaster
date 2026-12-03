@@ -24,6 +24,7 @@ const species = {
   price: 2400,
   popularity: 42,
   compatibilityMask: 1 << 3,
+  predation: 'prey',
   diet: 'herbivore',
   habitat: { tilesPerAnimal: 6, water: [100, 200] },
   groupSize: [1, 4],
@@ -297,6 +298,10 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await shop.getByRole('button', { name: 'Buy', exact: true }).click();
     await shop.getByRole('button', { name: 'Close Buy animal' }).click();
     await expect(enclosure.getByRole('button', { name: /Plains zebra/ })).toBeVisible();
+    await enclosure.getByRole('button', { name: 'Buy animal' }).click();
+    await shop.getByRole('combobox', { name: 'Species' }).selectOption({ label: 'Lion' });
+    await expect(shop.getByRole('status')).toContainText(/Lion can hunt Plains zebra/i);
+    await shop.getByRole('button', { name: 'Close Buy animal' }).click();
     await expect(enclosure.getByText('80% / 55–95%')).toBeVisible();
     const [tileX, tileY] = await tileScreenPoint(page, world, { x: 11, y: 9 });
     const tilePatch = { x: Math.floor(tileX) - 6, y: Math.floor(tileY) - 3, width: 12, height: 6 };
