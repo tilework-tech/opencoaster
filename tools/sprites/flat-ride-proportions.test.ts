@@ -82,6 +82,17 @@ describe('flat-ride art proportions', () => {
       'Top Spin': [5, 9],
       Enterprise: [5, 9],
       'Observation Tower': [8, 14],
+      '3D Cinema': [2, 4],
+      Circus: [3, 5],
+      'Crooked House': [3, 6],
+      'Flying Saucers': [0.5, 2],
+      Dodgems: [1.5, 3],
+      'Launched Freefall': [12, 18],
+      'Roto-Drop': [12, 18],
+      'Magic Carpet': [4, 8],
+      'Motion Simulator': [2.5, 5],
+      'Space Rings': [2, 4],
+      'Swinging Inverter Ship': [6, 10],
     };
     for (const ride of FLAT_RIDES) {
       const target = targets[ride.name];
