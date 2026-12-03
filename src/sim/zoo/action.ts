@@ -5,6 +5,12 @@ export enum ZooResult {
   Disabled,
   NotImplemented,
   PaintRefused,
+  NotFound,
+  Invalid,
+  NotOwned,
+  Blocked,
+  InsufficientFunds,
+  HeightLimit,
 }
 
 export interface ZooActionResult {

@@ -11,6 +11,7 @@ import { economySystem } from '../economy/economy-system';
 import { flatWorld } from '../integration/fixtures';
 import { AnimalFlag } from './animal-store';
 import { animalSystem } from './animal-system';
+import { BarrierId } from './barriers';
 import { ZooResult } from './commands';
 import type { ExhibitIndex } from './exhibits';
 import { SPECIES_BY_ID } from './species';
@@ -266,6 +267,51 @@ describe('zoo animal commands and simulation', () => {
     world.tick = 2 * TICKS_PER_MONTH;
     economySystem.update(world);
     expect(world.economy.parkRating).toBeGreaterThan(withEscape);
+  });
+
+  it('breaches a built exhibit after loading and captures the same animal in a reinforced exhibit', () => {
+    const world = flatWorld(WIDTH, 7, 4);
+    world.scenario.zoo = { enabled: true };
+    const sim = new Simulation(world);
+    const wall = (x: number, y: number, edge: number, barrierId = BarrierId.Concrete) =>
+      expect(send(sim, { type: 'placeBarrier', x, y, edge, barrierId })).toBe(ZooResult.Ok);
+    for (const start of [3, 9]) {
+      for (let x = start; x < start + 3; x++) {
+        // Put the vulnerable edge on the outside tile.
+        if (x === 3) wall(x, 2, 1, BarrierId.Wood);
+        else wall(x, 3, 3);
+        wall(x, 5, 1);
+      }
+      for (let y = 3; y <= 5; y++) {
+        wall(start, y, 2);
+        wall(start + 2, y, 0);
+      }
+    }
+    const weakTile = world.map.index(3, 3);
+    const weak = world.exhibits.exhibitOf(weakTile);
+    const strong = world.exhibits.exhibitOf(world.map.index(9, 3));
+    expect(weak).toBeGreaterThan(0);
+    expect(strong).toBeGreaterThan(0);
+    expect(send(sim, { type: 'buyAnimal', speciesId: FOX, exhibitId: weak })).toBe(ZooResult.Ok);
+    const id = world.feedback.subject;
+    expect(send(sim, { type: 'buyAnimal', speciesId: FOX, exhibitId: strong })).toBe(ZooResult.Ok);
+    const resident = world.feedback.subject;
+    world.tick = TICKS_PER_MONTH;
+    const restored = new Simulation(deserialize(serialize(world)));
+    for (const run of [sim, restored]) {
+      run.step();
+      const { exhibits, map, animals } = run.world;
+      expect(exhibits.isOpen?.(weak)).toBe(true);
+      expect(map.wallAcrossEdge(weakTile, 3, 4)).toBe(false);
+      expect(animals.cols.exhibit[animals.idToSlot[id]]).toBe(0);
+      expect(animals.cols.exhibit[animals.idToSlot[resident]]).toBe(strong);
+      expect(send(run, { type: 'adoptOutAnimal', animalId: resident })).toBe(ZooResult.Ok);
+      expect(send(run, { type: 'captureAnimal', animalId: id, exhibitId: strong })).toBe(
+        ZooResult.Ok,
+      );
+      expect(animals.cols.exhibit[animals.idToSlot[id]]).toBe(strong);
+    }
+    expect(hashWorld(restored.world)).toBe(hashWorld(world));
   });
 
   it('produces the same result for a seed and command sequence without drawing from the park RNG', () => {

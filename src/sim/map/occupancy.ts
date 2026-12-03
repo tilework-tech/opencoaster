@@ -1,6 +1,7 @@
 import { liftLandingLevel } from '../rides/special-courses';
 import type { World } from '../core/world';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
+import { barrierDefinition } from '../zoo/barriers';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { DEFAULT_TOWER_HEIGHT } from '../rides/observation-tower';
 import { PIECES_BY_ID } from '../track/catalog';
@@ -140,13 +141,22 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
             ? `Ride ${map.elData[e] & PATH_ENTRANCE_MARK ? 'entrance' : 'exit'}`
             : isPath
               ? 'Path'
-              : (item?.name ?? (wall ? 'Wall' : 'Scenery')),
+              : (item?.name ??
+                (type === ElementType.Wall ? barrierDefinition(map.elData[e])?.name : undefined) ??
+                (wall ? 'Wall' : 'Scenery')),
         edgeMask: wall ? 1 << (map.elFlags[e] & 3) : undefined,
         levelCrossing: isPath && (map.elFlags[e] & (PathFlag.Queue | PathFlag.Sloped)) === 0,
       });
     }
   }
 
+  return out.concat(rideAndEntranceOccupancies(world));
+}
+
+/** Footprints stored outside the tile-element arrays. */
+export function rideAndEntranceOccupancies(world: World): OccupancyVolume[] {
+  const out: OccupancyVolume[] = [];
+  const map = world.map;
   const track = world.track.pieces;
   const tc = track.cols;
   for (let slot = 0; slot < track.count; slot++) {

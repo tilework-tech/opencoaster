@@ -56,6 +56,8 @@ import { applyEconomyCommand } from '../economy/actions';
 import { applyResearchAction, isUnlocked } from '../research/research';
 
 import { animalSystem } from '../zoo/animal-system';
+import { barrierSystem } from '../zoo/barrier-system';
+import { refreshExhibits } from '../zoo/exhibits';
 import { applyZooCommand } from '../zoo/commands';
 
 /**
@@ -70,6 +72,7 @@ export const SYSTEM_ORDER: readonly System[] = [
   rideQueueSystem,
   vehicleSystem,
   coasterSystem,
+  barrierSystem,
   staffSystem,
   animalSystem,
   guestSystem,
@@ -83,7 +86,7 @@ export const SYSTEM_ORDER: readonly System[] = [
 // Phase 1 parks share the same systems, with guests preceding staff.
 const LEGACY_SYSTEM_ORDER = SYSTEM_ORDER.flatMap((system) => {
   if (system === staffSystem) return [guestSystem, staffSystem];
-  if (system === animalSystem || system === guestSystem) return [];
+  if (system === animalSystem || system === barrierSystem || system === guestSystem) return [];
   return [system];
 });
 
@@ -133,6 +136,7 @@ export class Simulation {
   /** Accepts options for a new world, or an existing world (for example one just deserialised). */
   constructor(opts: WorldOptions | World) {
     this.world = opts instanceof World ? opts : new World(opts);
+    refreshExhibits(this.world);
   }
 
   enqueue(command: Command, complete?: (feedback: CommandFeedback | null) => void): void {
@@ -145,12 +149,20 @@ export class Simulation {
     const w = this.world;
     const commands = this.pending;
     this.pending = [];
+    refreshExhibits(w);
     for (const { command, complete } of commands) {
       const priorFeedback = complete ? { ...w.feedback } : null;
       const mapRevision = w.map.revision;
       const rides = w.rides.count;
       const tracks = w.track.pieces.count;
       this.apply(command);
+      refreshExhibits(
+        w,
+        command.type === 'placeRideEntrance' ||
+          command.type === 'placeRideExit' ||
+          command.type === 'placeTrack' ||
+          command.type === 'removeTrack',
+      );
       if (complete && priorFeedback) {
         const feedback = w.feedback.seq === priorFeedback.seq ? null : { ...w.feedback };
         Object.assign(w.feedback, priorFeedback);
@@ -180,9 +192,12 @@ export class Simulation {
   private apply(c: Command): void {
     const w = this.world;
     switch (c.type) {
-      case 'zoo':
+      case 'zoo': {
+        const version = w.map.pathVersion;
         applyZooCommand(w, c.action);
+        if (w.map.pathVersion !== version) refreshRideQueueConnections(w);
         break;
+      }
       case 'spawnGuests':
         for (let i = 0; i < c.count; i++) if (!spawnGuest(w)) break;
         break;
