@@ -220,7 +220,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
   }, testInfo) => {
     if (backend === 'Canvas2D') {
       test.setTimeout(150_000);
-      await page.setViewportSize({ width: 960, height: 640 });
+      await page.setViewportSize({ width: 1280, height: 640 });
       await page.addInitScript(() => {
         const getContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
