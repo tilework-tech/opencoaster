@@ -20,7 +20,7 @@ import type { GameSpeed } from '../../ui/settings';
 import { DEFAULT_MAP_SIZE, TRACK_STEPS_PER_LEVEL } from '../../sim/core/constants';
 import { SceneryItem } from '../../sim/map/scenery';
 import { CoasterPanel } from '../../ui/coaster-panel';
-import { rideGhostSprites, TrackPreviewOverlay } from '../../ui/track-preview';
+import { TrackPreviewOverlay } from '../../ui/track-preview';
 import { SelectionReveal } from '../tools/selection-reveal';
 import { TrackSelectionOutline } from '../tools/track-selection-outline';
 import { displayOptionEnabled } from '../../ui/display-options';
@@ -171,7 +171,10 @@ export async function bootstrap(): Promise<void> {
       rotateCameraAtCenter(camera, sim.map, direction, viewport, sim.latest ?? undefined);
     },
     rotateConstruction() {
-      return rideSetupState.current.rotatePlacement();
+      return rideSetupState.current.rotateDesign();
+    },
+    adjustConstructionHeight(direction) {
+      return rideSetupState.current.adjustDesignHeight(direction);
     },
     zoom(direction) {
       camera.zoom = stepZoom(camera.zoom, direction);
@@ -531,6 +534,7 @@ export async function bootstrap(): Promise<void> {
     wallDrag: toolController.wallDrag,
     land: landController,
     areaTools,
+    keepPlacementHover: (target) => rideSetupState.current.keepPlacementHover(target),
     setPlacementHover: (hover) => (placementHover = hover),
     setBuildHover: (tile, x, y, shiftKey) => {
       buildHoverTile = tile;
@@ -685,16 +689,14 @@ export async function bootstrap(): Promise<void> {
     }
     coasterPanel.update();
     const spriteGhosts: SpriteGhost[] = [];
-    const rideGhost =
+    const rideGhosts =
       selectedTool === 'ride' &&
       !rideSetupState.current.hasPlacement() &&
       placementHover &&
       sim.map &&
       latest
-        ? rideSetupState.current.createRideGhost(placementHover.tile[0], placementHover.tile[1])
+        ? rideSetupState.current.createRideGhosts(...placementHover.tile)
         : null;
-    if (rideGhost && sim.map)
-      spriteGhosts.push(...rideGhostSprites(rideGhost, sim.map, camera.rotation));
     if (selectedTool === 'scenery' && sceneryItem >= 0 && placementHover && sim.map) {
       const [x, y] = placementHover.tile;
       const rect = canvas.getBoundingClientRect();
@@ -759,7 +761,7 @@ export async function bootstrap(): Promise<void> {
           camera.rotation,
         ),
       );
-    renderer.setSpriteGhosts(spriteGhosts);
+    renderer.setSpriteGhosts(rideGhosts ?? spriteGhosts);
     renderer.setPatrolStaff(selectedTool === 'patrol' ? patrolStaffId : null);
     renderer.setLandOverlay(showsLandOverlay(selectedTool));
     renderer.setPatrolPreview(
