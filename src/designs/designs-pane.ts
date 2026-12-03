@@ -65,7 +65,6 @@ export function designsPane(
   rotate.prepend(icon('rotateRight', 16));
   rotate.setAttribute('aria-keyshortcuts', 'R T');
   controls.append(rotate);
-  ctx.actions.attachDesignControls(controls);
   controls.hidden = true;
   function updateSelection(): void {
     const selected = ctx.currentTool() === 'ride' ? ctx.actions.selectedDesign() : null;
@@ -92,6 +91,7 @@ export function designsPane(
     importer,
     status,
   );
+  ctx.actions.attachDesignControls(controls);
 
   function row(design: TrackDesign, removable: boolean): HTMLElement {
     const ride = RIDE_CATALOG[design.rideType];

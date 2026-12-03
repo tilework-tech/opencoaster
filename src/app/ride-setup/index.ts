@@ -183,15 +183,18 @@ export function createRideSetup(deps: RideSetupDependencies) {
   raiseDesign.addEventListener('click', () => adjustDesignHeight(1));
   designHeightControl.append(lowerDesign, designHeightLabel, raiseDesign);
 
+  const designPickerSelector = '[data-panel="ride-select"]';
   function isDesignControl(target: EventTarget | null): boolean {
-    return target instanceof Element && target.closest('.design-placement-controls') !== null;
+    return target instanceof Element && target.closest(designPickerSelector) !== null;
   }
 
   function attachDesignControls(container: HTMLElement): void {
     container.append(designHeightControl);
-    container.addEventListener('pointerleave', (event) => {
-      if (pendingDesign && !isDesignControl(event.relatedTarget)) rideHoverClear();
-    });
+    container
+      .closest<HTMLElement>(designPickerSelector)
+      ?.addEventListener('pointerleave', (event) => {
+        if (pendingDesign && !isDesignControl(event.relatedTarget)) rideHoverClear();
+      });
   }
   /** The ride whose queue the player is being asked to build; its entrance is highlighted. */
   let queuePromptRideId: number | null = null;

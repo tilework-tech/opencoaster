@@ -121,6 +121,14 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       })
       .toBeGreaterThan(20);
 
+    const picker = page.getByRole('group', { name: 'New attraction', exact: true });
+    await picker.getByText('New attraction', { exact: true }).hover();
+    await expect
+      .poll(async () => changedArea(baseline, await takeShot(page, clip), original), {
+        timeout: 5000,
+      })
+      .toBeGreaterThan(20);
+
     await page.keyboard.press('r');
     await expect
       .poll(async () => changedArea(baseline, await takeShot(page, clip), rotated), {
