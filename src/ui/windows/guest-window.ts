@@ -1,10 +1,15 @@
 import { RIDE_CATALOG } from '../../sim/rides/ride-types';
 import { VoucherKind } from '../../sim/economy/vouchers';
 import { TILE_UNITS } from '../../sim/core/constants';
+import { GuestState } from '../../sim/guests/guest-store';
+import { REST_NAUSEA } from '../../sim/guests/resting';
+import { DRINK_THIRST_LIMIT, FOOD_HUNGER_LIMIT } from '../../sim/guests/shopping';
 import {
   RideInfo,
   RIDE_INFO_STRIDE,
   GUEST_DETAIL_STRIDE,
+  GUEST_TARGET_RIDE_OFFSET,
+  SNAPSHOT_STRIDE,
   CarriedItem,
   guestRowState,
 } from '../../worker/snapshot';
@@ -56,35 +61,71 @@ export interface GuestSummaryRow {
   tileX: number;
   tileY: number;
   rideIds: readonly number[];
+  state?: number;
+  targetRide?: number;
+  needs?: GuestNeeds;
 }
+
+type GuestNeeds = Pick<GuestDetails, 'hunger' | 'thirst' | 'nausea' | 'cash'>;
+type GuestNeed = keyof GuestNeeds;
+
+const NEED_FILTERS: Record<GuestNeed, { label: string; matches(value: number): boolean }> = {
+  hunger: { label: 'Hungry', matches: (value) => value <= FOOD_HUNGER_LIMIT },
+  thirst: { label: 'Thirsty', matches: (value) => value <= DRINK_THIRST_LIMIT },
+  nausea: { label: 'Nauseous', matches: (value) => value >= REST_NAUSEA },
+  cash: { label: 'Low cash (under $5)', matches: (value) => value < 500 },
+};
+
+const RIDE_ACTIVITIES = {
+  recent: 'Recently rode',
+  riding: 'Riding now',
+  queue: 'In queue',
+} as const;
+type RideActivity = keyof typeof RIDE_ACTIVITIES;
 
 export type GuestSummaryFilter =
   | { kind: 'all' }
   | { kind: 'thought'; value: number }
   | { kind: 'location'; x: number; y: number }
-  | { kind: 'ride'; value: number };
+  | { kind: 'ride'; value?: number; activity?: RideActivity }
+  | { kind: 'need'; value: GuestNeed };
 
 export function filterGuestSummary(
   guests: readonly GuestSummaryRow[],
   filter: GuestSummaryFilter,
 ): GuestSummaryRow[] {
   return guests.filter((guest) => {
-    if (guest.id <= 0) return false;
+    if (guest.id < 0) return false;
     if (filter.kind === 'thought') return guest.thought === filter.value;
     if (filter.kind === 'location') return guest.tileX === filter.x && guest.tileY === filter.y;
-    if (filter.kind === 'ride') return guest.rideIds.includes(filter.value);
+    if (filter.kind === 'ride') {
+      if (filter.activity === 'riding' || filter.activity === 'queue') {
+        if (guest.targetRide === undefined || guest.targetRide < 0) return false;
+        if (filter.value !== undefined && guest.targetRide !== filter.value) return false;
+        return filter.activity === 'riding'
+          ? guest.state === GuestState.Riding
+          : guest.state === GuestState.Queuing || guest.state === GuestState.Waiting;
+      }
+      return filter.value === undefined
+        ? guest.rideIds.length > 0
+        : guest.rideIds.includes(filter.value);
+    }
+    if (filter.kind === 'need')
+      return (
+        guest.needs !== undefined && NEED_FILTERS[filter.value].matches(guest.needs[filter.value])
+      );
     return true;
   });
 }
 
 /** A cursor points at the next write, so walking backwards returns newest entries first. */
-export function orderedHistory(cursor: number, ring: readonly number[]): number[] {
+export function orderedHistory(cursor: number, ring: readonly number[], minimumId = 1): number[] {
   if (ring.length === 0) return [];
   const next = ((cursor % ring.length) + ring.length) % ring.length;
   return Array.from(
     { length: ring.length },
     (_, i) => ring[(next + ring.length - 1 - i) % ring.length]!,
-  ).filter((id) => id > 0);
+  ).filter((id) => id >= minimumId);
 }
 
 export function guestDetailsText(details: GuestDetails): string {
@@ -135,6 +176,7 @@ export const GUEST_SUMMARY_TABS: readonly TabSpec[] = [
   { id: 'thought', label: 'By thought', icon: 'thought' },
   { id: 'location', label: 'By location', icon: 'map' },
   { id: 'ride', label: 'By ride', icon: 'rides' },
+  { id: 'need', label: 'By need', icon: 'info' },
 ];
 
 export const GUEST_TABS: readonly TabSpec[] = [
@@ -155,62 +197,89 @@ export function energyFraction(energy: number): number {
   return Math.max(0, Math.min(1, (energy - ENERGY_MIN) / (ENERGY_MAX - ENERGY_MIN)));
 }
 
-function summaryRows(snapshot: Snapshot | null): GuestSummaryRow[] {
+export function guestSummaries(snapshot: Snapshot | null): GuestSummaryRow[] {
   if (!snapshot) return [];
   const count = Math.min(
     snapshot.guests.count,
     snapshot.guestIds.length,
+    Math.floor(snapshot.guests.data.length / SNAPSHOT_STRIDE),
     Math.floor(snapshot.guestDetails.length / GUEST_DETAIL_STRIDE),
   );
   const result: GuestSummaryRow[] = [];
   for (let i = 0; i < count; i++) {
-    const id = snapshot.guestIds[i] ?? 0;
-    const layer = i * 4;
+    const id = snapshot.guestIds[i];
+    const layer = i * SNAPSHOT_STRIDE;
     const details = i * GUEST_DETAIL_STRIDE;
-    const cursor = snapshot.guestDetails[details + 7] ?? 0;
-    const thought = snapshot.guestDetails[details + 8 + ((cursor + 3) & 3)] ?? 0;
+    const data = snapshot.guestDetails;
+    const cursor = data[details + 7];
+    const thought = data[details + 8 + ((cursor + 3) & 3)];
     result.push({
       id,
       thought,
       tileX: Math.floor((snapshot.guests.data[layer] ?? 0) / TILE_UNITS),
       tileY: Math.floor((snapshot.guests.data[layer + 1] ?? 0) / TILE_UNITS),
-      rideIds: Array.from({ length: 4 }, (_, j) => snapshot.guestDetails[details + 13 + j] ?? 0),
+      rideIds: Array.from(data.subarray(details + 13, details + 17)).filter((id) => id >= 0),
+      state: guestRowState(snapshot.guests.data[layer + 3]),
+      targetRide: data[details + GUEST_TARGET_RIDE_OFFSET],
+      needs: {
+        hunger: data[details + 1],
+        thirst: data[details + 2],
+        nausea: data[details + 4],
+        cash: data[details + 6],
+      },
     });
   }
   return result;
 }
 
-function selectedSummary(filter: string, rows: readonly GuestSummaryRow[]): GuestSummaryRow[] {
+function selectedSummary(
+  filter: string,
+  rows: readonly GuestSummaryRow[],
+  rideActivity?: RideActivity,
+): GuestSummaryRow[] {
+  if (rideActivity)
+    return filterGuestSummary(rows, {
+      kind: 'ride',
+      value: filter === 'all' ? undefined : Number(filter.slice(5)),
+      activity: rideActivity,
+    });
   if (filter.startsWith('thought:'))
     return filterGuestSummary(rows, { kind: 'thought', value: Number(filter.slice(8)) });
   if (filter.startsWith('location:')) {
     const [x, y] = filter.slice(9).split(',').map(Number);
     return filterGuestSummary(rows, { kind: 'location', x: x ?? -1, y: y ?? -1 });
   }
-  if (filter.startsWith('ride:'))
-    return filterGuestSummary(rows, { kind: 'ride', value: Number(filter.slice(5)) });
+  if (filter.startsWith('need:')) {
+    const value = filter.slice(5) as GuestNeed;
+    if (Object.hasOwn(NEED_FILTERS, value))
+      return filterGuestSummary(rows, { kind: 'need', value });
+  }
   return filterGuestSummary(rows, { kind: 'all' });
+}
+
+function rideLabel(id: number, type?: number): string {
+  return `${RIDE_CATALOG[type as keyof typeof RIDE_CATALOG]?.name ?? 'Ride'} ${id + 1}`;
 }
 
 function rideName(snapshot: Snapshot, id: number): string {
   for (let i = 0; i < snapshot.rides.count; i++) {
     const offset = i * RIDE_INFO_STRIDE;
     if (snapshot.rideInfo[offset + RideInfo.Id] !== id) continue;
-    const type = snapshot.rideInfo[offset + RideInfo.Type];
-    return `${RIDE_CATALOG[type as keyof typeof RIDE_CATALOG]?.name ?? 'Ride'} ${id + 1}`;
+    return rideLabel(id, snapshot.rideInfo[offset + RideInfo.Type]);
   }
-  return `Ride ${id + 1}`;
+  return rideLabel(id);
 }
 
-/** Park-wide guest list and summaries, with filters by thought, location and ride. */
+function rideHistory(data: Int32Array, offset: number): number[] {
+  return orderedHistory(
+    data[offset + 12],
+    Array.from({ length: 4 }, (_, i) => data[offset + 13 + i] ?? -1),
+    0,
+  );
+}
+
+/** Park-wide guest list and summaries by thought, location, ride history and current needs. */
 export function openGuestWindow(ctx: UiContext): WindowController {
-  const { window: win, created } = ctx.windows.open({
-    id: 'guests',
-    title: 'Guests',
-    kind: 'guest',
-    width: 340,
-    tabs: GUEST_SUMMARY_TABS,
-  });
   const controls = new Map<string, HTMLSelectElement>();
   const optionSignatures = new Map<string, string>();
   const lists = new Map<string, HTMLElement>();
@@ -218,6 +287,15 @@ export function openGuestWindow(ctx: UiContext): WindowController {
   const average = statRow('Average happiness');
   let currentRows: GuestSummaryRow[] = [];
   let currentRideNames = new Map<number, string>();
+  let rideActivity: RideActivity = 'recent';
+  const { window: win, created } = ctx.windows.open({
+    id: 'guests',
+    title: 'Guests',
+    kind: 'guest',
+    width: 340,
+    tabs: GUEST_SUMMARY_TABS,
+    onTab: refreshSummary,
+  });
   if (created) {
     win.body.prepend(average.row);
     for (const tab of GUEST_SUMMARY_TABS) {
@@ -227,91 +305,118 @@ export function openGuestWindow(ctx: UiContext): WindowController {
       const list = element('ul', 'guest-list');
       list.setAttribute('aria-label', 'Guests');
       const count = element('p', 'ui-help', '0 guests');
+      if (tab.id === 'ride') {
+        const activity = element('select', 'guest-filter');
+        activity.setAttribute('aria-label', 'Ride activity');
+        for (const [value, label] of Object.entries(RIDE_ACTIVITIES)) {
+          const option = element('option', '', label);
+          option.value = value;
+          activity.append(option);
+        }
+        activity.addEventListener('change', () => {
+          rideActivity = activity.value as RideActivity;
+          refreshSummary(tab.id);
+        });
+        pane.append(activity);
+      }
       pane.append(control, count, list);
       controls.set(tab.id, control);
       optionSignatures.set(tab.id, '');
       lists.set(tab.id, list);
       counts.set(tab.id, count);
-      control.addEventListener('change', () => refreshSummary(currentRows, currentRideNames));
+      control.addEventListener('change', () => refreshSummary(tab.id));
     }
   }
-  function refreshSummary(
-    rows: readonly GuestSummaryRow[],
-    rideNames: ReadonlyMap<number, string>,
-  ): void {
-    for (const [tab, control] of controls) {
-      const old = control.value;
-      const options: Array<[string, string]> = [['all', 'All guests']];
-      if (tab === 'thought') {
-        for (let thought = 1; thought < THOUGHT_LABELS.length; thought++)
-          options.push([`thought:${thought}`, THOUGHT_LABELS[thought]!]);
-      } else if (tab === 'location') {
-        const locations = new Map<string, string>();
-        for (const row of rows)
-          locations.set(`${row.tileX},${row.tileY}`, `Tile ${row.tileX}, ${row.tileY}`);
-        for (const [key, label] of locations) options.push([`location:${key}`, label]);
-      } else if (tab === 'ride') {
-        const ids = new Set(rows.flatMap((row) => row.rideIds).filter((id) => id > 0));
-        for (const id of ids) options.push([`ride:${id}`, rideNames.get(id) ?? `Ride ${id + 1}`]);
-      }
-      const optionSignature = options.map(([value, label]) => `${value}:${label}`).join('|');
-      if (optionSignatures.get(tab) !== optionSignature) {
-        control.replaceChildren(
-          ...options.map(([value, label]) => {
-            const option = element('option', '', label);
-            option.value = value;
-            return option;
-          }),
-        );
-        optionSignatures.set(tab, optionSignature);
-      }
-      if (options.some(([value]) => value === old)) control.value = old;
-      const matching = selectedSummary(control.value, rows);
-      setText(counts.get(tab)!, `${matching.length} guest${matching.length === 1 ? '' : 's'}`);
-      const list = lists.get(tab)!;
-      const signature = matching.map((guest) => guest.id).join(',');
-      const label = (guest: GuestSummaryRow): string => {
-        const thought =
-          THOUGHT_LABELS[guest.thought] ??
-          (guest.thought ? `Thought ${guest.thought}` : 'No recent thought');
-        return `Guest ${guest.id} · tile ${guest.tileX}, ${guest.tileY} · ${thought}`;
-      };
-      if (list.dataset.signature === signature) {
-        const buttons = list.querySelectorAll<HTMLButtonElement>('.guest-entry');
-        matching.forEach((guest, index) => {
-          const entry = buttons[index];
-          if (entry) entry.textContent = label(guest);
-        });
-        continue;
-      }
-      list.dataset.signature = signature;
-      const buttons = matching.map((guest) => {
-        const line = element('li');
-        const open = button(label(guest), () => ctx.openGuest(guest.id), 'ui-button guest-entry');
-        open.dataset.guestId = String(guest.id);
-        line.append(open);
-        return line;
-      });
-      list.replaceChildren(...buttons);
+  function refreshSummary(tab: string): void {
+    const control = controls.get(tab);
+    if (!control) return;
+    const old = control.value;
+    const options: Array<[string, string]> = [['all', tab === 'ride' ? 'Any ride' : 'All guests']];
+    if (tab === 'thought') {
+      for (let thought = 1; thought < THOUGHT_LABELS.length; thought++)
+        options.push([`thought:${thought}`, THOUGHT_LABELS[thought]!]);
+    } else if (tab === 'location') {
+      const locations = new Map<string, string>();
+      for (const row of currentRows)
+        locations.set(`${row.tileX},${row.tileY}`, `Tile ${row.tileX}, ${row.tileY}`);
+      for (const [key, label] of locations) options.push([`location:${key}`, label]);
+    } else if (tab === 'ride') {
+      for (const [id, name] of currentRideNames) options.push([`ride:${id}`, name]);
+    } else if (tab === 'need') {
+      for (const [need, { label }] of Object.entries(NEED_FILTERS))
+        options.push([`need:${need}`, label]);
     }
+    const optionSignature = options.map(([value, label]) => `${value}:${label}`).join('|');
+    if (optionSignatures.get(tab) !== optionSignature) {
+      control.replaceChildren(
+        ...options.map(([value, label]) => {
+          const option = element('option', '', label);
+          option.value = value;
+          return option;
+        }),
+      );
+      optionSignatures.set(tab, optionSignature);
+    }
+    if (options.some(([value]) => value === old)) control.value = old;
+    const matching = selectedSummary(
+      control.value,
+      currentRows,
+      tab === 'ride' ? rideActivity : undefined,
+    );
+    setText(counts.get(tab)!, `${matching.length} guest${matching.length === 1 ? '' : 's'}`);
+    const list = lists.get(tab)!;
+    const signature = matching.map((guest) => guest.id).join(',');
+    const label = (guest: GuestSummaryRow): string => {
+      const thought =
+        THOUGHT_LABELS[guest.thought] ??
+        (guest.thought ? `Thought ${guest.thought}` : 'No recent thought');
+      return `Guest ${guest.id} · tile ${guest.tileX}, ${guest.tileY} · ${thought}`;
+    };
+    if (list.dataset.signature === signature) {
+      const buttons = list.querySelectorAll<HTMLButtonElement>('.guest-entry');
+      matching.forEach((guest, index) => {
+        const entry = buttons[index];
+        if (entry) setText(entry, label(guest));
+      });
+      return;
+    }
+    list.dataset.signature = signature;
+    const buttons = matching.map((guest) => {
+      const line = element('li');
+      const open = button(label(guest), () => ctx.openGuest(guest.id), 'ui-button guest-entry');
+      open.dataset.guestId = String(guest.id);
+      line.append(open);
+      return line;
+    });
+    list.replaceChildren(...buttons);
   }
   return {
     update(snapshot: Snapshot | null) {
-      const rows = summaryRows(snapshot);
+      const rows = guestSummaries(snapshot);
       currentRows = rows;
       currentRideNames = new Map();
       if (snapshot) {
+        const rideCount = Math.min(
+          snapshot.rides.count,
+          Math.floor(snapshot.rideInfo.length / RIDE_INFO_STRIDE),
+        );
+        for (let i = 0; i < rideCount; i++) {
+          const offset = i * RIDE_INFO_STRIDE;
+          const id = snapshot.rideInfo[offset + RideInfo.Id];
+          currentRideNames.set(id, rideLabel(id, snapshot.rideInfo[offset + RideInfo.Type]));
+        }
+        // A demolished ride can remain in a guest's recent history.
         for (const row of rows)
           for (const id of row.rideIds)
-            if (id > 0 && !currentRideNames.has(id))
-              currentRideNames.set(id, rideName(snapshot, id));
+            if (!currentRideNames.has(id)) currentRideNames.set(id, rideLabel(id));
+        currentRideNames = new Map([...currentRideNames].sort(([a], [b]) => a - b));
       }
       const n = Math.min(rows.length, snapshot?.guests.count ?? 0);
       let sum = 0;
       for (let i = 0; snapshot && i < n; i++)
         sum += snapshot.guestDetails[i * GUEST_DETAIL_STRIDE] ?? 0;
       setText(average.value, n ? String(Math.round(sum / n)) : '-');
-      refreshSummary(rows, currentRideNames);
+      refreshSummary(win.activeTab);
     },
   };
 }
@@ -410,10 +515,7 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
         data[offset + 7] ?? 0,
         Array.from({ length: 4 }, (_, i) => data[offset + 8 + i] ?? 0),
       );
-      const rideIds = orderedHistory(
-        data[offset + 12] ?? 0,
-        Array.from({ length: 4 }, (_, i) => data[offset + 13 + i] ?? 0),
-      );
+      const rideIds = rideHistory(data, offset);
       const nextSignature = `${thoughtsByTime.join(',')}|${rideIds.join(',')}`;
       if (signature !== nextSignature) {
         signature = nextSignature;
@@ -432,7 +534,7 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
 }
 
 function guestRow(snapshot: Snapshot | null, guestId: number): number | null {
-  if (!snapshot || guestId <= 0) return null;
+  if (!snapshot || guestId < 0) return null;
   const count = Math.min(snapshot.guests.count, snapshot.guestIds.length);
   for (let i = 0; i < count; i++) if (snapshot.guestIds[i] === guestId) return i;
   return null;

@@ -1,4 +1,5 @@
 import { hireBoatVariant } from '../sim/rides/boat-hire';
+import { rideColourRgb } from '../sim/rides/ride-colours';
 import { trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { decodeCarPose } from '../worker/car-poses';
@@ -62,6 +63,8 @@ export class CoasterScene {
   private count = 0;
   private readonly rideArt = new Map<number, TrackRideArt>();
   private readonly variants = new Map<number, number>();
+  private readonly trackColours = new Map<number, number>();
+  private readonly vehicleColours = new Map<number, number>();
 
   get length(): number {
     return this.count;
@@ -101,6 +104,12 @@ export class CoasterScene {
     return this.rideArt.has(rideId);
   }
 
+  /** Palette RGB for the item's ride. Separately drawn riders keep their own colours. */
+  colourOf({ rideId, part }: CoasterDrawItem): number {
+    if (part === 'rider') return 0;
+    return (part === 'car' ? this.vehicleColours : this.trackColours).get(rideId) ?? 0;
+  }
+
   /**
    * Builds the draw list. In the underground view, track buried below the ground gets x-ray
    * copies, except in trench tiles, where the cut leaves it in plain view.
@@ -115,6 +124,8 @@ export class CoasterScene {
     this.count = 0;
     this.rideArt.clear();
     this.variants.clear();
+    this.trackColours.clear();
+    this.vehicleColours.clear();
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
       const type = snapshot.rideInfo[o + RideInfo.Type];
@@ -122,6 +133,10 @@ export class CoasterScene {
       const art = trackArtByRide.get(type);
       if (art) {
         this.rideArt.set(id, art);
+        const trackColour = rideColourRgb(snapshot.rideInfo[o + RideInfo.TrackColour]);
+        const vehicleColour = rideColourRgb(snapshot.rideInfo[o + RideInfo.VehicleColour]);
+        if (trackColour) this.trackColours.set(id, trackColour);
+        if (vehicleColour && !art.riderOnFoot) this.vehicleColours.set(id, vehicleColour);
         if (art.variants)
           this.variants.set(id, hireBoatVariant(snapshot.rideInfo[o + RideInfo.Mode]));
       }
