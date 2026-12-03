@@ -31,7 +31,7 @@ Everything runs locally: the simulation is deterministic and runs in a Web Worke
 
 ### What's not there yet
 
-OpenCoaster is a playable game, not a finished remake. The ride catalog is smaller than the games that inspired it, research unlocks rides but not scenery, there are four weather types rather than a full forecast system, and some rating and guest-behaviour formulas are still being tuned. Open gaps are tracked in [docs/mechanics/gap-audit.md](docs/mechanics/gap-audit.md) and [docs/fidelity/](docs/fidelity/).
+OpenCoaster is a playable game, not a finished remake. The ride catalog is smaller than the games that inspired it, research unlocks rides but not scenery, there are four weather types rather than a full forecast system, and some rating and guest-behaviour formulas are still being tuned. Open gaps are tracked in [docs/mechanics/gap-audit.md](docs/mechanics/gap-audit.md) and [docs/fidelity/](docs/fidelity/); the content-parity audit and v1 plan is [docs/v1-rct2-gap-audit.md](docs/v1-rct2-gap-audit.md).
 
 ## Built with Nori Projects
 
