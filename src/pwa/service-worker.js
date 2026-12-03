@@ -2,6 +2,16 @@ const CACHE_NAME = 'opencoaster-static-' + self.__CACHE_VERSION__;
 const PRECACHE_URLS = self.__PRECACHE_URLS__;
 const PRECACHE_CONCURRENCY = 6;
 
+function validResponse(request, response) {
+  if (!response.ok) return false;
+  const path = new URL(request.url).pathname;
+  if (!path.includes('/sprites/')) return true;
+  const contentType = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+  if (path.endsWith('.png')) return contentType === 'image/png';
+  if (path.endsWith('/manifest.json')) return contentType === 'application/json';
+  return true;
+}
+
 /**
  * Downloads the precache list a few files at a time into this build's cache, skipping files a
  * failed earlier attempt already stored, so a retried install fetches only what is missing.
@@ -12,11 +22,13 @@ async function precache() {
   const pending = [];
   for (const url of PRECACHE_URLS) {
     const request = new Request(url, { cache: 'reload' });
-    if (!(await cache.match(request))) pending.push(request);
+    const cached = await cache.match(request);
+    if (!cached || !validResponse(request, cached)) pending.push(request);
   }
   const store = async (request) => {
     const response = await fetch(request);
-    if (!response.ok) throw new Error(`Precache of ${request.url} failed: ${response.status}`);
+    if (!validResponse(request, response))
+      throw new Error(`Precache of ${request.url} failed: ${response.status}`);
     await cache.put(request, response);
   };
   const download = async () => {
@@ -33,7 +45,8 @@ async function precache() {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache().then(() => self.skipWaiting()));
+  // Keep the prior controller and its lazy sprite cache while older park tabs are open.
+  event.waitUntil(precache());
 });
 
 self.addEventListener('activate', (event) => {
@@ -52,7 +65,7 @@ self.addEventListener('activate', (event) => {
 });
 
 async function remember(request, response) {
-  if (!response.ok || response.type !== 'basic') return;
+  if (response.type !== 'basic' || !validResponse(request, response)) return;
   const cache = await caches.open(CACHE_NAME);
   await cache.put(request, response.clone());
 }
@@ -64,7 +77,8 @@ async function freshShell(request) {
     await remember(request, response);
     return response;
   } catch (error) {
-    const cached = (await caches.match(request)) ?? (await caches.match(self.registration.scope));
+    const cache = await caches.open(CACHE_NAME);
+    const cached = (await cache.match(request)) ?? (await cache.match(self.registration.scope));
     if (cached) return cached;
     throw error;
   }
@@ -78,8 +92,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    caches.match(request).then(async (cached) => {
-      if (cached) return cached;
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(request);
+      if (request.cache !== 'reload' && cached && validResponse(request, cached)) return cached;
       const response = await fetch(request);
       await remember(request, response);
       return response;

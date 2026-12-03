@@ -179,7 +179,7 @@ describe('sprite coverage at pixel centres', () => {
 describe('ambiguous samples', () => {
   it('marks pixels whose sample sits on a texel boundary between covered and clear texels', () => {
     // Two texels: clear then covered, drawn 4 px wide from x = 0.5. Pixel centres sample texel
-    // coordinates 0.5, 0.75, 1.0 and 1.25 (half-texel inset), so pixel 2 sits on the boundary.
+    // coordinates 0, 0.5, 1, and 1.5, so pixel 2 sits on the boundary.
     const page: OraclePage = {
       width: 2,
       height: 1,

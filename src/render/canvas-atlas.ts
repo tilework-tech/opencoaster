@@ -1,4 +1,4 @@
-import type { SpritePages } from './sprite-pages';
+import type { PageFrame, PageImage, SpritePages } from './sprite-pages';
 import { spriteAnchorScreenShift } from './ground-anchor';
 
 export type CanvasAtlas = SpritePages;
@@ -122,11 +122,44 @@ export function drawTileTexture(
   y: number,
   tileWidth: number,
   tileHeight: number,
+  cornerLifts?: readonly [number, number, number, number],
 ): boolean {
   const entry = atlas.resolve(key);
   const frame = entry?.frames[frameIndex % (entry?.frames.length || 1)];
   const image = frame && atlas.pageImage(frame.page);
   if (!entry || !frame || !image) return false;
+  if (cornerLifts) {
+    const halfWidth = tileWidth / 2;
+    const halfHeight = tileHeight / 2;
+    const top = [x, y - cornerLifts[0]];
+    const right = [x + halfWidth, y + halfHeight - cornerLifts[1]];
+    const bottom = [x, y + tileHeight - cornerLifts[2]];
+    const left = [x - halfWidth, y + halfHeight - cornerLifts[3]];
+    const { width, height } = frame;
+    drawTextureTriangle(
+      ctx,
+      image,
+      frame,
+      [
+        [0, 0],
+        [width, 0],
+        [0, height],
+      ],
+      [top, right, left],
+    );
+    drawTextureTriangle(
+      ctx,
+      image,
+      frame,
+      [
+        [width, 0],
+        [width, height],
+        [0, height],
+      ],
+      [right, bottom, left],
+    );
+    return true;
+  }
   ctx.save();
   ctx.transform(
     tileWidth / 2 / frame.width,
@@ -150,6 +183,59 @@ export function drawTileTexture(
   );
   ctx.restore();
   return true;
+}
+
+/** Affine-maps a triangle of the atlas frame into the current Canvas2D view. */
+export function drawTextureTriangle(
+  ctx: CanvasRenderingContext2D,
+  image: PageImage,
+  frame: PageFrame,
+  source: readonly [
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+  ],
+  target: readonly [ArrayLike<number>, ArrayLike<number>, ArrayLike<number>],
+): void {
+  const clip = new Path2D();
+  clip.moveTo(target[0][0]!, target[0][1]!);
+  clip.lineTo(target[1][0]!, target[1][1]!);
+  clip.lineTo(target[2][0]!, target[2][1]!);
+  clip.closePath();
+  ctx.save();
+  ctx.clip(clip);
+  ctx.imageSmoothingEnabled = false;
+
+  const [sourceOrigin, sourceX, sourceY] = source;
+  const [targetOrigin, targetX, targetY] = target;
+  const sourceDxX = sourceX[0] - sourceOrigin[0];
+  const sourceDxY = sourceX[1] - sourceOrigin[1];
+  const sourceDyX = sourceY[0] - sourceOrigin[0];
+  const sourceDyY = sourceY[1] - sourceOrigin[1];
+  const determinant = sourceDxX * sourceDyY - sourceDyX * sourceDxY;
+  const targetDxX = targetX[0]! - targetOrigin[0]!;
+  const targetDxY = targetX[1]! - targetOrigin[1]!;
+  const targetDyX = targetY[0]! - targetOrigin[0]!;
+  const targetDyY = targetY[1]! - targetOrigin[1]!;
+  const a = (targetDxX * sourceDyY - targetDyX * sourceDxY) / determinant;
+  const c = (sourceDxX * targetDyX - sourceDyX * targetDxX) / determinant;
+  const b = (targetDxY * sourceDyY - targetDyY * sourceDxY) / determinant;
+  const d = (sourceDxX * targetDyY - sourceDyX * targetDxY) / determinant;
+  const e = targetOrigin[0]! - a * sourceOrigin[0] - c * sourceOrigin[1];
+  const f = targetOrigin[1]! - b * sourceOrigin[0] - d * sourceOrigin[1];
+  ctx.transform(a, b, c, d, e, f);
+  ctx.drawImage(
+    image,
+    frame.x,
+    frame.y,
+    frame.width,
+    frame.height,
+    0,
+    0,
+    frame.width,
+    frame.height,
+  );
+  ctx.restore();
 }
 
 /**

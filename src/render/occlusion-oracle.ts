@@ -83,7 +83,7 @@ export const COVERAGE_ALPHA = 128;
 
 /**
  * Atlas texel a sprite samples at the screen pixel whose centre is (sx, sy), or -1 when the pixel
- * centre is outside the sprite's rectangle. Mirrors the half-texel inset and the fill rule of the
+ * centre is outside the sprite's rectangle. Mirrors the full frame bounds and the fill rule of the
  * WebGL2 renderer.
  */
 export function spriteTexel(
@@ -97,8 +97,9 @@ export function spriteTexel(
   // The GPU fill rule (window y up): a centre on the top edge lies outside, on the bottom inside.
   if (fx < 0 || fx >= 1 || fy <= 0 || fy > 1) return -1;
   const { frame } = sprite;
-  const tx = frame.x + Math.floor(0.5 + fx * (frame.width - 1));
-  const ty = frame.y + Math.floor(0.5 + fy * (frame.height - 1));
+  const tx = frame.x + Math.floor(fx * frame.width);
+  // The atlas is flipped vertically on upload, so a tie picks the preceding source row.
+  const ty = frame.y + Math.ceil(fy * frame.height) - 1;
   return ty * pageWidth + tx;
 }
 
@@ -131,8 +132,8 @@ function texelCovered(page: OraclePage, frame: OracleSprite['frame'], tx: number
  */
 function sampleIsAmbiguous(sprite: OracleSprite, page: OraclePage, sx: number, sy: number) {
   const { frame } = sprite;
-  const u = 0.5 + ((sx - sprite.left) / sprite.width) * (frame.width - 1);
-  const v = 0.5 + ((sy - sprite.top) / sprite.height) * (frame.height - 1);
+  const u = ((sx - sprite.left) / sprite.width) * frame.width;
+  const v = ((sy - sprite.top) / sprite.height) * frame.height;
   const tx = Math.min(frame.width - 1, Math.max(0, Math.floor(u)));
   const ty = Math.min(frame.height - 1, Math.max(0, Math.floor(v)));
   const covered = (x: number, y: number): boolean => texelCovered(page, frame, x, y);

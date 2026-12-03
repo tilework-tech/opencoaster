@@ -2,12 +2,7 @@ import { renderedScenery } from './barrier-art';
 import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
-import {
-  LandMaterial,
-  pathSurfaceAppearance,
-  terrainEdge,
-  terrainMaterial,
-} from '../sim/map/styles';
+import { pathSurfaceAppearance, terrainEdge, terrainMaterial } from '../sim/map/styles';
 import type {
   Camera,
   MapData,
@@ -31,9 +26,9 @@ import {
   drawBoxedSprite,
   drawGhostSprite,
   drawTileTexture,
+  drawTextureTriangle,
 } from './canvas-atlas';
 import { spritePages } from './sprite-pages';
-import type { PageImage, SpriteEntry } from './sprite-pages';
 import { CoasterScene } from './coaster-scene';
 import { TrenchIndex } from './trench-index';
 import { trenchPaintTriangles } from './trench-paint';
@@ -335,6 +330,7 @@ export class Canvas2DRenderer implements Renderer {
     const real = this.ctx;
     const map = this.map;
     if (!real) return;
+    spritePages.start();
     const ctx = this.surface?.context ?? real;
     this.resolveHeldSlots(snapshot);
     this.visibleCount = 0;
@@ -619,35 +615,7 @@ export class Canvas2DRenderer implements Renderer {
         ctx.lineTo(sx - TILE_W / 2 - SEAM * 2, sy + TILE_H / 2 - liftLeft);
         ctx.closePath();
         ctx.fill();
-        if (
-          this.atlas &&
-          (mask === 0 || terrainSurface === 'rock' || material.id >= LandMaterial.Meadow)
-        ) {
-          const texture = () =>
-            drawTileTexture(
-              ctx,
-              this.atlas!,
-              terrainSurfaceSpriteName(terrainSurface),
-              0,
-              sx,
-              sy - lift,
-              TILE_W,
-              TILE_H,
-            );
-          if (mask === 0) texture();
-          else {
-            ctx.save();
-            ctx.beginPath();
-            ctx.moveTo(sx, sy - liftTop);
-            ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - liftRight);
-            ctx.lineTo(sx, sy + TILE_H - liftBottom);
-            ctx.lineTo(sx - TILE_W / 2, sy + TILE_H / 2 - liftLeft);
-            ctx.closePath();
-            ctx.clip();
-            texture();
-            ctx.restore();
-          }
-        }
+        this.drawTerrainTexture(ctx, terrainSurface, sx, sy - lift, mask, cam.rotation);
         if (mask !== 0) {
           const light = terrainLightFactor([
             ((mask >> top) & 1) * 64,
@@ -1056,6 +1024,38 @@ export class Canvas2DRenderer implements Renderer {
     return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${HABITAT_HEATMAP_ALPHA})`;
   }
 
+  private drawTerrainTexture(
+    ctx: CanvasRenderingContext2D,
+    surface: TerrainSurface,
+    x: number,
+    y: number,
+    mask: number,
+    rotation: number,
+  ): void {
+    if (!this.atlas) return;
+    const top = (4 - rotation) & 3;
+    const cornerLifts =
+      mask === 0 || mask === 15
+        ? undefined
+        : ([
+            ((mask >> top) & 1) * Z_PIXELS,
+            ((mask >> ((top + 1) & 3)) & 1) * Z_PIXELS,
+            ((mask >> ((top + 2) & 3)) & 1) * Z_PIXELS,
+            ((mask >> ((top + 3) & 3)) & 1) * Z_PIXELS,
+          ] as const);
+    drawTileTexture(
+      ctx,
+      this.atlas,
+      terrainSurfaceSpriteName(surface),
+      0,
+      x,
+      mask === 15 ? y - Z_PIXELS : y,
+      TILE_W,
+      TILE_H,
+      cornerLifts,
+    );
+  }
+
   private drawTerrainOccluder(
     ctx: CanvasRenderingContext2D,
     map: MapData,
@@ -1094,26 +1094,7 @@ export class Canvas2DRenderer implements Renderer {
       SURFACE_COLORS[map.surface[index]!] ??
       terrainMaterial(terrainTileAppearance(map, index)).color;
     ctx.fill();
-    if (
-      this.atlas &&
-      (mask === 0 ||
-        surface === 'rock' ||
-        terrainMaterial(terrainTileAppearance(map, index)).id >= LandMaterial.Meadow)
-    ) {
-      ctx.save();
-      ctx.clip();
-      drawTileTexture(
-        ctx,
-        this.atlas,
-        terrainSurfaceSpriteName(surface),
-        0,
-        sx,
-        sy - lift,
-        TILE_W,
-        TILE_H,
-      );
-      ctx.restore();
-    }
+    this.drawTerrainTexture(ctx, surface, sx, sy - lift, mask, cam.rotation);
     const habitatFill = this.habitatFillFor(map, index);
     if (habitatFill) {
       ctx.fillStyle = habitatFill;
@@ -1191,7 +1172,7 @@ export class Canvas2DRenderer implements Renderer {
       if (frame && image) {
         ctx.clip();
         ctx.imageSmoothingEnabled = false;
-        this.drawCliffTextureTriangle(
+        drawTextureTriangle(
           ctx,
           image,
           frame,
@@ -1202,7 +1183,7 @@ export class Canvas2DRenderer implements Renderer {
           ],
           [start!, end!, startBottom!],
         );
-        this.drawCliffTextureTriangle(
+        drawTextureTriangle(
           ctx,
           image,
           frame,
@@ -1220,58 +1201,6 @@ export class Canvas2DRenderer implements Renderer {
       }
       ctx.restore();
     }
-  }
-
-  private drawCliffTextureTriangle(
-    ctx: CanvasRenderingContext2D,
-    image: PageImage,
-    frame: SpriteEntry['frames'][number],
-    source: readonly [
-      readonly [number, number],
-      readonly [number, number],
-      readonly [number, number],
-    ],
-    target: readonly [Float64Array, Float64Array, Float64Array],
-  ): void {
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(target[0]![0]!, target[0]![1]!);
-    ctx.lineTo(target[1]![0]!, target[1]![1]!);
-    ctx.lineTo(target[2]![0]!, target[2]![1]!);
-    ctx.closePath();
-    ctx.clip();
-    ctx.imageSmoothingEnabled = false;
-
-    const [sourceOrigin, sourceX, sourceY] = source;
-    const [targetOrigin, targetX, targetY] = target;
-    const sourceDxX = sourceX[0] - sourceOrigin[0];
-    const sourceDxY = sourceX[1] - sourceOrigin[1];
-    const sourceDyX = sourceY[0] - sourceOrigin[0];
-    const sourceDyY = sourceY[1] - sourceOrigin[1];
-    const determinant = sourceDxX * sourceDyY - sourceDyX * sourceDxY;
-    const targetDxX = targetX[0]! - targetOrigin[0]!;
-    const targetDxY = targetX[1]! - targetOrigin[1]!;
-    const targetDyX = targetY[0]! - targetOrigin[0]!;
-    const targetDyY = targetY[1]! - targetOrigin[1]!;
-    const a = (targetDxX * sourceDyY - targetDyX * sourceDxY) / determinant;
-    const c = (sourceDxX * targetDyX - sourceDyX * targetDxX) / determinant;
-    const b = (targetDxY * sourceDyY - targetDyY * sourceDxY) / determinant;
-    const d = (sourceDxX * targetDyY - sourceDyX * targetDxY) / determinant;
-    const e = targetOrigin[0]! - a * sourceOrigin[0] - c * sourceOrigin[1];
-    const f = targetOrigin[1]! - b * sourceOrigin[0] - d * sourceOrigin[1];
-    ctx.transform(a, b, c, d, e, f);
-    ctx.drawImage(
-      image,
-      frame.x,
-      frame.y,
-      frame.width,
-      frame.height,
-      0,
-      0,
-      frame.width,
-      frame.height,
-    );
-    ctx.restore();
   }
 
   private drawPathAddition(
