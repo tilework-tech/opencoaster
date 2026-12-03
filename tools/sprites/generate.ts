@@ -1,3 +1,4 @@
+import { COASTER_FAMILIES } from '../../src/render/coaster-art';
 import { alignFrames, writeSpriteDef } from './output';
 import type { SpriteDef } from './output';
 import { TILE_W, renderMesh } from './raster';
@@ -301,8 +302,7 @@ function stationSprites(): SpriteDef[] {
   const combinations: { category: RideCategory; family: string }[] = [];
   for (const category of STATION_CATEGORIES) {
     if (category === 'coaster') {
-      for (const family of ['wood', 'steel', 'junior', 'mouse'])
-        combinations.push({ category, family });
+      for (const family of COASTER_FAMILIES) combinations.push({ category, family });
     } else combinations.push({ category, family: '' });
   }
   for (const { category, family } of combinations) {
