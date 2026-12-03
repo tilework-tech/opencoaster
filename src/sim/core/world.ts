@@ -58,8 +58,8 @@ export class World {
   readonly animals = new AnimalStore();
   exhibits: ExhibitIndex = EMPTY_EXHIBIT_INDEX;
   /** Static species definitions supplied by the animal catalog, keyed by saved species ID. */
-  readonly exhibitMetadata = new ExhibitMetadataStore();
   zooSpecies: Readonly<Partial<Record<number, Pick<SpeciesDef, 'popularity'>>>> = SPECIES_BY_ID;
+  readonly exhibitMetadata = new ExhibitMetadataStore();
   /** Player-given staff names by stable staff id; not simulated, saved with the game. */
   readonly staffNames = new Map<number, string>();
   /** Per-tile grass overgrowth and flower-bed state (see staff/grounds.ts). */
