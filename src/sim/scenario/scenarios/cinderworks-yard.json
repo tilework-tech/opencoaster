@@ -1,0 +1,361 @@
+{
+  "id": "cinderworks-yard",
+  "name": "Cinderworks Yard",
+  "category": "expert",
+  "climate": "warm",
+  "description": "An old foundry yard turned fairground, bought with expensive money. Grow the park to a value of $8,104 by the end of year three.",
+  "landscape": "Packed cinder ground between brick sheds and a cooling pond.",
+  "challenge": "Interest is steep, the loan ceiling is low and the rating is judged harshly. Nothing may be built taller than the old chimneys.",
+  "seed": 3303,
+  "map": {
+    "width": 72,
+    "height": 72
+  },
+  "finance": {
+    "startingCash": 3000000,
+    "startingLoan": 2500000,
+    "maxLoan": 4500000,
+    "annualInterestBps": 1400
+  },
+  "difficultRating": true,
+  "pricing": {
+    "mode": "admission",
+    "admissionPrice": 300
+  },
+  "research": {
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28, 259, 301],
+    "inventions": [
+      {
+        "itemId": 4,
+        "category": 3,
+        "workUnits": 360
+      },
+      {
+        "itemId": 67036,
+        "category": 6,
+        "workUnits": 420
+      },
+      {
+        "itemId": 10,
+        "category": 2,
+        "workUnits": 630
+      },
+      {
+        "itemId": 11,
+        "category": 3,
+        "workUnits": 675
+      },
+      {
+        "itemId": 13,
+        "category": 3,
+        "workUnits": 765
+      },
+      {
+        "itemId": 14,
+        "category": 3,
+        "workUnits": 810
+      },
+      {
+        "itemId": 15,
+        "category": 3,
+        "workUnits": 855
+      },
+      {
+        "itemId": 16,
+        "category": 4,
+        "workUnits": 900
+      },
+      {
+        "itemId": 17,
+        "category": 4,
+        "workUnits": 945
+      },
+      {
+        "itemId": 67136,
+        "category": 6,
+        "workUnits": 960
+      },
+      {
+        "itemId": 18,
+        "category": 0,
+        "workUnits": 990
+      },
+      {
+        "itemId": 19,
+        "category": 0,
+        "workUnits": 1035
+      },
+      {
+        "itemId": 20,
+        "category": 0,
+        "workUnits": 1080
+      },
+      {
+        "itemId": 21,
+        "category": 2,
+        "workUnits": 1125
+      },
+      {
+        "itemId": 22,
+        "category": 2,
+        "workUnits": 1170
+      },
+      {
+        "itemId": 23,
+        "category": 1,
+        "workUnits": 1215
+      },
+      {
+        "itemId": 24,
+        "category": 5,
+        "workUnits": 1260
+      },
+      {
+        "itemId": 29,
+        "category": 5,
+        "workUnits": 1485
+      },
+      {
+        "itemId": 30,
+        "category": 5,
+        "workUnits": 1530
+      },
+      {
+        "itemId": 31,
+        "category": 5,
+        "workUnits": 1575
+      },
+      {
+        "itemId": 32,
+        "category": 5,
+        "workUnits": 1620
+      },
+      {
+        "itemId": 300,
+        "category": 5,
+        "workUnits": 1665
+      },
+      {
+        "itemId": 200,
+        "category": 3,
+        "workUnits": 1665
+      },
+      {
+        "itemId": 201,
+        "category": 1,
+        "workUnits": 1710
+      },
+      {
+        "itemId": 302,
+        "category": 5,
+        "workUnits": 1755
+      },
+      {
+        "itemId": 202,
+        "category": 1,
+        "workUnits": 1755
+      },
+      {
+        "itemId": 316,
+        "category": 5,
+        "workUnits": 1800
+      },
+      {
+        "itemId": 203,
+        "category": 1,
+        "workUnits": 1800
+      },
+      {
+        "itemId": 319,
+        "category": 5,
+        "workUnits": 1845
+      },
+      {
+        "itemId": 204,
+        "category": 1,
+        "workUnits": 1845
+      },
+      {
+        "itemId": 305,
+        "category": 5,
+        "workUnits": 1890
+      },
+      {
+        "itemId": 205,
+        "category": 3,
+        "workUnits": 1890
+      },
+      {
+        "itemId": 325,
+        "category": 5,
+        "workUnits": 1935
+      },
+      {
+        "itemId": 206,
+        "category": 3,
+        "workUnits": 1935
+      },
+      {
+        "itemId": 303,
+        "category": 5,
+        "workUnits": 1980
+      },
+      {
+        "itemId": 207,
+        "category": 3,
+        "workUnits": 1980
+      },
+      {
+        "itemId": 317,
+        "category": 5,
+        "workUnits": 2025
+      },
+      {
+        "itemId": 208,
+        "category": 3,
+        "workUnits": 2025
+      },
+      {
+        "itemId": 324,
+        "category": 5,
+        "workUnits": 2070
+      },
+      {
+        "itemId": 209,
+        "category": 1,
+        "workUnits": 2070
+      },
+      {
+        "itemId": 318,
+        "category": 5,
+        "workUnits": 2115
+      },
+      {
+        "itemId": 210,
+        "category": 3,
+        "workUnits": 2115
+      },
+      {
+        "itemId": 308,
+        "category": 5,
+        "workUnits": 2160
+      },
+      {
+        "itemId": 211,
+        "category": 1,
+        "workUnits": 2160
+      },
+      {
+        "itemId": 323,
+        "category": 5,
+        "workUnits": 2205
+      },
+      {
+        "itemId": 306,
+        "category": 5,
+        "workUnits": 2250
+      },
+      {
+        "itemId": 307,
+        "category": 5,
+        "workUnits": 2295
+      },
+      {
+        "itemId": 304,
+        "category": 5,
+        "workUnits": 2340
+      },
+      {
+        "itemId": 320,
+        "category": 5,
+        "workUnits": 2385
+      },
+      {
+        "itemId": 309,
+        "category": 5,
+        "workUnits": 2430
+      },
+      {
+        "itemId": 310,
+        "category": 5,
+        "workUnits": 2475
+      },
+      {
+        "itemId": 311,
+        "category": 5,
+        "workUnits": 2520
+      },
+      {
+        "itemId": 312,
+        "category": 5,
+        "workUnits": 2565
+      },
+      {
+        "itemId": 313,
+        "category": 5,
+        "workUnits": 2610
+      },
+      {
+        "itemId": 314,
+        "category": 5,
+        "workUnits": 2655
+      },
+      {
+        "itemId": 315,
+        "category": 5,
+        "workUnits": 2700
+      },
+      {
+        "itemId": 321,
+        "category": 5,
+        "workUnits": 2745
+      },
+      {
+        "itemId": 322,
+        "category": 5,
+        "workUnits": 2790
+      }
+    ]
+  },
+  "entrance": {
+    "side": "west",
+    "length": 4
+  },
+  "terrain": {
+    "seaLevel": 3,
+    "baseLevel": 6,
+    "relief": 2,
+    "cell": 7,
+    "surface": "dirt",
+    "buildLevel": 6,
+    "buildLength": 30,
+    "buildWidth": 25,
+    "lakes": [
+      {
+        "x": 80,
+        "y": 80,
+        "rx": 6,
+        "ry": 6,
+        "depth": 2
+      }
+    ],
+    "hills": []
+  },
+  "land": {
+    "ownedMarginPercent": 20,
+    "saleMarginPercent": 2
+  },
+  "trees": {
+    "count": 40,
+    "groves": 3,
+    "species": ["birch", "oak"]
+  },
+  "objective": {
+    "kind": "parkValueByDate",
+    "target": 810400,
+    "byYear": 3
+  },
+  "restrictions": {
+    "maxConstructionHeight": 32
+  }
+}

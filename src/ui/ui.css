@@ -583,7 +583,8 @@
 }
 .scenery-groups[hidden],
 .scenery-piece-option[hidden],
-.station-style-row[hidden] {
+.station-style-row[hidden],
+.ride-music-row[hidden] {
   display: none;
 }
 
@@ -2104,4 +2105,17 @@
   .coaster-panel select {
     min-height: 40px;
   }
+}
+
+.design-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 4px 0;
+}
+
+.design-meta {
+  font-size: 0.85em;
+  opacity: 0.85;
 }

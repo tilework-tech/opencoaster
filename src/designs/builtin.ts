@@ -1,0 +1,96 @@
+import { RideType } from '../sim/rides/ride-types';
+import { PieceMode } from '../sim/track/track-types';
+import type { DesignPiece, TrackDesign } from './format';
+
+/**
+ * Reads a circuit written as space-separated piece names; `:lift` marks a chain lift. Built-in
+ * circuits never dip below their station, so they fit on any buildable ground.
+ */
+function circuit(text: string): DesignPiece[] {
+  return text
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((token) => {
+      const [piece, mode] = token.split(':');
+      return { piece: piece!, mode: mode === 'lift' ? PieceMode.ChainLift : PieceMode.Normal };
+    });
+}
+
+const mirror = (pieces: DesignPiece[]): DesignPiece[] =>
+  pieces.map(({ piece, mode }) => ({
+    piece: piece.replace(/Left|Right/g, (side) => (side === 'Left' ? 'Right' : 'Left')),
+    mode,
+  }));
+
+const GARDEN_LOOP = circuit(`
+  station flatToUp25:lift up25:lift up25ToFlat:lift smallRight flat smallRight
+  flatToDown25 down25 down25ToFlat flat smallRight flat smallRight
+`);
+
+/** Original starter blueprints offered in the New Ride window's Designs tab. */
+export const BUILTIN_DESIGNS: readonly TrackDesign[] = [
+  { name: 'Garden Loop', rideType: RideType.WoodenCoaster, pieces: GARDEN_LOOP },
+  {
+    name: 'River Bend Run',
+    rideType: RideType.WoodenCoaster,
+    pieces: circuit(`
+      station flatToUp25:lift up25:lift up25ToFlat:lift flat smallRight mediumRight mediumLeft
+      smallRight flatToDown25 down25 down25ToFlat mediumRight mediumRight smallLeft smallRight
+    `),
+  },
+  {
+    name: 'Switchback Hollow',
+    rideType: RideType.WoodenCoaster,
+    pieces: circuit(`
+      station smallRight flatToUp25:lift up25:lift up25:lift up25ToFlat:lift mediumRight sBendLeft
+      flatToDown25 down25 down25ToFlat smallRight mediumRight mediumLeft mediumRight
+      flatToDown25 down25ToFlat
+    `),
+  },
+  {
+    name: 'Meadow Hopper',
+    rideType: RideType.JuniorRollerCoaster,
+    pieces: circuit(`
+      station station flatToUp25:lift up25ToFlat:lift flat mediumRight flat flat mediumRight
+      flatToDown25 down25ToFlat flat flat flat mediumRight flat flat mediumRight
+    `),
+  },
+  { name: 'Pocket Coil', rideType: RideType.JuniorRollerCoaster, pieces: mirror(GARDEN_LOOP) },
+  {
+    name: 'Mill Race Mouse',
+    rideType: RideType.WildMouseCoaster,
+    pieces: circuit(`
+      station flatToUp25:lift up25:lift up25:lift up25ToFlat:lift smallRight flat flat smallRight
+      flat flatToDown25 down25 down25ToFlat flat smallRight flatToDown25 down25ToFlat smallRight
+    `),
+  },
+  {
+    name: 'Corkscrew Cove',
+    rideType: RideType.SteelLoopingCoaster,
+    pieces: circuit(`
+      station station flatToUp25:lift up25:lift up25:lift up25ToFlat:lift flat flat flat
+      smallRight flat flat smallRight
+      flatToDown25 down25 down25 down25ToFlat corkscrewRight smallRight flat flat smallRight
+    `),
+  },
+  {
+    name: 'Twin Loop Lagoon',
+    rideType: RideType.SteelLoopingCoaster,
+    pieces: circuit(`
+      station station flatToUp25:lift up25:lift up25:lift up25:lift up25ToFlat:lift flat
+      mediumRight flat flat mediumRight
+      flatToDown25 down25 down25 down25 down25ToFlat verticalLoopRight verticalLoopLeft flat
+      mediumRight flat flat mediumRight
+    `),
+  },
+  {
+    name: 'Sky Sprint',
+    rideType: RideType.SteelLoopingCoaster,
+    pieces: circuit(`
+      station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift up25ToFlat:lift flat
+      mediumRight flat flat mediumRight
+      flatToDown25 down25ToDown60 down60 down60ToDown25 down25ToFlat flat flat flat
+      mediumRight flat flat mediumRight
+    `),
+  },
+];

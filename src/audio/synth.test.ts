@@ -6,6 +6,8 @@ import {
   renderRain,
   rideMusicStyle,
 } from './synth';
+import type { MusicStyle } from './synth';
+import { RIDE_MUSIC_STYLES } from '../sim/rides/ride-music';
 
 const RATE = 16_000;
 
@@ -94,5 +96,63 @@ describe('ride and park music loops', () => {
     expect(rideMusicStyle('thrill')).toBe('upbeat');
     expect(rideMusicStyle('coaster')).toBe('upbeat');
     expect(rideMusicStyle(undefined)).toBe('upbeat');
+  });
+
+  it('maps an explicitly chosen ride style past the category default', () => {
+    expect(rideMusicStyle('gentle', 0)).toBe('organ');
+    expect(rideMusicStyle('gentle', 2)).toBe('upbeat');
+    expect(rideMusicStyle('coaster', 1)).toBe('organ');
+    expect(rideMusicStyle('coaster', 11)).toBe(RIDE_MUSIC_STYLES[11]!.key);
+    expect(rideMusicStyle('gentle', 200)).toBe('organ');
+  });
+});
+
+describe('selectable ride music styles', () => {
+  const styles = RIDE_MUSIC_STYLES.filter((style) => style.id > 0).map(
+    (style) => style.key as MusicStyle,
+  );
+  const loops = new Map(styles.map((style) => [style, renderMusicLoop(style, RATE)]));
+
+  it('renders every style as a peak-limited whole number of bars no longer than twelve seconds, deterministically', () => {
+    for (const style of styles) {
+      const loop = loops.get(style)!;
+      expect(loop, style).toHaveLength(musicLoopLength(style, RATE));
+      expect(loop.length / RATE, style).toBeLessThanOrEqual(12);
+      expect(loop.every(Number.isFinite), style).toBe(true);
+      expect(
+        loop.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0),
+        style,
+      ).toBeCloseTo(0.5, 5);
+    }
+    for (const style of [styles[2]!, styles[7]!, styles[13]!])
+      expect(renderMusicLoop(style, RATE), style).toEqual(loops.get(style));
+  });
+
+  it('loops every style without a click at the seam', () => {
+    for (const style of styles) {
+      const { seam, largestInside } = seamStep(loops.get(style)!);
+      expect(seam, style).toBeLessThanOrEqual(largestInside);
+    }
+  });
+
+  it('plays audible music in every style', () => {
+    for (const style of styles) {
+      const loop = loops.get(style)!;
+      const rms = Math.sqrt(loop.reduce((sum, x) => sum + x * x, 0) / loop.length);
+      expect(rms, style).toBeGreaterThan(0.05);
+    }
+  });
+
+  it('sounds different in every style', () => {
+    for (let a = 0; a < styles.length; a++) {
+      for (let b = a + 1; b < styles.length; b++) {
+        const first = loops.get(styles[a]!)!;
+        const second = loops.get(styles[b]!)!;
+        const n = Math.min(first.length, second.length);
+        let difference = 0;
+        for (let i = 0; i < n; i++) difference += Math.abs(first[i]! - second[i]!);
+        expect(difference / n, `${styles[a]} vs ${styles[b]}`).toBeGreaterThan(0.02);
+      }
+    }
   });
 });

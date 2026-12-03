@@ -81,7 +81,8 @@ function validRide(world: World, rideId: number): boolean {
   );
 }
 
-function modeAllowed(flags: number, mode: number): boolean {
+/** Whether a piece with these flags can run in `mode`. */
+export function modeAllowed(flags: number, mode: number): boolean {
   switch (mode) {
     case PieceMode.Normal:
       return true;

@@ -8,6 +8,7 @@ import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
 import { spritePages } from '../../render/sprite-pages';
 import { drawRidePreview } from '../ride-preview';
+import { designsPane } from '../../designs/designs-pane';
 
 export interface RideTab extends TabSpec {
   categories: readonly RideCategory[];
@@ -24,6 +25,7 @@ export const RIDE_TABS: readonly RideTab[] = [
 
 export const NEW_RIDE_TABS: readonly TabSpec[] = [
   ...RIDE_TABS,
+  { id: 'designs', label: 'Designs', icon: 'loop' },
   { id: 'research', label: 'Research', icon: 'research' },
 ];
 
@@ -63,6 +65,9 @@ export function rideIcon(type: number): IconName {
   return RIDE_ICONS[type as RideType] ?? 'rides';
 }
 
+/** The Designs tab of each open New Ride window. */
+const paneControllers = new WeakMap<HTMLElement, ReturnType<typeof designsPane>>();
+
 /**
  * The "new ride" window: category tabs of ride and stall cards. Picking one arms the Ride tool.
  * A card is offered only once research has unlocked its ride type, as the snapshot reports it.
@@ -78,7 +83,10 @@ export function openRideSelect(ctx: UiContext): WindowController {
       if (ctx.currentTool() === 'ride') ctx.chooseTool('select');
     },
   });
+  let designs = created ? null : paneControllers.get(win.root);
   if (created) {
+    designs = designsPane(win.pane('designs'), ctx);
+    paneControllers.set(win.root, designs);
     for (const tab of RIDE_TABS) {
       const pane = win.pane(tab.id);
       pane.append(
@@ -140,6 +148,7 @@ export function openRideSelect(ctx: UiContext): WindowController {
   return {
     update(snapshot) {
       if (!snapshot) return;
+      designs?.update(snapshot);
       const unlocked = snapshot.research.unlockedRides;
       for (const card of win.root.querySelectorAll<HTMLElement>('[data-ride-type]')) {
         card.hidden = unlocked[Number(card.dataset.rideType)] !== 1;

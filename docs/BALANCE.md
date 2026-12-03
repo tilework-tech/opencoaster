@@ -352,11 +352,11 @@ The intervening rebased runs before the final litter calibration ended at 261 gu
 
 ## Scenario win rates
 
-`pnpm balance -- --scenario <id|all> [--seeds 12] [--jobs N] [--trace]` plays every shipped park other than the starter with a scripted strategy ([bench/strategy](../bench/strategy)) over seeds 1 to 12 and prints the wins and each seed's final guests, rating, cash, loan and park value. The seed changes the generated terrain, trees, guest rolls and breakdowns; the apron in front of the gate is flat in every seed, so one script fits all of them. For this balance sweep, the harness unlocks the ride catalog before play so the results isolate park and economy tuning from research pacing; normal scenario commands enforce each scenario's research state. A full 12-seed run of all ten parks takes about 50 minutes on one core.
+`pnpm balance -- --scenario <id|all> [--seeds 12] [--jobs N] [--trace]` plays every shipped park other than the starter with a scripted strategy ([bench/strategy](../bench/strategy)) over seeds 1 to 12 and prints the wins and each seed's final guests, rating, cash, loan and park value. The seed changes the generated terrain, trees, guest rolls and breakdowns; the apron in front of the gate is flat in every seed, so one script fits all of them. For this balance sweep, the harness unlocks the ride catalog before play so the results isolate park and economy tuning from research pacing; normal scenario commands enforce each scenario's research state. The table below predates the W8 parks, which are reported separately (see [W8 parks](#w8-parks-6-seed-sweep)).
 
 Terrain and tree layout were revised so each park's ground matches its theme and trees are placed by species (see [scenario docs](../src/sim/scenario/docs.md)). The table below is the 12-seed run after the low-start rating calibration. The balance harness unlocks rides before play so results isolate park and economy tuning from research pacing; normal scenario commands enforce research unlocks.
 
-The scripts play a competent but imperfect player. All build gate-relative: a spine path inward from the gate with one ride or stall per row and side, a queue with bins, an exit path with bins, and coasters on reserved pads at the far end. Bins on every queue and exit path matter more than staffing: with bins only on the spine the same parks sat at 200 to 400 litter and a rating near 300, with bins everywhere litter averages under 10 and the rating stays above 700. Handymen are hired at one per two rides and stalls and mechanics at one per three attractions. Expert and Challenging scripts add per-seed hesitation (skipped build decisions and a late start), so their win rates reflect timing luck as well as terrain; Beginner scripts do not hesitate.
+The scripts play a competent but imperfect player. All build gate-relative: a spine path inward from the gate with one ride or stall per row and side, a queue with bins, an exit path with bins, and coasters on reserved pads at the far end. Bins on every queue and exit path matter more than staffing: with bins only on the spine the same parks sat at 200 to 400 litter and a rating near 300, with bins everywhere litter averages under 10 and the rating stays above 700. Handymen are hired at one per two rides and stalls and mechanics at one per three attractions. Some scripts, mostly Expert and Challenging ones, add per-seed hesitation (skipped build decisions and a late start), so their win rates reflect timing luck as well as terrain; Beginner scripts do not hesitate.
 
 | Park                 | Tab         | Objective                                                   | Wins  | Value at the deadline, seeds 1-12        |
 | -------------------- | ----------- | ----------------------------------------------------------- | ----- | ---------------------------------------- |
@@ -377,6 +377,25 @@ Notes on reading the table:
 - Wins are counted at the deadline over seeds 1 to 12 (`pnpm balance -- --scenario all --seeds 12 --jobs 6`) on the RCT2 park rating, guest generation and ride rating model, after the hard park remixes and shop items (save v39). See [Retune after RCT2 ratings and guest generation](#retune-after-rct2-ratings-and-guest-generation) for how the targets were placed; older sections below record earlier models and their numbers.
 - Open Grounds has no in-game objective to win. The harness counts a run as healthy when, after four years, the park is solvent, rated 600 or more and holds 200 or more guests; it passes 12/12 and is a sanity check, not a difficulty target.
 - Copper Ridge, Glacier Point, Tidewater Docks and Mossgrove Isle keep the objectives set for their site plans ([Hard park remixes](#hard-park-remixes)); their win rates under the RCT2 model match the remix measurements, so they were not retuned. Mossgrove Isle stays at 1/12, as recorded there.
+
+### W8 parks (6-seed sweep)
+
+The W8 parks (Willow Creek Commons, Puffin Point Pier, Saltmarsh Flats, Ember Canyon, Quillwater Basin, Frostfall Summit, Basalt Reach, Cinderworks Yard, Hollow Oak County Show and Kingsmere Pleasure Gardens) are played by growth strategies in [bench/strategy/strategies.ts](../bench/strategy/strategies.ts) over seeds 1 to 6 (`pnpm balance -- --scenario <id> --seeds 6`).
+
+| Park                       | Tab         | Objective                                                   | Wins | Value at the deadline, seeds 1-6           |
+| -------------------------- | ----------- | ----------------------------------------------------------- | ---- | ------------------------------------------ |
+| Willow Creek Commons       | Beginner    | 763 guests, rating 860+, by end of year 2                   | 5/6  | 761-805 guests, rating 886-899             |
+| Puffin Point Pier          | Beginner    | park value $8,989 by end of year 3                          | 5/6  | $8,953-$9,423                              |
+| Saltmarsh Flats            | Challenging | $936 a month food and drink profit by end of year 3         | 4/6  | $729-$1,017                                |
+| Ember Canyon               | Challenging | 832 guests and rating 945 by end of year 3                  | 4/6  | 831-960 guests, rating 941-958             |
+| Quillwater Basin           | Challenging | repay the loan and reach park value $7,027 by end of year 4 | 4/6  | $6,911-$7,321, loan repaid on 6 of 6 seeds |
+| Frostfall Summit           | Expert      | 711 guests and rating 815 by end of year 4                  | 4/6  | 690-740 guests, rating 807-818             |
+| Basalt Reach               | Expert      | $1,425 a month ride ticket income by end of year 3          | 4/6  | $1,385-$1,511                              |
+| Cinderworks Yard           | Expert      | park value $8,104 by end of year 3                          | 4/6  | $8,053-$8,567                              |
+| Hollow Oak County Show     | Real        | 907 guests, rating 945+, by end of year 3                   | 4/6  | 886-964 guests, rating 967-979             |
+| Kingsmere Pleasure Gardens | Real        | 10 attractions open by end of year 2                        | 5/6  | 9-10 attractions                           |
+
+The strategies never read the objective, so each target was set from one 6-seed run on main after guest wayfinding (#173): Beginner targets sit below five of the six seed values and the others below four, and a second run with the final targets reproduced the counts above. Kingsmere's attraction count is set by apron space, so it varies little between seeds. A 12-seed retune with the rest of the roster is left to the next balance pass.
 
 ## Retune after RCT2 ratings and guest generation
 

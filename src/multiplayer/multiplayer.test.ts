@@ -49,7 +49,9 @@ describe('multiplayer command boundary', () => {
     const roof = { ...tile, item: 1003, rotation: 1, z: 7 };
     const paint = { ...tile, width: 1, height: 1, edge: TerrainEdgeStyle.Ice };
     const station = { type: 'setStationStyle', rideId: 1, style: 2 };
+    const music = { type: 'setRideMusic', rideId: 1, style: 14 };
     for (const command of [
+      music,
       path,
       { type: 'placeScenery', ...roof },
       { type: 'paintLand', ...paint },
@@ -65,6 +67,9 @@ describe('multiplayer command boundary', () => {
     for (const preview of previews) expect(readInput(preview)).toEqual(preview);
     expect(readCommand({ ...path, railing: 99 })).toBeNull();
     expect(readCommand({ ...station, style: 99 })).toBeNull();
+    expect(readCommand({ ...music, style: 15 })).toBeNull();
+    expect(readCommand({ ...music, style: -1 })).toBeNull();
+    expect(readCommand({ ...music, style: '3' })).toBeNull();
     expect(readCommand({ type: 'placeScenery', ...roof, text: 1 })).toBeNull();
     expect(readInput({ ...previews[1], spot: { ...roof, z: -1 } })).toBeNull();
   });

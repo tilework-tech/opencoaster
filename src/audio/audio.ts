@@ -208,7 +208,8 @@ export class AudioEngine {
       this.rideStates.set(id, key);
       if (state === 1 && Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && level.music > 0) {
         const def: RideTypeDef | undefined = RIDE_CATALOG[type as RideType];
-        this.syncMusic(id, rideMusicStyle(def?.category), distance, dx);
+        const selected = snapshot.rideInfo[o + RideInfo.MusicStyle];
+        this.syncMusic(id, rideMusicStyle(def?.category, selected), distance, dx);
       }
     }
     if (this.lastRideCount !== snapshot.rides.count) {

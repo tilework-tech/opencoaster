@@ -1,5 +1,7 @@
 import type { StrategyFactory } from './run';
 import { growthStrategy } from './growth';
+import { TICKS_PER_MONTH, TICKS_PER_YEAR } from './run';
+import { LOAN_STEP_CENTS } from '../../src/sim/economy/finance';
 import { SceneryItem } from '../../src/sim/map/scenery';
 import { sitePlanStrategy } from './site-plan';
 import { Funding } from '../../src/sim/research/research';
@@ -178,4 +180,84 @@ STRATEGIES['open-grounds'] = growthStrategy({
   prices: RIDE_PRICES,
   opening: OPENING,
   growth: LONG_GROWTH.slice(0, 20),
+});
+
+/** Food-led opening that uses the v1 stalls a park starts with. */
+const V1_FOOD_OPENING = list('hotDogStall coffeeStall drinkStall toilets ferrisWheel');
+
+STRATEGIES['willow-creek'] = growthStrategy({
+  ...BASE,
+  itemsPerHandyman: 2,
+  opening: list('foodStall lemonadeStall toilets ferrisWheel'),
+  growth: LONG_GROWTH.slice(0, 12),
+});
+
+STRATEGIES['puffin-point'] = growthStrategy({
+  ...BASE,
+  opening: list('foodStall drinkStall toilets twist'),
+  growth: LONG_GROWTH,
+});
+
+STRATEGIES['saltmarsh-flats'] = growthStrategy({
+  ...BASE,
+  opening: V1_FOOD_OPENING,
+  growth: list(
+    'foodStall hotDogStall merryGoRound coffeeStall drinkStall twist toilets foodStall hotDogStall swingingShip coffeeStall drinkStall',
+  ),
+});
+
+STRATEGIES['ember-canyon'] = growthStrategy({
+  ...BASE,
+  jitter: { skipPercent: 10, startDelayMonths: 1 },
+  opening: list('foodStall lemonadeStall toilets twist'),
+  growth: LONG_GROWTH,
+});
+
+/** Quillwater Basin: grow for a year, then put every dollar above a working reserve into the loan. */
+STRATEGIES['quillwater-basin'] = growthStrategy({
+  ...BASE,
+  reserveCents: 300_000,
+  prices: RIDE_PRICES,
+  opening: OPENING,
+  growth: LONG_GROWTH.slice(0, 16),
+  extra: (b, tick) => {
+    const { cash, loan } = b.sim.world.economy;
+    const surplus = Math.min(loan, cash - 300_000);
+    if (tick >= TICKS_PER_YEAR && tick % TICKS_PER_MONTH === 0 && surplus >= LOAN_STEP_CENTS)
+      b.repay(surplus - (surplus % LOAN_STEP_CENTS));
+  },
+});
+
+STRATEGIES['frostfall-summit'] = growthStrategy({
+  ...BASE,
+  opening: list('foodStall drinkStall toilets ferrisWheel informationKiosk'),
+  growth: LONG_GROWTH,
+});
+
+STRATEGIES['basalt-reach'] = growthStrategy({
+  ...BASE,
+  reserveCents: 300_000,
+  prices: RIDE_PRICES,
+  opening: list('foodStall drinkStall toilets twist'),
+  growth: LONG_GROWTH,
+});
+
+STRATEGIES['cinderworks-yard'] = growthStrategy({
+  ...BASE,
+  reserveCents: 300_000,
+  opening: OPENING,
+  growth: LONG_GROWTH,
+});
+
+STRATEGIES['hollow-oak-show'] = growthStrategy({
+  ...BASE,
+  jitter: { skipPercent: 15, startDelayMonths: 2 },
+  opening: list('foodStall drinkStall toilets ferrisWheel'),
+  growth: LONG_GROWTH,
+});
+
+STRATEGIES['kingsmere-gardens'] = growthStrategy({
+  ...BASE,
+  opening: list('drinkStall coffeeStall toilets merryGoRound'),
+  growth: LONG_GROWTH,
 });

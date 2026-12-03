@@ -14,6 +14,7 @@ Path: @/src/sim/track
 - The command layer is called through [core/simulation.ts](../core/simulation.ts). It combines generic geometry checks with ride rules, map ownership, open-water capability, and economy charging.
 - [coaster-system.ts](../rides/coaster-system.ts) and [vehicles](../vehicles/docs.md) consume [track-path.ts](track-path.ts)'s sampled centerline. Path data is derived and cached by layout version rather than stored in saves or the world hash.
 - [rides](../rides/docs.md) owns ride types, test status, and station boarding requirements; every station piece footprint can provide boarding candidate locations.
+- Main-thread [track designs](../../designs/docs.md) reuse this folder's pure geometry and rules without the world: `pieceExit` and `rotateTile` to chain a design's piece positions, `modeAllowed` (exported from [construction.ts](construction.ts)) to check a stored mode against a piece's flags, `trackRulesRefusal` to check a ride type, and `MAX_PIECES_PER_RIDE` to bound a file. Placing a design still goes through the ordinary `placeTrack` command, so this command layer stays authoritative.
 
 ### Core Implementation
 

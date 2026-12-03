@@ -10,6 +10,7 @@ import { stationStyle } from '../sim/rides/station-styles';
 import { validRideColours } from '../sim/rides/ride-colours';
 import { PIECES_BY_ID } from '../sim/track/catalog';
 import { PieceMode } from '../sim/track/track-types';
+import { isRideMusicStyle } from '../sim/rides/ride-music';
 import type { GameInput, PreviewRequest } from '../worker/protocol';
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -196,6 +197,8 @@ function allowed(command: Record<string, unknown>): boolean {
       return integer(rideId) && integer(command.style) && stationStyle(command.style) !== undefined;
     case 'setRideColours':
       return integer(rideId) && validRideColours(command.track, command.vehicle);
+    case 'setRideMusic':
+      return integer(rideId) && isRideMusicStyle(command.style);
     case 'setRideQueueLimit':
       return integer(rideId) && integer(command.limit, 0, 65_535);
     case 'setRideTrains':

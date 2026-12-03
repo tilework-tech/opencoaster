@@ -8,6 +8,8 @@ import { VEHICLE_COLUMNS_ADDED_IN_V40 } from '../sim/vehicles/vehicle-store';
 import { vehicleAttachmentMigration } from './migrations/v40-vehicle-attachments';
 import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
+import { rideMusicMigration } from './migrations/v43-ride-music';
+import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
 export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
@@ -108,6 +110,9 @@ export function withoutColumns(
       : []),
     ...(version < vehicleAttachmentMigration.version
       ? vehicleAttachmentVersionColumns(newWorld)
+      : []),
+    ...(version < rideMusicMigration.version
+      ? RIDE_COLUMNS_ADDED_IN_V43.map((name) => newWorld.rides.cols[name])
       : []),
     ...(version < 18 ? [newWorld.guests.cols.voucherKind, newWorld.guests.cols.voucherTarget] : []),
     ...(version < 29 ? [newWorld.guests.cols.happinessTarget] : []),

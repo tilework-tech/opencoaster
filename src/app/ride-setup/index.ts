@@ -35,6 +35,8 @@ import {
   stallFrontTile,
 } from '../../sim/rides/stall-front';
 import type { FootpathControls } from '../../ui/ui-types';
+import type { TrackDesign } from '../../designs/format';
+import { designCost, designRefusal, designSiteProblem, planDesign } from '../../designs/planner';
 
 interface RidePlacement {
   rideId: number;
@@ -86,6 +88,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
   let ridePlacementFeedbackSeq = -1;
   let ridePlacementFeedbackMessage: string | null = null;
   let pendingRideCreation: PendingRideCreation | null = null;
+  /** A track design to lay down on the next track ride this tool creates. */
+  let pendingDesign: TrackDesign | null = null;
   /** The stall just built, whose front stays highlighted until the player moves on. */
   let builtStallRideId: number | null = null;
   /** Tile of the stall just built; hovering it keeps showing what was built rather than a new preview. */
@@ -144,6 +148,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   let queuePromptRepeats = 0;
 
   function chooseRideType(type: number): void {
+    pendingDesign = null;
     coasterPanel.rideType = type;
     ridePlacement = null;
     rideHoverClear();
@@ -167,11 +172,35 @@ export function createRideSetup(deps: RideSetupDependencies) {
     );
   }
 
+  function chooseDesign(design: TrackDesign): void {
+    if (sim.sharedPark) {
+      gameUi.setToolStatus('Track designs can be placed in single-player parks only.');
+      return;
+    }
+    const refusal = designRefusal(design);
+    if (refusal) {
+      gameUi.setToolStatus(refusal);
+      return;
+    }
+    chooseRideType(design.rideType);
+    pendingDesign = design;
+    gameUi.setToolStatus(
+      `${design.name} selected (${formatMoney(designCost(design))}). Tap a tile you own for its station; press T to turn it.`,
+    );
+  }
+
   /** Turns the ride about to be placed a quarter turn; false when nothing is being placed. */
   function rotatePlacement(): boolean {
     if (ridePlacement || deps.selectedTool() !== 'ride') return false;
     const def = RIDE_CATALOG[coasterPanel.rideType];
     const stall = isShopCategory(def.category);
+    if (pendingDesign) {
+      placementDir = (placementDir + 1) & 3;
+      gameUi.setToolStatus(
+        `${pendingDesign.name} turned: its station faces ${screenDirectionName(placementDir)}.`,
+      );
+      return true;
+    }
     if (!stall && def.footprint.length <= 1) return false;
     if (stall && !placementDirChosen && stallGhost) placementDir = stallGhost.facing;
     placementDir = (placementDir + 1) & 3;
@@ -225,6 +254,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   }
 
   function placeRidePart(rideId: number, part: 'entrance' | 'exit'): void {
+    pendingDesign = null;
     ridePlacement = { rideId, part };
     ridePlacementCommandPending = false;
     ridePlacementFeedbackMessage = null;
@@ -333,6 +363,13 @@ export function createRideSetup(deps: RideSetupDependencies) {
     } else {
       if (sim.sharedPark && pendingRideCreation) return;
       const latest = sim.latest;
+      if (pendingDesign) {
+        const problem = designPlacementProblem(pendingDesign, x, y);
+        if (problem) {
+          gameUi.setToolStatus(problem);
+          return;
+        }
+      }
       pendingRideCreation = {
         rideIds: latest
           ? Array.from(
@@ -357,6 +394,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
 
   function advanceRideSetup(snapshot: NonNullable<typeof sim.latest>): void {
     advanceQueuePrompt(snapshot);
+    if (pendingDesign && !pendingRideCreation && deps.selectedTool() !== 'ride')
+      pendingDesign = null;
     if (pendingRideCreation) {
       const pending = pendingRideCreation;
       const receipt = sim.rideCreation;
@@ -379,6 +418,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
         const type = snapshot.rideInfo[created * RIDE_INFO_STRIDE + RideInfo.Type];
         const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
         const rideId = snapshot.rideInfo[created * RIDE_INFO_STRIDE + RideInfo.Id];
+        if (def?.usesTrack && pendingDesign && sim.map) placeDesign(pendingDesign, rideId, created);
         if (def?.usesTrack && sim.sharedPark) {
           coasterPanel.setActiveRide(rideId);
           gameUi.selectTool('track');
@@ -485,6 +525,33 @@ export function createRideSetup(deps: RideSetupDependencies) {
         ridePlacementFeedbackMessage ?? `Place ${ridePlacement.part} next to the ride.`,
       );
     }
+  }
+
+  function designAnchor(x: number, y: number) {
+    const map = sim.map!;
+    return { x, y, level: map.heights[y * map.width + x] ?? 0, dir: placementDir };
+  }
+
+  /** Why `design` cannot start at this tile (cash, map edge, unowned land), or null. */
+  function designPlacementProblem(design: TrackDesign, x: number, y: number): string | null {
+    const latest = sim.latest;
+    if (latest && latest.park.cash < designCost(design))
+      return `${design.name} costs ${formatMoney(designCost(design))}; the park cannot afford it yet.`;
+    if (!sim.map) return null;
+    return designSiteProblem(planDesign(design, -1, designAnchor(x, y)), sim.map);
+  }
+
+  /** Lays every piece of `design` from the new ride's anchor tile, then its entrance, exit and test. */
+  function placeDesign(design: TrackDesign, rideId: number, row: number): void {
+    pendingDesign = null;
+    if (sim.sharedPark) return;
+    const snapshot = sim.latest!;
+    const x = snapshot.rideInfo[row * RIDE_INFO_STRIDE + RideInfo.RideX];
+    const y = snapshot.rideInfo[row * RIDE_INFO_STRIDE + RideInfo.RideY];
+    for (const command of planDesign(design, rideId, designAnchor(x, y)).commands)
+      sim.command(command);
+    rideSetupNotice = `Laying ${design.name}. If a piece is blocked, finish the circuit in the construction window.`;
+    gameUi.setToolStatus(rideSetupNotice);
   }
 
   function rideRow(
@@ -991,6 +1058,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   }
   return {
     chooseRideType,
+    chooseDesign,
     rotatePlacement,
     placeRidePart,
     promptQueue,

@@ -22,6 +22,7 @@ import { testMetricsMigration } from './v39-test-metrics';
 import { vehicleAttachmentMigration } from './v40-vehicle-attachments';
 import { guestWayfindingMigration } from './v41-guest-wayfinding';
 import { rideColoursMigration } from './v42-ride-colours';
+import { rideMusicMigration } from './v43-ride-music';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -54,6 +55,7 @@ const migrations: readonly SaveMigration[] = [
   vehicleAttachmentMigration,
   guestWayfindingMigration,
   rideColoursMigration,
+  rideMusicMigration,
 ];
 
 export const SAVE_VERSION = Math.max(...migrations.map(({ version }) => version));

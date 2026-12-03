@@ -36,10 +36,10 @@ export function downloadBytes(bytes: Uint8Array, fileName: string): void {
 }
 
 /** Hidden file input that reports the chosen file and clears itself, so the same file can be picked again. */
-export function fileChooser(onFile: (file: File) => void): HTMLInputElement {
+export function fileChooser(onFile: (file: File) => void, accept = '.ocsave'): HTMLInputElement {
   const input = element('input');
   input.type = 'file';
-  input.accept = '.ocsave';
+  input.accept = accept;
   input.hidden = true;
   input.addEventListener('change', () => {
     const file = input.files?.[0];

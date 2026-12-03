@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AudioEngine, crowdLevel, rideMusicGain, soundLevels } from './audio';
 import { DEFAULT_SETTINGS } from '../ui/settings';
 import { createSnapshot, RideInfo } from '../worker/snapshot';
+import { RideType } from '../sim/rides/ride-types';
+import { renderMusicLoop } from './synth';
 
 class RecordingParam {
   value = 0;
@@ -18,6 +20,7 @@ class RecordingParam {
 
 class RecordingNode {
   static stopped = 0;
+  static sources: RecordingNode[] = [];
   gain = new RecordingParam();
   pan = new RecordingParam();
   frequency = new RecordingParam();
@@ -51,10 +54,13 @@ class RecordingContext {
     return new RecordingNode() as unknown as OscillatorNode;
   }
   createBuffer(_channels: number, length: number): AudioBuffer {
-    return { getChannelData: () => new Float32Array(length) } as unknown as AudioBuffer;
+    const data = new Float32Array(length);
+    return { getChannelData: () => data } as unknown as AudioBuffer;
   }
   createBufferSource(): AudioBufferSourceNode {
-    return new RecordingNode() as unknown as AudioBufferSourceNode;
+    const source = new RecordingNode();
+    RecordingNode.sources.push(source);
+    return source as unknown as AudioBufferSourceNode;
   }
   async resume(): Promise<void> {
     await Promise.resolve();
@@ -224,6 +230,38 @@ describe('audio level controls', () => {
       { x: 0, y: 0, zoom: 1, rotation: 0 },
     );
     expect(RecordingContext.started).toBe(startedBeforeReset + 1);
+    engine.dispose();
+  });
+
+  it('plays the music style chosen for a ride instead of its automatic style', async () => {
+    const engine = new AudioEngine(
+      DEFAULT_SETTINGS,
+      () => new RecordingContext() as unknown as AudioContext,
+    );
+    await engine.unlock();
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, rides: 1 });
+    snapshot.rides.count = 1;
+    snapshot.rideInfo[RideInfo.Id] = 4;
+    snapshot.rideInfo[RideInfo.Type] = RideType.MerryGoRound;
+    snapshot.rideInfo[RideInfo.State] = 1;
+    snapshot.rideInfo[RideInfo.RideX] = 4;
+    snapshot.rideInfo[RideInfo.RideY] = 4;
+    const viewport = { width: 800, height: 600, mapWidth: 8, mapHeight: 8 };
+    const camera = { x: 0, y: 0, zoom: 1, rotation: 0 as const };
+    const playing = () => {
+      const buffer = RecordingNode.sources.at(-1)!.buffer as AudioBuffer;
+      return buffer.getChannelData(0);
+    };
+
+    RecordingNode.sources = [];
+    engine.update(snapshot, viewport, camera);
+    expect(playing()).toEqual(renderMusicLoop('organ', 16));
+
+    RecordingNode.sources = [];
+    snapshot.rideInfo[RideInfo.MusicStyle] = 10;
+    engine.update(snapshot, viewport, camera);
+    expect(playing()).toEqual(renderMusicLoop('neon', 16));
+    expect(playing()).not.toEqual(renderMusicLoop('organ', 16));
     engine.dispose();
   });
 });

@@ -10,6 +10,7 @@ import { RideState } from '../../src/sim/rides/ride-store';
 import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
 import { validateRidePlacement } from '../../src/sim/rides/ride-footprint';
 import { RideResult } from '../../src/sim/rides/ride-results';
+import { isShopCategory } from '../../src/sim/rides/ride-operations';
 import { PREBUILT_TYPES } from '../../src/sim/scenario/scenario-prebuilt';
 import { ParkGrid, rideFrontage } from '../../src/sim/scenario/park-grid';
 import type { ScenarioDef } from '../../src/sim/scenario/scenario';
@@ -19,7 +20,12 @@ import { StaffKind } from '../../src/sim/staff/staff-store';
 export const RIDE_REACH = 6;
 export const STALL_REACH = 2;
 
-const STALLS = new Set<string>(['foodStall', 'drinkStall', 'informationKiosk', 'toilets']);
+/** Standing-ride names that are stalls or facilities: one tile, an entrance and no exit. */
+const STALLS = new Set<string>(
+  Object.keys(PREBUILT_TYPES).filter((name) =>
+    isShopCategory(RIDE_CATALOG[PREBUILT_TYPES[name]].category),
+  ),
+);
 
 /** Ground room reserved for one coaster: its station, queue, connector path and circuit. */
 export interface CoasterPad {

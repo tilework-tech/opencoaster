@@ -4,6 +4,7 @@ import { RideMode } from '../../sim/rides/ride-modes';
 import { RideResult } from '../../sim/rides/ride-results';
 import { RIDE_COLOURS } from '../../sim/rides/ride-colours';
 import { STATION_STYLES } from '../../sim/rides/station-styles';
+import { RIDE_MUSIC_STYLES } from '../../sim/rides/ride-music';
 import { RidePhase, RideState } from '../../sim/rides/ride-store';
 import {
   DEFAULT_TOWER_HEIGHT,
@@ -27,6 +28,7 @@ import { spritePages } from '../../render/sprite-pages';
 import { drawRidePreview } from '../ride-preview';
 import { liveViewport } from '../live-viewport';
 import { trackArtByRide } from '../../render/ride-modules';
+import { saveRideDesign } from '../../designs/save-ride';
 
 export const RIDE_WINDOW_TABS: readonly TabSpec[] = [
   { id: 'main', label: 'View', icon: 'rides' },
@@ -131,6 +133,17 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   );
   const buildTrack = button('Edit track', () => ctx.actions.editTrack(rideId), 'ui-button');
   const editMaze = button('Edit maze', () => ctx.actions.editMaze(rideId), 'ui-button');
+  /** Set by Save design; the next `update` exports the circuit from its current snapshot. */
+  let saveDesignRequested = false;
+  const designStatus = element('span', 'ui-help');
+  designStatus.setAttribute('role', 'status');
+  const saveDesignButton = button(
+    'Save design',
+    () => {
+      saveDesignRequested = true;
+    },
+    'ui-button',
+  );
   const editFromPiece = button(
     'Edit from this piece',
     () => ctx.actions.editTrack(rideId, ctx.clickedTrackPiece(rideId)),
@@ -235,6 +248,20 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   });
   const stationStyleRow = element('div', 'stat-row station-style-row');
   stationStyleRow.append(element('span', 'stat-label', 'Station style'), styleSelect);
+  const musicSelect = element('select', 'ride-mode-select');
+  musicSelect.setAttribute('aria-label', 'Ride music');
+  for (const style of RIDE_MUSIC_STYLES) {
+    const option = element('option', undefined, style.name);
+    option.value = String(style.id);
+    musicSelect.append(option);
+  }
+  let pendingMusic: { value: number; at: number } | null = null;
+  musicSelect.addEventListener('change', () => {
+    pendingMusic = { value: Number(musicSelect.value), at: performance.now() };
+    ctx.actions.command({ type: 'setRideMusic', rideId, style: pendingMusic.value });
+  });
+  const musicRow = element('div', 'stat-row ride-music-row');
+  musicRow.append(element('span', 'stat-label', 'Music'), musicSelect);
   const trainsInput = element('input', 'count-input');
   trainsInput.type = 'number';
   trainsInput.min = '0';
@@ -365,6 +392,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       turnStall,
       buildTrack,
       editMaze,
+      saveDesignButton,
+      designStatus,
       editFromPiece,
       locate,
     );
@@ -377,6 +406,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     );
     p('operating').append(
       stationStyleRow,
+      musicRow,
       modeRow,
       modeReason,
       operating.load.row,
@@ -424,6 +454,14 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
 
   return {
     update(snapshot: Snapshot | null) {
+      if (saveDesignRequested && snapshot) {
+        saveDesignRequested = false;
+        try {
+          designStatus.textContent = `${saveRideDesign(snapshot, rideId, rideName).name} saved to your designs.`;
+        } catch (error) {
+          designStatus.textContent = (error as Error).message;
+        }
+      }
       if (!snapshot) return;
       const row = findRow(snapshot, rideId);
       if (row === null) {
@@ -574,6 +612,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       setText(mainFacts.setup.value, missing.length ? missing.join(' · ') : 'Ride setup complete');
       buildTrack.hidden = !def?.usesTrack;
       editMaze.hidden = def?.id !== RideType.Maze;
+      saveDesignButton.hidden = !def?.usesTrack;
+      designStatus.hidden = !def?.usesTrack;
       editFromPiece.hidden = !def?.usesTrack || ctx.clickedTrackPiece(rideId) === undefined;
       trainsRow.hidden = !def?.usesTrack;
       partButtons.hidden = serviceRide;
@@ -585,6 +625,14 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       )
         pendingStyle = null;
       styleSelect.value = String(pendingStyle?.value ?? appliedStyle);
+      musicRow.hidden = serviceRide;
+      const appliedMusic = info[o + RideInfo.MusicStyle];
+      if (
+        pendingMusic &&
+        (appliedMusic === pendingMusic.value || performance.now() - pendingMusic.at > 2000)
+      )
+        pendingMusic = null;
+      musicSelect.value = String(pendingMusic?.value ?? appliedMusic);
       turnStall.hidden = !serviceRide;
 
       setText(vehicle.type.value, def?.name ?? 'Ride');
