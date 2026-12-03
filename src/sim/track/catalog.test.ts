@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { BANK_DEG, PIECES, PieceId, SAMPLES, TANGENT_ONE, pieceByName } from './catalog';
+import {
+  BANK_DEG,
+  PIECES,
+  PIECES_BY_ID,
+  PieceId,
+  SAMPLES,
+  TANGENT_ONE,
+  pieceByName,
+} from './catalog';
 import { Bank, PieceFlag, Slope } from './track-types';
 import { sinCosTurns } from './geometry';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../core/constants';
 
 function sampleRange(id: number): [number, number] {
-  const p = PIECES[id];
+  const p = PIECES_BY_ID[id];
   return [p.sampleStart, p.sampleStart + p.sampleCount - 1];
 }
 
@@ -60,8 +68,8 @@ describe('track catalog', () => {
     }
   });
 
-  it('assigns dense ids matching table position', () => {
-    PIECES.forEach((p, i) => expect(p.id).toBe(i));
+  it('resolves each published piece by its saved ID', () => {
+    for (const piece of PIECES) expect(PIECES_BY_ID[piece.id]).toBe(piece);
     expect(PieceId.Station).toBe(pieceByName('station')!.id);
   });
 
@@ -260,7 +268,7 @@ describe('corkscrew, helix, S-bend and banked slope pieces', () => {
     expect(PieceId.VerticalLoopRight).toBe(33);
     expect(PieceId.SBendLeft).toBe(34);
     expect(PieceId.WaterSplashDrop).toBe(66);
-    expect(PIECES.length).toBe(91);
+    expect(PIECES.filter(({ id }) => id <= 98)).toHaveLength(91);
   });
 
   it('provides small, medium and large curves on gentle slopes in each bank state', () => {

@@ -7,7 +7,7 @@ import type { GameSpeed } from '../../ui/settings';
 import type { SaveSlotMeta, SlotStore } from '../../save/slot-store';
 import { createMemorySlotStore, openIndexedDbSlotStore } from '../../save/slot-store';
 import { defaultSlotName, exportFileName, saveGameToSlot } from '../../save/game-saves';
-import { summarizeSave } from '../../save/save';
+import { summarizeSave } from '../../save/header';
 import { loadScenarioProgress, markScenarioCompleted } from '../../save/scenario-progress';
 import type { ScenarioProgress } from '../../save/scenario-progress';
 import { IMPORTED_ID, SANDBOX_ID } from '../../sim/scenario/scenario';

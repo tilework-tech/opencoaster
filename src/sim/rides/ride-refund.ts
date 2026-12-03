@@ -1,5 +1,5 @@
 import type { World } from '../core/world';
-import { PIECES } from '../track/catalog';
+import { PIECES_BY_ID } from '../track/catalog';
 import { RIDE_CATALOG, RideType } from './ride-types';
 import { observationTowerCost } from './observation-tower';
 
@@ -13,7 +13,8 @@ export function rideConstructionCost(world: World, rideId: number): number {
       : (RIDE_CATALOG[rideType]?.cost ?? 0);
   const tracks = world.track.pieces;
   for (let slot = 0; slot < tracks.count; slot++) {
-    if (tracks.cols.rideId[slot] === rideId) cost += PIECES[tracks.cols.pieceType[slot]]?.cost ?? 0;
+    if (tracks.cols.rideId[slot] === rideId)
+      cost += PIECES_BY_ID[tracks.cols.pieceType[slot]]?.cost ?? 0;
   }
   return cost;
 }

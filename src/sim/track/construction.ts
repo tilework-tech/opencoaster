@@ -1,6 +1,6 @@
 import type { World } from '../core/world';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
-import { PIECES } from './catalog';
+import { PIECES, PIECES_BY_ID } from './catalog';
 import { MAX_PIECES_PER_RIDE, MAX_TRACK_LEVEL, MAX_TRACK_RIDES } from './track-store';
 import { PieceFlag, PieceMode, TrackResult } from './track-types';
 import type { Bank, Direction, Slope } from './track-types';
@@ -64,7 +64,7 @@ export function pieceExit(
   z: number,
   dir: number,
 ): TrackPoint {
-  const p = PIECES[pieceType];
+  const p = PIECES_BY_ID[pieceType];
   const [rx, ry] = rotateTile(p.dx, p.dy, dir);
   return { x: x + rx, y: y + ry, z: z + p.dz, dir: ((dir + p.headingDelta) & 3) as Direction };
 }
@@ -110,7 +110,7 @@ export function getConstructionCursor(world: World, rideId: number): Constructio
   if (rideId < 0 || rideId >= MAX_TRACK_RIDES || t.tail[rideId] < 0) return none;
   const c = t.pieces.cols;
   const s = t.pieces.idToSlot[t.tail[rideId]];
-  const def = PIECES[c.pieceType[s]];
+  const def = PIECES_BY_ID[c.pieceType[s]];
   const exit = pieceExit(def.id, c.x[s], c.y[s], c.z[s], c.dir[s]);
   return {
     hasTrack: true,
@@ -141,8 +141,8 @@ export interface Attach {
 /** Whether the piece in `slot` ends exactly where `req` begins, in position, heading, slope and bank. */
 function endsAt(world: World, slot: number, req: PlaceRequest): boolean {
   const c = world.track.pieces.cols;
-  const def = PIECES[c.pieceType[slot]];
-  const next = PIECES[req.pieceType];
+  const def = PIECES_BY_ID[c.pieceType[slot]];
+  const next = PIECES_BY_ID[req.pieceType];
   const exit = pieceExit(def.id, c.x[slot], c.y[slot], c.z[slot], c.dir[slot]);
   return (
     exit.x === req.x &&
@@ -157,8 +157,8 @@ function endsAt(world: World, slot: number, req: PlaceRequest): boolean {
 /** Whether the piece in `slot` begins exactly where `req` ends. */
 function beginsAt(world: World, slot: number, req: PlaceRequest): boolean {
   const c = world.track.pieces.cols;
-  const def = PIECES[c.pieceType[slot]];
-  const prev = PIECES[req.pieceType];
+  const def = PIECES_BY_ID[c.pieceType[slot]];
+  const prev = PIECES_BY_ID[req.pieceType];
   const exit = pieceExit(prev.id, req.x, req.y, req.z, req.dir);
   return (
     exit.x === c.x[slot] &&
@@ -195,7 +195,7 @@ export function attachPoint(world: World, req: PlaceRequest): Attach | TrackResu
 
 /** Checks terrain, height and bounds, then clearance against all placed track. */
 function checkSpace(world: World, req: PlaceRequest): TrackResult {
-  const def = PIECES[req.pieceType];
+  const def = PIECES_BY_ID[req.pieceType];
   const map = world.map;
   const baseZ = req.z * TRACK_Z_STEP;
   const tunnelOk = (def.flags & PieceFlag.TunnelOk) !== 0;
@@ -260,7 +260,7 @@ function describeBlocker(blocker: OccupancyVolume, candidates: readonly Occupanc
 
 export function validatePlacement(world: World, req: PlaceRequest): TrackResult {
   if (!validRide(world, req.rideId)) return TrackResult.NoSuchRide;
-  const def = PIECES[req.pieceType];
+  const def = PIECES_BY_ID[req.pieceType];
   if (!def || !Number.isInteger(req.pieceType)) return TrackResult.NoSuchPiece;
   if (!Number.isInteger(req.x) || !Number.isInteger(req.y) || !Number.isInteger(req.z)) {
     return TrackResult.OutOfBounds;
@@ -312,7 +312,7 @@ function measureSection(world: World, id: number): [number, number] {
   do {
     const slot = p.idToSlot[at];
     c.startS[slot] = s;
-    s += PIECES[c.pieceType[slot]].length;
+    s += PIECES_BY_ID[c.pieceType[slot]].length;
     n++;
     at = c.next[slot];
   } while (at >= 0 && at !== id);
@@ -446,7 +446,10 @@ export function circuitStatus(world: World, rideId: number): CircuitStatus {
   const p = t.pieces;
   let stations = 0;
   for (let slot = 0; slot < p.count; slot++) {
-    if (p.cols.rideId[slot] === rideId && PIECES[p.cols.pieceType[slot]].flags & PieceFlag.Station)
+    if (
+      p.cols.rideId[slot] === rideId &&
+      PIECES_BY_ID[p.cols.pieceType[slot]].flags & PieceFlag.Station
+    )
       stations++;
   }
   const closed = t.closed[rideId] === 1;

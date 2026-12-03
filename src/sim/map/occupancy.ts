@@ -2,10 +2,10 @@ import type { World } from '../core/world';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { DEFAULT_TOWER_HEIGHT } from '../rides/observation-tower';
-import { PIECES } from '../track/catalog';
+import { PIECES_BY_ID } from '../track/catalog';
 import { ElementType, PathFlag } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
-import { SCENERY_CATALOG, SceneryCategory } from './scenery';
+import { SCENERY_BY_ID, SceneryCategory } from './scenery';
 import {
   BOARDING_CLEARANCE_WORLD,
   PARK_ENTRANCE_CLEARANCE_WORLD,
@@ -109,7 +109,7 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
     for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
       const type = map.elType[e];
       const isPath = type === ElementType.Path;
-      const item = SCENERY_CATALOG[map.elData[e]];
+      const item = SCENERY_BY_ID[map.elData[e]];
       const wallScenery =
         type === ElementType.SmallScenery && item?.category === SceneryCategory.Fences;
       const markedEntrance = isPath && (map.elData[e] & PATH_ENTRANCE_MARK) !== 0;
@@ -151,7 +151,7 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
   const track = world.track.pieces;
   const tc = track.cols;
   for (let slot = 0; slot < track.count; slot++) {
-    const def = PIECES[tc.pieceType[slot]];
+    const def = PIECES_BY_ID[tc.pieceType[slot]];
     const trackClearance = trackClearanceForRide(world, tc.rideId[slot]);
     for (const cell of def.footprint) {
       const [dx, dy] = rotate(cell.i, cell.j, tc.dir[slot]);

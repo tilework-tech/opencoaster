@@ -1,5 +1,5 @@
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
-import { PIECES, SAMPLES, pieceByName } from '../sim/track/catalog';
+import { PIECES_BY_ID, SAMPLES, pieceByName } from '../sim/track/catalog';
 import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { CAR_LENGTH_Q8 } from '../sim/vehicles/vehicle-system';
 import { pieceExit } from '../sim/track/construction';
@@ -134,7 +134,7 @@ interface TrackSample {
 
 /** Centre-line samples of one placed piece, rotated into the world like the vehicle track is. */
 function pieceSamples(piece: LoopPiece): TrackSample[] {
-  const def = PIECES[piece.pieceType];
+  const def = PIECES_BY_ID[piece.pieceType];
   const half = TILE_UNITS / 2;
   const out: TrackSample[] = [];
   for (let k = def.sampleStart; k < def.sampleStart + def.sampleCount; k++) {

@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { PIECES } from '../../src/sim/track/catalog';
+import { PIECES_BY_ID } from '../../src/sim/track/catalog';
 import type { Rotation } from '../../src/render/projection';
 import { STEEL_SHOWCASE } from '../../e2e/support/steel-showcase';
 import { transportSprites, waterTrackSprites } from './generate';
@@ -94,7 +94,7 @@ export async function circuitSheet(kind: TrackKind, lookup: Map<string, never>):
   const placed: Placement[] = [];
   for (let slot = 0; slot < sim.world.track.pieces.count; slot++)
     placed.push({
-      piece: PIECES[columns.pieceType[slot]],
+      piece: PIECES_BY_ID[columns.pieceType[slot]],
       x: columns.x[slot],
       y: columns.y[slot],
       z: columns.z[slot],

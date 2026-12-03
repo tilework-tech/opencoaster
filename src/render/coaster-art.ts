@@ -1,16 +1,23 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { PIECES, SAMPLES } from '../sim/track/catalog';
+import { PIECES, PIECES_BY_ID, SAMPLES } from '../sim/track/catalog';
 import { PieceFlag, PieceMode } from '../sim/track/track-types';
 import type { TrackPieceDef } from '../sim/track/track-types';
-import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import { RIDE_CATALOG } from '../sim/rides/ride-types';
+import type { RideType } from '../sim/rides/ride-types';
+import { COASTERS } from './ride-modules/coasters';
+import type { WATER_RIDES } from './ride-modules/water';
+import type { TRANSPORT_RIDES } from './ride-modules/transport';
+import { trackArtByFamily, trackArtByRide } from './ride-modules';
+import type { TrackRideArt } from './ride-modules/types';
 import { rotateDirection, rotateOffset } from './projection';
 import type { Rotation } from './projection';
 
 /** Art families of the track rides; each has its own track, supports and cars. */
-export const COASTER_FAMILIES = ['wood', 'steel', 'junior', 'mouse'] as const;
-export type CoasterFamily = (typeof COASTER_FAMILIES)[number];
-export type WaterRideFamily = 'log-flume' | 'river-rapids';
+export type CoasterFamily = (typeof COASTERS)[number]['family'];
+export type WaterRideFamily = (typeof WATER_RIDES)[number]['family'];
 export type TrackRideFamily = CoasterFamily | WaterRideFamily;
+export type TransportFamily = (typeof TRANSPORT_RIDES)[number]['family'];
+export const COASTER_FAMILIES = COASTERS.map(({ family }) => family);
 
 /** Animation frames of a chain lift, and ticks each is shown for. */
 export const CHAIN_FRAMES = 2;
@@ -21,24 +28,17 @@ const BANK_NAMES = ['level', 'left', 'right', 'inverted'] as const;
 export const CAR_PITCH_NAMES = PITCH_NAMES;
 export const CAR_BANK_NAMES = BANK_NAMES;
 
-const FAMILY_RIDES: Record<CoasterFamily, RideType> = {
-  wood: RideType.WoodenCoaster,
-  steel: RideType.SteelLoopingCoaster,
-  junior: RideType.JuniorRollerCoaster,
-  mouse: RideType.WildMouseCoaster,
-};
-
-export type TrackArt = 'wood' | 'steel' | 'junior';
-export const TRACK_ARTS: readonly TrackArt[] = ['wood', 'steel', 'junior'];
+export type TrackArt = (typeof COASTERS)[number]['art'];
+export const TRACK_ARTS = [...new Set(COASTERS.map(({ art }) => art))];
 
 /** Track and station art a family draws with; Wild Mouse rides on timber track. */
 export function trackArt(family: CoasterFamily): TrackArt {
-  return family === 'mouse' ? 'wood' : family;
+  return COASTERS.find((entry) => entry.family === family)!.art;
 }
 
 /** Catalog pieces a family's ride type can build, which are the only ones it needs art for. */
 export function familyPieces(family: CoasterFamily): TrackPieceDef[] {
-  const rules = RIDE_CATALOG[FAMILY_RIDES[family]].trackRules;
+  const rules = RIDE_CATALOG[trackArtByFamily.get(family)!.ride].trackRules;
   return PIECES.filter((piece) => {
     if (rules?.allowedPieces && !rules.allowedPieces.includes(piece.id)) return false;
     const steep = Math.abs(piece.entrySlope) === 2 || Math.abs(piece.exitSlope) === 2;
@@ -48,44 +48,18 @@ export function familyPieces(family: CoasterFamily): TrackPieceDef[] {
 }
 
 export function coasterFamily(type: RideType): CoasterFamily | undefined {
-  switch (type) {
-    case RideType.WoodenCoaster:
-      return 'wood';
-    case RideType.SteelLoopingCoaster:
-      return 'steel';
-    case RideType.JuniorRollerCoaster:
-      return 'junior';
-    case RideType.WildMouseCoaster:
-      return 'mouse';
-    default:
-      return undefined;
-  }
+  const art = trackArtByRide.get(type);
+  return art?.carFrames === 'bank' ? (art.family as CoasterFamily) : undefined;
 }
 
 export function trackedRideFamily(type: RideType): TrackRideFamily | undefined {
-  return (
-    coasterFamily(type) ??
-    (type === RideType.LogFlume
-      ? 'log-flume'
-      : type === RideType.RiverRapids
-        ? 'river-rapids'
-        : undefined)
-  );
+  const art = trackArtByRide.get(type);
+  return art && art.carFrames !== 'heading' ? (art.family as TrackRideFamily) : undefined;
 }
 
-export type TransportFamily = 'chairlift' | 'miniature-railway' | 'monorail';
-
 export function transportFamily(type: RideType): TransportFamily | undefined {
-  switch (type) {
-    case RideType.Chairlift:
-      return 'chairlift';
-    case RideType.MiniatureRailway:
-      return 'miniature-railway';
-    case RideType.Monorail:
-      return 'monorail';
-    default:
-      return undefined;
-  }
+  const art = trackArtByRide.get(type);
+  return art?.carFrames === 'heading' ? (art.family as TransportFamily) : undefined;
 }
 
 export function transportTrackCells(
@@ -94,14 +68,7 @@ export function transportTrackCells(
   rotation: number,
   style: TransportFamily,
 ): TrackCellSprite[] {
-  const piece = PIECES[pieceType];
-  if (!piece) return [];
-  const turns = ((dir % 4) + 4) % 4;
-  const view = rotateDirection(turns, normalizeRotation(rotation));
-  return piece.footprint.map((cell, index) => {
-    const [dx, dy] = rotateOffset(cell.i, cell.j, turns as Rotation);
-    return { key: `track/${style}/${piece.name}/view-${view}/cell-${index}`, dx, dy };
-  });
+  return rideTrackCells(trackArtByFamily.get(style)!, pieceType, dir, rotation, 0, 0);
 }
 
 export function transportCarSpriteKey(
@@ -110,11 +77,7 @@ export function transportCarSpriteKey(
   pitch: number,
   rotation: number,
 ): string {
-  const pitchName = (['down60', 'down25', 'flat', 'up25', 'up60'] as const)[
-    Math.max(0, Math.min(4, pitch + 2))
-  ];
-  const view = rotateDirection(heading >>> 1, normalizeRotation(rotation)) * 2 + (heading & 1);
-  return `vehicles/${style}/car/${pitchName}/heading-${view}`;
+  return rideCarKey(trackArtByFamily.get(style)!, heading, pitch, 0, rotation);
 }
 
 /** Key suffix of the art a piece shows in a drive mode; empty when the piece has only plain art. */
@@ -143,11 +106,22 @@ export function trackCellSprites(
   mode: number,
   tick: number,
 ): TrackCellSprite[] {
-  const piece = PIECES[pieceType];
+  return rideTrackCells(trackArtByFamily.get(family)!, pieceType, dir, rotation, mode, tick);
+}
+
+export function rideTrackCells(
+  art: TrackRideArt,
+  pieceType: number,
+  dir: number,
+  rotation: number,
+  mode: number,
+  tick: number,
+): TrackCellSprite[] {
+  const piece = PIECES_BY_ID[pieceType];
   if (!piece) return [];
   const turns = ((dir % 4) + 4) % 4;
   const view = rotateDirection(turns, normalizeRotation(rotation));
-  const variant = trackVariant(piece, mode);
+  const variant = art.carFrames === 'heading' ? '' : trackVariant(piece, mode);
   const frame =
     variant === '+chain'
       ? `#${Math.floor(Math.max(0, tick) / TICKS_PER_CHAIN_FRAME) % CHAIN_FRAMES}`
@@ -155,10 +129,7 @@ export function trackCellSprites(
   return piece.footprint.map((cell, index) => {
     const [dx, dy] = rotateOffset(cell.i, cell.j, turns as Rotation);
     return {
-      key:
-        family === 'log-flume' || family === 'river-rapids'
-          ? `rides/water/${family}/track/${piece.name}${variant}/view-${view}/cell-${index}${frame}`
-          : `rides/coaster/${trackArt(family)}/track/${piece.name}${variant}/view-${view}/cell-${index}${frame}`,
+      key: `${art.track}/${piece.name}${variant}/view-${view}/cell-${index}${frame}`,
       dx,
       dy,
     };
@@ -174,10 +145,26 @@ export function carSpriteKey(
   rotation: number,
   passengers = 0,
 ): string {
+  return rideCarKey(trackArtByFamily.get(family)!, heading, pitch, bank, rotation, passengers);
+}
+
+export function rideCarKey(
+  art: TrackRideArt,
+  heading: number,
+  pitch: number,
+  bank: number,
+  rotation: number,
+  passengers = 0,
+): string {
   const view = rotateDirection(heading >>> 1, normalizeRotation(rotation)) * 2 + (heading & 1);
-  return family === 'log-flume' || family === 'river-rapids'
-    ? `rides/water/${family}/vehicles/car/${PITCH_NAMES[pitch + 3]}/heading-${view}/passengers-${Math.min(7, passengers)}`
-    : `rides/coaster/${family}/vehicles/car/${PITCH_NAMES[pitch + 3]}/${BANK_NAMES[bank]}/heading-${view}`;
+  if (art.carFrames === 'heading') {
+    const pitchName = PITCH_NAMES[Math.max(1, Math.min(5, pitch + 3))];
+    return `${art.car}/${pitchName}/heading-${view}`;
+  }
+  const pitchName = PITCH_NAMES[pitch + 3];
+  if (art.carFrames === 'passengers')
+    return `${art.car}/${pitchName}/heading-${view}/passengers-${Math.min(7, passengers)}`;
+  return `${art.car}/${pitchName}/${BANK_NAMES[bank]}/heading-${view}`;
 }
 
 function normalizeRotation(rotation: number): Rotation {
@@ -219,7 +206,7 @@ function centreHeight(piece: TrackPieceDef, cell: number): number {
  * `dir` quarter turns.
  */
 export function supportOffset(pieceType: number, cell: number, dir: number): [number, number] {
-  const piece = PIECES[pieceType];
+  const piece = PIECES_BY_ID[pieceType];
   const def = piece?.footprint[cell];
   if (!piece || !def) return [0, 0];
   const at = supportSample(piece, cell);
@@ -245,7 +232,7 @@ export function supportStack(
   groundLevel: number,
   pieceLevel: number,
 ): SupportStack {
-  const piece = PIECES[pieceType];
+  const piece = PIECES_BY_ID[pieceType];
   const underside = pieceLevel + (piece ? centreHeight(piece, cell) : 0) / Z_STEP - BED_LEVELS;
   const quarters = Math.round((underside - groundLevel) * 4);
   if (quarters <= 0) return { full: 0, quarters: 0 };

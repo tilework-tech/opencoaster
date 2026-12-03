@@ -12,7 +12,7 @@ import {
   Surface,
 } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
-import { SCENERY_CATALOG, SceneryItem } from '../map/scenery';
+import { SCENERY_BY_ID, SceneryItem } from '../map/scenery';
 import type {
   EntranceSide,
   ParcelKind,
@@ -409,7 +409,7 @@ function fillStand(
         item = SPECIES_ITEM[allowed[rng.int(allowed.length)]];
       }
       const base = map.heights[i] + (map.slope[i] !== 0 ? 1 : 0);
-      const top = Math.min(MAX_ELEMENT_BASE, base + Math.max(1, SCENERY_CATALOG[item].height));
+      const top = Math.min(MAX_ELEMENT_BASE, base + Math.max(1, SCENERY_BY_ID[item].height));
       map.addElement(i, ElementType.SmallScenery, base, top, 0, item);
     }
   }

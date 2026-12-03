@@ -8,6 +8,7 @@ import { PieceMode } from '../../src/sim/track/track-types';
 import {
   CAR_BANK_NAMES,
   familyPieces,
+  coasterFamily,
   carSpriteKey,
   trackCellSprites,
   trackedRideFamily,
@@ -25,6 +26,7 @@ import {
   terrainSpriteName,
   terrainSurfaceSpriteName,
 } from '../../src/render/world-art';
+import { trackArtByFamily } from '../../src/render/ride-modules';
 import { transportTrackCells } from '../../src/render/coaster-art';
 import { isSlicedRide } from '../../src/render/ride-scene';
 import { buildSprites } from './generate';
@@ -69,17 +71,17 @@ function flatRideSliceKeys(type: RideType): string[] {
 }
 
 function trackKeys(family: NonNullable<ReturnType<typeof trackedRideFamily>>): string[] {
-  const water = family === 'log-flume' || family === 'river-rapids';
+  const art = trackArtByFamily.get(family)!;
+  const water = art.carFrames === 'passengers';
   const modes = water
     ? [PieceMode.WaterLift]
     : [PieceMode.ChainLift, PieceMode.Brake, PieceMode.BlockBrake, PieceMode.Launch];
-  const pieces = water
-    ? PIECES.filter((piece) =>
-        RIDE_CATALOG[
-          family === 'log-flume' ? RideType.LogFlume : RideType.RiverRapids
-        ].trackRules?.allowedPieces?.includes(piece.id),
-      )
-    : familyPieces(family);
+  const coaster = coasterFamily(art.ride);
+  const pieces = coaster
+    ? familyPieces(coaster)
+    : PIECES.filter((piece) =>
+        RIDE_CATALOG[art.ride].trackRules?.allowedPieces?.includes(piece.id),
+      );
   return unique(
     pieces.flatMap((piece) =>
       [0, 1, 2, 3].flatMap((rotation) =>
@@ -143,7 +145,7 @@ export function buildArtCoverage(): ArtCoverageRow[] {
     const keys: string[] = [];
     if (family) {
       keys.push(...trackKeys(family));
-      const water = family === 'log-flume' || family === 'river-rapids';
+      const water = trackArtByFamily.get(family)?.carFrames === 'passengers';
       for (let heading = 0; heading < 8; heading++)
         for (let pitch = -3; pitch <= 3; pitch++)
           for (let rotation = 0; rotation < 4; rotation++)

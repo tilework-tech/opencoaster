@@ -1,3 +1,4 @@
+import { packTrackMetadata } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { pieceByName } from '../sim/track/catalog';
 import { TrenchIndex } from '../render/trench-index';
@@ -236,7 +237,7 @@ function buildSnapshot(scene: Scene): Snapshot {
       snapshot.tracks.data[o] = (scene.track!.x + index) * TILE_UNITS + TILE_UNITS / 2;
       snapshot.tracks.data[o + 1] = scene.track!.y * TILE_UNITS + TILE_UNITS / 2;
       snapshot.tracks.data[o + 2] = steps * TRACK_Z_STEP;
-      snapshot.tracks.data[o + 3] = (1 << 16) | piece.id;
+      snapshot.tracks.data[o + 3] = packTrackMetadata(piece.id, 0, 0, 1);
       steps += piece.dz;
     });
     snapshot.tracks.count = scene.track.pieces.length;

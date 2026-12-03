@@ -4,14 +4,14 @@ import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { rideFootprintTiles } from '../rides/ride-footprint';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
-import { PIECES } from '../track/catalog';
+import { PIECES_BY_ID } from '../track/catalog';
 import { rotateTile } from '../track/construction';
 import { ElementType, MAX_HEIGHT, OWNED, PathFlag, SLOPE_DIR_SHIFT } from './tile-map';
 import type { TileMap } from './tile-map';
 import { editTerrain, LAND_HEIGHT_STEP_COST_CENTS, MAX_EDIT_SIZE, rampMask } from './land';
 import type { TerrainEdit, VertexMover } from './land';
 import { recomputePathEdges, PATH_CLEARANCE } from './paths';
-import { isTreeScenery, SCENERY_CATALOG } from './scenery';
+import { isTreeScenery, SCENERY_BY_ID } from './scenery';
 import type { SceneryItem } from './scenery';
 import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
 
@@ -257,7 +257,7 @@ export function structureConflict(
   }
   const pieces = w.track.pieces;
   for (let s = 0; s < pieces.count; s++) {
-    const piece = PIECES[pieces.cols.pieceType[s]];
+    const piece = PIECES_BY_ID[pieces.cols.pieceType[s]];
     for (const cell of piece.footprint) {
       const [rx, ry] = rotateTile(cell.i, cell.j, pieces.cols.dir[s]);
       const x = pieces.cols.x[s] + rx;
@@ -310,7 +310,7 @@ function elementEffects(
         if (keepTrees && isTreeScenery(m.elData[e] as SceneryItem))
           return { block: refuse(LandResult.TreesProtected, tile), scenery, paths, sceneryCents };
         scenery.push([tile, e]);
-        sceneryCents += SCENERY_CATALOG[m.elData[e] as SceneryItem]?.removalPriceCents ?? 0;
+        sceneryCents += SCENERY_BY_ID[m.elData[e] as SceneryItem]?.removalPriceCents ?? 0;
       } else if (type === ElementType.Path) {
         const elevated = m.elBase[e] > (oldBase.get(tile) ?? base);
         if (elevated) {
@@ -354,7 +354,7 @@ export function capBreachTile(
   const cols = w.track.pieces.cols;
   for (let slot = 0; slot < w.track.pieces.count; slot++) {
     const base = cols.z[slot] * TRACK_Z_STEP;
-    for (const cell of PIECES[cols.pieceType[slot]].footprint) {
+    for (const cell of PIECES_BY_ID[cols.pieceType[slot]].footprint) {
       const [rx, ry] = rotateTile(cell.i, cell.j, cols.dir[slot]);
       const x = cols.x[slot] + rx;
       const y = cols.y[slot] + ry;

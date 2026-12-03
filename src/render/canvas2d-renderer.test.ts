@@ -462,7 +462,8 @@ describe('Canvas2D fallback map art', () => {
     const tileX = 2;
     const tileY = 2;
     const tile = tileY * 5 + tileX;
-    for (let item = 0; item < SCENERY_CATALOG.length; item++) {
+    for (const definition of SCENERY_CATALOG) {
+      const item = definition.id;
       for (let rotation = 0; rotation < 4; rotation++) {
         for (const zoom of [0.5, 1, 2]) {
           const map = flatMap();
@@ -471,7 +472,6 @@ describe('Canvas2D fallback map art', () => {
           const facing = isWallScenery(item as SceneryItem) ? 0 : (rotation + 1) % 4;
           map.sceneryElements = Int32Array.of(tileX, tileY, 0, facing, item);
           map.sceneryCount = 1;
-          const definition = SCENERY_CATALOG[item]!;
           const wall = isWallScenery(item as SceneryItem);
           const key = wall
             ? wallSpriteName(definition.sprite, 0, map.slope[tile]!, rotation)

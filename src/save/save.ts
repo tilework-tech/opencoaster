@@ -1,28 +1,25 @@
-import { flattenWaterBodies } from '../sim/map/area-tools';
+import { SAVE_MAGIC } from './header';
+import type { SaveHeader } from './header';
+import { appendedColumnsAbsent, runSaveMigrations, SAVE_VERSION } from './migrations';
+import type { StoreName } from './migrations/types';
 import { parseRestrictions } from '../sim/scenario/restrictions';
 import { World } from '../sim/core/world';
 import { EntityStore } from '../sim/core/entity-store';
 import type { Schema } from '../sim/core/entity-store';
 import {
   GUEST_SCHEMA,
-  GUEST_ITEM_COLUMNS,
   GUEST_SIGHT_COLUMNS,
   GUEST_REST_COLUMNS,
   GuestState,
   HEADING_NONE,
 } from '../sim/guests/guest-store';
-import type { ParkState } from '../sim/guests/park';
+import type { GUEST_ITEM_COLUMNS } from '../sim/guests/guest-store';
 import { restoreLedger, saveLedger } from '../sim/economy/ledger';
-import type { LedgerSave } from '../sim/economy/ledger';
 import { restoreResearch, saveResearch, upgradeLegacyResearchSave } from '../sim/research/research';
-import type { LegacyResearchSave, ResearchSave } from '../sim/research/research';
-import type { ScenarioState } from '../sim/scenario/scenario';
+import type { LegacyResearchSave } from '../sim/research/research';
 import {
   calculateStaffWageBill,
   defaultStaffOrderFlags,
-  MOW_TILE_DELAY,
-  StaffKind,
-  StaffOrder,
   STAFF_SCHEMA,
   STAFF_STAT_COLUMNS,
 } from '../sim/staff/staff-store';
@@ -30,64 +27,24 @@ import { LITTER_SCHEMA } from '../sim/guests/litter-store';
 import {
   RIDE_COLUMNS_ADDED_IN_V10,
   RIDE_COLUMNS_ADDED_IN_V30,
-  RIDE_COLUMNS_ADDED_IN_V37,
   RIDER_HISTORY_WINDOWS,
-  RidePhase,
-  RideState,
 } from '../sim/rides/ride-store';
-import { RideMode } from '../sim/rides/ride-modes';
-import { PieceMode } from '../sim/track/track-types';
-import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
-import { RELIABILITY_MAX } from '../sim/rides/ride-maintenance';
 import { closeInvalidOpenRides } from '../sim/rides/ride-commands';
-import { migrateQueueLinks } from '../sim/map/queue-link-migration';
-import { migrateTrackHeights } from '../sim/track/track-height-migration';
-import { migrateSingleTileRides } from '../sim/rides/ride-footprint-migration';
 import { normalizeStallFronts } from '../sim/rides/stall-front';
-import { migrateBoardingFronts } from '../sim/rides/boarding-front';
-import { ElementType } from '../sim/map/tile-map';
-import { isWallScenery, type SceneryItem } from '../sim/map/scenery';
 import { repairSavedRideTrains } from '../sim/vehicles/ride-trains';
-import { migrateLegacyAmbientTrees } from '../sim/map/ambient-trees';
-import {
-  DEFAULT_TOWER_HEIGHT,
-  LEGACY_TOWER_LOAD_TICKS,
-  TOWER_CABIN_REST_MILLI,
-  TOWER_LOAD_TICKS,
-  TOWER_UNLOAD_TICKS,
-  observationTowerRunTicks,
-} from '../sim/rides/observation-tower';
 import { purgeExteriorMess } from '../sim/guests/park-interior';
 import { rebuildSeatOwners } from '../sim/guests/benches';
 
+export { SAVE_VERSION } from './migrations';
+export { summarizeSave } from './header';
+export type { SaveSummary } from './header';
+
 /** Staff activity totals and guest sight memory are stored from this version. */
 const STAFF_STATS_SAVE_VERSION = 32;
-/** Guests carry souvenirs and containers, and stalls a second price and per-item sales, from this version. */
-const SHOP_ITEMS_SAVE_VERSION = 37;
-const PRE_STAFF_STATS_SAVE_VERSION = 31;
-/** v33: park header gains `spawns`, the map-edge points where guests arrive; older saves keep spawning at the gate. */
-const SANDBOX_SPAWN_SAVE_VERSION = 33;
-/** v34: legacy ambient trees become ordinary saved scenery. */
-const AMBIENT_TREES_SAVE_VERSION = 34;
 const BENCH_SEATS_SAVE_VERSION = 35;
-/** v36: Observation Towers store their height as a ride column. */
-const OBSERVATION_TOWER_HEIGHT_SAVE_VERSION = 36;
-export const SAVE_VERSION = SHOP_ITEMS_SAVE_VERSION;
-/** Ride entrances and exits carry a stored front edge from this version. */
-const BOARDING_FRONT_SAVE_VERSION = 28;
-/** Rides with block brakes run block-sectioned from this version; before it brakes alone separated trains. */
-const BLOCK_MODE_SAVE_VERSION = 27;
 /** Rides carry a rolling downtime window and mechanic heading tick from this version. */
 const DOWNTIME_SAVE_VERSION = 30;
-/** Track heights count half-level track steps from this version; earlier saves store whole levels. */
-const TRACK_STEP_SAVE_VERSION = 26;
 const HAPPINESS_TARGET_SAVE_VERSION = 29;
-const PRE_TRACK_STEP_SAVE_VERSION = 25;
-const WALL_EDGE_SAVE_VERSION = 24;
-const PRE_WALL_EDGE_SAVE_VERSION = 23;
-/** Queue pieces carry explicit links to the neighbours that follow them from this version. */
-const QUEUE_LINKS_SAVE_VERSION = 25;
-const PRE_QUEUE_LINKS_SAVE_VERSION = 24;
 /** Flat rides gained multi-tile footprints and a stored orientation in version 22. */
 const FOOTPRINT_SAVE_VERSION = 22;
 /** Last version before guests and rides carried queue-order counters and queue limits. */
@@ -96,12 +53,8 @@ const PRE_PATH_STYLE_SAVE_VERSION = 16;
 const PATH_STYLE_SAVE_VERSION = 17;
 /** Guests carry campaign vouchers from this version; earlier guests carry none. */
 const VOUCHER_SAVE_VERSION = 18;
-const PRE_TRACKED_WATER_RIDES_SAVE_VERSION = 19;
 const PER_STAFF_PATROL_SAVE_VERSION = 20;
-/** Water is one flat sheet per connected body from this version. */
-const FLAT_WATER_SAVE_VERSION = 21;
 const PREVIOUS_SAVE_VERSION = 15;
-const PRE_V15_SAVE_VERSION = 14;
 const PRE_GUEST_STATS_SAVE_VERSION = 11;
 const PRE_RIDE_HISTORY_SAVE_VERSION = 12;
 const STAFF_ORDER_SAVE_VERSION = 13;
@@ -116,13 +69,17 @@ const PRE_TRAIN_LAYOUT_SAVE_VERSION = 8;
 const PRE_APPROACH_SAVE_VERSION = 8;
 const PRE_RELIABILITY_SAVE_VERSION = 10;
 const PRE_INCOME_SAVE_VERSION = 7;
-const PRE_STAFF_CARE_SAVE_VERSION = 5;
 const PRE_RIDES_SAVE_VERSION = 3;
 const PRE_HEADING_SAVE_VERSION = 4;
 
+function legacySchemaEntries(schema: Schema, version: number, store: StoreName) {
+  const entries = Object.entries(schema);
+  return entries.slice(0, entries.length - appendedColumnsAbsent(version, store));
+}
+
 /** Guest columns before `heading` was added (saves up to version 4). */
 const LEGACY_GUEST_SCHEMA = Object.fromEntries(
-  Object.entries(GUEST_SCHEMA).filter(
+  legacySchemaEntries(GUEST_SCHEMA, PRE_HEADING_SAVE_VERSION, 'guests').filter(
     ([name]) =>
       ![
         'heading',
@@ -145,7 +102,6 @@ const LEGACY_GUEST_SCHEMA = Object.fromEntries(
         'angriness',
         ...GUEST_SIGHT_COLUMNS,
         ...GUEST_REST_COLUMNS,
-        ...GUEST_ITEM_COLUMNS,
       ].includes(name),
   ),
 ) as Omit<
@@ -175,7 +131,7 @@ type StatColumn = (typeof STAFF_STAT_COLUMNS)[number];
 const isStatColumn = (name: string): boolean =>
   (STAFF_STAT_COLUMNS as readonly string[]).includes(name);
 const PRE_ORDER_STAFF_SCHEMA = Object.fromEntries(
-  Object.entries(STAFF_SCHEMA).filter(
+  legacySchemaEntries(STAFF_SCHEMA, STAFF_ORDER_SAVE_VERSION - 1, 'staff').filter(
     ([name]) =>
       name !== 'orderFlags' &&
       name !== 'sweeps' &&
@@ -184,46 +140,21 @@ const PRE_ORDER_STAFF_SCHEMA = Object.fromEntries(
   ),
 ) as Omit<typeof STAFF_SCHEMA, 'orderFlags' | 'sweeps' | 'vandalsStopped' | StatColumn>;
 const PRE_SWEEP_STAFF_SCHEMA = Object.fromEntries(
-  Object.entries(STAFF_SCHEMA).filter(
+  legacySchemaEntries(STAFF_SCHEMA, STAFF_SWEEP_SAVE_VERSION - 1, 'staff').filter(
     ([name]) => name !== 'sweeps' && name !== 'vandalsStopped' && !isStatColumn(name),
   ),
 ) as Omit<typeof STAFF_SCHEMA, 'sweeps' | 'vandalsStopped' | StatColumn>;
 const PRE_VANDAL_STOP_STAFF_SCHEMA = Object.fromEntries(
-  Object.entries(STAFF_SCHEMA).filter(([name]) => name !== 'vandalsStopped' && !isStatColumn(name)),
+  legacySchemaEntries(STAFF_SCHEMA, PREVIOUS_SAVE_VERSION, 'staff').filter(
+    ([name]) => name !== 'vandalsStopped' && !isStatColumn(name),
+  ),
 ) as Omit<typeof STAFF_SCHEMA, 'vandalsStopped' | StatColumn>;
 const LEGACY_LITTER_SCHEMA = Object.fromEntries(
-  Object.entries(LITTER_SCHEMA).filter(([name]) => name !== 'birthOrder'),
+  legacySchemaEntries(LITTER_SCHEMA, LITTER_ORDER_SAVE_VERSION - 1, 'litter').filter(
+    ([name]) => name !== 'birthOrder',
+  ),
 ) as Omit<typeof LITTER_SCHEMA, 'birthOrder'>;
-const MAGIC = 0x56534f43; // "COSV" little-endian
-
-type StoreName = 'guests' | 'staff' | 'vehicles' | 'litter' | 'rides';
 const STORE_NAMES: StoreName[] = ['guests', 'staff', 'vehicles', 'litter', 'rides'];
-
-interface StoreHeader {
-  capacity: number;
-  count: number;
-  freeTop: number;
-}
-
-interface Header {
-  version: number;
-  seed: number;
-  width: number;
-  height: number;
-  tick: number;
-  rng: number[];
-  stores: Record<string, StoreHeader>;
-  economy: LedgerSave;
-  weather: { kind: number; temperature: number; ticksUntilChange: number; climate?: number };
-  research: ResearchSave;
-  scenario: ScenarioState;
-  park?: ParkState;
-  patrolAreas?: number[];
-  umbrellas?: number[];
-  grounds?: number[];
-  staffNames?: Record<string, string>;
-  track: { pieces: StoreHeader; lastResult: number; lastPiece: number };
-}
 
 function views(world: World): ArrayBufferView[] {
   const out: ArrayBufferView[] = [...world.map.arrays()];
@@ -281,41 +212,6 @@ function migrateLegacyRides(world: World, arrays: ArrayBufferView[]): void {
   }
 }
 
-function migrateFlatWaterRides(world: World): void {
-  const rides = world.rides.cols;
-  const waterRideIds = new Set<number>();
-  for (let slot = 0; slot < world.rides.count; slot++) {
-    if (rides.typeId[slot] !== RideType.LogFlume && rides.typeId[slot] !== RideType.RiverRapids)
-      continue;
-    waterRideIds.add(world.rides.slotToId[slot]);
-    rides.state[slot] = RideState.Closed;
-    rides.phase[slot] = RidePhase.Closed;
-    rides.entrancePlaced[slot] = 0;
-    rides.exitPlaced[slot] = 0;
-    rides.queueConnected[slot] = 0;
-    rides.queueLength[slot] = 0;
-    rides.boarded[slot] = 0;
-    rides.tested[slot] = 0;
-    rides.excitement[slot] = 0;
-    rides.intensity[slot] = 0;
-    rides.nausea[slot] = 0;
-    rides.testMaxSpeed[slot] = 0;
-    rides.testMaxPositiveG[slot] = 0;
-    rides.testMaxNegativeG[slot] = 0;
-    rides.testMaxLateralG[slot] = 0;
-    rides.testDropCount[slot] = 0;
-    rides.testHighestDrop[slot] = 0;
-    rides.testInversionCount[slot] = 0;
-    rides.testDurationTicks[slot] = 0;
-  }
-  const guests = world.guests.cols;
-  for (let slot = 0; slot < world.guests.count; slot++) {
-    if (!waterRideIds.has(guests.targetRide[slot])) continue;
-    guests.targetRide[slot] = -1;
-    guests.state[slot] = GuestState.Wandering;
-  }
-}
-
 function migrateLegacyGuests(
   world: World,
   legacy: EntityStore<typeof LEGACY_GUEST_SCHEMA>,
@@ -341,31 +237,6 @@ function migrateLegacyGuests(
     guests.activityTicks[slot] = 0;
   }
   world.rides.cols.queueLength.fill(0);
-}
-
-/** Saves through version 10 stored reliability as a whole percent and had no ride modes. */
-function migratePreReliabilityRides(world: World): void {
-  const rides = world.rides.cols;
-  for (let slot = 0; slot < world.rides.count; slot++) {
-    rides.reliabilityRaw[slot] = Math.min(RELIABILITY_MAX, rides.reliability[slot] * 256);
-    rides.mode[slot] = RIDE_CATALOG[rides.typeId[slot] as RideType]?.modes[0].mode ?? 0;
-  }
-}
-
-function migrateGuestHistory(world: World, count: number): void {
-  const guests = world.guests.cols;
-  for (let slot = 0; slot < count; slot++) {
-    guests.hunger[slot] = 255 - guests.hunger[slot];
-    guests.thirst[slot] = 255 - guests.thirst[slot];
-    const oldTolerance = Math.max(96, Math.min(255, guests.nauseaTolerance[slot]));
-    const roll = Math.floor(((oldTolerance - 96) * 8) / 160);
-    guests.nauseaTolerance[slot] = roll === 0 ? 0 : roll < 3 ? 1 : roll < 6 ? 2 : 3;
-  }
-  guests.visitTicks.fill(0, 0, count);
-  guests.ridesTaken.fill(0, 0, count);
-  guests.lastRide.fill(-1, 0, count);
-  guests.litterMemory.fill(0, 0, count);
-  guests.angriness.fill(0, 0, count);
 }
 
 function copyStoreIndexArrays(target: EntityStore<Schema>, source: EntityStore<Schema>): void {
@@ -419,29 +290,6 @@ function migrateVersion15Staff(
   world.staff.cols.vandalsStopped.fill(0);
 }
 
-/** Handymen who tended gardens before mowing was its own order keep mowing; hire dates start at park open. */
-function migrateStaffStats(world: World): void {
-  const staff = world.staff.cols;
-  for (let slot = 0; slot < world.staff.count; slot++) {
-    if (
-      staff.kind[slot] === StaffKind.Handyman &&
-      (staff.orderFlags[slot] & (1 << StaffOrder.WaterGardens)) !== 0
-    )
-      staff.orderFlags[slot] |= 1 << StaffOrder.MowGrass;
-    staff.mowTimeout[slot] = MOW_TILE_DELAY;
-  }
-}
-
-/** Before save version 37 a kiosk's one price was for umbrellas; maps now have their own. */
-function migrateShopItems(world: World): void {
-  const rides = world.rides.cols;
-  for (let slot = 0; slot < world.rides.count; slot++) {
-    if (rides.typeId[slot] !== RideType.InformationKiosk) continue;
-    rides.price2[slot] = rides.price[slot];
-    rides.price[slot] = RIDE_CATALOG[RideType.InformationKiosk].defaultPriceCents;
-  }
-}
-
 function migrateLegacyLitter(world: World, legacy: EntityStore<typeof LEGACY_LITTER_SCHEMA>): void {
   copyStoreIndexArrays(world.litter, legacy as EntityStore<Schema>);
   for (const key of Object.keys(LEGACY_LITTER_SCHEMA) as (keyof typeof LEGACY_LITTER_SCHEMA)[]) {
@@ -454,20 +302,11 @@ function migrateLegacyLitter(world: World, legacy: EntityStore<typeof LEGACY_LIT
   oldestFirst.forEach((slot, order) => (world.litter.cols.birthOrder[slot] = order + 1));
 }
 
-function migrateMissingApproachGap(world: World, count: number): void {
-  world.guests.cols.approachGap.fill(0xffff, 0, count);
-}
-
-function migrateVoucherlessGuests(world: World, count: number): void {
-  world.guests.cols.voucherKind.fill(0, 0, count);
-  world.guests.cols.voucherTarget.fill(-1, 0, count);
-}
-
 const MAX_SAVED_MAP_SIDE = 512;
 const MAX_SAVED_CAPACITY = 65536;
 
 /** Refuses sizes that would allocate unreasonable memory before any column is read. */
-function checkHeaderBounds(header: Header): void {
+function checkHeaderBounds(header: SaveHeader): void {
   const inRange = (n: unknown, max: number) =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= max;
   if (!inRange(header.width, MAX_SAVED_MAP_SIDE) || !inRange(header.height, MAX_SAVED_MAP_SIDE)) {
@@ -482,12 +321,12 @@ function checkHeaderBounds(header: Header): void {
 
 /** Binary layout: [magic u32][headerLen u32][header JSON utf8][raw typed-array bytes...]. */
 export function serialize(world: World): Uint8Array {
-  const stores: Header['stores'] = {};
+  const stores: SaveHeader['stores'] = {};
   for (const n of STORE_NAMES) {
     const s = world[n] as EntityStore<Schema>;
     stores[n] = { capacity: s.capacity, count: s.count, freeTop: s.freeCount };
   }
-  const header: Header = {
+  const header: SaveHeader = {
     version: SAVE_VERSION,
     seed: world.seed,
     width: world.map.width,
@@ -519,7 +358,7 @@ export function serialize(world: World): Uint8Array {
   const total = 8 + headerBytes.length + vs.reduce((n, v) => n + v.byteLength, 0);
   const out = new Uint8Array(total);
   const dv = new DataView(out.buffer);
-  dv.setUint32(0, MAGIC, true);
+  dv.setUint32(0, SAVE_MAGIC, true);
   dv.setUint32(4, headerBytes.length, true);
   out.set(headerBytes, 8);
   let off = 8 + headerBytes.length;
@@ -543,7 +382,7 @@ function guestColumnsAbsent(version: number): number {
     (version < HAPPINESS_TARGET_SAVE_VERSION ? 1 : 0) +
     (version < STAFF_STATS_SAVE_VERSION ? GUEST_SIGHT_COLUMNS.length : 0) +
     (version < BENCH_SEATS_SAVE_VERSION ? GUEST_REST_COLUMNS.length : 0) +
-    (version < SHOP_ITEMS_SAVE_VERSION ? GUEST_ITEM_COLUMNS.length : 0)
+    appendedColumnsAbsent(version, 'guests')
   );
 }
 
@@ -557,55 +396,21 @@ function rideColumnsAbsent(version: number): number {
   if (version < FOOTPRINT_SAVE_VERSION) absent += 1;
   if (version <= PRE_QUEUE_ORDER_SAVE_VERSION) absent += 2;
   if (version < DOWNTIME_SAVE_VERSION) absent += RIDE_COLUMNS_ADDED_IN_V30;
-  if (version < OBSERVATION_TOWER_HEIGHT_SAVE_VERSION) absent += 1;
-  if (version < SHOP_ITEMS_SAVE_VERSION) absent += RIDE_COLUMNS_ADDED_IN_V37;
-  return absent;
+  return absent + appendedColumnsAbsent(version, 'rides');
 }
 
 export function deserialize(bytes: Uint8Array): World {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (dv.getUint32(0, true) !== MAGIC) throw new Error('Not an OpenCoaster save');
+  if (dv.getUint32(0, true) !== SAVE_MAGIC) throw new Error('Not an OpenCoaster save');
   const headerLen = dv.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headerLen))) as Header;
-  const supported = [
-    PRE_RIDES_SAVE_VERSION,
-    PRE_HEADING_SAVE_VERSION,
-    PRE_STAFF_CARE_SAVE_VERSION,
-    6,
-    PRE_INCOME_SAVE_VERSION,
-    PRE_TRAIN_LAYOUT_SAVE_VERSION,
-    PRE_APPROACH_SAVE_VERSION,
-    PRE_NAVIGATION_SAVE_VERSION,
-    PRE_RELIABILITY_SAVE_VERSION,
-    PRE_GUEST_STATS_SAVE_VERSION,
-    PRE_RIDE_HISTORY_SAVE_VERSION,
-    STAFF_ORDER_SAVE_VERSION,
-    PREVIOUS_SAVE_VERSION,
-    PRE_V15_SAVE_VERSION,
-    PRE_PATH_STYLE_SAVE_VERSION,
-    PATH_STYLE_SAVE_VERSION,
-    VOUCHER_SAVE_VERSION,
-    PRE_TRACKED_WATER_RIDES_SAVE_VERSION,
-    PER_STAFF_PATROL_SAVE_VERSION,
-    FLAT_WATER_SAVE_VERSION,
-    PRE_QUEUE_ORDER_SAVE_VERSION,
-    PRE_WALL_EDGE_SAVE_VERSION,
-    PRE_QUEUE_LINKS_SAVE_VERSION,
-    PRE_TRACK_STEP_SAVE_VERSION,
-    TRACK_STEP_SAVE_VERSION,
-    BLOCK_MODE_SAVE_VERSION,
-    BOARDING_FRONT_SAVE_VERSION,
-    HAPPINESS_TARGET_SAVE_VERSION,
-    DOWNTIME_SAVE_VERSION,
-    STAFF_STATS_SAVE_VERSION,
-    PRE_STAFF_STATS_SAVE_VERSION,
-    SANDBOX_SPAWN_SAVE_VERSION,
-    AMBIENT_TREES_SAVE_VERSION,
-    BENCH_SEATS_SAVE_VERSION,
-    OBSERVATION_TOWER_HEIGHT_SAVE_VERSION,
-    SHOP_ITEMS_SAVE_VERSION,
-  ];
-  if (!supported.includes(header.version)) {
+  const header = JSON.parse(
+    new TextDecoder().decode(bytes.subarray(8, 8 + headerLen)),
+  ) as SaveHeader;
+  if (
+    !Number.isInteger(header.version) ||
+    header.version < PRE_RIDES_SAVE_VERSION ||
+    header.version > SAVE_VERSION
+  ) {
     throw new Error(`Unsupported save version ${header.version}`);
   }
   checkHeaderBounds(header);
@@ -675,10 +480,19 @@ export function deserialize(bytes: Uint8Array): World {
           : allViews.slice(
               staffViewStart,
               staffViewEnd -
-                (header.version < STAFF_STATS_SAVE_VERSION ? STAFF_STAT_COLUMNS.length : 0),
+                (header.version < STAFF_STATS_SAVE_VERSION ? STAFF_STAT_COLUMNS.length : 0) -
+                appendedColumnsAbsent(header.version, 'staff'),
             )),
-    ...allViews.slice(staffViewEnd, vehicleViewEnd),
-    ...(legacyLitter ? legacyLitter.arrays() : allViews.slice(vehicleViewEnd, litterViewEnd)),
+    ...allViews.slice(
+      staffViewEnd,
+      vehicleViewEnd - appendedColumnsAbsent(header.version, 'vehicles'),
+    ),
+    ...(legacyLitter
+      ? legacyLitter.arrays()
+      : allViews.slice(
+          vehicleViewEnd,
+          litterViewEnd - appendedColumnsAbsent(header.version, 'litter'),
+        )),
     ...allViews.slice(litterViewEnd, rideViewStart),
     ...(header.version === PRE_RIDES_SAVE_VERSION
       ? legacyViews
@@ -742,28 +556,7 @@ export function deserialize(bytes: Uint8Array): World {
   }
   if (header.version === PRE_RIDES_SAVE_VERSION) migrateLegacyRides(world, legacyViews);
   if (legacyGuests) migrateLegacyGuests(world, legacyGuests, header.stores.guests.count);
-  if (header.version < HAPPINESS_TARGET_SAVE_VERSION) {
-    world.guests.cols.happinessTarget.set(
-      world.guests.cols.happiness.subarray(0, world.guests.count),
-    );
-  }
-  if (header.version <= PRE_RELIABILITY_SAVE_VERSION) migratePreReliabilityRides(world);
-  if (header.version <= PRE_GUEST_STATS_SAVE_VERSION)
-    migrateGuestHistory(world, header.stores.guests.count);
-  if (header.version <= PRE_APPROACH_SAVE_VERSION)
-    migrateMissingApproachGap(world, header.stores.guests.count);
-  if (header.version < STAFF_STATS_SAVE_VERSION) migrateStaffStats(world);
-  if (header.version < SHOP_ITEMS_SAVE_VERSION) migrateShopItems(world);
-  if (header.version < VOUCHER_SAVE_VERSION)
-    migrateVoucherlessGuests(world, header.stores.guests.count);
-  if (header.version < PRE_TRACKED_WATER_RIDES_SAVE_VERSION) migrateFlatWaterRides(world);
-  if (header.version < FLAT_WATER_SAVE_VERSION) flattenWaterBodies(world.map);
-  if (header.version < FOOTPRINT_SAVE_VERSION) migrateSingleTileRides(world);
-  if (header.version < WALL_EDGE_SAVE_VERSION) migrateWallEdges(world);
-  if (header.version < QUEUE_LINKS_SAVE_VERSION) migrateQueueLinks(world);
-  if (header.version < TRACK_STEP_SAVE_VERSION) migrateTrackHeights(world);
-  if (header.version < BLOCK_MODE_SAVE_VERSION) migrateBlockBrakeRides(world);
-  if (header.version < BOARDING_FRONT_SAVE_VERSION) migrateBoardingFronts(world);
+  runSaveMigrations(header.version, 'stores', world);
   Object.assign(world.weather, header.weather);
   const research =
     header.version < RESEARCH_UNITS_SAVE_VERSION
@@ -776,95 +569,12 @@ export function deserialize(bytes: Uint8Array): World {
       ? {}
       : parseRestrictions(header.scenario.restrictions);
   if (header.park) Object.assign(world.park, header.park);
-  if (header.version < AMBIENT_TREES_SAVE_VERSION) migrateLegacyAmbientTrees(world);
+  runSaveMigrations(header.version, 'park', world);
   purgeExteriorMess(world);
   rebuildSeatOwners(world);
-  if (header.version < OBSERVATION_TOWER_HEIGHT_SAVE_VERSION) migrateObservationTowerHeights(world);
+  runSaveMigrations(header.version, 'seatOwners', world);
   normalizeStallFronts(world);
   closeInvalidOpenRides(world);
   repairSavedRideTrains(world);
   return world;
-}
-
-/**
- * Towers saved before v35 keep their historical height. They adopt the distance-based cycle, so a
- * trip in progress continues at the same fraction of the (longer) run and a stranded cabin rests
- * at the station.
- */
-function migrateObservationTowerHeights(world: World): void {
-  const rides = world.rides.cols;
-  for (let slot = 0; slot < world.rides.count; slot++) {
-    if (rides.typeId[slot] !== RideType.ObservationTower) continue;
-    const previousRunTicks = rides.runTicks[slot];
-    const previousRemainingTicks = rides.phaseTicks[slot];
-    rides.towerHeight[slot] = DEFAULT_TOWER_HEIGHT;
-    rides.runTicks[slot] = observationTowerRunTicks(DEFAULT_TOWER_HEIGHT);
-    if (rides.loadTicks[slot] === LEGACY_TOWER_LOAD_TICKS) {
-      rides.loadTicks[slot] = TOWER_LOAD_TICKS;
-      if (rides.minWaitTicks[slot] === LEGACY_TOWER_LOAD_TICKS)
-        rides.minWaitTicks[slot] = TOWER_LOAD_TICKS;
-      if (rides.maxWaitTicks[slot] === LEGACY_TOWER_LOAD_TICKS * 4)
-        rides.maxWaitTicks[slot] = TOWER_LOAD_TICKS * 4;
-    }
-    if (rides.unloadTicks[slot] === LEGACY_TOWER_LOAD_TICKS)
-      rides.unloadTicks[slot] = TOWER_UNLOAD_TICKS;
-    if (rides.phase[slot] === RidePhase.Running && previousRunTicks > 0) {
-      rides.phaseTicks[slot] = Math.max(
-        1,
-        Math.round((rides.runTicks[slot] * previousRemainingTicks) / previousRunTicks),
-      );
-    } else if (rides.phase[slot] === RidePhase.Broken) {
-      rides.phaseTicks[slot] = TOWER_CABIN_REST_MILLI;
-    }
-  }
-}
-
-/** Rides with block brakes ran their trains by block section before the mode decided it. */
-function migrateBlockBrakeRides(world: World): void {
-  const pieces = world.track.pieces;
-  const rides = world.rides.cols;
-  for (let slot = 0; slot < pieces.count; slot++) {
-    if (pieces.cols.mode[slot] !== PieceMode.BlockBrake) continue;
-    const rideSlot = world.rides.idToSlot[pieces.cols.rideId[slot]];
-    if (rideSlot < 0) continue;
-    const modes = RIDE_CATALOG[rides.typeId[rideSlot] as RideType]?.modes ?? [];
-    if (modes.some((entry) => entry.mode === RideMode.ContinuousCircuitBlockSectioned))
-      rides.mode[rideSlot] = RideMode.ContinuousCircuitBlockSectioned;
-  }
-}
-
-function migrateWallEdges(world: World): void {
-  const map = world.map;
-  for (let tile = 0; tile < map.width * map.height; tile++) {
-    for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
-      if (
-        map.elType[element] === ElementType.SmallScenery &&
-        isWallScenery(map.elData[element] as SceneryItem)
-      )
-        map.elFlags[element] = 0;
-    }
-  }
-}
-
-export interface SaveSummary {
-  version: number;
-  tick: number;
-  cash: number;
-  loan: number;
-}
-
-/** Reads the header only, for save listings. Throws for bytes that are not an OpenCoaster save. */
-export function summarizeSave(bytes: Uint8Array): SaveSummary {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.byteLength < 8 || dv.getUint32(0, true) !== MAGIC) {
-    throw new Error('Not an OpenCoaster save');
-  }
-  const headerLen = dv.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headerLen))) as Header;
-  return {
-    version: header.version,
-    tick: header.tick,
-    cash: header.economy.cash,
-    loan: header.economy.loan,
-  };
 }

@@ -1,6 +1,6 @@
 import type { World } from '../core/world';
 import { worldOccupancies } from './occupancy';
-import { SceneryItem, SCENERY_CATALOG } from './scenery';
+import { SceneryItem, SCENERY_BY_ID } from './scenery';
 import { ElementType, MAX_ELEMENT_BASE, OWNED, Surface } from './tile-map';
 
 const GRASS_TREES = [
@@ -165,7 +165,7 @@ function placeAmbientTree(world: World, x: number, y: number, item: SceneryItem)
   const { map } = world;
   const tile = map.index(x, y);
   const base = map.heights[tile]! + (map.slope[tile] ? 1 : 0);
-  const clearance = Math.min(MAX_ELEMENT_BASE, base + Math.max(1, SCENERY_CATALOG[item]!.height));
+  const clearance = Math.min(MAX_ELEMENT_BASE, base + Math.max(1, SCENERY_BY_ID[item]!.height));
   return map.addElement(tile, ElementType.SmallScenery, base, clearance, 0, item) >= 0;
 }
 

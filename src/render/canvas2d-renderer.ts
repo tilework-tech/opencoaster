@@ -13,7 +13,7 @@ import { SNAPSHOT_STRIDE, guestRowDrawnItems, isRidingGuestRow } from '../worker
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
-import { SCENERY_CATALOG, SceneryCategory, isWallScenery } from '../sim/map/scenery';
+import { SCENERY_BY_ID, SceneryCategory, isWallScenery } from '../sim/map/scenery';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType } from '../sim/rides/ride-types';
@@ -825,7 +825,7 @@ export class Canvas2DRenderer implements Renderer {
         if (tileScenery) {
           for (let item = this.sceneryOffsets[i]!; item < this.sceneryOffsets[i + 1]!; item++) {
             const sceneryIndex = this.sceneryIndices[item]!;
-            const definition = SCENERY_CATALOG[tileScenery[sceneryIndex * 5 + 4] ?? -1];
+            const definition = SCENERY_BY_ID[tileScenery[sceneryIndex * 5 + 4] ?? -1];
             if (definition?.sprite === 'flower-bed') {
               sceneryFlowerBed = true;
               break;
@@ -1622,7 +1622,7 @@ export class Canvas2DRenderer implements Renderer {
       const z = wall
         ? map.heights[tile]! * Z_STEP
         : sceneryGroundZ(map.heights[tile]!, map.slope[tile]!, cam.rotation);
-      const definition = SCENERY_CATALOG[scenery[offset + 4]];
+      const definition = SCENERY_BY_ID[scenery[offset + 4]];
       if (!definition) continue;
       const box = sceneryBox(definition);
       this.anchor(

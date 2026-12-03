@@ -1,7 +1,7 @@
 import { rideFootprintContains } from '../sim/rides/ride-footprint';
 import { RIDE_CATALOG, type RideType } from '../sim/rides/ride-types';
 import { PathFlag, PATH_ADDITION_BROKEN } from '../sim/map/tile-map';
-import { type SceneryItem, SCENERY_CATALOG, isWallScenery } from '../sim/map/scenery';
+import { type SceneryItem, SCENERY_BY_ID, isWallScenery } from '../sim/map/scenery';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import {
   RideFlag,
@@ -365,7 +365,7 @@ export function buildObjectPickTargets(
     const x = scenery[o]!;
     const y = scenery[o + 1]!;
     const item = scenery[o + 4]! as SceneryItem;
-    const definition = SCENERY_CATALOG[item];
+    const definition = SCENERY_BY_ID[item];
     if (!definition) continue;
     const tile = y * map.width + x;
     const flags = scenery[o + 3]!;

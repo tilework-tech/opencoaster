@@ -1,6 +1,6 @@
 import type { World } from '../core/world';
 import { Surface } from '../map/tile-map';
-import { PIECES } from '../track/catalog';
+import { PIECES_BY_ID } from '../track/catalog';
 import { rotateTile } from '../track/construction';
 import { rideFootprintTiles } from './ride-footprint';
 import { RidePhase, RideState } from './ride-store';
@@ -33,7 +33,7 @@ export function migrateSingleTileRides(world: World): void {
   const trackTiles = new Set<number>();
   const pieces = world.track.pieces;
   for (let piece = 0; piece < pieces.count; piece++) {
-    for (const cell of PIECES[pieces.cols.pieceType[piece]].footprint) {
+    for (const cell of PIECES_BY_ID[pieces.cols.pieceType[piece]].footprint) {
       const [rx, ry] = rotateTile(cell.i, cell.j, pieces.cols.dir[piece]);
       const x = pieces.cols.x[piece] + rx;
       const y = pieces.cols.y[piece] + ry;

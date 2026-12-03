@@ -1,4 +1,5 @@
-import { PIECES } from '../sim/track/catalog';
+import { trackPieceType } from '../worker/track-metadata';
+import { PIECES_BY_ID } from '../sim/track/catalog';
 import { aboveHeightCap } from '../sim/scenario/restrictions';
 import { rotateTile } from '../sim/track/construction';
 import { Surface } from '../sim/map/tile-map';
@@ -109,9 +110,9 @@ export function ridePlacementValid(
     const trackX = Math.floor(snapshot.tracks.data[offset] / TILE_UNITS);
     const trackY = Math.floor(snapshot.tracks.data[offset + 1] / TILE_UNITS);
     const packed = snapshot.tracks.data[offset + 3];
-    const piece = PIECES[packed & 0xff];
+    const piece = PIECES_BY_ID[trackPieceType(packed)];
     if (!piece) continue;
-    const direction = (packed >>> 8) & 0xff;
+    const direction = (packed >>> 8) & 3;
     for (const cell of piece.footprint) {
       const [otherDx, otherDy] = rotateTile(cell.i, cell.j, direction);
       if (tiles.some(([tx, ty]) => tx === trackX + otherDx && ty === trackY + otherDy))

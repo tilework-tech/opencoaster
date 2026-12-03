@@ -1,3 +1,4 @@
+import { trackPieceType } from '../worker/track-metadata';
 import { TRACK_Z_STEP, TILE_UNITS } from '../sim/core/constants';
 import { trenchTiles } from '../sim/track/trench';
 import type { TrackPiecePlacement, TrenchTile } from '../sim/track/trench';
@@ -46,7 +47,7 @@ function* placements(snapshot: Snapshot): Generator<TrackPiecePlacement> {
   for (let i = 0, o = 0; i < tracks.count; i++, o += SNAPSHOT_STRIDE) {
     const word = tracks.data[o + 3];
     yield {
-      pieceType: word & 0xff,
+      pieceType: trackPieceType(word),
       dir: (word >> 8) & 3,
       x: Math.floor(tracks.data[o] / TILE_UNITS),
       y: Math.floor(tracks.data[o + 1] / TILE_UNITS),

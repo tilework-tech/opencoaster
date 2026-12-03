@@ -1,0 +1,66 @@
+import type { World } from '../../sim/core/world';
+import { flattenWaterBodies } from '../../sim/map/area-tools';
+import { migrateLegacyAmbientTrees } from '../../sim/map/ambient-trees';
+import { migrateQueueLinks } from '../../sim/map/queue-link-migration';
+import { migrateBoardingFronts } from '../../sim/rides/boarding-front';
+import { migrateSingleTileRides } from '../../sim/rides/ride-footprint-migration';
+import { migrateTrackHeights } from '../../sim/track/track-height-migration';
+import {
+  migrateBlockBrakeRides,
+  migrateFlatWaterRides,
+  migrateGuestHistory,
+  migrateMissingApproachGap,
+  migratePreReliabilityRides,
+  migrateStaffStats,
+  migrateVoucherlessGuests,
+  migrateWallEdges,
+} from './legacy';
+import type { MigrationStage, SaveMigration, StoreName } from './types';
+import { towerHeightMigration } from './v36-tower-height';
+import { shopItemMigration } from './v37-shop-items';
+
+const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
+  version,
+  after: 'stores',
+  apply,
+});
+
+/** Historical load order. Some older conversions depend on steps introduced by later versions. */
+const migrations: readonly SaveMigration[] = [
+  stores(29, ({ guests }) =>
+    guests.cols.happinessTarget.set(guests.cols.happiness.subarray(0, guests.count)),
+  ),
+  stores(11, migratePreReliabilityRides),
+  stores(12, (world) => migrateGuestHistory(world, world.guests.count)),
+  stores(9, (world) => migrateMissingApproachGap(world, world.guests.count)),
+  stores(32, migrateStaffStats),
+  shopItemMigration,
+  stores(18, (world) => migrateVoucherlessGuests(world, world.guests.count)),
+  stores(19, migrateFlatWaterRides),
+  stores(21, (world) => flattenWaterBodies(world.map)),
+  stores(22, migrateSingleTileRides),
+  stores(24, migrateWallEdges),
+  stores(25, migrateQueueLinks),
+  stores(26, migrateTrackHeights),
+  stores(27, migrateBlockBrakeRides),
+  stores(28, migrateBoardingFronts),
+  { version: 34, after: 'park', apply: migrateLegacyAmbientTrees },
+  towerHeightMigration,
+];
+
+export const SAVE_VERSION = Math.max(...migrations.map(({ version }) => version));
+
+/** Number of trailing columns the reader must leave at their defaults for an older save. */
+export function appendedColumnsAbsent(version: number, store: StoreName): number {
+  let count = 0;
+  for (const migration of migrations) {
+    if (version < migration.version) count += migration.appendedColumns?.[store] ?? 0;
+  }
+  return count;
+}
+
+export function runSaveMigrations(version: number, stage: MigrationStage, world: World): void {
+  for (const migration of migrations) {
+    if (version < migration.version && stage === migration.after) migration.apply(world);
+  }
+}

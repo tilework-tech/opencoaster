@@ -2,7 +2,7 @@ import type { World } from '../core/world';
 import { ElementType, MAX_HEIGHT, OWNED, PathFlag, WATER_TILE_ACTION_COST_CENTS } from './tile-map';
 import type { TileMap } from './tile-map';
 import { capBreachTile, LandResult, ownedSelection, structureConflict } from './land-tool';
-import { isTreeScenery, SCENERY_CATALOG } from './scenery';
+import { isTreeScenery, SCENERY_BY_ID } from './scenery';
 import { landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import type { SceneryItem } from './scenery';
 
@@ -59,7 +59,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
           continue;
         }
         scenery.push([tile, e]);
-        costCents += SCENERY_CATALOG[m.elData[e] as SceneryItem]?.removalPriceCents ?? 0;
+        costCents += SCENERY_BY_ID[m.elData[e] as SceneryItem]?.removalPriceCents ?? 0;
       } else if (m.elType[e] === ElementType.Path && (m.elFlags[e] & PATH_ADDITIONS) !== 0) {
         paths.push([tile, e]);
       }

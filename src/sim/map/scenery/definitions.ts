@@ -1,0 +1,68 @@
+export const enum SceneryCategory {
+  Trees = 'trees',
+  Shrubs = 'shrubs',
+  Gardens = 'gardens',
+  Fences = 'fences',
+  Rocks = 'rocks',
+  Features = 'features',
+  Themed = 'themed',
+}
+
+export const enum SceneryItem {
+  OakTree = 0,
+  Conifer = 1,
+  BlossomTree = 2,
+  Shrub = 3,
+  FlowerBed = 4,
+  Hedge = 5,
+  WoodenFence = 6,
+  StoneFence = 7,
+  BirchTree = 8,
+  AutumnTree = 9,
+  TopiaryTree = 10,
+  PalmTree = 11,
+  CactusTree = 12,
+  SunflowerPatch = 13,
+  LavenderRows = 14,
+  RoseArch = 15,
+  FlowerUrn = 16,
+  PlanterBox = 17,
+  Boulder = 18,
+  RockCluster = 19,
+  FallenLog = 20,
+  TreeStump = 21,
+  ReedClump = 22,
+  TieredFountain = 23,
+  JetFountain = 24,
+  GardenStatue = 25,
+  Obelisk = 26,
+  Sundial = 27,
+  SignBoard = 28,
+  Flagpole = 29,
+  Scarecrow = 30,
+  WishingWell = 31,
+
+  // W7 scenery themes (1000–8999).
+
+  // W4 maze scenery (9000–9099).
+}
+
+export interface SceneryDefinition {
+  id: SceneryItem;
+  name: string;
+  sprite: string;
+  category: SceneryCategory;
+  priceCents: number;
+  removalPriceCents: number;
+  height: number;
+  width: number;
+  /** One-line description shown as the menu tooltip. */
+  blurb: string;
+  /**
+   * Drawn from its own four-view model sprite `scenery/<sprite>/view-<n>` at native pixel size,
+   * rather than stretched into the catalog box.
+   */
+  native?: true;
+  /** The placement rotation turns the model; otherwise the piece looks the same at every rotation. */
+  directional?: true;
+}

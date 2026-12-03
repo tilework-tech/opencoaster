@@ -17,12 +17,8 @@ import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
 import type { RideCategory, RideTypeDef } from '../../src/sim/rides/ride-types';
 import { rideSpriteName, wallSpriteName } from '../../src/render/world-art';
 import { RIDE_MODELS } from './models/ride-catalog';
-import {
-  observationTowerBase,
-  observationTowerCabin,
-  observationTowerShaftSection,
-  observationTowerTop,
-} from './models/flat-rides';
+import { FLAT_SPRITE_MODULES } from './models/flat-ride-models';
+import { WATER_MODELS } from './models/water-ride-models';
 import { rideMesh } from './models/rides';
 import type { RideModel } from './models/rides';
 import {
@@ -43,11 +39,8 @@ import { SCENERY_MODELS } from './models/scenery';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { shrubMesh } from './models/shrub';
 import { wallMesh } from './models/walls';
-import { LOG_FLUME_MODEL } from './models/log-flume';
-import { RIVER_RAPIDS_MODEL } from './models/river-rapids';
 import { benchSitterMesh, carriedItemMesh, personMesh, seatedRiderMesh } from './models/people';
 import { rideMesh as transportRideMesh } from './models/ride-model';
-import { GO_KARTS_MODEL } from './models/go-karts';
 import {
   benchMesh,
   binMesh,
@@ -59,12 +52,7 @@ import {
 } from './models/path-additions';
 import { burgerBoxMesh, canMesh, trashMesh, vomitMesh } from './models/litter';
 import { TRANSPORT_PIECES, TRANSPORT_STYLES } from './models/transport';
-import {
-  WATER_CAR_PITCHES,
-  WATER_RIDE_FAMILIES,
-  waterCarMesh,
-  waterTrackMesh,
-} from './models/water-track';
+import { WATER_CAR_PITCHES } from './models/water-track';
 import { PIECES } from '../../src/sim/track/catalog';
 import { PieceFlag } from '../../src/sim/track/track-types';
 import type { TrackPieceDef } from '../../src/sim/track/track-types';
@@ -255,12 +243,13 @@ export function flatRidePreviewSprites(ride: RideTypeDef, model: RideModel): Spr
 function rideSprites(): SpriteDef[] {
   return [
     ...RIDE_MODELS.flatMap((baseModel) => {
-      const model = baseModel.key === 'rides/go-karts' ? GO_KARTS_MODEL : baseModel;
+      const module = FLAT_SPRITE_MODULES.get(baseModel.key);
+      if (module?.parts) return [];
+      const model = module?.worldModel ?? baseModel;
       const ride = Object.values(RIDE_CATALOG).find(
         (definition) =>
           `rides/${definition.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` === model.key,
       );
-      if (ride?.id === RideType.ObservationTower) return [];
       if (
         ride &&
         (['shop', 'stall', 'facility', 'water'].includes(ride.category) ||
@@ -286,25 +275,8 @@ function rideSprites(): SpriteDef[] {
         footprint: ONE_TILE,
       }));
     }),
-    ...observationTowerPartSprites(),
+    ...[...FLAT_SPRITE_MODULES.values()].flatMap(({ parts }) => parts?.() ?? []),
   ];
-}
-
-function observationTowerPartSprites(): SpriteDef[] {
-  const parts = [
-    ['base', observationTowerBase()],
-    ['shaft', observationTowerShaftSection()],
-    ['top', observationTowerTop()],
-    ['cabin', observationTowerCabin()],
-  ] as const;
-  const root = `${rideSpriteName(RideType.ObservationTower)}/parts`;
-  return parts.flatMap(([part, mesh]) =>
-    Array.from({ length: 4 }, (_, view): SpriteDef => ({
-      key: `${root}/${part}/view-${view}`,
-      frames: [renderMesh(rotateMesh(physicalToLevels(mesh), view))],
-      footprint: ONE_TILE,
-    })),
-  );
 }
 
 function facilitySprites(): SpriteDef[] {
@@ -477,14 +449,16 @@ function litterSprites(): SpriteDef[] {
 }
 
 function transportRideSprites(): SpriteDef[] {
-  return [LOG_FLUME_MODEL, RIVER_RAPIDS_MODEL].flatMap((model) =>
-    Array.from({ length: 4 }, (_, view) => ({
-      key: `transport/${model.key.split('/').at(-1)}/view-${view}`,
-      frames: Array.from({ length: model.frames }, (_, frame) =>
-        renderMesh(rotateMesh(transportRideMesh(model, frame), view)),
-      ),
-      footprint: ONE_TILE,
-    })),
+  return WATER_MODELS.flatMap(({ legacyModel: model }) =>
+    !model
+      ? []
+      : Array.from({ length: 4 }, (_, view) => ({
+          key: `transport/${model.key.split('/').at(-1)}/view-${view}`,
+          frames: Array.from({ length: model.frames }, (_, frame) =>
+            renderMesh(rotateMesh(transportRideMesh(model, frame), view)),
+          ),
+          footprint: ONE_TILE,
+        })),
   );
 }
 
@@ -575,8 +549,8 @@ export function transportSprites(): SpriteDef[] {
 /** Every sprite this tool renders, keyed as in the atlas manifest. */
 export function waterTrackSprites(): SpriteDef[] {
   const out: SpriteDef[] = [];
-  for (const family of WATER_RIDE_FAMILIES) {
-    const ride = RIDE_CATALOG[family === 'log-flume' ? RideType.LogFlume : RideType.RiverRapids];
+  for (const { family, ride: type, car, track } of WATER_MODELS) {
+    const ride = RIDE_CATALOG[type];
     for (const piece of PIECES) {
       if (!ride.trackRules?.allowedPieces?.includes(piece.id)) continue;
       const variants: Array<'' | '+water-lift' | '+brake' | '+block'> = [''];
@@ -586,7 +560,7 @@ export function waterTrackSprites(): SpriteDef[] {
         for (const variant of variants)
           for (let cell = 0; cell < piece.footprint.length; cell++) {
             const centre = rotatePoint([piece.footprint[cell].i, piece.footprint[cell].j, 0], view);
-            const local = waterTrackMesh(
+            const local = track(
               piece,
               !!(piece.flags & PieceFlag.WaterSplash),
               variant === '+water-lift',
@@ -613,7 +587,7 @@ export function waterTrackSprites(): SpriteDef[] {
         for (let passengers = 0; passengers <= 7; passengers++)
           out.push({
             key: `rides/water/${family}/vehicles/car/${WATER_CAR_PITCHES[pitchIndex]}/heading-${heading}/passengers-${passengers}`,
-            frames: [renderMesh(waterCarMesh(family, heading, pitchIndex - 3, passengers))],
+            frames: [renderMesh(car(heading, pitchIndex - 3, passengers))],
             footprint: ONE_TILE,
           });
   }
