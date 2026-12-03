@@ -31,6 +31,9 @@ import { RIDE_CATALOG, type RideType } from '../../sim/rides/ride-types';
 import type { ObjectPickTarget } from '../../input/object-picking';
 import { drawHeldSprite, drawSpriteOutline, heldLiftPixels, hoverGroup } from './object-overlay';
 import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
+import { barrierAction, biomeAction, gateAction, isZooTool } from './zoo-tools';
+import type { ZooAction } from '../../sim/zoo/commands';
+import { zooView } from '../../ui/zoo-data';
 
 type MovingPerson = { person: 'guest' | 'staff'; id: number; sprite?: ObjectPickTarget };
 
@@ -98,6 +101,9 @@ export function createToolController(deps: ToolControllerDependencies) {
   let wallDragTiles = new Map<string, Tile>();
   let wallDragLast: Tile | null = null;
   let wallDragEdge = 0;
+  let biomeDrag: { start: Tile; end: Tile } | null = null;
+  let wallIsBarrier = false;
+  let removeBarrierDrag = false;
   let dropMarker: HTMLDivElement | null = null;
   let dropShadow: HTMLDivElement | null = null;
   const handlerDeps = {
@@ -411,15 +417,33 @@ export function createToolController(deps: ToolControllerDependencies) {
     },
   };
 
+  function sendZoo(action: ZooAction | null): void {
+    if (!deps.sim.latest?.scenario.zooEnabled) return;
+    if (!action) {
+      deps.gameUi.setToolStatus('No barrier type available.');
+      return;
+    }
+    deps.sim.command({ type: 'zoo', action });
+  }
+
   const wallDrag = {
-    start(clientX: number, clientY: number): boolean {
-      if (!isWallScenery(deps.sceneryItem()) || deps.alternate()) return false;
+    start(clientX: number, clientY: number, shiftKey: boolean): boolean {
+      const tool = deps.selectedTool();
+      const zoo = isZooTool(tool);
+      if (zoo && !deps.sim.latest?.scenario.zooEnabled) return false;
+      if (!zoo && (!isWallScenery(deps.sceneryItem()) || deps.alternate())) return false;
       const tile = tileAt(clientX, clientY);
       const map = deps.sim.map;
       if (!tile || !map) return false;
+      if (tool === 'zoo-biome') {
+        biomeDrag = { start: tile, end: tile };
+        return true;
+      }
+      wallIsBarrier = tool === 'zoo-barrier';
+      removeBarrierDrag = shiftKey || deps.alternate();
       const rect = deps.canvas.getBoundingClientRect();
       wallDragEdge =
-        deps.sceneryEdge() ??
+        (wallIsBarrier ? null : deps.sceneryEdge()) ??
         nearestWallEdge(
           clientX - rect.left,
           clientY - rect.top,
@@ -435,7 +459,12 @@ export function createToolController(deps: ToolControllerDependencies) {
     },
     move(clientX: number, clientY: number): void {
       const tile = tileAt(clientX, clientY);
-      if (!tile || !wallDragLast) return;
+      if (!tile) return;
+      if (biomeDrag) {
+        biomeDrag.end = tile;
+        return;
+      }
+      if (!wallDragLast) return;
       const start = wallDragTiles.values().next().value as Tile | undefined;
       if (start) {
         const dx = Math.abs(tile.x - start.x);
@@ -448,29 +477,42 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDragLast = tile;
     },
     end(): void {
-      for (const tile of wallDragTiles.values())
-        deps.sim.command({
-          type: 'placeScenery',
-          x: tile.x,
-          y: tile.y,
-          item: deps.sceneryItem(),
-          rotation: wallDragEdge,
-          z: elevatedSceneryBase(
-            deps.sim.map,
-            tile.x,
-            tile.y,
-            deps.sceneryItem(),
-            deps.sceneryHeight(),
-          ),
-        });
-      if (wallDragTiles.size)
-        deps.gameUi.setToolStatus(`Wall run placement requested · ${wallDragTiles.size} tiles.`);
-      wallDragTiles.clear();
-      wallDragLast = null;
+      if (biomeDrag && deps.selectedTool() === 'zoo-biome')
+        sendZoo(biomeAction(biomeDrag.start, biomeDrag.end, deps.gameUi.zooTools.material));
+      if (wallIsBarrier && deps.selectedTool() === 'zoo-barrier') {
+        for (const tile of wallDragTiles.values()) {
+          const action = barrierAction(tile, wallDragEdge, deps.gameUi.zooTools, removeBarrierDrag);
+          sendZoo(action);
+          if (!action) break;
+        }
+      }
+      if (!wallIsBarrier && deps.selectedTool() === 'scenery') {
+        for (const tile of wallDragTiles.values())
+          deps.sim.command({
+            type: 'placeScenery',
+            x: tile.x,
+            y: tile.y,
+            item: deps.sceneryItem(),
+            rotation: wallDragEdge,
+            z: elevatedSceneryBase(
+              deps.sim.map,
+              tile.x,
+              tile.y,
+              deps.sceneryItem(),
+              deps.sceneryHeight(),
+            ),
+          });
+        if (wallDragTiles.size)
+          deps.gameUi.setToolStatus(`Wall run placement requested · ${wallDragTiles.size} tiles.`);
+      }
+      wallDrag.cancel();
     },
     cancel(): void {
+      biomeDrag = null;
       wallDragTiles.clear();
       wallDragLast = null;
+      wallIsBarrier = false;
+      removeBarrierDrag = false;
     },
   };
 
@@ -566,7 +608,20 @@ export function createToolController(deps: ToolControllerDependencies) {
         return;
       }
       const [x, y] = tile;
-      if (selectedTool === 'land') deps.land.tap(clientX, clientY, shiftKey);
+      if (isZooTool(selectedTool)) {
+        const settings = deps.gameUi.zooTools;
+        const position = { x, y };
+        if (selectedTool === 'zoo-biome') {
+          sendZoo(biomeAction(position, position, settings.material));
+        } else {
+          const edge = nearestWallEdge(localX, localY, map, deps.camera, rect, x, y);
+          sendZoo(
+            selectedTool === 'zoo-barrier'
+              ? barrierAction(position, edge, settings, shiftKey || deps.alternate())
+              : gateAction(position, edge, settings.gate),
+          );
+        }
+      } else if (selectedTool === 'land') deps.land.tap(clientX, clientY, shiftKey);
       else if (selectedTool === 'clear' || selectedTool === 'water')
         deps.areaTools[selectedTool].tap(clientX, clientY, shiftKey || deps.alternate());
       else if (selectedTool === 'buy-land') handleLandPurchase(handlerDeps, x, y, false);
@@ -621,7 +676,14 @@ export function createToolController(deps: ToolControllerDependencies) {
     }
     if (object) {
       deps.setSelectedGuest(null);
-      if (object.kind === 'ride' && object.rideId !== undefined) {
+      if (
+        object.kind === 'animal' &&
+        object.animalId !== undefined &&
+        deps.sim.latest?.scenario.zooEnabled
+      ) {
+        deps.gameUi.openWindow(`animal-${object.animalId}`);
+        deps.gameUi.setToolStatus(`${object.name} information opened.`);
+      } else if (object.kind === 'ride' && object.rideId !== undefined) {
         deps.gameUi.openRide(
           object.rideId,
           object.coasterPart === 'track' ? object.pieceId : undefined,
@@ -651,6 +713,13 @@ export function createToolController(deps: ToolControllerDependencies) {
         deps.gameUi.setToolStatus(object.name);
       }
       deps.gameUi.update(deps.sim.latest, deps.sim.stats, deps.selectedGuest());
+      return;
+    }
+    const exhibitId = tile ? zooView(deps.sim.latest)?.exhibitOf[tile[1] * map.width + tile[0]] : 0;
+    if (exhibitId && tile) {
+      deps.setSelectedGuest(null);
+      deps.gameUi.openWindow(`exhibit-${exhibitId}`);
+      deps.gameUi.update(deps.sim.latest, deps.sim.stats, null);
       return;
     }
     const rideId =

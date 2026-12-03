@@ -28,7 +28,7 @@ export interface PointerInputActions {
   pathDragMove(x: number, y: number): void;
   pathDragEnd(): void;
   pathDragCancel(): void;
-  wallDragStart?(x: number, y: number): boolean;
+  wallDragStart?(x: number, y: number, shiftKey: boolean): boolean;
   wallDragMove?(x: number, y: number): void;
   wallDragEnd?(): void;
   wallDragCancel?(): void;
@@ -101,6 +101,11 @@ export class PointerInput {
       this.cancelHolds();
       this.endLandDrag();
       const [first, second] = this.twoPointers();
+      if (first.wallDrag) {
+        this.actions.wallDragCancel?.();
+        first.wallDrag = false;
+      }
+      first.moved = second.moved = true;
       this.lastMidpoint = this.midpoint(first.sample, second.sample);
       const distance = this.distance(first.sample, second.sample);
       this.pinchStartDistance = Math.max(distance, 1);
@@ -160,8 +165,9 @@ export class PointerInput {
         this.actions.paint(active.startX, active.startY, sample.shiftKey);
       else if (this.actions.tool() === 'path')
         active.pathDrag = this.actions.pathDragStart(active.startX, active.startY);
-      else if (this.actions.tool() === 'scenery')
-        active.wallDrag = this.actions.wallDragStart?.(active.startX, active.startY) ?? false;
+      else if (['scenery', 'zoo-barrier', 'zoo-biome'].includes(this.actions.tool()))
+        active.wallDrag =
+          this.actions.wallDragStart?.(active.startX, active.startY, sample.shiftKey) ?? false;
       else if (this.actions.tool() === 'select' && sample.pointerType === 'mouse')
         active.personDrag = this.actions.personDragStart?.(active.startX, active.startY) ?? false;
       else if (this.actions.tool() === 'patrol') {

@@ -54,6 +54,7 @@ import { AdaptiveResolution } from '../../render/adaptive-resolution';
 import { scenarioOpeningPosition } from './opening-camera';
 import { nearestWallEdge } from '../../input/wall-edge';
 import { isWallScenery } from '../../sim/map/scenery';
+import { updateZooHeatmap } from './zoo-heatmap';
 
 export async function bootstrap(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -564,11 +565,13 @@ export async function bootstrap(): Promise<void> {
   const viewportRefreshScheduler = new ViewportRefreshScheduler();
   let liveViewports = collectLiveViewports(root, canvas, sim.latest, sim.map, camera);
   let requestedSnapshotMs = 0;
+  const syncHabitatOverlay = updateZooHeatmap(renderer);
 
   function refreshPanels(now: number): void {
     if (now - lastPanel < PANEL_INTERVAL_MS) return;
     lastPanel = now;
     gameUi.update(sim.latest, sim.stats, selectedGuest);
+    syncHabitatOverlay(gameUi.zooOverlay.enabled ? sim.latest : null, sim.map);
     coasterPanel.update();
   }
 

@@ -1,6 +1,13 @@
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
 import { LedgerCategory } from '../sim/economy/ledger';
+import { FeedbackDomain } from '../sim/core/feedback';
+import { LandMaterial } from '../sim/map/styles';
+import { ZooResult } from '../sim/zoo/action';
+import { isZooTool } from '../app/tools/zoo-tools';
+import type { ZooToolSettings } from '../app/tools/zoo-tools';
+import { zooView } from './zoo-data';
+import { openAnimal, openBuyAnimal, openExhibit, openZooTools } from './windows/zoo-windows';
 import { button, element } from './dom';
 import { SampleSeries } from './format';
 import { icon } from './icons';
@@ -92,6 +99,9 @@ const TOOL_LABELS: Record<ToolMode, string> = {
   clear: 'Clear scenery',
   water: 'Water',
   maze: 'Maze',
+  'zoo-barrier': 'Barrier',
+  'zoo-gate': 'Gate',
+  'zoo-biome': 'Biome brush',
 };
 
 /** Windows that arm a map tool; only one of them is open at a time. */
@@ -103,6 +113,7 @@ const CONSTRUCTION_WINDOWS = [
   'clear',
   'ride-select',
   'land-rights',
+  'zoo',
 ];
 
 export const OPTIONS_TABS: readonly TabSpec[] = [
@@ -112,6 +123,10 @@ export const OPTIONS_TABS: readonly TabSpec[] = [
   { id: 'display', label: 'Display', icon: 'view' },
   { id: 'controls', label: 'Controls', icon: 'info' },
 ];
+
+function isZooWindow(id: string): boolean {
+  return id === 'zoo' || /^(buy-animal(?:-\d+)?|exhibit-\d+|animal-\d+)$/.test(id);
+}
 
 const SERIES_INTERVAL_TICKS = 160;
 const SERIES_LENGTH = 120;
@@ -147,6 +162,15 @@ export class GameUI {
   private readonly speedButtons = new Map<number, HTMLButtonElement>();
   private readonly speedNote: HTMLElement;
   private nextViewportId = 1;
+  private zooSnapshot: Snapshot | null = null;
+  private zooFeedbackSeq = 0;
+  readonly zooOverlay = { enabled: false };
+  readonly zooTools: ZooToolSettings = {
+    barrierId: null,
+    gate: 'closed',
+    material: LandMaterial.SavannaGrass,
+    removeBarrier: false,
+  };
 
   constructor(
     private readonly parent: HTMLElement,
@@ -245,7 +269,7 @@ export class GameUI {
       'news',
       'save-load',
     ].map(item);
-    this.toolbar = new Toolbar(parent, left, right);
+    this.toolbar = new Toolbar(parent, left, right, [item('zoo')]);
     this.statusBar = new StatusBar(parent, {
       openFinance: () => this.openWindow('finance'),
       openGuests: () => this.openWindow('guests'),
@@ -265,6 +289,7 @@ export class GameUI {
     selectedGuest: GuestSelection | null,
   ): void {
     this.selectedGuest = selectedGuest;
+    this.updateZoo(snapshot);
     const weather = snapshot?.weather.kind ?? 0;
     const weatherClass = `weather-${['sunny', 'cloudy', 'rain', 'storm'][weather] ?? 'sunny'}`;
     if (!this.weatherOverlay.classList.contains(weatherClass))
@@ -298,6 +323,45 @@ export class GameUI {
       this.toolbar.setPressed(button, !!this.windows.get(button));
   }
 
+  private updateZoo(snapshot: Snapshot | null): void {
+    const enabled = snapshot?.scenario.zooEnabled === true;
+    this.toolbar.setZooEnabled(enabled);
+    const previous = this.zooSnapshot;
+    this.zooSnapshot = enabled ? snapshot : null;
+    if (!enabled && previous) {
+      this.zooOverlay.enabled = false;
+      for (const id of this.windows.ids()) if (isZooWindow(id)) this.windows.close(id);
+    }
+    const feedback = this.zooSnapshot?.feedback;
+    if (!feedback || feedback.seq === this.zooFeedbackSeq) return;
+    this.zooFeedbackSeq = feedback.seq;
+    if (feedback.domain !== FeedbackDomain.Zoo) return;
+    const messages: Partial<Record<number, string>> = {
+      [ZooResult.Ok]: 'Zoo action completed.',
+      [ZooResult.Disabled]: 'Zoo tools are disabled in this park.',
+      [ZooResult.NotImplemented]: 'This zoo action is unavailable.',
+      [ZooResult.PaintRefused]: 'The biome brush could not paint that area.',
+      [ZooResult.NotFound]: 'No zoo object was found at that location.',
+      [ZooResult.Invalid]: 'That zoo action is invalid.',
+      [ZooResult.NotOwned]: 'The park does not have construction rights there.',
+      [ZooResult.Blocked]: feedback.detail
+        ? `Barrier placement is blocked by ${feedback.detail}.`
+        : 'The map edge is blocked.',
+      [ZooResult.InsufficientFunds]: 'Insufficient park funds.',
+      [ZooResult.HeightLimit]: feedback.detail || 'The barrier would exceed the height limit.',
+    };
+    this.setToolStatus(messages[feedback.code] || feedback.detail || 'Zoo action refused.');
+    if (feedback.code !== ZooResult.Ok || this.tool !== 'zoo-barrier') return;
+    const previousExhibits = zooView(previous)?.exhibits ?? [];
+    const created = zooView(snapshot)?.exhibits.find(
+      ({ id }) => !previousExhibits.some((exhibit) => exhibit.id === id),
+    );
+    if (created) {
+      this.setToolStatus('Exhibit created.');
+      this.openWindow(`exhibit-${created.id}`);
+    }
+  }
+
   /** Switches tools as if the player had pressed the toolbar button. */
   selectTool(tool: ToolMode): void {
     if (tool === 'ride') this.closeConstruction();
@@ -322,6 +386,14 @@ export class GameUI {
     this.closeAllWindows();
     this.controllers.clear();
     this.selectedGuest = null;
+    this.zooSnapshot = null;
+    this.zooFeedbackSeq = 0;
+    this.zooOverlay.enabled = false;
+    this.toolbar.setZooEnabled(false);
+    this.zooTools.barrierId = null;
+    this.zooTools.gate = 'closed';
+    this.zooTools.material = LandMaterial.SavannaGrass;
+    this.zooTools.removeBarrier = false;
     this.news = new NewsTracker();
     this.messages.clear();
     this.statusBar.setMessage(null);
@@ -470,6 +542,7 @@ export class GameUI {
   }
 
   openWindow(id: string): void {
+    if (isZooWindow(id) && !this.zooSnapshot) return;
     if (this.windows.get(id)) {
       this.windows.focus(this.windows.get(id)!);
       return;
@@ -529,6 +602,7 @@ export class GameUI {
       'staff',
       'guests',
       'news',
+      'zoo',
     ];
   }
 
@@ -547,6 +621,18 @@ export class GameUI {
   }
 
   private createController(id: string): WindowController | null {
+    if (id === 'zoo') return openZooTools(this.ctx, this.zooTools, this.zooOverlay);
+    const buy = /^buy-animal(?:-(\d+))?$/.exec(id);
+    if (buy) return openBuyAnimal(this.ctx, id, buy[1] === undefined ? undefined : Number(buy[1]));
+    const exhibitId = /^exhibit-(\d+)$/.exec(id)?.[1];
+    if (exhibitId !== undefined)
+      return openExhibit(
+        this.ctx,
+        Number(exhibitId),
+        zooView(this.zooSnapshot)?.exhibits.find(({ id }) => id === Number(exhibitId)),
+      );
+    const animalId = /^animal-(\d+)$/.exec(id)?.[1];
+    if (animalId !== undefined) return openAnimal(this.ctx, Number(animalId));
     const guestId = /^guest-(\d+)$/.exec(id)?.[1];
     if (guestId !== undefined) return openIndividualGuestWindow(this.ctx, Number(guestId));
     const workerId = /^worker-(\d+)$/.exec(id)?.[1];
@@ -841,6 +927,7 @@ export class GameUI {
   }
 
   private chooseTool(tool: ToolMode): void {
+    if (isZooTool(tool) && !this.zooSnapshot) return;
     this.tool = tool;
     this.actions.setTool(tool);
     this.applySpeed();
