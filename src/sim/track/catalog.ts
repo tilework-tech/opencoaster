@@ -1,3 +1,8 @@
+import { catalogIdOwner } from '../core/catalog-ids';
+import { LEGACY_PIECE_IDS, LEGACY_PIECES } from './pieces/legacy';
+import { COASTER_PIECE_IDS, COASTER_PIECES } from './pieces/coasters';
+import { WATER_TRANSPORT_PIECE_IDS, WATER_TRANSPORT_PIECES } from './pieces/water-transport';
+import type { PieceSpec } from './pieces/spec';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { Bank, PieceFlag, Slope } from './track-types';
 import type { FootprintCell, PieceShape, TrackPieceDef } from './track-types';
@@ -68,359 +73,18 @@ const LOOP_LATERAL = TILE_UNITS;
 /** Free height above the highest centre-line point of a tile that other track may not enter. */
 export const CLEARANCE_UNITS = 3 * Z_STEP;
 
-type Horizontal =
-  | { kind: 'straight' }
-  | { kind: 'arc'; radiusTiles: number; side: 1 | -1 }
-  | { kind: 'loop'; side: 1 | -1 }
-  | { kind: 'sBend'; side: 1 | -1 }
-  | { kind: 'corkscrew'; side: 1 | -1 }
-  /** A full turn; `rise` in track steps (RCT2 half helices climb one land step per half turn). */
-  | { kind: 'helix'; radiusTiles: number; driftTiles: number; side: 1 | -1; rise: number };
-
-interface Spec {
-  name: string;
-  horizontal: Horizontal;
-  entrySlope?: Slope;
-  exitSlope?: Slope;
-  entryBank?: Bank;
-  exitBank?: Bank;
-  flags?: number;
-  cost: number;
-}
-
-const BASIC = PieceFlag.TunnelOk;
-const LIFTABLE = PieceFlag.LiftOk | PieceFlag.TunnelOk;
-
-const S = (
-  name: string,
-  entrySlope: Slope,
-  exitSlope: Slope,
-  flags: number = BASIC,
-  cost = 1200,
-): Spec => ({ name, horizontal: { kind: 'straight' }, entrySlope, exitSlope, flags, cost });
-
-const turn = (name: string, radiusTiles: number, side: 1 | -1, banked: boolean): Spec => {
-  const bank = banked ? (side === 1 ? Bank.Right : Bank.Left) : Bank.None;
-  return {
-    name,
-    horizontal: { kind: 'arc', radiusTiles, side },
-    entryBank: bank,
-    exitBank: bank,
-    flags: banked ? 0 : BASIC,
-    cost: 1500 + radiusTiles * 400,
-  };
-};
-
-const bankOf = (side: 1 | -1): Bank => (side === 1 ? Bank.Right : Bank.Left);
-
-/** A straight (slope or level) whose bank class stays constant. */
-const bankedStraight = (
-  name: string,
-  side: 1 | -1,
-  entrySlope: Slope,
-  exitSlope: Slope,
-  flags = 0,
-): Spec => ({
-  name,
-  horizontal: { kind: 'straight' },
-  entrySlope,
-  exitSlope,
-  entryBank: bankOf(side),
-  exitBank: bankOf(side),
-  flags,
-  cost: 1500,
-});
-
-/** A bank transition laid on a constant slope. */
-const bankChangeOnSlope = (name: string, slope: Slope, entryBank: Bank, exitBank: Bank): Spec => ({
-  name,
-  horizontal: { kind: 'straight' },
-  entrySlope: slope,
-  exitSlope: slope,
-  entryBank,
-  exitBank,
-  flags: 0,
-  cost: 1600,
-});
-
-const helix = (
-  name: string,
-  radiusTiles: number,
-  driftTiles: number,
-  side: 1 | -1,
-  rise: number,
-): Spec => ({
-  name,
-  horizontal: { kind: 'helix', radiusTiles, driftTiles, side, rise },
-  entryBank: bankOf(side),
-  exitBank: bankOf(side),
-  flags: 0,
-  cost: 3500 + radiusTiles * 1200,
-});
-
-const slopedTurn = (
-  size: string,
-  radiusTiles: number,
-  side: 1 | -1,
-  slope: Slope.Up25 | Slope.Down25,
-  bank: Bank,
-): Spec => {
-  const turn = side < 0 ? 'Left' : 'Right';
-  const bankName = bank === Bank.Left ? 'LeftBanked' : bank === Bank.Right ? 'RightBanked' : '';
-  const slopeName = slope === Slope.Up25 ? 'Up25' : 'Down25';
-  return {
-    name: `${size}${turn}${bankName}${slopeName}`,
-    horizontal: { kind: 'arc', radiusTiles, side },
-    entrySlope: slope,
-    exitSlope: slope,
-    entryBank: bank,
-    exitBank: bank,
-    flags: bank === Bank.None ? BASIC : 0,
-    cost: 1800 + radiusTiles * 500,
-  };
-};
-
-const SLOPED_TURNS: Spec[] = [1.5, 2.5, 3.5].flatMap((radiusTiles, index) => {
-  const size = ['small', 'medium', 'large'][index]!;
-  return ([-1, 1] as const).flatMap((side) =>
-    ([Slope.Up25, Slope.Down25] as const).flatMap((slope) =>
-      ([Bank.None, bankOf(side)] as const).map((bank) =>
-        slopedTurn(size, radiusTiles, side, slope, bank),
-      ),
-    ),
-  );
-});
-
-const SPECS: Spec[] = [
-  {
-    name: 'station',
-    horizontal: { kind: 'straight' },
-    flags: PieceFlag.Station,
-    cost: 2000,
-  },
-  S('flat', Slope.Flat, Slope.Flat, LIFTABLE | PieceFlag.BrakeOk | PieceFlag.LaunchOk),
-  S('up25', Slope.Up25, Slope.Up25, LIFTABLE),
-  S('down25', Slope.Down25, Slope.Down25),
-  S('up60', Slope.Up60, Slope.Up60, LIFTABLE, 2400),
-  S('down60', Slope.Down60, Slope.Down60, BASIC, 2400),
-  S('flatToUp25', Slope.Flat, Slope.Up25, LIFTABLE),
-  S('up25ToFlat', Slope.Up25, Slope.Flat, LIFTABLE | PieceFlag.Crest),
-  S('flatToDown25', Slope.Flat, Slope.Down25, BASIC | PieceFlag.DropStart),
-  S('down25ToFlat', Slope.Down25, Slope.Flat),
-  S('up25ToUp60', Slope.Up25, Slope.Up60, LIFTABLE, 2000),
-  S('up60ToUp25', Slope.Up60, Slope.Up25, LIFTABLE, 2000),
-  S('down25ToDown60', Slope.Down25, Slope.Down60, BASIC | PieceFlag.DropStart, 2000),
-  S('down60ToDown25', Slope.Down60, Slope.Down25, BASIC, 2000),
-  turn('smallLeft', 1.5, -1, false),
-  turn('smallRight', 1.5, 1, false),
-  turn('mediumLeft', 2.5, -1, false),
-  turn('mediumRight', 2.5, 1, false),
-  turn('largeLeft', 3.5, -1, false),
-  turn('largeRight', 3.5, 1, false),
-  {
-    name: 'flatToLeftBank',
-    horizontal: { kind: 'straight' },
-    exitBank: Bank.Left,
-    flags: 0,
-    cost: 1400,
-  },
-  {
-    name: 'leftBankToFlat',
-    horizontal: { kind: 'straight' },
-    entryBank: Bank.Left,
-    flags: 0,
-    cost: 1400,
-  },
-  {
-    name: 'flatToRightBank',
-    horizontal: { kind: 'straight' },
-    exitBank: Bank.Right,
-    flags: 0,
-    cost: 1400,
-  },
-  {
-    name: 'rightBankToFlat',
-    horizontal: { kind: 'straight' },
-    entryBank: Bank.Right,
-    flags: 0,
-    cost: 1400,
-  },
-  {
-    name: 'leftBank',
-    horizontal: { kind: 'straight' },
-    entryBank: Bank.Left,
-    exitBank: Bank.Left,
-    flags: 0,
-    cost: 1300,
-  },
-  {
-    name: 'rightBank',
-    horizontal: { kind: 'straight' },
-    entryBank: Bank.Right,
-    exitBank: Bank.Right,
-    flags: 0,
-    cost: 1300,
-  },
-  turn('smallLeftBanked', 1.5, -1, true),
-  turn('smallRightBanked', 1.5, 1, true),
-  turn('mediumLeftBanked', 2.5, -1, true),
-  turn('mediumRightBanked', 2.5, 1, true),
-  turn('largeLeftBanked', 3.5, -1, true),
-  turn('largeRightBanked', 3.5, 1, true),
-  {
-    name: 'verticalLoopLeft',
-    horizontal: { kind: 'loop', side: -1 },
-    flags: PieceFlag.Inverted,
-    cost: 9000,
-  },
-  {
-    name: 'verticalLoopRight',
-    horizontal: { kind: 'loop', side: 1 },
-    flags: PieceFlag.Inverted,
-    cost: 9000,
-  },
-  { name: 'sBendLeft', horizontal: { kind: 'sBend', side: -1 }, flags: BASIC, cost: 2400 },
-  { name: 'sBendRight', horizontal: { kind: 'sBend', side: 1 }, flags: BASIC, cost: 2400 },
-  {
-    name: 'corkscrewLeft',
-    horizontal: { kind: 'corkscrew', side: -1 },
-    flags: PieceFlag.Inverted,
-    cost: 7000,
-  },
-  {
-    name: 'corkscrewRight',
-    horizontal: { kind: 'corkscrew', side: 1 },
-    flags: PieceFlag.Inverted,
-    cost: 7000,
-  },
-  helix('smallHelixLeftDown', 1.5, 3, -1, -4),
-  helix('smallHelixRightDown', 1.5, 3, 1, -4),
-  helix('smallHelixLeftUp', 1.5, 3, -1, 4),
-  helix('smallHelixRightUp', 1.5, 3, 1, 4),
-  helix('largeHelixLeftDown', 2.5, 4, -1, -4),
-  helix('largeHelixRightDown', 2.5, 4, 1, -4),
-  helix('largeHelixLeftUp', 2.5, 4, -1, 4),
-  helix('largeHelixRightUp', 2.5, 4, 1, 4),
-  ...([-1, 1] as const).flatMap((side) => {
-    const n = side === -1 ? 'left' : 'right';
-    const N = side === -1 ? 'Left' : 'Right';
-    return [
-      bankedStraight(`${n}BankUp25`, side, Slope.Up25, Slope.Up25),
-      bankedStraight(`${n}BankDown25`, side, Slope.Down25, Slope.Down25),
-      bankedStraight(`${n}BankFlatToUp25`, side, Slope.Flat, Slope.Up25),
-      bankedStraight(`${n}BankUp25ToFlat`, side, Slope.Up25, Slope.Flat, PieceFlag.Crest),
-      bankedStraight(`${n}BankFlatToDown25`, side, Slope.Flat, Slope.Down25, PieceFlag.DropStart),
-      bankedStraight(`${n}BankDown25ToFlat`, side, Slope.Down25, Slope.Flat),
-      bankChangeOnSlope(`up25FlatTo${N}Bank`, Slope.Up25, Bank.None, bankOf(side)),
-      bankChangeOnSlope(`up25${N}BankToFlat`, Slope.Up25, bankOf(side), Bank.None),
-      bankChangeOnSlope(`down25FlatTo${N}Bank`, Slope.Down25, Bank.None, bankOf(side)),
-      bankChangeOnSlope(`down25${N}BankToFlat`, Slope.Down25, bankOf(side), Bank.None),
-    ];
-  }),
-  {
-    name: 'waterSplashDrop',
-    horizontal: { kind: 'straight' },
-    entrySlope: Slope.Flat,
-    exitSlope: Slope.Down25,
-    flags: PieceFlag.DropStart | PieceFlag.WaterSplash,
-    cost: 2400,
-  },
-  ...SLOPED_TURNS,
-];
-
 export const PieceId = {
-  Station: 0,
-  Flat: 1,
-  Up25: 2,
-  Down25: 3,
-  Up60: 4,
-  Down60: 5,
-  FlatToUp25: 6,
-  Up25ToFlat: 7,
-  FlatToDown25: 8,
-  Down25ToFlat: 9,
-  Up25ToUp60: 10,
-  Up60ToUp25: 11,
-  Down25ToDown60: 12,
-  Down60ToDown25: 13,
-  SmallLeft: 14,
-  SmallRight: 15,
-  MediumLeft: 16,
-  MediumRight: 17,
-  LargeLeft: 18,
-  LargeRight: 19,
-  FlatToLeftBank: 20,
-  LeftBankToFlat: 21,
-  FlatToRightBank: 22,
-  RightBankToFlat: 23,
-  LeftBank: 24,
-  RightBank: 25,
-  SmallLeftBanked: 26,
-  SmallRightBanked: 27,
-  MediumLeftBanked: 28,
-  MediumRightBanked: 29,
-  LargeLeftBanked: 30,
-  LargeRightBanked: 31,
-  VerticalLoopLeft: 32,
-  VerticalLoopRight: 33,
-  SBendLeft: 34,
-  SBendRight: 35,
-  CorkscrewLeft: 36,
-  CorkscrewRight: 37,
-  SmallHelixLeftDown: 38,
-  SmallHelixRightDown: 39,
-  SmallHelixLeftUp: 40,
-  SmallHelixRightUp: 41,
-  LargeHelixLeftDown: 42,
-  LargeHelixRightDown: 43,
-  LargeHelixLeftUp: 44,
-  LargeHelixRightUp: 45,
-  LeftBankUp25: 46,
-  LeftBankDown25: 47,
-  LeftBankFlatToUp25: 48,
-  LeftBankUp25ToFlat: 49,
-  LeftBankFlatToDown25: 50,
-  LeftBankDown25ToFlat: 51,
-  Up25FlatToLeftBank: 52,
-  Up25LeftBankToFlat: 53,
-  Down25FlatToLeftBank: 54,
-  Down25LeftBankToFlat: 55,
-  RightBankUp25: 56,
-  RightBankDown25: 57,
-  RightBankFlatToUp25: 58,
-  RightBankUp25ToFlat: 59,
-  RightBankFlatToDown25: 60,
-  RightBankDown25ToFlat: 61,
-  Up25FlatToRightBank: 62,
-  Up25RightBankToFlat: 63,
-  Down25FlatToRightBank: 64,
-  Down25RightBankToFlat: 65,
-  WaterSplashDrop: 66,
-  SmallLeftUp25: 67,
-  SmallLeftLeftBankedUp25: 68,
-  SmallLeftDown25: 69,
-  SmallLeftLeftBankedDown25: 70,
-  SmallRightUp25: 71,
-  SmallRightRightBankedUp25: 72,
-  SmallRightDown25: 73,
-  SmallRightRightBankedDown25: 74,
-  MediumLeftUp25: 75,
-  MediumLeftLeftBankedUp25: 76,
-  MediumLeftDown25: 77,
-  MediumLeftLeftBankedDown25: 78,
-  MediumRightUp25: 79,
-  MediumRightRightBankedUp25: 80,
-  MediumRightDown25: 81,
-  MediumRightRightBankedDown25: 82,
-  LargeLeftUp25: 83,
-  LargeLeftLeftBankedUp25: 84,
-  LargeLeftDown25: 85,
-  LargeLeftLeftBankedDown25: 86,
-  LargeRightUp25: 87,
-  LargeRightRightBankedUp25: 88,
-  LargeRightDown25: 89,
-  LargeRightRightBankedDown25: 90,
+  ...LEGACY_PIECE_IDS,
+  ...COASTER_PIECE_IDS,
+  ...WATER_TRANSPORT_PIECE_IDS,
 } as const;
+
+const PIECE_GROUPS: readonly [owner: 'existing' | 'W2' | 'W5', specs: Record<number, PieceSpec>][] =
+  [
+    ['existing', LEGACY_PIECES],
+    ['W2', COASTER_PIECES],
+    ['W5', WATER_TRANSPORT_PIECES],
+  ];
 
 /** Shared centre-line point table, struct-of-arrays over every piece's samples. */
 export interface SampleTable {
@@ -436,7 +100,7 @@ export interface SampleTable {
   bank: Int16Array;
 }
 
-function buildCurve(spec: Spec): { curve: Curve; dz: number; headingDelta: number } {
+function buildCurve(spec: PieceSpec): { curve: Curve; dz: number; headingDelta: number } {
   const g0 = GRADE[spec.entrySlope ?? Slope.Flat];
   const g1 = GRADE[spec.exitSlope ?? Slope.Flat];
   const h = spec.horizontal;
@@ -499,7 +163,7 @@ function buildCurve(spec: Spec): { curve: Curve; dz: number; headingDelta: numbe
 
 const CURVE_SIZE: Record<number, string> = { 1.5: 'small', 2.5: 'medium', 3.5: 'large' };
 
-function shapeOf(spec: Spec): PieceShape {
+function shapeOf(spec: PieceSpec): PieceShape {
   if (spec.name === 'waterSplashDrop') return 'waterSplashDrop';
   const h = spec.horizontal;
   const side = (h.kind !== 'straight' && h.side === 1 ? 'Right' : 'Left') as 'Left' | 'Right';
@@ -543,7 +207,7 @@ interface Built {
   bank: number[];
 }
 
-function build(spec: Spec): Built {
+function build(spec: PieceSpec): Built {
   const { curve, dz, headingDelta } = buildCurve(spec);
   const b0 = BANK_ANGLE[spec.entryBank ?? Bank.None];
   const b1 = BANK_ANGLE[spec.exitBank ?? Bank.None];
@@ -634,7 +298,14 @@ function build(spec: Spec): Built {
 }
 
 function buildCatalog(): { pieces: TrackPieceDef[]; samples: SampleTable } {
-  const built = SPECS.map(build);
+  const built = PIECE_GROUPS.flatMap(([owner, specs]) =>
+    Object.entries(specs).map(([key, spec]) => {
+      const id = Number(key);
+      if (catalogIdOwner('track', id) !== owner)
+        throw new Error(`Track piece ${spec.name} has unallocated ID ${id} for ${owner}`);
+      return { id, ...build(spec) };
+    }),
+  );
   const total = built.reduce((a, b) => a + b.x.length, 0);
   const samples: SampleTable = {
     x: new Int32Array(total),
@@ -647,8 +318,8 @@ function buildCatalog(): { pieces: TrackPieceDef[]; samples: SampleTable } {
   };
   const pieces: TrackPieceDef[] = [];
   let at = 0;
-  built.forEach((b, id) => {
-    pieces.push({ ...b.def, id, sampleStart: at });
+  built.forEach((b) => {
+    pieces.push({ ...b.def, id: b.id, sampleStart: at });
     for (let i = 0; i < b.x.length; i++, at++) {
       samples.x[at] = b.x[i];
       samples.y[at] = b.y[i];
@@ -664,6 +335,9 @@ function buildCatalog(): { pieces: TrackPieceDef[]; samples: SampleTable } {
 
 const catalog = buildCatalog();
 export const PIECES: readonly TrackPieceDef[] = catalog.pieces;
+export const PIECES_BY_ID: Readonly<Record<number, TrackPieceDef>> = Object.fromEntries(
+  PIECES.map((piece) => [piece.id, piece]),
+);
 export const SAMPLES: SampleTable = catalog.samples;
 
 /** Track geometry supported by transport art, including the small turns used by normal circuits. */

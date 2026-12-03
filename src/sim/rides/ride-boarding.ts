@@ -1,7 +1,7 @@
 import type { World } from '../core/world';
 import { PATH_FRONT_DIR, PATH_FRONT_KNOWN, PATH_FRONT_SHIFT } from '../map/tile-map';
 import { DIR_DX, DIR_DY } from '../pathfinding/directions';
-import { PIECES } from '../track/catalog';
+import { PIECES_BY_ID } from '../track/catalog';
 import { rotateTile } from '../track/construction';
 import { PieceFlag } from '../track/track-types';
 import { rideFootprintTiles } from './ride-footprint';
@@ -21,7 +21,7 @@ export function rideBoardingTiles(world: World, slot: number): Array<[number, nu
   const pieces = world.track.pieces;
   for (let s = 0; s < pieces.count; s++) {
     if (pieces.cols.rideId[s] !== rideId) continue;
-    const piece = PIECES[pieces.cols.pieceType[s]];
+    const piece = PIECES_BY_ID[pieces.cols.pieceType[s]];
     if (!(piece.flags & PieceFlag.Station)) continue;
     for (const cell of piece.footprint) {
       const [rx, ry] = rotateTile(cell.i, cell.j, pieces.cols.dir[s]);

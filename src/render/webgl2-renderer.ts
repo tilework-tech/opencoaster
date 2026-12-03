@@ -11,7 +11,7 @@ import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
-import { SCENERY_CATALOG, isWallScenery } from '../sim/map/scenery';
+import { SCENERY_BY_ID, isWallScenery } from '../sim/map/scenery';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType } from '../sim/rides/ride-types';
 import {
@@ -2744,7 +2744,7 @@ export class WebGL2Renderer implements Renderer {
       const z = wall
         ? map.heights[tile]! * Z_STEP
         : sceneryGroundZ(map.heights[tile]!, map.slope[tile]!, camera.rotation);
-      const item = SCENERY_CATALOG[items[offset + 4]];
+      const item = SCENERY_BY_ID[items[offset + 4]];
       if (!item) continue;
       const box = sceneryBox(item);
       const worldX = x * TILE_UNITS + TILE_UNITS / 2;

@@ -1,5 +1,5 @@
 import type { World } from '../core/world';
-import { PIECES, TANGENT_ONE } from '../track/catalog';
+import { PIECES_BY_ID, TANGENT_ONE } from '../track/catalog';
 import { getTrackPath } from '../track/track-path';
 import { MAX_TRACK_RIDES } from '../track/track-store';
 import { PieceFlag, PieceMode } from '../track/track-types';
@@ -117,7 +117,9 @@ function followsStationPiece(world: World, slot: number): boolean {
   const pieces = world.track.pieces;
   const before = pieces.cols.prev[slot];
   if (before < 0 || !pieces.isAlive(before)) return false;
-  return (PIECES[pieces.cols.pieceType[pieces.idToSlot[before]]].flags & PieceFlag.Station) !== 0;
+  return (
+    (PIECES_BY_ID[pieces.cols.pieceType[pieces.idToSlot[before]]].flags & PieceFlag.Station) !== 0
+  );
 }
 
 /** Converts the track subsystem's cached polyline into the vehicle system's compact tick input. */
@@ -148,7 +150,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
   for (let segment = 0; segment < segmentCount; segment++) {
     const pieceId = path.piece[segment];
     const pieceSlot = world.track.pieces.idToSlot[pieceId];
-    const pieceDef = PIECES[pieceCols.pieceType[pieceSlot]];
+    const pieceDef = PIECES_BY_ID[pieceCols.pieceType[pieceSlot]];
     const firstPieceSegment = pieceId !== currentPiece;
     if (waterRide) segmentFlags[segment] |= VehicleSegmentFlag.WaterCurrent;
     const mode = pieceCols.mode[pieceSlot];

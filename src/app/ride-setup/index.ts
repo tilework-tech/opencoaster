@@ -1,3 +1,4 @@
+import { trackPieceType } from '../../worker/track-metadata';
 import type { Camera } from '../../render/renderer';
 import { project } from '../../render/projection';
 import type { Rotation } from '../../render/projection';
@@ -19,7 +20,7 @@ import { rideFootprintTiles } from '../../sim/rides/ride-footprint';
 import { DIR_DX, DIR_DY, Surface } from '../../sim/map/tile-map';
 import { RIDE_INFO_STRIDE, RideFlag, RideInfo } from '../../worker/snapshot';
 import type { SimClient } from '../../worker/sim-client';
-import { PIECES } from '../../sim/track/catalog';
+import { PIECES_BY_ID } from '../../sim/track/catalog';
 import { PieceFlag } from '../../sim/track/track-types';
 import { rotateTile } from '../../sim/track/construction';
 import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
@@ -593,11 +594,11 @@ export function createRideSetup(deps: RideSetupDependencies) {
             const trackOffset = trackIndex * 4;
             const packed = snapshot.tracks.data[trackOffset + 3];
             if (packed >>> 16 !== rideId) continue;
-            const piece = PIECES[packed & 0xff];
+            const piece = PIECES_BY_ID[trackPieceType(packed)];
             if (!piece || !(piece.flags & PieceFlag.Station)) continue;
             const trackX = Math.floor(snapshot.tracks.data[trackOffset] / 256);
             const trackY = Math.floor(snapshot.tracks.data[trackOffset + 1] / 256);
-            const direction = (packed >>> 8) & 0xff;
+            const direction = (packed >>> 8) & 3;
             for (const cell of piece.footprint) {
               const [rx, ry] = rotateTile(cell.i, cell.j, direction);
               boardingCells.push([trackX + rx, trackY + ry]);
@@ -664,12 +665,12 @@ export function createRideSetup(deps: RideSetupDependencies) {
       ) {
         const offset = trackIndex * 4;
         const packed = snapshot.tracks.data[offset + 3];
-        const piece = PIECES[packed & 0xff];
+        const piece = PIECES_BY_ID[trackPieceType(packed)];
         if (!piece) continue;
         const trackX = Math.floor(snapshot.tracks.data[offset] / 256);
         const trackY = Math.floor(snapshot.tracks.data[offset + 1] / 256);
         const trackZ = snapshot.tracks.data[offset + 2];
-        const direction = (packed >>> 8) & 0xff;
+        const direction = (packed >>> 8) & 3;
         occupiedByTrack = piece.footprint.some((cell) => {
           const [rx, ry] = rotateTile(cell.i, cell.j, direction);
           return (

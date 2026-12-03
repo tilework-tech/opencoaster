@@ -1,7 +1,7 @@
 import type { World } from '../core/world';
 import { Z_STEP } from '../core/constants';
 import { ElementType } from '../map/tile-map';
-import { PIECES } from '../track/catalog';
+import { PIECES_BY_ID } from '../track/catalog';
 import type { TrackPath } from '../track/track-path';
 import { Bank, PieceFlag, Slope } from '../track/track-types';
 import { SCENERY_RADIUS_TILES, SHELTERED_UNIT_WORLD } from './vehicle-ratings';
@@ -44,7 +44,7 @@ export function measureTrackElements(world: World, path: TrackPath): TrackElemen
   const pieces = path.pieceStart.length - 1;
   for (let piece = 0; piece < pieces; piece++) {
     const slot = world.track.pieces.idToSlot[path.piece[path.pieceStart[piece]]];
-    const def = PIECES[pieceCols.pieceType[slot]];
+    const def = PIECES_BY_ID[pieceCols.pieceType[slot]];
     const size = turnElements(def.shape);
     if (isTurn(def.shape)) {
       if (def.entrySlope !== Slope.Flat || def.exitSlope !== Slope.Flat) {

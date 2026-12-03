@@ -2,7 +2,7 @@ import { formatMoney } from '../../ui/format';
 import { heightLimitRefusal } from '../../sim/scenario/restrictions';
 import type { SpriteGhost } from '../../render/renderer';
 import { placedSceneryKey, wallSpriteName } from '../../render/world-art';
-import { SCENERY_CATALOG, SceneryResult, isWallScenery } from '../../sim/map/scenery';
+import { SCENERY_BY_ID, SceneryResult, isWallScenery } from '../../sim/map/scenery';
 import type { SceneryItem } from '../../sim/map/scenery';
 import type { SimClient } from '../../worker/sim-client';
 import { sceneryBox, sceneryGroundZ } from '../../render/ground-anchor';
@@ -85,7 +85,7 @@ export class ScenerySpotPreview {
     }
     this.showLabel(hover);
     if (this.result === null) return null;
-    const definition = SCENERY_CATALOG[hover.item]!;
+    const definition = SCENERY_BY_ID[hover.item]!;
     const box = sceneryBox(definition);
     const wall = isWallScenery(hover.item);
     return {
@@ -122,7 +122,7 @@ export class ScenerySpotPreview {
   }
 
   private showLabel(hover: SceneryHover): void {
-    const definition = SCENERY_CATALOG[hover.item]!;
+    const definition = SCENERY_BY_ID[hover.item]!;
     const refused = this.result !== null && this.result !== SceneryResult.Ok;
     this.label.hidden = false;
     this.label.dataset.tone = refused ? 'refused' : 'ok';

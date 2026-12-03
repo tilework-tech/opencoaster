@@ -1,5 +1,5 @@
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../core/constants';
-import { PIECES, SAMPLES } from './catalog';
+import { PIECES_BY_ID, SAMPLES } from './catalog';
 
 /** The per-tile terrain arrays of `TileMap` and of the renderer's `MapData`. */
 export interface TerrainTiles {
@@ -83,7 +83,7 @@ export function undergroundTiles(
   z: number,
   dir: number,
 ): number[] {
-  const piece = PIECES[pieceType]!;
+  const piece = PIECES_BY_ID[pieceType]!;
   const out: number[] = [];
   for (let k = piece.sampleStart; k < piece.sampleStart + piece.sampleCount; k++) {
     const [xu, yu, zu] = samplePoint(k, x, y, z, dir);
@@ -175,7 +175,7 @@ export function pieceTunnelPortals(
   z: number,
   dir: number,
 ): TunnelPortal[] {
-  const piece = PIECES[pieceType]!;
+  const piece = PIECES_BY_ID[pieceType]!;
   const out: TunnelPortal[] = [];
   let previous: readonly [number, number, number] | null = null;
   let previousGap = 0;
@@ -243,7 +243,7 @@ function buildPortal(
 export const ROOF_DEPTH = Z_STEP - CLEARANCE_SLACK;
 
 export function isStraight(pieceType: number): boolean {
-  const piece = PIECES[pieceType]!;
+  const piece = PIECES_BY_ID[pieceType]!;
   return piece.shape === 'straight' && piece.dx * piece.dx + piece.dy * piece.dy === 1;
 }
 
@@ -261,7 +261,7 @@ export function unsoundTrenchPiece(
   piece: { pieceType: number; x: number; y: number; z: number; dir: number },
 ): boolean {
   if (isStraight(piece.pieceType)) return false;
-  const def = PIECES[piece.pieceType]!;
+  const def = PIECES_BY_ID[piece.pieceType]!;
   let shallow = false;
   for (let k = def.sampleStart; k < def.sampleStart + def.sampleCount; k++) {
     const depth = depthAt(terrain, samplePoint(k, piece.x, piece.y, piece.z, piece.dir));

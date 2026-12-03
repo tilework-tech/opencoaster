@@ -20,7 +20,7 @@ import {
   isTreeScenery,
   placeScenery,
   removeScenery,
-  SCENERY_CATALOG,
+  SCENERY_BY_ID,
   sceneryPlacementResult,
   SceneryResult,
   type SceneryItem,
@@ -368,7 +368,7 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       setPathAddition(m, c.x, c.y, c.addition);
       break;
     case 'placeScenery': {
-      const item = SCENERY_CATALOG[c.item];
+      const item = SCENERY_BY_ID[c.item];
       if (
         item &&
         canAfford(w, item.priceCents) &&
@@ -384,7 +384,7 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       const keepTrees = treesProtected(w);
       const item = removeScenery(m, c.x, c.y, c.edge, keepTrees);
       if (item !== null)
-        charge(w, LedgerCategory.Landscaping, SCENERY_CATALOG[item].removalPriceCents);
+        charge(w, LedgerCategory.Landscaping, SCENERY_BY_ID[item].removalPriceCents);
       else if (keepTrees && c.edge === undefined && hasTree(m, c.x, c.y))
         reportFeedback(
           w.feedback,
@@ -459,7 +459,7 @@ export interface ScenerySpot {
  * the world's cash covers the item. Matches what the command does when it is applied.
  */
 export function previewScenery(w: World, spot: ScenerySpot): SceneryResult {
-  const item = SCENERY_CATALOG[spot.item];
+  const item = SCENERY_BY_ID[spot.item];
   if (!item) return SceneryResult.Invalid;
   const result = sceneryPlacementResult(w.map, spot.x, spot.y, spot.item, spot.rotation);
   if (result !== SceneryResult.Ok) return result;

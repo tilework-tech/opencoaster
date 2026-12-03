@@ -1,3 +1,4 @@
+import { packTrackMetadata } from './track-metadata';
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../sim/core/simulation';
 import { World } from '../sim/core/world';
@@ -17,6 +18,8 @@ import { applyScenario } from '../sim/scenario/scenario';
 import { findScenario } from '../sim/scenario/catalog';
 import { Funding } from '../sim/research/research';
 import { prepareFlat } from '../sim/integration/fixtures';
+import { snapshotPiece } from '../ui/track-selection';
+import { PieceMode } from '../sim/track/track-types';
 import { PIECES } from '../sim/track/catalog';
 import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG } from '../sim/rides/ride-types';
 import { StaffKind, StaffOrder } from '../sim/staff/staff-store';
@@ -329,6 +332,20 @@ describe('render snapshot', () => {
       96,
       (world.rides.slotToId[secondRide] << 16) | 298,
     ]);
+  });
+
+  it('preserves reserved track IDs above 255 in the construction selection', () => {
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0 });
+    snapshot.tracks.count = 1;
+    snapshot.tracks.data[3] = packTrackMetadata(399, 3, PieceMode.BlockBrake, 73);
+    snapshot.trackLinks[0] = 12;
+
+    expect(snapshotPiece(snapshot, 12)).toMatchObject({
+      pieceType: 399,
+      dir: 3,
+      mode: PieceMode.BlockBrake,
+      rideId: 73,
+    });
   });
 
   it('produces identical render snapshots for the same seed and command sequence', () => {

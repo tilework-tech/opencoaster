@@ -15,7 +15,8 @@ function decoratedSim(): Simulation {
 
 describe('scenery through commands and saves', () => {
   it('charges each item its catalog price on placement and removal price on removal', () => {
-    SCENERY_CATALOG.forEach((definition, item) => {
+    SCENERY_CATALOG.forEach((definition) => {
+      const item = definition.id;
       if (isWallScenery(item)) return;
       const sim = decoratedSim();
       const cash = sim.world.economy.cash;
@@ -33,12 +34,12 @@ describe('scenery through commands and saves', () => {
 
   it('restores every placed decoration, with its facing, from a save', () => {
     const sim = decoratedSim();
-    SCENERY_CATALOG.forEach((_, item) => {
+    SCENERY_CATALOG.forEach(({ id: item }, index) => {
       if (isWallScenery(item)) return;
       sim.enqueue({
         type: 'placeScenery',
-        x: 3 + (item % 8) * 2,
-        y: 3 + Math.floor(item / 8) * 2,
+        x: 3 + (index % 8) * 2,
+        y: 3 + Math.floor(index / 8) * 2,
         item,
         rotation: item % 4,
       });

@@ -1,6 +1,6 @@
 import type { World } from '../core/world';
 import { TILE_UNITS, TRACK_Z_STEP } from '../core/constants';
-import { PIECES, SAMPLES } from './catalog';
+import { PIECES_BY_ID, SAMPLES } from './catalog';
 import { MAX_TRACK_RIDES } from './track-store';
 
 /**
@@ -56,7 +56,7 @@ export function buildTrackPath(world: World, rideId: number): TrackPath {
   let id = t.head[rideId];
   do {
     const slot = t.pieces.idToSlot[id];
-    total += PIECES[c.pieceType[slot]].sampleCount - 1;
+    total += PIECES_BY_ID[c.pieceType[slot]].sampleCount - 1;
     chain++;
     id = c.next[slot];
   } while (id >= 0 && id !== t.head[rideId]);
@@ -86,7 +86,7 @@ export function buildTrackPath(world: World, rideId: number): TrackPath {
   id = t.head[rideId];
   do {
     const slot = t.pieces.idToSlot[id];
-    const def = PIECES[c.pieceType[slot]];
+    const def = PIECES_BY_ID[c.pieceType[slot]];
     const dir = c.dir[slot];
     const ox = c.x[slot] * TILE_UNITS;
     const oy = c.y[slot] * TILE_UNITS;

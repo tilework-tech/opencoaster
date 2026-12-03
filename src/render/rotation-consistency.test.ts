@@ -1,3 +1,4 @@
+import { trackPieceType } from '../worker/track-metadata';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { PIECES } from '../sim/track/catalog';
@@ -451,7 +452,7 @@ describe('rotation consistency', () => {
         const o = i * 4;
         const packed = snapshot.tracks.data[o + 3]!;
         if (packed >>> 16 !== rideId) continue;
-        const piece = PIECES[packed & 0xff]!;
+        const piece = PIECES[trackPieceType(packed)]!;
         const dir = (packed >>> 8) & 3;
         const originX = Math.floor(snapshot.tracks.data[o]! / TILE_UNITS);
         const originY = Math.floor(snapshot.tracks.data[o + 1]! / TILE_UNITS);

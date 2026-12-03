@@ -1,7 +1,7 @@
 import type { World } from '../core/world';
 import { TRACK_STEPS_PER_LEVEL } from '../core/constants';
 import { invalidateRideTest } from '../rides/coaster';
-import { PIECES, pieceByName } from './catalog';
+import { PIECES_BY_ID, pieceByName } from './catalog';
 import { pieceExit, relinkRide } from './construction';
 import { liftStalledClimbs } from './stall-repair';
 import { MAX_TRACK_RIDES } from './track-store';
@@ -9,7 +9,7 @@ import { PieceFlag, PieceMode, Slope } from './track-types';
 
 /** Pieces whose centre line changed when rises moved to RCT2's half-level grid. */
 function reshaped(pieceType: number): boolean {
-  const p = PIECES[pieceType];
+  const p = PIECES_BY_ID[pieceType];
   return p.dz !== 0 || p.entrySlope !== Slope.Flat || p.exitSlope !== Slope.Flat;
 }
 
@@ -34,7 +34,7 @@ function layForward(world: World, anchor: number, count: number): number {
   let z = c.z[world.track.pieces.idToSlot[anchor]];
   for (const slot of slots) {
     c.z[slot] = z;
-    z += PIECES[c.pieceType[slot]].dz;
+    z += PIECES_BY_ID[c.pieceType[slot]].dz;
   }
   return slots.length;
 }
@@ -100,7 +100,7 @@ export function migrateTrackHeights(world: World): void {
     let anchor = t.head[ride];
     for (let id = t.head[ride], n = 0; id >= 0 && n < count; n++) {
       const slot = t.pieces.idToSlot[id];
-      if (PIECES[c.pieceType[slot]].flags & PieceFlag.Station) {
+      if (PIECES_BY_ID[c.pieceType[slot]].flags & PieceFlag.Station) {
         anchor = id;
         break;
       }
@@ -115,7 +115,7 @@ export function migrateTrackHeights(world: World): void {
       let z = c.z[t.pieces.idToSlot[anchor]];
       for (let id = c.prev[t.pieces.idToSlot[anchor]]; id >= 0 && n < count; n++) {
         const slot = t.pieces.idToSlot[id];
-        z -= PIECES[c.pieceType[slot]].dz;
+        z -= PIECES_BY_ID[c.pieceType[slot]].dz;
         c.z[slot] = z;
         changed ||= reshaped(c.pieceType[slot]);
         id = c.prev[slot];

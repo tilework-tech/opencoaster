@@ -33,7 +33,7 @@ import {
   resolvePiece,
 } from './track-tool';
 import type { PieceChoice, Placement, TurnKind } from './track-tool';
-import { PIECES } from '../sim/track/catalog';
+import { PIECES_BY_ID } from '../sim/track/catalog';
 import { pieceExit } from '../sim/track/construction';
 import { RideState } from '../sim/rides/ride-store';
 import {
@@ -83,7 +83,7 @@ function signatureOf(piece: SnapshotPiece): string {
 
 /** Short player-facing name of a placed piece: its shape, slope and drive mode. */
 export function pieceLabel(piece: SnapshotPiece): string {
-  const def = PIECES[piece.pieceType];
+  const def = PIECES_BY_ID[piece.pieceType];
   const shape = TURN_LABELS.find(([turn]) => turn === def?.shape)?.[1] ?? def?.name ?? 'Track';
   const slope =
     def && (def.entrySlope !== Slope.Flat || def.exitSlope !== Slope.Flat)

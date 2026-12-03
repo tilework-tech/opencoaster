@@ -1,4 +1,4 @@
-import { PIECES } from './catalog';
+import { PIECES_BY_ID } from './catalog';
 import { CLEARANCE_SLACK, ROOF_DEPTH, depthAt, isStraight, samplePoint } from './clearance';
 import type { TerrainTiles } from './clearance';
 
@@ -44,7 +44,7 @@ export function trenchTiles(
   for (const { pieceType, x, y, z, dir } of pieces) {
     if (!isStraight(pieceType) || x < 0 || y < 0 || x >= terrain.width || y >= terrain.height)
       continue;
-    const piece = PIECES[pieceType]!;
+    const piece = PIECES_BY_ID[pieceType]!;
     const first = samplePoint(piece.sampleStart, x, y, z, dir);
     const last = samplePoint(piece.sampleStart + piece.sampleCount - 1, x, y, z, dir);
     const dFirst = depthAt(terrain, first);

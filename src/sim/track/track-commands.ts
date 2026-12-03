@@ -14,7 +14,7 @@ import { isBusy } from '../rides/ride-commands';
 import { enableBlockSections } from '../rides/ride-operations';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
-import { PIECES } from './catalog';
+import { PIECES_BY_ID } from './catalog';
 import {
   attachPoint,
   placeTrack,
@@ -31,7 +31,7 @@ export type TrackCommand = Extract<Command, { type: 'placeTrack' | 'removeTrack'
 
 /** Limits imposed by the ride type (see `RideTypeDef.trackRules`). */
 function checkRideRules(world: World, req: PlaceRequest): TrackResult {
-  const def = PIECES[req.pieceType];
+  const def = PIECES_BY_ID[req.pieceType];
   if (!def || req.rideId < 0 || req.rideId >= MAX_TRACK_RIDES || !world.rides.isAlive(req.rideId)) {
     return TrackResult.Ok;
   }
@@ -65,7 +65,7 @@ function checkRideRules(world: World, req: PlaceRequest): TrackResult {
 /** Whether the piece's structure rises above the scenario's height cap on any tile it covers. */
 function trackAboveCap(world: World, req: PlaceRequest): boolean {
   const base = req.z * TRACK_Z_STEP;
-  return PIECES[req.pieceType].footprint.some((cell) => {
+  return PIECES_BY_ID[req.pieceType].footprint.some((cell) => {
     const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
     return exceedsHeightCap(world, world.map.index(req.x + rx, req.y + ry), base + cell.zMax);
   });
@@ -73,7 +73,7 @@ function trackAboveCap(world: World, req: PlaceRequest): boolean {
 
 function ownsFootprint(world: World, req: PlaceRequest): boolean {
   const map = world.map;
-  for (const cell of PIECES[req.pieceType].footprint) {
+  for (const cell of PIECES_BY_ID[req.pieceType].footprint) {
     const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
     if (!map.canBuild(map.index(req.x + rx, req.y + ry))) return false;
   }
@@ -108,7 +108,7 @@ export function validatePlaceCommand(world: World, req: PlaceRequest): TrackResu
   const rideSlot = world.rides.idToSlot[req.rideId];
   const rideType = world.rides.cols.typeId[rideSlot] as RideType;
   if (!RIDE_CATALOG[rideType]?.allowsWater) {
-    for (const cell of PIECES[req.pieceType].footprint) {
+    for (const cell of PIECES_BY_ID[req.pieceType].footprint) {
       const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
       const tile = world.map.index(req.x + rx, req.y + ry);
       if (
@@ -122,7 +122,7 @@ export function validatePlaceCommand(world: World, req: PlaceRequest): TrackResu
   if (badTunnelEntry(world.map, req.pieceType, req.x, req.y, req.z, req.dir))
     return TrackResult.TunnelEntry;
   if (!ownsFootprint(world, req)) return TrackResult.NotOwned;
-  if (world.economy.cash < PIECES[req.pieceType].cost) return TrackResult.InsufficientFunds;
+  if (world.economy.cash < PIECES_BY_ID[req.pieceType].cost) return TrackResult.InsufficientFunds;
   return TrackResult.Ok;
 }
 
@@ -132,7 +132,7 @@ function placementWarning(
   c: Extract<TrackCommand, { type: 'placeTrack' }>,
 ): TrackWarning | null {
   const t = world.track;
-  if (!(PIECES[c.pieceType].flags & PieceFlag.Inverted)) return null;
+  if (!(PIECES_BY_ID[c.pieceType].flags & PieceFlag.Inverted)) return null;
   const attach = attachPoint(world, { ...c, dir: c.dir as Direction, mode: c.mode as PieceMode });
   if (typeof attach === 'number' || attach.after < 0) return null;
   const previous = t.pieces.idToSlot[attach.after];
@@ -159,7 +159,7 @@ function applyPlace(world: World, c: Extract<TrackCommand, { type: 'placeTrack' 
     return result;
   }
   placeTrack(world, req);
-  charge(world, LedgerCategory.RideConstruction, PIECES[req.pieceType].cost);
+  charge(world, LedgerCategory.RideConstruction, PIECES_BY_ID[req.pieceType].cost);
   invalidateRideTest(world, req.rideId);
   if (req.mode === PieceMode.BlockBrake) enableBlockSections(world, req.rideId);
   return TrackResult.Ok;

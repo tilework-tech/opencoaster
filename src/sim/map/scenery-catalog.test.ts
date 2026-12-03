@@ -4,6 +4,7 @@ import {
   isWallScenery,
   placeScenery,
   removeScenery,
+  SCENERY_BY_ID,
   SCENERY_CATALOG,
   SCENERY_GROUPS,
   SceneryCategory,
@@ -13,7 +14,7 @@ import {
 } from './scenery';
 import { World } from '../core/world';
 
-/** Names and indices of the catalog before the expansion; saves store the index. */
+/** Names by saved ID before the scenery expansion. */
 const ORIGINAL = [
   'Oak tree',
   'Conifer',
@@ -45,8 +46,8 @@ function ownedWorld(): World {
 }
 
 describe('scenery catalog', () => {
-  it('keeps the original items at their original indices', () => {
-    ORIGINAL.forEach((name, index) => expect(SCENERY_CATALOG[index]!.name).toBe(name));
+  it('keeps the original items at their original IDs', () => {
+    ORIGINAL.forEach((name, index) => expect(SCENERY_BY_ID[index]!.name).toBe(name));
     expect(SceneryItem.CactusTree).toBe(12);
   });
 
@@ -90,7 +91,7 @@ describe('scenery catalog', () => {
   it('draws every new decoration from its own four-view model at native size', () => {
     for (const item of SCENERY_CATALOG.slice(ORIGINAL.length)) {
       expect(item.native).toBe(true);
-      expect(isWallScenery(SCENERY_CATALOG.indexOf(item))).toBe(false);
+      expect(isWallScenery(item.id)).toBe(false);
     }
   });
 
@@ -103,7 +104,7 @@ describe('scenery catalog', () => {
 });
 
 describe('placing the added scenery', () => {
-  const added = SCENERY_CATALOG.map((_, index) => index).slice(ORIGINAL.length);
+  const added = SCENERY_CATALOG.slice(ORIGINAL.length).map(({ id }) => id);
 
   it.each(added)('places, blocks a second piece, and removes item %i', (item) => {
     const world = ownedWorld();
@@ -114,7 +115,7 @@ describe('placing the added scenery', () => {
     expect(map.elType[element]).toBe(ElementType.SmallScenery);
     expect(map.elData[element]).toBe(item);
     expect(map.elFlags[element]).toBe(2);
-    expect(map.elClear[element] - map.elBase[element]).toBe(SCENERY_CATALOG[item]!.height);
+    expect(map.elClear[element] - map.elBase[element]).toBe(SCENERY_BY_ID[item]!.height);
     expect(sceneryPlacementResult(map, 5, 5, item)).toBe(SceneryResult.Blocked);
     expect(sceneryPlacementResult(map, 6, 5, item)).toBe(SceneryResult.Ok);
     expect(removeScenery(map, 5, 5)).toBe(item);

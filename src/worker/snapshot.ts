@@ -1,3 +1,4 @@
+import { packTrackMetadata } from './track-metadata';
 import { writeCarPoses } from './car-poses';
 import type { ScenarioRestrictions } from '../sim/scenario/restrictions';
 import { MAX_CARS } from '../sim/vehicles/ride-trains';
@@ -724,11 +725,12 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     trackData[o] = trackPieces.cols.x[i] * 256 + 128;
     trackData[o + 1] = trackPieces.cols.y[i] * 256 + 128;
     trackData[o + 2] = trackPieces.cols.z[i] * TRACK_Z_STEP;
-    trackData[o + 3] =
-      (trackPieces.cols.rideId[i] << 16) |
-      (trackPieces.cols.mode[i] << 10) |
-      (trackPieces.cols.dir[i] << 8) |
-      (trackPieces.cols.pieceType[i] & 0xff);
+    trackData[o + 3] = packTrackMetadata(
+      trackPieces.cols.pieceType[i],
+      trackPieces.cols.dir[i],
+      trackPieces.cols.mode[i],
+      trackPieces.cols.rideId[i],
+    );
     const link = i * TRACK_LINK_STRIDE;
     out.trackLinks[link] = trackPieces.slotToId[i];
     out.trackLinks[link + 1] = trackPieces.cols.prev[i];

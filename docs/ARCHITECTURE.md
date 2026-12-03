@@ -36,6 +36,22 @@ Same seed + same ordered commands ⇒ bit-identical state, on every machine.
 
 `EntityStore` is struct-of-arrays: one typed array per field, entities densely packed in slots `[0, count)`. Despawn swap-removes the last entity into the hole. Stable ids map to slots via `idToSlot`; cross-entity references store ids. Stores exist for guests, staff, vehicles, litter and rides. Capacities are fixed at construction, so there is no allocation or GC pressure in steady state.
 
+## Content catalog IDs
+
+Saved parks refer to content by fixed numeric IDs. Allocate new IDs within the owning workstream's range and keep released IDs assigned to the same content. Adding catalog entries alone keeps the save version. [Catalog allocations](../src/sim/core/catalog-ids.ts) define the inclusive ranges.
+
+| Workstream                                   | Ride types | Track pieces | Shop items | Scenery   |
+| -------------------------------------------- | ---------- | ------------ | ---------- | --------- |
+| Existing                                     | 1–32       | 0–98         | 0–12       | 0–31      |
+| W2 Track vocabulary                          | —          | 100–299      | 40–41      | —         |
+| W3 Coasters                                  | 100–199    | —            | —          | —         |
+| W4 Flat rides and maze                       | 200–249    | —            | —          | 9000–9099 |
+| W5 Water, transport and tracked gentle rides | 250–299    | 300–399      | —          | —         |
+| W6 Stalls and items                          | 300–349    | —            | 13–39      | —         |
+| W7 Scenery and world                         | —          | —            | —          | 1000–8999 |
+
+The existing track catalog uses IDs 0–90. IDs 91–98 remain reserved for the legacy range. See [ride definitions](../src/sim/rides/docs.md), [track catalogs](../src/sim/track/docs.md), and [scenery themes](../src/sim/map/docs.md) for the contribution points.
+
 ## Worker transport: transferable snapshots (chosen) vs SharedArrayBuffer
 
 Chosen: **transferable snapshot buffers**, three pooled per run.
@@ -106,4 +122,6 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 
 ## Save/load
 
-`src/save` writes a versioned header (JSON) plus the raw typed-array columns (the map contributes everything in `TileMap.arrays()`). Loading rebuilds a `World` and continues bit-identically. Save version 8 adds per-ride gross receipt counters; version 10 adds guest navigation columns and research work units; version 11 adds fine-grained ride reliability, ride mode and mechanic-work columns. Version 28 stores ride entrance and exit fronts in path `elData` bits; version 29 adds the guest happiness target; version 30 adds ride downtime windows and a mechanic-heading tick; version 31 stores scenario average guest cash in the header; version 33 adds park edge spawn points to the header; version 34 materializes legacy ambient trees as saved scenery without adding array columns, and version 35 appends guest bench-rest columns, and version 36 is current, appending the Observation Tower height ride column (see `src/save/docs.md`). Loading v32 and older retains gate-based arrivals, while v33 spawn points and guest state are preserved as legacy trees are migrated. Older saves also receive defaults, including a $50 guest-cash average when the scenario header lacks that field, and version-10 guest navigation and research data are preserved when rides are upgraded.
+[Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
+
+Version 37 stores guest souvenirs and containers plus separate stall prices, sales and revenue. The kiosk migration preserves the former umbrella price and supplies the map price from the catalog. Earlier versions cover changes such as variable Observation Tower height, bench rest state, persisted ambient trees and park edge spawns.

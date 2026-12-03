@@ -18,7 +18,7 @@ import {
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { SMALL_CIRCUIT } from '../sim/rides/coaster-fixtures';
-import { PIECES, pieceByName } from '../sim/track/catalog';
+import { PIECES_BY_ID, pieceByName } from '../sim/track/catalog';
 import { getConstructionCursor, rotateTile } from '../sim/track/construction';
 import { extractMapData } from '../worker/map-data';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
@@ -257,7 +257,7 @@ class ParkBuilder {
     const pieces = w.track.pieces;
     for (let s = 0; s < pieces.count; s++) {
       if (pieces.cols.rideId[s] !== rideId) continue;
-      for (const cell of PIECES[pieces.cols.pieceType[s]!]!.footprint) {
+      for (const cell of PIECES_BY_ID[pieces.cols.pieceType[s]!]!.footprint) {
         const [rx, ry] = rotateTile(cell.i, cell.j, pieces.cols.dir[s]!);
         this.reserve(pieces.cols.x[s]! + rx, pieces.cols.y[s]! + ry);
         this.coasterCells.push([pieces.cols.x[s]! + rx, pieces.cols.y[s]! + ry]);

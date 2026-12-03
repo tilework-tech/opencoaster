@@ -1,7 +1,13 @@
 import { element } from '../dom';
 import { formatMoney } from '../format';
 import type { UiContext } from '../ui-types';
-import { SCENERY_CATALOG, SCENERY_GROUPS, SceneryItem, isWallScenery } from '../../sim/map/scenery';
+import {
+  SCENERY_CATALOG,
+  SCENERY_BY_ID,
+  SCENERY_GROUPS,
+  SceneryItem,
+  isWallScenery,
+} from '../../sim/map/scenery';
 import type { SceneryDefinition, SceneryCategory } from '../../sim/map/scenery';
 import { spritePages } from '../../render/sprite-pages';
 import { placedSceneryKey, wallSpriteName } from '../../render/world-art';
@@ -16,21 +22,21 @@ export interface SceneryEntry {
 
 /** Catalog items of one browse group, in catalog order. */
 export function sceneryInGroup(category: SceneryCategory): SceneryEntry[] {
-  return SCENERY_CATALOG.flatMap((definition, index) =>
-    definition.category === category ? [{ index: index as SceneryItem, definition }] : [],
+  return SCENERY_CATALOG.flatMap((definition) =>
+    definition.category === category ? [{ index: definition.id, definition }] : [],
   );
 }
 
 /** Atlas key of the picture a menu card shows for an item at a camera rotation. */
 export function sceneryThumbnailKey(definition: SceneryDefinition, rotation: number): string {
-  return isWallScenery(SCENERY_CATALOG.indexOf(definition))
+  return isWallScenery(definition.id)
     ? wallSpriteName(definition.sprite, 0, 0, rotation)
     : placedSceneryKey(definition, 0, 0, 0, 0, rotation);
 }
 
 /** Whether the Rotate control changes how a piece is placed or looks. */
 export function sceneryRotates(item: SceneryItem): boolean {
-  const definition = SCENERY_CATALOG[item];
+  const definition = SCENERY_BY_ID[item];
   return !!definition && (isWallScenery(item) || definition.directional === true);
 }
 
@@ -107,7 +113,7 @@ export function buildSceneryPicker(ctx: UiContext, pane: HTMLElement): { update(
   function refreshSelection(): void {
     for (const card of cards)
       card.button.setAttribute('aria-pressed', String(card.entry.index === selected));
-    const definition = SCENERY_CATALOG[selected]!;
+    const definition = SCENERY_BY_ID[selected]!;
     detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}`;
     const turns = sceneryRotates(selected);
     rotate.disabled = !turns;

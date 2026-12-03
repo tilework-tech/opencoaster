@@ -1,5 +1,6 @@
+import { trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP } from '../sim/core/constants';
-import { PIECES } from '../sim/track/catalog';
+import { PIECES_BY_ID } from '../sim/track/catalog';
 import { pieceExit, rotateTile } from '../sim/track/construction';
 import type { Bank, Slope, TrackPieceDef } from '../sim/track/track-types';
 import type { RideType } from '../sim/rides/ride-types';
@@ -70,7 +71,7 @@ export function snapshotPiece(snapshot: Snapshot, pieceId: number): SnapshotPiec
   return {
     id: pieceId,
     rideId: word >>> 16,
-    pieceType: word & 0xff,
+    pieceType: trackPieceType(word),
     x: Math.floor(data[o] / TILE_UNITS),
     y: Math.floor(data[o + 1] / TILE_UNITS),
     z: data[o + 2] / TRACK_Z_STEP,
@@ -105,7 +106,7 @@ export function sectionPosition(
   if (ring) {
     const loop = [pieceId, ...ahead];
     const isStation = (id: number): boolean =>
-      PIECES[snapshotPiece(snapshot, id)!.pieceType]?.shape === 'station';
+      PIECES_BY_ID[snapshotPiece(snapshot, id)!.pieceType]?.shape === 'station';
     let start = loop.findIndex(
       (id, k) => isStation(id) && !isStation(loop[(k + loop.length - 1) % loop.length]),
     );
@@ -128,7 +129,7 @@ export function openEnds(piece: SnapshotPiece): BuildEnd[] {
 
 /** The connection a new piece must meet on `end` of `piece`. */
 export function buildPointAt(piece: SnapshotPiece, end: BuildEnd): BuildPoint {
-  const def = PIECES[piece.pieceType];
+  const def = PIECES_BY_ID[piece.pieceType];
   if (end === 'before')
     return {
       end,

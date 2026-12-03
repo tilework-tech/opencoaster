@@ -16,6 +16,10 @@ export const enum ShopItem {
   Popcorn = 10,
   Hat = 11,
   TShirt = 12,
+
+  // W6 stalls and guest items (13–39).
+
+  // W2 on-ride photos (40–41).
 }
 
 export type ShopItemKind = 'food' | 'drink' | 'souvenir';

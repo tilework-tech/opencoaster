@@ -1,19 +1,12 @@
+import { trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { decodeCarPose } from '../worker/car-poses';
 import type { CarPose } from '../worker/car-poses';
 import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE, TRACK_LINK_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
-import {
-  carSpriteKey,
-  trackedRideFamily,
-  supportOffset,
-  supportStack,
-  trackCellSprites,
-  transportCarSpriteKey,
-  transportFamily,
-  transportTrackCells,
-} from './coaster-art';
-import type { CoasterFamily, TrackRideFamily, TransportFamily } from './coaster-art';
+import { rideCarKey, rideTrackCells, supportOffset, supportStack } from './coaster-art';
+import { trackArtByRide } from './ride-modules';
+import type { TrackRideArt } from './ride-modules/types';
 import { undergroundTiles } from '../sim/track/clearance';
 import type { TrenchTile } from '../sim/track/trench';
 import type { MapData } from './renderer';
@@ -60,8 +53,7 @@ const SEAT_HEIGHT = Z_STEP * 0.12;
 export class CoasterScene {
   readonly items: CoasterDrawItem[] = [];
   private count = 0;
-  private readonly families = new Map<number, TrackRideFamily>();
-  private readonly transports = new Map<number, TransportFamily>();
+  private readonly rideArt = new Map<number, TrackRideArt>();
 
   get length(): number {
     return this.count;
@@ -98,7 +90,7 @@ export class CoasterScene {
 
   /** Whether this scene draws the trains of the ride, so procedural train markers are skipped. */
   drawsRide(rideId: number): boolean {
-    return this.families.has(rideId) || this.transports.has(rideId);
+    return this.rideArt.has(rideId);
   }
 
   /**
@@ -113,18 +105,15 @@ export class CoasterScene {
     trenches: ReadonlyMap<number, TrenchTile> = NO_TRENCHES,
   ): void {
     this.count = 0;
-    this.families.clear();
-    this.transports.clear();
+    this.rideArt.clear();
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
       const type = snapshot.rideInfo[o + RideInfo.Type];
       const id = snapshot.rideInfo[o + RideInfo.Id];
-      const family = trackedRideFamily(type);
-      const transport = transportFamily(type);
-      if (family) this.families.set(id, family);
-      else if (transport) this.transports.set(id, transport);
+      const art = trackArtByRide.get(type);
+      if (art) this.rideArt.set(id, art);
     }
-    if (this.families.size === 0 && this.transports.size === 0) return;
+    if (this.rideArt.size === 0) return;
     this.addTrack(snapshot, map, rotation, undergroundView, trenches);
     this.addCars(snapshot, map, rotation);
   }
@@ -140,19 +129,16 @@ export class CoasterScene {
     for (let i = 0, o = 0; i < tracks.count; i++, o += SNAPSHOT_STRIDE) {
       const word = tracks.data[o + 3];
       const rideId = word >>> 16;
-      const family = this.families.get(rideId);
-      const transport = this.transports.get(rideId);
-      if (!family && !transport) continue;
+      const art = this.rideArt.get(rideId);
+      if (!art) continue;
       const pieceId = snapshot.trackLinks[i * TRACK_LINK_STRIDE];
-      const pieceType = word & 0xff;
+      const pieceType = trackPieceType(word);
       const dir = (word >> 8) & 3;
       const mode = (word >> 10) & 7;
       const originX = Math.floor(tracks.data[o] / TILE_UNITS);
       const originY = Math.floor(tracks.data[o + 1] / TILE_UNITS);
       const z = tracks.data[o + 2];
-      const cells = family
-        ? trackCellSprites(pieceType, dir, rotation, family, mode, snapshot.tick)
-        : transportTrackCells(pieceType, dir, rotation, transport!);
+      const cells = rideTrackCells(art, pieceType, dir, rotation, mode, snapshot.tick);
       const hidden = undergroundView
         ? undergroundTiles(map, pieceType, originX, originY, z / TRACK_Z_STEP, dir)
         : null;
@@ -170,11 +156,11 @@ export class CoasterScene {
           !trenches.has(tileY * map.width + tileX)
         )
           this.push(cells[c].key, rideId, 'track', pieceId, x, y, z, depth + TRACK_OFFSET, true);
-        if (family && family !== 'log-flume' && family !== 'river-rapids')
+        if (art.support)
           this.addSupports(
             pieceType,
             c,
-            family,
+            art.support,
             rideId,
             pieceId,
             dir,
@@ -192,7 +178,7 @@ export class CoasterScene {
   private addSupports(
     pieceType: number,
     cell: number,
-    family: CoasterFamily,
+    prefix: string,
     rideId: number,
     pieceId: number,
     dir: number,
@@ -209,7 +195,6 @@ export class CoasterScene {
     const [offsetX, offsetY] = supportOffset(pieceType, cell, dir);
     const x = tileX * TILE_UNITS + TILE_UNITS / 2 + offsetX;
     const y = tileY * TILE_UNITS + TILE_UNITS / 2 + offsetY;
-    const prefix = `rides/coaster/${family}/support`;
     for (let level = 0; level < stack.full; level++)
       this.push(
         `${prefix}-column/view-${view}`,
@@ -249,15 +234,12 @@ export class CoasterScene {
     const cars = snapshot.cars;
     for (let i = 0, o = 0; i < cars.count; i++, o += SNAPSHOT_STRIDE) {
       const pose = decodeCarPose(cars.data[o + 3]);
-      const family = this.families.get(pose.rideId);
-      const transport = this.transports.get(pose.rideId);
-      if (!family && !transport) continue;
+      const art = this.rideArt.get(pose.rideId);
+      if (!art) continue;
       const x = cars.data[o];
       const y = cars.data[o + 1];
       this.push(
-        family
-          ? carSpriteKey(family, pose.heading, pose.pitch, pose.bank, rotation, pose.passengers)
-          : transportCarSpriteKey(transport!, pose.heading, pose.pitch, rotation),
+        rideCarKey(art, pose.heading, pose.pitch, pose.bank, rotation, pose.passengers),
         pose.rideId,
         'car',
         -1,
@@ -266,8 +248,7 @@ export class CoasterScene {
         cars.data[o + 2],
         tileDepth(x, y, map, rotation) + CAR_OFFSET,
       );
-      if (transport !== 'chairlift')
-        this.addRiders(pose, x, y, cars.data[o + 2], i, map, rotation, family);
+      if (art.seatedRiders) this.addRiders(pose, x, y, cars.data[o + 2], i, map, rotation);
     }
   }
 
@@ -280,9 +261,7 @@ export class CoasterScene {
     car: number,
     map: MapData,
     rotation: Rotation,
-    family: TrackRideFamily | undefined,
   ): void {
-    if (family === 'log-flume' || family === 'river-rapids') return;
     const riders = Math.min(pose.passengers ?? 0, MAX_SEATED_RIDERS);
     const angle = (pose.heading * Math.PI) / 4;
     const dx = Math.cos(angle);

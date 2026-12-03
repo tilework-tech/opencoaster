@@ -5,7 +5,7 @@ import { stepVehicles } from '../vehicles/vehicle-system';
 import { spawnRideTrain } from '../vehicles/ride-trains';
 import { VehicleState } from '../vehicles/vehicle-store';
 import { TEST_TIMEOUT_TICKS as PROBE_TICKS } from '../rides/coaster-system';
-import { PIECES } from './catalog';
+import { PIECES_BY_ID } from './catalog';
 import { relinkRide } from './construction';
 import { getTrackPath } from './track-path';
 import type { TrackPath } from './track-path';
@@ -64,14 +64,14 @@ function liftAt(world: World, rideId: number, stalledPiece: number): boolean {
   const t = world.track;
   const c = t.pieces.cols;
   const slotOf = (id: number) => t.pieces.idToSlot[id];
-  const dz = (id: number) => PIECES[c.pieceType[slotOf(id)]].dz;
+  const dz = (id: number) => PIECES_BY_ID[c.pieceType[slotOf(id)]].dz;
   const climbing = dz(stalledPiece) > 0;
   const fits = (id: number) => {
     const slot = slotOf(id);
     const mode = c.mode[slot];
     return (
       (mode === PieceMode.Normal || (!climbing && mode === PieceMode.Brake)) &&
-      (PIECES[c.pieceType[slot]].flags & PieceFlag.LiftOk) !== 0
+      (PIECES_BY_ID[c.pieceType[slot]].flags & PieceFlag.LiftOk) !== 0
     );
   };
   const level = (id: number) => (climbing ? dz(id) > 0 : dz(id) === 0);

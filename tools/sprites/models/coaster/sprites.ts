@@ -4,9 +4,9 @@ import { renderMesh } from '../../raster';
 import { clipMesh, rotateMesh, translateMesh } from '../../mesh';
 import type { Mesh } from '../../mesh';
 import type { SpriteDef } from '../../output';
-import { CAR_BANK_NAMES, CAR_HEADINGS, CAR_PITCH_NAMES, carMesh } from './cars';
-import { COASTER_FAMILIES, TRACK_ARTS } from './families';
-import { supportBaseMesh, supportSegmentMesh } from './supports';
+import { CAR_BANK_NAMES, CAR_HEADINGS, CAR_PITCH_NAMES } from './cars';
+import { TRACK_ARTS } from './families';
+import { COASTER_MODELS } from './family-models';
 import { CHAIN_FRAMES, trackPieceMesh, variantsOf } from './track';
 
 if (CHAIN_FRAMES !== RENDER_CHAIN_FRAMES)
@@ -48,22 +48,22 @@ export function coasterSprites(): SpriteDef[] {
       }
     }
   }
-  for (const family of COASTER_FAMILIES) {
+  for (const { family, car, supportSegment, supportBase } of COASTER_MODELS) {
     for (let view = 0; view < 4; view++) {
       out.push({
         key: `rides/coaster/${family}/support-column/view-${view}`,
-        frames: [renderMesh(rotateMesh(supportSegmentMesh(family, 1), view))],
+        frames: [renderMesh(rotateMesh(supportSegment(1), view))],
         footprint: ONE_TILE,
       });
       for (let quarters = 1; quarters <= 3; quarters++)
         out.push({
           key: `rides/coaster/${family}/support-cap${quarters}/view-${view}`,
-          frames: [renderMesh(rotateMesh(supportSegmentMesh(family, quarters / 4), view))],
+          frames: [renderMesh(rotateMesh(supportSegment(quarters / 4), view))],
           footprint: ONE_TILE,
         });
       out.push({
         key: `rides/coaster/${family}/support-base/view-${view}`,
-        frames: [renderMesh(rotateMesh(supportBaseMesh(family), view))],
+        frames: [renderMesh(rotateMesh(supportBase(), view))],
         footprint: ONE_TILE,
       });
     }
@@ -72,7 +72,7 @@ export function coasterSprites(): SpriteDef[] {
         for (let heading = 0; heading < CAR_HEADINGS; heading++)
           out.push({
             key: `rides/coaster/${family}/vehicles/car/${pitchName}/${bankName}/heading-${heading}`,
-            frames: [renderMesh(carMesh(family, heading, pitchIndex - 3, bank))],
+            frames: [renderMesh(car(heading, pitchIndex - 3, bank))],
             footprint: ONE_TILE,
           });
       }),

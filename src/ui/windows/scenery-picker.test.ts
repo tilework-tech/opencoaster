@@ -12,7 +12,7 @@ describe('scenery picker', () => {
     const offered = SCENERY_GROUPS.flatMap((group) => sceneryInGroup(group.category)).map(
       (entry) => entry.index,
     );
-    expect(offered.sort((a, b) => a - b)).toEqual(SCENERY_CATALOG.map((_, index) => index));
+    expect(offered.sort((a, b) => a - b)).toEqual(SCENERY_CATALOG.map(({ id }) => id));
   });
 
   it('keeps each group small enough to browse at a glance', () => {
