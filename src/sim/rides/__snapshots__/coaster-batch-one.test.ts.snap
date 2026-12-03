@@ -1,0 +1,73 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`W3 coaster construction > Alpine Sled builds and tests a circuit that survives a save round trip 1`] = `
+[
+  492,
+  373,
+  140,
+]
+`;
+
+exports[`W3 coaster construction > Boardwalk Dipper builds and tests a circuit that survives a save round trip 1`] = `
+[
+  446,
+  335,
+  114,
+]
+`;
+
+exports[`W3 coaster construction > Copper Coil builds and tests a circuit that survives a save round trip 1`] = `
+[
+  135,
+  101,
+  39,
+]
+`;
+
+exports[`W3 coaster construction > Quarry Runner builds and tests a circuit that survives a save round trip 1`] = `
+[
+  494,
+  322,
+  121,
+]
+`;
+
+exports[`W3 coaster construction > Saddle Sprint builds and tests a circuit that survives a save round trip 1`] = `
+[
+  463,
+  336,
+  120,
+]
+`;
+
+exports[`W3 coaster construction > Skyline Flyer builds and tests a circuit that survives a save round trip 1`] = `
+[
+  388,
+  1348,
+  455,
+]
+`;
+
+exports[`W3 coaster construction > Spiral Summit builds and tests a circuit that survives a save round trip 1`] = `
+[
+  518,
+  377,
+  182,
+]
+`;
+
+exports[`W3 coaster construction > Timber Switchback builds and tests a circuit that survives a save round trip 1`] = `
+[
+  588,
+  815,
+  279,
+]
+`;
+
+exports[`W3 coaster construction > Whirlpool Tubs builds and tests a circuit that survives a save round trip 1`] = `
+[
+  439,
+  294,
+  169,
+]
+`;

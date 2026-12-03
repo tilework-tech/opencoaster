@@ -1,11 +1,14 @@
-import { CHAIN_FRAMES as RENDER_CHAIN_FRAMES, artPieces } from '../../../../src/render/coaster-art';
+import {
+  CHAIN_FRAMES as RENDER_CHAIN_FRAMES,
+  TRACK_ARTS,
+  artPieces,
+} from '../../../../src/render/coaster-art';
 import { rotateOffset } from '../../../../src/render/projection';
 import { renderMesh } from '../../raster';
 import { clipMesh, rotateMesh, translateMesh } from '../../mesh';
 import type { Mesh } from '../../mesh';
 import type { SpriteDef } from '../../output';
 import { CAR_BANK_NAMES, CAR_HEADINGS, CAR_PITCH_NAMES } from './cars';
-import { TRACK_ARTS } from './families';
 import { COASTER_MODELS } from './family-models';
 import { CHAIN_FRAMES, trackPieceMesh, variantsOf } from './track';
 

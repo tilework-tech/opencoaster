@@ -2,7 +2,7 @@ import { beam, box, cylinder, material } from '../../mesh';
 import type { Mesh } from '../../mesh';
 import { ramp } from '../../palette';
 import { SUPPORT_LOOKS } from './families';
-import type { CoasterFamily } from './families';
+import type { CoasterFamily } from '../../../../src/render/coaster-art';
 
 const stone = material(ramp('stone'));
 /** Tile-unit height of one simulation height level. */
