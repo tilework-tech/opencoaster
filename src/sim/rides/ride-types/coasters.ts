@@ -4,6 +4,7 @@ import type { RatingProfile } from '../../vehicles/vehicle-ratings';
 import { RCT2_COORDINATE_WORLD } from '../../map/occupancy-constants';
 import { kmhToSpeedQ8 } from '../../vehicles/speed-units';
 import { INSPECTION_INTERVAL_TICKS, COASTER_BREAKDOWNS, TRACK_MODES, addedRide } from './shared';
+import { RideMode, modeDef } from '../ride-modes';
 import type { RideTypeDef } from './shared';
 
 const JUNIOR_PIECES = [0, 1, 2, 3, 6, 7, 8, 9, 14, 15, 16, 17, 18, 19, 34, 35];
@@ -197,6 +198,7 @@ export const COASTER_RIDES = {
       launch: false,
       crashable: true,
       unattachedCars: true,
+      reverser: true,
     },
     ratingProfile: {
       base: { excitement: 120, intensity: 60, nausea: 30 },
@@ -225,7 +227,7 @@ export const COASTER_RIDES = {
     baseIntensity: 90,
     baseNausea: 45,
     valueWeights: [51, 32, 10],
-    modes: TRACK_MODES,
+    modes: [...TRACK_MODES, modeDef(RideMode.Shuttle, 'Shuttle')],
     unreliability: 15,
     breakdowns: COASTER_BREAKDOWNS,
     defaultPriceCents: 0,
@@ -237,6 +239,7 @@ export const COASTER_RIDES = {
       launch: true,
       crashable: true,
       unattachedCars: false,
+      verticalSlopes: true,
     },
     ratingProfile: {
       base: { excitement: 160, intensity: 90, nausea: 45 },

@@ -1,5 +1,6 @@
 import { SAMPLES } from '../../../../src/sim/track/catalog';
 import type { TrackPieceDef } from '../../../../src/sim/track/track-types';
+import { PieceFlag } from '../../../../src/sim/track/track-types';
 import { mapMesh } from '../../mesh';
 import type { Mesh, Vec3 } from '../../mesh';
 
@@ -65,7 +66,11 @@ export function pieceFrames(piece: TrackPieceDef): Frame[] {
     ]);
   };
   const rights: Vec3[] = [];
-  if (piece.shape === 'loopLeft' || piece.shape === 'loopRight') {
+  if (
+    piece.shape === 'loopLeft' ||
+    piece.shape === 'loopRight' ||
+    piece.flags & PieceFlag.Looping
+  ) {
     // The loop plane stays square to the lateral axis, so transporting a frame around it would
     // only accumulate twist.
     for (const forward of forwards) rights.push(across(forward, lateral));

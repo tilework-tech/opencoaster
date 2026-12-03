@@ -4,6 +4,8 @@ import { GUEST_ITEM_COLUMNS, GUEST_REST_COLUMNS } from '../sim/guests/guest-stor
 import { STAFF_STAT_COLUMNS } from '../sim/staff/staff-store';
 import { sceneryStylesMigration } from './migrations/v38-scenery-styles';
 import { testMetricsMigration } from './migrations/v39-test-metrics';
+import { VEHICLE_COLUMNS_ADDED_IN_V40 } from '../sim/vehicles/vehicle-store';
+import { vehicleAttachmentMigration } from './migrations/v40-vehicle-attachments';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
 export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
@@ -15,6 +17,11 @@ export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
     world.rides.cols.itemRevenue0,
     world.rides.cols.itemRevenue1,
   ];
+}
+
+/** Train swing, spin and holding-brake columns absent before version 40. */
+export function vehicleAttachmentVersionColumns(world: World): ArrayBufferView[] {
+  return VEHICLE_COLUMNS_ADDED_IN_V40.map((name) => world.vehicles.cols[name]);
 }
 
 /** Columns that saves before version 32 did not store: guest sight memory and staff activity, plus everything newer. */
@@ -94,6 +101,9 @@ export function withoutColumns(
     ...(version < 35 ? restVersionColumns(newWorld) : []),
     ...(version < 37 ? shopItemsVersionColumns(newWorld) : []),
     ...(version < sceneryStylesMigration.version ? [newWorld.rides.cols.stationStyle] : []),
+    ...(version < vehicleAttachmentMigration.version
+      ? vehicleAttachmentVersionColumns(newWorld)
+      : []),
     ...(version < 18 ? [newWorld.guests.cols.voucherKind, newWorld.guests.cols.voucherTarget] : []),
     ...(version < 29 ? [newWorld.guests.cols.happinessTarget] : []),
     ...(version < 30

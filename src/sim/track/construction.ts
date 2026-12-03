@@ -1,11 +1,12 @@
 import type { World } from '../core/world';
+import { RideMode } from '../rides/ride-modes';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { getHireRoute } from '../rides/boat-hire';
 import { rideCourse, submarineCourseIsWet } from '../rides/special-courses';
 import { PieceId, PIECES, PIECES_BY_ID } from './catalog';
 import { MAX_PIECES_PER_RIDE, MAX_TRACK_LEVEL, MAX_TRACK_RIDES } from './track-store';
-import { PieceFlag, PieceMode, TrackResult } from './track-types';
-import type { Bank, Direction, Slope } from './track-types';
+import { PieceFlag, PieceMode, Slope, TrackResult } from './track-types';
+import type { Bank, Direction } from './track-types';
 import { firstOccupancyBlocker, trackClearanceForRide, worldOccupancies } from '../map/occupancy';
 import type { OccupancyVolume } from '../map/occupancy';
 
@@ -86,9 +87,11 @@ function modeAllowed(flags: number, mode: number): boolean {
       return true;
     case PieceMode.ChainLift:
     case PieceMode.WaterLift:
+    case PieceMode.CableLift:
       return (flags & PieceFlag.LiftOk) !== 0;
     case PieceMode.Brake:
     case PieceMode.BlockBrake:
+    case PieceMode.HoldingBrake:
       return (flags & PieceFlag.BrakeOk) !== 0;
     case PieceMode.Launch:
       return (flags & PieceFlag.LaunchOk) !== 0;
@@ -195,8 +198,12 @@ export function attachPoint(world: World, req: PlaceRequest): Attach | TrackResu
   return { after, before };
 }
 
-/** Checks terrain, height and bounds, then clearance against all placed track. */
-function checkSpace(world: World, req: PlaceRequest): TrackResult {
+/**
+ * Checks terrain, height and bounds, then clearance against all placed track. Where a vertical
+ * end meets the piece it joins, that piece does not block the new one: a vertical column climbs
+ * through one tile piece by piece.
+ */
+function checkSpace(world: World, req: PlaceRequest, attach: Attach): TrackResult {
   const def = PIECES_BY_ID[req.pieceType];
   const map = world.map;
   const baseZ = req.z * TRACK_Z_STEP;
@@ -225,7 +232,21 @@ function checkSpace(world: World, req: PlaceRequest): TrackResult {
       levelCrossing: def.shape === 'straight' && cell.zMin === 0,
     };
   });
-  const blocker = firstOccupancyBlocker(candidates, worldOccupancies(world));
+  const pieces = world.track.pieces;
+  const verticalJoin = (id: number, joinsAtNewExit: boolean): boolean => {
+    if (id < 0) return false;
+    const joined = PIECES_BY_ID[pieces.cols.pieceType[pieces.idToSlot[id]]];
+    const slope = joinsAtNewExit ? def.exitSlope : def.entrySlope;
+    const other = joinsAtNewExit ? joined.entrySlope : joined.exitSlope;
+    return Math.abs(slope) === Math.abs(Slope.Up90) || Math.abs(other) === Math.abs(Slope.Up90);
+  };
+  const exempt = new Set<number>();
+  if (verticalJoin(attach.after, false)) exempt.add(attach.after);
+  if (verticalJoin(attach.before, true)) exempt.add(attach.before);
+  const existing = worldOccupancies(world).filter(
+    (volume) => volume.trackPiece === undefined || !exempt.has(volume.trackPiece),
+  );
+  const blocker = firstOccupancyBlocker(candidates, existing);
   world.track.lastBlockerName = blocker ? describeBlocker(blocker, candidates) : '';
   if (blocker) return TrackResult.Blocked;
   return TrackResult.Ok;
@@ -276,7 +297,7 @@ export function validatePlacement(world: World, req: PlaceRequest): TrackResult 
   if (t.pieces.freeCount === 0) return TrackResult.StoreFull;
   const attach = attachPoint(world, req);
   if (typeof attach === 'number') return attach;
-  return checkSpace(world, req);
+  return checkSpace(world, req, attach);
 }
 
 /**
@@ -441,6 +462,24 @@ export function removeRideTrack(world: World, rideId: number): void {
   relinkRide(world, rideId);
 }
 
+/** Whether the ride's operating mode runs its trains out and back along open track. */
+function rideRunsShuttle(world: World, rideId: number): boolean {
+  const slot = world.rides.idToSlot[rideId];
+  return slot >= 0 && world.rides.cols.mode[slot] === RideMode.Shuttle;
+}
+
+/** Whether every piece of the ride lies on its active section. */
+function oneSection(world: World, rideId: number): boolean {
+  const t = world.track;
+  const p = t.pieces;
+  let pieces = 0;
+  for (let id = t.head[rideId]; id >= 0; id = p.cols.next[p.idToSlot[id]]) {
+    pieces++;
+    if (id === t.tail[rideId]) break;
+  }
+  return pieces === t.count[rideId];
+}
+
 export function circuitStatus(world: World, rideId: number): CircuitStatus {
   const t = world.track;
   const none = { pieces: 0, closed: false, stations: 0, complete: false, length: 0 };
@@ -456,7 +495,8 @@ export function circuitStatus(world: World, rideId: number): CircuitStatus {
   }
   const closed = t.closed[rideId] === 1;
   const course = rideCourse(world, rideId);
-  let complete = closed && stations > 0;
+  let complete =
+    stations > 0 && (closed || (rideRunsShuttle(world, rideId) && oneSection(world, rideId)));
   if (course === 'hire') complete = stations === 1 && getHireRoute(world, rideId) !== null;
   if (course === 'lift') complete = stations === 1 && t.count[rideId] === 1;
   if (course === 'golf') complete &&= greens > 0;

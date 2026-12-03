@@ -27,8 +27,11 @@ import {
 } from './construction';
 import type { PlaceRequest } from './construction';
 import { MAX_TRACK_RIDES } from './track-store';
-import { PieceFlag, PieceMode, Slope, TrackNotice, TrackResult, TrackWarning } from './track-types';
+import { PieceFlag, PieceMode, TrackNotice, TrackResult, TrackWarning } from './track-types';
 import type { Direction } from './track-types';
+import { trackRulesRefusal } from './piece-rules';
+
+export { trackRulesRefusal };
 
 export type TrackCommand = Extract<Command, { type: 'placeTrack' | 'removeTrack' }>;
 
@@ -46,26 +49,12 @@ function checkRideRules(world: World, req: PlaceRequest): TrackResult {
   )
     return TrackResult.PieceNotAllowed;
   if (!rules) return TrackResult.Ok;
-  if (rules.allowedPieces && !rules.allowedPieces.includes(req.pieceType)) {
-    return TrackResult.PieceNotAllowed;
-  }
-  const steep =
-    Math.abs(def.entrySlope) === Math.abs(Slope.Up60) ||
-    Math.abs(def.exitSlope) === Math.abs(Slope.Up60);
-  if (steep && !rules.steepSlopes) return TrackResult.PieceNotAllowed;
-  if (def.flags & PieceFlag.Inverted && !rules.inversions) return TrackResult.PieceNotAllowed;
-  if (req.mode === PieceMode.Launch && !rules.launch) return TrackResult.PieceNotAllowed;
+  const refusal = trackRulesRefusal(rules, def, req.mode, rules.waterCurrent ?? false);
+  if (refusal !== TrackResult.Ok) return refusal;
   if ((rules.course === 'hire' || rules.course === 'lift') && world.track.count[req.rideId] > 0)
     return TrackResult.SinglePlatform;
   if (rules.course === 'lift' && req.z % TRACK_STEPS_PER_LEVEL !== 0)
     return TrackResult.NotConnected;
-  const waterRide = rules.waterCurrent;
-  if (
-    req.mode === PieceMode.WaterLift &&
-    (!waterRide || (def.entrySlope <= 0 && def.exitSlope <= 0))
-  )
-    return TrackResult.BadMode;
-  if (req.mode === PieceMode.ChainLift && waterRide) return TrackResult.BadMode;
   let top = 0;
   for (const cell of def.footprint) top = Math.max(top, cell.zMax);
   if (req.z * TRACK_Z_STEP + top > rules.maxLevel * Z_STEP) return TrackResult.TooHigh;

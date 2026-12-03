@@ -38,7 +38,10 @@ import {
   triggerRideBreakdown,
   rideSystem,
 } from './index';
-import { statsVersionColumns } from '../../save/legacy-save-fixtures';
+import {
+  statsVersionColumns,
+  vehicleAttachmentVersionColumns,
+} from '../../save/legacy-save-fixtures';
 
 function world(): World {
   return new World({ seed: 17, width: 16, height: 16 });
@@ -87,7 +90,7 @@ function preRidesSave(w: World): Uint8Array {
           array !== w.staff.cols.vandalsStopped &&
           !statsVersionColumns(w).includes(array),
       ),
-    ...w.vehicles.arrays(),
+    ...w.vehicles.arrays().filter((array) => !vehicleAttachmentVersionColumns(w).includes(array)),
     ...w.litter.arrays().filter((array) => array !== w.litter.cols.birthOrder),
     slotToId,
     idToSlot,

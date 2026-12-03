@@ -156,7 +156,7 @@ export function maxTrainsForRide(world: World, rideId: number): number {
   return trainLimit({
     blockSectioned: track.blockSectioned,
     sections: track.boundariesQ8.length,
-    loop: track.loop,
+    loop: track.loop && !track.shuttle,
     cars: carsForCapacity(world.rides.cols.capacity[slot]),
     trackLengthQ8: track.totalLengthQ8,
   });
