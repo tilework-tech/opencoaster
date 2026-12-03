@@ -270,7 +270,7 @@
   --title: #5a6f8c;
   position: absolute;
   left: var(--x, 40px);
-  top: var(--y, 60px);
+  top: max(var(--y, 60px), calc(env(safe-area-inset-top) + var(--toolbar-h)));
   width: var(--w, 340px);
   height: var(--h, auto);
   max-width: calc(100vw - 8px);

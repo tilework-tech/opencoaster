@@ -52,5 +52,6 @@ Path: @/src/sim/scenario
 - Restrictions only gate new actions; nothing already standing is removed when they apply. `hashWorld` mixes them only when a rule is set, so unrestricted worlds keep their old hashes.
 - Entrance search starts at the owned-bounds edge midpoint shifted by `terrain.apronOffset` and takes the first straight inward run of the requested length that is buildable, flat, dry and empty. If no run qualifies, no path or gate is placed.
 - Because `ownedBounds` for parcel land is a bounding box, its edges can cross unowned tiles; the parser's apron-ownership check is what guarantees the gate area is actually owned.
+- Parks with no authored research pending start with funding off. Players can fund the Zoo research added to their queue when they want to unlock more species.
 
 Created and maintained by Nori.

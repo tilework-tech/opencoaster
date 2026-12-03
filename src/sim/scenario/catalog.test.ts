@@ -6,6 +6,7 @@ import { World } from '../core/world';
 import { IMPORTED_ID, SANDBOX_ID, ObjectiveKind } from './scenario';
 import { applyScenario } from './scenario';
 import { SCENARIOS, buildCatalog, findScenario, scenarioDisplayName } from './catalog';
+import { Funding } from '../research/research';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { SPECIES_CATALOG } from '../zoo/species';
 import {
@@ -110,6 +111,16 @@ describe('scenario catalog', () => {
         }
         expect(world.research.enabledCategoryMask & (1 << ZOO_RESEARCH_CATEGORY)).toBeTruthy();
       }
+    });
+
+    it('offers species research without starting paid research in Open Grounds', () => {
+      const scenario = findScenario('open-grounds')!;
+      const world = new World({ seed: scenario.seed, width: 8, height: 8, maxGuests: 10 });
+      applyScenario(world, scenario);
+      expect(world.research.funding).toBe(Funding.None);
+      expect(world.research.inventions).toEqual(
+        expect.arrayContaining([expect.objectContaining({ category: ZOO_RESEARCH_CATEGORY })]),
+      );
     });
 
     it('covers every objective family the genre uses', () => {

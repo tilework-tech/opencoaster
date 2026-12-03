@@ -147,3 +147,27 @@ test('UI icon controls keep their accessible names and use native pixel art', as
     /Shift\+Enter or X/,
   );
 });
+
+test('keeps Zoo window controls below the two-row toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 800 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'New game', exact: true }).click();
+  await page
+    .locator('.scenario-card')
+    .filter({ hasText: 'Acacia Reserve' })
+    .getByRole('button', { name: 'Start', exact: true })
+    .click();
+  const toolbar = page.getByRole('navigation', { name: 'Park controls' });
+  await expect(page.locator('.hud')).toContainText('tick');
+  await toolbar.getByRole('button', { name: 'Zoo tools' }).click();
+  await page
+    .getByRole('group', { name: 'Zoo tools' })
+    .getByRole('button', { name: 'Buy animal' })
+    .click();
+  const shop = page.getByRole('group', { name: 'Buy animal' });
+  await expect(shop.getByRole('listbox', { name: 'Species' }).getByRole('option')).toHaveCount(6);
+  const toolbarBox = (await toolbar.boundingBox())!;
+  const toolbarBottom = toolbarBox.y + toolbarBox.height;
+  expect((await shop.boundingBox())!.y).toBeGreaterThanOrEqual(toolbarBottom);
+  await shop.getByRole('button', { name: 'Close Buy animal' }).click();
+});

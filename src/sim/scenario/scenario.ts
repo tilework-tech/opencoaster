@@ -270,7 +270,9 @@ export function applyScenario(world: World, def: ScenarioDef): void {
     ...additionalSpeciesInventions(r.unlocked, def.inventions),
   ];
   const researchable = r.inventions.filter((invention) => !r.unlocked.has(invention.itemId));
-  r.funding = researchable.length > 0 ? Funding.Normal : Funding.None;
+  r.funding = def.inventions.some(({ itemId }) => !r.unlocked.has(itemId))
+    ? Funding.Normal
+    : Funding.None;
   r.enabledCategoryMask = researchable.reduce(
     (mask, invention) => mask | (1 << invention.category),
     0,

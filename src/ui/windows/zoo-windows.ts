@@ -354,7 +354,9 @@ export function openBuyAnimal(
       !selected
         ? 'No species available.'
         : choiceId(exhibit) === null
-          ? 'Build an exhibit before buying an animal.'
+          ? destinations.length
+            ? 'Choose an exhibit for this animal.'
+            : 'Build a closed exhibit before buying an animal.'
           : buy.disabled
             ? 'Insufficient park funds.'
             : '',

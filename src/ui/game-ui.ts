@@ -632,7 +632,7 @@ export class GameUI {
     if (id === 'zoo') return openZooTools(this.ctx, this.zooTools, this.zooOverlay);
     const buy = /^buy-animal(?:-(\d+))?$/.exec(id);
     if (buy) {
-      this.chooseTool('zoo-inspect');
+      if (isZooTool(this.tool)) this.chooseTool('zoo-inspect');
       return openBuyAnimal(this.ctx, id, buy[1] === undefined ? undefined : Number(buy[1]));
     }
     const exhibitId = /^exhibit-(\d+)$/.exec(id)?.[1];
