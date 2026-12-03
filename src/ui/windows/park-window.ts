@@ -51,6 +51,8 @@ export function openParkWindow(ctx: UiContext): WindowController {
   };
   const rating = gauge('Park rating');
   const ratingFactors = RATING_FACTOR_LABELS.map((label) => statRow(label));
+  const zooFactor = ratingFactors.at(-1)!.row;
+  zooFactor.hidden = true;
   const arrivals = {
     chance: statRow('Arrivals per month'),
     cap: statRow('Suggested guest maximum'),
@@ -130,6 +132,7 @@ export function openParkWindow(ctx: UiContext): WindowController {
         snapshot.scenario.parkRating / MAX_PARK_RATING,
         String(snapshot.scenario.parkRating),
       );
+      zooFactor.hidden = snapshot.economy.ratingFactors.length < ratingFactors.length;
       snapshot.economy.ratingFactors.forEach((value, i) => {
         const text = i === 0 ? String(value) : value > 0 ? `+${value}` : String(value);
         setText(ratingFactors[i].value, text);

@@ -13,6 +13,7 @@ export const enum GuestState {
   Waiting = 5,
   /** Walking to, resting on, or rising from a bench seat; see `benches.ts`. */
   Sitting = 6,
+  Viewing = 7,
 }
 
 /** Ticks between a guest's updates: each guest is updated on every fourth tick. */
@@ -43,7 +44,21 @@ export const enum GuestThought {
   Vandalism = 18,
   CantFindRide = 19,
   CantFindExit = 20,
+  EnjoyedAnimals = 21,
+  ConcernedForAnimals = 22,
 }
+
+export const GUEST_ZOO_SCHEMA = {
+  /** Ground path tile plus one, or zero when no exhibit visit is in progress. */
+  viewingGoal: Int32Array,
+  viewingExhibit: Uint16Array,
+  /** Remaining approach or watching time. */
+  viewingTicks: Uint16Array,
+  viewingCooldown: Uint16Array,
+  exhibitsSeen: Uint16Array,
+  education: Uint8Array,
+  lastExhibit: Uint16Array,
+} as const;
 
 /** Guest columns. Needs and preferences use 0..255; money is integer cents. */
 export const GUEST_SCHEMA = {
@@ -132,6 +147,7 @@ export const GUEST_SCHEMA = {
   pathHistory1: Int32Array,
   pathHistory2: Int32Array,
   pathHistory3: Int32Array,
+  ...GUEST_ZOO_SCHEMA,
 } as const;
 
 /** Guest columns added for stall items in save version 37. */

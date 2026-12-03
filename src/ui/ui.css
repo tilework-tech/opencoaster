@@ -463,6 +463,9 @@
   align-items: center;
   gap: 8px;
 }
+.stat-row[hidden] {
+  display: none;
+}
 .stat-label {
   min-width: 110px;
 }

@@ -15,6 +15,7 @@ import {
 } from './park-rating';
 import { ridersInRecentWindow } from '../rides/ride-store';
 import type { ParkValueRide } from './ledger';
+import { zooAppeal } from '../zoo/guest-viewing';
 
 /** Inputs are republished this often; a divisor of the rating refresh cadence. */
 export const INPUT_REFRESH_TICKS = 128;
@@ -97,6 +98,7 @@ export const parkInputsSystem: System = {
       if (!map.isWalkable(map.index(guests.x[slot] >> 8, guests.y[slot] >> 8))) lost++;
     }
 
+    if (!world.scenario.zoo?.enabled) delete world.economy.inputs.zooAppeal;
     setEconomyInputs(world, {
       wageBillPerWeek: calculateStaffWageBill(world),
       rideUpkeepPerFortnight: upkeep,
@@ -117,6 +119,7 @@ export const parkInputsSystem: System = {
       ratedIntensityEighths: ratedIntensity,
       rideDowntimePercent: rideCount === 0 ? 0 : Math.floor((downRides * 100) / rideCount),
       litter: oldLitter,
+      ...(world.scenario.zoo?.enabled ? { zooAppeal: zooAppeal(world) } : {}),
     });
   },
 };

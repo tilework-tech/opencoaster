@@ -1,0 +1,249 @@
+import { describe, expect, it } from 'vitest';
+import { deserialize, serialize } from '../../save/save';
+import { allWorldViews, withoutColumns } from '../../save/legacy-save-fixtures';
+import { hashWorld } from '../core/hash';
+import { setPersonPosition } from '../core/person-position';
+import type { World } from '../core/world';
+import { economySystem } from '../economy/economy-system';
+import { completedMonthTotal, LedgerCategory, rollMonth } from '../economy/ledger';
+import { parkInputsSystem } from '../economy/park-inputs';
+import { GuestState, GuestThought, HEADING_NONE } from '../guests/guest-store';
+import { createGuestSystem } from '../guests/guest-system';
+import { flatWorld, layPath, row } from '../integration/fixtures';
+import { placeScenery, SceneryItem } from '../map/scenery';
+import { AnimalFlag } from './animal-store';
+
+function installExhibits(world: World) {
+  const { map } = world;
+  world.exhibits = {
+    exhibitOf: (tile) => {
+      const x = tile % map.width;
+      const y = Math.floor(tile / map.width);
+      if (y === 4 && x >= 6 && x <= 7) return 1;
+      if (y === 4 && x >= 10 && x <= 11) return 2;
+      return 0;
+    },
+    composition: () => undefined,
+    viewingTiles: (id) => (id === 1 ? [map.index(6, 3)] : id === 2 ? [map.index(10, 3)] : []),
+  };
+}
+
+function makePark(seed = 194, { sign = false, box = false, happiness = 255, enabled = true } = {}) {
+  const world = flatWorld(16, seed);
+  world.tick = 4;
+  world.scenario.zoo = { enabled };
+  installExhibits(world);
+  layPath(world, [...row(3, 2, 6), [4, 2], [4, 4], [10, 3]]);
+  for (const [exhibit, x] of [
+    [1, 6],
+    [2, 10],
+  ]) {
+    const slot = world.animals.spawn();
+    world.animals.cols.x[slot] = x * 256 + 128;
+    world.animals.cols.y[slot] = 4 * 256 + 128;
+    world.animals.cols.exhibit[slot] = exhibit;
+    world.animals.cols.happiness[slot] = exhibit === 1 ? happiness : 255;
+  }
+  if (sign) expect(placeScenery(world.map, 6, 2, SceneryItem.ExhibitInfoSign, 0)).toBe(true);
+  if (box) expect(placeScenery(world.map, 7, 3, SceneryItem.DonationBox, 0)).toBe(true);
+  const slot = world.guests.spawn();
+  const g = world.guests.cols;
+  expect(setPersonPosition(world, 'guest', world.guests.slotToId[slot], 4, 3)).toBe(true);
+  g.heading[slot] = HEADING_NONE;
+  g.happiness[slot] = g.happinessTarget[slot] = 220;
+  g.energy[slot] = 110;
+  g.hunger[slot] = g.thirst[slot] = 230;
+  g.cash[slot] = 10_000;
+  return world;
+}
+
+const guests = createGuestSystem();
+function tick(world: World) {
+  guests.update(world);
+  world.tick += 4;
+}
+
+function until(world: World, condition: () => boolean) {
+  while (world.tick < 1800 && !condition()) tick(world);
+  expect(condition()).toBe(true);
+}
+
+function visit(world: World) {
+  until(world, () => world.guests.cols.state[0] === GuestState.Viewing);
+  until(world, () => world.guests.cols.state[0] === GuestState.Wandering);
+}
+
+describe('zoo guest visits', () => {
+  it('walks through a junction to a reachable exhibit and watches without drawing from the PRNG', () => {
+    const world = makePark();
+    const broken = world.map.index(3, 3);
+    world.map.removeElement(broken, world.map.pathElement(broken, -1));
+    layPath(world, [
+      [2, 2],
+      [3, 2],
+      [2, 4],
+      [3, 4],
+    ]);
+    expect(setPersonPosition(world, 'guest', 0, 2, 3)).toBe(true);
+    const before = [...world.rng.state];
+    visit(world);
+    const g = world.guests.cols;
+    expect(g.x[0] >> 8).toBe(6);
+    expect(g.y[0] >> 8).toBe(3);
+    expect(g.happinessTarget[0]).toBeGreaterThan(220);
+    expect([g.thought0[0], g.thought1[0], g.thought2[0], g.thought3[0]]).toContain(
+      GuestThought.EnjoyedAnimals,
+    );
+    expect([...world.rng.state]).toEqual(before);
+  });
+
+  it('chooses between reachable exhibits based on distance, popularity, welfare, juveniles and novelty', () => {
+    const select = (change: (world: World) => void) => {
+      const world = makePark();
+      layPath(world, row(3, 7, 9));
+      change(world);
+      until(world, () => world.guests.cols.state[0] === GuestState.Viewing);
+      return world.guests.cols.x[0] >> 8;
+    };
+
+    expect(select(() => undefined)).toBe(6);
+    expect(
+      select((world) => {
+        world.animals.cols.species[1] = 1;
+        world.zooSpecies = { 1: { popularity: 150 } };
+      }),
+    ).toBe(10);
+    expect(
+      select((world) => {
+        world.animals.cols.happiness[0] = 100;
+      }),
+    ).toBe(10);
+    expect(
+      select((world) => {
+        world.animals.cols.flags[1] = AnimalFlag.Juvenile;
+      }),
+    ).toBe(10);
+    expect(
+      select((world) => {
+        world.guests.cols.lastExhibit[0] = 1;
+      }),
+    ).toBe(10);
+    expect(
+      select((world) => {
+        const secondAnimal = world.animals.spawn();
+        for (const col of Object.values(world.animals.cols)) col[secondAnimal] = col[1];
+        world.animals.cols.x[secondAnimal] += 256;
+        const thirdAnimal = world.animals.spawn();
+        for (const col of Object.values(world.animals.cols)) col[thirdAnimal] = col[1];
+      }),
+    ).toBe(10);
+  });
+
+  it('reacts negatively to poor animal welfare and cancels viewing when a guest is moved', () => {
+    const unhappy = makePark(5, { happiness: 20 });
+    visit(unhappy);
+    expect(unhappy.guests.cols.happinessTarget[0]).toBeLessThan(220);
+    const g = unhappy.guests.cols;
+    expect([g.thought0[0], g.thought1[0], g.thought2[0], g.thought3[0]]).toContain(
+      GuestThought.ConcernedForAnimals,
+    );
+
+    const moved = makePark(5, { sign: true, box: true });
+    until(moved, () => moved.guests.cols.state[0] === GuestState.Viewing);
+    expect(setPersonPosition(moved, 'guest', 0, 2, 10)).toBe(true);
+    while (moved.tick < 350) tick(moved);
+    expect(moved.guests.cols.education[0]).toBe(0);
+    expect(moved.economy.monthlyTotals[LedgerCategory.Donations]).toBe(0);
+  });
+
+  it('uses an exhibit sign to educate and boost donations, with equal guest debits and park receipts', () => {
+    let educatedDonations = 0;
+    let ordinaryDonations = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const educated = makePark(seed, { sign: true, box: true });
+      const unsigned = makePark(seed, { box: true });
+      const rng = [...educated.rng.state];
+      visit(educated);
+      expect([...educated.rng.state]).toEqual(rng);
+      visit(unsigned);
+      expect(educated.guests.cols.education[0]).toBeGreaterThan(0);
+      expect(unsigned.guests.cols.education[0]).toBe(0);
+      const donation = educated.economy.monthlyTotals[LedgerCategory.Donations];
+      expect(10_000 - educated.guests.cols.cash[0]).toBe(donation);
+      expect(educated.exhibitMetadata.get(1)?.donationTotal ?? 0).toBe(donation);
+      educatedDonations += donation;
+      ordinaryDonations += unsigned.economy.monthlyTotals[LedgerCategory.Donations];
+    }
+    expect(educatedDonations).toBeGreaterThan(ordinaryDonations);
+    const noBox = makePark(1, { sign: true });
+    visit(noBox);
+    expect(noBox.guests.cols.cash[0]).toBe(10_000);
+  });
+
+  it('drops a visit when its viewing path is removed', () => {
+    const world = makePark(71, { sign: true, box: true });
+    until(world, () => world.guests.cols.state[0] === GuestState.Viewing);
+    const tile = world.map.index(6, 3);
+    world.map.removeElement(tile, world.map.pathElement(tile, -1));
+    tick(world);
+    expect(world.guests.cols.state[0]).toBe(GuestState.Wandering);
+    expect(world.guests.cols.education[0]).toBe(0);
+    expect(world.economy.monthlyTotals[LedgerCategory.Donations]).toBe(0);
+  });
+
+  it('uses only enabled exhibits to improve zoo park rating and arrival capacity', () => {
+    const zoo = makePark();
+    const ordinary = makePark(194, { enabled: false });
+    const connected = makePark();
+    layPath(connected, row(3, 7, 9));
+    for (const world of [zoo, ordinary, connected]) {
+      world.tick = 512;
+      parkInputsSystem.update(world);
+      economySystem.update(world);
+    }
+    expect(zoo.economy.parkRating).toBeGreaterThan(ordinary.economy.parkRating);
+    expect(connected.economy.parkRating).toBeGreaterThan(zoo.economy.parkRating);
+    expect(zoo.economy.guestGeneration.suggestedGuestMax).toBeGreaterThan(
+      ordinary.economy.guestGeneration.suggestedGuestMax,
+    );
+    expect(zoo.economy.guestGeneration.probability).toBeGreaterThan(
+      ordinary.economy.guestGeneration.probability,
+    );
+    tick(ordinary);
+    expect(ordinary.guests.cols.state[0]).not.toBe(GuestState.Viewing);
+  });
+
+  it('defaults v44 zoo guests to no visit progress and lets them start viewing', () => {
+    const world = makePark(5, { sign: true });
+    const loaded = deserialize(withoutColumns(serialize(world), 44, allWorldViews(world), []));
+    installExhibits(loaded);
+    visit(loaded);
+    expect(loaded.guests.cols.education[0]).toBeGreaterThan(0);
+  });
+
+  it('continues a seeded visit across save/load and retains category-keyed donation history', () => {
+    const options = { sign: true, box: true };
+    const first = makePark(71, options);
+    const second = makePark(71, options);
+    for (const world of [first, second]) {
+      until(world, () => world.guests.cols.state[0] === GuestState.Viewing);
+      tick(world);
+    }
+    expect(hashWorld(first)).toBe(hashWorld(second));
+    const loaded = deserialize(serialize(first));
+    installExhibits(loaded);
+    expect(hashWorld(loaded)).toBe(hashWorld(first));
+    for (const world of [first, second, loaded]) {
+      until(world, () => world.guests.cols.state[0] === GuestState.Wandering);
+      rollMonth(world.economy);
+    }
+    expect(hashWorld(loaded)).toBe(hashWorld(first));
+    expect(hashWorld(second)).toBe(hashWorld(first));
+    expect(10_000 - loaded.guests.cols.cash[0]).toBeGreaterThan(0);
+    const restored = deserialize(serialize(loaded));
+    expect(completedMonthTotal(restored.economy, LedgerCategory.Donations)).toBe(
+      10_000 - loaded.guests.cols.cash[0],
+    );
+    expect(hashWorld(restored)).toBe(hashWorld(loaded));
+  });
+});

@@ -694,6 +694,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     const idle =
       state === GuestState.Waiting ||
       state === GuestState.Shopping ||
+      state === GuestState.Viewing ||
       (state === GuestState.Queuing && atCentre);
     out.guests.data[i * SNAPSHOT_STRIDE + 3] =
       (state << GUEST_STATE_SHIFT) |
@@ -848,6 +849,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
       recentAnimalIncidentPenalty(world),
     ),
   );
+  economy.ratingFactors.length = factors.length;
   for (let i = 0; i < factors.length; i++) economy.ratingFactors[i] = factors[i];
   economy.guestProbability = ledger.guestGeneration.probability;
   economy.suggestedGuestMax = ledger.guestGeneration.suggestedGuestMax;

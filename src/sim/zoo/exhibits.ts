@@ -32,6 +32,7 @@ export interface ExhibitIndex {
 /** Persistent player settings keyed by stable exhibit id. Geometry belongs to ExhibitIndex. */
 export interface ExhibitMetadata {
   name?: string;
+  donationTotal?: number;
   quarantined?: boolean;
   /** A tile inside the last known region, used to recover its stable id on load. */
   anchorTile?: number;

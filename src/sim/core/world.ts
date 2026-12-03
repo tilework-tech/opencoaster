@@ -1,6 +1,6 @@
+import type { SpeciesDef } from '../zoo/species';
 import { AnimalStore } from '../zoo/animal-store';
 import { SPECIES_BY_ID } from '../zoo/species';
-import type { SpeciesDef } from '../zoo/species';
 import { EMPTY_EXHIBIT_INDEX, ExhibitMetadataStore } from '../zoo/exhibits';
 import type { ExhibitIndex } from '../zoo/exhibits';
 import { Prng } from './prng';
@@ -57,6 +57,7 @@ export class World {
   readonly staff: EntityStore<typeof STAFF_SCHEMA>;
   readonly animals = new AnimalStore();
   exhibits: ExhibitIndex = EMPTY_EXHIBIT_INDEX;
+  /** Static species definitions supplied by the animal catalog, keyed by saved species ID. */
   readonly exhibitMetadata = new ExhibitMetadataStore();
   zooSpecies: Readonly<Partial<Record<number, Pick<SpeciesDef, 'popularity'>>>> = SPECIES_BY_ID;
   /** Player-given staff names by stable staff id; not simulated, saved with the game. */
