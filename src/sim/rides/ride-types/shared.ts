@@ -7,6 +7,8 @@ import { kmhToSpeedQ8 } from '../../vehicles/speed-units';
 import type { RatingProfile } from '../../vehicles/vehicle-ratings';
 import type { RideType } from './ids';
 
+export type FacilityService = 'toilet' | 'first-aid' | 'cash-machine';
+
 export type RideCategory =
   'transport' | 'gentle' | 'thrill' | 'coaster' | 'water' | 'shop' | 'stall' | 'facility';
 
@@ -77,6 +79,8 @@ export interface RideTypeDef {
   inspectionIntervalTicks: number;
   /** What a food or drink stall sells, which decides which guest needs it meets. */
   serves?: 'food' | 'drink';
+  /** What a facility that sells no items does for the guests who use it. */
+  service?: FacilityService;
   /** Present on ride types that set `usesTrack`. */
   trackRules?: TrackRules;
   /** Rating base values, multipliers and requirements for track rides. */

@@ -17,7 +17,31 @@ export const enum ShopItem {
   Hat = 11,
   TShirt = 12,
 
-  // W6 stalls and guest items (13–39).
+  CuddlyToy = 13,
+  HotDog = 14,
+  FriedSquid = 15,
+  ToffeeApple = 16,
+  Doughnut = 17,
+  Coffee = 18,
+  FriedChicken = 19,
+  Lemonade = 20,
+  Pretzel = 21,
+  HotChocolate = 22,
+  IcedTea = 23,
+  FunnelCake = 24,
+  Sunglasses = 25,
+  BeefNoodles = 26,
+  FriedRiceNoodles = 27,
+  WontonSoup = 28,
+  MeatballSoup = 29,
+  FruitJuice = 30,
+  SoybeanMilk = 31,
+  Sujeonggwa = 32,
+  SubSandwich = 33,
+  Cookie = 34,
+  RoastSausage = 35,
+
+  // W6 stalls and guest items (36–39 free).
 
   // W2 on-ride photos (40–41).
 }
@@ -46,12 +70,22 @@ export interface ShopItemDef {
   /** Ticks a guest takes to finish the item; zero for souvenirs. */
   consumeTicks: number;
   container: Container;
+  /** Nobody buys the item in rain or a storm. */
+  notInRain?: boolean;
+  /** Nobody buys the item below this temperature (degrees Celsius). */
+  minTemperature?: number;
+}
+
+/** Weather limits on when an item sells. */
+interface ItemWeather {
+  notInRain?: boolean;
+  minTemperature?: number;
 }
 
 /** Guests value items at their hot value from this temperature (degrees Celsius) up, cold value from the lower bound down. */
 export const WARM_ITEM_TEMPERATURE = 21;
 export const COLD_ITEM_TEMPERATURE = 11;
-/** Ice cream is never bought below this temperature. */
+/** Ice cream and sunglasses are never bought below this temperature. */
 export const ICE_CREAM_MIN_TEMPERATURE = 12;
 
 function item(
@@ -65,8 +99,10 @@ function item(
   defaultPriceCents: number,
   consumeTicks = 0,
   container = Container.None,
+  weather: ItemWeather = {},
 ): ShopItemDef {
   return {
+    ...weather,
     id,
     name,
     kind,
@@ -80,9 +116,45 @@ function item(
   };
 }
 
+const SUMMER_ONLY: ItemWeather = { notInRain: true, minTemperature: ICE_CREAM_MIN_TEMPERATURE };
+const DRY_ONLY: ItemWeather = { notInRain: true };
+
+/** A food sold without a container to throw away. */
+function food(
+  id: ShopItem,
+  name: string,
+  values: readonly [cost: number, base: number, hot: number, cold: number, price: number],
+  consumeTicks: number,
+  container = Container.None,
+): ShopItemDef {
+  return item(id, name, 'food', ...values, consumeTicks, container);
+}
+
+/** A drink; cups, bottles and cartons are all thrown away like cans. */
+function drink(
+  id: ShopItem,
+  name: string,
+  values: readonly [cost: number, base: number, hot: number, cold: number, price: number],
+  consumeTicks: number,
+): ShopItemDef {
+  return item(id, name, 'drink', ...values, consumeTicks, Container.Can);
+}
+
 export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
   [ShopItem.None]: item(ShopItem.None, 'Nothing', 'souvenir', 0, 0, 0, 0, 0),
-  [ShopItem.Balloon]: item(ShopItem.Balloon, 'Balloon', 'souvenir', 30, 140, 140, 140, 90),
+  [ShopItem.Balloon]: item(
+    ShopItem.Balloon,
+    'Balloon',
+    'souvenir',
+    30,
+    140,
+    140,
+    140,
+    90,
+    0,
+    Container.None,
+    DRY_ONLY,
+  ),
   [ShopItem.Map]: item(ShopItem.Map, 'Park Map', 'souvenir', 10, 70, 70, 80, 60),
   [ShopItem.Umbrella]: item(ShopItem.Umbrella, 'Umbrella', 'souvenir', 200, 350, 250, 500, 250),
   [ShopItem.Drink]: item(
@@ -121,8 +193,32 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     120,
     Container.Rubbish,
   ),
-  [ShopItem.IceCream]: item(ShopItem.IceCream, 'Ice Cream', 'food', 40, 100, 150, 60, 90, 60),
-  [ShopItem.Candyfloss]: item(ShopItem.Candyfloss, 'Candyfloss', 'food', 30, 90, 90, 60, 80, 50),
+  [ShopItem.IceCream]: item(
+    ShopItem.IceCream,
+    'Ice Cream',
+    'food',
+    40,
+    100,
+    150,
+    60,
+    90,
+    60,
+    Container.None,
+    SUMMER_ONLY,
+  ),
+  [ShopItem.Candyfloss]: item(
+    ShopItem.Candyfloss,
+    'Candyfloss',
+    'food',
+    30,
+    90,
+    90,
+    60,
+    80,
+    50,
+    Container.None,
+    DRY_ONLY,
+  ),
   [ShopItem.Pizza]: item(
     ShopItem.Pizza,
     'Pizza',
@@ -149,6 +245,81 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
   ),
   [ShopItem.Hat]: item(ShopItem.Hat, 'Hat', 'souvenir', 90, 270, 320, 240, 150),
   [ShopItem.TShirt]: item(ShopItem.TShirt, 'T-Shirt', 'souvenir', 200, 370, 370, 370, 300),
+  [ShopItem.CuddlyToy]: item(ShopItem.CuddlyToy, 'Cuddly Toy', 'souvenir', 150, 300, 300, 300, 250),
+  [ShopItem.HotDog]: food(ShopItem.HotDog, 'Hot Dog', [50, 170, 170, 200, 100], 133),
+  [ShopItem.FriedSquid]: food(ShopItem.FriedSquid, 'Fried Squid', [110, 220, 200, 180, 150], 110),
+  [ShopItem.ToffeeApple]: food(ShopItem.ToffeeApple, 'Toffee Apple', [40, 100, 100, 100, 70], 50),
+  [ShopItem.Doughnut]: food(ShopItem.Doughnut, 'Doughnut', [40, 80, 70, 100, 70], 80),
+  [ShopItem.Coffee]: drink(ShopItem.Coffee, 'Coffee', [30, 110, 150, 200, 120], 90),
+  [ShopItem.FriedChicken]: food(
+    ShopItem.FriedChicken,
+    'Fried Chicken',
+    [50, 190, 190, 220, 150],
+    170,
+    Container.BurgerBox,
+  ),
+  [ShopItem.Lemonade]: drink(ShopItem.Lemonade, 'Lemonade', [40, 110, 210, 100, 120], 115),
+  [ShopItem.Pretzel]: food(ShopItem.Pretzel, 'Pretzel', [50, 110, 110, 110, 110], 70),
+  [ShopItem.HotChocolate]: drink(
+    ShopItem.HotChocolate,
+    'Hot Chocolate',
+    [40, 130, 130, 200, 120],
+    85,
+  ),
+  [ShopItem.IcedTea]: drink(ShopItem.IcedTea, 'Iced Tea', [30, 100, 200, 100, 110], 95),
+  [ShopItem.FunnelCake]: food(ShopItem.FunnelCake, 'Funnel Cake', [50, 130, 110, 140, 120], 90),
+  [ShopItem.Sunglasses]: item(
+    ShopItem.Sunglasses,
+    'Sunglasses',
+    'souvenir',
+    80,
+    150,
+    200,
+    120,
+    150,
+    0,
+    Container.None,
+    SUMMER_ONLY,
+  ),
+  [ShopItem.BeefNoodles]: food(
+    ShopItem.BeefNoodles,
+    'Beef Noodles',
+    [70, 170, 170, 200, 150],
+    130,
+    Container.Rubbish,
+  ),
+  [ShopItem.FriedRiceNoodles]: food(
+    ShopItem.FriedRiceNoodles,
+    'Fried Rice Noodles',
+    [60, 170, 170, 200, 150],
+    120,
+    Container.Rubbish,
+  ),
+  [ShopItem.WontonSoup]: food(
+    ShopItem.WontonSoup,
+    'Wonton Soup',
+    [40, 130, 130, 150, 150],
+    100,
+    Container.Rubbish,
+  ),
+  [ShopItem.MeatballSoup]: food(
+    ShopItem.MeatballSoup,
+    'Meatball Soup',
+    [50, 140, 140, 160, 150],
+    110,
+    Container.Rubbish,
+  ),
+  [ShopItem.FruitJuice]: drink(ShopItem.FruitJuice, 'Fruit Juice', [40, 110, 190, 110, 120], 110),
+  [ShopItem.SoybeanMilk]: drink(ShopItem.SoybeanMilk, 'Soybean Milk', [40, 100, 140, 100, 120], 90),
+  [ShopItem.Sujeonggwa]: drink(ShopItem.Sujeonggwa, 'Sujeonggwa', [30, 110, 140, 110, 120], 100),
+  [ShopItem.SubSandwich]: food(ShopItem.SubSandwich, 'Sub Sandwich', [50, 190, 190, 170, 150], 130),
+  [ShopItem.Cookie]: food(ShopItem.Cookie, 'Cookie', [40, 80, 80, 80, 70], 75),
+  [ShopItem.RoastSausage]: food(
+    ShopItem.RoastSausage,
+    'Roast Sausage',
+    [50, 160, 160, 200, 150],
+    115,
+  ),
 };
 
 export function shopItemDef(id: ShopItem): ShopItemDef {

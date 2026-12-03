@@ -2,7 +2,7 @@ import { RideType } from './ids';
 import { RideMode, modeDef } from '../ride-modes';
 import { SHOP_ITEMS, ShopItem } from '../shop-items';
 import { INSPECTION_INTERVAL_TICKS, NO_VALUE } from './shared';
-import type { RideTypeDef } from './shared';
+import type { FacilityService, RideTypeDef } from './shared';
 
 const SHOP_MODES = [modeDef(RideMode.Shop, 'Shop')];
 
@@ -40,6 +40,59 @@ function shopStall(
     researchCategory: 5,
     researchOrder,
     items,
+  };
+}
+
+/** A stall added after the original set: researched in `researchOrder` at the shop-category pace. */
+function addedStall(
+  id: RideTypeDef['id'],
+  name: string,
+  cost: number,
+  researchOrder: number,
+  item: ShopItem,
+): RideTypeDef {
+  return {
+    ...shopStall(id, name, cost, researchOrder, [item]),
+    researchWorkUnits: 180 + researchOrder * 45,
+  };
+}
+
+/** A free one-tile facility that sells nothing and does `service` for each guest. */
+function facility(
+  id: RideTypeDef['id'],
+  name: string,
+  cost: number,
+  researchOrder: number,
+  service: FacilityService,
+  capacity: number,
+  runTicks: number,
+): RideTypeDef {
+  return {
+    id,
+    name,
+    category: 'facility',
+    cost,
+    footprint: [[0, 0]],
+    usesTrack: false,
+    capacity,
+    loadTicks: 0,
+    runTicks,
+    unloadTicks: 0,
+    baseExcitement: 0,
+    baseIntensity: 0,
+    baseNausea: 0,
+    valueWeights: NO_VALUE,
+    modes: SHOP_MODES,
+    unreliability: 0,
+    breakdowns: [],
+    defaultPriceCents: 0,
+    runningCostPerFortnightCents: 310,
+    guestGenerationBonus: 5,
+    inspectionIntervalTicks: INSPECTION_INTERVAL_TICKS,
+    researchCategory: 5,
+    researchOrder,
+    researchWorkUnits: 180 + researchOrder * 45,
+    service,
   };
 }
 
@@ -138,6 +191,7 @@ export const STALL_RIDES = {
     runningCostPerFortnightCents: 310,
     guestGenerationBonus: 5,
     inspectionIntervalTicks: INSPECTION_INTERVAL_TICKS,
+    service: 'toilet',
   },
   [RideType.BurgerStall]: shopStall(
     RideType.BurgerStall,
@@ -169,4 +223,176 @@ export const STALL_RIDES = {
   [RideType.SouvenirStall]: shopStall(RideType.SouvenirStall, 'Souvenir Stall', 28_000, 32, [
     ShopItem.TShirt,
   ]),
+  [RideType.FirstAid]: facility(RideType.FirstAid, 'First Aid', 30_000, 33, 'first-aid', 2, 200),
+  [RideType.CashMachine]: facility(
+    RideType.CashMachine,
+    'Cash Machine',
+    25_000,
+    34,
+    'cash-machine',
+    1,
+    40,
+  ),
+  [RideType.HotDogStall]: addedStall(
+    RideType.HotDogStall,
+    'Hot Dog Stall',
+    22_000,
+    35,
+    ShopItem.HotDog,
+  ),
+  [RideType.CoffeeStall]: addedStall(
+    RideType.CoffeeStall,
+    'Coffee Stall',
+    20_000,
+    36,
+    ShopItem.Coffee,
+  ),
+  [RideType.LemonadeStall]: addedStall(
+    RideType.LemonadeStall,
+    'Lemonade Stall',
+    20_000,
+    37,
+    ShopItem.Lemonade,
+  ),
+  [RideType.DoughnutStall]: addedStall(
+    RideType.DoughnutStall,
+    'Doughnut Stall',
+    22_000,
+    38,
+    ShopItem.Doughnut,
+  ),
+  [RideType.TShirtStall]: addedStall(
+    RideType.TShirtStall,
+    'T-Shirt Stall',
+    26_000,
+    39,
+    ShopItem.TShirt,
+  ),
+  [RideType.FriedChickenStall]: addedStall(
+    RideType.FriedChickenStall,
+    'Fried Chicken Stall',
+    25_000,
+    40,
+    ShopItem.FriedChicken,
+  ),
+  [RideType.HotChocolateStall]: addedStall(
+    RideType.HotChocolateStall,
+    'Hot Chocolate Stall',
+    20_000,
+    41,
+    ShopItem.HotChocolate,
+  ),
+  [RideType.ToyStall]: addedStall(RideType.ToyStall, 'Toy Stall', 26_000, 42, ShopItem.CuddlyToy),
+  [RideType.IcedTeaStall]: addedStall(
+    RideType.IcedTeaStall,
+    'Iced Tea Stall',
+    20_000,
+    43,
+    ShopItem.IcedTea,
+  ),
+  [RideType.PretzelStall]: addedStall(
+    RideType.PretzelStall,
+    'Pretzel Stall',
+    22_000,
+    44,
+    ShopItem.Pretzel,
+  ),
+  [RideType.SunglassesStall]: addedStall(
+    RideType.SunglassesStall,
+    'Sunglasses Stall',
+    24_000,
+    45,
+    ShopItem.Sunglasses,
+  ),
+  [RideType.CookieStall]: addedStall(
+    RideType.CookieStall,
+    'Cookie Stall',
+    20_000,
+    46,
+    ShopItem.Cookie,
+  ),
+  [RideType.FunnelCakeStall]: addedStall(
+    RideType.FunnelCakeStall,
+    'Funnel Cake Stall',
+    22_000,
+    47,
+    ShopItem.FunnelCake,
+  ),
+  [RideType.ToffeeAppleStall]: addedStall(
+    RideType.ToffeeAppleStall,
+    'Toffee Apple Stall',
+    20_000,
+    48,
+    ShopItem.ToffeeApple,
+  ),
+  [RideType.FruitJuiceStall]: addedStall(
+    RideType.FruitJuiceStall,
+    'Fruit Juice Stall',
+    20_000,
+    49,
+    ShopItem.FruitJuice,
+  ),
+  [RideType.SubSandwichStall]: addedStall(
+    RideType.SubSandwichStall,
+    'Sub Sandwich Stall',
+    24_000,
+    50,
+    ShopItem.SubSandwich,
+  ),
+  [RideType.RoastSausageStall]: addedStall(
+    RideType.RoastSausageStall,
+    'Roast Sausage Stall',
+    24_000,
+    51,
+    ShopItem.RoastSausage,
+  ),
+  [RideType.SeafoodStall]: addedStall(
+    RideType.SeafoodStall,
+    'Seafood Stall',
+    28_000,
+    52,
+    ShopItem.FriedSquid,
+  ),
+  [RideType.BeefNoodleStall]: addedStall(
+    RideType.BeefNoodleStall,
+    'Beef Noodle Stall',
+    25_000,
+    53,
+    ShopItem.BeefNoodles,
+  ),
+  [RideType.FriedRiceNoodleStall]: addedStall(
+    RideType.FriedRiceNoodleStall,
+    'Fried Rice Noodle Stall',
+    25_000,
+    54,
+    ShopItem.FriedRiceNoodles,
+  ),
+  [RideType.WontonSoupStall]: addedStall(
+    RideType.WontonSoupStall,
+    'Wonton Soup Stall',
+    24_000,
+    55,
+    ShopItem.WontonSoup,
+  ),
+  [RideType.MeatballSoupStall]: addedStall(
+    RideType.MeatballSoupStall,
+    'Meatball Soup Stall',
+    24_000,
+    56,
+    ShopItem.MeatballSoup,
+  ),
+  [RideType.SoybeanMilkStall]: addedStall(
+    RideType.SoybeanMilkStall,
+    'Soybean Milk Stall',
+    20_000,
+    57,
+    ShopItem.SoybeanMilk,
+  ),
+  [RideType.SujeonggwaStall]: addedStall(
+    RideType.SujeonggwaStall,
+    'Sujeonggwa Stall',
+    20_000,
+    58,
+    ShopItem.Sujeonggwa,
+  ),
 } satisfies Partial<Record<RideType, RideTypeDef>>;

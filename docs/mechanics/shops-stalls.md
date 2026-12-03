@@ -28,8 +28,31 @@ All money is integer cents. "Value" is what a guest thinks the item is worth; th
 | Popcorn    | food     |      $0.50 |        $1.30 |                     $1.30 |                       $1.10 |       $1.20 |          75 | rubbish       |
 | Hat        | souvenir |      $0.90 |        $2.70 |                     $3.20 |                       $2.40 |       $1.50 |           - | -             |
 | T-Shirt    | souvenir |      $2.00 |        $3.70 |                     $3.70 |                       $3.70 |       $3.00 |           - | -             |
+| Cuddly Toy | souvenir | $1.50 | $3.00 | $3.00 | $3.00 | $2.50 | - | - |
+| Hot Dog | food | $0.50 | $1.70 | $1.70 | $2.00 | $1.00 | 133 | - |
+| Fried Squid | food | $1.10 | $2.20 | $2.00 | $1.80 | $1.50 | 110 | - |
+| Toffee Apple | food | $0.40 | $1.00 | $1.00 | $1.00 | $0.70 | 50 | - |
+| Doughnut | food | $0.40 | $0.80 | $0.70 | $1.00 | $0.70 | 80 | - |
+| Coffee | drink | $0.30 | $1.10 | $1.50 | $2.00 | $1.20 | 90 | can |
+| Fried Chicken | food | $0.50 | $1.90 | $1.90 | $2.20 | $1.50 | 170 | burger box |
+| Lemonade | drink | $0.40 | $1.10 | $2.10 | $1.00 | $1.20 | 115 | can |
+| Pretzel | food | $0.50 | $1.10 | $1.10 | $1.10 | $1.10 | 70 | - |
+| Hot Chocolate | drink | $0.40 | $1.30 | $1.30 | $2.00 | $1.20 | 85 | can |
+| Iced Tea | drink | $0.30 | $1.00 | $2.00 | $1.00 | $1.10 | 95 | can |
+| Funnel Cake | food | $0.50 | $1.30 | $1.10 | $1.40 | $1.20 | 90 | - |
+| Sunglasses | souvenir | $0.80 | $1.50 | $2.00 | $1.20 | $1.50 | - | - |
+| Beef Noodles | food | $0.70 | $1.70 | $1.70 | $2.00 | $1.50 | 130 | rubbish |
+| Fried Rice Noodles | food | $0.60 | $1.70 | $1.70 | $2.00 | $1.50 | 120 | rubbish |
+| Wonton Soup | food | $0.40 | $1.30 | $1.30 | $1.50 | $1.50 | 100 | rubbish |
+| Meatball Soup | food | $0.50 | $1.40 | $1.40 | $1.60 | $1.50 | 110 | rubbish |
+| Fruit Juice | drink | $0.40 | $1.10 | $1.90 | $1.10 | $1.20 | 110 | can |
+| Soybean Milk | drink | $0.40 | $1.00 | $1.40 | $1.00 | $1.20 | 90 | can |
+| Sujeonggwa | drink | $0.30 | $1.10 | $1.40 | $1.10 | $1.20 | 100 | can |
+| Sub Sandwich | food | $0.50 | $1.90 | $1.90 | $1.70 | $1.50 | 130 | - |
+| Cookie | food | $0.40 | $0.80 | $0.80 | $0.80 | $0.70 | 75 | - |
+| Roast Sausage | food | $0.50 | $1.60 | $1.60 | $2.00 | $1.50 | 115 | - |
 
-Not implemented: cuddly toys, hot dogs, on-ride photos, coffee, lemonade, the Asian-themed food set, sunglasses and other items from the full RCT2 table. They need stall types and art this PR does not add.
+Item IDs 13 to 35 follow the original table's items in the W6 range. The source's cups, bottles, cartons, boxes and bowls map to the three container kinds OpenCoaster draws: drink containers are thrown away as cans, the fried-chicken box as a burger box, and noodle and soup bowls as rubbish. Not implemented: on-ride photos (W2, items 40 and 41).
 
 ## What each stall sells
 
@@ -49,17 +72,50 @@ A stall sells up to two items; the first is priced by the ride price, the second
 | Popcorn Stall (30)       | Popcorn    | -           |
 | Hat Stall (31)           | Hat        | -           |
 | Souvenir Stall (32)      | T-Shirt    | -           |
+| First Aid (300) | - (facility) | - |
+| Cash Machine (301) | - (facility) | - |
+| Hot Dog Stall (302) | Hot Dog | - |
+| Fried Chicken Stall (303) | Fried Chicken | - |
+| Toffee Apple Stall (304) | Toffee Apple | - |
+| Doughnut Stall (305) | Doughnut | - |
+| Cookie Stall (306) | Cookie | - |
+| Funnel Cake Stall (307) | Funnel Cake | - |
+| Pretzel Stall (308) | Pretzel | - |
+| Sub Sandwich Stall (309) | Sub Sandwich | - |
+| Roast Sausage Stall (310) | Roast Sausage | - |
+| Seafood Stall (311) | Fried Squid | - |
+| Beef Noodle Stall (312) | Beef Noodles | - |
+| Fried Rice Noodle Stall (313) | Fried Rice Noodles | - |
+| Wonton Soup Stall (314) | Wonton Soup | - |
+| Meatball Soup Stall (315) | Meatball Soup | - |
+| Coffee Stall (316) | Coffee | - |
+| Hot Chocolate Stall (317) | Hot Chocolate | - |
+| Iced Tea Stall (318) | Iced Tea | - |
+| Lemonade Stall (319) | Lemonade | - |
+| Fruit Juice Stall (320) | Fruit Juice | - |
+| Soybean Milk Stall (321) | Soybean Milk | - |
+| Sujeonggwa Stall (322) | Sujeonggwa | - |
+| Sunglasses Stall (323) | Sunglasses | - |
+| Toy Stall (324) | Cuddly Toy | - |
+| T-Shirt Stall (325) | T-Shirt | - |
 
-The Food Stall is the starter's generic food stall and sells burgers. Toilets sell no items and keep their per-use fee. Chips, ice cream, candyfloss and balloon stalls are available from the start of every scenario; pizza, popcorn, hat and souvenir stalls are research inventions (shop category) after the burger stall. Build costs and the $3.10 fortnightly running cost for the new stalls are OpenCoaster choices; the source gives running cost only for the original food, drink and toilet types.
+The Food Stall is the starter's generic food stall and sells burgers. Toilets sell no items and keep their per-use fee. Chips, ice cream, candyfloss and balloon stalls are available from the start of every scenario; pizza, popcorn, hat and souvenir stalls are research inventions (shop category) after the burger stall. Build costs and the $3.10 fortnightly running cost for the new stalls are OpenCoaster choices; the source gives running cost only for the original food, drink and toilet types. The stalls and facilities numbered 300 and up are shop-category research inventions in every scenario, appended after the existing invention list, and all available from the start of the open sandbox; their build costs ($200 to $300) and research costs (180 + 45 per research order unit) are OpenCoaster choices.
+
+## First Aid and the Cash Machine
+
+Sources: [`Guest.cpp`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/entity/Guest.cpp): the very-sick thought and head-for-First-Aid at nausea 200, the First Aid nausea gate (128) and recovery (`rct2: 0x0068FA89` area), the running-out-of-cash thought (cash $9 or less, happiness 105 or more, energy 70 or more), `PeepShouldUseCashMachine` (`rct2: 0x0069AEB7`) and the $50 withdrawal in `Guest::updateBuying` (`rct2: 0x006912A3`).
+
+- **First Aid.** A guest with nausea 200 or more heads for the nearest First Aid after toilets. On finishing, nausea drops to 0 and happiness and its target rise by 30. It is free.
+- **Cash Machine.** A guest with less than $9, happiness 105 or more and energy 70 or more heads for the nearest Cash Machine after First Aid. On finishing, the guest withdraws $50 if they hold $20 or less, have energy 80 or more and pass `rand(0..127) + 115 <= happiness`. The withdrawal is not park income. It is free. A guest short of money still may leave the park first through the usual leave check (cash under $5).
 
 ## When a guest buys
 
 The checks follow `GuestDecideAndBuyItem`, in this order. Any failure means no sale.
 
-1. **Already has it.** A guest buys at most one balloon, hat, T-shirt, umbrella or map.
+1. **Already has it.** A guest buys at most one balloon, hat, T-shirt, sunglasses, cuddly toy, umbrella or map.
 2. **Nausea.** At nausea 145 or more a guest refuses food and drink.
-3. **Rain.** In rain or storm nobody buys balloons, ice cream or candyfloss.
-4. **Cold.** Below 12 C nobody buys ice cream.
+3. **Rain.** In rain or storm nobody buys balloons, ice cream, candyfloss or sunglasses.
+4. **Cold.** Below 12 C nobody buys ice cream or sunglasses.
 5. **Hunger and thirst.** Food is bought only at hunger 75 or less, drink at thirst 75 or less (255 is full). Guests head for food or drink at that same threshold.
 6. **Souvenir mood.** A souvenir (not a map, and not an umbrella in the rain) needs the guest to have taken at least 3 rides and `rand(0..127) + 115 <= happiness`.
 7. **Cash.** The price must not exceed the guest's cash.
@@ -86,6 +142,8 @@ The ride window's financial tab lists each item the stall sells with its own pri
 ## Deviations and assumptions
 
 - Eating is applied at the moment of purchase rather than over the eating time, so a guest never "hasn't finished" a previous item.
+- First Aid cures at the end of a fixed 200-tick visit rather than keeping the guest until nausea falls to 35.
+- Sunglasses and cuddly toys are carried and listed in the guest window but not drawn on the guest.
 - Balloon release (RCT2: about 0.5% at each animation refresh) is not modelled: balloons are kept until the guest leaves. Balloons are drawn in one colour, hats and umbrellas in one colour each (RCT2 uses the stall's colour scheme). T-shirts are carried but not drawn.
 - The souvenir urge (one in 64 steps once a guest has taken three rides) and the umbrella-only-in-rain rule are OpenCoaster choices.
 - Hot, mild and cold values use the climate object's default thresholds (21 and 11); per-climate thresholds are not read.

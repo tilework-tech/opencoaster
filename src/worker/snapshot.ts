@@ -66,6 +66,8 @@ export const enum CarriedItem {
   TShirt = 4,
   Umbrella = 8,
   Map = 16,
+  Sunglasses = 32,
+  CuddlyToy = 64,
 }
 
 const GUEST_HEADING_SHIFT = 16;
@@ -589,6 +591,8 @@ function carriedItems(world: World, slot: number): number {
     ((g.souvenirs[slot] & Souvenir.Balloon) !== 0 ? CarriedItem.Balloon : 0) |
     ((g.souvenirs[slot] & Souvenir.Hat) !== 0 ? CarriedItem.Hat : 0) |
     ((g.souvenirs[slot] & Souvenir.TShirt) !== 0 ? CarriedItem.TShirt : 0) |
+    ((g.souvenirs[slot] & Souvenir.Sunglasses) !== 0 ? CarriedItem.Sunglasses : 0) |
+    ((g.souvenirs[slot] & Souvenir.CuddlyToy) !== 0 ? CarriedItem.CuddlyToy : 0) |
     (world.umbrellas[world.guests.slotToId[slot]] === 1 ? CarriedItem.Umbrella : 0) |
     (g.hasMap[slot] === 1 ? CarriedItem.Map : 0)
   );

@@ -129,6 +129,8 @@ export const enum Souvenir {
   Balloon = 1,
   Hat = 2,
   TShirt = 4,
+  Sunglasses = 8,
+  CuddlyToy = 16,
 }
 
 /** Guest columns added in save version 32. */

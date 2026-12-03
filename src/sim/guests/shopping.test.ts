@@ -367,3 +367,57 @@ describe('using bins', () => {
     expect(w.litter.count).toBe(0);
   });
 });
+
+describe('new stall items', () => {
+  const eager = (w: World, slot: number) => {
+    w.guests.cols.happiness[slot] = 255;
+  };
+
+  it('sells a hot dog to a hungry guest as food', () => {
+    const { w, stall } = stallWorld(RideType.HotDogStall);
+    const slot = guestAtStall(w, stall);
+    w.guests.cols.hunger[slot] = 20;
+    run(w, 100);
+    expect(w.rides.cols.guestsServed[stall]).toBe(1);
+    expect(w.guests.cols.hunger[slot]).toBeGreaterThan(200);
+    expect(w.economy.monthlyTotals[LedgerCategory.FoodDrinkSales]).toBe(100);
+  });
+
+  it('sells coffee to a thirsty guest as a drink, worth most in the cold', () => {
+    const { w, stall } = stallWorld(RideType.CoffeeStall, 5);
+    expect(itemValueCents(w, stall, 0)).toBe(200);
+    const slot = guestAtStall(w, stall);
+    w.guests.cols.thirst[slot] = 20;
+    run(w, 100);
+    expect(w.rides.cols.guestsServed[stall]).toBe(1);
+    expect(w.guests.cols.thirst[slot]).toBeGreaterThan(200);
+  });
+
+  it('does not sell sunglasses in the rain or the cold', () => {
+    const rain = (w: World, slot: number): void => {
+      eager(w, slot);
+      w.weather.kind = WeatherKind.Rain;
+    };
+    expect(soldAfter(RideType.SunglassesStall, eager, 25)).toBe(1);
+    expect(soldAfter(RideType.SunglassesStall, eager, 10)).toBe(0);
+    expect(soldAfter(RideType.SunglassesStall, rain, 25)).toBe(0);
+  });
+
+  it('sells a guest one pair of sunglasses and one cuddly toy at most', () => {
+    for (const [type, bit] of [
+      [RideType.SunglassesStall, Souvenir.Sunglasses],
+      [RideType.ToyStall, Souvenir.CuddlyToy],
+    ] as const) {
+      const { w, stall } = stallWorld(type, 25);
+      const slot = guestAtStall(w, stall);
+      eager(w, slot);
+      runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+      expect(w.guests.cols.souvenirs[slot] & bit).toBe(bit);
+      const again = guestAtStall(w, stall);
+      eager(w, again);
+      w.guests.cols.souvenirs[again] = bit;
+      run(w, 100);
+      expect(w.rides.cols.guestsServed[stall]).toBe(1);
+    }
+  });
+});

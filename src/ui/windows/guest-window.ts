@@ -117,6 +117,8 @@ export function carriedItemsText(mask: number): string {
     [CarriedItem.TShirt, 'T-Shirt'],
     [CarriedItem.Umbrella, 'Umbrella'],
     [CarriedItem.Map, 'Park Map'],
+    [CarriedItem.Sunglasses, 'Sunglasses'],
+    [CarriedItem.CuddlyToy, 'Cuddly Toy'],
   ] as const;
   const held = names.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name);
   return held.length ? `Carrying: ${held.join(', ')}` : 'Carrying no items.';

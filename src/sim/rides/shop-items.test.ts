@@ -23,6 +23,29 @@ describe('shop item catalog', () => {
     [ShopItem.Popcorn, 50, 130, 130, 110, 120],
     [ShopItem.Hat, 90, 270, 320, 240, 150],
     [ShopItem.TShirt, 200, 370, 370, 370, 300],
+    [ShopItem.CuddlyToy, 150, 300, 300, 300, 250],
+    [ShopItem.HotDog, 50, 170, 170, 200, 100],
+    [ShopItem.FriedSquid, 110, 220, 200, 180, 150],
+    [ShopItem.ToffeeApple, 40, 100, 100, 100, 70],
+    [ShopItem.Doughnut, 40, 80, 70, 100, 70],
+    [ShopItem.Coffee, 30, 110, 150, 200, 120],
+    [ShopItem.FriedChicken, 50, 190, 190, 220, 150],
+    [ShopItem.Lemonade, 40, 110, 210, 100, 120],
+    [ShopItem.Pretzel, 50, 110, 110, 110, 110],
+    [ShopItem.HotChocolate, 40, 130, 130, 200, 120],
+    [ShopItem.IcedTea, 30, 100, 200, 100, 110],
+    [ShopItem.FunnelCake, 50, 130, 110, 140, 120],
+    [ShopItem.Sunglasses, 80, 150, 200, 120, 150],
+    [ShopItem.BeefNoodles, 70, 170, 170, 200, 150],
+    [ShopItem.FriedRiceNoodles, 60, 170, 170, 200, 150],
+    [ShopItem.WontonSoup, 40, 130, 130, 150, 150],
+    [ShopItem.MeatballSoup, 50, 140, 140, 160, 150],
+    [ShopItem.FruitJuice, 40, 110, 190, 110, 120],
+    [ShopItem.SoybeanMilk, 40, 100, 140, 100, 120],
+    [ShopItem.Sujeonggwa, 30, 110, 140, 110, 120],
+    [ShopItem.SubSandwich, 50, 190, 190, 170, 150],
+    [ShopItem.Cookie, 40, 80, 80, 80, 70],
+    [ShopItem.RoastSausage, 50, 160, 160, 200, 150],
   ])(
     'item %i costs %i and is worth %i / %i / %i, selling for %i',
     (item, cost, base, hot, cold, price) => {
@@ -69,6 +92,36 @@ describe('shop item catalog', () => {
     expect(consumptionRelief(ShopItem.Burger).hunger).toBe(350);
     // a drink only quenches thirst: 100 ticks -> 34 steps -> 238
     expect(consumptionRelief(ShopItem.Drink)).toEqual({ hunger: 0, thirst: 238, toilet: 0 });
+  });
+
+  it('keeps every item ID inside the W6 range or the original set', () => {
+    for (const def of Object.values(SHOP_ITEMS)) {
+      expect(def.id === ShopItem.None || (def.id >= 1 && def.id <= 39)).toBe(true);
+    }
+    expect(Object.keys(SHOP_ITEMS)).toHaveLength(13 + 23);
+  });
+
+  it('gives every new food and drink an eating time and every souvenir none', () => {
+    for (const def of Object.values(SHOP_ITEMS)) {
+      if (def.id === ShopItem.None) continue;
+      if (def.kind === 'souvenir') expect(def.consumeTicks).toBe(0);
+      else expect(def.consumeTicks).toBeGreaterThan(0);
+    }
+  });
+
+  it('marks the items that are not sold in rain or the cold', () => {
+    const rainBlocked = Object.values(SHOP_ITEMS)
+      .filter((def) => def.notInRain)
+      .map((def) => def.id)
+      .sort((a, b) => a - b);
+    expect(rainBlocked).toEqual(
+      [ShopItem.Balloon, ShopItem.IceCream, ShopItem.Candyfloss, ShopItem.Sunglasses].sort(
+        (a, b) => a - b,
+      ),
+    );
+    expect(SHOP_ITEMS[ShopItem.IceCream].minTemperature).toBe(12);
+    expect(SHOP_ITEMS[ShopItem.Sunglasses].minTemperature).toBe(12);
+    expect(SHOP_ITEMS[ShopItem.Coffee].minTemperature).toBeUndefined();
   });
 
   it('has no relief for souvenirs', () => {

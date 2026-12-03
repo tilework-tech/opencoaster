@@ -66,6 +66,7 @@ import {
   wantsRest,
 } from './resting';
 import { Container, ShopItem, shopItemDef } from '../rides/shop-items';
+import { FIRST_AID_SEEK_NAUSEA, useFacility, wantsCashMachine } from './facilities';
 import {
   DRINK_THIRST_LIMIT,
   FOOD_HUNGER_LIMIT,
@@ -493,6 +494,14 @@ function chooseDestination(world: World, slot: number, tile: number): number {
     const toilets = nearestStall(world, slot, tile, RideType.Toilets);
     if (toilets >= 0) return toilets;
   }
+  if (g.nausea[slot] >= FIRST_AID_SEEK_NAUSEA) {
+    const firstAid = nearestStall(world, slot, tile, RideType.FirstAid);
+    if (firstAid >= 0) return firstAid;
+  }
+  if (wantsCashMachine(world, slot)) {
+    const machine = nearestStall(world, slot, tile, RideType.CashMachine);
+    if (machine >= 0) return machine;
+  }
   if (
     world.weather.kind >= WeatherKind.Rain &&
     world.umbrellas[world.guests.slotToId[slot]] === 0
@@ -764,7 +773,7 @@ function finishShopping(world: World, slot: number, ride: number): void {
   );
   const price = Math.min(voucherUsed ? 0 : r.price[ride], g.cash[slot]);
   g.cash[slot] -= price;
-  g.toilet[slot] = 0;
+  useFacility(world, slot, ride);
   if (price > 0) {
     earn(world, LedgerCategory.ShopSales, price);
     addRideIncome(world, ride, price);
