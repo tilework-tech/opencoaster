@@ -121,48 +121,104 @@ function perMille(count: number, total: number): number {
   return total === 0 ? 0 : Math.min(FULL_SCORE, Math.floor((count * FULL_SCORE) / total));
 }
 
+function scoreBand(
+  kind: BandFactor['kind'],
+  count: number,
+  area: number,
+  target: HabitatBand,
+  factors: HabitatFactor[] | undefined,
+  id?: number,
+): number {
+  const current = perMille(count, area);
+  const [min, max] = target;
+  const score = FULL_SCORE - Math.max(0, min - current, current - max);
+  if (factors) factors.push({ kind, ...(id === undefined ? {} : { id }), current, target, score });
+  return score;
+}
+
+function scoreMinimum(
+  kind: MinimumFactor['kind'],
+  current: number,
+  target: number,
+  factors: HabitatFactor[] | undefined,
+): number {
+  const score = target === 0 ? FULL_SCORE : perMille(current, target);
+  if (factors) factors.push({ kind, current, target: [target, null], score });
+  return score;
+}
+
+function evaluateHabitat(
+  composition: HabitatComposition,
+  requirements: HabitatRequirements,
+  animalCount: number,
+  tilesRequired?: number,
+  factors?: HabitatFactor[],
+): number {
+  const { area, terrain, water, foliage, rocks, shelterCapacity } = composition;
+  let total = 0;
+  let count = 0;
+  for (const key in requirements.terrain) {
+    const id = Number(key);
+    const target = requirements.terrain[id];
+    if (!target) continue;
+    total += scoreBand('terrain', terrain[id] ?? 0, area, target, factors, id);
+    count++;
+  }
+  if (requirements.water) {
+    total += scoreBand('water', water, area, requirements.water, factors);
+    count++;
+  }
+  for (const key in requirements.foliage) {
+    const id = Number(key);
+    const target = requirements.foliage[id];
+    if (!target) continue;
+    total += scoreBand('foliage', foliage[id] ?? 0, area, target, factors, id);
+    count++;
+  }
+
+  // A vacant exhibit can be previewed against the needs of its first animal.
+  const population = Math.max(1, animalCount);
+  if (requirements.rocksMin !== undefined) {
+    total += scoreMinimum('rocks', rocks, requirements.rocksMin, factors);
+    count++;
+  }
+  if (requirements.shelterPerAnimal !== undefined) {
+    total += scoreMinimum(
+      'shelter',
+      shelterCapacity,
+      requirements.shelterPerAnimal * population,
+      factors,
+    );
+    count++;
+  }
+  total += scoreMinimum(
+    'area',
+    area,
+    tilesRequired ?? requirements.tilesPerAnimal * population,
+    factors,
+  );
+  return area === 0 ? 0 : Math.floor(total / (count + 1));
+}
+
 /** Bands have equal weight. Absolute minimums score the fraction of their target that is met. */
 export function scoreHabitat(
   composition: HabitatComposition,
   requirements: HabitatRequirements,
   animalCount: number,
 ): HabitatSuitability {
-  const { area, terrain, water, foliage, rocks, shelterCapacity } = composition;
   const factors: HabitatFactor[] = [];
-  const band = (kind: BandFactor['kind'], count: number, target: HabitatBand, id?: number) => {
-    const current = perMille(count, area);
-    const [min, max] = target;
-    factors.push({
-      kind,
-      ...(id === undefined ? {} : { id }),
-      current,
-      target,
-      score: FULL_SCORE - Math.max(0, min - current, current - max),
-    });
-  };
-  const minimum = (kind: MinimumFactor['kind'], current: number, target: number) => {
-    factors.push({
-      kind,
-      current,
-      target: [target, null],
-      score: target === 0 ? FULL_SCORE : perMille(current, target),
-    });
-  };
-  for (const [key, target] of Object.entries(requirements.terrain ?? {}))
-    if (target) band('terrain', terrain[Number(key)] ?? 0, target, Number(key));
-  if (requirements.water) band('water', water, requirements.water);
-  for (const [key, target] of Object.entries(requirements.foliage ?? {}))
-    if (target) band('foliage', foliage[Number(key)] ?? 0, target, Number(key));
+  const score = evaluateHabitat(composition, requirements, animalCount, undefined, factors);
+  return { score, factors };
+}
 
-  // An empty exhibit can be previewed against the needs of its first animal.
-  const population = Math.max(1, animalCount);
-  if (requirements.rocksMin !== undefined) minimum('rocks', rocks, requirements.rocksMin);
-  if (requirements.shelterPerAnimal !== undefined)
-    minimum('shelter', shelterCapacity, requirements.shelterPerAnimal * population);
-  minimum('area', area, requirements.tilesPerAnimal * population);
-
-  const total = factors.reduce((sum, factor) => sum + factor.score, 0);
-  return { score: area === 0 ? 0 : Math.floor(total / factors.length), factors };
+/** Gameplay can score the current habitat without building preview rows. */
+export function scoreHabitatValue(
+  composition: HabitatComposition,
+  requirements: HabitatRequirements,
+  animalCount: number,
+  tilesRequired?: number,
+): number {
+  return evaluateHabitat(composition, requirements, animalCount, tilesRequired);
 }
 
 export const HABITAT_REBUILD_TICKS = 40;

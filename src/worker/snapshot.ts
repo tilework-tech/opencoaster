@@ -37,6 +37,7 @@ import {
   ratingFactorValues,
 } from '../sim/economy/park-rating';
 import type { ActiveAward, ParkNewsItem } from '../sim/economy/ledger';
+import { recentAnimalIncidentPenalty } from '../sim/zoo/animal-news';
 import type { ScenarioObjective } from '../sim/scenario/scenario';
 import { objectiveMetric } from '../sim/scenario/scenario-system';
 import { TILE_UNITS, TRACK_Z_STEP } from '../sim/core/constants';
@@ -845,6 +846,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
       world.guests.count,
       ledger.inputs,
       ledger.difficultRating ? DIFFICULT_RATING_BASE : RATING_BASE,
+      recentAnimalIncidentPenalty(world),
     ),
   );
   economy.ratingFactors.length = factors.length;

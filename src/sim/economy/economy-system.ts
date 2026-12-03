@@ -10,7 +10,7 @@ import {
 import { LedgerCategory, post, rollMonth } from './ledger';
 import { weeklyInterestCents } from './finance';
 import { chargeCampaignWeek } from './marketing';
-import { DIFFICULT_RATING_BASE, RATING_BASE, computeParkRating, parkValueOf } from './park-rating';
+import { parkValueOf, worldParkRating } from './park-rating';
 import { evaluateMonthlyAward } from './awards';
 import { refreshGuestGeneration } from './guest-generation';
 
@@ -44,8 +44,7 @@ export const economySystem: System = {
     if (isBoundary(t, RATING_REFRESH_TICKS)) {
       const guests = world.guests.count;
       l.parkValue = parkValueOf(guests, l.inputs);
-      const base = l.difficultRating ? DIFFICULT_RATING_BASE : RATING_BASE;
-      l.parkRating = computeParkRating(guests, l.inputs, base);
+      l.parkRating = worldParkRating(world).total;
       refreshGuestGeneration(world);
     }
     if (monthBoundary) evaluateMonthlyAward(world, t);

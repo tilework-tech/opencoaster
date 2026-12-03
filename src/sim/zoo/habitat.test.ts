@@ -14,6 +14,7 @@ import {
   HABITAT_REBUILD_TICKS,
   HabitatCache,
   scoreHabitat,
+  scoreHabitatValue,
 } from './habitat';
 
 function park() {
@@ -112,6 +113,8 @@ describe('exhibit habitat', () => {
       score: 666,
     });
     expect(result.score).toBe(693);
+    expect(scoreHabitatValue(composition, requirements, 2)).toBe(693);
+    expect(scoreHabitatValue(composition, requirements, 2, 10)).toBeLessThan(693);
     expect(
       scoreHabitat(
         composition,

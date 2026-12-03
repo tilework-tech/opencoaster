@@ -1,21 +1,115 @@
+import type { World } from '../core/world';
+import { charge, earn } from '../economy/api';
+import { LedgerCategory } from '../economy/ledger';
 import { actionHandler, exhibitId, integer, isRecord, ZooResult } from './action';
-import { MAX_ANIMALS } from './animal-store';
+import type { ZooActionResult } from './action';
+import { arrivalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
+import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
+import { SPECIES_BY_ID } from './species';
 
-export type AnimalAction =
-  | { type: 'buyAnimal'; speciesId: number; exhibitId: number }
-  | { type: 'captureAnimal'; animalId: number; exhibitId: number }
-  | { type: 'adoptOutAnimal'; animalId: number };
+type Arrival = {
+  type: 'buyAnimal' | 'adoptAnimal';
+  speciesId: number;
+  exhibitId: number;
+  sex?: AnimalSex;
+};
+type Capture = { type: 'captureAnimal'; animalId: number; exhibitId: number };
+type Departure = { type: 'adoptOutAnimal' | 'sellAnimal' | 'releaseAnimal'; animalId: number };
+export type AnimalAction = Arrival | Capture | Departure;
+
+/** Workstream-local Zoo feedback codes, leaving the foundation and habitat codes untouched. */
+export const enum AnimalResult {
+  UnknownSpecies = 16,
+  ExhibitUnavailable,
+  ExhibitFull,
+  InsufficientFunds,
+  AnimalMissing,
+  NotEscaped,
+  AnimalEscaped,
+  AnimalLimit,
+}
 
 function accepts(value: unknown): value is AnimalAction {
   if (!isRecord(value)) return false;
-  if (value.type === 'buyAnimal') {
-    return integer(value.speciesId, 0, 255) && exhibitId(value.exhibitId);
+  if (value.type === 'buyAnimal' || value.type === 'adoptAnimal') {
+    return (
+      integer(value.speciesId, 0, 255) &&
+      exhibitId(value.exhibitId) &&
+      (value.sex === undefined || integer(value.sex, AnimalSex.Female, AnimalSex.Male))
+    );
   }
   if (!integer(value.animalId, 0, MAX_ANIMALS - 1)) return false;
   return (
     value.type === 'adoptOutAnimal' ||
+    value.type === 'sellAnimal' ||
+    value.type === 'releaseAnimal' ||
     (value.type === 'captureAnimal' && exhibitId(value.exhibitId))
   );
 }
 
-export const animalActions = actionHandler(accepts, () => ({ code: ZooResult.NotImplemented }));
+function acceptIntoExhibit(world: World, speciesId: number, exhibit: number): number {
+  const tile = arrivalTile(world, exhibit);
+  if (tile < 0 || world.exhibitMetadata.get(exhibit)?.quarantined)
+    return -AnimalResult.ExhibitUnavailable;
+  if (!availableAnimalSpace(world, SPECIES_BY_ID[speciesId]!, exhibit))
+    return -AnimalResult.ExhibitFull;
+  return tile;
+}
+
+function chooseSex(world: World, speciesId: number, exhibit: number): AnimalSex {
+  const { cols, count } = world.animals;
+  let balance = 0;
+  for (let i = 0; i < count; i++) {
+    if (cols.exhibit[i] === exhibit && cols.species[i] === speciesId) {
+      balance += cols.sex[i] === AnimalSex.Female ? 1 : -1;
+    }
+  }
+  return balance > 0 ? AnimalSex.Male : AnimalSex.Female;
+}
+
+function acquire(world: World, action: Arrival): ZooActionResult {
+  const species = SPECIES_BY_ID[action.speciesId];
+  if (!species) return { code: AnimalResult.UnknownSpecies };
+  if (!world.animals.freeCount) return { code: AnimalResult.AnimalLimit };
+  const tile = acceptIntoExhibit(world, species.id, action.exhibitId);
+  if (tile < 0) return { code: -tile };
+  const adopted = action.type === 'adoptAnimal';
+  const price = adopted ? Math.floor(species.price / 2) : species.price;
+  if (world.economy.cash < price) return { code: AnimalResult.InsufficientFunds };
+  const slot = spawnAnimal(
+    world,
+    species,
+    action.exhibitId,
+    tile,
+    action.sex ?? chooseSex(world, species.id, action.exhibitId),
+    adopted ? AnimalFlag.Adopted : 0,
+  );
+  charge(world, LedgerCategory.AnimalPurchase, price);
+  return { code: ZooResult.Ok, subject: world.animals.slotToId[slot] };
+}
+
+function apply(world: World, action: AnimalAction): ZooActionResult {
+  if (!('animalId' in action)) return acquire(world, action);
+  const { animals } = world;
+  const slot = animals.idToSlot[action.animalId];
+  if (slot < 0) return { code: AnimalResult.AnimalMissing };
+  const escaped = animals.cols.exhibit[slot] === 0;
+  const species = SPECIES_BY_ID[animals.cols.species[slot]];
+  if (!species) return { code: AnimalResult.UnknownSpecies };
+  if (action.type === 'captureAnimal') {
+    if (!escaped) return { code: AnimalResult.NotEscaped };
+    // Capture moves an existing animal and therefore needs no free entity ID.
+    const tile = acceptIntoExhibit(world, species.id, action.exhibitId);
+    if (tile < 0) return { code: -tile };
+    placeAnimal(world, slot, action.exhibitId, tile);
+  } else {
+    if (escaped) return { code: AnimalResult.AnimalEscaped };
+    if (action.type !== 'releaseAnimal') {
+      earn(world, LedgerCategory.AnimalPurchase, Math.floor(species.price / 4));
+    }
+    animals.despawnSlot(slot);
+  }
+  return { code: ZooResult.Ok, subject: action.animalId };
+}
+
+export const animalActions = actionHandler(accepts, apply);

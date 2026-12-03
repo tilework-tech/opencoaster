@@ -12,6 +12,7 @@ import { createRide } from '../rides/ride-operations';
 import { RideType } from '../rides/ride-types';
 import { BarrierId } from './barriers';
 import { ZooResult } from './commands';
+import { ExhibitGrid } from './exhibit-grid';
 import type { BarrierAction } from './barrier-actions';
 
 function zooPark() {
@@ -176,6 +177,26 @@ describe('exhibit regions', () => {
     expect(createRide(sim.world, RideType.BurgerStall, 4, 4)).toBeGreaterThanOrEqual(0);
     sim.step();
     expect(exhibit(sim)).toBe(0);
+  });
+
+  it('routes animals around a fence on a raised edge inside an exhibit', () => {
+    const sim = zooPark();
+    const { map } = sim.world;
+    map.vertexHeights[map.vertexIndex(4, 3)] = 5;
+    map.vertexHeights[map.vertexIndex(4, 4)] = 5;
+    for (let tile = 0; tile < map.heights.length; tile++) map.refreshTile(tile);
+    enclose(sim);
+    barrier(sim, 3, 3, 0);
+    const left = map.index(3, 3);
+    const right = map.index(4, 3);
+    const id = exhibit(sim);
+    expect(id).toBeGreaterThan(0);
+    expect(exhibit(sim, 4, 3)).toBe(id);
+    const grid = new ExhibitGrid(map);
+    grid.configure(sim.world.exhibits, id, false);
+    expect(grid.nextStep(left, right)).toBe(map.index(3, 4));
+    expect(zoo(sim, { type: 'removeBarrier', x: 3, y: 3, edge: 0 })).toBe(ZooResult.Ok);
+    expect(grid.nextStep(left, right)).toBe(right);
   });
 
   it('uses cliffs as boundaries and invalidates on flattening the approach', () => {

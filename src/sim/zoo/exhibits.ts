@@ -3,18 +3,45 @@ import { rideAndEntranceOccupancies } from '../map/occupancy';
 import { isRideOnlyScenery, isWallScenery } from '../map/scenery/catalog';
 import { EDGE_CORNERS, ElementType } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
-import { barrierDefinition, wallBlocksCrossing } from './barriers';
+import { refreshRideQueueConnections } from '../rides/ride-commands';
+import {
+  barrierCondition,
+  barrierDefinition,
+  FULL_BARRIER_CONDITION,
+  wallBlocksCrossing,
+  withBarrierCondition,
+} from './barriers';
 import { collectHabitatComposition } from './habitat';
 import { createViewingIndex } from './viewing';
 import type { HabitatComposition } from './habitat';
+import type { SpeciesDef } from './species';
+
+export interface ExhibitBoundary {
+  readonly strength: number;
+  readonly height: number;
+  readonly climbProof: boolean;
+  /** Current condition from 0 (broken) to 255 (intact). */
+  readonly condition: number;
+  readonly outsideTile: number;
+  /** Damages or opens the edge and updates the derived index before returning. */
+  breach(): void;
+}
 
 /** Derived from the map. IDs are positive; zero denotes an unenclosed tile. */
 export interface ExhibitIndex {
   exhibitOf(tile: number): number;
+  /** Current habitat composition; the preview cache can refresh on a separate cadence. */
   composition(id: number): HabitatComposition | undefined;
   viewingTiles(id: number): readonly number[];
-  /** Region tile indices in row-major order. */
+  /** Stable region tiles in map order. Commands can fall back to exhibitOf. */
   tiles?(id: number): readonly number[];
+  /** Whether this directed edge is traversable, including applicable gates and walls. */
+  edgeOpen?(tile: number, direction: number): boolean;
+  /** Weakest effective edge for these barrier requirements, or no breachable edge. */
+  weakestBarrier?(id: number, requirements: SpeciesDef['barrier']): ExhibitBoundary | undefined;
+  /** When provided, both operations use the keeper's current feeder stock. */
+  foodAvailable?(tile: number): boolean;
+  takeFood?(tile: number): boolean;
   /** Whether a known exhibit has lost containment. */
   isOpen?(id: number): boolean;
 }
@@ -70,7 +97,7 @@ function crossesCliff(map: TileMap, tile: number, neighbor: number, edge: number
   );
 }
 
-function containsOnEdge(map: TileMap, tile: number, edge: number): boolean {
+function containingEdgeElement(map: TileMap, tile: number, edge: number): number {
   const x = tile % map.width;
   const y = Math.floor(tile / map.width);
   const corners = EDGE_CORNERS[edge];
@@ -88,16 +115,16 @@ function containsOnEdge(map: TileMap, tile: number, edge: number): boolean {
       barrierDefinition(data)?.guestOnly === false &&
       wallBlocksCrossing(data)
     )
-      return true;
+      return e;
     if (
       type === ElementType.SmallScenery &&
       map.elBase[e] <= high &&
       isWallScenery(data) &&
       !isRideOnlyScenery(data)
     )
-      return true;
+      return e;
   }
-  return false;
+  return -1;
 }
 
 class MapExhibits implements ExhibitIndex {
@@ -158,6 +185,72 @@ class MapExhibits implements ExhibitIndex {
     return this.regions.has(id) ? this.viewer.viewingTiles(id) : NO_TILES;
   }
 
+  edgeOpen(tile: number, edge: number): boolean {
+    const { map } = this.world;
+    const neighbor = map.neighbor(tile, edge);
+    if (neighbor < 0 || crossesCliff(map, tile, neighbor, edge)) return false;
+    const x = tile % map.width;
+    const y = Math.floor(tile / map.width);
+    const [a, b] = EDGE_CORNERS[edge];
+    const first = map.cornerHeight(x, y, a);
+    const second = map.cornerHeight(x, y, b);
+    const base = Math.min(first, second);
+    const clear = Math.max(first, second) + 1;
+    return (
+      !map.wallOnEdge(tile, edge, base, clear, true) &&
+      !map.wallOnEdge(neighbor, edge ^ 2, base, clear, true)
+    );
+  }
+
+  weakestBarrier(id: number, requirements: SpeciesDef['barrier']): ExhibitBoundary | undefined {
+    const { map } = this.world;
+    let bestResistance = Infinity;
+    let bestElement = -1;
+    let bestTile = -1;
+    let outsideTile = -1;
+    for (const tile of this.tiles(id)) {
+      for (let edge = 0; edge < 4; edge++) {
+        const outside = map.neighbor(tile, edge);
+        if (outside < 0 || this.exhibitOf(outside) === id || crossesCliff(map, tile, outside, edge))
+          continue;
+        const insideElement = containingEdgeElement(map, tile, edge);
+        const outsideElement = containingEdgeElement(map, outside, edge ^ 2);
+        // Choose an edge a single break can open. Legacy walls may still enclose the region.
+        if (insideElement < 0 === outsideElement < 0) continue;
+        const element = insideElement >= 0 ? insideElement : outsideElement;
+        if (element < 0 || map.elType[element] !== ElementType.Wall) continue;
+        const data = map.elData[element];
+        const barrier = barrierDefinition(data)!;
+        const tooShort = barrier.height < requirements.height;
+        const climbable = requirements.climbProof && !barrier.climbProof;
+        const resistance =
+          tooShort || climbable
+            ? -1
+            : Math.floor((barrier.strength * barrierCondition(data)) / FULL_BARRIER_CONDITION);
+        if (resistance >= bestResistance) continue;
+        bestResistance = resistance;
+        bestElement = element;
+        bestTile = insideElement >= 0 ? tile : outside;
+        outsideTile = outside;
+      }
+    }
+    if (bestElement < 0) return undefined;
+    const data = map.elData[bestElement];
+    const { strength, height, climbProof } = barrierDefinition(data)!;
+    return {
+      strength,
+      height,
+      climbProof,
+      outsideTile,
+      condition: barrierCondition(data),
+      breach: () => {
+        map.setBarrierData(bestTile, bestElement, withBarrierCondition(data, 0));
+        this.refresh(false);
+        refreshRideQueueConnections(this.world);
+      },
+    };
+  }
+
   private updateOccupancy(geometryChanged: boolean): void {
     const { map, rides, track, park } = this.world;
     if (
@@ -207,8 +300,8 @@ class MapExhibits implements ExhibitIndex {
         if (
           this.componentAt[neighbor] !== 0 ||
           crossesCliff(map, tile, neighbor, edge) ||
-          containsOnEdge(map, tile, edge) ||
-          containsOnEdge(map, neighbor, edge ^ 2)
+          containingEdgeElement(map, tile, edge) >= 0 ||
+          containingEdgeElement(map, neighbor, edge ^ 2) >= 0
         )
           continue;
         this.componentAt[neighbor] = id;

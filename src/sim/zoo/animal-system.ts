@@ -1,6 +1,265 @@
 import type { System } from '../core/system';
+import type { World } from '../core/world';
+import { charge } from '../economy/api';
+import { isBoundary, TICKS_PER_MONTH } from '../economy/calendar';
+import { LedgerCategory } from '../economy/ledger';
+import { AnimalMovement } from './animal-movement';
+import { AnimalNews, reportAnimalNews } from './animal-news';
+import { animalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
+import { AnimalPoseState } from './animal-presentation';
+import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
+import { ANIMAL_UPDATE_STRIDE, AnimalWelfare, animalRoll } from './animal-welfare';
+import { EMPTY_EXHIBIT_INDEX } from './exhibits';
+import { SPECIES_BY_ID } from './species';
+import type { SpeciesDef } from './species';
+
+const DAYS_PER_MONTH = 30;
+const BREEDING_HAPPINESS = 174;
+function reconcileExhibit(world: World, slot: number): void {
+  const { cols, slotToId } = world.animals;
+  if (cols.exhibit[slot] === 0) return;
+  const actual = world.exhibits.exhibitOf(animalTile(world, slot));
+  if (actual === cols.exhibit[slot]) return;
+  cols.exhibit[slot] = actual;
+  cols.targetTile[slot] = -1;
+  cols.state[slot] = AnimalPoseState.Idle;
+  if (actual === 0) {
+    const species = SPECIES_BY_ID[cols.species[slot]];
+    if (species) reportEscape(world, slotToId[slot], species);
+  }
+}
+
+function reportEscape(world: World, id: number, species: SpeciesDef): void {
+  reportAnimalNews(
+    world,
+    id,
+    AnimalNews.Escape,
+    `${species.name} #${id + 1} escaped from its exhibit.`,
+  );
+}
+
+function powerAt(world: World, slot: number): number {
+  const { cols } = world.animals;
+  const power = SPECIES_BY_ID[cols.species[slot]]?.power ?? 0;
+  return cols.flags[slot] & AnimalFlag.Juvenile ? power >> 1 : power;
+}
+
+/** Try one barrier per exhibit. The topology can change synchronously during a breach. */
+function checkBarriers(world: World, checked: Set<number>): void {
+  const { animals, exhibits } = world;
+  if (!exhibits.weakestBarrier) return;
+  checked.clear();
+  for (let slot = 0; slot < animals.count; slot++) {
+    const exhibit = animals.cols.exhibit[slot];
+    if (!exhibit || checked.has(exhibit)) continue;
+    checked.add(exhibit);
+    let strongest = -1;
+    let power = 0;
+    for (let other = slot; other < animals.count; other++) {
+      if (
+        animals.cols.exhibit[other] !== exhibit ||
+        exhibits.exhibitOf(animalTile(world, other)) !== exhibit
+      )
+        continue;
+      const otherPower = powerAt(world, other);
+      if (otherPower > power) {
+        strongest = other;
+        power = otherPower;
+      }
+    }
+    if (strongest < 0) continue;
+    const species = SPECIES_BY_ID[animals.cols.species[strongest]]!;
+    const barrier = exhibits.weakestBarrier(exhibit, species.barrier);
+    if (!barrier) continue;
+    const resistance = Math.floor((barrier.strength * barrier.condition) / 255);
+    if (
+      power <= resistance &&
+      species.barrier.height <= barrier.height &&
+      (!species.barrier.climbProof || barrier.climbProof)
+    )
+      continue;
+
+    const outside = barrier.outsideTile;
+    if (outside < 0 || outside >= world.map.heights.length) continue;
+    barrier.breach();
+    if (
+      exhibits.exhibitOf(outside) === 0 &&
+      (species.swims || world.map.waterLevel[outside] <= world.map.heights[outside])
+    ) {
+      placeAnimal(world, strongest, 0, outside);
+      reportEscape(world, animals.slotToId[strongest], species);
+    }
+  }
+}
+
+function healthyAdult(world: World, slot: number, species: SpeciesDef): boolean {
+  const { cols } = world.animals;
+  return (
+    cols.ageDays[slot] >= species.maturityAgeDays &&
+    cols.happiness[slot] >= BREEDING_HAPPINESS &&
+    !(cols.flags[slot] & AnimalFlag.Sick)
+  );
+}
+
+function startPregnancy(world: World, mother: number, species: SpeciesDef): void {
+  const { cols, count, slotToId } = world.animals;
+  const exhibit = cols.exhibit[mother];
+  if (
+    cols.sex[mother] !== AnimalSex.Female ||
+    cols.pregnancyTicks[mother] ||
+    !healthyAdult(world, mother, species) ||
+    world.animals.freeCount < species.litterSize[0] ||
+    availableAnimalSpace(world, species, exhibit) < species.litterSize[0]
+  )
+    return;
+  const motherId = slotToId[mother];
+  for (let male = 0; male < count; male++) {
+    if (
+      cols.exhibit[male] !== exhibit ||
+      cols.species[male] !== species.id ||
+      cols.sex[male] !== AnimalSex.Male ||
+      !healthyAdult(world, male, species)
+    )
+      continue;
+    const maleId = slotToId[male];
+    if (
+      cols.parentA[mother] === maleId ||
+      cols.parentB[mother] === maleId ||
+      cols.parentA[male] === motherId ||
+      cols.parentB[male] === motherId ||
+      (cols.parentA[male] >= 0 && cols.parentA[male] === cols.parentA[mother]) ||
+      (cols.parentB[male] >= 0 && cols.parentB[male] === cols.parentB[mother])
+    )
+      continue;
+    cols.stateTimer[mother] = maleId + 1;
+    cols.pregnancyTicks[mother] = Math.ceil(species.gestationTicks / ANIMAL_UPDATE_STRIDE);
+    return;
+  }
+}
+
+function advancePregnancy(world: World, mother: number, species: SpeciesDef): void {
+  const { cols, slotToId, freeCount } = world.animals;
+  const exhibit = cols.exhibit[mother];
+  const tile = animalTile(world, mother);
+  if (!exhibit || world.exhibits.exhibitOf(tile) !== exhibit) return;
+  const places = Math.min(freeCount, availableAnimalSpace(world, species, exhibit));
+  const [min, max] = species.litterSize;
+  if (places < min) return;
+  const motherId = slotToId[mother];
+  const roll = animalRoll(world.seed, world.tick, motherId, 0x2a3872d);
+  const litter = Math.min(places, min + (roll % (max - min + 1)));
+  for (let i = 0; i < litter; i++) {
+    const sex = (animalRoll(world.seed, world.tick, motherId + i, 0x4f1bbcdd) & 1) as AnimalSex;
+    const child = spawnAnimal(world, species, exhibit, tile, sex, AnimalFlag.Juvenile);
+    cols.parentA[child] = motherId;
+    cols.parentB[child] = cols.stateTimer[mother] - 1;
+  }
+  cols.pregnancyTicks[mother] = 0;
+  cols.stateTimer[mother] = 0;
+  reportAnimalNews(
+    world,
+    motherId,
+    AnimalNews.Birth,
+    `${species.name} #${motherId + 1} had ${litter} young.`,
+  );
+}
+
+function monthlyUpdate(world: World, checked: Set<number>): void {
+  const { cols } = world.animals;
+  for (let slot = 0; slot < world.animals.count; slot++) reconcileExhibit(world, slot);
+  checkBarriers(world, checked);
+  let foodCost = 0;
+  for (let slot = 0; slot < world.animals.count;) {
+    reconcileExhibit(world, slot);
+    const species = SPECIES_BY_ID[cols.species[slot]];
+    if (species) {
+      cols.ageDays[slot] = Math.min(0xffff, cols.ageDays[slot] + DAYS_PER_MONTH);
+      if (cols.ageDays[slot] >= species.lifespanDays) {
+        removeAnimal(world, slot, species, true);
+        continue;
+      }
+      if (cols.ageDays[slot] >= species.maturityAgeDays) cols.flags[slot] &= ~AnimalFlag.Juvenile;
+      if (cols.exhibit[slot]) foodCost += species.monthlyFoodCost;
+    }
+    slot++;
+  }
+  for (let slot = 0; slot < world.animals.count; slot++) {
+    const species = SPECIES_BY_ID[cols.species[slot]];
+    if (species && cols.exhibit[slot]) startPregnancy(world, slot, species);
+  }
+  // Keeper-managed feeders book their stock on refill.
+  if (foodCost && !world.exhibits.takeFood) charge(world, LedgerCategory.AnimalFood, foodCost);
+}
+
+function removeAnimal(world: World, slot: number, species: SpeciesDef, oldAge: boolean): void {
+  const id = world.animals.slotToId[slot];
+  reportAnimalNews(
+    world,
+    id,
+    oldAge ? AnimalNews.OldAge : AnimalNews.Neglect,
+    `${species.name} #${id + 1} died${oldAge ? ' of old age' : ''}.`,
+  );
+  world.animals.despawnSlot(slot);
+}
+
+class AnimalUpdates {
+  private readonly movement: AnimalMovement;
+  private readonly welfare: AnimalWelfare;
+  private readonly checkedBarriers = new Set<number>();
+  private readonly births = new Uint32Array(MAX_ANIMALS);
+
+  constructor(private readonly world: World) {
+    this.movement = new AnimalMovement(world);
+    this.welfare = new AnimalWelfare(world);
+  }
+
+  update(): void {
+    const { world } = this;
+    const { animals } = world;
+    if (isBoundary(world.tick, TICKS_PER_MONTH)) monthlyUpdate(world, this.checkedBarriers);
+    let birthCount = 0;
+    for (let slot = 0; slot < animals.count;) {
+      const id = animals.slotToId[slot];
+      if ((world.tick + id) % ANIMAL_UPDATE_STRIDE === 0) {
+        const species = SPECIES_BY_ID[animals.cols.species[slot]];
+        if (species) {
+          this.movement.update(slot, id, species);
+          this.welfare.update(slot, id, species);
+          if (animals.cols.health[slot] === 0) {
+            removeAnimal(world, slot, species, false);
+            continue;
+          }
+          const pregnancy = animals.cols.pregnancyTicks[slot];
+          if (pregnancy > 1) animals.cols.pregnancyTicks[slot]--;
+          else if (pregnancy === 1) this.births[birthCount++] = id;
+        }
+      }
+      slot++;
+    }
+    // Finish iterating before births can append animals to the current tick's cohort.
+    for (let i = 0; i < birthCount; i++) {
+      const mother = animals.idToSlot[this.births[i]];
+      advancePregnancy(world, mother, SPECIES_BY_ID[animals.cols.species[mother]]!);
+    }
+  }
+}
+
+const updates = new WeakMap<World, AnimalUpdates>();
 
 export const animalSystem: System = {
   name: 'animals',
-  update() {},
+  update(world) {
+    if (
+      !world.scenario.zoo?.enabled ||
+      !world.animals.count ||
+      world.exhibits === EMPTY_EXHIBIT_INDEX
+    )
+      return;
+    let runner = updates.get(world);
+    if (!runner) {
+      runner = new AnimalUpdates(world);
+      updates.set(world, runner);
+    }
+    runner.update();
+  },
 };
