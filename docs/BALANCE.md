@@ -384,18 +384,18 @@ The W8 parks (Willow Creek Commons, Puffin Point Pier, Saltmarsh Flats, Ember Ca
 
 | Park                       | Tab         | Objective                                                   | Wins | Value at the deadline, seeds 1-6           |
 | -------------------------- | ----------- | ----------------------------------------------------------- | ---- | ------------------------------------------ |
-| Willow Creek Commons       | Beginner    | 680 guests, rating 860+, by end of year 2                   | 5/6  | 670-722 guests, rating 868-895             |
-| Puffin Point Pier          | Beginner    | park value $8,950 by end of year 3                          | 5/6  | $8,925-$9,402                              |
-| Saltmarsh Flats            | Challenging | $970 a month food and drink profit by end of year 3         | 4/6  | $958-$1,049                                |
-| Ember Canyon               | Challenging | 945 guests and rating 950 by end of year 3                  | 4/6  | 935-987 guests, rating 948-960             |
-| Quillwater Basin           | Challenging | repay the loan and reach park value $6,450 by end of year 4 | 4/6  | $6,322-$6,838, loan repaid on 6 of 6 seeds |
-| Frostfall Summit           | Expert      | 714 guests and rating 816 by end of year 4                  | 4/6  | 702-723 guests, rating 816-817             |
-| Basalt Reach               | Expert      | $1,530 a month ride ticket income by end of year 3          | 4/6  | $1,468-$1,638                              |
-| Cinderworks Yard           | Expert      | park value $8,330 by end of year 3                          | 4/6  | $8,211-$8,598                              |
-| Hollow Oak County Show     | Real        | 865 guests, rating 945+, by end of year 3                   | 4/6  | 861-1051 guests, rating 936-982            |
+| Willow Creek Commons       | Beginner    | 763 guests, rating 860+, by end of year 2                   | 5/6  | 761-805 guests, rating 886-899             |
+| Puffin Point Pier          | Beginner    | park value $8,989 by end of year 3                          | 5/6  | $8,953-$9,423                              |
+| Saltmarsh Flats            | Challenging | $936 a month food and drink profit by end of year 3         | 4/6  | $729-$1,017                                |
+| Ember Canyon               | Challenging | 832 guests and rating 945 by end of year 3                  | 4/6  | 831-960 guests, rating 941-958             |
+| Quillwater Basin           | Challenging | repay the loan and reach park value $7,027 by end of year 4 | 4/6  | $6,911-$7,321, loan repaid on 6 of 6 seeds |
+| Frostfall Summit           | Expert      | 711 guests and rating 815 by end of year 4                  | 4/6  | 690-740 guests, rating 807-818             |
+| Basalt Reach               | Expert      | $1,425 a month ride ticket income by end of year 3          | 4/6  | $1,385-$1,511                              |
+| Cinderworks Yard           | Expert      | park value $8,104 by end of year 3                          | 4/6  | $8,053-$8,567                              |
+| Hollow Oak County Show     | Real        | 907 guests, rating 945+, by end of year 3                   | 4/6  | 886-964 guests, rating 967-979             |
 | Kingsmere Pleasure Gardens | Real        | 10 attractions open by end of year 2                        | 5/6  | 9-10 attractions                           |
 
-The strategies never read the objective, so each target was set from one 6-seed run: Beginner targets sit below five of the six seed values and the others below four, and a second run with the final targets reproduced the counts above. Kingsmere's attraction count is set by apron space, so it varies little between seeds. A 12-seed retune with the rest of the roster is left to the next balance pass.
+The strategies never read the objective, so each target was set from one 6-seed run on main after guest wayfinding (#173): Beginner targets sit below five of the six seed values and the others below four, and a second run with the final targets reproduced the counts above. Kingsmere's attraction count is set by apron space, so it varies little between seeds. A 12-seed retune with the rest of the roster is left to the next balance pass.
 
 ## Retune after RCT2 ratings and guest generation
 
