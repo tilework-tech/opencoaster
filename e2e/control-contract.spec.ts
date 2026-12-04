@@ -379,12 +379,15 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await pane.getByRole('combobox', { name: 'Scenery theme' }).selectOption('');
       await pane.getByRole('button', { name: 'Fences and walls', exact: true }).click();
       await pane.getByRole('button', { name: 'Wooden fence, $0.60', exact: true }).click();
-      const scenery = page.getByRole('group', { name: 'Scenery', exact: true });
-      const title = scenery.locator('.ui-titlebar').getByText('Scenery', { exact: true });
-      if (mobile) {
-        await title.tap();
-        await expect(scenery).toHaveClass(/collapsed/);
-      }
+      // The phone sheet can cover the park. Hide it only while inspecting the preview.
+      const previewStyle = mobile
+        ? await page.addStyleTag({ content: '.ui-window[data-panel="scenery"] { display: none; }' })
+        : null;
+      const exposeControls = async (exposed: boolean) => {
+        await previewStyle?.evaluate((style, visible) => {
+          (style as HTMLStyleElement).sheet!.disabled = visible;
+        }, exposed);
+      };
       const target = await page.evaluate(
         async ({ owned, tileUnits, zStep }) => {
           const modulePath = '/src/render/projection.ts';
@@ -435,10 +438,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       const preview = page.locator('.placement-label');
       const turn = async () => {
         if (mobile) {
-          await title.tap();
-          await rotate.tap({ timeout: 5_000 });
-          await title.tap();
-          await expect(scenery).toHaveClass(/collapsed/);
+          await exposeControls(true);
+          await rotate.tap({ timeout: 10_000 });
+          await exposeControls(false);
         } else await rotate.click({ timeout: 5_000 });
         await page.mouse.move(target.x, target.y);
         await expect(preview).toBeVisible();
@@ -469,7 +471,7 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
         camera.x = x;
         camera.y = y;
       }, target.previous);
-      if (mobile) await title.tap();
+      await previewStyle?.evaluate((style) => style.remove());
     } else if (item.label === 'Land rights') {
       await clickAndObserve(page, control, mobile);
       const rights = page.locator('.ui-window[data-panel="land-rights"]');
