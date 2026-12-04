@@ -823,6 +823,29 @@
   width: 9rem;
 }
 
+.scenery-themes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.scenery-theme {
+  min-height: 28px;
+  padding: 2px 3px;
+  font-size: 12px;
+}
+.scenery-theme[aria-pressed='true'] {
+  color: #f5f8e8;
+  background: #365737;
+  border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+}
+.scenery-theme[data-locked]::after {
+  content: ' 🔒' / '';
+  font-size: 9px;
+}
+.scenery-pane > .build-guide {
+  margin: 0 0 6px;
+}
 .scenery-groups {
   display: flex;
   flex-wrap: wrap;
@@ -840,7 +863,10 @@
   background: #c2d6a8;
 }
 .scenery-grid {
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 2px;
   margin-bottom: 6px;
 }
 .scenery-card {
@@ -1828,6 +1854,17 @@ table.ride-list {
 
 /* Phones and narrow windows */
 @media (max-width: 699px) {
+  .scenery-themes {
+    gap: 3px;
+    margin-bottom: 4px;
+  }
+  .scenery-theme {
+    min-height: 27px;
+    font-size: 11px;
+  }
+  .scenery-pane > .build-guide {
+    display: none;
+  }
   .scenery-groups {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1840,7 +1877,7 @@ table.ride-list {
     display: none;
   }
   .scenery-grid {
-    max-height: 76px;
+    max-height: 142px;
     overflow-y: auto;
     margin-bottom: 2px;
   }

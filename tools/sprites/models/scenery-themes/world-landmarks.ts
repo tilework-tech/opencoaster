@@ -1,5 +1,5 @@
-import { beam, box, cylinder, quad, rotateY, translateMesh } from '../../mesh';
-import type { Material, Mesh, Vec3 } from '../../mesh';
+import { beam, box, cylinder, quad, translateMesh } from '../../mesh';
+import type { Material, Mesh } from '../../mesh';
 import { linkedBeams } from './world-props';
 import type { ThemeMaterials } from './world-props';
 
@@ -45,20 +45,11 @@ function tent(
   }).flat();
 }
 
-function wallBetweenTowers(
-  color: Material,
-  accent: Material,
-  shape: 'gantry' | 'weir' | 'archive',
-): Mesh {
+function wallBetweenTowers(color: Material, accent: Material, shape: 'gantry' | 'weir'): Mesh {
   const mesh: Mesh = [];
-  const tall = shape === 'archive';
   for (const x of [-0.23, 1.23]) {
-    if (tall) {
-      mesh.push(...cylinder(x, 0, 0.09, 0.92, 0.275, 0.18, 4, color, { phase: Math.PI / 4 }));
-    } else {
-      mesh.push(...box([x - 0.13, -0.25, 0.12], [x + 0.13, 0.25, 0.92], color));
-      mesh.push(...box([x - 0.18, -0.28, 0.89], [x + 0.18, 0.28, 0.98], accent));
-    }
+    mesh.push(...box([x - 0.13, -0.25, 0.12], [x + 0.13, 0.25, 0.92], color));
+    mesh.push(...box([x - 0.18, -0.28, 0.89], [x + 0.18, 0.28, 0.98], accent));
   }
   mesh.push(...box([-0.32, -0.19, 0.73], [1.32, 0.19, 0.84], color));
   switch (shape) {
@@ -82,10 +73,6 @@ function wallBetweenTowers(
       for (const x of [0.04, 0.32, 0.61, 0.9]) {
         mesh.push(...box([x, -0.154, 0.15], [x + 0.037, -0.12, 0.61], color));
       }
-      break;
-    case 'archive':
-      mesh.push(...box([-0.29, -0.22, 0.78], [1.29, 0.22, 0.93], accent));
-      mesh.push(...box([-0.33, -0.24, 0.92], [1.33, 0.24, 0.99], color));
       break;
   }
   return mesh;
@@ -210,26 +197,6 @@ export const landmarks: Readonly<Record<string, Landmark>> = {
     ...cylinder(0.5, 0.5, 1.08, 1.42, 0.73, 0.02, 4, primary, { phase: Math.PI / 4 }),
     ...cylinder(0.5, 0.5, 1.4, 1.57, 0.09, 0.035, 8, accent),
   ],
-  'copper-garden': ({ primary, accent, frame }) => [
-    ...foundation(2, frame),
-    ...cylinder(0.5, 0.5, 0.11, 0.2, 0.81, 0.77, 12, primary),
-    ...cylinder(0.5, 0.5, 0.2, 0.34, 0.46, 0.32, 10, accent),
-    ...post(0.5, 0.5, 1.14, frame),
-    ...Array.from({ length: 8 }, (_, i) => {
-      const a = (i * Math.PI) / 4;
-      const b = a + 0.38;
-      return quad(
-        [
-          [0.52, 0.5, 0.9],
-          [0.53, 0.5 + 0.55 * Math.cos(a), 0.9 + 0.55 * Math.sin(a)],
-          [0.63, 0.5 + 0.65 * Math.cos(b), 0.9 + 0.65 * Math.sin(b)],
-          [0.64, 0.5 + 0.31 * Math.cos(b), 0.9 + 0.3 * Math.sin(b)],
-        ],
-        i % 2 ? primary : accent,
-      );
-    }).flat(),
-    ...box([0.45, 0.4, 0.8], [0.62, 0.6, 1], frame),
-  ],
   'winter-weir': ({ primary, accent, frame }) => [
     ...foundation(1, primary),
     ...wallBetweenTowers(frame, accent, 'weir'),
@@ -248,12 +215,6 @@ export const landmarks: Readonly<Record<string, Landmark>> = {
       [-0.08, -0.03],
       [1.08, 0.07],
     ].flatMap(([x, y]) => cylinder(x, y, 0.11, 0.64, 0.18, 0.02, 7, primary)),
-  ],
-  'dune-archive': ({ primary, accent, frame }) => [
-    ...foundation(1, frame),
-    ...wallBetweenTowers(primary, accent, 'archive'),
-    ...box([-0.39, -0.34, 0.12], [-0.08, 0.34, 0.26], frame),
-    ...box([1.08, -0.34, 0.12], [1.39, 0.34, 0.26], frame),
   ],
   'orchard-fair': ({ primary, accent, frame }) => [
     ...foundation(1, frame),
@@ -281,19 +242,5 @@ export const landmarks: Readonly<Record<string, Landmark>> = {
         ...cylinder(x, y, z - 0.06, z + 0.03, 0.12, 0.075, 8, accent),
       ];
     }),
-  ],
-  'moonseed-station': ({ primary, accent, frame }) => [
-    ...foundation(2, frame),
-    ...cylinder(0.5, 0.5, 0.13, 0.53, 0.77, 0.75, 6, primary),
-    ...cylinder(0.5, 0.5, 0.52, 0.76, 0.67, 0.43, 6, frame),
-    ...cylinder(0.5, 0.5, 0.75, 0.92, 0.18, 0.13, 6, primary),
-    ...rotateY(cylinder(0.5, 0.5, 0.89, 1.03, 0.29, 0.59, 9, accent), -0.62, 0.5, 0.93),
-    ...(
-      [
-        [1.08, 0.46, 0.24],
-        [0.25, 1.04, 0.24],
-        [0, 0.38, 0.24],
-      ] satisfies Vec3[]
-    ).flatMap((p) => cylinder(p[0], p[1], p[2] - 0.06, p[2] + 0.09, 0.12, 0.11, 6, accent)),
   ],
 };

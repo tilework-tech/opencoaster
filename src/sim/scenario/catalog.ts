@@ -66,7 +66,7 @@ export const SCENARIOS: readonly ScenarioDef[] = buildCatalog(files).map((scenar
 });
 
 function starterSceneryResearch(): ResearchInvention[] {
-  const workByTheme = { 'starling-aerodrome': 140, 'moonseed-station': 196 };
+  const workByTheme = { 'starling-aerodrome': 140 };
   return WORLD_THEMES.flatMap((theme) => {
     const workUnits = workByTheme[theme.id as keyof typeof workByTheme];
     return workUnits

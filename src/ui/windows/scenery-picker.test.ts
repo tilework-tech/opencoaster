@@ -25,6 +25,28 @@ describe('scenery picker', () => {
       expect(sceneryInGroup(group.category).length, group.label).toBeLessThanOrEqual(8);
   });
 
+  it.each([
+    ['dune-archive', 'Egyptian', 2100],
+    ['moonseed-station', 'Space', 2400],
+    ['copper-garden', 'Spooky', 1800],
+  ])('expands %s without moving its saved IDs', (id, label, firstItem) => {
+    expect(WORLD_THEMES.find((theme) => theme.id === id)).toEqual({
+      id,
+      label,
+      researchItem: firstItem,
+    });
+    const items = sceneryInTheme(id).map(({ definition }) => definition);
+    expect(items.slice(0, 4).map(({ id }) => id)).toEqual([
+      firstItem,
+      firstItem + 1,
+      firstItem + 2,
+      firstItem + 3,
+    ]);
+    expect(items.length).toBeGreaterThanOrEqual(12);
+    expect(items.length).toBeLessThanOrEqual(16);
+    expect(items.filter(({ footprint }) => footprint).length).toBeGreaterThanOrEqual(2);
+  });
+
   it('shows name, price and description in the tooltip', () => {
     expect(sceneryTooltip(SCENERY_CATALOG[SceneryItem.Boulder]!)).toBe(
       'Boulder, $1.00. One large weathered boulder.',

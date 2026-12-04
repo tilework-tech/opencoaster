@@ -1,4 +1,10 @@
-import { SCENERY_RESEARCH_CATEGORY, sceneryResearchName } from '../research/scenery-research';
+import {
+  SCENERY_RESEARCH_CATEGORY,
+  sceneryResearchAvailable,
+  sceneryResearchName,
+} from '../research/scenery-research';
+import { WORLD_THEMES } from '../map/scenery/themes/world';
+import { prepareSandbox } from './sandbox';
 import { catalogIdOwner } from '../core/catalog-ids';
 import { describe, expect, it } from 'vitest';
 import { LedgerCategory } from '../economy/ledger';
@@ -197,13 +203,40 @@ describe('ride unlocks per scenario', () => {
   });
 });
 
-it('offers two scenery inventions in Starter Park', () => {
+it('starts Starter Park with the flagship themes and keeps Aviation in research', () => {
   const starter = findScenario('starter')!;
-  const planned = starter.inventions.filter((item) => item.category === 6);
-  expect(planned.map(({ itemId }) => sceneryResearchName(itemId))).toEqual([
-    'Starling Aerodrome',
-    'Moonseed Station',
-  ]);
+  const planned = starter.inventions.filter((item) => item.category === SCENERY_RESEARCH_CATEGORY);
+  expect(planned.map(({ itemId }) => sceneryResearchName(itemId))).toEqual(['Aviation']);
+  const world = new World({
+    seed: starter.seed,
+    width: starter.mapWidth,
+    height: starter.mapHeight,
+  });
+  applyScenario(world, starter);
+  const flagships = WORLD_THEMES.filter(({ id }) =>
+    ['dune-archive', 'moonseed-station', 'copper-garden'].includes(id),
+  );
+  expect(flagships).toHaveLength(3);
+  for (const theme of flagships) {
+    expect(sceneryResearchAvailable(world.research, theme.researchItem), theme.label).toBe(true);
+  }
+});
+
+it('gives each built-in scenario at least eight day-one themes and Sandbox all fifteen', () => {
+  for (const scenario of SCENARIOS) {
+    const locked = new Set(scenario.inventions.map(({ itemId }) => itemId));
+    expect(
+      WORLD_THEMES.filter(({ researchItem }) => !locked.has(0x10000 + researchItem)).length,
+      scenario.id,
+    ).toBeGreaterThanOrEqual(8);
+  }
+  const sandbox = new World({ seed: 9, width: 24, height: 24 });
+  prepareSandbox(sandbox);
+  expect(
+    WORLD_THEMES.filter(({ researchItem }) =>
+      sceneryResearchAvailable(sandbox.research, researchItem),
+    ),
+  ).toHaveLength(15);
 });
 
 describe('v1 scenario roster', () => {

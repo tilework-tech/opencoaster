@@ -133,17 +133,10 @@ export function buildSceneryPicker(
   rotate.setAttribute('aria-label', 'Rotate scenery piece');
   rotate.addEventListener('click', () => ctx.actions.rotatePiece());
 
-  const themeSelect = element('select', 'ride-mode-select');
-  const themeLabel = element('label', 'stat-row');
-  themeLabel.append(element('span', 'stat-label', 'Scenery theme'), themeSelect);
-  const generalOption = element('option', undefined, 'General scenery');
-  generalOption.value = '';
-  themeSelect.append(generalOption);
-  for (const theme of WORLD_THEMES) {
-    const option = element('option', undefined, theme.label);
-    option.value = theme.id;
-    themeSelect.append(option);
-  }
+  const themes = element('div', 'scenery-themes');
+  themes.setAttribute('role', 'group');
+  themes.setAttribute('aria-label', 'Scenery theme');
+  const themeButtons = new Map<string, HTMLButtonElement>();
   const height = element('input', 'count-input');
   height.type = 'number';
   height.min = '0';
@@ -164,6 +157,7 @@ export function buildSceneryPicker(
 
   let lockedThemes = new Set<number>();
   let lockedZoo = new Set<number>();
+  let themeId = '';
   let category = SCENERY_GROUPS[0]!.category;
   let selected: SceneryItem = SceneryItem.OakTree;
   const cards: Array<{
@@ -200,13 +194,14 @@ export function buildSceneryPicker(
     rotate.title = turns ? 'Turn the piece before placing it.' : 'Looks the same from every side.';
   }
 
-  function showGroup(next: SceneryCategory): void {
-    category = next;
+  function showPieces(): void {
+    for (const [id, button] of themeButtons)
+      button.setAttribute('aria-pressed', String(id === themeId));
     for (const [value, groupButton] of groupButtons)
-      groupButton.setAttribute('aria-pressed', String(value === next));
+      groupButton.setAttribute('aria-pressed', String(value === category));
     cards.length = 0;
     grid.replaceChildren();
-    const themeId = themeSelect.value;
+    grid.scrollTop = 0;
     groups.hidden = themeId !== '';
     const theme = WORLD_THEMES.find(({ id }) => id === themeId);
     if (theme && lockedThemes.has(sceneryThemeResearchId(theme))) {
@@ -226,7 +221,7 @@ export function buildSceneryPicker(
         ).map((definition) => ({ index: definition.id, definition }))
       : theme
         ? sceneryInTheme(theme.id)
-        : sceneryInGroup(next);
+        : sceneryInGroup(category);
     for (const entry of entries) {
       const card = element('button', 'ride-card scenery-card');
       card.type = 'button';
@@ -268,42 +263,69 @@ export function buildSceneryPicker(
     }
   }
 
+  const featured = ['dune-archive', 'moonseed-station', 'copper-garden'];
+  const browseThemes = [
+    ...featured.map((id) => WORLD_THEMES.find((theme) => theme.id === id)!),
+    ...WORLD_THEMES.filter(({ id }) => !featured.includes(id)).sort((a, b) =>
+      a.label.localeCompare(b.label),
+    ),
+  ];
+  if (!habitatOnly) {
+    for (const { id, label } of [{ id: '', label: 'General' }, ...browseThemes]) {
+      const button = element('button', 'ui-button scenery-theme', label);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        if (themeId === id) return;
+        themeId = id;
+        showPieces();
+      });
+      themeButtons.set(id, button);
+      themes.append(button);
+    }
+  }
+
   for (const group of SCENERY_GROUPS) {
     const groupButton = element('button', 'ui-button scenery-group', group.label);
     groupButton.type = 'button';
     groupButton.setAttribute('aria-pressed', 'false');
-    groupButton.addEventListener('click', () => showGroup(group.category));
+    groupButton.addEventListener('click', () => {
+      category = group.category;
+      showPieces();
+    });
     groupButtons.set(group.category, groupButton);
     groups.append(groupButton);
   }
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
-  themeSelect.addEventListener('change', () => showGroup(category));
-  pane.append(brush.row);
-  if (!habitatOnly) pane.append(themeLabel, groups, element('h3', 'build-heading', 'Pieces'));
-  pane.append(grid, heightRow, textRow, footer);
-  showGroup(category);
+  if (!habitatOnly) pane.prepend(themes);
+  if (!habitatOnly) pane.append(groups);
+  pane.append(grid, footer, brush.row, heightRow, textRow);
+  showPieces();
 
   return {
     /** Draws card pictures once their atlas pages are loaded, and again when the view turns. */
     update(snapshot) {
       const zooIds = snapshot?.zoo?.lockedResearchIds ?? [];
-      if (zooIds.length !== lockedZoo.size || zooIds.some((id) => !lockedZoo.has(id))) {
-        lockedZoo = new Set(zooIds);
-        showGroup(category);
+      const themeIds = snapshot?.research.lockedSceneryThemes ?? [];
+      const zooChanged =
+        zooIds.length !== lockedZoo.size || zooIds.some((id) => !lockedZoo.has(id));
+      const themesChanged =
+        themeIds.length !== lockedThemes.size || themeIds.some((id) => !lockedThemes.has(id));
+      if (zooChanged) lockedZoo = new Set(zooIds);
+      if (themesChanged) {
+        lockedThemes = new Set(themeIds);
+        for (const theme of WORLD_THEMES) {
+          const button = themeButtons.get(theme.id);
+          if (!button) continue;
+          const locked = lockedThemes.has(sceneryThemeResearchId(theme));
+          button.toggleAttribute('data-locked', locked);
+          if (locked) button.setAttribute('aria-description', 'Research required');
+          else button.removeAttribute('aria-description');
+        }
       }
-      const ids = snapshot?.research.lockedSceneryThemes;
-      if (ids && (ids.length !== lockedThemes.size || ids.some((id) => !lockedThemes.has(id)))) {
-        lockedThemes = new Set(ids);
-        for (const [index, theme] of WORLD_THEMES.entries())
-          themeSelect.options[index + 1]!.textContent = lockedThemes.has(
-            sceneryThemeResearchId(theme),
-          )
-            ? `${theme.label} (research required)`
-            : theme.label;
-        showGroup(category);
-      }
-      const next = `${ctx.actions.camera().rotation}:${spritePages.version}:${category}`;
+      if (zooChanged || themesChanged) showPieces();
+
+      const next = `${ctx.actions.camera().rotation}:${spritePages.version}`;
       if (next === stamp) return;
       let complete = true;
       for (const card of cards)

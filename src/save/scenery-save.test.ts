@@ -6,7 +6,7 @@ import { SCENERY_CATALOG, isWallScenery } from '../sim/map/scenery';
 import { deserialize, serialize } from './save';
 
 function decoratedSim(): Simulation {
-  const sim = new Simulation({ seed: 9, width: 48, height: 48, maxGuests: 10 });
+  const sim = new Simulation({ seed: 9, width: 64, height: 64, maxGuests: 10 });
   sim.world.map.ownership.fill(OWNED);
   sim.world.map.waterLevel.fill(0);
   sim.world.map.fillFlat(4);
@@ -34,17 +34,22 @@ describe('scenery through commands and saves', () => {
 
   it('restores every placed decoration, with its facing, from a save', () => {
     const sim = decoratedSim();
-    SCENERY_CATALOG.forEach(({ id: item }, index) => {
-      if (isWallScenery(item)) return;
-      sim.enqueue({
-        type: 'placeScenery',
-        x: 3 + (index % 8) * 2,
-        y: 3 + Math.floor(index / 8) * 2,
+    const placements = SCENERY_CATALOG.filter(({ rideOnly }) => !rideOnly).map(
+      ({ id: item }, index) => ({
+        type: 'placeScenery' as const,
+        x: 3 + (index % 12) * 5,
+        y: 3 + Math.floor(index / 12) * 5,
         item,
         rotation: item % 4,
-      });
-    });
+      }),
+    );
+    for (const placement of placements) sim.enqueue(placement);
     sim.step();
+    for (const { x, y, item } of placements) {
+      const map = sim.world.map;
+      const element = map.firstElement(map.index(x, y));
+      expect(map.elData[element], `scenery ID ${item} at ${x},${y}`).toBe(item);
+    }
     const restored = deserialize(serialize(sim.world));
     expect(hashWorld(restored)).toBe(hashWorld(sim.world));
     const placed = (map: typeof sim.world.map): string[] => {
@@ -57,9 +62,6 @@ describe('scenery through commands and saves', () => {
       return rows;
     };
     const before = placed(sim.world.map);
-    expect(before.length).toBeGreaterThanOrEqual(
-      SCENERY_CATALOG.filter(({ id }) => !isWallScenery(id)).length,
-    );
     expect(placed(restored.map)).toEqual(before);
   });
 });

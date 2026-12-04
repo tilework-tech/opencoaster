@@ -111,7 +111,7 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
     id: spec.id,
     title: spec.title,
     kind: 'tool',
-    width: 300,
+    width: spec === SCENERY_WINDOW ? 392 : 300,
     tabs: spec.tabs.length > 1 ? spec.tabs : undefined,
     onTab: (id) => select(byId.get(id)),
     onClose: () => {

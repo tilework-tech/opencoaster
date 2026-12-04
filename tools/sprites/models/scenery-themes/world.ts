@@ -8,11 +8,16 @@ import type { RoofProfile, WallPattern } from './world-architecture';
 import { landmarks } from './world-landmarks';
 import { fernspring, queueMonitor, smallProps, wayfinder } from './world-props';
 import type { ThemeMaterials } from './world-props';
+import { EGYPTIAN_MODELS } from './egyptian';
+import { SPACE_MODELS } from './space';
+import { SPOOKY_MODELS } from './spooky';
+
+const flagshipModels = { ...EGYPTIAN_MODELS, ...SPACE_MODELS, ...SPOOKY_MODELS };
 
 interface ThemeArt {
   palette: readonly [primary: string, accent: string, frame: string];
   wall: WallPattern;
-  roof: RoofProfile | 'pagoda' | 'dome' | 'ridge' | 'hex';
+  roof: RoofProfile | 'pagoda' | 'ridge';
   strips?: number;
   alternating?: true;
 }
@@ -112,11 +117,6 @@ const styles: Readonly<Record<string, ThemeArt>> = {
     wall: 'lanterns',
     roof: 'pagoda',
   },
-  'copper-garden': {
-    palette: ['orange', 'green', 'wood'],
-    wall: 'ribs',
-    roof: 'dome',
-  },
   'winter-weir': {
     palette: ['blue', 'white', 'glass'],
     wall: 'snow',
@@ -133,27 +133,6 @@ const styles: Readonly<Record<string, ThemeArt>> = {
     palette: ['grass', 'timber', 'wood'],
     wall: 'logs',
     roof: 'ridge',
-  },
-  'dune-archive': {
-    palette: ['paving', 'blue', 'timber'],
-    wall: 'relief',
-    roof: [
-      [-0.44, 0.14],
-      [-0.33, 0.14],
-      [-0.33, 0.39],
-      [-0.22, 0.39],
-      [-0.22, 0.67],
-      [-0.11, 0.67],
-      [-0.11, 0.92],
-      [0.11, 0.92],
-      [0.11, 0.67],
-      [0.24, 0.67],
-      [0.24, 0.39],
-      [0.37, 0.39],
-      [0.37, 0.14],
-      [0.44, 0.14],
-    ],
-    strips: 2,
   },
   'orchard-fair': {
     palette: ['pink', 'white', 'timber'],
@@ -185,11 +164,6 @@ const styles: Readonly<Record<string, ThemeArt>> = {
     strips: 3,
     alternating: true,
   },
-  'moonseed-station': {
-    palette: ['steel', 'purple', 'white'],
-    wall: 'bulkhead',
-    roof: 'hex',
-  },
 };
 
 function materials([primary, accent, frame]: ThemeArt['palette']): ThemeMaterials {
@@ -217,7 +191,7 @@ export function worldSceneryAnimation(item: SceneryDefinition): readonly Mesh[] 
     );
   }
   if (item.sprite === 'moonseed-station-monitor') {
-    const colors = materials(styles[item.theme!].palette);
+    const colors = materials(['steel', 'purple', 'white']);
     return Array.from({ length: 4 }, (_, phase) =>
       fitHeight(queueMonitor(colors, phase), item.height),
     );
@@ -226,6 +200,10 @@ export function worldSceneryAnimation(item: SceneryDefinition): readonly Mesh[] 
 }
 
 function model(item: SceneryDefinition): Mesh {
+  const flagship = flagshipModels[item.sprite];
+  if (flagship) return fitHeight(flagship(), item.height);
+  if (item.animated) return worldSceneryAnimation(item)![0]!;
+
   const theme = item.theme!;
   const style = styles[theme];
   const colors = materials(style.palette);
@@ -239,7 +217,6 @@ function model(item: SceneryDefinition): Mesh {
         : ribbedRoof(style.roof, colors, style.strips ?? 4, style.alternating ?? false);
   else if (item.footprint) mesh = landmarks[theme](colors);
   else if (item.sign) mesh = wayfinder(colors);
-  else if (item.animated) return worldSceneryAnimation(item)![0]!;
   else mesh = smallProps[theme](colors);
 
   return fitHeight(mesh, item.height);
