@@ -218,7 +218,6 @@ export function openRideList(ctx: UiContext): WindowController {
     id: 'ride-list',
     title: 'Rides and attractions',
     kind: 'ride',
-    width: 660,
     tabs: LIST_TABS.map(({ id, label, icon }) => ({ id, label, icon })),
   });
   const build = button(

@@ -331,6 +331,11 @@
 .ui-window[data-panel='ride-list'] {
   --window-min-space: 340px;
 }
+@media (min-width: 700px) {
+  .ui-window[data-panel='ride-list'] {
+    width: var(--w, clamp(360px, calc(100vw - 360px), 660px));
+  }
+}
 .ui-window:has(.ui-pane.active .campaign-list) {
   --window-min-space: 440px;
 }
