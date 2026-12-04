@@ -48,7 +48,6 @@ import { HABITAT_FEATURES_WINDOW, SCENERY_WINDOW, openToolWindow } from './windo
 import { openLandWindow } from './windows/land-window';
 import { openClearWindow, openWaterWindow } from './windows/area-windows';
 import { openPathWindow } from './windows/path-window';
-import type { PieceSlope } from '../app/tools/path/run';
 import { openViewportWindow } from './windows/viewport-window';
 import { displayOptionEnabled, setDisplayOption } from './display-options';
 import type { DisplayOption } from './display-options';
@@ -464,26 +463,6 @@ export class GameUI {
 
   /** Runs a default keyboard shortcut; returns true when the key was handled. */
   handleShortcut(event: KeyLike): boolean {
-    if (
-      this.windows.get('paths') &&
-      this.actions.footpath.state.mode === 'piece' &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey
-    ) {
-      const slope = ({ u: 'up', l: 'level', d: 'down' } as Record<string, PieceSlope>)[
-        event.key.toLowerCase()
-      ];
-      if (slope) {
-        this.actions.footpath.setSlope(slope);
-        return true;
-      }
-    }
-    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (event.key.toLowerCase() === 'r' && this.actions.rotateConstruction()) return true;
-      if (event.key === 'PageUp' && this.actions.adjustConstructionHeight(1)) return true;
-      if (event.key === 'PageDown' && this.actions.adjustConstructionHeight(-1)) return true;
-    }
     const action = shortcutFor(event);
     if (!action) return false;
     switch (action.type) {
@@ -515,6 +494,13 @@ export class GameUI {
       case 'rotatePiece':
         this.actions.rotatePiece();
         return true;
+      case 'pathSlope':
+        if (!this.windows.get('paths') || this.actions.footpath.state.mode !== 'piece')
+          return false;
+        this.actions.footpath.setSlope(action.slope);
+        return true;
+      case 'designHeight':
+        return this.actions.adjustConstructionHeight(action.direction);
       case 'undergroundView':
         this.toggleUndergroundView();
         return true;
@@ -829,12 +815,12 @@ export class GameUI {
         element(
           'p',
           'ui-help',
-          'Esc cancels a tool · Enter / Z rotate clockwise · Shift+Enter / X rotate anticlockwise · Ctrl+S saves a screenshot.',
+          'WASD or Arrow keys pan · Z rotates the camera right · X rotates the camera left · Page Up / Page Down zoom.',
         ),
         element(
           'p',
           'ui-help',
-          'Page Up / Page Down zoom · K opens the Map · Backspace closes a window.',
+          'Esc cancels a tool · Backspace closes the top window · Shift+Backspace closes all windows · Ctrl+S saves a screenshot.',
         ),
         element(
           'p',
@@ -844,9 +830,20 @@ export class GameUI {
         element(
           'p',
           'ui-help',
-          'T rotates the ride, stall, wall or scenery being placed (or tap its Rotate button); a stall serves only from its window side.',
+          'R rotates the ride, saved design, stall, wall or scenery being placed. Shift+Page Up / Shift+Page Down raise or lower a saved design.',
         ),
-        element('p', 'ui-help', 'Q dismisses the current message.'),
+        element('p', 'ui-help', 'F1 Land · F2 Water · F3 Scenery · F4 Footpaths · F5 New ride.'),
+        element(
+          'p',
+          'ui-help',
+          'F Finances · N Research · I Rides · P Park · G Guests · H Staff · M Messages · K Map.',
+        ),
+        element('p', 'ui-help', 'U toggles underground view · Q dismisses the current message.'),
+        element(
+          'p',
+          'ui-help',
+          'Footpath piece slope: [ down · \\ level · ] up. Ride construction: B builds · Delete demolishes · L toggles chain lift · V cycles banking.',
+        ),
       );
     }
     return {

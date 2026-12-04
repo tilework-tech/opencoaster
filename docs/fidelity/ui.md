@@ -85,7 +85,7 @@ The source manual documents the following park-play windows. A tab can be condit
 
 ## Keyboard shortcuts and camera
 
-The manual identifies these as defaults and says players can reassign them in Options. Preserve the defaults on keyboard devices; mobile controls should invoke the same actions.
+OpenCoaster reserves WASD and Arrow keys for panning, Z/X for camera rotation and R for placement rotation. N opens Research, I opens Rides and H opens Staff. The table records the source behavior.
 
 | Key                       | Original action                                                                                 | Evidence                                                                                          |
 | ------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -94,8 +94,7 @@ The manual identifies these as defaults and says players can reassign them in Op
 | Esc                       | Cancel construction mode                                                                        | [RCT2 manual, p. 9](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf)      |
 | Pause                     | Pause / unpause                                                                                 | [RCT2 manual, p. 9](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf)      |
 | Page Up / Page Down       | Zoom out / in by one discrete step                                                              | [RCT2 manual, p. 9](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf)      |
-| Enter / Z                 | Rotate view by one quarter-turn clockwise                                                       | [RCT2 manual, pp. 9, 17](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf) |
-| Shift+Enter / X           | Rotate view by one quarter-turn anticlockwise                                                   | OpenRCT2-style reverse camera control                                                             |
+| Enter                     | Rotate view by one quarter-turn clockwise                                                       | [RCT2 manual, pp. 9, 17](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf) |
 | Z                         | Rotate construction object                                                                      | [RCT2 manual, p. 9](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf)      |
 | 1                         | Underground view toggle                                                                         | [RCT2 manual, p. 9](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf)      |
 | H / V                     | Remove base land / remove vertical land faces                                                   | [RCT2 manual, p. 9](https://cdn.akamai.steamstatic.com/steam/apps/285330/manuals/manual.pdf)      |

@@ -32,7 +32,7 @@ interface Site {
   tile: Tile;
   /** Facing the stall must end up with, 0 = +x, 1 = +y, 2 = -x, 3 = -y. */
   dir: number;
-  /** Quarter turns given before building, from the stall's automatic facing: T key or Rotate button. */
+  /** Quarter turns given before building, from the stall's automatic facing: R key or Rotate button. */
   turns: ReadonlyArray<'key' | 'button'>;
 }
 
@@ -189,12 +189,12 @@ test.describe('stall storefronts', () => {
 
     for (const site of SITES) {
       await chooseStall(page, RideType.FoodStall);
-      const rotate = page.getByRole('button', { name: 'Rotate stall (T)' });
+      const rotate = page.getByRole('button', { name: 'Rotate stall (R)' });
       await expect(rotate).toBeVisible();
       await hoverGameTile(page, world, site.tile);
       await expect(page.locator('.tool-status')).toContainText('window faces');
       for (const turn of site.turns) {
-        if (turn === 'key') await page.keyboard.press('t');
+        if (turn === 'key') await page.keyboard.press('r');
         else await rotate.click();
         await hoverGameTile(page, world, site.tile);
       }
@@ -348,7 +348,7 @@ test.describe('stall storefronts', () => {
     const world = parkWorld();
     await openPark(page, world);
     await chooseStall(page, RideType.FoodStall);
-    const rotate = page.getByRole('button', { name: 'Rotate stall (T)' });
+    const rotate = page.getByRole('button', { name: 'Rotate stall (R)' });
     await expect(rotate).toBeVisible();
     await rotate.tap();
     await expect(page.locator('.tool-status')).toContainText('window faces');

@@ -795,7 +795,7 @@ test('keyboard shortcuts and desktop path context-clicks respond visibly', async
 
   const rotation = (await hud.innerText()).match(/rot (\d+)/)?.[1];
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('z');
   await expect.poll(async () => (await hud.innerText()).match(/rot (\d+)/)?.[1]).not.toBe(rotation);
 
   await page.keyboard.press('F1');
@@ -824,11 +824,11 @@ test('every window and camera shortcut produces its documented effect', async ({
     ['F4', 'paths'],
     ['F5', 'ride-select'],
     ['f', 'finance'],
-    ['d', 'research'],
-    ['r', 'ride-list'],
+    ['n', 'research'],
+    ['i', 'ride-list'],
     ['p', 'park'],
     ['g', 'guests'],
-    ['s', 'staff'],
+    ['h', 'staff'],
     ['m', 'news'],
     ['k', 'map'],
   ] as const;

@@ -116,7 +116,7 @@ test('hover outline and tooltip follow what is under a stationary cursor after r
   await expect(status).toContainText(target.name);
 
   for (let turn = 0; turn < 4; turn++) {
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('z');
     await expect
       .poll(async () =>
         page.evaluate(

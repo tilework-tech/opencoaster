@@ -78,7 +78,7 @@ export interface GameUIActions {
   setPaused(paused: boolean): void;
   setSpeed(speed: number): void;
   rotate(direction: -1 | 1): void;
-  /** Contextual design rotation and height shortcuts. Return false to use the normal shortcut. */
+  /** Rotate the selected saved design. Return false if no design is ready for placement. */
   rotateConstruction(): boolean;
   adjustConstructionHeight(direction: -1 | 1): boolean;
   zoom(direction: -1 | 1): void;

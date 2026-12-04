@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import {
+  centerCameraOn,
   createStarterWorld,
   hudCashCents,
   startStarterPark,
@@ -7,11 +8,11 @@ import {
   toolbarTool,
 } from './footpath-helpers';
 
-// This Starter Park fixture path end is a deliberate scenario contract: it sits at level 2 and
+// This Starter Park fixture path end is a deliberate scenario contract: it sits at level 4 and
 // has one connected edge, so the only open extension direction is -Y.
-const END = { x: 26, y: 44 };
-const FIRST_PIECE = { x: 26, y: 43 };
-const START_LEVEL = 2;
+const END = { x: 31, y: 44 };
+const FIRST_PIECE = { x: 31, y: 43 };
+const START_LEVEL = 4;
 
 test('locks onto a path end and builds a five-piece raised extension', async ({ page }) => {
   const world = createStarterWorld();
@@ -22,6 +23,7 @@ test('locks onto a path end and builds a five-piece raised extension', async ({ 
   const cashBefore = await hudCashCents(page);
 
   await page.getByRole('tab', { name: 'Piece by piece' }).click();
+  await centerCameraOn(page, world, END, 1);
   const [endX, endY] = await tileScreenPoint(page, world, END);
   await page.mouse.click(endX, endY);
 
@@ -44,19 +46,19 @@ test('locks onto a path end and builds a five-piece raised extension', async ({ 
   await expect(up.locator('img')).toBeVisible();
   await expect(level.locator('img')).toBeVisible();
   await expect(down.locator('img')).toBeVisible();
-  await expect(up).toHaveAttribute('aria-keyshortcuts', 'U');
-  await expect(level).toHaveAttribute('aria-keyshortcuts', 'L');
-  await expect(down).toHaveAttribute('aria-keyshortcuts', 'D');
+  await expect(up).toHaveAttribute('aria-keyshortcuts', ']');
+  await expect(level).toHaveAttribute('aria-keyshortcuts', '\\');
+  await expect(down).toHaveAttribute('aria-keyshortcuts', '[');
 
-  await page.keyboard.press('l');
+  await page.keyboard.press('\\');
   await expect(level).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.path-height-readout')).toHaveText('Build height: 2');
-  await page.keyboard.press('d');
+  await expect(page.locator('.path-height-readout')).toHaveText(`Build height: ${START_LEVEL}`);
+  await page.keyboard.press('[');
   await expect(down).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.tool-status')).toHaveText('Slope: Down.');
-  await page.keyboard.press('u');
+  await page.keyboard.press(']');
   await expect(up).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.path-height-readout')).toHaveText('Build height: 2');
+  await expect(page.locator('.path-height-readout')).toHaveText(`Build height: ${START_LEVEL}`);
 
   for (let piece = 0; piece < 5; piece++) {
     await expect(ghost).toHaveAttribute('data-z', String(START_LEVEL + piece));
