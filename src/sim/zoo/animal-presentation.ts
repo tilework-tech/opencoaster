@@ -17,11 +17,15 @@ export const ANIMAL_PRESENTATIONS = [
 export type AnimalSpriteKey = (typeof ANIMAL_PRESENTATIONS)[number]['spriteKey'];
 export type AnimalCallVoice = (typeof ANIMAL_PRESENTATIONS)[number]['callVoice'];
 
+/** Simulation ticks between behavior updates for a given animal. */
+export const ANIMAL_UPDATE_STRIDE = 8;
+
 /** Values of the state byte in animal snapshot rows. */
 export const AnimalPoseState = {
   Idle: 0,
   Walking: 1,
   Eating: 2,
   Sleeping: 3,
-  Playing: 4,
+  Stalking: 4,
+  Playing: 5,
 } as const;

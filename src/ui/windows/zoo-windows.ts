@@ -707,6 +707,7 @@ const ANIMAL_ACTIVITIES = {
   [AnimalPoseState.Walking]: 'Walking',
   [AnimalPoseState.Eating]: 'Eating or drinking',
   [AnimalPoseState.Sleeping]: 'Resting',
+  [AnimalPoseState.Stalking]: 'Stalking',
   [AnimalPoseState.Playing]: 'Playing',
 } as const;
 

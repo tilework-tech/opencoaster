@@ -85,7 +85,7 @@ export class AnimalMovement {
       }
     }
     cols.targetTile[slot] = next;
-    cols.state[slot] = AnimalPoseState.Walking;
+    cols.state[slot] = chasing ? AnimalPoseState.Stalking : AnimalPoseState.Walking;
     const x = (next % world.map.width) * TILE_UNITS + TILE_UNITS / 2;
     const y = Math.floor(next / world.map.width) * TILE_UNITS + TILE_UNITS / 2;
     const speed = chasing ? CHASE_SPEED : exhibit ? WALK_SPEED : WALK_SPEED + 16;

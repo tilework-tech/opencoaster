@@ -1,3 +1,4 @@
+import { ANIMAL_PRESENTATIONS } from '../../src/sim/zoo/animal-presentation';
 import { categoryForSprite } from '../art/categories';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { FLOWER_BED_LIFT_PX } from './models/flower-bed';
@@ -771,24 +772,37 @@ describe('generated sprite catalogue', () => {
   });
 });
 
-it('generates distinct walking, eating and sleeping poses with scaled juvenile depth', () => {
-  const key = 'animals/lion/adult/walk/direction-0';
-  expect(categoryForSprite(key)).toEqual({ name: 'animals', lazy: true });
-  const adult = sprites.get(key)?.frames;
-  const frames = (pose: string, direction: number) =>
-    sprites.get(`animals/lion/adult/${pose}/direction-${direction}`)?.frames;
-  for (const direction of [0, 1, 2, 3]) {
-    const walking = frames('walk', direction) ?? [];
-    expect(new Set(walking.map(({ pixels }) => Buffer.from(pixels).toString('base64'))).size).toBe(
-      4,
-    );
-    expect(frames('eat', direction)).toHaveLength(3);
-    expect(frames('sleep', direction)).toHaveLength(2);
-  }
-  expect(frames('eat', 0)![0]!.pixels).not.toEqual(frames('sleep', 0)![0]!.pixels);
-  const juvenile = sprites.get('animals/lion/juvenile/walk/direction-0')!.frames[0]!;
-  expect(juvenile.width).toBeLessThan(adult![0]!.width);
-  const tallestPixel = (heights: Float32Array) =>
-    heights.reduce((max, value) => (Number.isFinite(value) ? Math.max(max, value) : max), 0);
-  expect(tallestPixel(juvenile.heights!)).toBeLessThan(tallestPixel(adult![0]!.heights!));
+it('renders a complete animated pose set with depth for every species, age and direction', () => {
+  const minimumFrames = { walk: 8, idle: 4, eat: 5, sleep: 4, stalk: 8, play: 6 };
+  expect(categoryForSprite('animals/lion/adult/idle/direction-0')).toEqual({
+    name: 'animals',
+    lazy: true,
+  });
+  for (const { spriteKey } of ANIMAL_PRESENTATIONS)
+    for (const [pose, minimum] of Object.entries(minimumFrames))
+      for (const direction of [0, 1, 2, 3]) {
+        const key = (age: string) => `animals/${spriteKey}/${age}/${pose}/direction-${direction}`;
+        for (const age of ['adult', 'juvenile']) {
+          const frames = sprites.get(key(age))?.frames ?? [];
+          expect(frames.length, key(age)).toBeGreaterThanOrEqual(minimum);
+          const images = new Set<string>();
+          for (const { width, height, anchor, pixels, heights } of frames) {
+            expect(heights?.length).toBe(pixels.length);
+            expect(pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
+            expect(
+              pixels.every((pixel, i) => (pixel !== TRANSPARENT) === Number.isFinite(heights![i])),
+            ).toBe(true);
+            images.add(`${width}:${height}:${anchor.y}:${Buffer.from(pixels).toString('base64')}`);
+          }
+          expect(images.size, key(age)).toBeGreaterThanOrEqual(pose === 'sleep' ? 2 : 3);
+        }
+        const top = (age: string) =>
+          sprites
+            .get(key(age))!
+            .frames[0]!.heights!.reduce(
+              (max, value) => (Number.isFinite(value) ? Math.max(max, value) : max),
+              0,
+            );
+        expect(top('juvenile'), key('juvenile')).toBeLessThan(top('adult'));
+      }
 });
