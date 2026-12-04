@@ -1,3 +1,4 @@
+import type { CircuitPlan } from '../sim/track/circuit-search';
 import type { Command } from '../sim/core/commands';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
@@ -33,6 +34,7 @@ export class SimClient {
   private previews = new Map<number, (pieces: PathPiecePreview[]) => void>();
   private sceneryPreviews = new Map<number, (result: SceneryResult) => void>();
   private wallPreviews = new Map<number, (walls: WallPreview[]) => void>();
+  private circuitPreviews = new Map<number, (plan: CircuitPlan | null) => void>();
   private nextPreviewId = 1;
   private nextPeerRequest = 0;
   private peerPreviews = new Map<number, (reply: PreviewReply) => void>();
@@ -74,6 +76,8 @@ export class SimClient {
     this.sceneryPreviews.clear();
     for (const resolve of this.wallPreviews.values()) resolve([]);
     this.wallPreviews.clear();
+    for (const resolve of this.circuitPreviews.values()) resolve(null);
+    this.circuitPreviews.clear();
     this.peerPreviews.clear();
     this.peerCommands.clear();
   }
@@ -98,6 +102,10 @@ export class SimClient {
       case 'map':
         this.map = msg;
         this.onMap?.(msg, this.starting);
+        break;
+      case 'circuitPreview':
+        this.circuitPreviews.get(msg.id)?.(msg.plan);
+        this.circuitPreviews.delete(msg.id);
         break;
       case 'pathPreview':
         this.previews.get(msg.id)?.(msg.pieces);
@@ -214,6 +222,8 @@ export class SimClient {
     this.sceneryPreviews.clear();
     for (const resolve of this.wallPreviews.values()) resolve([]);
     this.wallPreviews.clear();
+    for (const resolve of this.circuitPreviews.values()) resolve(null);
+    this.circuitPreviews.clear();
     this.clearLandPreview();
     this.clearAreaPreview();
   }
@@ -351,6 +361,17 @@ export class SimClient {
       if (this.remoteInput)
         setTimeout(() => {
           if (this.wallPreviews.delete(id)) resolve([]);
+        }, 2_500);
+    });
+  }
+  previewCircuit(rideId: number): Promise<CircuitPlan | null> {
+    const id = this.nextPreviewId++;
+    return new Promise((resolve) => {
+      this.circuitPreviews.set(id, resolve);
+      this.input({ type: 'previewCircuit', id, rideId });
+      if (this.remoteInput)
+        setTimeout(() => {
+          if (this.circuitPreviews.delete(id)) resolve(null);
         }, 2_500);
     });
   }
