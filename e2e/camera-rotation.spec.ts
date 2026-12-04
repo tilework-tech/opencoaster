@@ -178,14 +178,12 @@ test('toolbar controls preserve the viewport focus through four turns in both di
   const toolbar = page.locator('.game-toolbar');
   const initialRotation = await rotation(page);
 
-  await expect(toolbar.getByRole('button', { name: 'Rotate right', exact: true })).toHaveAttribute(
-    'title',
-    /Enter|Z/,
-  );
-  await expect(toolbar.getByRole('button', { name: 'Rotate left', exact: true })).toHaveAttribute(
-    'title',
-    /Shift\+Enter|X/,
-  );
+  const clockwise = toolbar.getByRole('button', { name: 'Rotate right', exact: true });
+  await clockwise.focus();
+  await expect(clockwise).toHaveAccessibleDescription('Rotate right (Enter or Z)');
+  const anticlockwise = toolbar.getByRole('button', { name: 'Rotate left', exact: true });
+  await anticlockwise.focus();
+  await expect(anticlockwise).toHaveAccessibleDescription('Rotate left (Shift+Enter or X)');
 
   await toolbar.getByRole('button', { name: 'Game options', exact: true }).click();
   await page.locator('[data-panel="options"]').getByRole('tab', { name: 'Controls' }).click();

@@ -9,6 +9,7 @@ import { isZooTool } from '../app/tools/zoo-tools';
 import type { ZooToolSettings } from '../app/tools/zoo-tools';
 import { zooView } from './zoo-data';
 import { openAnimal, openBuyAnimal, openExhibit, openZooTools } from './windows/zoo-windows';
+import { ControlHint } from './control-hint';
 import { button, element } from './dom';
 import { SampleSeries } from './format';
 import { icon } from './icons';
@@ -139,7 +140,9 @@ export class GameUI {
   private readonly statusBar: StatusBar;
   private readonly status: HTMLElement;
   private readonly objective: HTMLElement;
+  readonly parkNotices = element('div', 'park-notices');
   private readonly weatherOverlay: HTMLElement;
+  private readonly hints: ControlHint;
   private readonly controllers = new Map<string, WindowController>();
   private news = new NewsTracker();
   private readonly messages = new MessageQueue<NewsItem>();
@@ -273,16 +276,22 @@ export class GameUI {
       'news',
       'save-load',
     ].map(item);
-    this.toolbar = new Toolbar(parent, left, right);
-    this.statusBar = new StatusBar(parent, {
-      openFinance: () => this.openWindow('finance'),
-      openGuests: () => this.openWindow('guests'),
-      openPark: () => this.openWindow('park'),
-      openNews: () => this.openWindow('news'),
-      followNews: (item) => this.followNews(item),
-      dismissMessage: () => this.dismissMessage(),
-    });
-    parent.append(this.status, this.objective, this.weatherOverlay);
+    this.hints = new ControlHint(parent);
+    this.toolbar = new Toolbar(parent, left, right, this.hints);
+    this.statusBar = new StatusBar(
+      parent,
+      {
+        openFinance: () => this.openWindow('finance'),
+        openGuests: () => this.openWindow('guests'),
+        openPark: () => this.openWindow('park'),
+        openNews: () => this.openWindow('news'),
+        followNews: (item) => this.followNews(item),
+        dismissMessage: () => this.dismissMessage(),
+      },
+      this.hints,
+    );
+    this.parkNotices.append(this.objective);
+    parent.append(this.status, this.parkNotices, this.weatherOverlay);
     this.statusBar.setMessage(null);
     this.chooseTool('select');
   }
@@ -590,8 +599,9 @@ export class GameUI {
   dispose(): void {
     this.toolbar.dispose();
     this.statusBar.dispose();
+    this.hints.dispose();
     this.status.remove();
-    this.objective.remove();
+    this.parkNotices.remove();
     this.weatherOverlay.remove();
     this.windows.dispose();
     this.controllers.clear();
@@ -831,7 +841,11 @@ export class GameUI {
           'ui-help',
           'Esc cancels a tool · Enter / Z rotate clockwise · Shift+Enter / X rotate anticlockwise · Ctrl+S saves a screenshot.',
         ),
-        element('p', 'ui-help', 'Page Up / Page Down zoom · Backspace closes a window.'),
+        element(
+          'p',
+          'ui-help',
+          'Page Up / Page Down zoom · K opens the Map · Backspace closes a window.',
+        ),
         element(
           'p',
           'ui-help',

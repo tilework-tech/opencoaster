@@ -8,7 +8,8 @@ test('UI icon controls keep their accessible names and use native pixel art', as
   const toolbar = page.locator('.game-toolbar');
   const zoo = toolbar.getByRole('button', { name: 'Zoo tools' });
   await expect(zoo).toBeVisible();
-  await expect(zoo).toHaveAttribute('title', 'Zoo tools');
+  await zoo.focus();
+  await expect(zoo).toHaveAccessibleDescription('Zoo tools');
   const buttons = toolbar.locator('button[data-action]');
   const labels = await buttons.evaluateAll((items) =>
     items.map((item) => item.getAttribute('aria-label')),
@@ -138,14 +139,12 @@ test('UI icon controls keep their accessible names and use native pixel art', as
   const zooBounds = await zoo.boundingBox();
   expect(zooBounds?.y).toBe(ridesBounds?.y);
   expect(await page.locator('#toolbar-actions-menu img.ui-icon').count()).toBeGreaterThan(0);
-  await expect(page.getByRole('button', { name: 'Rotate right' })).toHaveAttribute(
-    'title',
-    /Enter or Z/,
-  );
-  await expect(page.getByRole('button', { name: 'Rotate left' })).toHaveAttribute(
-    'title',
-    /Shift\+Enter or X/,
-  );
+  const clockwise = toolbar.getByRole('button', { name: 'Rotate right' });
+  await clockwise.focus();
+  await expect(clockwise).toHaveAccessibleDescription('Rotate right (Enter or Z)');
+  const anticlockwise = toolbar.getByRole('button', { name: 'Rotate left' });
+  await anticlockwise.focus();
+  await expect(anticlockwise).toHaveAccessibleDescription('Rotate left (Shift+Enter or X)');
 });
 
 test('keeps Zoo window controls below the two-row toolbar', async ({ page }) => {

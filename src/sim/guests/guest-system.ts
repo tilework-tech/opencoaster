@@ -45,6 +45,7 @@ import {
   GuestState,
   GuestThought,
   HEADING_NONE,
+  Souvenir,
   recordThought,
   spawnGuest,
 } from './guest-store';
@@ -126,6 +127,9 @@ const TIRED_ENERGY = 70;
 const TIRED_HAPPINESS_CEILING = 128;
 /** Happiness a ride gives: a flat part plus 1 per this many hundredths of excitement. */
 const RIDE_HAPPINESS = 8;
+const HAPPY_BALLOON_RELEASE = 180;
+const DELIGHTED_BALLOON_RELEASE = 220;
+const RIDE_BALLOON_RELEASE_ROLLS = 8;
 const EXCITEMENT_PER_HAPPINESS = 40;
 const BENCH_APPROACH_PATIENCE = 2400;
 const QUEUE_PATIENCE = 3200;
@@ -325,6 +329,27 @@ function souvenirRoll(world: World, slot: number, ride: number): number {
     Math.imul(world.rides.slotToId[ride] + 1, 0xc2b2ae35) ^
     Math.imul((world.tick >> TASTE_EPOCH_SHIFT) + 1, 0x27d4eb2f);
   return (Math.imul(mix ^ (mix >>> 15), 0x2c1b3c6d) >>> 8) % SOUVENIR_ROLLS;
+}
+
+function releaseBalloon(world: World, slot: number): void {
+  const g = world.guests.cols;
+  g.souvenirs[slot] &= ~Souvenir.Balloon;
+  world.balloonReleases.add(g.x[slot], g.y[slot], g.z[slot], world.tick);
+}
+
+/** One chance per completed ride, keyed by stable guest id and tick like souvenir tastes. */
+function maybeReleaseRideBalloon(world: World, slot: number): void {
+  const g = world.guests.cols;
+  if (
+    !(g.souvenirs[slot] & Souvenir.Balloon) ||
+    g.happiness[slot] < HAPPY_BALLOON_RELEASE ||
+    g.happinessTarget[slot] < DELIGHTED_BALLOON_RELEASE
+  )
+    return;
+  const mix =
+    Math.imul(world.guests.slotToId[slot] + 1, 0x85ebca6b) ^ Math.imul(world.tick + 1, 0xc2b2ae35);
+  const roll = Math.imul(mix ^ (mix >>> 15), 0x2c1b3c6d) >>> 8;
+  if (roll % RIDE_BALLOON_RELEASE_ROLLS === 0) releaseBalloon(world, slot);
 }
 
 function allowsRepeatRide(world: World, slot: number, ride: number): boolean {
@@ -725,6 +750,7 @@ function finishRide(world: World, slot: number, ride: number): void {
     );
     g.energy[slot] = Math.min(ENERGY_MAX, g.energy[slot] + 32);
     stepOffRide(world, slot, ride);
+    if (r.state[ride] === RideState.Open) maybeReleaseRideBalloon(world, slot);
   } else if (hasParkEntrance(world)) {
     placeOnTile(world, slot, world.park.entranceX, world.park.entranceY);
   } else {
@@ -1383,7 +1409,12 @@ function updateGuest(
     }
     checkWayfinding(world, slot);
     const gate = parkEntranceTile(world);
-    if (gate < 0 || tile === gate) return true;
+    if (gate < 0) return true;
+    if (tile === gate) {
+      if (g.happiness[slot] >= HAPPY_BALLOON_RELEASE && g.souvenirs[slot] & Souvenir.Balloon)
+        releaseBalloon(world, slot);
+      return true;
+    }
     if (
       map.isQueue(tile) &&
       guestNode(world, slot, tile) === tile &&

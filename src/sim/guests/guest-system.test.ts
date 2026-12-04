@@ -14,7 +14,7 @@ import { refreshQueueIndex } from '../rides/queue-lines';
 import { rideSystem } from '../rides/ride-system';
 import { TILE_UNITS } from '../core/constants';
 import type { World } from '../core/world';
-import { GuestState, GuestThought, spawnGuest } from './guest-store';
+import { GuestState, GuestThought, Souvenir, spawnGuest } from './guest-store';
 import { createGuestSystem, guestSystem } from './guest-system';
 import { setParkEntrance } from './park';
 import { addSpawnAtCorner } from '../integration/fixtures';
@@ -440,6 +440,43 @@ describe('walking the footpaths', () => {
     none.guests.cols.state[0] = GuestState.Leaving;
     run(none, 8);
     expect(none.guests.count).toBe(0);
+  });
+});
+
+describe('balloon releases', () => {
+  it('lets some delighted riders release a balloon without changing other souvenirs or the shared RNG', () => {
+    function finishRides(souvenirs: Souvenir) {
+      const { w, ride } = corridorWithRide();
+      const g = w.guests.cols;
+      const rideId = w.rides.slotToId[ride]!;
+      w.rides.cols.cyclesCompleted[ride] = 1;
+      w.rides.cols.excitement[ride] = 500;
+      for (let i = 0; i < 48; i++) {
+        const slot = guestAt(w, 2, 5);
+        g.state[slot] = GuestState.Riding;
+        g.targetRide[slot] = rideId;
+        g.happiness[slot] = g.happinessTarget[slot] = i < 32 ? 245 : 100;
+        g.souvenirs[slot] = souvenirs;
+      }
+      runGuestOnly(w, 4);
+      expect(Array.from(g.ridesTaken.subarray(0, 48))).toEqual(Array(48).fill(1));
+      return {
+        delighted: Array.from(g.souvenirs.subarray(0, 32)),
+        others: Array.from(g.souvenirs.subarray(32, 48)),
+        rng: Array.from(w.rng.state),
+      };
+    }
+
+    const items = Souvenir.Balloon | Souvenir.Hat | Souvenir.TShirt;
+    const result = finishRides(items);
+    const remaining = result.delighted.filter((held) => (held & Souvenir.Balloon) !== 0);
+    expect(remaining.length).toBeGreaterThan(0);
+    expect(remaining.length).toBeLessThan(result.delighted.length);
+    expect(
+      result.delighted.every((held) => (held & ~Souvenir.Balloon) === (items & ~Souvenir.Balloon)),
+    ).toBe(true);
+    expect(result.others).toEqual(Array(16).fill(items));
+    expect(result.rng).toEqual(finishRides(Souvenir.Hat | Souvenir.TShirt).rng);
   });
 });
 
