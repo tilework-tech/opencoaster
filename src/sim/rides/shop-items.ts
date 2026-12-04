@@ -43,7 +43,8 @@ export const enum ShopItem {
 
   // W6 stalls and guest items (36–39 free).
 
-  // W2 on-ride photos (40–41).
+  OnRidePhoto = 40,
+  DeluxeRidePhoto = 41,
 }
 
 export type ShopItemKind = 'food' | 'drink' | 'souvenir';
@@ -319,6 +320,26 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     'Roast Sausage',
     [50, 160, 160, 200, 150],
     115,
+  ),
+  [ShopItem.OnRidePhoto]: item(
+    ShopItem.OnRidePhoto,
+    'On-Ride Photo',
+    'souvenir',
+    60,
+    180,
+    180,
+    180,
+    180,
+  ),
+  [ShopItem.DeluxeRidePhoto]: item(
+    ShopItem.DeluxeRidePhoto,
+    'Deluxe On-Ride Photo',
+    'souvenir',
+    110,
+    300,
+    300,
+    300,
+    300,
   ),
 };
 

@@ -1,3 +1,5 @@
+import type { RideCategory } from './ride-types';
+
 /**
  * Stable ride music IDs, stored per ride. Style zero picks the ride category's default; the `key`
  * names the loop the audio engine renders, so the simulation stores only the integer ID.
@@ -35,4 +37,33 @@ export function isRideMusicStyle(id: unknown): id is number {
 
 export function rideMusic(id: number): RideMusicEntry | undefined {
   return isRideMusicStyle(id) ? RIDE_MUSIC_STYLES[id] : undefined;
+}
+
+// Explicit themes have more impact on rides that suit their mood. Automatic is the save default.
+const STYLE_FIT: Readonly<Partial<Record<RideMusicKey, readonly RideCategory[]>>> = {
+  organ: ['gentle', 'transport'],
+  upbeat: ['thrill', 'coaster'],
+  waltz: ['gentle'],
+  steel: ['water', 'gentle'],
+  manor: ['gentle', 'thrill'],
+  starfield: ['transport', 'thrill'],
+  trail: ['transport', 'coaster'],
+  lantern: ['gentle', 'water'],
+  canopy: ['water', 'thrill'],
+  neon: ['coaster', 'thrill'],
+  gravel: ['coaster'],
+  castle: ['gentle', 'transport'],
+  sugar: ['gentle', 'thrill'],
+  frost: ['transport', 'water'],
+};
+const NO_MUSIC_EFFECT = { excitement: 0, happiness: 0 };
+const AMBIENT_MUSIC_EFFECT = { excitement: 5, happiness: 1 };
+const MATCHING_MUSIC_EFFECT = { excitement: 25, happiness: 4 };
+
+export function rideMusicEffect(id: number, category: RideCategory) {
+  const key = rideMusic(id)?.key;
+  if (!key || category === 'shop' || category === 'stall' || category === 'facility') {
+    return NO_MUSIC_EFFECT;
+  }
+  return STYLE_FIT[key]?.includes(category) ? MATCHING_MUSIC_EFFECT : AMBIENT_MUSIC_EFFECT;
 }

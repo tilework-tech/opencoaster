@@ -52,7 +52,7 @@ import {
 import {
   guestViewingVersionColumns,
   shopItemsVersionColumns,
-  vehicleAttachmentVersionColumns,
+  vehicleColumnsAbsent,
   statsVersionColumns,
 } from '../../save/legacy-save-fixtures';
 
@@ -697,7 +697,7 @@ function downgradeToVersion9(w: World): Uint8Array {
     w.litter.cols.birthOrder,
     ...statsVersionColumns(w),
     ...shopItemsVersionColumns(w),
-    ...vehicleAttachmentVersionColumns(w),
+    ...vehicleColumnsAbsent(w, 9),
     ...guestViewingVersionColumns(w),
   ]);
   const head = current.subarray(headerEnd);

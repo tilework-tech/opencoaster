@@ -127,7 +127,7 @@ function batchCoaster(
     rules: Pick<TrackRules, 'maxLevel'> & Partial<TrackRules>;
     modes?: RideTypeDef['modes'];
     allowsWater?: boolean;
-    guestGenerationBonus?: number;
+    guestGenerationBonus: number;
     limitedAirTime?: boolean;
   },
 ): RideTypeDef {
@@ -381,6 +381,7 @@ export const COASTER_RIDES = {
   ),
   [RideType.CopperCoil]: batchCoaster(RideType.CopperCoil, 'Copper Coil', {
     cost: 410_000,
+    guestGenerationBonus: 85,
     capacity: 16,
     unreliability: 17,
     researchOrder: 33,
@@ -403,6 +404,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.QuarryRunner]: batchCoaster(RideType.QuarryRunner, 'Quarry Runner', {
     cost: 245_000,
+    guestGenerationBonus: 65,
     capacity: 12,
     unreliability: 16,
     researchOrder: 34,
@@ -414,6 +416,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.SpiralSummit]: batchCoaster(RideType.SpiralSummit, 'Spiral Summit', {
     cost: 345_000,
+    guestGenerationBonus: 80,
     capacity: 12,
     unreliability: 18,
     researchOrder: 35,
@@ -425,6 +428,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.SaddleSprint]: batchCoaster(RideType.SaddleSprint, 'Saddle Sprint', {
     cost: 207_000,
+    guestGenerationBonus: 60,
     capacity: 6,
     unreliability: 15,
     researchOrder: 36,
@@ -436,6 +440,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.SkylineFlyer]: batchCoaster(RideType.SkylineFlyer, 'Skyline Flyer', {
     cost: 540_000,
+    guestGenerationBonus: 100,
     capacity: 20,
     unreliability: 15,
     researchOrder: 37,
@@ -451,6 +456,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.TimberSwitchback]: batchCoaster(RideType.TimberSwitchback, 'Timber Switchback', {
     cost: 179_000,
+    guestGenerationBonus: 55,
     capacity: 4,
     unreliability: 21,
     researchOrder: 38,
@@ -462,6 +468,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.WhirlpoolTubs]: batchCoaster(RideType.WhirlpoolTubs, 'Whirlpool Tubs', {
     cost: 166_000,
+    guestGenerationBonus: 55,
     capacity: 8,
     unreliability: 20,
     researchOrder: 39,
@@ -473,6 +480,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.BoardwalkDipper]: batchCoaster(RideType.BoardwalkDipper, 'Boardwalk Dipper', {
     cost: 212_000,
+    guestGenerationBonus: 60,
     capacity: 8,
     unreliability: 22,
     researchOrder: 40,
@@ -489,6 +497,7 @@ export const COASTER_RIDES = {
   }),
   [RideType.AlpineSled]: batchCoaster(RideType.AlpineSled, 'Alpine Sled', {
     cost: 265_000,
+    guestGenerationBonus: 65,
     capacity: 8,
     unreliability: 19,
     researchOrder: 41,

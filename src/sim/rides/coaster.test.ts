@@ -4,15 +4,19 @@ import { hashWorld } from '../core/hash';
 import { FeedbackDomain } from '../core/feedback';
 import { Simulation } from '../core/simulation';
 import { deserialize, serialize } from '../../save/save';
+import { allWorldViews, withoutColumns } from '../../save/legacy-save-fixtures';
 import { PieceId, pieceByName } from '../track/catalog';
 import { circuitStatus } from '../track/construction';
-import { GuestState } from '../guests/guest-store';
+import { GuestState, GuestThought, Souvenir } from '../guests/guest-store';
+import { LedgerCategory } from '../economy/ledger';
+import { SHOP_ITEMS, ShopItem } from './shop-items';
 import { PieceMode, TrackNotice, TrackResult } from '../track/track-types';
 import { VehicleState } from '../vehicles/vehicle-store';
 import { StaffKind, spawnStaff } from '../staff/staff-store';
 import { rideTrainSlots } from '../vehicles/ride-trains';
 import {
   GROUND,
+  SMALL_CIRCUIT,
   STATION_X,
   STATION_Y,
   buildCircuit,
@@ -393,6 +397,123 @@ describe('coaster failure handling', () => {
     buildCircuit(sim, rideId, [['station', PieceMode.Normal]]);
     expect(sim.world.feedback.code).toBe(TrackResult.Ok);
     expect(sim.world.track.count[rideId]).toBe(3);
+  });
+});
+
+describe('on-ride photo sales', () => {
+  function photoTrip(camera: boolean, cash: number) {
+    const sim = flatOwnedSim();
+    const rideId = createCoaster(sim, RideType.SteelLoopingCoaster);
+    const layout = SMALL_CIRCUIT.map((piece, index) =>
+      camera && index === 10 ? (['onRidePhoto', PieceMode.Normal] as const) : piece,
+    );
+    buildCircuit(sim, rideId, layout);
+    connectStation(sim, rideId);
+    sim.enqueue({ type: 'setRideStatus', rideId, status: 'test' });
+    run(sim, TEST_RUN_TICKS);
+    expect(isRideTested(sim.world, rideId)).toBe(true);
+
+    queueGuests(sim, rideId, 16);
+    sim.world.guests.cols.cash.fill(cash);
+    sim.world.guests.cols.happiness.fill(200);
+    sim.world.guests.cols.happinessTarget.fill(200);
+    sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
+    const vehicles = sim.world.vehicles.cols;
+    for (let tick = 0; tick < 2000 && vehicles.state[0] !== VehicleState.Running; tick++) {
+      sim.step();
+    }
+    expect(vehicles.state[0]).toBe(VehicleState.Running);
+    expect(vehicles.passengers[0]).toBeGreaterThan(0);
+    return { sim, slot: sim.world.rides.idToSlot[rideId], riders: vehicles.passengers[0] };
+  }
+
+  it('sells at most one photo per guest when a completed trip unloads, including after a save', () => {
+    const wallet = 1000;
+    const { sim, slot, riders } = photoTrip(true, wallet);
+    const restored = flatOwnedSim();
+    Object.assign(restored, { world: deserialize(serialize(sim.world)) });
+    expect(sim.world.economy.monthlyTotals[LedgerCategory.ShopSales]).toBe(0);
+    const repeatOwners = photoTrip(true, wallet).sim;
+    repeatOwners.world.guests.cols.souvenirs.fill(Souvenir.OnRidePhoto);
+    const { guests, economy, rides } = sim.world;
+    let ticks = 0;
+    for (; ticks < 2000 && rides.cols.cyclesCompleted[slot] === 0; ticks++) sim.step();
+    expect(rides.cols.cyclesCompleted[slot]).toBe(1);
+    run(repeatOwners, ticks);
+    expect(repeatOwners.world.economy.monthlyTotals[LedgerCategory.ShopSales]).toBe(0);
+    expect(sim.world.rng.state).toEqual(repeatOwners.world.rng.state);
+    run(sim, 4);
+    run(restored, ticks + 4);
+    expect(hashWorld(restored.world)).toBe(hashWorld(sim.world));
+    let spent = 0;
+    let stock = 0;
+    let buyers = 0;
+    for (let i = 0; i < 16; i++) {
+      const g = guests.cols;
+      const souvenir = g.souvenirs[i] & (Souvenir.OnRidePhoto | Souvenir.DeluxeRidePhoto);
+      if (souvenir === 0) {
+        expect(g.cash[i]).toBe(wallet);
+        continue;
+      }
+      expect([Souvenir.OnRidePhoto, Souvenir.DeluxeRidePhoto]).toContain(souvenir);
+      expect(g.ridesTaken[i]).toBeGreaterThan(0);
+      expect([g.thought0[i], g.thought1[i], g.thought2[i], g.thought3[i]]).toContain(
+        GuestThought.BoughtRidePhoto,
+      );
+      const item =
+        SHOP_ITEMS[
+          souvenir === Souvenir.OnRidePhoto ? ShopItem.OnRidePhoto : ShopItem.DeluxeRidePhoto
+        ];
+      expect(wallet - g.cash[i]).toBe(item.defaultPriceCents);
+      spent += wallet - g.cash[i];
+      stock += item.costCents;
+      buyers++;
+    }
+    expect(buyers).toBeGreaterThan(0);
+    expect(economy.monthlyTotals[LedgerCategory.ShopSales]).toBe(spent);
+    expect(economy.monthlyTotals[LedgerCategory.ShopStock]).toBe(-stock);
+    expect(economy.monthlyTotals[LedgerCategory.RideTickets]).toBe(0);
+    expect(rides.cols.incomeCents[slot]).toBe(spent);
+    expect(rides.cols.guestsServed[slot]).toBe(riders);
+    const saved = deserialize(serialize(sim.world));
+    expect(saved.guests.cols.souvenirs.slice(0, 16)).toEqual(guests.cols.souvenirs.slice(0, 16));
+  });
+
+  it('preserves the captured photo in a save made as the train reaches the exit', () => {
+    const { sim } = photoTrip(true, 1000);
+    for (
+      let tick = 0;
+      tick < 2000 && sim.world.vehicles.cols.state[0] !== VehicleState.Unloading;
+      tick++
+    ) {
+      sim.step();
+    }
+    expect(sim.world.vehicles.cols.state[0]).toBe(VehicleState.Unloading);
+    const bytes = serialize(sim.world);
+    const restored = flatOwnedSim();
+    Object.assign(restored, { world: deserialize(bytes) });
+    run(restored, 100);
+    expect(restored.world.economy.monthlyTotals[LedgerCategory.ShopSales]).toBeGreaterThan(0);
+
+    const legacy = flatOwnedSim();
+    const v46 = withoutColumns(bytes, 46, allWorldViews(sim.world), []);
+    Object.assign(legacy, { world: deserialize(v46) });
+    run(legacy, 100);
+    const slot = legacy.world.rides.idToSlot[legacy.world.rides.slotToId[0]];
+    expect(legacy.world.rides.cols.guestsServed[slot]).toBeGreaterThan(0);
+    expect(legacy.world.economy.monthlyTotals[LedgerCategory.ShopSales]).toBe(0);
+  });
+
+  it.each([
+    { camera: false, cash: 1000, crash: false },
+    { camera: true, cash: 0, crash: false },
+    { camera: true, cash: 1000, crash: true },
+  ])('skips sales with camera=$camera, cash=$cash, crash=$crash', ({ camera, cash, crash }) => {
+    const { sim } = photoTrip(camera, cash);
+    if (crash) sim.world.vehicles.cols.state[0] = VehicleState.Crashed;
+    run(sim, 2000);
+    expect(sim.world.economy.monthlyTotals[LedgerCategory.ShopSales]).toBe(0);
+    expect(sim.world.guests.cols.souvenirs.slice(0, 16).every((bits) => bits === 0)).toBe(true);
   });
 });
 

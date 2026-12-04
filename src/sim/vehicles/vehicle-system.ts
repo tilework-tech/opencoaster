@@ -723,6 +723,17 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     nextSpeed = 0;
   }
 
+  if (!testing && cols.passengers[slot] > 0 && cols.photoCaptured[slot] === 0) {
+    const cameras = track.photoSegments;
+    for (let i = 0; i < cameras.length; i++) {
+      const camera = track.cumulativeLengthsQ8[cameras[i]];
+      if (position <= camera && nextPosition > camera) {
+        cols.photoCaptured[slot] = 1;
+        break;
+      }
+    }
+  }
+
   placeTrain(track, cols, slot, finalSegment, nextPosition);
   cols.trackPos[slot] = nextPosition;
   cols.speed[slot] = nextSpeed;

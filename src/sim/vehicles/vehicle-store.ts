@@ -93,6 +93,8 @@ export const VEHICLE_SCHEMA = {
   spinRate: Int16Array,
   /** Ticks the train has stood on a holding brake. */
   holdTicks: Uint16Array,
+  /** An occupied trip has passed a photo section and can sell a photo at unload. */
+  photoCaptured: Uint8Array,
 } as const;
 
 /** Trailing `VEHICLE_SCHEMA` columns added in save version 40. */

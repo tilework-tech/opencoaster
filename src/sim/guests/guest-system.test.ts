@@ -368,6 +368,22 @@ describe('walking the footpaths', () => {
     expect(w.guests.cols.happiness[slot]).toBeGreaterThan(0);
   });
 
+  it('leaves a rider happier when the selected music fits the ride', () => {
+    function rideWithMusic(style: number): number {
+      const { w, ride } = corridorWithRide();
+      w.rides.cols.musicStyle[ride] = style;
+      const slot = guestAt(w, 2, 5);
+      w.guests.cols.happiness[slot] = 160;
+      w.guests.cols.happinessTarget[slot] = 160;
+      runUntil(w, () => w.guests.cols.state[slot] === GuestState.Riding);
+      runUntil(w, () => w.guests.cols.state[slot] === GuestState.Wandering);
+      expect(w.guests.cols.ridesTaken[slot]).toBe(1);
+      return w.guests.cols.happinessTarget[slot];
+    }
+
+    expect(rideWithMusic(1)).toBeGreaterThan(rideWithMusic(11));
+  });
+
   it('rides for free unless the park charges per ride', () => {
     const { w, ride } = corridorWithRide(1);
     w.rides.cols.price[ride] = 150;

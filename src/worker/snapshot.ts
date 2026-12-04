@@ -47,6 +47,7 @@ import { TILE_UNITS, TRACK_Z_STEP } from '../sim/core/constants';
 import { demolitionRefund } from '../sim/rides/ride-refund';
 import {
   estimatedWaitTicks,
+  getRideExcitement,
   isShopCategory,
   rideQueueCapacity,
 } from '../sim/rides/ride-operations';
@@ -87,6 +88,8 @@ export const enum CarriedItem {
   Map = 16,
   Sunglasses = 32,
   CuddlyToy = 64,
+  OnRidePhoto = 128,
+  DeluxeRidePhoto = 256,
 }
 
 const GUEST_HEADING_SHIFT = 16;
@@ -574,7 +577,7 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.Type] = r.typeId[slot];
   info[o + RideInfo.State] = r.state[slot];
   info[o + RideInfo.Phase] = r.phase[slot];
-  info[o + RideInfo.Excitement] = r.excitement[slot];
+  info[o + RideInfo.Excitement] = getRideExcitement(world, slot);
   info[o + RideInfo.Intensity] = r.intensity[slot];
   info[o + RideInfo.Nausea] = r.nausea[slot];
   info[o + RideInfo.QueueLength] = world.rideLines.queued[slot];
@@ -668,6 +671,8 @@ function carriedItems(world: World, slot: number): number {
     ((g.souvenirs[slot] & Souvenir.TShirt) !== 0 ? CarriedItem.TShirt : 0) |
     ((g.souvenirs[slot] & Souvenir.Sunglasses) !== 0 ? CarriedItem.Sunglasses : 0) |
     ((g.souvenirs[slot] & Souvenir.CuddlyToy) !== 0 ? CarriedItem.CuddlyToy : 0) |
+    ((g.souvenirs[slot] & Souvenir.OnRidePhoto) !== 0 ? CarriedItem.OnRidePhoto : 0) |
+    ((g.souvenirs[slot] & Souvenir.DeluxeRidePhoto) !== 0 ? CarriedItem.DeluxeRidePhoto : 0) |
     (world.umbrellas[world.guests.slotToId[slot]] === 1 ? CarriedItem.Umbrella : 0) |
     (g.hasMap[slot] === 1 ? CarriedItem.Map : 0)
   );
