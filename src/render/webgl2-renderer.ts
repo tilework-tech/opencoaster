@@ -1220,14 +1220,7 @@ export class WebGL2Renderer implements Renderer {
         coasterSprites ? (word) => this.coasterScene.drawsRide(word >>> 16) : undefined,
       );
       this.appendStaff(snapshot.staff, snapshot.tick, map, camera, viewportWidth, viewportHeight);
-      this.appendAnimals(
-        snapshot.animals,
-        snapshot.tick,
-        map,
-        camera,
-        viewportWidth,
-        viewportHeight,
-      );
+      this.appendAnimals(snapshot, map, camera, viewportWidth, viewportHeight);
       this.appendGuests(snapshot.guests, snapshot.tick, map, camera, viewportWidth, viewportHeight);
     }
     this.uploadInPainterOrder();
@@ -3294,15 +3287,15 @@ export class WebGL2Renderer implements Renderer {
   }
 
   private appendAnimals(
-    layer: SnapshotLayer,
-    tick: number,
+    snapshot: Snapshot,
     map: MapData,
     camera: Camera,
     viewportWidth: number,
     viewportHeight: number,
   ): void {
+    const { animals: layer, tick, animalIds } = snapshot;
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
-      const sprite = animalSprite(layer.data[offset + 3], tick, camera.rotation);
+      const sprite = animalSprite(layer.data[offset + 3], tick, camera.rotation, animalIds[i]);
       if (!sprite) continue;
       const frame = spritePages.resolve(sprite.slice(0, sprite.lastIndexOf('#')))?.frames[0];
       if (!frame) continue;

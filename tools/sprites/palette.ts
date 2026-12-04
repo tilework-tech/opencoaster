@@ -26,6 +26,10 @@ const RAMPS: Record<string, readonly string[]> = {
   skin: ['#8a5a3c', '#b07650', '#d49a72', '#efbf9a', '#ffdcc0'],
   gloom: ['#0c0908', '#14100e', '#1d1713', '#2a1f19'],
   grass: ['#2f5a24', '#3d7030', '#4f8a3c', '#64a24a', '#7fbd5e'],
+  'animal-gold': ['#694024', '#976237', '#c59152', '#e3b56f', '#f6d692'],
+  'animal-chestnut': ['#382421', '#59392d', '#805137', '#a96f47', '#cf955c'],
+  'animal-slate': ['#242633', '#3c4252', '#596374', '#7f8999', '#a7b0ba'],
+  'animal-ivory': ['#988378', '#b6a698', '#d8c9b6', '#eee2ce', '#fff3de'],
 };
 
 /** Eight water colours forming one closed palette-cycle loop (ping-pong through five blues). */

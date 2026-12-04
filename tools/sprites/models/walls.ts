@@ -229,6 +229,13 @@ export function wallMesh(style: WallStyle, edge: number, slopeMask: number): Mes
   return woodenMesh(a, b);
 }
 
+const ZOO_STEEL = material(ramp('steel'));
+const ZOO_ZINC = material(ramp('steel'), { levelBias: 1 });
+const ZOO_IRON = material(ramp('animal-slate'), { levelBias: -1 });
+const GLASS_EDGE = material(ramp('foam'), { levelBias: 1 });
+const INSULATOR = material(ramp('animal-ivory'), { levelBias: 1 });
+const LATCH = material(ramp('animal-gold'), { levelBias: 1 });
+
 /** Keeper gates share their post spacing with the barrier run. An open leaf swings inward. */
 export function zooWallMesh(style: string, edge: number, slopeMask: number): Mesh {
   const [a, b] = edgeEnds(edge, slopeMask);
@@ -236,26 +243,31 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
   const postB = lerp(a, b, 0.94);
   const solid = style === 'barrier-concrete';
   const glass = style === 'barrier-glass';
+  const chain = style === 'barrier-chain-link';
+  const electric = style === 'barrier-electric';
+  const wooden = style === 'barrier-wood';
+  const decorative = style === 'barrier-decorative-rail';
   const gate = style.startsWith('keeper-gate-');
   const broken = style === 'broken-barrier';
   const height =
-    solid || style === 'barrier-electric'
-      ? 0.55
-      : gate || glass || style === 'barrier-chain-link'
-        ? 0.45
-        : style === 'barrier-decorative-rail' || broken
-          ? 0.19
-          : 0.33;
-  const posts = style === 'barrier-wood' || broken ? TIMBER : material(ramp('stone'));
-  const rails = style === 'barrier-wood' || broken ? WOOD : material(ramp('steel'));
+    solid || electric ? 0.55 : gate || glass || chain ? 0.45 : decorative || broken ? 0.19 : 0.33;
+  const posts = wooden || broken ? TIMBER : ZOO_STEEL;
+  const rails = wooden || broken ? WOOD : decorative ? ZOO_IRON : ZOO_STEEL;
   const up = ([x, y, z]: Point, rise: number): Point => [x, y, z + rise];
-  const mesh = [
-    ...beam(postA, up(postA, height + 0.03), 0.055, posts),
-    ...beam(postB, up(postB, height + 0.03), 0.055, posts),
-  ];
+  const mesh: Mesh = [];
+  for (const post of [postA, postB]) {
+    mesh.push(
+      ...beam(post, up(post, height + 0.017), wooden ? 0.079 : 0.055, posts),
+      ...beam(post, up(post, 0.05), 0.093, wooden ? WOOD : ZOO_IRON),
+      ...beam(up(post, height), up(post, height + 0.03), 0.08, wooden ? WOOD : ZOO_ZINC),
+    );
+  }
   if (broken) {
-    mesh.push(...beam(up(postA, 0.05), lerp(a, b, 0.35), 0.025, rails));
-    mesh.push(...beam(up(postB, 0.08), lerp(b, a, 0.28), 0.025, rails));
+    mesh.push(
+      ...beam(up(postA, 0.09), lerp(a, b, 0.36), 0.04, rails),
+      ...beam(up(postB, 0.07), lerp(b, a, 0.31), 0.036, rails),
+      ...beam(up(postA, 0.145), up(lerp(a, b, 0.22), 0.095), 0.023, TIMBER),
+    );
     return mesh;
   }
   if (solid) {
@@ -267,9 +279,15 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
           edge,
           start,
           end,
-          0.045,
-          height,
-          blockwork(Math.min(start[2], end[2]) * PHYSICAL_Z, 0.11, 7),
+          0.048,
+          height - 0.04,
+          blockwork(Math.min(start[2], end[2]) * PHYSICAL_Z, 0.102, 7),
+        ),
+        ...translateMesh(
+          segmentBox(edge, start, end, 0.064, 0.045, material(BLOCKS, { levelBias: 1 })),
+          0,
+          0,
+          height - 0.047,
         ),
       );
     }
@@ -281,18 +299,61 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
   const end: Point = open
     ? [postA[0] + (edge % 2 === 0 ? inward : 0), postA[1] + (edge % 2 === 1 ? inward : 0), postA[2]]
     : postB;
-  const levels = glass ? [0.09, height] : [height * 0.34, height * 0.78];
-  for (const z of levels) mesh.push(...beam(up(postA, z), up(end, z), 0.027, rails));
+  const lower = glass ? 0.07 : height * 0.29;
+  const upper = glass || chain ? height - 0.02 : height * 0.81;
+  const along = (fraction: number, rise: number): Point => up(lerp(postA, end, fraction), rise);
+  for (const z of [lower, upper])
+    mesh.push(...beam(up(postA, z), up(end, z), wooden ? 0.049 : 0.032, rails));
   if (gate) {
-    mesh.push(...beam(up(postA, levels[0]), up(end, levels[1]), 0.027, TIMBER));
-    mesh.push(...beam(up(end, 0.07), up(end, height), 0.034, TIMBER));
-  } else if (glass || style === 'barrier-chain-link' || style === 'barrier-electric') {
-    const meshMaterial = glass ? material(ramp('foam')) : rails;
-    const steps = glass ? 3 : 7;
-    for (let step = 1; step <= steps; step++) {
-      const point = lerp(postA, end, step / (steps + 1));
-      mesh.push(...beam(up(point, levels[0]), up(point, levels[1]), 0.014, meshMaterial));
+    mesh.push(
+      ...beam(up(postA, lower), up(end, upper), 0.033, ZOO_ZINC),
+      ...beam(up(end, lower - 0.05), up(end, height), 0.039, ZOO_IRON),
+      ...beam(along(0.85, upper - 0.055), along(1, upper - 0.055), 0.046, LATCH),
+    );
+    for (const rise of [lower, upper])
+      mesh.push(...beam(up(postA, rise - 0.027), up(postA, rise + 0.027), 0.087, ZOO_IRON));
+  } else if (chain) {
+    const sections = 10;
+    const middle = (lower + upper) / 2;
+    // Staggered diagonals leave a readable open lattice behind the stronger frame.
+    for (let i = 0; i < sections; i++) {
+      const left = i / sections;
+      const right = (i + 1) / sections;
+      mesh.push(
+        ...beam(along(left, lower), along(right, middle), 0.015, ZOO_ZINC),
+        ...beam(along(right, lower), along(left, middle), 0.015, rails),
+        ...beam(along(left, middle), along(right, upper), 0.015, rails),
+        ...beam(along(right, middle), along(left, upper), 0.015, ZOO_ZINC),
+      );
     }
+  } else if (glass) {
+    for (const segment of [0.022, 0.49, 0.51, 0.978])
+      mesh.push(...beam(along(segment, lower), along(segment, upper), 0.019, GLASS_EDGE));
+    for (const segment of [0.18, 0.66])
+      mesh.push(
+        ...beam(
+          along(segment, upper - 0.14),
+          along(segment + 0.13, upper - 0.049),
+          0.016,
+          GLASS_EDGE,
+        ),
+      );
+  } else if (electric) {
+    for (const rise of [0.105, 0.2, 0.31, 0.48]) {
+      mesh.push(...beam(up(postA, rise), up(postB, rise), 0.018, ZOO_ZINC));
+      for (const post of [postA, postB])
+        mesh.push(...beam(up(post, rise - 0.015), up(post, rise + 0.015), 0.094, INSULATOR));
+    }
+    mesh.push(...beam(along(0.39, 0.37), along(0.6, 0.37), 0.073, LATCH));
+  } else if (decorative) {
+    for (let i = 1; i < 8; i++)
+      mesh.push(...beam(along(i / 8, lower), along(i / 8, height), 0.022, rails));
+  } else if (wooden) {
+    mesh.push(...beam(along(0.5, 0.02), along(0.5, upper + 0.027), 0.06, posts));
+    for (const segment of [0.045, 0.5, 0.955])
+      mesh.push(
+        ...beam(along(segment, upper - 0.025), along(segment, upper + 0.025), 0.085, LATCH),
+      );
   }
   return mesh;
 }
