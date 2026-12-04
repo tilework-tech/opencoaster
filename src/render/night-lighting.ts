@@ -1,103 +1,158 @@
-import { PATH_ADDITION_BROKEN, PathFlag } from '../sim/map/tile-map';
+import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { TICKS_PER_MONTH } from '../sim/economy/calendar';
-import { TILE_UNITS } from '../sim/core/constants';
+import { DIR_DX, DIR_DY, PATH_ADDITION_BROKEN, PathFlag } from '../sim/map/tile-map';
+import { RideState } from '../sim/rides/ride-store';
+import { RIDE_CATALOG } from '../sim/rides/ride-types';
+import type { RideType } from '../sim/rides/ride-types';
+import { PIECES_BY_ID } from '../sim/track/catalog';
+import { PieceFlag } from '../sim/track/track-types';
+import { WeatherKind } from '../sim/weather/weather';
+import { RIDE_INFO_STRIDE, RideInfo, SNAPSHOT_STRIDE } from '../worker/snapshot';
+import type { Snapshot } from '../worker/snapshot';
+import { trackPieceType } from '../worker/track-metadata';
 import { pathAdditionPlacements } from './ground-anchor';
 import { project } from './projection';
 import type { Camera, MapData } from './renderer';
 
-/** Hour of the in-game day at which each day begins. */
-const DAY_START_HOUR = 8;
-/** Darkness at or above which path lamps are lit. Darkness only rises through dusk and falls through dawn. */
-export const LAMP_ON_DARKNESS = 0.5;
+/** One lighting cycle spans 36 in-game calendar days, about eight minutes at 1× speed. */
+export const TICKS_PER_NIGHT_CYCLE = (TICKS_PER_MONTH * 36) / 31;
 
-/** World-pixel radii of a lamp's light pool on the ground; the pool is an isometric ellipse. */
-export const POOL_RADIUS_X = 36;
-export const POOL_RADIUS_Y = 18;
-/** World pixels from a lamp's ground point up to its lamp head. */
-export const LAMP_HEAD_HEIGHT = 22;
-/** Edge length, in world pixels, of the bright core and of the halo around a lit lamp head. */
-export const LAMP_HEAD_CORE = 2;
-export const LAMP_HEAD_HALO = 5;
-/** Light pool rings from the centre outwards: ring edge as a fraction of the radius, and brightness. */
-export const POOL_BANDS: ReadonlyArray<readonly [number, number]> = [
-  [0.35, 0.34],
-  [0.6, 0.24],
-  [0.8, 0.15],
-  [1, 0.07],
+export type Rgb = readonly [number, number, number];
+
+export interface Atmosphere {
+  sky: Rgb;
+  tint: Rgb;
+  light: number;
+}
+
+const CLASSIC_SKY = [16, 21, 27] as const;
+const DAY_TINT = [255, 255, 255] as const;
+const NIGHT_SKY = [24, 32, 60] as const;
+const NIGHT_TINT = [164, 178, 224] as const;
+const DAY_SKY = [48, 68, 84] as const;
+const DAY = { sky: CLASSIC_SKY, tint: DAY_TINT, light: 0 };
+const PHASES: readonly (Atmosphere & { hour: number })[] = [
+  { hour: 0, sky: NIGHT_SKY, tint: NIGHT_TINT, light: 1 },
+  { hour: 4, sky: NIGHT_SKY, tint: NIGHT_TINT, light: 1 },
+  { hour: 6.5, sky: [113, 87, 82], tint: [248, 219, 197], light: 0.14 },
+  { hour: 8, sky: [63, 83, 101], tint: [255, 249, 233], light: 0 },
+  { hour: 12, sky: DAY_SKY, tint: DAY_TINT, light: 0 },
+  { hour: 16, sky: DAY_SKY, tint: DAY_TINT, light: 0 },
+  { hour: 18.5, sky: [125, 71, 83], tint: [248, 202, 173], light: 0.56 },
+  { hour: 21, sky: NIGHT_SKY, tint: NIGHT_TINT, light: 1 },
+  { hour: 24, sky: NIGHT_SKY, tint: NIGHT_TINT, light: 1 },
 ];
-export const LAMP_LIGHT_COLOUR: readonly [number, number, number] = [255, 190, 100];
-export const LAMP_HEAD_COLOUR: readonly [number, number, number] = [255, 236, 170];
-const NIGHT_TINT: readonly [number, number, number] = [164, 178, 224];
+const WEATHER_TINT: readonly Rgb[] = [DAY_TINT, [232, 239, 248], [216, 229, 242], [194, 208, 228]];
 
-function smoothstep(from: number, to: number, value: number): number {
-  const t = Math.max(0, Math.min(1, (value - from) / (to - from)));
-  return t * t * (3 - 2 * t);
+function interpolateRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-/** Number of in-game calendar days in one lighting cycle. */
-const DAYS_PER_CYCLE = 36;
-/** March has 31 calendar days, matching the tick span used by `gameDate`. */
-export const TICKS_PER_NIGHT_CYCLE = (TICKS_PER_MONTH * DAYS_PER_CYCLE) / 31;
-
-/** Hour of day, 0 to 24, derived from the simulation tick without adding saved state. */
-function hourOfDay(tick: number): number {
-  const progress = (tick % TICKS_PER_NIGHT_CYCLE) / TICKS_PER_NIGHT_CYCLE;
-  return (DAY_START_HOUR + progress * 24) % 24;
+/** Uses snapshot time for lighting and snapshot weather for the overcast wash. */
+export function atmosphereAt(
+  tick: number,
+  weather: number,
+  cycle: boolean,
+  reducedMotion: boolean,
+): Atmosphere {
+  let phase: Atmosphere = DAY;
+  if (cycle && !reducedMotion) {
+    const hour = (8 + ((tick % TICKS_PER_NIGHT_CYCLE) / TICKS_PER_NIGHT_CYCLE) * 24) % 24;
+    const end = PHASES.findIndex(({ hour: boundary }) => boundary > hour);
+    const next = PHASES[end]!;
+    const prev = PHASES[end - 1]!;
+    const t = (hour - prev.hour) / (next.hour - prev.hour);
+    const eased = t * t * (3 - 2 * t);
+    phase = {
+      sky: interpolateRgb(prev.sky, next.sky, eased),
+      tint: interpolateRgb(prev.tint, next.tint, eased),
+      light: prev.light + (next.light - prev.light) * eased,
+    };
+  }
+  const weatherTint = WEATHER_TINT[weather] ?? WEATHER_TINT[WeatherKind.Sunny]!;
+  if (weatherTint === DAY_TINT) return phase;
+  return {
+    ...phase,
+    tint: [
+      (phase.tint[0] * weatherTint[0]) / 255,
+      (phase.tint[1] * weatherTint[1]) / 255,
+      (phase.tint[2] * weatherTint[2]) / 255,
+    ],
+  };
 }
 
-/** 0 in full daylight, 1 at night, easing through dusk (18:00-20:00) and dawn (05:00-07:00). */
-export function darknessAt(tick: number): number {
-  const hour = hourOfDay(tick);
-  return hour >= 12 ? smoothstep(18, 20, hour) : 1 - smoothstep(5, 7, hour);
+/** A single low-contrast pulse with a long rest between flashes. */
+export function lightningAt(stormMs: number, reducedMotion: boolean): number {
+  const elapsed = (stormMs % 11_000) - 7700;
+  if (reducedMotion || elapsed <= 0 || elapsed >= 380) return 0;
+  const progress = elapsed / 380;
+  return 0.14 * (progress < 0.18 ? progress / 0.18 : (1 - progress) / 0.82) ** 2;
 }
 
-export function lampsLit(darkness: number): boolean {
-  return darkness >= LAMP_ON_DARKNESS;
-}
+export const POOL_RADIUS_X = 44;
+export const POOL_RADIUS_Y = 22;
+export const LAMP_HEAD_HEIGHT = 22;
+export const LAMP_HEAD_HALO = 11;
+export const LAMP_LIGHT_COLOUR = [255, 176, 86] as const;
+export const LAMP_HEAD_COLOUR = [255, 227, 153] as const;
+export const LIGHT_STRIDE = 3;
 
-/** Colour that multiplies the finished scene; white in daylight, a dim blue at night. */
-export function ambientTint(darkness: number): [number, number, number] {
-  return [
-    Math.round(255 + (NIGHT_TINT[0] - 255) * darkness),
-    Math.round(255 + (NIGHT_TINT[1] - 255) * darkness),
-    Math.round(255 + (NIGHT_TINT[2] - 255) * darkness),
-  ];
-}
+/** Viewport position in CSS pixels and glow height in world pixels, reused across frames. */
+export class ParkLightBuffer {
+  data = new Float32Array(256 * LIGHT_STRIDE);
+  readonly openTrackRides = new Set<number>();
 
-/** Ground points of lit lamps in viewport pixels, two floats per lamp; reused across frames. */
-export class LampLightBuffer {
-  data = new Float32Array(512);
-
-  push(count: number, x: number, y: number): void {
-    if ((count + 1) * 2 > this.data.length) {
+  push(count: number, x: number, y: number, headHeight = LAMP_HEAD_HEIGHT): void {
+    const at = count * LIGHT_STRIDE;
+    if (at + LIGHT_STRIDE > this.data.length) {
       const grown = new Float32Array(this.data.length * 2);
       grown.set(this.data);
       this.data = grown;
     }
-    this.data[count * 2] = x;
-    this.data[count * 2 + 1] = y;
+    this.data[at] = x;
+    this.data[at + 1] = y;
+    this.data[at + 2] = headHeight;
   }
 }
 
 const projected = new Float64Array(2);
 
-/**
- * Fills `lights` with the viewport position of every intact lamp that could light the view and
- * returns how many there are. Vandalised lamps are skipped, so they stay dark.
- */
+function lightProjector(
+  map: MapData,
+  camera: Camera,
+  width: number,
+  height: number,
+  lights: ParkLightBuffer,
+  count = 0,
+) {
+  const marginX = POOL_RADIUS_X * camera.zoom;
+  const marginY = (POOL_RADIUS_Y + LAMP_HEAD_HEIGHT) * camera.zoom;
+  return {
+    add(x: number, y: number, z: number, headHeight: number) {
+      project(x, y, z, map.width, map.height, camera.rotation, projected);
+      const px = (projected[0]! - camera.x) * camera.zoom + width / 2;
+      const py = (projected[1]! - camera.y) * camera.zoom + height / 2;
+      if (px < -marginX || px > width + marginX || py < -marginY || py > height + marginY) return;
+      lights.push(count++, px, py, headHeight);
+    },
+    get count() {
+      return count;
+    },
+  };
+}
+
+/** Projects intact path lamps at the same path-edge positions as their sprites. */
 export function collectLitLamps(
   map: MapData,
   camera: Camera,
   viewportWidth: number,
   viewportHeight: number,
-  lights: LampLightBuffer,
+  lights: ParkLightBuffer,
 ): number {
   const paths = map.pathElements;
   if (!paths) return 0;
   const count = Math.min(map.pathCount ?? 0, paths.length / 6);
-  const marginX = POOL_RADIUS_X * camera.zoom;
-  const marginY = (POOL_RADIUS_Y + LAMP_HEAD_HEIGHT) * camera.zoom;
-  let lit = 0;
+  const draw = lightProjector(map, camera, viewportWidth, viewportHeight, lights);
   for (let i = 0; i < count; i++) {
     const o = i * 6;
     const flags = paths[o + 3]!;
@@ -105,22 +160,81 @@ export function collectLitLamps(
     const baseHeight = paths[o + 2]!;
     const worldX = paths[o]! * TILE_UNITS + TILE_UNITS / 2;
     const worldY = paths[o + 1]! * TILE_UNITS + TILE_UNITS / 2;
-    for (const placement of pathAdditionPlacements(flags, baseHeight)) {
-      project(
-        worldX + placement.x,
-        worldY + placement.y,
-        placement.groundZ,
-        map.width,
-        map.height,
-        camera.rotation,
-        projected,
+    for (const placement of pathAdditionPlacements(flags, baseHeight))
+      draw.add(worldX + placement.x, worldY + placement.y, placement.groundZ, LAMP_HEAD_HEIGHT);
+  }
+  return draw.count;
+}
+
+/** Adds open stalls, boarding huts and track station pieces to the intact path lamps. */
+export function collectParkLights(
+  snapshot: Snapshot,
+  map: MapData,
+  camera: Camera,
+  width: number,
+  height: number,
+  lights: ParkLightBuffer,
+): number {
+  const draw = lightProjector(
+    map,
+    camera,
+    width,
+    height,
+    lights,
+    collectLitLamps(map, camera, width, height, lights),
+  );
+  const trackRides = lights.openTrackRides;
+  trackRides.clear();
+  const info = snapshot.rideInfo;
+  for (let i = 0; i < snapshot.rides.count; i++) {
+    const o = i * RIDE_INFO_STRIDE;
+    if (info[o + RideInfo.State] !== RideState.Open) continue;
+    const definition = RIDE_CATALOG[info[o + RideInfo.Type] as RideType];
+    if (!definition) continue;
+    const hasServiceFront =
+      definition.category === 'stall' ||
+      definition.category === 'shop' ||
+      definition.category === 'facility';
+    if (definition.usesTrack) trackRides.add(info[o + RideInfo.Id]!);
+    if (hasServiceFront) {
+      const dir = info[o + RideInfo.Dir]! & 3;
+      const x = info[o + RideInfo.RideX]!;
+      const y = info[o + RideInfo.RideY]!;
+      if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
+      draw.add(
+        (x + 0.5) * TILE_UNITS + DIR_DX[dir]! * 96,
+        (y + 0.5) * TILE_UNITS + DIR_DY[dir]! * 96,
+        info[o + RideInfo.BaseLevel]! * Z_STEP,
+        17,
       );
-      const x = (projected[0]! - camera.x) * camera.zoom + viewportWidth / 2;
-      const y = (projected[1]! - camera.y) * camera.zoom + viewportHeight / 2;
-      if (x < -marginX || x > viewportWidth + marginX) continue;
-      if (y < -marginY || y > viewportHeight + marginY) continue;
-      lights.push(lit++, x, y);
+    } else if (!definition.usesTrack) {
+      const x = info[o + RideInfo.EntranceX]!;
+      const y = info[o + RideInfo.EntranceY]!;
+      if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
+      draw.add(
+        (x + 0.5) * TILE_UNITS,
+        (y + 0.5) * TILE_UNITS,
+        map.heights[y * map.width + x]! * Z_STEP,
+        15,
+      );
     }
   }
-  return lit;
+  if (trackRides.size > 0) {
+    for (let i = 0; i < snapshot.tracks.count; i++) {
+      const at = i * SNAPSHOT_STRIDE;
+      const tracks = snapshot.tracks.data;
+      const word = tracks[at + 3]!;
+      if (
+        !trackRides.has(word >>> 16) ||
+        !((PIECES_BY_ID[trackPieceType(word)]?.flags ?? 0) & PieceFlag.Station)
+      )
+        continue;
+      const x = tracks[at]!;
+      const y = tracks[at + 1]!;
+      const z = tracks[at + 2]!;
+      const tile = Math.floor(y / TILE_UNITS) * map.width + Math.floor(x / TILE_UNITS);
+      if (z >= (map.heights[tile] ?? 0) * Z_STEP) draw.add(x, y, z, 12);
+    }
+  }
+  return draw.count;
 }

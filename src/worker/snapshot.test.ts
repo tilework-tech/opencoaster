@@ -8,6 +8,7 @@ import { createCoaster, buildCircuit, flatOwnedSim } from '../sim/rides/coaster-
 import { FeedbackDomain } from '../sim/core/feedback';
 import { RidePhase, RideState } from '../sim/rides/ride-store';
 import { GuestState, Souvenir } from '../sim/guests/guest-store';
+import { WeatherKind } from '../sim/weather/weather';
 import { guestSystem } from '../sim/guests/guest-system';
 import { deserialize, serialize } from '../save/save';
 import { flatWorld, guestAt, layPath, openRide, row } from '../sim/integration/fixtures';
@@ -32,11 +33,34 @@ import {
   STAFF_STAT_STRIDE,
   createSnapshot,
   decodeCursor,
+  guestRowDrawnItems,
   snapshotBuffers,
   writeSnapshot,
 } from './snapshot';
 
 describe('render snapshot', () => {
+  it('only draws an owned umbrella in rain or storms', () => {
+    const world = flatWorld();
+    layPath(world, [[4, 5]]);
+    const owner = guestAt(world, 4, 5);
+    guestAt(world, 4, 5);
+    world.umbrellas[world.guests.slotToId[owner]!] = 1;
+    const snapshot = createSnapshot({ guests: 2, staff: 0, vehicles: 0, litter: 0 });
+    for (const weather of [
+      WeatherKind.Sunny,
+      WeatherKind.Cloudy,
+      WeatherKind.Rain,
+      WeatherKind.Storm,
+    ]) {
+      world.weather.kind = weather;
+      writeSnapshot(world, snapshot);
+      expect(guestRowDrawnItems(snapshot.guests.data[3]!)).toBe(
+        weather >= WeatherKind.Rain ? 4 : 0,
+      );
+      expect(guestRowDrawnItems(snapshot.guests.data[7]!)).toBe(0);
+    }
+  });
+
   it('publishes the released balloon at the gate until it expires, and leaves it out of saves', () => {
     const world = flatWorld();
     layPath(world, [[4, 5]]);

@@ -23,6 +23,7 @@ type DrawFn = (
   rotation: Rot,
   zoom: number,
   lit: boolean,
+  weather?: number,
 ) => HTMLCanvasElement;
 type CaptureFn = (b: Backend, hour: number, rotation: number) => string;
 type TimeFn = (
@@ -37,7 +38,7 @@ const BACKENDS = ['webgl2', 'canvas2d'] as const;
 test('Canvas2D lamp lighting follows lamps as their positions change', async ({ page }) => {
   await page.goto('/');
   const colors = await page.evaluate(async () => {
-    const [{ CanvasNightPass }, { LampLightBuffer }] = await Promise.all([
+    const [{ CanvasNightPass }, { ParkLightBuffer, atmosphereAt }] = await Promise.all([
       import('../src/render/night-pass-canvas'),
       import('../src/render/night-lighting'),
     ]);
@@ -46,13 +47,13 @@ test('Canvas2D lamp lighting follows lamps as their positions change', async ({ 
     canvas.height = 64;
     const ctx = canvas.getContext('2d')!;
     const pass = new CanvasNightPass();
-    const lights = new LampLightBuffer();
+    const lights = new ParkLightBuffer();
     lights.push(0, 32, 32);
     const draw = () => {
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      pass.draw(ctx, 1, lights, 1, 1, 1);
+      pass.draw(ctx, { ...atmosphereAt(0, 0, false, false), light: 1 }, lights, 1, 1, 1);
     };
     const brightnessAt = (x: number) => {
       const [r, g, b] = ctx.getImageData(x, 32, 1, 1).data;
@@ -192,15 +193,16 @@ async function setUp(
       const lamps = { broken, total: ROWS.length * (LAST - FIRST + 1) * 2 };
       (window as unknown as { __night: unknown }).__night = {
         lamps,
-        darkness: (hour: number) => lighting.darknessAt(tickAt(hour)),
         draw(
           backend: 'webgl2' | 'canvas2d',
           hour: number,
           rotation: 0 | 1 | 2 | 3,
           zoom: number,
           lit: boolean,
+          weather = 0,
         ) {
           snapshot.tick = tickAt(hour);
+          snapshot.weather.kind = weather;
           const { renderer, canvas } = backends[backend];
           const at = centre(rotation);
           renderer.draw(snapshot, {
@@ -268,64 +270,38 @@ for (const backend of BACKENDS) {
   test(`night and weather remain readable together: ${backend}`, async ({ page }) => {
     test.setTimeout(120_000);
     await setUp(page, backend, ['people', 'world']);
-    const overlays = await page.evaluate(() => {
-      const overlay = document.createElement('div');
-      overlay.className = 'weather-overlay weather-sunny';
-      overlay.style.zIndex = '1000001';
-      document.body.append(overlay);
-      return ['sunny', 'rain', 'storm'] as const;
-    });
     const brightness: Record<string, number> = {};
     const pathAndGuestBrightness: Record<string, number> = {};
-    for (const weather of overlays) {
-      await page.evaluate(
-        ([b, h, state]) => {
-          (window as unknown as { __night: { draw: DrawFn } }).__night.draw(b, h, 0, 1, true);
-          const overlay = document.querySelector('.weather-overlay')!;
-          overlay.className = `weather-overlay weather-${state}`;
-        },
-        [backend, 12, weather] as const,
-      );
-      const screenshot = await page.screenshot({
-        clip: { x: 0, y: 0, width: CELL.width, height: CELL.height },
-        animations: 'disabled',
-      });
-      brightness[`${weather}-day`] =
-        (await sharp(screenshot).stats()).channels
-          .slice(0, 3)
-          .reduce((sum, channel) => sum + channel.mean, 0) / 3;
-      pathAndGuestBrightness[`${weather}-day`] =
-        (
-          await sharp(screenshot).extract({ left: 376, top: 128, width: 56, height: 64 }).stats()
-        ).channels
-          .slice(0, 3)
-          .reduce((sum, channel) => sum + channel.mean, 0) / 3;
+    for (const [time, hour] of [
+      ['day', 12],
+      ['night', 0],
+    ] as const) {
+      for (const [weather, kind] of [
+        ['sunny', 0],
+        ['rain', 2],
+        ['storm', 3],
+      ] as const) {
+        const url = await page.evaluate(
+          ([b, h, w]) =>
+            (window as unknown as { __night: { draw: DrawFn } }).__night
+              .draw(b, h, 0, 1, true, w)
+              .toDataURL(),
+          [backend, hour, kind] as const,
+        );
+        const png = Buffer.from(url.split(',')[1]!, 'base64');
+        const mean = (channels: readonly { mean: number }[]) =>
+          channels.slice(0, 3).reduce((sum, channel) => sum + channel.mean, 0) / 3;
+        brightness[`${weather}-${time}`] = mean((await sharp(png).stats()).channels);
+        const patch = await sharp(png)
+          .extract({ left: 376, top: 128, width: 56, height: 64 })
+          .png()
+          .toBuffer();
+        pathAndGuestBrightness[`${weather}-${time}`] = mean((await sharp(patch).stats()).channels);
+      }
     }
-    for (const weather of ['sunny', 'rain', 'storm'] as const) {
-      await page.evaluate(
-        ([b, state]) => {
-          (window as unknown as { __night: { draw: DrawFn } }).__night.draw(b, 0, 0, 1, true);
-          document.querySelector('.weather-overlay')!.className =
-            `weather-overlay weather-${state}`;
-        },
-        [backend, weather] as const,
-      );
-      const screenshot = await page.screenshot({
-        clip: { x: 0, y: 0, width: CELL.width, height: CELL.height },
-        animations: 'disabled',
-      });
-      brightness[`${weather}-night`] =
-        (await sharp(screenshot).stats()).channels
-          .slice(0, 3)
-          .reduce((sum, channel) => sum + channel.mean, 0) / 3;
-      pathAndGuestBrightness[`${weather}-night`] =
-        (
-          await sharp(screenshot).extract({ left: 376, top: 128, width: 56, height: 64 }).stats()
-        ).channels
-          .slice(0, 3)
-          .reduce((sum, channel) => sum + channel.mean, 0) / 3;
-    }
-    expect(brightness['rain-day']!).toBeGreaterThan(brightness['sunny-day']! * 0.88);
+    expect(brightness['storm-day']!).toBeLessThan(brightness['rain-day']!);
+    expect(brightness['rain-day']!).toBeLessThan(brightness['sunny-day']!);
+    expect(brightness['rain-day']!).toBeGreaterThan(brightness['sunny-day']! * 0.84);
     expect(brightness['sunny-night']!).toBeGreaterThan(brightness['sunny-day']! * 0.55);
     expect(brightness['rain-night']!).toBeGreaterThan(brightness['sunny-day']! * 0.55);
     expect(brightness['storm-night']!).toBeGreaterThan(brightness['sunny-day']! * 0.5);

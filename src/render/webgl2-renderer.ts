@@ -108,7 +108,8 @@ import { anchorKey, rotatedPositionSum } from './depth-key';
 import { buildObjectPickTargets, pickTopmostObject } from '../input/object-picking';
 import type { ObjectPickTarget } from '../input/object-picking';
 import type { Rotation } from './projection';
-import { LampLightBuffer, collectLitLamps, darknessAt, lampsLit } from './night-lighting';
+import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
+import type { Rgb } from './night-lighting';
 import { WebGLNightPass } from './night-pass-webgl';
 import {
   pathElementSprite,
@@ -692,14 +693,18 @@ precision highp float;
 in vec2 vUv;
 uniform sampler2D uGround;
 uniform float uIdMode;
+uniform vec3 uSky;
 out vec4 outColor;
 ${encodeObjectIdSource}
 void main() {
   outColor = texture(uGround, vUv);
+  vec3 background = vec3(${BACKGROUND.slice(0, 3).map(glslFloat).join(', ')});
+  bool isBackground = all(lessThan(abs(outColor.rgb - background), vec3(0.5 / 255.0)));
   if (uIdMode > 0.5) {
-    vec3 background = vec3(${BACKGROUND.slice(0, 3).map(glslFloat).join(', ')});
-    if (all(lessThan(abs(outColor.rgb - background), vec3(0.5 / 255.0)))) discard;
+    if (isBackground) discard;
     outColor = encodeObjectId(${glslFloat(GROUND_OBJECT_ID)});
+  } else if (isBackground) {
+    outColor.rgb = uSky;
   }
 }`;
 
@@ -797,6 +802,7 @@ export class WebGL2Renderer implements Renderer {
     camera: WebGLUniformLocation | null;
     zoom: WebGLUniformLocation | null;
     idMode: WebGLUniformLocation | null;
+    sky: WebGLUniformLocation | null;
   } | null = null;
   private groundFramebuffer: WebGLFramebuffer | null = null;
   private readonly viewportTargets = new Map<string, ViewportTarget>();
@@ -825,7 +831,7 @@ export class WebGL2Renderer implements Renderer {
   private gridlinesActive = false;
   private dpr = 1;
   private nightPass: WebGLNightPass | null = null;
-  private readonly lampLights = new LampLightBuffer();
+  private readonly lampLights = new ParkLightBuffer();
   private lost = false;
   private readonly onLost = (event: Event): void => {
     event.preventDefault();
@@ -1156,16 +1162,27 @@ export class WebGL2Renderer implements Renderer {
     this.prepareGroundCache(map, camera);
     this.ensureGroundChunks(map, camera, viewportWidth, viewportHeight);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(0, 0, output?.width ?? canvas.width, output?.height ?? canvas.height);
-    if (output && !idMode) {
-      gl.clearColor(...BACKGROUND);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    }
+    const width = output?.width ?? canvas.width;
+    const height = output?.height ?? canvas.height;
+    gl.viewport(0, 0, width, height);
+    const atmosphere = atmosphereAt(
+      snapshot?.tick ?? 0,
+      snapshot?.weather.kind ?? 0,
+      Boolean(camera.dayNight),
+      this.reducedMotion?.matches ?? false,
+    );
     gl.clearDepth(1);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    this.drawGroundChunks(camera, viewportWidth, viewportHeight, idMode);
+    this.drawGroundChunks(
+      camera,
+      viewportWidth,
+      viewportHeight,
+      atmosphere.sky,
+      idMode,
+      Boolean(output),
+    );
     this.drawGroundDepth(map, camera, viewportWidth, viewportHeight);
 
     this.count = 0;
@@ -1252,34 +1269,23 @@ export class WebGL2Renderer implements Renderer {
     );
     this.idMode = false;
     gl.disable(gl.DEPTH_TEST);
-    if (!idMode) this.drawNight(snapshot, map, camera, viewportWidth, viewportHeight);
+    if (!idMode && snapshot) {
+      const lightCount =
+        camera.lampLights && atmosphere.light > 0
+          ? collectParkLights(snapshot, map, camera, viewportWidth, viewportHeight, this.lampLights)
+          : 0;
+      this.nightPass ??= new WebGLNightPass(gl);
+      this.nightPass.draw(
+        atmosphere,
+        this.lampLights,
+        lightCount,
+        camera.zoom,
+        this.dpr,
+        width,
+        height,
+      );
+    }
     return true;
-  }
-
-  /** Dims the finished frame with the time of day and lights the lamps once it is dark enough. */
-  private drawNight(
-    snapshot: Snapshot | null,
-    map: MapData,
-    camera: Camera,
-    viewportWidth: number,
-    viewportHeight: number,
-  ): void {
-    if (!snapshot || !camera.dayNight || !this.gl) return;
-    const darkness = darknessAt(snapshot.tick);
-    const lampCount =
-      camera.lampLights && lampsLit(darkness)
-        ? collectLitLamps(map, camera, viewportWidth, viewportHeight, this.lampLights)
-        : 0;
-    this.nightPass ??= new WebGLNightPass(this.gl);
-    this.nightPass.draw(
-      darkness,
-      this.lampLights,
-      lampCount,
-      camera.zoom,
-      this.dpr,
-      this.canvas!.width,
-      this.canvas!.height,
-    );
   }
 
   /** Draws the uploaded instance runs, binding each run's atlas pages to the texture slots. */
@@ -1634,6 +1640,7 @@ export class WebGL2Renderer implements Renderer {
       camera: gl.getUniformLocation(program, 'uCamera'),
       zoom: gl.getUniformLocation(program, 'uZoom'),
       idMode: gl.getUniformLocation(program, 'uIdMode'),
+      sky: gl.getUniformLocation(program, 'uSky'),
     };
   }
 
@@ -1894,7 +1901,9 @@ export class WebGL2Renderer implements Renderer {
     camera: Camera,
     viewportWidth: number,
     viewportHeight: number,
-    idMode = false,
+    sky: Rgb,
+    idMode: boolean,
+    offscreen: boolean,
   ): void {
     const gl = this.gl;
     const program = this.groundProgram;
@@ -1911,8 +1920,8 @@ export class WebGL2Renderer implements Renderer {
     if (idMode) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-    } else if (!covered) {
-      gl.clearColor(...BACKGROUND);
+    } else if (!covered || offscreen) {
+      gl.clearColor(sky[0] / 255, sky[1] / 255, sky[2] / 255, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
     gl.disable(gl.BLEND);
@@ -1920,6 +1929,7 @@ export class WebGL2Renderer implements Renderer {
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(program);
     gl.uniform1f(uniforms.idMode, idMode ? 1 : 0);
+    gl.uniform3f(uniforms.sky, sky[0] / 255, sky[1] / 255, sky[2] / 255);
     gl.bindVertexArray(this.vao);
     gl.uniform1i(uniforms.ground, 0);
     gl.uniform2f(uniforms.viewport, viewportWidth, viewportHeight);

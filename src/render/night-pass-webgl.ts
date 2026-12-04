@@ -1,15 +1,12 @@
 import {
   LAMP_HEAD_COLOUR,
-  LAMP_HEAD_CORE,
   LAMP_HEAD_HALO,
-  LAMP_HEAD_HEIGHT,
   LAMP_LIGHT_COLOUR,
-  POOL_BANDS,
+  LIGHT_STRIDE,
   POOL_RADIUS_X,
   POOL_RADIUS_Y,
-  ambientTint,
 } from './night-lighting';
-import type { LampLightBuffer } from './night-lighting';
+import type { Atmosphere, ParkLightBuffer } from './night-lighting';
 
 const MODE_TINT = 0;
 const MODE_POOL = 1;
@@ -20,7 +17,7 @@ const glslVec3 = (c: readonly [number, number, number]): string =>
 
 const vertexSource = `#version 300 es
 precision highp float;
-layout(location = 0) in vec2 aLamp;
+layout(location = 0) in vec3 aLight;
 uniform vec2 uViewport;
 uniform float uScale;
 uniform float uDpr;
@@ -34,51 +31,42 @@ void main() {
     return;
   }
   vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;
-  vec2 centre = aLamp * uDpr;
+  vec2 centre = aLight.xy * uDpr;
   vec2 half_;
   if (uMode == ${MODE_POOL}) {
     half_ = vec2(${POOL_RADIUS_X.toFixed(1)}, ${POOL_RADIUS_Y.toFixed(1)}) * uScale;
   } else {
-    centre.y -= ${LAMP_HEAD_HEIGHT.toFixed(1)} * uScale;
-    half_ = vec2(${(LAMP_HEAD_HALO / 2).toFixed(2)}) * uScale;
+    centre.y -= aLight.z * uScale;
+    half_ = vec2(${LAMP_HEAD_HALO.toFixed(1)}) * uScale;
   }
   vec2 pos = floor(centre + corner * half_ + 0.5);
   vCorner = corner;
   gl_Position = vec4(pos.x / uViewport.x * 2.0 - 1.0, 1.0 - pos.y / uViewport.y * 2.0, 0.0, 1.0);
 }`;
 
-const poolStrength = POOL_BANDS.map(
-  ([edge, strength]) => `if (r <= ${edge.toFixed(3)}) return ${strength.toFixed(3)};`,
-).join('\n  ');
-
 const fragmentSource = `#version 300 es
 precision highp float;
 precision highp int;
 uniform int uMode;
 uniform vec3 uTint;
+uniform float uLightStrength;
 in vec2 vCorner;
 out vec4 outColor;
-float poolStrength(float r) {
-  ${poolStrength}
-  return -1.0;
-}
 void main() {
   if (uMode == ${MODE_TINT}) {
     outColor = vec4(uTint, 1.0);
-  } else if (uMode == ${MODE_POOL}) {
-    float strength = poolStrength(length(vCorner));
-    if (strength < 0.0) discard;
-    outColor = vec4(${glslVec3(LAMP_LIGHT_COLOUR)} * strength, 1.0);
-  } else {
-    float core = ${(LAMP_HEAD_CORE / LAMP_HEAD_HALO).toFixed(3)};
-    float edge = max(abs(vCorner.x), abs(vCorner.y));
-    outColor = edge <= core
-      ? vec4(${glslVec3(LAMP_HEAD_COLOUR)}, 1.0)
-      : vec4(${glslVec3(LAMP_LIGHT_COLOUR)} * 0.35, 1.0);
+    return;
   }
+  float radius = length(vCorner);
+  float falloff = max(1.0 - radius, 0.0);
+  vec3 warm = ${glslVec3(LAMP_LIGHT_COLOUR)};
+  vec3 colour = uMode == ${MODE_POOL}
+    ? warm * 0.55
+    : mix(${glslVec3(LAMP_HEAD_COLOUR)}, warm, smoothstep(0.0, 0.25, radius));
+  outColor = vec4(colour * falloff * falloff * uLightStrength, 1.0);
 }`;
 
-/** WebGL2 night pass: multiplies the finished frame by the ambient tint, then adds lamp lights. */
+/** WebGL2 night pass: multiplies the finished frame by the ambient tint, then adds warm ground pools and glows. */
 export class WebGLNightPass {
   private program: WebGLProgram | null = null;
   private vao: WebGLVertexArrayObject | null = null;
@@ -89,6 +77,7 @@ export class WebGLNightPass {
     dpr: WebGLUniformLocation | null;
     mode: WebGLUniformLocation | null;
     tint: WebGLUniformLocation | null;
+    lightStrength: WebGLUniformLocation | null;
   } | null = null;
   private capacity = 0;
 
@@ -131,13 +120,17 @@ export class WebGLNightPass {
       dpr: gl.getUniformLocation(program, 'uDpr'),
       mode: gl.getUniformLocation(program, 'uMode'),
       tint: gl.getUniformLocation(program, 'uTint'),
+      lightStrength: gl.getUniformLocation(program, 'uLightStrength'),
     };
     this.vao = gl.createVertexArray();
     this.buffer = gl.createBuffer();
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    // The full-screen tint also uses this VAO and can draw before there are any lights.
+    this.capacity = LIGHT_STRIDE;
+    gl.bufferData(gl.ARRAY_BUFFER, this.capacity * Float32Array.BYTES_PER_ELEMENT, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribPointer(0, LIGHT_STRIDE, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 1);
   }
 
@@ -147,15 +140,17 @@ export class WebGLNightPass {
    * scales every light.
    */
   draw(
-    darkness: number,
-    lights: LampLightBuffer,
-    lampCount: number,
+    atmosphere: Atmosphere,
+    lights: ParkLightBuffer,
+    count: number,
     zoom: number,
     dpr: number,
     viewportWidth: number,
     viewportHeight: number,
   ): void {
-    if (darkness <= 0 && lampCount === 0) return;
+    const [r, g, b] = atmosphere.tint;
+    const tinted = r < 255 || g < 255 || b < 255;
+    if (!tinted && count === 0) return;
     const gl = this.gl;
     this.ensureProgram();
     const uniforms = this.uniforms!;
@@ -166,26 +161,26 @@ export class WebGLNightPass {
     gl.uniform1f(uniforms.scale, zoom * dpr);
     gl.uniform1f(uniforms.dpr, dpr);
     gl.enable(gl.BLEND);
-    if (darkness > 0) {
-      const [r, g, b] = ambientTint(darkness);
+    if (tinted) {
       gl.blendFunc(gl.DST_COLOR, gl.ZERO);
       gl.uniform1i(uniforms.mode, MODE_TINT);
       gl.uniform3f(uniforms.tint, r / 255, g / 255, b / 255);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    if (lampCount > 0) {
+    if (count > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-      const needed = lampCount * 2;
+      const needed = count * LIGHT_STRIDE;
       if (needed > this.capacity) {
         this.capacity = Math.max(needed, lights.data.length);
         gl.bufferData(gl.ARRAY_BUFFER, this.capacity * 4, gl.DYNAMIC_DRAW);
       }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lights.data, 0, needed);
-      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+      gl.uniform1f(uniforms.lightStrength, atmosphere.light);
       gl.uniform1i(uniforms.mode, MODE_POOL);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lampCount);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
       gl.uniform1i(uniforms.mode, MODE_HEAD);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lampCount);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     }
     gl.bindVertexArray(null);
   }

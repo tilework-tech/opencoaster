@@ -1,124 +1,90 @@
 import {
   LAMP_HEAD_COLOUR,
-  LAMP_HEAD_CORE,
   LAMP_HEAD_HALO,
-  LAMP_HEAD_HEIGHT,
   LAMP_LIGHT_COLOUR,
-  POOL_BANDS,
+  LIGHT_STRIDE,
   POOL_RADIUS_X,
   POOL_RADIUS_Y,
-  ambientTint,
 } from './night-lighting';
-import type { LampLightBuffer } from './night-lighting';
+import type { Atmosphere, ParkLightBuffer } from './night-lighting';
 
-/**
- * Canvas2D night pass: multiplies the finished scene by the ambient tint, then adds one light-pool
- * sprite per lamp and the lit lamp heads. The pool sprite is a small CPU-backed canvas rebuilt only
- * when the scale changes, so a frame never reads a large offscreen canvas back into the scene.
- */
+function glowSprite(
+  width: number,
+  height: number,
+  colour: readonly [number, number, number],
+  strength: number,
+  coreColour = colour,
+): HTMLCanvasElement {
+  const sprite = document.createElement('canvas');
+  sprite.width = width;
+  sprite.height = height;
+  const ctx = sprite.getContext('2d')!;
+  ctx.setTransform(width / 2, 0, 0, height / 2, width / 2, height / 2);
+  const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  gradient.addColorStop(0, `rgba(${coreColour.join(',')},${strength})`);
+  const rgb = colour.join(',');
+  for (const radius of [0.25, 0.5, 0.75, 1])
+    gradient.addColorStop(radius, `rgba(${rgb},${strength * (1 - radius) ** 2})`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(-1, -1, 2, 2);
+  return sprite;
+}
+
+/** Multiplies the world by its ambient tint, then adds soft, warm glow sprites. */
 export class CanvasNightPass {
-  private poolSprite: HTMLCanvasElement | null = null;
-  private poolScale = 0;
+  private pool: HTMLCanvasElement | null = null;
+  private halo: HTMLCanvasElement | null = null;
 
-  /**
-   * Draws over the whole canvas in backing-pixel space. `lampCount` lamps are read from `lights`,
-   * positioned in viewport pixels; `zoom` times `dpr` scales every light.
-   */
   draw(
     ctx: CanvasRenderingContext2D,
-    darkness: number,
-    lights: LampLightBuffer,
-    lampCount: number,
+    atmosphere: Atmosphere,
+    lights: ParkLightBuffer,
+    count: number,
     zoom: number,
     dpr: number,
   ): void {
+    const [r, g, b] = atmosphere.tint;
+    const tinted = r < 255 || g < 255 || b < 255;
+    if (!tinted && count === 0) return;
     ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    if (darkness > 0) {
-      const [r, g, b] = ambientTint(darkness);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (tinted) {
       ctx.globalCompositeOperation = 'multiply';
       ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.fillRect(0, 0, ctx.canvas.width / dpr, ctx.canvas.height / dpr);
     }
-    if (lampCount > 0) this.drawLamps(ctx, lights, lampCount, zoom * dpr, dpr);
+    if (count > 0) this.drawLights(ctx, lights, count, zoom, atmosphere.light);
     ctx.restore();
   }
 
-  private drawLamps(
+  private drawLights(
     ctx: CanvasRenderingContext2D,
-    lights: LampLightBuffer,
-    lampCount: number,
-    scale: number,
-    dpr: number,
+    lights: ParkLightBuffer,
+    count: number,
+    zoom: number,
+    strength: number,
   ): void {
-    const sprite = this.poolSpriteFor(scale);
-    const halfWidth = sprite.width >> 1;
-    const halfHeight = sprite.height >> 1;
+    this.pool ??= glowSprite(2 * POOL_RADIUS_X, 2 * POOL_RADIUS_Y, LAMP_LIGHT_COLOUR, 0.55);
+    this.halo ??= glowSprite(
+      2 * LAMP_HEAD_HALO,
+      2 * LAMP_HEAD_HALO,
+      LAMP_LIGHT_COLOUR,
+      1,
+      LAMP_HEAD_COLOUR,
+    );
+    const rx = POOL_RADIUS_X * zoom;
+    const ry = POOL_RADIUS_Y * zoom;
+    const halo = LAMP_HEAD_HALO * zoom;
+    ctx.imageSmoothingEnabled = true;
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < lampCount; i++)
-      ctx.drawImage(
-        sprite,
-        Math.round(lights.data[i * 2]! * dpr) - halfWidth,
-        Math.round(lights.data[i * 2 + 1]! * dpr) - halfHeight,
-      );
-    this.drawHeads(ctx, lights, lampCount, scale, dpr);
-  }
-
-  /** One lamp's banded pool: each pixel holds the lamp colour at the strength of its ring. */
-  private poolSpriteFor(scale: number): HTMLCanvasElement {
-    if (this.poolSprite && this.poolScale === scale) return this.poolSprite;
-    const width = Math.max(2, Math.ceil(POOL_RADIUS_X * scale) * 2);
-    const height = Math.max(2, Math.ceil(POOL_RADIUS_Y * scale) * 2);
-    const canvas = this.poolSprite ?? document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('Canvas2D light-pool context is unavailable');
-    const image = ctx.createImageData(width, height);
-    const [lr, lg, lb] = LAMP_LIGHT_COLOUR;
-    for (let y = 0; y < height; y++)
-      for (let x = 0; x < width; x++) {
-        const radius = Math.hypot((x + 0.5) / (width / 2) - 1, (y + 0.5) / (height / 2) - 1);
-        const band = POOL_BANDS.find(([edge]) => radius <= edge);
-        if (!band) continue;
-        const at = (y * width + x) * 4;
-        image.data[at] = Math.round(lr * band[1]);
-        image.data[at + 1] = Math.round(lg * band[1]);
-        image.data[at + 2] = Math.round(lb * band[1]);
-        image.data[at + 3] = 255;
-      }
-    ctx.putImageData(image, 0, 0);
-    this.poolSprite = canvas;
-    this.poolScale = scale;
-    return canvas;
-  }
-
-  private drawHeads(
-    ctx: CanvasRenderingContext2D,
-    lights: LampLightBuffer,
-    lampCount: number,
-    scale: number,
-    dpr: number,
-  ): void {
-    const halo = Math.max(1, Math.round(LAMP_HEAD_HALO * scale));
-    const core = Math.max(1, Math.round(LAMP_HEAD_CORE * scale));
-    const lift = LAMP_HEAD_HEIGHT * scale;
-    ctx.fillStyle = `rgba(${LAMP_LIGHT_COLOUR.join(',')},0.35)`;
-    for (let i = 0; i < lampCount; i++)
-      ctx.fillRect(
-        Math.round(lights.data[i * 2]! * dpr) - (halo >> 1),
-        Math.round(lights.data[i * 2 + 1]! * dpr - lift) - (halo >> 1),
-        halo,
-        halo,
-      );
-    ctx.fillStyle = `rgb(${LAMP_HEAD_COLOUR.join(',')})`;
-    for (let i = 0; i < lampCount; i++)
-      ctx.fillRect(
-        Math.round(lights.data[i * 2]! * dpr) - (core >> 1),
-        Math.round(lights.data[i * 2 + 1]! * dpr - lift) - (core >> 1),
-        core,
-        core,
-      );
+    ctx.globalAlpha = strength;
+    for (let i = 0; i < count; i++) {
+      const at = i * LIGHT_STRIDE;
+      const x = lights.data[at]!;
+      const y = lights.data[at + 1]!;
+      const lift = lights.data[at + 2]! * zoom;
+      ctx.drawImage(this.pool, x - rx, y - ry, rx * 2, ry * 2);
+      ctx.drawImage(this.halo, x - halo, y - lift - halo, halo * 2, halo * 2);
+    }
   }
 }

@@ -34,13 +34,17 @@ export function collectLiveViewports(
       id:
         slot.dataset.liveViewportId ??
         (slot.dataset.liveViewportId = `live-${result.length}-${target.kind}-${target.id}`),
-      camera: cameraForFollowPosition(
-        position,
-        map.width,
-        map.height,
-        target.kind === 'ride' ? 0.7 : 1.3,
-        mainCamera.rotation,
-      ),
+      camera: {
+        ...cameraForFollowPosition(
+          position,
+          map.width,
+          map.height,
+          target.kind === 'ride' ? 0.7 : 1.3,
+          mainCamera.rotation,
+        ),
+        dayNight: mainCamera.dayNight,
+        lampLights: mainCamera.lampLights,
+      },
       rect: {
         x: bounds.left - canvasRect.left,
         y: bounds.top - canvasRect.top,
