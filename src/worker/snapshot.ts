@@ -19,6 +19,7 @@ import type { Command } from '../sim/core/commands';
 import type { CommandFeedback } from '../sim/core/feedback';
 import { WeatherKind } from '../sim/weather/weather';
 import { GuestState, Souvenir } from '../sim/guests/guest-store';
+import { BALLOON_RELEASE_CAPACITY } from '../sim/guests/balloon-releases';
 import { recountRideLines } from '../sim/guests/ride-lines';
 import { isSeated } from '../sim/guests/resting';
 import { circuitStatus, getConstructionCursor } from '../sim/track/construction';
@@ -272,6 +273,8 @@ export interface Snapshot {
     intensity?: number;
   }>;
   guests: SnapshotLayer;
+  /** Recent launches, each with a position and release tick. */
+  releasedBalloons: SnapshotLayer;
   staff: SnapshotLayer;
   /** Four ints per live animal row, packed by writeAnimals. */
   animals: SnapshotLayer;
@@ -416,6 +419,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     revision: 0,
     audioEvents: [],
     guests: layer(caps.guests),
+    releasedBalloons: layer(BALLOON_RELEASE_CAPACITY),
     staff: layer(caps.staff),
     staffIds: new Int32Array(caps.staff),
     staffOrders: new Uint16Array(caps.staff),
@@ -490,7 +494,17 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
 }
 
 export function snapshotBuffers(s: Snapshot): ArrayBuffer[] {
-  return [s.guests, s.staff, s.vehicles, s.cars, s.litter, s.rides, s.tracks, s.animals]
+  return [
+    s.guests,
+    s.staff,
+    s.vehicles,
+    s.cars,
+    s.litter,
+    s.rides,
+    s.tracks,
+    s.animals,
+    s.releasedBalloons,
+  ]
     .map((l) => l.data.buffer as ArrayBuffer)
     .concat(
       s.rideInfo.buffer as ArrayBuffer,
@@ -677,6 +691,10 @@ function drawnItems(world: World, slot: number): number {
 export function writeSnapshot(world: World, out: Snapshot): void {
   writeAnimals(world.animals, out);
   out.tick = world.tick;
+  out.releasedBalloons.count = world.balloonReleases.writeActive(
+    world.tick,
+    out.releasedBalloons.data,
+  );
   out.occupancies = worldOccupancies(world);
   out.audioEvents = world.audioEvents.map((event) => ({ ...event }));
   world.audioEvents.length = 0;

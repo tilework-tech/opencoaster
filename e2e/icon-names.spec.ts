@@ -1,6 +1,8 @@
 import { expect, test } from './support/test';
 import type { Locator } from './support/test';
 
+test.use({ serviceWorkers: 'block' });
+
 async function expectNamed(controls: Locator, what: string): Promise<number> {
   const names = await controls.evaluateAll((nodes) =>
     nodes.map((node) => ({
@@ -24,8 +26,16 @@ test('every toolbar button and window tab has an accessible name and a tooltip',
   const starterCard = page.locator('.scenario-card').filter({ hasText: 'Starter Park' });
   await starterCard.getByRole('button', { name: 'Start', exact: true }).click();
 
-  const toolbar = page.locator('.game-toolbar');
-  await expectNamed(toolbar.locator('button.toolbar-button'), 'toolbar');
+  const toolbar = page.getByRole('navigation', { name: 'Park controls' });
+  const controls = toolbar.getByRole('button');
+  expect(await controls.count()).toBeGreaterThan(0);
+  for (const control of await controls.all()) {
+    await expect(control).toHaveAccessibleName(/\S/);
+    await control.focus();
+    await expect(control).toHaveAccessibleDescription(/\S/);
+    await expect(page.getByRole('tooltip')).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
 
   const windowButtons = await toolbar
     .locator('button[data-action]')

@@ -1,3 +1,4 @@
+import type { ControlHint } from './control-hint';
 import { element, iconButton } from './dom';
 import type { IconName } from './icons';
 
@@ -27,7 +28,12 @@ export class Toolbar {
   private readonly menu: HTMLElement;
   private readonly compass: HTMLElement;
 
-  constructor(parent: HTMLElement, left: readonly ToolbarItem[], right: readonly ToolbarItem[]) {
+  constructor(
+    parent: HTMLElement,
+    left: readonly ToolbarItem[],
+    right: readonly ToolbarItem[],
+    private readonly hints: ControlHint,
+  ) {
     this.root = element('nav', 'game-toolbar');
     this.root.setAttribute('aria-label', 'Park controls');
     this.actionsButton = element('button', 'toolbar-actions', 'Actions');
@@ -46,6 +52,8 @@ export class Toolbar {
       for (const item of items) {
         if ('control' in item) {
           item.control.dataset.action = item.id;
+          for (const button of item.control.querySelectorAll<HTMLButtonElement>('button[title]'))
+            this.hints.watch(button, button.title, 'below', this.root);
           group.append(item.control);
           continue;
         }
@@ -56,12 +64,14 @@ export class Toolbar {
           'toolbar-button',
           item.caption ?? item.label,
         );
-        if (item.tooltip) b.title = item.tooltip;
+
         b.dataset.action = item.id;
         b.setAttribute('aria-pressed', 'false');
         if (item.disabledReason) {
           b.disabled = true;
           b.title = item.disabledReason;
+        } else {
+          this.hints.watch(b, item.tooltip ?? item.label, 'below', this.root);
         }
         this.buttons.set(item.id, b);
         b.addEventListener('click', () => this.closeMenu());
@@ -108,7 +118,7 @@ export class Toolbar {
   relabel(id: string, label: string, icon: Node, caption?: string, tooltip = label): void {
     const b = this.buttons.get(id);
     if (!b) return;
-    b.title = tooltip;
+    this.hints.setText(b, tooltip);
     b.setAttribute('aria-label', label);
     b.replaceChildren(icon);
     if (caption) b.append(element('span', 'icon-caption', caption));

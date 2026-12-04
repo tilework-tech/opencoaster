@@ -70,7 +70,7 @@ export const TOOLBAR_BUTTON_SPECS: readonly ToolbarButtonSpec[] = [
     ],
   },
   { id: 'view', icon: 'view', label: 'View options', windowId: 'view' },
-  { id: 'map', icon: 'map', label: 'Map', windowId: 'map', keys: [windowKey('Tab', 'Tab', 'map')] },
+  { id: 'map', icon: 'map', label: 'Map', windowId: 'map', keys: [windowKey('k', 'K', 'map')] },
   { id: 'clear', icon: 'demolish', label: 'Clear scenery', windowId: 'clear' },
   {
     id: 'land',

@@ -140,7 +140,9 @@ it('publishes the live exhibit and its buildable walls before and after buying a
   writeSnapshot(world, snapshot);
   expect(hashWorld(world)).toBe(wornHash);
   expect(zooView(snapshot)?.exhibits[0]).toMatchObject({
-    barrierRisks: [{ speciesId: 1, issue: 'worn' }],
+    barrierRisks: [
+      { speciesId: 1, issue: 'worn', edge: { tile: wallTile, direction: 1, level: 4 } },
+    ],
   });
   world.map.setBarrierData(wallTile, wall, material);
   writeSnapshot(world, snapshot);

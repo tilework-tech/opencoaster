@@ -57,7 +57,7 @@ describe('default shortcuts', () => {
   });
 
   it('opens management windows from letter keys, case-insensitively', () => {
-    expect(['f', 'D', 'r', 'p', 'g', 's', 'm', 'Tab'].map((k) => key(k))).toEqual([
+    expect(['f', 'D', 'r', 'p', 'g', 's', 'm', 'K'].map((k) => key(k))).toEqual([
       { type: 'window', id: 'finance' },
       { type: 'window', id: 'research' },
       { type: 'window', id: 'ride-list' },
@@ -67,6 +67,11 @@ describe('default shortcuts', () => {
       { type: 'window', id: 'news' },
       { type: 'window', id: 'map' },
     ]);
+  });
+
+  it('leaves Tab and Shift+Tab available for browser focus navigation', () => {
+    expect(key('Tab')).toBeNull();
+    expect(key('Tab', { shiftKey: true })).toBeNull();
   });
 
   it('toggles pause on Space and Pause', () => {
