@@ -475,8 +475,12 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect(assignment).toBeChecked();
     await expect(enclosure.getByRole('button', { name: 'Unassign keeper' })).toBeVisible();
     await keeper.getByRole('button', { name: 'Edit this worker patrol area' }).click();
-    await page.mouse.click(...(await tileScreenPoint(page, world, { x: 9, y: 12 })));
     await keeper.getByRole('button', { name: 'Close Worker' }).click();
+    const game = page.locator('#game');
+    const bounds = (await game.boundingBox())!;
+    const [patrolX, patrolY] = await tileScreenPoint(page, world, { x: 9, y: 12 });
+    await game.click({ position: { x: patrolX - bounds.x, y: patrolY - bounds.y } });
+    await expect(page.locator('.tool-status')).toHaveText('Patrol tile added to 9, 12.');
     await page.evaluate(
       ({ feeder, box }) => {
         const sim = (window as unknown as { __sim: SimClient }).__sim;
