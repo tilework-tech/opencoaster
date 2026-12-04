@@ -46,11 +46,7 @@ export function designsPane(
     'ui-help',
     'Save a finished coaster from its ride window to keep it here.',
   );
-  const unavailable = element(
-    'p',
-    'ui-help',
-    'Research a coaster type to unlock its starter designs.',
-  );
+  const unavailable = element('p', 'ui-help', 'Research a coaster type to unlock its designs.');
   const savedLocked = element(
     'p',
     'ui-help',
@@ -81,7 +77,7 @@ export function designsPane(
       'Pick a design, then tap owned land for the station. R rotates. Page Up and Page Down adjust height. The site and test run can change ratings.',
     ),
     controls,
-    element('h3', 'design-heading', 'Starter designs'),
+    element('h3', 'design-heading', 'Built-in designs'),
     builtIn,
     unavailable,
     element('h3', 'design-heading', 'Your designs'),
