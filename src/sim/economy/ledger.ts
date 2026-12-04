@@ -1,3 +1,5 @@
+import { lastEscapeTickInNews } from '../zoo/animal-news';
+
 /** Money is integer cents. Signed: income positive, expenses negative. */
 export enum LedgerCategory {
   RideConstruction,
@@ -127,6 +129,8 @@ export interface Ledger {
   guestGeneration: GuestGeneration;
   activeAwards: ActiveAward[];
   parkNews: ParkNewsItem[];
+  /** Latest escape even if newer messages have replaced its news entry. */
+  lastAnimalEscapeTick?: number;
 }
 
 export function createLedger(): Ledger {
@@ -224,6 +228,7 @@ export interface LedgerSave {
   guestGeneration?: GuestGeneration;
   activeAwards?: ActiveAward[];
   parkNews?: ParkNewsItem[];
+  lastAnimalEscapeTick?: number;
 }
 
 export function saveLedger(l: Ledger): LedgerSave {
@@ -257,6 +262,7 @@ export function saveLedger(l: Ledger): LedgerSave {
     guestGeneration: { ...l.guestGeneration },
     activeAwards: l.activeAwards.map((award) => ({ ...award })),
     parkNews: l.parkNews.map((item) => ({ ...item })),
+    lastAnimalEscapeTick: l.lastAnimalEscapeTick,
   };
 }
 
@@ -291,4 +297,5 @@ export function restoreLedger(l: Ledger, s: LedgerSave): void {
   l.guestGeneration = { ...createLedger().guestGeneration, ...s.guestGeneration };
   l.activeAwards = (s.activeAwards ?? []).map((award) => ({ ...award }));
   l.parkNews = (s.parkNews ?? []).map((item) => ({ ...item }));
+  l.lastAnimalEscapeTick = s.lastAnimalEscapeTick ?? lastEscapeTickInNews(l.parkNews);
 }

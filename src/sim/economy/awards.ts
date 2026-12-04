@@ -2,6 +2,8 @@ import type { World } from '../core/world';
 import { GuestState } from '../guests/guest-store';
 import { isServingGuests } from '../rides/ride-operations';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
+import { qualifiesForWildlifeAward } from '../zoo/wildlife-award';
+import { TICKS_PER_MONTH } from './calendar';
 import type { ActiveAward, Ledger } from './ledger';
 
 export interface AwardDefinition {
@@ -10,7 +12,9 @@ export interface AwardDefinition {
   positive: boolean;
 }
 
-/** RCT2 candidate names from the checked-in compatibility inventory; predicates are local approximations. */
+const WILDLIFE_RESERVE_AWARD = { id: 17, name: 'Best Wildlife Reserve', positive: true };
+
+/** Award IDs are persisted, so new definitions are appended. */
 export const AWARDS: readonly AwardDefinition[] = [
   { id: 0, name: 'Best Custom-Designed Rides', positive: true },
   { id: 1, name: 'Best Gentle Rides', positive: true },
@@ -29,6 +33,7 @@ export const AWARDS: readonly AwardDefinition[] = [
   { id: 14, name: 'Untidiest Park', positive: false },
   { id: 15, name: 'Worst Park Food', positive: false },
   { id: 16, name: 'Worst Park Value', positive: false },
+  WILDLIFE_RESERVE_AWARD,
 ];
 
 export const MAX_ACTIVE_AWARDS = 4;
@@ -120,11 +125,21 @@ export function evaluateMonthlyAward(world: World, tick: number): void {
   l.activeAwards = l.activeAwards.filter((award) => award.expiresTick > tick);
   if (l.activeAwards.length >= MAX_ACTIVE_AWARDS) return;
   const active = new Set(l.activeAwards.map((award) => award.awardId));
-  const award = AWARDS.find(
-    (candidate) => !active.has(candidate.id) && eligible(world, candidate.id),
-  );
+  // Recurring classic awards can fill every slot. Give a qualifying reserve the next opening.
+  const wildlifeAward =
+    !active.has(WILDLIFE_RESERVE_AWARD.id) && qualifiesForWildlifeAward(world, tick)
+      ? WILDLIFE_RESERVE_AWARD
+      : undefined;
+  const award =
+    wildlifeAward ??
+    AWARDS.find(
+      (candidate) =>
+        candidate.id !== WILDLIFE_RESERVE_AWARD.id &&
+        !active.has(candidate.id) &&
+        eligible(world, candidate.id),
+    );
   if (!award) return;
-  const duration = AWARD_DURATION_MONTHS * 16_384;
+  const duration = AWARD_DURATION_MONTHS * TICKS_PER_MONTH;
   l.activeAwards.push({ awardId: award.id, expiresTick: tick + duration });
   l.parkNews.push({
     tick,

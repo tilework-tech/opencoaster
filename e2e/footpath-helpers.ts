@@ -45,13 +45,11 @@ export function adjacentPathTiles(entrance: Tile): Tile[] {
 
 /** The HUD cash readout in the bottom-left corner. */
 export async function hudCash(page: Page): Promise<string> {
-  const readouts = page.locator('.status-bar').getByText(/^\$[\d,]+\.\d\d$/);
-  const count = await readouts.count();
-  for (let i = 0; i < count; i++) {
-    const box = await readouts.nth(i).boundingBox();
-    if (box && box.x < 300 && box.y > 600) return readouts.nth(i).innerText();
-  }
-  throw new Error('HUD cash readout is missing');
+  return page
+    .getByRole('contentinfo', { name: 'Park status' })
+    .getByRole('button', { name: 'Cash', exact: true })
+    .getByText(/^-?\$[\d,]+\.\d\d$/)
+    .innerText();
 }
 
 /** Cash in cents, read from the HUD. */
