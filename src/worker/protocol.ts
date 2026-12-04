@@ -4,6 +4,7 @@ import type { Command } from '../sim/core/commands';
 import type { ScenarioDef } from '../sim/scenario/scenario';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
+import type { SceneryBrush, SceneryBrushPreview } from '../sim/map/scenery-brush';
 import type { SceneryResult } from '../sim/map/scenery';
 import type { WallPlacement, WallPreview } from '../sim/map/wall-preview';
 import type { Snapshot } from './snapshot';
@@ -43,6 +44,7 @@ export type ToWorker =
   | { type: 'previewArea'; id: number; edit: AreaEdit }
   /** Asks whether a scenery placement would be accepted now; answered with `scenerySpotPreview`. */
   | { type: 'previewScenery'; id: number; spot: ScenerySpot }
+  | { type: 'previewSceneryBrush'; id: number; brush: SceneryBrush }
   | { type: 'previewWalls'; id: number; placements: WallPlacement[] }
   | { type: 'previewCircuit'; id: number; rideId: number };
 
@@ -94,6 +96,7 @@ export type FromWorker =
   | { type: 'landPreview'; id: number; plan: LandPlan }
   | { type: 'areaPreview'; id: number; plan: AreaPlan }
   | { type: 'scenerySpotPreview'; id: number; result: SceneryResult }
+  | { type: 'sceneryBrushPreview'; id: number; tiles: SceneryBrushPreview[] }
   | { type: 'wallPreview'; id: number; walls: WallPreview[] }
   | { type: 'circuitPreview'; id: number; plan: CircuitPlan | null };
 

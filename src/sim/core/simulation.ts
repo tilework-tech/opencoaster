@@ -103,6 +103,7 @@ function constructionCue(command: Command): 'build' | 'place' | 'demolish' {
       return command.addition === PathAddition.None ? 'demolish' : 'place';
     case 'setMazeWall':
       return command.on ? 'place' : 'demolish';
+    case 'sceneryBrush':
     case 'placeScenery':
     case 'placeRideEntrance':
     case 'placeRideExit':

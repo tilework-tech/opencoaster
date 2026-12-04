@@ -1,3 +1,4 @@
+import { canBrushScenery, SCENERY_BRUSH_SIZES } from '../../sim/map/scenery-brush';
 import { habitatResearchId } from '../../sim/research/zoo-research';
 import { element } from '../dom';
 import { formatMoney } from '../format';
@@ -18,6 +19,25 @@ import type { Snapshot } from '../../worker/snapshot';
 
 /** CSS pixels of the square thumbnail canvas. */
 const THUMBNAIL_SIZE = 56;
+
+export function buildSceneryBrushSize(ctx: UiContext, tool: 'scenery' | 'flowerbed') {
+  const row = element('label', 'stat-row');
+  const select = element('select', 'ride-mode-select');
+  for (const size of SCENERY_BRUSH_SIZES) {
+    const option = element('option', undefined, `${size} × ${size}`);
+    option.value = String(size);
+    select.append(option);
+  }
+  select.value = String(ctx.actions.sceneryBrushSize(tool));
+  select.addEventListener('change', () => {
+    const size = SCENERY_BRUSH_SIZES.find((value) => String(value) === select.value);
+    if (size === undefined) return;
+    ctx.actions.setSceneryBrushSize(tool, size);
+    ctx.chooseTool(tool);
+  });
+  row.append(element('span', 'stat-label', 'Scenery brush size'), select);
+  return { row, select };
+}
 
 export interface SceneryEntry {
   index: SceneryItem;
@@ -98,6 +118,7 @@ export function buildSceneryPicker(
   habitatOnly = false,
 ): { update(snapshot?: Snapshot | null): void } {
   pane.classList.add('scenery-pane');
+  const brush = buildSceneryBrushSize(ctx, 'scenery');
   const groups = element('div', 'scenery-groups');
   groups.setAttribute('role', 'group');
   groups.setAttribute('aria-label', 'Scenery category');
@@ -170,6 +191,10 @@ export function buildSceneryPicker(
     detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}`;
     heightRow.hidden = !definition.edgeWall && !definition.roof;
     textRow.hidden = !definition.sign;
+    brush.select.disabled = !canBrushScenery(selected);
+    brush.select.value = brush.select.disabled
+      ? '1'
+      : String(ctx.actions.sceneryBrushSize('scenery'));
     const turns = sceneryRotates(selected);
     rotate.disabled = !turns;
     rotate.title = turns ? 'Turn the piece before placing it.' : 'Looks the same from every side.';
@@ -189,12 +214,15 @@ export function buildSceneryPicker(
       heightRow.hidden = true;
       textRow.hidden = true;
       rotate.disabled = true;
+      brush.select.disabled = true;
+      brush.select.value = '1';
       ctx.actions.setSceneryItem(-1);
       return;
     }
     const entries = habitatOnly
       ? SCENERY_CATALOG.filter(
-          ({ habitat }) => habitat === 'enrichment' || habitat === 'feeder',
+          ({ habitat }) =>
+            habitat === 'foliage' || habitat === 'enrichment' || habitat === 'feeder',
         ).map((definition) => ({ index: definition.id, definition }))
       : theme
         ? sceneryInTheme(theme.id)
@@ -234,6 +262,8 @@ export function buildSceneryPicker(
       heightRow.hidden = true;
       textRow.hidden = true;
       rotate.disabled = true;
+      brush.select.disabled = true;
+      brush.select.value = '1';
       ctx.actions.setSceneryItem(-1);
     }
   }
@@ -249,6 +279,7 @@ export function buildSceneryPicker(
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
   themeSelect.addEventListener('change', () => showGroup(category));
+  pane.append(brush.row);
   if (!habitatOnly) pane.append(themeLabel, groups, element('h3', 'build-heading', 'Pieces'));
   pane.append(grid, heightRow, textRow, footer);
   showGroup(category);

@@ -32,6 +32,8 @@ import type { ConstructionTarget } from '../terrain-aids';
 import { HeightReadoutTip, heightReadoutText } from '../tools/height-readout';
 import type { SpriteGhost } from '../../render/renderer';
 import { WallRunPreview } from '../tools/wall-preview';
+import type { SceneryBrushSize } from '../../sim/map/scenery-brush';
+import { SceneryBrushGhosts } from '../tools/scenery-brush';
 import { ScenerySpotPreview } from '../tools/scenery-preview';
 import { sceneryFootprintBase, elevatedSceneryBase } from '../tools/scenery-placement';
 import { pathAdditionPreviewGhosts } from '../tools/path-addition-preview';
@@ -142,6 +144,10 @@ export async function bootstrap(): Promise<void> {
   let alternate = false;
   const pathState = createPathState();
   let sceneryItem = SceneryItem.OakTree;
+  const brushSizes: Record<'scenery' | 'flowerbed', SceneryBrushSize> = {
+    scenery: 1,
+    flowerbed: 1,
+  };
   let sceneryHeight = 0;
   let sceneryText = '';
   const landHolder: { controller?: LandController } = {};
@@ -163,6 +169,7 @@ export async function bootstrap(): Promise<void> {
   const terrainAids = new TerrainAidOverlay(root);
   const heightReadout = new HeightReadoutTip(root);
   const scenerySpot = new ScenerySpotPreview(root, sim);
+  const sceneryBrushGhosts = new SceneryBrushGhosts(sim);
   const wallRun = new WallRunPreview(sim);
   const pathFeedback = new PathFeedback(root);
   const pathTool = new PathTool({
@@ -226,6 +233,10 @@ export async function bootstrap(): Promise<void> {
       areaHolder.water?.configure(settings);
     },
     footpath: pathTool,
+    sceneryBrushSize: (tool) => brushSizes[tool],
+    setSceneryBrushSize(tool, size) {
+      brushSizes[tool] = size;
+    },
     setSceneryHeight(levels) {
       sceneryHeight = levels;
     },
@@ -537,6 +548,7 @@ export async function bootstrap(): Promise<void> {
     sceneryHeight: () => sceneryHeight,
     sceneryText: () => sceneryText,
     sceneryEdge: () => sceneryWallEdge,
+    sceneryBrushSize: (tool) => brushSizes[tool],
     patrolStaffId: () => patrolStaffId,
     clearRideSetupNotice: rideSetupState.current.clearNotice,
     rideTileClick: rideSetupState.current.rideTileClick,
@@ -760,7 +772,10 @@ export async function bootstrap(): Promise<void> {
         now,
       ),
     );
+    const brush = toolController.previewSceneryBrush(placementHover);
+    spriteGhosts.push(...sceneryBrushGhosts.update(brush, sim.map, camera.rotation, now));
     if (
+      !brush &&
       selectedTool === 'scenery' &&
       sceneryItem >= 0 &&
       placementHover &&
@@ -802,7 +817,7 @@ export async function bootstrap(): Promise<void> {
     } else {
       scenerySpot.hide();
     }
-    if (placementHover && sim.map && selectedTool === 'flowerbed') {
+    if (!brush && placementHover && sim.map && selectedTool === 'flowerbed') {
       const tile = placementHover.tile[1] * sim.map.width + placementHover.tile[0];
       spriteGhosts.push(
         flowerbedPreviewGhost(

@@ -2,7 +2,7 @@ import type { Snapshot } from '../../worker/snapshot';
 import { button, element } from '../dom';
 import type { IconName } from '../icons';
 import type { ToolMode, UiContext, WindowController } from '../ui-types';
-import { buildSceneryPicker } from './scenery-picker';
+import { buildSceneryBrushSize, buildSceneryPicker } from './scenery-picker';
 
 interface ToolTab {
   id: string;
@@ -30,7 +30,7 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       label: 'Place scenery',
       icon: 'scenery',
       tool: 'scenery',
-      help: 'Pick a piece, then tap owned land. Use the other tabs for path furniture. Zoo tools has feeders and enrichment.',
+      help: 'Pick a piece, then tap owned land. Drag eligible plants to paint a stroke.',
       scenery: 'all',
     },
     {
@@ -38,7 +38,7 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       label: 'Flower beds',
       icon: 'flower',
       tool: 'flowerbed',
-      help: 'Plant flower beds on open ground.',
+      help: 'Tap or drag to plant flower beds on open ground.',
       alternate: 'Remove',
     },
     {
@@ -81,7 +81,7 @@ export const HABITAT_FEATURES_WINDOW: ToolWindowSpec = {
       label: 'Place habitat feature',
       icon: 'scenery',
       tool: 'scenery',
-      help: 'Place enrichment within a closed exhibit where its animals can reach it.',
+      help: 'Paint habitat foliage or place features where animals can reach them.',
       scenery: 'habitat',
     },
   ],
@@ -130,6 +130,7 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
         toggle.setAttribute('aria-pressed', 'false');
         pane.append(toggle);
       }
+      if (tab.tool === 'flowerbed') pane.append(buildSceneryBrushSize(ctx, tab.tool).row);
       if (tab.scenery)
         pickersByWindow.set(win.root, buildSceneryPicker(ctx, pane, tab.scenery === 'habitat'));
     }

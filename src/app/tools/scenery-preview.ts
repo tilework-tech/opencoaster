@@ -94,32 +94,7 @@ export class ScenerySpotPreview {
     }
     this.showLabel(hover);
     if (this.result === null) return null;
-    const definition = SCENERY_BY_ID[hover.item]!;
-    const box = sceneryBox(definition);
-    const base = hover.z ?? hover.footprintLevel ?? hover.level + Number(hover.slopeMask !== 0);
-    const elevated = definition.edgeWall
-      ? base > hover.level + Number(hover.slopeMask !== 0)
-      : hover.z !== undefined;
-    const slope = elevated ? 0 : hover.slopeMask;
-    return {
-      x: hover.x,
-      y: hover.y,
-      level:
-        sceneryDrawZ(definition, hover.level, hover.slopeMask, base, hover.viewRotation) / Z_STEP,
-      width: box.width,
-      height: box.height,
-      sprite: placedSceneryKey(
-        definition,
-        hover.x,
-        hover.y,
-        hover.rotation,
-        slope,
-        hover.viewRotation,
-      ),
-      kind: 'scenery',
-      edgeWall: definition.edgeWall,
-      tone: this.result === SceneryResult.Ok ? 'ok' : 'refused',
-    };
+    return sceneryPreviewGhost(hover, this.result);
   }
 
   hide(): void {
@@ -143,4 +118,37 @@ export class ScenerySpotPreview {
     this.label.style.left = `${hover.clientX + 14}px`;
     this.label.style.top = `${hover.clientY + 14}px`;
   }
+}
+
+/** Shared geometry for one scenery sprite in both the spot and brush previews. */
+export function sceneryPreviewGhost(
+  hover: Omit<SceneryHover, 'clientX' | 'clientY'>,
+  result: SceneryResult,
+): SpriteGhost {
+  const definition = SCENERY_BY_ID[hover.item]!;
+  const box = sceneryBox(definition);
+  const base = hover.z ?? hover.footprintLevel ?? hover.level + Number(hover.slopeMask !== 0);
+  const elevated = definition.edgeWall
+    ? base > hover.level + Number(hover.slopeMask !== 0)
+    : hover.z !== undefined;
+  const slope = elevated ? 0 : hover.slopeMask;
+  return {
+    x: hover.x,
+    y: hover.y,
+    level:
+      sceneryDrawZ(definition, hover.level, hover.slopeMask, base, hover.viewRotation) / Z_STEP,
+    width: box.width,
+    height: box.height,
+    sprite: placedSceneryKey(
+      definition,
+      hover.x,
+      hover.y,
+      hover.rotation,
+      slope,
+      hover.viewRotation,
+    ),
+    kind: 'scenery',
+    edgeWall: definition.edgeWall,
+    tone: result === SceneryResult.Ok ? 'ok' : 'refused',
+  };
 }

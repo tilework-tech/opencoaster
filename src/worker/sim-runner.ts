@@ -11,7 +11,7 @@ import { createSnapshot, SNAPSHOT_RIDE_CAPACITY, snapshotBuffers, writeSnapshot 
 import { planLand } from '../sim/map/land-tool';
 import { planArea } from '../sim/map/area-tools';
 import { extractMapData } from './map-data';
-import { previewPathRun, previewScenery } from '../sim/map/map-commands';
+import { previewPathRun, previewScenery, previewSceneryBrush } from '../sim/map/map-commands';
 import { previewCircuit } from '../sim/track/track-commands';
 import { previewWallRun } from '../sim/map/wall-preview';
 import type { ScenerySpot } from '../sim/map/map-commands';
@@ -57,6 +57,7 @@ function isConstructionCommand(command: Command): boolean {
     case 'removePath':
     case 'setPathAddition':
     case 'placeScenery':
+    case 'sceneryBrush':
     case 'removeScenery':
     case 'buyLand':
     case 'setFlowerBed':
@@ -168,6 +169,13 @@ export class SimRunner {
             id: msg.id,
             plan: planArea(this.sim.world, msg.edit),
           });
+        break;
+      case 'previewSceneryBrush':
+        this.port.post({
+          type: 'sceneryBrushPreview',
+          id: msg.id,
+          tiles: this.sim ? previewSceneryBrush(this.sim.world, msg.brush) : [],
+        });
         break;
       case 'previewWalls':
         this.port.post({

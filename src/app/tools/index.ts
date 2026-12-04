@@ -36,6 +36,14 @@ import type { PlacementHover } from '../input';
 import type { WallPlacement } from '../../sim/map/wall-preview';
 import type { BarrierAction } from '../../sim/zoo/barrier-actions';
 import type { ZooAction } from '../../sim/zoo/commands';
+import {
+  canBrushScenery,
+  MAX_SCENERY_BRUSH_TILES,
+  sceneryBrushTiles,
+} from '../../sim/map/scenery-brush';
+import type { SceneryBrush, SceneryBrushSize } from '../../sim/map/scenery-brush';
+import { SceneryStroke } from './scenery-brush';
+import type { SceneryBrushSettings } from './scenery-brush';
 import { zooView } from '../../ui/zoo-data';
 
 type MovingPerson = { person: 'guest' | 'staff'; id: number; sprite?: ObjectPickTarget };
@@ -84,6 +92,7 @@ export interface ToolControllerDependencies {
   sceneryHeight: () => number;
   sceneryText: () => string;
   sceneryEdge: () => number | null;
+  sceneryBrushSize: (tool: 'scenery' | 'flowerbed') => SceneryBrushSize;
   patrolStaffId: () => number | null;
   clearRideSetupNotice: () => void;
   rideTileClick: (x: number, y: number) => void;
@@ -105,6 +114,8 @@ export function createToolController(deps: ToolControllerDependencies) {
   let wallDragLast: Tile | null = null;
   let wallDragEdge = 0;
   let biomeDrag: { start: Tile; end: Tile } | null = null;
+  let sceneryStroke: SceneryStroke | null = null;
+  let brushPreview: { key: string; map: MapData; brush: SceneryBrush } | null = null;
   let wallDragTool: ToolMode | null = null;
   let wallHover: PlacementHover | null = null;
   let wallHoverEdge = 0;
@@ -522,15 +533,68 @@ export function createToolController(deps: ToolControllerDependencies) {
     );
   }
 
+  function brushSettings(shiftKey: boolean): SceneryBrushSettings | null {
+    const tool = deps.selectedTool();
+    const remove = shiftKey || deps.alternate();
+    if (tool === 'flowerbed')
+      return { size: deps.sceneryBrushSize(tool), paint: { flowers: !remove } };
+    const item = deps.sceneryItem();
+    if (tool === 'scenery' && !remove && canBrushScenery(item))
+      return {
+        size: deps.sceneryBrushSize(tool),
+        paint: { item, rotation: deps.sceneryRotation() },
+      };
+    return null;
+  }
+
+  function paintSceneryBrush(brush: SceneryBrush): void {
+    deps.sim.command({ type: 'sceneryBrush', brush });
+    const limit = brush.tiles.length === MAX_SCENERY_BRUSH_TILES;
+    deps.gameUi.setToolStatus(
+      limit
+        ? 'Brush stroke reached 256 tiles. Start another stroke to keep painting.'
+        : `Scenery brush requested on ${brush.tiles.length} tiles.`,
+    );
+  }
+
+  function previewSceneryBrush(hover: PlacementHover | null): SceneryBrush | null {
+    const map = deps.sim.map;
+    const tool = deps.selectedTool();
+    if (!map || (tool !== 'scenery' && tool !== 'flowerbed')) return null;
+    const stroke = sceneryStroke;
+    const settings = stroke?.settings ?? (hover && brushSettings(!!hover.shiftKey));
+    if (!settings || (!stroke && settings.size === 1)) return null;
+    const paint = settings.paint;
+    const itemKey =
+      'item' in paint ? `${paint.item}:${paint.rotation}` : `flowers:${paint.flowers}`;
+    const targets = stroke ? stroke.tiles.size : hover!.tile.join(':');
+    const key = `${itemKey}:${settings.size}:${stroke ? 'stroke' : 'hover'}:${targets}`;
+    if (brushPreview?.key !== key || brushPreview.map !== map) {
+      const tiles = stroke
+        ? [...stroke.tiles.values()]
+        : sceneryBrushTiles({ x: hover!.tile[0], y: hover!.tile[1] }, settings.size, map);
+      brushPreview = { key, map, brush: { ...paint, tiles } };
+    }
+    return brushPreview.brush;
+  }
+
   const wallDrag = {
     start(clientX: number, clientY: number, shiftKey: boolean): boolean {
       const tool = deps.selectedTool();
+      const settings = brushSettings(shiftKey);
+      const map = deps.sim.map;
+      if (settings && map) {
+        const tile = tileAt(clientX, clientY);
+        if (!tile) return false;
+        sceneryStroke = new SceneryStroke(settings, map, tile);
+        brushPreview = null;
+        return true;
+      }
       const zoo = isZooTool(tool);
       if (zoo && !deps.sim.latest?.scenario.zooEnabled) return false;
       if (!zoo && (tool !== 'scenery' || !isWallScenery(deps.sceneryItem()) || deps.alternate()))
         return false;
       const tile = tileAt(clientX, clientY);
-      const map = deps.sim.map;
       if (!tile || !map) return false;
       if (tool === 'zoo-biome') {
         biomeDrag = { start: tile, end: tile };
@@ -549,6 +613,11 @@ export function createToolController(deps: ToolControllerDependencies) {
     move(clientX: number, clientY: number): void {
       const tile = tileAt(clientX, clientY);
       if (!tile) return;
+      if (sceneryStroke) {
+        for (const point of tilesBetween(sceneryStroke.last, tile)) sceneryStroke.add(point);
+        sceneryStroke.last = tile;
+        return;
+      }
       if (biomeDrag) {
         biomeDrag.end = tile;
         return;
@@ -566,6 +635,10 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDragLast = tile;
     },
     end(): void {
+      if (sceneryStroke) {
+        const tool = 'flowers' in sceneryStroke.settings.paint ? 'flowerbed' : 'scenery';
+        if (deps.selectedTool() === tool) paintSceneryBrush(sceneryStroke.brush());
+      }
       if (biomeDrag && deps.selectedTool() === 'zoo-biome')
         sendZoo(biomeAction(biomeDrag.start, biomeDrag.end, deps.gameUi.zooTools.material));
       const tool = deps.selectedTool();
@@ -582,6 +655,8 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDrag.cancel();
     },
     cancel(): void {
+      sceneryStroke = null;
+      brushPreview = null;
       biomeDrag = null;
       wallDragTiles.clear();
       wallDragLast = null;
@@ -698,6 +773,11 @@ export function createToolController(deps: ToolControllerDependencies) {
         return;
       }
       const [x, y] = tile;
+      const brush = brushSettings(shiftKey);
+      if (brush && brush.size > 1) {
+        paintSceneryBrush({ ...brush.paint, tiles: sceneryBrushTiles({ x, y }, brush.size, map) });
+        return;
+      }
       if (isZooTool(selectedTool)) {
         const settings = deps.gameUi.zooTools;
         const position = { x, y };
@@ -957,6 +1037,7 @@ export function createToolController(deps: ToolControllerDependencies) {
     pathDrag,
     wallDrag,
     previewBiomeBrush,
+    previewSceneryBrush,
     hasWallDrag: () => wallDragTool === deps.selectedTool(),
     previewWallPlacements,
     beginPersonMove,

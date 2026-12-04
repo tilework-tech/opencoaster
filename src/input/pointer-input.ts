@@ -165,7 +165,11 @@ export class PointerInput {
         this.actions.paint(active.startX, active.startY, sample.shiftKey);
       else if (this.actions.tool() === 'path')
         active.pathDrag = this.actions.pathDragStart(active.startX, active.startY);
-      else if (['scenery', 'zoo-barrier', 'zoo-gate', 'zoo-biome'].includes(this.actions.tool()))
+      else if (
+        ['scenery', 'flowerbed', 'zoo-barrier', 'zoo-gate', 'zoo-biome'].includes(
+          this.actions.tool(),
+        )
+      )
         active.wallDrag =
           this.actions.wallDragStart?.(active.startX, active.startY, sample.shiftKey) ?? false;
       else if (this.actions.tool() === 'select' && sample.pointerType === 'mouse')
