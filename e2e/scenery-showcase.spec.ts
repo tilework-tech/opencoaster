@@ -8,7 +8,7 @@ import { serialize } from '../src/save/save';
 import { flatWorld } from '../src/sim/integration/fixtures';
 import { placePath } from '../src/sim/map/paths';
 import { placeScenery, SCENERY_CATALOG } from '../src/sim/map/scenery';
-import { LandMaterial, PathStyle } from '../src/sim/map/styles';
+import { LandMaterial, PathStyle, terrainAppearance } from '../src/sim/map/styles';
 
 type Zone = {
   label: string;
@@ -95,10 +95,11 @@ const zones: readonly Zone[] = [
 function showcasePark() {
   const world = flatWorld(64);
   const { map } = world;
-  map.terrain.fill(LandMaterial.Meadow);
+  map.terrain.fill(terrainAppearance(LandMaterial.Meadow, 0));
   for (const { x, y, ground, path, slug, pieces } of zones) {
+    const appearance = terrainAppearance(ground, 0);
     for (let dx = 0; dx < 8; dx++)
-      for (let dy = 0; dy < 8; dy++) map.terrain[map.index(x + dx, y + dy)] = ground;
+      for (let dy = 0; dy < 8; dy++) map.terrain[map.index(x + dx, y + dy)] = appearance;
     for (let offset = 0; offset < 8; offset++) {
       expect(placePath(map, { x: x + offset, y: y + 7, style: path })).toBe(true);
       if (offset !== 7) expect(placePath(map, { x: x + 7, y: y + offset, style: path })).toBe(true);
