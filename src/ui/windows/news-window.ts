@@ -53,7 +53,7 @@ export function openNewsWindow(ctx: UiContext, actions: NewsWindowActions): Wind
           dismiss.type = 'button';
           dismiss.setAttribute('aria-label', `Dismiss: ${item.text}`);
           dismiss.title = 'Dismiss';
-          dismiss.append(icon('close'));
+          dismiss.append(icon('close', 16));
           dismiss.addEventListener('click', () => actions.dismiss(item.id));
           row.append(b, dismiss);
           return row;

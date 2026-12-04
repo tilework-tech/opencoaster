@@ -213,8 +213,9 @@ export class GameUI {
     );
     for (const speed of GAME_SPEEDS) {
       const b = element('button', 'toolbar-button toolbar-speed-button');
-      const speedIcon = speed === 1 ? 'play' : speed === 2 ? 'fastForward' : 'fastForwardTriple';
-      b.append(icon(speedIcon, 16), element('span', 'toolbar-speed-label', `${speed}×`));
+      const speedIcon =
+        speed === 1 ? 'play' : speed === 2 ? 'fastForwardDouble' : 'fastForwardTriple';
+      b.append(icon(speedIcon), element('span', 'toolbar-speed-label', `${speed}×`));
       b.type = 'button';
       b.title = `Game speed ${speedLabel(speed)} (key ${speed})`;
       b.setAttribute('aria-label', `Game speed ${speed}×`);
@@ -755,7 +756,13 @@ export class GameUI {
       const gamePane = win.pane('game');
       gamePane.append(button('Save, load and quit…', () => this.actions.openMenu(), 'ui-button'));
       if (this.actions.openMultiplayer) {
-        gamePane.append(button('Multiplayer', () => this.actions.openMultiplayer?.(), 'ui-button'));
+        const multiplayer = button(
+          'Multiplayer',
+          () => this.actions.openMultiplayer?.(),
+          'ui-button button-with-icon',
+        );
+        multiplayer.prepend(icon('multiplayer', 16));
+        gamePane.append(multiplayer);
       }
       gamePane.append(element('p', 'ui-help', 'Game speed'));
       const row = element('div', 'button-row');
