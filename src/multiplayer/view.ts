@@ -99,6 +99,7 @@ export function captureView(map: MapMessage, source: Snapshot, status: ParkStatu
   const snapshot: Snapshot = {
     ...source,
     ...crowd(source),
+    releasedBalloons: layer(source.releasedBalloons),
     staff,
     animals,
     animalIds: source.animalIds.slice(0, animals.count),

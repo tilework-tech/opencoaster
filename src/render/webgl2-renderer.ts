@@ -75,7 +75,12 @@ import { spritePages } from './sprite-pages';
 import { SPRITE_TINT_SHADER } from './sprite-tint';
 import { PARK_FENCE, landOverlayTiles, parkBoundaryEdges } from './park-boundary';
 import { animalSprite } from './animal-art';
-import { CARRIED_SPRITES, peopleSpriteKey, walkingFrame } from './people-art';
+import {
+  CARRIED_SPRITES,
+  forEachReleasedBalloon,
+  peopleSpriteKey,
+  walkingFrame,
+} from './people-art';
 import type { PageFrame, SpriteEntry } from './sprite-pages';
 import { CoasterScene } from './coaster-scene';
 import { TrenchIndex } from './trench-index';
@@ -721,6 +726,7 @@ interface GroundIndex {
 
 /** WebGL2 renderer drawing atlas pages through an instanced quad batch in painter order. */
 export class WebGL2Renderer implements Renderer {
+  private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   readonly backend = 'WebGL2';
   private canvas: HTMLCanvasElement | null = null;
   private gl: WebGL2RenderingContext | null = null;
@@ -1226,6 +1232,9 @@ export class WebGL2Renderer implements Renderer {
       this.appendStaff(snapshot.staff, snapshot.tick, map, camera, viewportWidth, viewportHeight);
       this.appendAnimals(snapshot, map, camera, viewportWidth, viewportHeight);
       this.appendGuests(snapshot.guests, snapshot.tick, map, camera, viewportWidth, viewportHeight);
+      if (!idMode && snapshot.releasedBalloons?.count) {
+        this.appendReleasedBalloons(snapshot, map, camera, viewportWidth, viewportHeight);
+      }
     }
     this.uploadInPainterOrder();
 
@@ -3016,6 +3025,46 @@ export class WebGL2Renderer implements Renderer {
         );
       }
     }
+  }
+
+  private appendReleasedBalloons(
+    snapshot: Snapshot,
+    map: MapData,
+    camera: Camera,
+    viewportWidth: number,
+    viewportHeight: number,
+  ): void {
+    const frame = spritePages.resolve('people/carried')?.frames[0];
+    if (!frame) return;
+    forEachReleasedBalloon(
+      snapshot.releasedBalloons,
+      snapshot.tick,
+      this.reducedMotion?.matches ?? false,
+      (x, y, z) => {
+        project(x, y, z, map.width, map.height, camera.rotation, this.projected);
+        if (
+          !inViewport(
+            this.projected[0],
+            this.projected[1],
+            camera,
+            viewportWidth,
+            viewportHeight,
+            frame.width,
+            frame.height,
+          )
+        )
+          return;
+        this.append(
+          x,
+          y,
+          z,
+          frame.width,
+          frame.height,
+          CARRIED_SPRITES[0],
+          anchorKey(map, camera.rotation, x, y, z),
+        );
+      },
+    );
   }
 
   /** Draws coaster track, supports and cars from the atlas; false when the atlas has none. */

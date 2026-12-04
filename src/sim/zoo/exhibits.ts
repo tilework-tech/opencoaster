@@ -24,6 +24,12 @@ import {
 } from './keeper-state';
 import { keeperAccessFor } from './map-keeper-access';
 
+export interface BarrierLocation {
+  readonly tile: number;
+  readonly direction: number;
+  readonly level: number;
+}
+
 export interface ExhibitBoundary {
   readonly strength: number;
   readonly height: number;
@@ -31,6 +37,8 @@ export interface ExhibitBoundary {
   /** Current condition from 0 (broken) to 255 (intact). */
   readonly condition: number;
   readonly outsideTile: number;
+  /** Map element location, which can be on either side of the crossing. */
+  readonly edge: BarrierLocation;
   /** Damages or opens the edge and updates the derived index before returning. */
   breach(): void;
 }
@@ -268,6 +276,11 @@ class MapExhibits implements ExhibitIndex {
       climbProof,
       outsideTile,
       condition: barrierCondition(data),
+      edge: {
+        tile: bestTile,
+        direction: map.elFlags[bestElement] & 3,
+        level: map.elBase[bestElement],
+      },
       breach: () => {
         map.setBarrierData(bestTile, bestElement, withBarrierCondition(data, 0));
         this.refresh(false);

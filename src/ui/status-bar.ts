@@ -1,5 +1,6 @@
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
+import type { ControlHint } from './control-hint';
 import { element, gauge, setText } from './dom';
 import { formatDate, formatMoney } from './format';
 import { icon } from './icons';
@@ -38,7 +39,11 @@ export class StatusBar {
   private rendered = false;
   private weatherKind = -1;
 
-  constructor(parent: HTMLElement, actions: StatusBarActions) {
+  constructor(
+    parent: HTMLElement,
+    actions: StatusBarActions,
+    private readonly hints: ControlHint,
+  ) {
     this.root = element('footer', 'status-bar');
     this.root.setAttribute('aria-label', 'Park status');
     const statusBox = element('div', 'status-box status-left');
@@ -58,6 +63,7 @@ export class StatusBar {
     this.ticker = element('button', 'status-ticker');
     this.ticker.type = 'button';
     this.ticker.setAttribute('aria-live', 'polite');
+    hints.watch(this.ticker, '', 'above');
     this.ticker.addEventListener('click', () => {
       if (this.latest?.target) actions.followNews(this.latest);
       else actions.openNews();
@@ -111,7 +117,9 @@ export class StatusBar {
     this.latest = item;
     this.ticker.classList.toggle('has-target', !!item?.target);
     this.ticker.dataset.category = item?.category ?? 'park';
-    setText(this.ticker, item?.text ?? 'Welcome to your park');
+    const message = item?.text ?? 'Welcome to your park';
+    setText(this.ticker, message);
+    this.hints.setText(this.ticker, message);
     this.dismiss.hidden = item === null;
   }
 

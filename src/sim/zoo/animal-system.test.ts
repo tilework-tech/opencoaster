@@ -66,6 +66,7 @@ function habitat({ weak = false, food = true } = {}) {
             climbProof: false,
             condition: 1,
             outsideTile: 16,
+            edge: { tile: 17, direction: 2, level: 4 },
             breach() {
               breached = true;
               members.clear();

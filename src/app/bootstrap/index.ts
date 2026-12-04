@@ -8,6 +8,7 @@ import { spritePages } from '../../render/sprite-pages';
 import type { Camera } from '../../render/renderer';
 import { Hud } from '../../ui/hud';
 import { GameUI } from '../../ui/game-ui';
+import { ParkIncidents } from '../../ui/park-incidents';
 import type { GuestSelection, ToolMode } from '../../ui/game-ui';
 import { WindowManager } from '../../ui/window-manager';
 import { COMPACT_QUERY } from '../../ui/window-layout';
@@ -329,6 +330,7 @@ export async function bootstrap(): Promise<void> {
   });
   gameUi.syncPaused(userPaused);
   gameUi.syncSpeed(speed);
+  const parkIncidents = new ParkIncidents(root, gameUi.parkNotices, camera);
 
   rideSetupState.current = createRideSetup({
     sim,
@@ -666,6 +668,7 @@ export async function bootstrap(): Promise<void> {
     renderer.drawViewports(sim.latest, liveViewports, refreshViewportIds);
     renderer.draw(sim.latest, camera);
     renderMs = performance.now() - renderStart;
+    parkIncidents.draw(latest, sim.map, viewport);
     if (import.meta.env.DEV)
       (
         window as unknown as { __viewportRenderStats?: { frameMs: number; count: number } }
@@ -885,6 +888,7 @@ export async function bootstrap(): Promise<void> {
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    parkIncidents.dispose();
     gameUi.dispose();
     audio.dispose();
     coasterPanel.dispose();

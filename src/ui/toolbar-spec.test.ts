@@ -31,9 +31,7 @@ describe('toolbar button specs', () => {
     expect(toolbarTooltip(TOOLBAR_BUTTON_SPECS.find((spec) => spec.id === 'finance')!)).toBe(
       'Finances (F)',
     );
-    expect(toolbarTooltip(TOOLBAR_BUTTON_SPECS.find((spec) => spec.id === 'map')!)).toBe(
-      'Map (Tab)',
-    );
+    expect(toolbarTooltip(TOOLBAR_BUTTON_SPECS.find((spec) => spec.id === 'map')!)).toBe('Map (K)');
   });
 
   it('uses a unique id, icon id and rendered artwork for every button', () => {

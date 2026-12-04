@@ -503,7 +503,12 @@ async function startSandbox(page: Page, mobile = false): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sandbox' }).click();
   await expect(page.locator('.hud')).toContainText('WebGL2');
-  await expect(page.locator('.hud')).toContainText(/guests 1000/);
+  await toolbarClick(page, 'Game options', mobile);
+  const options = page.getByRole('group', { name: 'Options', exact: true });
+  await options.getByRole('tab', { name: 'Game' }).click();
+  await options.getByRole('button', { name: 'Guests +1,000' }).click();
+  await expect(page.locator('.hud')).toContainText(/\bguests [1-9]\d{3,}\b/);
+  await options.getByRole('button', { name: 'Close Options' }).click();
   const toolbar = page.locator('.game-toolbar');
   if (mobile)
     await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap({ timeout: 5_000 });
@@ -708,7 +713,7 @@ test('every window and camera shortcut produces its documented effect', async ({
     ['g', 'guests'],
     ['s', 'staff'],
     ['m', 'news'],
-    ['Tab', 'map'],
+    ['k', 'map'],
   ] as const;
   for (const [key, panel] of shortcuts) {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
