@@ -97,7 +97,7 @@ export const FLAGSHIP_DESIGNS: readonly TrackDesign[] = [
     `),
   },
   {
-    // A stand-up corkscrew and two switchbacks that cross the lift and drop at different elevations.
+    // A stand-up corkscrew and a low switchback that passes beneath the lift crest.
     name: 'Switchyard Spark',
     rideType: RideType.Highstep,
     pieces: circuit(`
