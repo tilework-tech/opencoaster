@@ -46,6 +46,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await centerCameraOn(page, world, anchor, 1);
     await toolbarTool(page, 'Scenery');
     const size = page.getByRole('combobox', { name: 'Scenery brush size' });
+    await expect(size).toBeInViewport();
     await expect(size).toHaveValue('1');
     await size.selectOption('3');
     const [x, y] = await tileScreenPoint(page, world, anchor);
@@ -100,6 +101,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect
       .poll(() => hudCashCents(page))
       .toBe(afterTrees - 1_200 - 4 * SCENERY_BY_ID[SceneryItem.BroadleafFern].priceCents);
+    await page.mouse.move(20, 20);
     const plantedPath = testInfo.outputPath(`scenery-brush-planted-${backend}.png`);
     await page.screenshot({ path: plantedPath });
     await testInfo.attach('Scenery brush planting', {

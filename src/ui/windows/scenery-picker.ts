@@ -279,8 +279,9 @@ export function buildSceneryPicker(
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
   themeSelect.addEventListener('change', () => showGroup(category));
+  pane.append(brush.row);
   if (!habitatOnly) pane.append(themeLabel, groups, element('h3', 'build-heading', 'Pieces'));
-  pane.append(brush.row, grid, heightRow, textRow, footer);
+  pane.append(grid, heightRow, textRow, footer);
   showGroup(category);
 
   return {
