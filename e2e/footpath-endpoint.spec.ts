@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import {
+  centerCameraOn,
   createStarterWorld,
   hudCashCents,
   startStarterPark,
@@ -22,6 +23,7 @@ test('locks onto a path end and builds a five-piece raised extension', async ({ 
   const cashBefore = await hudCashCents(page);
 
   await page.getByRole('tab', { name: 'Piece by piece' }).click();
+  await centerCameraOn(page, world, END, 1);
   const [endX, endY] = await tileScreenPoint(page, world, END);
   await page.mouse.click(endX, endY);
 

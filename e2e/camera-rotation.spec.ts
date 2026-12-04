@@ -253,11 +253,17 @@ test('held WASD and Arrow keys pan continuously without changing windows or tool
 }) => {
   await startSandbox(page);
   const toolbar = page.getByRole('navigation', { name: 'Park controls' });
-  await toolbar.getByRole('button', { name: 'Footpaths', exact: true }).click();
+  const footpaths = toolbar.getByRole('button', { name: 'Footpaths', exact: true });
+  await footpaths.click();
   await page.getByRole('tab', { name: 'Piece by piece' }).click();
   const level = page.getByRole('button', { name: 'Level', exact: true });
   await level.click();
   const status = await page.locator('.tool-status').innerText();
+  const visibleWindows = () =>
+    page
+      .locator('.ui-window:visible')
+      .evaluateAll((windows) => windows.map((window) => window.getAttribute('data-panel')).sort());
+  const initialWindows = await visibleWindows();
 
   for (const [key, axis, direction] of [
     ['w', 'y', -1],
@@ -283,7 +289,8 @@ test('held WASD and Arrow keys pan continuously without changing windows or tool
     const otherAxis = axis === 'x' ? 'y' : 'x';
     expect(final[otherAxis]).toBe(initial[otherAxis]);
     expect(final.rotation).toBe(initial.rotation);
-    await expect(page.locator('.ui-window:visible')).toHaveCount(1);
+    expect(await visibleWindows()).toEqual(initialWindows);
+    await expect(footpaths).toHaveAttribute('aria-pressed', 'true');
     await expect(level).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.tool-status')).toHaveText(status);
   }
