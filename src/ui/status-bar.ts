@@ -72,7 +72,7 @@ export class StatusBar {
     this.dismiss.type = 'button';
     this.dismiss.title = 'Dismiss message';
     this.dismiss.setAttribute('aria-label', 'Dismiss message');
-    this.dismiss.replaceChildren(icon('close'));
+    this.dismiss.replaceChildren(icon('close', 16));
     this.dismiss.addEventListener('click', actions.dismissMessage);
     let touchStart: { pointerId: number; x: number; y: number } | null = null;
     this.ticker.addEventListener('pointerdown', (event) => {
