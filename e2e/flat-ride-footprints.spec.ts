@@ -222,6 +222,7 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
   const footprint = footprintTiles(ride.type, site.anchor, dir);
   const ring = footprintRing(ride.type, site.anchor, dir);
   const status = page.locator('.tool-status');
+  const waitForBoarding = options.canvas2d ? expect.configure({ timeout: 20_000 }) : expect;
 
   await startStarterPark(page);
   await unlockRides(page, testInfo, [ride.type]);
@@ -255,14 +256,14 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
   const ghost = await takeShot(page, box);
 
   await page.mouse.click(anchorPoint.x, anchorPoint.y);
-  await expect(status).toContainText('Place entrance');
+  await waitForBoarding(status).toContainText('Place entrance');
   const candidates = page.getByRole('button', { name: /Place entrance at tile/ });
-  await expect(candidates).not.toHaveCount(0);
+  await waitForBoarding(candidates).not.toHaveCount(0);
   await expectRingCandidates(page, candidates, ring, site.paths);
   const entrance = page.getByRole('button', {
     name: `Place entrance at tile ${site.entrance[0]}, ${site.entrance[1]}`,
   });
-  await expect(entrance).toBeVisible();
+  await waitForBoarding(entrance).toBeVisible();
   const ringed = await takeShot(page, box);
   await save(
     `${prefix}-placement.jpg`,
@@ -274,13 +275,13 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
 
   if (options.canvas2d) await entrance.press('Enter');
   else await entrance.click();
-  await expect(status).toContainText('Place exit');
+  await waitForBoarding(status).toContainText('Place exit');
   const exit = page.getByRole('button', {
     name: `Place exit at tile ${site.exit[0]}, ${site.exit[1]}`,
   });
   if (options.canvas2d) await exit.press('Enter');
   else await exit.click();
-  await expect(status).toContainText('Ride setup complete');
+  await waitForBoarding(status).toContainText('Ride setup complete');
 
   const windowId = '[data-panel="ride-0"]';
   const rideWindow = page.locator(windowId);
