@@ -28,6 +28,7 @@ import { KEEPER_MAINTENANCE_SAVE_VERSION } from './v46-keeper-maintenance';
 import { ridePhotoMigration } from './v47-ride-photos';
 import { guestConsumptionMigration } from './v48-guest-consumption';
 import { mazeAndVehicleMotionMigration } from './v49-maze-and-vehicle-motion';
+import { parkHistoryMigration } from './v50-park-history';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -65,6 +66,7 @@ const migrations: readonly SaveMigration[] = [
   ridePhotoMigration,
   guestConsumptionMigration,
   mazeAndVehicleMotionMigration,
+  parkHistoryMigration,
 ];
 
 export const SAVE_VERSION = Math.max(

@@ -6,7 +6,6 @@ import type { Camera, MapData } from '../render/renderer';
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
 import type { AudioSettings } from './settings';
-import type { SampleSeries } from './format';
 import type { WindowManager } from './window-manager';
 import type { PathMode, PathToolState } from '../app/tools/path/state';
 import type { PieceSlope } from '../app/tools/path/run';
@@ -162,7 +161,6 @@ export interface UiContext {
   actions: GameUIActions;
   alternate(): boolean;
   selectedGuest(): GuestSelection | null;
-  series: { cash: SampleSeries; value: SampleSeries; profit: SampleSeries; guests: SampleSeries };
   /** Opens the ride's window; `pieceId` is the track piece the player clicked to open it. */
   openRide(rideId: number, pieceId?: number): void;
   /** The track piece clicked to open the ride's window, if it was opened from one. */
