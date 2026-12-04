@@ -128,6 +128,19 @@ async function setSimulationPaused(page: Page, mobile: boolean, paused: boolean)
   else await control.click();
 }
 
+async function openFreshGameMenu(page: Page, open: () => Promise<void>): Promise<void> {
+  const menu = page.locator('[aria-label="Game menu"]');
+  const [previousName] = await menu.locator('input[aria-label="Save name"]').elementHandles();
+  await open();
+  if (previousName) {
+    await expect
+      .poll(() => previousName.evaluate((input) => input.isConnected), { timeout: 15_000 })
+      .toBe(false);
+    await previousName.dispose();
+  }
+  await expect(menu.getByRole('textbox', { name: 'Save name', exact: true })).toBeVisible();
+}
+
 async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise<void> {
   const seen = new Set<string>();
   const ownerPanel = await pane.evaluate(
@@ -283,6 +296,11 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       else await control.click({ timeout: 5_000 });
       await expect.poll(count).toBe(before + 1);
       await setSimulationPaused(page, mobile, true);
+    } else if (item.label === 'Save to new slot') {
+      if (mobile) await control.tap({ timeout: 5_000 });
+      else await control.click({ timeout: 5_000 });
+      await expect(pane.getByRole('button', { name: 'Load', exact: true })).toBeVisible();
+      await expect(pane.locator('.save-message')).toHaveText('Game saved.');
     } else if (item.label === 'Export save file') {
       const downloadPromise = page.waitForEvent('download');
       if (mobile) await control.tap({ timeout: 5_000 });
@@ -305,10 +323,12 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
       await expect(menu).toBeHidden({ timeout: 30_000 });
-      await toolbarClick(page, 'Game options', mobile);
-      const openMenu = page.getByRole('button', { name: 'Save, load and quit…' });
-      if (mobile) await openMenu.tap({ timeout: 5_000 });
-      else await openMenu.click({ timeout: 5_000 });
+      await openFreshGameMenu(page, async () => {
+        await toolbarClick(page, 'Game options', mobile);
+        const openMenu = page.getByRole('button', { name: 'Save, load and quit…' });
+        if (mobile) await openMenu.tap({ timeout: 5_000 });
+        else await openMenu.click({ timeout: 5_000 });
+      });
       await expect(menu.getByRole('button', { name: 'Overwrite', exact: true })).toBeVisible();
     } else if (item.label === 'Rename') {
       await setSimulationPaused(page, mobile, false);
@@ -654,7 +674,17 @@ async function auditToolbar(page: Page, mobile = false): Promise<void> {
       await expect(action).toHaveAttribute('title', /not available/i);
       continue;
     }
-    if (label === 'Rotate right' || label === 'Rotate left') {
+    if (label === 'Save / Load') {
+      await openFreshGameMenu(page, async () => {
+        if (mobile) await action.tap({ timeout: 5_000 });
+        else await action.click();
+      });
+      const menu = page.locator('[aria-label="Game menu"]');
+      await exercisePane(page, menu, mobile);
+      await menu.getByRole('button', { name: 'Back to title' }).click();
+      await expect(page.getByRole('button', { name: 'New game' })).toBeVisible();
+      continue;
+    } else if (label === 'Rotate right' || label === 'Rotate left') {
       const hud = page.locator('.hud');
       const before = (await hud.innerText()).match(/rot (\d+)/)?.[1];
       if (mobile) await action.tap({ timeout: 5_000 });
@@ -687,12 +717,6 @@ async function auditToolbar(page: Page, mobile = false): Promise<void> {
       if (mobile && (await actions.getAttribute('aria-expanded')) === 'true')
         await actions.tap({ timeout: 5_000 });
       await exerciseWindow(page, panel, mobile);
-    } else if (label === 'Save / Load') {
-      const menu = page.locator('[aria-label="Game menu"]');
-      await expect(menu).toBeVisible();
-      await exercisePane(page, menu, mobile);
-      await menu.getByRole('button', { name: 'Back to title' }).click();
-      await expect(page.getByRole('button', { name: 'New game' })).toBeVisible();
     }
   }
 }
