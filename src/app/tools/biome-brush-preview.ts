@@ -22,7 +22,7 @@ export class BiomeBrushPreview {
   ) {
     this.overlay = new LandOverlay(parent);
     this.tip = document.createElement('div');
-    this.tip.className = 'land-tip biome-brush-tip';
+    this.tip.className = 'biome-brush-tip';
     this.tip.hidden = true;
     parent.append(this.tip);
   }
