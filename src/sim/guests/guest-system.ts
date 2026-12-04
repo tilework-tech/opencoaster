@@ -16,9 +16,15 @@ import {
   nextDirection,
 } from '../pathfinding';
 import type { NavOptions } from '../pathfinding';
-import { addRideIncome, isShopCategory, rideQueueCapacity } from '../rides/ride-operations';
+import {
+  addRideIncome,
+  getRideExcitement,
+  isShopCategory,
+  rideQueueCapacity,
+} from '../rides/ride-operations';
 import { stallServiceNode } from '../rides/stall-front';
 import { RideState } from '../rides/ride-store';
+import { rideMusicEffect } from '../rides/ride-music';
 import {
   directionBetween,
   updateQueueLines,
@@ -39,7 +45,7 @@ import {
   priceIsAcceptable,
 } from './willingness';
 import { ticketPriceCents } from '../rides/queue-system';
-import { RIDE_CATALOG, RideType } from '../rides/ride-types';
+import { RIDE_CATALOG, type RideCategory, RideType } from '../rides/ride-types';
 import {
   GUEST_UPDATE_STRIDE,
   GuestState,
@@ -204,7 +210,7 @@ function admissionFromEconomy(world: World): GuestAdmission {
   return economyAdmission;
 }
 
-function rideCategory(world: World, ride: number): string {
+function rideCategory(world: World, ride: number): RideCategory {
   return RIDE_CATALOG[world.rides.cols.typeId[ride] as RideType]?.category ?? 'facility';
 }
 
@@ -299,7 +305,7 @@ function scoreRide(world: World, slot: number, ride: number): number {
       ? RAIN_PENALTY
       : 0;
   const score =
-    r.excitement[ride] * 4 -
+    getRideExcitement(world, ride) * 4 -
     intensityGap * 2 -
     nauseaCost * 3 -
     price -
@@ -717,11 +723,16 @@ function finishRide(world: World, slot: number, ride: number): void {
     g.lastRide[slot] = world.rides.slotToId[ride];
     g.ridesTaken[slot] = Math.min(0xffff, g.ridesTaken[slot] + 1);
     g.nausea[slot] = Math.min(255, g.nausea[slot] + (r.nausea[ride] >> 4));
+    const musicHappiness =
+      r.state[ride] === RideState.Open && r.musicStyle[ride] !== 0
+        ? rideMusicEffect(r.musicStyle[ride], rideCategory(world, ride)).happiness
+        : 0;
     g.happinessTarget[slot] = Math.min(
       255,
       g.happinessTarget[slot] +
         RIDE_HAPPINESS +
-        Math.floor(r.excitement[ride] / EXCITEMENT_PER_HAPPINESS),
+        Math.floor(r.excitement[ride] / EXCITEMENT_PER_HAPPINESS) +
+        musicHappiness,
     );
     g.energy[slot] = Math.min(ENERGY_MAX, g.energy[slot] + 32);
     stepOffRide(world, slot, ride);

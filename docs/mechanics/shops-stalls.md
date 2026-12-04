@@ -52,7 +52,7 @@ All money is integer cents. "Value" is what a guest thinks the item is worth; th
 | Cookie | food | $0.40 | $0.80 | $0.80 | $0.80 | $0.70 | 75 | - |
 | Roast Sausage | food | $0.50 | $1.60 | $1.60 | $2.00 | $1.50 | 115 | - |
 
-Item IDs 13 to 35 follow the original table's items in the W6 range. The source's cups, bottles, cartons, boxes and bowls map to the three container kinds OpenCoaster draws: drink containers are thrown away as cans, the fried-chicken box as a burger box, and noodle and soup bowls as rubbish. Not implemented: on-ride photos (W2, items 40 and 41).
+Item IDs 13 to 35 follow the original table's items in the W6 range. The source's cups, bottles, cartons, boxes and bowls map to the three container kinds OpenCoaster draws: drink containers are thrown away as cans, the fried-chicken box as a burger box, and noodle and soup bowls as rubbish. The W2 range contains the [ride exit photos](#on-ride-photos).
 
 ## What each stall sells
 
@@ -134,6 +134,12 @@ Guests choose a stall to walk to in this order: toilets, an umbrella from a kios
 - **Litter.** A guest holds the empty container (can, burger box or rubbish) and drops it on a footpath at about one in 51 of the litter checks made every 160 ticks (about once per 8,192 ticks, matching the source's 1 in 512 ticks times 1 in 16). A guest holding a container who steps onto a tile with a working bin that has room puts it in the bin instead (RCT2 walks the guest to the bin; here the guest uses a bin on the tile it is standing on, at a tile centre). The container litter adds to the generic background trash OpenCoaster already had, which has no RCT2 source.
 - **Carried items.** Balloons, hats and (in rain) umbrellas are drawn on the guest; the guest window lists everything carried. A map is the existing lost-guest map.
 - **Stall statistics.** Each stall counts sales and takings per item; profit is takings less stock cost times items sold.
+
+## On-ride photos
+
+Coaster riders can buy an exit photo after their train passes a camera and returns to unload. A shuttle that turns back before reaching the camera offers no photo. The guest can buy a standard On-Ride Photo (item 40) or a Deluxe On-Ride Photo (item 41) at its fixed catalog price. Guests can keep one photo of either kind. Happiness, cash, and a stable guest, ride, and trip roll determine who buys. Guests who qualify for deluxe can buy standard if they have enough cash for it.
+
+The price posts to Shop Sales and the coaster's lifetime takings. The stock cost posts to Shop Stock. The guest window shows the photo and a happy thought. Photos are sold independently of park admission and ride ticket policy. The photo prices and demand rules are OpenCoaster tuning. [Photo purchase rules](../../src/sim/guests/shopping.ts) · [Efteling park regulations on exit photo sales](https://www.efteling.com/en/-/media/files/conditions/28-02-2025/20250228-parkreglement-en.pdf#page=2)
 
 ## The stall window
 

@@ -94,10 +94,17 @@ describe('suggested guest maximum', () => {
     expect(suggestedGuestMaximum(s.world)).toBe(45 + 15 + 5);
   });
 
-  it('counts an attraction type with no recorded bonus as 40', () => {
-    const s = parkWith(RideType.MerryGoRound, RideType.FoodStall);
-    s.world.rides.cols.typeId[0] = RideType.PocketPutt;
-    expect(suggestedGuestMaximum(s.world)).toBe(40 + 15);
+  it.each([
+    [RideType.CopperCoil, 85],
+    [RideType.Circus, 35],
+    [RideType.PocketPutt, 30],
+    [RideType.BreakwaterSplashBoats, 75],
+  ])('adds the authored bonus from a serving expansion attraction %s', (type, bonus) => {
+    const s = parkWith(RideType.MerryGoRound, RideType.HotDogStall, RideType.FirstAid);
+    s.world.rides.cols.typeId[0] = type;
+    expect(suggestedGuestMaximum(s.world)).toBe(bonus + 15 + 5);
+    s.world.rides.cols.state[0] = RideState.Closed;
+    expect(suggestedGuestMaximum(s.world)).toBe(15 + 5);
   });
 
   it('ignores closed and broken rides', () => {

@@ -241,7 +241,7 @@ Next (status: 7 to 9 and 12 are implemented in `src/sim/track` and `src/sim/vehi
 12. Stall/rollback detection, failed test statuses.
 Fidelity
 13. Calibrate against published community numbers (2.5, 2.6); deterministic fixed-point.
-14. Rating refinements (synchronized stations, music, ride time limits).
+14. Rating refinements. Explicit [ride music styles](../../src/sim/rides/docs.md#core-implementation) affect excitement. Synchronized stations and ride time limits are pending.
 
 ---
 

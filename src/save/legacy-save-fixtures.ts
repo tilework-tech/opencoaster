@@ -16,6 +16,7 @@ import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
 import { rideMusicMigration } from './migrations/v43-ride-music';
 import { guestViewingMigration } from './migrations/v45-guest-viewing';
+import { ridePhotoMigration } from './migrations/v47-ride-photos';
 import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
@@ -122,6 +123,7 @@ export function withoutColumns(
     ...newWorld.track.rideTables(),
   ];
   const additions = [
+    ...(version < ridePhotoMigration.version ? [newWorld.vehicles.cols.photoCaptured] : []),
     ...(version < guestViewingMigration.version ? guestViewingVersionColumns(newWorld) : []),
     ...(version < 15
       ? [

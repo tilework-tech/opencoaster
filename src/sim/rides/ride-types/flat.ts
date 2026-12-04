@@ -259,6 +259,7 @@ export const FLAT_RIDES = {
     3,
     33,
     10,
+    { guestGenerationBonus: 38 },
   ),
   [RideType.Circus]: {
     ...addedRide(
@@ -273,6 +274,7 @@ export const FLAT_RIDES = {
       1,
       34,
       8,
+      { guestGenerationBonus: 35 },
     ),
     runTicks: 1_200,
   },
@@ -288,7 +290,7 @@ export const FLAT_RIDES = {
     1,
     35,
     0,
-    { breakdowns: [] },
+    { breakdowns: [], guestGenerationBonus: 24 },
   ),
   [RideType.FlyingSaucers]: addedRide(
     RideType.FlyingSaucers,
@@ -302,7 +304,7 @@ export const FLAT_RIDES = {
     1,
     36,
     14,
-    { breakdowns: VEHICLE_ONLY },
+    { breakdowns: VEHICLE_ONLY, guestGenerationBonus: 38 },
   ),
   [RideType.Dodgems]: addedRide(
     RideType.Dodgems,
@@ -316,7 +318,7 @@ export const FLAT_RIDES = {
     1,
     37,
     14,
-    { breakdowns: VEHICLE_ONLY },
+    { breakdowns: VEHICLE_ONLY, guestGenerationBonus: 45 },
   ),
   [RideType.LaunchedFreefall]: {
     ...addedRide(
@@ -334,7 +336,7 @@ export const FLAT_RIDES = {
       3,
       38,
       20,
-      { breakdowns: CUT_OUT_AND_BRAKES },
+      { breakdowns: CUT_OUT_AND_BRAKES, guestGenerationBonus: 48 },
     ),
     clearanceWorld: DROP_TOWER_CLEARANCE_WORLD,
     runTicks: 320,
@@ -352,7 +354,7 @@ export const FLAT_RIDES = {
       3,
       39,
       18,
-      { breakdowns: CUT_OUT_AND_BRAKES },
+      { breakdowns: CUT_OUT_AND_BRAKES, guestGenerationBonus: 52 },
     ),
     clearanceWorld: DROP_TOWER_CLEARANCE_WORLD,
     runTicks: 480,
@@ -369,6 +371,7 @@ export const FLAT_RIDES = {
     3,
     40,
     12,
+    { guestGenerationBonus: 32 },
   ),
   [RideType.MotionSimulator]: addedRide(
     RideType.MotionSimulator,
@@ -389,6 +392,7 @@ export const FLAT_RIDES = {
     3,
     41,
     14,
+    { guestGenerationBonus: 30 },
   ),
   [RideType.SpaceRings]: {
     ...addedRide(
@@ -403,6 +407,7 @@ export const FLAT_RIDES = {
       1,
       42,
       10,
+      { guestGenerationBonus: 20 },
     ),
     runTicks: 320,
   },
@@ -418,6 +423,7 @@ export const FLAT_RIDES = {
     3,
     43,
     12,
+    { guestGenerationBonus: 45 },
   ),
   [RideType.Maze]: {
     ...addedRide(
@@ -432,7 +438,7 @@ export const FLAT_RIDES = {
       1,
       44,
       0,
-      { breakdowns: [] },
+      { breakdowns: [], guestGenerationBonus: 32 },
     ),
     clearanceWorld: 2 * Z_STEP,
   },
