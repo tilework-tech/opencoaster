@@ -11,7 +11,7 @@ import type {
   RenderViewport,
   SpriteGhost,
 } from './renderer';
-import { LampLightBuffer, collectLitLamps, darknessAt, lampsLit } from './night-lighting';
+import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
 import { CanvasNightPass } from './night-pass-canvas';
 import { TILE_H, TILE_W, Z_PIXELS, project, unrotateTile, viewSize } from './projection';
 import { SNAPSHOT_STRIDE, guestRowDrawnItems, isRidingGuestRow } from '../worker/snapshot';
@@ -149,7 +149,7 @@ export class Canvas2DRenderer implements Renderer {
   private dpr = 1;
   private readonly nightPass = new CanvasNightPass();
   private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  private readonly lampLights = new LampLightBuffer();
+  private readonly lampLights = new ParkLightBuffer();
   private readonly tmp = new Float64Array(2);
   private readonly cliffPoints = Array.from({ length: 4 }, () => new Float64Array(2));
   private readonly pathLow = new Float64Array(2);
@@ -343,7 +343,13 @@ export class Canvas2DRenderer implements Renderer {
     this.tick = snapshot?.tick ?? 0;
     this.drawOrder = [];
     this.nextDrawOrder = 0;
-    ctx.fillStyle = '#10151b';
+    const atmosphere = atmosphereAt(
+      snapshot?.tick ?? 0,
+      snapshot?.weather.kind ?? 0,
+      !this.recordIds && Boolean(cam.dayNight),
+      this.reducedMotion?.matches ?? false,
+    );
+    ctx.fillStyle = `rgb(${atmosphere.sky.join(',')})`;
     ctx.fillRect(0, 0, this.cw, this.ch);
     if (!map) return;
 
@@ -419,24 +425,20 @@ export class Canvas2DRenderer implements Renderer {
     for (const item of this.drawOrder) if (!item.ground) item.draw();
     surface?.finish();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (snapshot && cam.dayNight && !this.recordIds) this.drawNight(real, snapshot, map, cam);
-  }
-
-  /** Dims the finished frame with the time of day and lights the lamps once it is dark enough. */
-  private drawNight(
-    ctx: CanvasRenderingContext2D,
-    snapshot: Snapshot,
-    map: MapData,
-    cam: Camera,
-  ): void {
-    const darkness = darknessAt(snapshot.tick);
-    const viewportWidth = this.cw / this.dpr;
-    const viewportHeight = this.ch / this.dpr;
-    const lampCount =
-      cam.lampLights && lampsLit(darkness)
-        ? collectLitLamps(map, cam, viewportWidth, viewportHeight, this.lampLights)
-        : 0;
-    this.nightPass.draw(ctx, darkness, this.lampLights, lampCount, cam.zoom, this.dpr);
+    if (snapshot && !this.recordIds) {
+      const lightCount =
+        cam.lampLights && atmosphere.light > 0
+          ? collectParkLights(
+              snapshot,
+              map,
+              cam,
+              this.cw / this.dpr,
+              this.ch / this.dpr,
+              this.lampLights,
+            )
+          : 0;
+      this.nightPass.draw(real, atmosphere, this.lampLights, lightCount, cam.zoom, this.dpr);
+    }
   }
 
   drawViewports(

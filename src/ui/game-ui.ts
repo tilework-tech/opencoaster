@@ -146,7 +146,6 @@ export class GameUI {
   private readonly status: HTMLElement;
   private readonly objective: HTMLElement;
   readonly parkNotices = element('div', 'park-notices');
-  private readonly weatherOverlay: HTMLElement;
   private readonly hints: ControlHint;
   private readonly controllers = new Map<string, WindowController>();
   private news = new NewsTracker();
@@ -214,8 +213,6 @@ export class GameUI {
     this.status = element('output', 'tool-status');
     this.objective = element('div', 'objective-strip');
     this.objective.hidden = true;
-    this.weatherOverlay = element('div', 'weather-overlay weather-sunny');
-    this.weatherOverlay.setAttribute('aria-hidden', 'true');
 
     const open = (id: string) => () => this.toggleWindow(id);
     this.speedGroup = element('div', 'toolbar-speed');
@@ -296,7 +293,7 @@ export class GameUI {
       this.hints,
     );
     this.parkNotices.append(this.objective);
-    parent.append(this.status, this.parkNotices, this.weatherOverlay);
+    parent.append(this.status, this.parkNotices);
     this.statusBar.setMessage(null);
     this.chooseTool('select');
   }
@@ -308,10 +305,6 @@ export class GameUI {
   ): void {
     this.selectedGuest = selectedGuest;
     this.updateZoo(snapshot);
-    const weather = snapshot?.weather.kind ?? 0;
-    const weatherClass = `weather-${['sunny', 'cloudy', 'rain', 'storm'][weather] ?? 'sunny'}`;
-    if (!this.weatherOverlay.classList.contains(weatherClass))
-      this.weatherOverlay.className = `weather-overlay ${weatherClass}`;
     const lines = snapshot
       ? objectiveLines(snapshot.scenario, snapshot.park.loan, snapshot.tick)
       : [];
@@ -607,7 +600,6 @@ export class GameUI {
     this.hints.dispose();
     this.status.remove();
     this.parkNotices.remove();
-    this.weatherOverlay.remove();
     this.windows.dispose();
     this.controllers.clear();
   }

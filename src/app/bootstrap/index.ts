@@ -5,6 +5,7 @@ import { SimClient } from '../../worker/sim-client';
 import { showsLandOverlay } from '../tools/land-overlay';
 import { createRenderer } from '../../render/create-renderer';
 import { spritePages } from '../../render/sprite-pages';
+import { WeatherOverlay } from '../../render/weather-overlay';
 import type { Camera } from '../../render/renderer';
 import { Hud } from '../../ui/hud';
 import { GameUI } from '../../ui/game-ui';
@@ -104,6 +105,7 @@ export async function bootstrap(): Promise<void> {
   const camera: Camera = { x: 0, y: (DEFAULT_MAP_SIZE * 32) / 2, zoom: DEFAULT_ZOOM, rotation: 0 };
   if (import.meta.env.DEV) (window as unknown as { __camera: Camera }).__camera = camera;
   const hud = new Hud(root);
+  const weather = new WeatherOverlay(root);
   let selectedTool: ToolMode = 'select';
   let mazeRideId: number | null = null;
   let selectedGuest: GuestSelection | null = null;
@@ -668,6 +670,13 @@ export async function bootstrap(): Promise<void> {
     const refreshViewportIds = viewportRefreshScheduler.next(liveViewports, renderer.backend, now);
     renderer.drawViewports(sim.latest, liveViewports, refreshViewportIds);
     renderer.draw(sim.latest, camera);
+    weather.draw(
+      session ? (latest?.weather.kind ?? 0) : 0,
+      now,
+      viewport.width,
+      viewport.height,
+      capDevicePixelRatio(window.devicePixelRatio || 1),
+    );
     renderMs = performance.now() - renderStart;
     parkIncidents.draw(latest, sim.map, viewport);
     if (import.meta.env.DEV)
@@ -893,6 +902,7 @@ export async function bootstrap(): Promise<void> {
   window.addEventListener('beforeunload', () => {
     parkIncidents.dispose();
     gameUi.dispose();
+    weather.dispose();
     audio.dispose();
     coasterPanel.dispose();
     trackPreview.dispose();

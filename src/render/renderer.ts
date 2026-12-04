@@ -70,9 +70,9 @@ export interface Camera {
   zoom: number;
   rotation: Rotation;
   showGridlines?: boolean;
-  /** Darkens the scene with the in-game time of day. */
+  /** Uses the sky and ambient palette for the in-game time of day. */
   dayNight?: boolean;
-  /** Lights path lamps and their ground pools while it is dark. */
+  /** Lights lamps, open ride stations and stalls at dusk and night. */
   lampLights?: boolean;
 }
 
