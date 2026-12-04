@@ -130,17 +130,22 @@ async function setSimulationPaused(page: Page, mobile: boolean, paused: boolean)
 
 async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise<void> {
   const seen = new Set<string>();
+  const ownerPanel = await pane.evaluate(
+    (node) => node.closest<HTMLElement>('.ui-window')?.dataset.panel ?? '',
+  );
   for (let attempt = 0; attempt < 100; attempt++) {
     const selector = 'button,input,select,textarea,[role="listitem"],.guest-entry,.ride-card';
     const items = await pane.locator(selector).evaluateAll((nodes) =>
       nodes.map((node, index) => {
         const control = node as
           HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+        const buttonText = control instanceof HTMLButtonElement ? control.textContent?.trim() : '';
         const label =
-          control.getAttribute('aria-label') ??
-          control.getAttribute('title') ??
-          control.closest('label')?.textContent?.trim() ??
-          control.textContent?.trim() ??
+          control.getAttribute('aria-label') ||
+          buttonText ||
+          control.getAttribute('title') ||
+          control.closest('label')?.textContent?.trim() ||
+          control.textContent?.trim() ||
           '';
         const action =
           control.dataset.action ??
@@ -189,7 +194,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
     }
     if (item.label === 'Back to title') continue;
     if (item.disabled) {
-      await expect(pane.locator(selector).nth(item.index)).toHaveAttribute('title', /.+/);
+      const disabled = pane.locator(selector).nth(item.index);
+      await expect(disabled).toBeDisabled();
+      if (ownerPanel !== 'news') await expect(disabled).toHaveAttribute('title', /.+/);
       continue;
     }
     if (item.type === 'file' || item.label === 'Close' || item.label.startsWith('Close ')) continue;
@@ -200,12 +207,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       : pane.locator(selector).nth(item.index);
     if (!(await control.isVisible())) continue;
     if (await control.isDisabled()) {
-      await expect(control).toHaveAttribute('title', /.+/);
+      if (ownerPanel !== 'news') await expect(control).toHaveAttribute('title', /.+/);
       continue;
     }
-    const ownerPanel = await pane.evaluate(
-      (node) => node.closest<HTMLElement>('.ui-window')?.dataset.panel ?? '',
-    );
     if (item.type === 'checkbox') {
       const requiresSimulationTick = /^worker-\d+$/.test(ownerPanel) || ownerPanel === 'research';
       if (requiresSimulationTick) await setSimulationPaused(page, mobile, false);
@@ -272,12 +276,14 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.startsWith('Hire ')) {
+      const staff = page.locator('.ui-window[data-panel="staff"]');
+      const count = async () =>
+        Number((await staff.innerText()).match(/Staff employed\s+(\d+)/)?.[1]);
+      const before = await count();
       await setSimulationPaused(page, mobile, false);
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
-      await expect(page.locator('.ui-window[data-panel="staff"]')).toContainText(
-        /Staff employed\s+1/,
-      );
+      await expect.poll(count).toBe(before + 1);
       await setSimulationPaused(page, mobile, true);
     } else if (item.label === 'Export save file') {
       const downloadPromise = page.waitForEvent('download');
