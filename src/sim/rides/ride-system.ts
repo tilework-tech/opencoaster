@@ -92,6 +92,7 @@ export const rideSystem: System = {
       }
 
       if (ride.state[slot] !== RideState.Open || ride.phase[slot] !== RidePhase.Waiting) continue;
+      if (ride.calledMechanic[slot] !== 0) continue;
       if (ride.queueLength[slot] === 0) {
         ride.waitTicks[slot] = 0;
         continue;

@@ -11,7 +11,13 @@ const rideMotionColumns = [
   'carMotion5',
   'peakCarMotionQ8',
 ];
-const optionalRideColumns = ['mazeSize', 'operatingProfitCents'];
+const optionalRideColumns = [
+  'mazeSize',
+  'operatingProfitCents',
+  'syncAdjacentStations',
+  'calledMechanic',
+  'lastBreakdownReason',
+];
 
 const zooGuestColumns = Object.keys(GUEST_ZOO_SCHEMA) as (keyof typeof GUEST_ZOO_SCHEMA)[];
 

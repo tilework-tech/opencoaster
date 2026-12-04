@@ -13,6 +13,7 @@ import { testMetricsMigration } from './migrations/v39-test-metrics';
 import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
 import { rideMusicMigration } from './migrations/v43-ride-music';
+import { rideOperationsMigration } from './migrations/v53-ride-operations';
 import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
 import { AnimalStore } from '../sim/zoo/animal-store';
 
@@ -153,6 +154,13 @@ export function withoutColumns(
     ...vehicleColumnsAbsent(newWorld, version),
     ...(version < marketingMigration.version ? [newWorld.rides.cols.operatingProfitCents] : []),
     ...(version < mazeAndVehicleMotionMigration.version ? [newWorld.rides.cols.mazeSize] : []),
+    ...(version < rideOperationsMigration.version
+      ? [
+          newWorld.rides.cols.syncAdjacentStations,
+          newWorld.rides.cols.calledMechanic,
+          newWorld.rides.cols.lastBreakdownReason,
+        ]
+      : []),
     ...(version < rideMusicMigration.version
       ? RIDE_COLUMNS_ADDED_IN_V43.map((name) => newWorld.rides.cols[name])
       : []),

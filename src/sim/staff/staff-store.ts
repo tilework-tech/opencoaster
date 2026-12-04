@@ -205,6 +205,9 @@ export function hireStaff(w: World, kind: number): boolean {
 export function fireStaff(w: World, staffId: number): boolean {
   const slot = w.staff.idToSlot[staffId] ?? -1;
   if (slot < 0) return false;
+  for (let ride = 0; ride < w.rides.count; ride++) {
+    if (w.rides.cols.calledMechanic[ride] === staffId + 1) w.rides.cols.calledMechanic[ride] = 0;
+  }
   w.keepers.visits.delete(staffId);
   w.keepers.assignments.delete(staffId);
   clearStaffPatrol(w, slot);

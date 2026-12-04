@@ -136,10 +136,11 @@ function pickReason(world: World, slot: number): BreakdownReason {
 export function breakRide(world: World, slot: number, reason: BreakdownReason): void {
   const ride = world.rides.cols;
   ride.breakdownReason[slot] = reason;
+  ride.lastBreakdownReason[slot] = reason;
   ride.serviceTicks[slot] = 0;
   if (RIDE_CATALOG[ride.typeId[slot] as RideType].usesTrack) {
     if (holdsRidersAboard(reason)) holdRideTrains(world, slot);
-    else breakDownRide(world, slot);
+    else breakDownRide(world, slot, reason);
     ride.phase[slot] = RidePhase.Broken;
     return;
   }
@@ -291,7 +292,11 @@ function inspect(world: World, slot: number): void {
   const percent = Math.min(100, Math.floor(ride.reliabilityRaw[slot] / 256));
   const steps = Math.floor((100 - percent) / INSPECTION_RESTORE_DIVISOR);
   if (steps > 0) {
-    const gain = steps * world.rng.int(INSPECTION_RESTORE_BYTE_RANGE);
+    const roll =
+      ride.calledMechanic[slot] !== 0
+        ? INSPECTION_RESTORE_BYTE_RANGE / 2
+        : world.rng.int(INSPECTION_RESTORE_BYTE_RANGE);
+    const gain = steps * roll;
     ride.reliabilityRaw[slot] = Math.min(RELIABILITY_MAX, ride.reliabilityRaw[slot] + gain);
     syncReliabilityPercent(world, slot);
   }
@@ -314,6 +319,7 @@ export function inspectRide(world: World, rideId: number, staffId: number): bool
 function completeService(world: World, slot: number): void {
   if (world.rides.cols.phase[slot] === RidePhase.Broken) repair(world, slot);
   else inspect(world, slot);
+  world.rides.cols.calledMechanic[slot] = 0;
   world.rides.cols.serviceTicks[slot] = 0;
 }
 
@@ -327,7 +333,12 @@ export function serviceRide(world: World, rideId: number, staffId: number): bool
   const slot = world.rides.idToSlot[rideId] ?? -1;
   if (slot < 0 || mechanicSlot(world, staffId) < 0) return false;
   const ride = world.rides.cols;
-  if (isActiveCycle(ride.phase[slot])) {
+  // Empty repositioning trains can remain out while a manual station inspection takes place.
+  const emptyTrackRide =
+    ride.calledMechanic[slot] !== 0 &&
+    ride.boarded[slot] === 0 &&
+    RIDE_CATALOG[ride.typeId[slot] as RideType].usesTrack;
+  if (isActiveCycle(ride.phase[slot]) && !emptyTrackRide) {
     ride.serviceTicks[slot] = 0;
     return false;
   }
@@ -435,7 +446,12 @@ export function getRideMechanicStatus(world: World, rideId: number): MechanicSta
   const slot = world.rides.idToSlot[rideId] ?? -1;
   if (slot < 0) return MechanicStatus.None;
   const ride = world.rides.cols;
-  if (!isBroken(world, slot) && !isRideInspectionDueAt(world, slot)) return MechanicStatus.None;
+  if (
+    ride.calledMechanic[slot] === 0 &&
+    !isBroken(world, slot) &&
+    !isRideInspectionDueAt(world, slot)
+  )
+    return MechanicStatus.None;
   if (
     ride.serviceTicks[slot] > 0 &&
     world.tick - ride.serviceLastTick[slot] <= SERVICE_CONTINUITY_TICKS

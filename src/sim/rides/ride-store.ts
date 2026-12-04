@@ -142,6 +142,10 @@ export const RIDE_SCHEMA = {
   mazeSize: Uint8Array,
   /** Recorded ticket and sales income less stock and operating charges, in cents. */
   operatingProfitCents: Int32Array,
+  syncAdjacentStations: Uint8Array,
+  /** Stable staff ID plus one while a mechanic is responding to a manual call. */
+  calledMechanic: Uint16Array,
+  lastBreakdownReason: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */

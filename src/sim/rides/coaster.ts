@@ -1,4 +1,6 @@
 import type { World } from '../core/world';
+import { invalidateStationSyncRatings } from './station-sync';
+import { BreakdownReason } from './breakdown-reasons';
 import { circuitStatus } from '../track/construction';
 import { removeRideTrains, rideTrainSlots, spawnRideTrain } from '../vehicles/ride-trains';
 import { VehicleState } from '../vehicles/vehicle-store';
@@ -47,8 +49,10 @@ export function abortCycle(world: World, slot: number): void {
 }
 
 /** Takes the ride out of service because its train stalled, crashed or never came back. */
-export function breakDownRide(world: World, slot: number): void {
+export function breakDownRide(world: World, slot: number, reason = BreakdownReason.None): void {
   const ride = world.rides.cols;
+  ride.breakdownReason[slot] = reason;
+  ride.lastBreakdownReason[slot] = reason;
   ride.state[slot] = RideState.Broken;
   abortCycle(world, slot);
   removeRideTrains(world, world.rides.slotToId[slot]);
@@ -88,6 +92,7 @@ export function invalidateRideTest(world: World, rideId: number): void {
   abortCycle(world, slot);
   removeRideTrains(world, rideId);
   ride.tested[slot] = 0;
+  invalidateStationSyncRatings(world);
 }
 
 /** Sends a test train around the closed circuit; the coaster system collects the result. */
@@ -110,6 +115,7 @@ export function startRideTest(world: World, rideId: number): RideResult {
     return RideResult.TrackIncomplete;
   }
   ride.tested[slot] = 0;
+  invalidateStationSyncRatings(world);
   ride.state[slot] = RideState.Testing;
   ride.phase[slot] = RidePhase.Running;
   return RideResult.Ok;

@@ -36,6 +36,8 @@ function isConstructionCommand(command: Command): boolean {
     case 'setStationStyle':
     case 'setRideColours':
     case 'setRideMusic':
+    case 'setRideStationSync':
+    case 'callRideMechanic':
     case 'placeRideEntrance':
     case 'placeRideExit':
     case 'setMazeWall':

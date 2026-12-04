@@ -11,6 +11,8 @@ import {
   rideTrainSlots,
   spawnRideTrain,
 } from '../vehicles/ride-trains';
+import { MAX_TRACK_RIDES } from '../track/track-store';
+import { invalidateStationSyncRatings, synchronizedStationPartner } from './station-sync';
 import { MAX_RATING } from '../vehicles/vehicle-ratings';
 import { VehicleState } from '../vehicles/vehicle-store';
 import {
@@ -62,6 +64,7 @@ function completeTest(world: World, slot: number, rideId: number, train: number)
     endTest(world, slot, rideId, RideResult.TestFailed);
     return;
   }
+  invalidateStationSyncRatings(world);
   ride.excitement[slot] = clampRating(v.excitement[train]);
   ride.intensity[slot] = clampRating(v.intensity[train]);
   ride.nausea[slot] = clampRating(v.nausea[train]);
@@ -91,6 +94,15 @@ function runTest(world: World, slot: number, rideId: number): void {
 
 /** A lap takes well under a minute; a train still out after this many ticks is stuck. */
 const OPERATING_TIMEOUT_TICKS = 20_000;
+
+/** Stable train IDs by ride ID. A ride update can move or remove another ride's train slot. */
+const readyTrains = new Int32Array(MAX_TRACK_RIDES);
+let readyCount = 0;
+
+function depart(world: World, train: number): void {
+  world.vehicles.cols.state[train] = VehicleState.Running;
+  world.vehicles.cols.dispatchTicks[train] = 0;
+}
 
 /** Tracks how long the train has been out; true once it is overdue. */
 function trainOverdue(world: World, train: number): boolean {
@@ -126,6 +138,7 @@ function loadAndDispatch(
       }
       return;
     }
+    if (ride.calledMechanic[slot] !== 0) return;
     if (ride.waitTicks[slot] < 0xffff) ride.waitTicks[slot]++;
     const waited = ride.waitTicks[slot];
     if (waited < ride.minWaitTicks[slot]) return;
@@ -146,8 +159,12 @@ function loadAndDispatch(
     v.dispatchTicks[train] >= ride.loadTicks[slot] &&
     stationDepartureClear(world, track, train)
   ) {
-    v.state[train] = VehicleState.Running;
-    v.dispatchTicks[train] = 0;
+    if (ride.syncAdjacentStations[slot] === 0) {
+      depart(world, train);
+    } else {
+      readyTrains[world.rides.slotToId[slot]] = world.vehicles.slotToId[train];
+      readyCount++;
+    }
   }
 }
 
@@ -311,6 +328,28 @@ function parkTrain(world: World, slot: number, rideId: number, trains: readonly 
   spawnRideTrain(world, rideId, VehicleState.Waiting, ride.capacity[slot]);
 }
 
+/** Resolve departures after both stations have advanced through their loading logic. */
+function dispatchReadyTrains(world: World): void {
+  if (readyCount === 0) return;
+  const rides = world.rides;
+  for (let slot = 0; slot < rides.count; slot++) {
+    const id = rides.slotToId[slot];
+    const train = world.vehicles.idToSlot[readyTrains[id]] ?? -1;
+    if (train < 0 || rides.cols.state[slot] !== RideState.Open) continue;
+    const other = synchronizedStationPartner(world, slot, true);
+    if (other >= 0) {
+      const otherId = rides.slotToId[other];
+      const otherTrain = world.vehicles.idToSlot[readyTrains[otherId]] ?? -1;
+      if (otherTrain < 0) continue;
+      readyTrains[otherId] = -1;
+      depart(world, otherTrain);
+      rides.cols.phase[other] = RidePhase.Running;
+    }
+    depart(world, train);
+    rides.cols.phase[slot] = RidePhase.Running;
+  }
+}
+
 /**
  * Operates track-based rides: runs test laps and collects their ratings, then loads, dispatches
  * and unloads trains for open rides. Flat rides are handled by `rideSystem`.
@@ -318,6 +357,8 @@ function parkTrain(world: World, slot: number, rideId: number, trains: readonly 
 export const coasterSystem: System = {
   name: 'coasters',
   update(world) {
+    readyTrains.fill(-1);
+    readyCount = 0;
     const rides = world.rides;
     const ride = rides.cols;
     for (let slot = 0; slot < rides.count; slot++) {
@@ -332,5 +373,6 @@ export const coasterSystem: System = {
       if (ride.state[slot] === RideState.Open) operate(world, slot, rideId);
       else standDown(world, slot, rideId);
     }
+    dispatchReadyTrains(world);
   },
 };
