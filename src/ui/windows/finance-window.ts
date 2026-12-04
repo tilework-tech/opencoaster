@@ -6,7 +6,8 @@ import { HISTORY_MONTHS, LedgerCategory } from '../../sim/economy/ledger';
 import { LOAN_STEP_CENTS } from '../../sim/economy/finance';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, setText, statRow } from '../dom';
-import { drawChart, formatMoney, formatWholeMoney } from '../format';
+import { formatMoney, formatWholeMoney } from '../format';
+import { historyMonths, monthlyChart } from '../monthly-chart';
 import { financeOutlook, outlookMessage } from '../finance-outlook';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
@@ -23,7 +24,8 @@ export const FINANCE_TABS: readonly TabSpec[] = [
   { id: 'summary', label: 'Financial accounts', icon: 'finances' },
   { id: 'cash', label: 'Cash graph', icon: 'cash' },
   { id: 'value', label: 'Park value', icon: 'park' },
-  { id: 'profit', label: 'Weekly profit', icon: 'chart' },
+  { id: 'profit', label: 'Monthly profit', icon: 'chart' },
+  { id: 'revenue', label: 'Revenue', icon: 'bag' },
   { id: 'marketing', label: 'Marketing', icon: 'megaphone' },
   { id: 'research', label: 'Research', icon: 'research' },
 ];
@@ -140,14 +142,57 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
   outlookLine.setAttribute('role', 'status');
 
   const charts = {
-    cash: element('canvas', 'chart'),
-    value: element('canvas', 'chart'),
-    profit: element('canvas', 'chart'),
+    cash: monthlyChart(
+      'Cash history',
+      [{ label: 'Cash', color: '#a8e88d', value: ({ park }) => park?.cash ?? null }],
+      'balance',
+    ),
+    value: monthlyChart(
+      'Valuation history',
+      [
+        { label: 'Park value', color: '#9bd9ff', value: ({ park }) => park?.parkValue ?? null },
+        {
+          label: 'Company value',
+          color: '#f3c278',
+          value: ({ park }) => park?.companyValue ?? null,
+        },
+      ],
+      'balance',
+    ),
+    profit: monthlyChart(
+      'Profit history',
+      [
+        {
+          label: 'Profit',
+          color: '#f3c278',
+          value: ({ ledger }) => ledger.reduce((sum, value) => sum + value, 0),
+        },
+      ],
+      'money',
+    ),
+    revenue: monthlyChart(
+      'Revenue history',
+      [
+        {
+          label: 'Ride tickets',
+          color: '#9bd9ff',
+          value: ({ ledger }) => ledger[LedgerCategory.RideTickets],
+        },
+        {
+          label: 'Stalls',
+          color: '#f3c278',
+          value: ({ ledger }) =>
+            ledger[LedgerCategory.ShopSales] + ledger[LedgerCategory.FoodDrinkSales],
+        },
+        {
+          label: 'Zoo donations',
+          color: '#a8e88d',
+          value: ({ ledger }) => ledger[LedgerCategory.Donations],
+        },
+      ],
+      'money',
+    ),
   };
-  for (const chart of Object.values(charts)) {
-    chart.width = 340;
-    chart.height = 160;
-  }
   const campaignInfo = element('p', 'ui-help');
   const summaryFeedback = element('p', 'ui-help campaign-feedback');
   const marketingFeedback = element('p', 'ui-help campaign-feedback');
@@ -201,11 +246,7 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
         summaryFeedback,
         table,
       );
-    win.pane('cash').append(element('p', 'ui-help', 'Cash over time'), charts.cash);
-    win.pane('value').append(element('p', 'ui-help', 'Park value over time'), charts.value);
-    win
-      .pane('profit')
-      .append(element('p', 'ui-help', 'Profit this month, sampled over time'), charts.profit);
+    for (const [id, chart] of Object.entries(charts)) win.pane(id).append(chart.root);
     win.pane('marketing').append(campaignInfo, marketingFeedback, marketing);
     win.pane('research').append(funding.root);
   }
@@ -255,9 +296,8 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
         setText(totalBefore[m], e.monthsCompleted > m ? formatWholeMoney(sumBefore[m]) : '-');
       }
       const tab = win.activeTab;
-      if (tab === 'cash') drawChart(charts.cash, ctx.series.cash.values(), '#9be28a');
-      if (tab === 'value') drawChart(charts.value, ctx.series.value.values(), '#8fd3ff');
-      if (tab === 'profit') drawChart(charts.profit, ctx.series.profit.values(), '#f2c14e');
+      if (tab === 'cash' || tab === 'value' || tab === 'profit' || tab === 'revenue')
+        charts[tab].update(historyMonths(snapshot));
 
       const rideOptions = targetOptions(snapshot, isPromotableRide);
       const stallOptions = targetOptions(snapshot, (type) => isFoodOrDrinkStall(type));

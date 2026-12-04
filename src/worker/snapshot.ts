@@ -36,6 +36,7 @@ import {
   PriceMode,
   completedMonthTotal,
 } from '../sim/economy/ledger';
+import type { ParkMonthMetrics } from '../sim/economy/ledger';
 import {
   DIFFICULT_RATING_BASE,
   RATING_BASE,
@@ -359,6 +360,8 @@ export interface SnapshotEconomy {
   lastMonth: number[];
   /** Retained completed months, newest first, each indexed by `LedgerCategory`. */
   pastMonths: number[][];
+  /** Month-end park measurements in the same order as pastMonths. */
+  pastParkMetrics: Array<ParkMonthMetrics | null>;
   /** Ride and stall running costs billed every fortnight, cents. */
   rideUpkeepPerFortnight: number;
   monthsCompleted: number;
@@ -480,6 +483,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
       pastMonths: Array.from({ length: HISTORY_MONTHS }, () =>
         new Array<number>(LedgerCategory.COUNT).fill(0),
       ),
+      pastParkMetrics: new Array<ParkMonthMetrics | null>(HISTORY_MONTHS).fill(null),
       rideUpkeepPerFortnight: 0,
       monthsCompleted: 0,
       lostGuests: 0,
@@ -913,6 +917,12 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   economy.campaignWeeksLeft = ledger.campaignWeeksLeft;
   economy.wageBillPerWeek = ledger.inputs.wageBillPerWeek;
   economy.monthsCompleted = ledger.monthsCompleted;
+  for (let m = 0; m < HISTORY_MONTHS; m++) {
+    economy.pastParkMetrics[m] =
+      m < ledger.monthsCompleted
+        ? ledger.parkHistory[(ledger.historyHead - m + HISTORY_MONTHS) % HISTORY_MONTHS]
+        : null;
+  }
   const factors = ratingFactorValues(
     parkRatingBreakdown(
       world.guests.count,

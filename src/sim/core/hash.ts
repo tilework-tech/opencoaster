@@ -113,6 +113,15 @@ export function hashWorld(world: World): number {
     for (let category = 0; category < LEGACY_LEDGER_CATEGORY_COUNT; category++) {
       mix(e.history[month * LedgerCategory.COUNT + category]);
     }
+    const sample = e.parkHistory[month];
+    if (sample) {
+      mix(month);
+      mix(sample.cash);
+      mix(sample.parkValue);
+      mix(sample.companyValue);
+      mix(sample.rating);
+      mix(sample.guests);
+    }
   }
   for (const award of e.activeAwards) {
     mix(award.awardId);

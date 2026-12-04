@@ -7,7 +7,8 @@ import { RATING_FACTOR_LABELS } from '../../sim/economy/park-rating';
 import type { Stats } from '../../worker/protocol';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, gauge, setText, statRow } from '../dom';
-import { drawChart, formatMoney } from '../format';
+import { formatMoney } from '../format';
+import { historyMonths, monthlyChart } from '../monthly-chart';
 import { icon } from '../icons';
 import { objectiveLines } from '../objective';
 import type { TabSpec } from '../window-manager';
@@ -60,9 +61,16 @@ export function openParkWindow(ctx: UiContext): WindowController {
     cap: statRow('Suggested guest maximum'),
     value: statRow('Ride value for money'),
   };
-  const guestChart = element('canvas', 'chart');
-  guestChart.width = 300;
-  guestChart.height = 110;
+  const guestChart = monthlyChart(
+    'Guest count history',
+    [{ label: 'Guests in park', color: '#9bd9ff', value: ({ park }) => park?.guests ?? null }],
+    'count',
+  );
+  const ratingChart = monthlyChart(
+    'Park rating history',
+    [{ label: 'Park rating', color: '#a8e88d', value: ({ park }) => park?.rating ?? null }],
+    'rating',
+  );
   const modeButtons = new Map<PriceMode, HTMLButtonElement>();
   const modeRow = element('div', 'button-row');
   for (const [mode, label] of MODE_LABELS) {
@@ -105,6 +113,7 @@ export function openParkWindow(ctx: UiContext): WindowController {
       .pane('rating')
       .append(
         rating.row,
+        ratingChart.root,
         element(
           'p',
           'ui-help',
@@ -117,7 +126,7 @@ export function openParkWindow(ctx: UiContext): WindowController {
         arrivals.cap.row,
         arrivals.value.row,
       );
-    win.pane('guests').append(element('p', 'ui-help', 'Guests in the park'), guestChart);
+    win.pane('guests').append(guestChart.root);
     win.pane('price').append(element('p', 'ui-help', 'How guests pay'), modeRow, admissionBlock);
     win
       .pane('stats')
@@ -147,7 +156,8 @@ export function openParkWindow(ctx: UiContext): WindowController {
       );
       setText(arrivals.cap.value, String(snapshot.economy.suggestedGuestMax));
       setText(arrivals.value.value, formatMoney(snapshot.economy.rideValueForMoney));
-      if (win.activeTab === 'guests') drawChart(guestChart, ctx.series.guests.values(), '#8fd3ff');
+      if (win.activeTab === 'guests') guestChart.update(historyMonths(snapshot, guests));
+      if (win.activeTab === 'rating') ratingChart.update(historyMonths(snapshot, guests));
       for (const [mode, b] of modeButtons)
         b.setAttribute('aria-pressed', String(snapshot.economy.priceMode === mode));
       admissionBlock.hidden = snapshot.economy.priceMode !== PriceMode.Admission;

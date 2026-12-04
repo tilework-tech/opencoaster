@@ -188,6 +188,7 @@ export function guestSelectionText(details: string, tick: number): string {
 export const GUEST_SUMMARY_TABS: readonly TabSpec[] = [
   { id: 'all', label: 'Guests', icon: 'guests' },
   { id: 'thought', label: 'By thought', icon: 'thought' },
+  { id: 'thought-summary', label: 'Thoughts Summary', icon: 'chart' },
   { id: 'location', label: 'By location', icon: 'map' },
   { id: 'ride', label: 'By ride', icon: 'rides' },
   { id: 'need', label: 'By need', icon: 'info' },
@@ -292,6 +293,57 @@ function rideHistory(data: Int32Array, offset: number): number[] {
   );
 }
 
+function thoughtGroups(snapshot: Snapshot | null, rows: readonly GuestSummaryRow[]) {
+  const groups = new Map<number, GuestSummaryRow[]>();
+  if (!snapshot) return groups;
+  rows.forEach((guest, i) => {
+    if (guest.id < 0) return;
+    const start = i * GUEST_DETAIL_STRIDE + 8;
+    const retained = snapshot.guestDetails.subarray(start, start + 4);
+    retained.forEach((thought, j) => {
+      if (thought <= 0 || retained.indexOf(thought) !== j) return;
+      const members = groups.get(thought);
+      if (members) members.push(guest);
+      else groups.set(thought, [guest]);
+    });
+  });
+  return groups;
+}
+
+function thoughtLabel(thought: number): string {
+  return THOUGHT_LABELS[thought] ?? `Thought ${thought}`;
+}
+
+function guestCountLabel(count: number): string {
+  return `${count} guest${count === 1 ? '' : 's'}`;
+}
+
+function renderGuestRoster(
+  list: HTMLElement,
+  matching: readonly GuestSummaryRow[],
+  openGuest: (id: number) => void,
+  summaryThought?: number,
+): void {
+  const signature = matching.map((guest) => guest.id).join(',');
+  const label = (guest: GuestSummaryRow): string =>
+    `Guest ${guest.id} · tile ${guest.tileX}, ${guest.tileY} · ${thoughtLabel(summaryThought ?? guest.thought)}`;
+  if (list.dataset.signature === signature) {
+    const buttons = list.querySelectorAll<HTMLButtonElement>('.guest-entry');
+    matching.forEach((guest, index) => setText(buttons[index], label(guest)));
+    return;
+  }
+  list.dataset.signature = signature;
+  list.replaceChildren(
+    ...matching.map((guest) => {
+      const line = element('li');
+      const open = button(label(guest), () => openGuest(guest.id), 'ui-button guest-entry');
+      open.dataset.guestId = String(guest.id);
+      line.append(open);
+      return line;
+    }),
+  );
+}
+
 /** Park-wide guest list and summaries by thought, location, ride history and current needs. */
 export function openGuestWindow(ctx: UiContext): WindowController {
   const controls = new Map<string, HTMLSelectElement>();
@@ -299,6 +351,39 @@ export function openGuestWindow(ctx: UiContext): WindowController {
   const lists = new Map<string, HTMLElement>();
   const counts = new Map<string, HTMLElement>();
   const average = statRow('Average happiness');
+  const thoughts = element('ul', 'thought-summary-list');
+  thoughts.setAttribute('role', 'list');
+  thoughts.setAttribute('aria-label', 'Guest thought summary');
+  const emptyThoughts = element('p', 'ui-help', 'No active guest thoughts.');
+  const sampleNote = element('p', 'ui-help');
+  const drillDown = element('div');
+  drillDown.hidden = true;
+  const selectedLabel = element('p', 'thought-summary-selection');
+  const matchingGuests = element('ul', 'guest-list');
+  matchingGuests.setAttribute('aria-label', 'Matching guests');
+  const back = button(
+    'All thoughts',
+    () => {
+      const previous = selectedThought;
+      selectedThought = null;
+      refreshThoughtSummary();
+      if (previous !== null) thoughtButtons.get(previous)?.control.focus();
+    },
+    'ui-button',
+  );
+  drillDown.append(back, selectedLabel, matchingGuests);
+  const thoughtButtons = new Map<
+    number,
+    {
+      row: HTMLLIElement;
+      control: HTMLButtonElement;
+      count: HTMLElement;
+    }
+  >();
+  let selectedThought: number | null = null;
+  let thoughtOrder = '';
+  let currentThoughtGroups = new Map<number, GuestSummaryRow[]>();
+  let totalGuests = 0;
   let currentRows: GuestSummaryRow[] = [];
   let currentRideNames = new Map<number, string>();
   let rideActivity: RideActivity = 'recent';
@@ -314,6 +399,10 @@ export function openGuestWindow(ctx: UiContext): WindowController {
     win.body.prepend(average.row);
     for (const tab of GUEST_SUMMARY_TABS) {
       const pane = win.pane(tab.id);
+      if (tab.id === 'thought-summary') {
+        pane.append(sampleNote, emptyThoughts, thoughts, drillDown);
+        continue;
+      }
       const control = element('select', 'guest-filter');
       control.setAttribute('aria-label', `Filter guests ${tab.label.toLowerCase()}`);
       const list = element('ul', 'guest-list');
@@ -341,7 +430,60 @@ export function openGuestWindow(ctx: UiContext): WindowController {
       control.addEventListener('change', () => refreshSummary(tab.id));
     }
   }
+  function refreshThoughtSummary(): void {
+    const groups = currentThoughtGroups;
+    const sampled = currentRows.length < totalGuests;
+    sampleNote.hidden = !sampled;
+    if (sampled)
+      setText(sampleNote, `Showing thoughts from ${currentRows.length} of ${totalGuests} guests.`);
+    drillDown.hidden = selectedThought === null;
+    emptyThoughts.hidden = selectedThought !== null || groups.size > 0;
+    thoughts.hidden = selectedThought !== null || groups.size === 0;
+    if (selectedThought !== null) {
+      const matching = groups.get(selectedThought) ?? [];
+      setText(
+        selectedLabel,
+        `${thoughtLabel(selectedThought)} · ${guestCountLabel(matching.length)}`,
+      );
+      renderGuestRoster(matchingGuests, matching, ctx.openGuest, selectedThought);
+      return;
+    }
+    const sorted = [...groups].sort(([a, left], [b, right]) => right.length - left.length || a - b);
+    const nextOrder = sorted.map(([thought]) => thought).join(',');
+    for (const [thought, matching] of sorted) {
+      if (!thoughtButtons.has(thought)) {
+        const row = element('li');
+        const control = button(
+          '',
+          () => {
+            selectedThought = thought;
+            refreshThoughtSummary();
+            back.focus();
+          },
+          'ui-button thought-summary-entry',
+        );
+        const count = element('span', 'thought-summary-count');
+        control.append(element('span', '', thoughtLabel(thought)), count);
+        row.append(control);
+        thoughtButtons.set(thought, { row, control, count });
+      }
+      const entry = thoughtButtons.get(thought)!;
+      setText(entry.count, String(matching.length));
+      entry.count.setAttribute('aria-label', guestCountLabel(matching.length));
+    }
+    if (nextOrder !== thoughtOrder) {
+      const focused = document.activeElement;
+      thoughts.replaceChildren(...sorted.map(([thought]) => thoughtButtons.get(thought)!.row));
+      if (focused instanceof HTMLElement && thoughts.contains(focused)) focused.focus();
+      thoughtOrder = nextOrder;
+    }
+  }
+
   function refreshSummary(tab: string): void {
+    if (tab === 'thought-summary') {
+      refreshThoughtSummary();
+      return;
+    }
     const control = controls.get(tab);
     if (!control) return;
     const old = control.value;
@@ -377,37 +519,15 @@ export function openGuestWindow(ctx: UiContext): WindowController {
       currentRows,
       tab === 'ride' ? rideActivity : undefined,
     );
-    setText(counts.get(tab)!, `${matching.length} guest${matching.length === 1 ? '' : 's'}`);
-    const list = lists.get(tab)!;
-    const signature = matching.map((guest) => guest.id).join(',');
-    const label = (guest: GuestSummaryRow): string => {
-      const thought =
-        THOUGHT_LABELS[guest.thought] ??
-        (guest.thought ? `Thought ${guest.thought}` : 'No recent thought');
-      return `Guest ${guest.id} · tile ${guest.tileX}, ${guest.tileY} · ${thought}`;
-    };
-    if (list.dataset.signature === signature) {
-      const buttons = list.querySelectorAll<HTMLButtonElement>('.guest-entry');
-      matching.forEach((guest, index) => {
-        const entry = buttons[index];
-        if (entry) setText(entry, label(guest));
-      });
-      return;
-    }
-    list.dataset.signature = signature;
-    const buttons = matching.map((guest) => {
-      const line = element('li');
-      const open = button(label(guest), () => ctx.openGuest(guest.id), 'ui-button guest-entry');
-      open.dataset.guestId = String(guest.id);
-      line.append(open);
-      return line;
-    });
-    list.replaceChildren(...buttons);
+    setText(counts.get(tab)!, guestCountLabel(matching.length));
+    renderGuestRoster(lists.get(tab)!, matching, ctx.openGuest);
   }
   return {
-    update(snapshot: Snapshot | null) {
+    update(snapshot, stats) {
       const rows = guestSummaries(snapshot);
+      totalGuests = stats?.guests ?? rows.length;
       currentRows = rows;
+      if (win.activeTab === 'thought-summary') currentThoughtGroups = thoughtGroups(snapshot, rows);
       currentRideNames = new Map();
       if (snapshot) {
         const rideCount = Math.min(
