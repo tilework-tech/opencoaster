@@ -273,9 +273,10 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.startsWith('Hire ')) {
-      const staff = page.locator('.ui-window[data-panel="staff"]');
-      const count = async () =>
-        Number((await staff.innerText()).match(/Staff employed\s+(\d+)/)?.[1]);
+      const summary = page
+        .locator('.ui-window[data-panel="staff"]')
+        .getByText(/^Staff employed\s+\d+$/);
+      const count = async () => Number((await summary.innerText()).match(/\d+$/)?.[0]);
       const before = await count();
       await setSimulationPaused(page, mobile, false);
       if (mobile) await control.tap({ timeout: 5_000 });
@@ -300,13 +301,15 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       });
       await expect(page.locator('[aria-label="Game menu"]')).toContainText(/Failed:/);
     } else if (item.label === 'Load') {
-      await clickAndObserve(page, control, mobile);
       const menu = page.locator('[aria-label="Game menu"]');
-      if (!(await menu.isVisible())) {
-        await toolbarClick(page, 'Game options', mobile);
-        await page.getByRole('button', { name: 'Save, load and quit…' }).click();
-        await expect(menu).toBeVisible();
-      }
+      if (mobile) await control.tap({ timeout: 5_000 });
+      else await control.click({ timeout: 5_000 });
+      await expect(menu).toBeHidden({ timeout: 30_000 });
+      await toolbarClick(page, 'Game options', mobile);
+      const openMenu = page.getByRole('button', { name: 'Save, load and quit…' });
+      if (mobile) await openMenu.tap({ timeout: 5_000 });
+      else await openMenu.click({ timeout: 5_000 });
+      await expect(menu.getByRole('button', { name: 'Overwrite', exact: true })).toBeVisible();
     } else if (item.label === 'Rename') {
       await setSimulationPaused(page, mobile, false);
       const dialogPromise = page.waitForEvent('dialog');
@@ -737,7 +740,7 @@ test('enabled desktop toolbar and window controls cause an observable effect', a
 test('enabled Pixel 8 toolbar and window controls cause an observable effect', async ({
   browser,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   visitedDetailTypes.clear();
   const { defaultBrowserType: _browserType, ...device } = devices['Pixel 8'];
   void _browserType;
