@@ -15,6 +15,7 @@ import {
 } from '../sim/guests/guest-store';
 import type { GUEST_ITEM_COLUMNS } from '../sim/guests/guest-store';
 import { restoreLedger, saveLedger } from '../sim/economy/ledger';
+import { mazeAndVehicleMotionMigration } from './migrations/v49-maze-and-vehicle-motion';
 import { readZooScenario } from '../sim/zoo/scenario';
 import { hasZooState } from '../sim/zoo/state';
 import { refreshExhibits } from '../sim/zoo/exhibits';
@@ -627,7 +628,7 @@ export function deserialize(bytes: Uint8Array): World {
   runSaveMigrations(header.version, 'seatOwners', world);
   normalizeStallFronts(world);
   closeInvalidOpenRides(world);
-  repairSavedRideTrains(world);
+  repairSavedRideTrains(world, header.version >= mazeAndVehicleMotionMigration.version);
   refreshExhibits(world);
   return world;
 }

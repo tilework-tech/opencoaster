@@ -1,3 +1,4 @@
+import { VehicleKind } from '../../vehicles/vehicle-kind';
 import { RideType } from './ids';
 import { RideMode, modeDef } from '../ride-modes';
 import { RCT2_COORDINATE_WORLD } from '../../map/occupancy-constants';
@@ -55,7 +56,7 @@ export const WATER_RIDES = {
     {
       breakdowns: CUT_OUT_AND_BRAKES,
       usesTrack: true,
-      trackRules: { waterCurrent: true },
+      trackRules: { waterCurrent: true, vehicle: VehicleKind.Raft },
       trackClearanceWorld: 32 * RCT2_COORDINATE_WORLD,
       allowedPieces: [0, 1, 2, 3, 6, 7, 8, 9, 14, 15, 16, 17, 18, 19, 66],
       maxLevel: 16,
@@ -79,7 +80,11 @@ export const WATER_RIDES = {
     121_000,
     2,
     [455, 250, 150],
-    { allowedPieces: [...GRADED_GUIDEWAY, PieceId.WaterSplashDrop], waterCurrent: true },
+    {
+      allowedPieces: [...GRADED_GUIDEWAY, PieceId.WaterSplashDrop],
+      waterCurrent: true,
+      vehicle: VehicleKind.Dinghy,
+    },
     50,
   ),
   [RideType.MeadowRafts]: districtTrackRide(
@@ -89,7 +94,7 @@ export const WATER_RIDES = {
     86_000,
     4,
     [320, 105, 60],
-    { allowedPieces: GRADED_GUIDEWAY, waterCurrent: true },
+    { allowedPieces: GRADED_GUIDEWAY, waterCurrent: true, vehicle: VehicleKind.Raft },
     45,
   ),
   [RideType.BreakwaterSplashBoats]: districtTrackRide(

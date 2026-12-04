@@ -1,3 +1,4 @@
+import { isValidMazeSize } from '../sim/rides/maze-size';
 import type { Command } from '../sim/core/commands';
 import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../sim/map/land';
 import { LandAction } from '../sim/map/land-tool';
@@ -173,7 +174,8 @@ function allowed(command: Record<string, unknown>): boolean {
         position(command) &&
         rideType(command.rideType) &&
         optional(command.dir, dir) &&
-        optional(command.towerHeight, (v) => integer(v, 0, 255))
+        optional(command.towerHeight, (v) => integer(v, 0, 255)) &&
+        optional(command.mazeSize, isValidMazeSize)
       );
     case 'placeTrack':
       return (
@@ -194,6 +196,8 @@ function allowed(command: Record<string, unknown>): boolean {
     case 'placeRideEntrance':
     case 'placeRideExit':
       return integer(rideId) && position(command);
+    case 'setMazeWall':
+      return integer(rideId) && position(command) && dir(command.edge) && bool(command.on);
     case 'setRideStatus':
       return (
         integer(rideId) &&

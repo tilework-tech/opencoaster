@@ -134,6 +134,8 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 
 [Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
 
+Version 49 stores each custom Hedge Maze footprint, independent car motion, and the peak motion measured during ride tests. Earlier parks retain their 5×5 mazes and start the new vehicle columns at zero.
+
 Version 48 preserves each guest's held product and time remaining to finish it. Earlier saves keep their stored needs and empty containers. Version 47 preserves a train's photo capture until its riders unload. Earlier saves start with no pending photo.
 
 Version 46 persists keeper assignments, visits, feeder stock, waste and health checks in the zoo section. Loaded parks use the current Zoo simulation order regardless of the legacy scenario flag. Version 45 persists guest exhibit visits and education, and the zoo section carries lifetime exhibit donation totals. Version 44 adds the optional zoo section, widens staff orders and stores ledger history by category ID. See [save format notes](../src/save/docs.md) for older formats.

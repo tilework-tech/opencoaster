@@ -4,6 +4,15 @@ import { GUEST_CONSUMPTION_SCHEMA, GUEST_ZOO_SCHEMA } from '../guests/guest-stor
 import { saveKeepers } from '../zoo/keeper-persistence';
 import { hasZooState } from '../zoo/state';
 
+const rideMotionColumns = [
+  'carMotion2',
+  'carMotion3',
+  'carMotion4',
+  'carMotion5',
+  'peakCarMotionQ8',
+];
+const optionalRideColumns = ['mazeSize'];
+
 const zooGuestColumns = Object.keys(GUEST_ZOO_SCHEMA) as (keyof typeof GUEST_ZOO_SCHEMA)[];
 
 /** FNV-1a over the live portion of all sim state; used by determinism tests and desync checks. */
@@ -34,7 +43,24 @@ export function hashWorld(world: World): number {
       )
         continue;
       const col = (store.cols as unknown as Record<string, Int32Array>)[key];
-      for (let i = 0; i < store.count; i++) mix(col[i]);
+      const optional =
+        store === world.vehicles
+          ? rideMotionColumns.indexOf(key)
+          : store === world.rides
+            ? optionalRideColumns.indexOf(key)
+            : -1;
+      if (optional < 0) {
+        for (let i = 0; i < store.count; i++) mix(col[i]);
+      } else {
+        // Zero-filled additions preserve the historical hash for parks without this state.
+        for (let i = 0; i < store.count; i++) {
+          if (col[i] === 0) continue;
+          mix(store === world.vehicles ? 0x434152 : 0x4d415a45);
+          mix(optional);
+          mix(i);
+          mix(col[i]);
+        }
+      }
     }
   }
   for (const arr of world.map.arrays()) {

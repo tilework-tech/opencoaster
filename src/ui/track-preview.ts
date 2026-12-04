@@ -41,6 +41,7 @@ export interface RidePlacementGhost {
   facing: number;
   valid: boolean;
   towerHeight?: number;
+  mazeSize?: number;
 }
 
 /**
@@ -77,7 +78,7 @@ export function rideGhostSprites(
         tone,
       }));
     }
-    const tiles = rideFootprintTiles(def, ghost.x, ghost.y, ghost.dir);
+    const tiles = rideFootprintTiles(def, ghost.x, ghost.y, ghost.dir, ghost.mazeSize);
     const ghosts: SpriteGhost[] = [];
     tiles.forEach(([x, y], cell) => {
       if (!inside(x, y)) return;
@@ -85,7 +86,7 @@ export function rideGhostSprites(
         x,
         y,
         level: ghost.baseLevel,
-        sprite: rideCellSpriteKey(ghost.type, cell, ghost.dir, rotation),
+        sprite: rideCellSpriteKey(ghost.type, cell, ghost.dir, rotation, ghost.mazeSize),
         kind: 'ride',
         tone,
       });

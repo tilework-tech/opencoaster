@@ -32,6 +32,7 @@ Covers the base-game flat rides added in workstream W4 (3D Cinema, Circus, Crook
 
 ### Reference facts
 
+- Hampton Court Palace’s hedge maze has multiple possible paths, turns, and dead ends. [Historic Royal Palaces](https://www.hrp.org.uk/hampton-court-palace/whats-on/the-maze/)
 - Guests enter at the entrance and wander the paths until they reach the exit. [Fandom](https://rct.fandom.com/wiki/Maze), [outof.games maze guide](https://outof.games/realms/rollercoastertycoon/guides/495-guide-to-building-a-maze-in-rollercoaster-tycoon-1-2/)
 - In the original, the player builds the maze by laying or clearing hedge sections on a grid, and the ratings grow with the maze's size; how winding or complex the paths are does not change them. Same sources.
 
@@ -39,11 +40,11 @@ Covers the base-game flat rides added in workstream W4 (3D Cinema, Circus, Crook
 
 | Topic | OpenCoaster | Basis |
 | --- | --- | --- |
-| Footprint | Fixed 5×5, flat ground only | deliberate difference: no variable footprint |
+| Footprint | Choose a 3×3 through 8×8 square before construction. The default is 5×5. Every size needs flat ground and uses the same construction price. | OpenCoaster tuning |
 | Walls | Hedges stand on whole tile edges; the perimeter is hedged except where it faces the entrance and exit, and the player toggles interior edges with the Maze tool while the maze is closed | deliberate difference: no quarter-tile build or fill modes |
 | Hedge cost | Free | tuning |
 | Opening | Refused while hedges cut the entrance off from the exit | inferred from the reference flow |
-| Run time | 160 ticks + 48 per tile of the shortest route + 96 per dead end | deliberate difference: route length and dead ends count, not size |
+| Run time | 160 ticks + 48 per tile of the shortest route + 96 per reachable dead end | OpenCoaster tuning |
 | Ratings | Base 1.30 / 0.50 / 0.00; excitement and intensity rise with route length (excitement also with dead ends), each capped | deliberate difference, tuning |
 | Guests | Ride the maze as a timed batch like other flat rides; up to four walkers are drawn along the route by the renderer, not simulated | deliberate difference |
 | Breakdowns | None | tuning |

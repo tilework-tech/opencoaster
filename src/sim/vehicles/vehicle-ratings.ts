@@ -27,6 +27,7 @@ export interface RideTestMetrics {
   rideLength: number;
   /** Ticks at or below zero vertical G; one tick is one air-time unit. */
   airtimeTicks: number;
+  peakCarMotionQ8?: number;
   elements?: TrackElementStats;
   /** Scenery items within SCENERY_RADIUS_TILES of the station. */
   sceneryItems?: number;
@@ -237,6 +238,7 @@ export function calculateTrackedRideRatings(
   const positiveG = Math.max(0, metrics.maxVerticalGQ8);
   const negativeG = clamp(metrics.minVerticalGQ8, -640, 0);
   const lateralG = Math.max(0, metrics.maxLateralGQ8);
+  const motion = clamp(metrics.peakCarMotionQ8 ?? 0, 0, Q8);
   const dropSteps = metrics.highestDrop / DROP_UNITS_PER_STEP;
   const elements = metrics.elements;
   const turns = elements ? turnTerms(elements) : { excitement: 0, intensity: 0, nausea: 0 };
@@ -250,6 +252,7 @@ export function calculateTrackedRideRatings(
 
   let excitement =
     profile.base.excitement +
+    hundredths(motion, 85) +
     hundredths(positiveG, 8) +
     hundredths(-negativeG, 24) +
     hundredths(Math.min(lateralG, 384), 40) +
@@ -262,6 +265,7 @@ export function calculateTrackedRideRatings(
     Math.trunc(turns.excitement + helices.excitement + shelter.excitement + scenery);
   let intensity =
     profile.base.intensity +
+    hundredths(motion, 100) +
     hundredths(positiveG, 80) +
     hundredths(Q8 - negativeG, 80) +
     hundredths(lateralG, 100) +
@@ -271,6 +275,7 @@ export function calculateTrackedRideRatings(
     Math.trunc(turns.intensity + helices.intensity + shelter.intensity);
   let nausea =
     profile.base.nausea +
+    hundredths(motion, 44) +
     hundredths(positiveG, 26) +
     hundredths(Q8 - negativeG, 22) +
     hundredths(lateralG, 33) +

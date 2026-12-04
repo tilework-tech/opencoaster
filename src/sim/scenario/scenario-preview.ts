@@ -49,6 +49,7 @@ export function renderScenarioPreview(world: World): ScenarioPreviewPixels {
       rides.rideX[slot],
       rides.rideY[slot],
       rides.dir[slot],
+      rides.mazeSize[slot],
     )) {
       if (map.inBounds(x, y)) rideTiles[map.index(x, y)] = 1;
     }

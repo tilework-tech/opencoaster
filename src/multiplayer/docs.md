@@ -34,4 +34,6 @@ Guest UI    ◀── view updates and replies ───────────
 - The multiplayer protocol is separate from the save format. The host's ordinary save operation includes accepted queued edits and leaves the simulation tick unchanged.
 - The [Playwright smoke spec](../../smoke/multiplayer.spec.ts) uses separate browser contexts, exchanges real invite codes, verifies shared construction through the host's exported save, and checks rejoining.
 
+- The decoder bounds the Hedge Maze footprint in a guest’s ride-creation request and forwards hedge edits to the worker, where closed-ride and interior-edge rules apply.
+
 Created and maintained by Nori.

@@ -1,3 +1,4 @@
+import { carMotionPosition, hasIndependentMotion, MAX_SLED_SWAY } from '../sim/vehicles/car-motion';
 import type { World } from '../sim/core/world';
 import { CAR_LENGTH_Q8 } from '../sim/vehicles/vehicle-system';
 import type { VehicleTrack } from '../sim/vehicles/vehicle-system';
@@ -129,15 +130,35 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
       // back) point the other way, with pitch and roll seen from their own front.
       const backwards = track.reversedSegments[segment] !== 0;
       let bank = bankOf(track, segment);
-      // Hanging cars that swing out far enough lean like a banked car; a spinning car turns its
-      // heading by its spin.
-      const swing = cols.swing[slot];
-      if (bank === CarBank.Level && Math.abs(swing) > SWING_LEAN_Q8)
+      const independent = hasIndependentMotion(track.vehicle);
+      const motion = independent ? carMotionPosition(cols, slot, car, track.vehicle) : 0;
+      const sled = track.vehicle === VehicleKind.Bobsled;
+      const swing = sled ? motion : cols.swing[slot];
+      if (bank === CarBank.Level && Math.abs(swing) > (sled ? 22 : SWING_LEAN_Q8))
         bank = swing > 0 ? CarBank.Right : CarBank.Left;
-      const spun =
-        track.vehicle === VehicleKind.Spinning
-          ? Math.round((cols.spin[slot] * CAR_HEADINGS) / 65536)
-          : 0;
+      if (sled && motion !== 0) {
+        // Leave room for the half-width of the sled inside the trough's outer lip.
+        const offset = (28 * motion) / MAX_SLED_SWAY;
+        const dx = track.points[p + 3] - track.points[p];
+        const dy = track.points[p + 4] - track.points[p + 1];
+        const horizontalLength = Math.hypot(dx, dy) || 1;
+        out.data[o] += Math.round(
+          (dy * offset * track.bankCosQ8[segment]) / (horizontalLength * 256),
+        );
+        out.data[o + 1] -= Math.round(
+          (dx * offset * track.bankCosQ8[segment]) / (horizontalLength * 256),
+        );
+        out.data[o + 2] += Math.round(
+          (offset * offset) / 96 - (offset * track.bankSinQ8[segment]) / 256,
+        );
+      }
+      const spin =
+        independent && !sled
+          ? motion
+          : track.vehicle === VehicleKind.Spinning
+            ? cols.spin[slot]
+            : 0;
+      const spun = Math.round((spin * CAR_HEADINGS) / 65536);
       out.data[o + 3] = encodeCarPose({
         rideId: cols.rideId[slot],
         heading:

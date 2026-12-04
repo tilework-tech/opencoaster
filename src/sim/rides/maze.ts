@@ -7,7 +7,7 @@ import { rideFootprintTiles } from './ride-footprint';
 import { RIDE_CATALOG, RideType } from './ride-types';
 
 /**
- * Hedge Maze. The ride is a fixed square of tiles; its walls are `SceneryItem.MazeHedge` wall
+ * Hedge Maze. The ride occupies a square of tiles; its walls are `SceneryItem.MazeHedge` wall
  * elements on the tiles' edges (`elFlags` holds the edge: 0 = +x, 1 = +y, 2 = -x, 3 = -y). The
  * outer ring is hedged except where the entrance and exit meet it; the player toggles interior
  * edges with the maze tool. The layout sets the ride's run time and ratings from the shortest
@@ -112,9 +112,9 @@ export function hasMazeHedge(map: TileMap, x: number, y: number, edge: number): 
   );
 }
 
-/** Adds or removes the hedge on an edge of a maze tile; returns whether the map changed. */
+/** Sets a hedge edge, returning false if the map cannot store it. */
 function setHedge(map: TileMap, x: number, y: number, edge: number, on: boolean): boolean {
-  if (on === hasMazeHedge(map, x, y, edge)) return false;
+  if (on === hasMazeHedge(map, x, y, edge)) return true;
   if (on) {
     const tile = map.index(x, y);
     const base = map.heights[tile] + (map.slope[tile] ? 1 : 0);
@@ -164,6 +164,7 @@ export function mazeGrid(
     ride.rideX[slot],
     ride.rideY[slot],
     ride.dir[slot],
+    ride.mazeSize[slot],
   );
   const xs = tiles.map(([x]) => x);
   const ys = tiles.map(([, y]) => y);
@@ -245,9 +246,10 @@ export function setMazeHedge(
   y: number,
   edge: number,
   on: boolean,
-): void {
-  setHedge(world.map, x, y, edge, on);
+): boolean {
+  if (!setHedge(world.map, x, y, edge, on)) return false;
   refreshMaze(world, slot);
+  return true;
 }
 
 /** Removes every hedge stored on the maze's own tiles; a neighbouring maze keeps its outer hedge. */

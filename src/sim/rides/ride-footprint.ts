@@ -1,3 +1,4 @@
+import { DEFAULT_MAZE_SIZE, isValidMazeSize, rideFootprintOffsets } from './maze-size';
 import type { World } from '../core/world';
 import { exceedsHeightCap } from '../scenario/restrictions';
 import { Z_STEP } from '../core/constants';
@@ -22,8 +23,9 @@ export function rideFootprintTiles(
   x: number,
   y: number,
   dir: number,
+  mazeSize = DEFAULT_MAZE_SIZE,
 ): Array<[number, number]> {
-  return def.footprint.map(([dx, dy]) => {
+  return rideFootprintOffsets(def, mazeSize).map(([dx, dy]) => {
     const [rx, ry] = rotateTile(dx, dy, dir);
     return [x + rx, y + ry];
   });
@@ -37,8 +39,9 @@ export function rideFootprintContains(
   dir: number,
   tx: number,
   ty: number,
+  mazeSize = DEFAULT_MAZE_SIZE,
 ): boolean {
-  for (const [dx, dy] of def.footprint) {
+  for (const [dx, dy] of rideFootprintOffsets(def, mazeSize)) {
     const [rx, ry] = rotateTile(dx, dy, dir);
     if (x + rx === tx && y + ry === ty) return true;
   }
@@ -51,7 +54,15 @@ export function rideCoversTile(world: World, slot: number, tx: number, ty: numbe
   const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
   return (
     def !== undefined &&
-    rideFootprintContains(def, ride.rideX[slot], ride.rideY[slot], ride.dir[slot], tx, ty)
+    rideFootprintContains(
+      def,
+      ride.rideX[slot],
+      ride.rideY[slot],
+      ride.dir[slot],
+      tx,
+      ty,
+      ride.mazeSize[slot],
+    )
   );
 }
 
@@ -62,9 +73,10 @@ export function rideBaseLevel(
   x: number,
   y: number,
   dir: number,
+  mazeSize = DEFAULT_MAZE_SIZE,
 ): number {
   let top = 0;
-  for (const [dx, dy] of def.footprint) {
+  for (const [dx, dy] of rideFootprintOffsets(def, mazeSize)) {
     const [rx, ry] = rotateTile(dx, dy, dir);
     const tx = x + rx;
     const ty = y + ry;
@@ -95,6 +107,7 @@ export function validateRidePlacement(
   y: number,
   dir: number,
   towerHeight = DEFAULT_TOWER_HEIGHT,
+  mazeSize = DEFAULT_MAZE_SIZE,
 ): RideResult {
   const def = RIDE_CATALOG[type];
   const map = world.map;
@@ -102,9 +115,14 @@ export function validateRidePlacement(
     return RideResult.OutOfBounds;
   if (type === RideType.ObservationTower && !isValidObservationTowerHeight(towerHeight))
     return RideResult.Blocked;
+  if (
+    type === RideType.Maze &&
+    (!isValidMazeSize(mazeSize) || map.elementCount + 4 * mazeSize > map.elType.length)
+  )
+    return RideResult.Blocked;
   let low = Infinity;
   let high = -Infinity;
-  for (const [dx, dy] of def.footprint) {
+  for (const [dx, dy] of rideFootprintOffsets(def, mazeSize)) {
     const [rx, ry] = rotateTile(dx, dy, dir);
     const tx = x + rx;
     const ty = y + ry;
@@ -123,7 +141,15 @@ export function validateRidePlacement(
   }
   if (high - low > (def.supportLevels ?? DEFAULT_SUPPORT_LEVELS)) return RideResult.TooSteep;
 
-  const candidates = ridePlacementOccupancies(type, x, y, dir, high * Z_STEP, towerHeight);
+  const candidates = ridePlacementOccupancies(
+    type,
+    x,
+    y,
+    dir,
+    high * Z_STEP,
+    towerHeight,
+    mazeSize,
+  );
   if (occupanciesAboveCap(world, candidates)) return RideResult.HeightLimit;
   return firstOccupancyBlocker(candidates, worldOccupancies(world))
     ? RideResult.Blocked

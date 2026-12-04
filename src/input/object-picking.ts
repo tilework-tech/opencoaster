@@ -237,6 +237,7 @@ export function buildObjectPickTargets(
           snapshot.rideInfo[offset + RideInfo.Dir],
           px,
           py,
+          snapshot.rideInfo[offset + RideInfo.MazeSize],
         );
         const key = rideHutSpriteKey(
           type,
@@ -546,7 +547,18 @@ export function findRideIdAtTile(snapshot: Snapshot, tileX: number, tileY: numbe
     const type = snapshot.rideInfo[offset + RideInfo.Type] as RideType;
     const definition = RIDE_CATALOG[type];
     const dir = snapshot.rideInfo[offset + RideInfo.Dir];
-    if (definition && rideFootprintContains(definition, x, y, dir, tileX, tileY)) {
+    if (
+      definition &&
+      rideFootprintContains(
+        definition,
+        x,
+        y,
+        dir,
+        tileX,
+        tileY,
+        snapshot.rideInfo[offset + RideInfo.MazeSize],
+      )
+    ) {
       return snapshot.rideInfo[offset + RideInfo.Id];
     }
   }

@@ -260,8 +260,7 @@ function setMazeWall(
     !isInteriorMazeEdge(world, slot, x, y, edge)
   )
     return RideResult.MazeOuterEdge;
-  setMazeHedge(world, slot, x, y, edge, on === true);
-  return RideResult.Ok;
+  return setMazeHedge(world, slot, x, y, edge, on === true) ? RideResult.Ok : RideResult.Blocked;
 }
 
 function openRide(world: World, rideId: number): RideResult {

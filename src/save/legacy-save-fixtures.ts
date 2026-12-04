@@ -1,3 +1,4 @@
+import { mazeAndVehicleMotionMigration } from './migrations/v49-maze-and-vehicle-motion';
 import { appendedColumnsAbsent } from './migrations';
 import { HISTORY_MONTHS, LEGACY_LEDGER_CATEGORY_COUNT } from '../sim/economy/ledger';
 import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
@@ -136,6 +137,7 @@ export function withoutColumns(
       ? [newWorld.rides.cols.trackColour, newWorld.rides.cols.vehicleColour]
       : []),
     ...vehicleColumnsAbsent(newWorld, version),
+    ...(version < mazeAndVehicleMotionMigration.version ? [newWorld.rides.cols.mazeSize] : []),
     ...(version < rideMusicMigration.version
       ? RIDE_COLUMNS_ADDED_IN_V43.map((name) => newWorld.rides.cols[name])
       : []),

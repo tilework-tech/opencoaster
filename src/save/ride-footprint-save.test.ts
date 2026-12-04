@@ -3,6 +3,7 @@ import { World } from '../sim/core/world';
 import { OWNED, Surface } from '../sim/map/tile-map';
 import { RideState } from '../sim/rides/ride-store';
 import { RideType } from '../sim/rides/ride-types';
+import { hasMazeHedge } from '../sim/rides/maze';
 import { rideCoversTile } from '../sim/rides/ride-footprint';
 import { createRide } from '../sim/rides/ride-operations';
 import { deserialize, serialize } from './save';
@@ -27,6 +28,19 @@ describe('flat ride footprints in saves', () => {
     const restored = deserialize(serialize(w));
     expect(restored.rides.cols.dir[0]).toBe(3);
   });
+
+  it.each([47, 48])(
+    'keeps the five-tile sides and original perimeter of a version %i maze',
+    (version) => {
+      const w = park();
+      createRide(w, RideType.Maze, 10, 10);
+      const oldSave = withoutColumns(serialize(w), version, allWorldViews(w), []);
+      const restored = deserialize(oldSave);
+      expect(rideCoversTile(restored, 0, 12, 12)).toBe(true);
+      expect(rideCoversTile(restored, 0, 13, 12)).toBe(false);
+      expect(hasMazeHedge(restored.map, 12, 12, 0)).toBe(true);
+    },
+  );
 
   it('gives a one-tile ride from an older save a footprint covering its old tile', () => {
     const w = park();

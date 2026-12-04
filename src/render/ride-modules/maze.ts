@@ -45,6 +45,7 @@ function cachedRoute(
     RideInfo.RideX,
     RideInfo.RideY,
     RideInfo.Dir,
+    RideInfo.MazeSize,
     RideInfo.EntranceX,
     RideInfo.EntranceY,
     RideInfo.ExitX,
@@ -76,6 +77,7 @@ function solve(info: Int32Array, offset: number, map: RendererMapDimensions): So
     info[offset + RideInfo.RideX],
     info[offset + RideInfo.RideY],
     info[offset + RideInfo.Dir],
+    info[offset + RideInfo.MazeSize],
   );
   const x0 = Math.min(...tiles.map(([x]) => x));
   const y0 = Math.min(...tiles.map(([, y]) => y));

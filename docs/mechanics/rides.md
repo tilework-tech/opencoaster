@@ -174,11 +174,11 @@ Each family in the [coaster catalog](../../src/sim/rides/ride-types/coasters.ts)
 | Saddle Sprint     | Steeplechase-inspired saddle cars and single-rail art on a continuous circuit.                         | [Pleasure Beach Resort's Steeplechase](https://www.youtube.com/watch?v=kgP6a1NS-1g)                               |
 | Skyline Flyer     | Tall steel coaster with steep drops and broad banked turns. Test ratings favor longer, faster layouts. | [Intamin Mega Coaster](https://www.intamin.com/product/mega-coaster/)                                             |
 | Timber Switchback | Compact timber wild mouse with a single-car default, tight turns, and steep drops.                     | [Luna Park Sydney's Wild Mouse](https://www.lunaparksydney.com/rides/wild-mouse)                                  |
-| Whirlpool Tubs    | Virginia Reel-inspired round tubs and gentle track. The tubs follow the direction of travel.           | [Henry Riehl's rotating-car patent](https://patents.google.com/patent/US872253A/en)                               |
+| Whirlpool Tubs    | Round tubs gain angular velocity independently as their cars enter and leave turns.           | [Henry Riehl's rotating-car patent](https://patents.google.com/patent/US872253A/en)                               |
 | Boardwalk Dipper  | Timber side-friction coaster using the existing crest and drop speed limits for unattached cars.       | [National Park Service's Leap-the-Dips record](https://npgallery.nps.gov/NRHP/GetAsset/NHLS/91000229_text#page=4) |
-| Alpine Sled       | Banked bobsled circuit with procedurally generated trough art. Sleds follow the track centreline.      | [Europa-Park's Swiss Bob Run](https://www.europapark.de/en/theme-park/attractions/swiss-bob-run)                  |
+| Alpine Sled       | Sleds move outward in the trough as lateral load rises. A fast curve can derail a sled when the remaining load after banking exceeds the trough limit.      | [Knoebels Flying Turns](https://knoebels.com/ride/flying-turns/) · [OpenStax on banked curves](https://openstax.org/books/college-physics/pages/6-3-centripetal-force)                  |
 
-The single rail and trough change the rendered cross-section of existing pieces. Car motion, clearance, and placement use the same shared track data. New ride IDs extend the existing save format.
+The single rail and trough have distinct track cross-sections. The shared track data drives placement, clearance, and forces. Peak tub spin and sled displacement during the test lap add bounded rating terms. The damping, trough limit, and rating coefficients are OpenCoaster tuning. [Vehicle simulation](../../src/sim/vehicles/docs.md#per-car-forces)
 
 #### Coaster families with specialized track and vehicles
 
@@ -354,7 +354,9 @@ The public references establish the attraction concepts. OpenCoaster supplies th
 | Lantern Ghost Train | Guided cars move at a steady speed through a route shaped and decorated by the player. | [Sansei Technologies](https://www.sansei-technologies.com/en/business/amusement/darkrides) |
 | Pocket Putt | Build a closed walk with at least one putting green. Each golfer slows at every green to play the hole. | [International World Games Association](https://www.theworldgames.org/sports/Minigolf-85) |
 
-Dinghies, river rafts, and splash boats use channel flow and powered uphill pieces. Motor trail cars, helicopters, and quarry trucks use powered guideways with family-specific tuning and artwork. See the [simulation rules](../../src/sim/rides/docs.md) for layout checks and dispatch.
+Dinghies, river rafts, and splash boats use channel flow and powered uphill pieces. Spiral Creek Dinghies yaw in turns and tend to face downstream again. The round craft on Meadow Rafts and River Rapids retain rotation through a turn and slow over time. The test run’s peak motion contributes to ratings using OpenCoaster coefficients. [WhiteWater’s Spinning Rapids](https://www.whitewaterwest.com/products/spinning-rapids-ride/) · [WhiteWater raft case study](https://www.whitewaterwest.com/insights-and-events/news/case-study-studio-city-water-park-macau/)
+
+Motor trail cars, helicopters, and quarry trucks use powered guideways with family-specific tuning and artwork. [Layout checks and dispatch](../../src/sim/rides/docs.md)
 
 ## Shops and stalls: storefront
 

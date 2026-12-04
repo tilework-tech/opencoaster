@@ -11,6 +11,7 @@ import type { PathSpriteStyle, TerrainMaterialKey } from '../sim/map/styles';
 import { Z_STEP } from '../sim/core/constants';
 import { sceneryGroundZ } from './ground-anchor';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import { DEFAULT_MAZE_SIZE, isValidMazeSize } from '../sim/rides/maze-size';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RidePhase } from '../sim/rides/ride-store';
 import { stationStyle } from '../sim/rides/station-styles';
@@ -86,11 +87,12 @@ export function rideHutFacingForFootprint(
   rideDir: number,
   partX: number,
   partY: number,
+  mazeSize = 0,
 ): number {
   const def = RIDE_CATALOG[type];
   if (!def || def.usesTrack || def.footprint.length <= 1)
     return rideHutFacing(rideX, rideY, partX, partY);
-  for (const [tx, ty] of rideFootprintTiles(def, rideX, rideY, rideDir))
+  for (const [tx, ty] of rideFootprintTiles(def, rideX, rideY, rideDir, mazeSize))
     if (Math.abs(partX - tx) + Math.abs(partY - ty) === 1)
       return rideHutFacing(tx, ty, partX, partY);
   return rideHutFacing(rideX, rideY, partX, partY);
@@ -152,8 +154,14 @@ export function rideCellSpriteKey(
   cellIndex: number,
   rideDir: number,
   cameraRotation: number,
+  mazeSize = 0,
 ): string {
-  return `${rideSpriteName(type)}/view-${rideCellView(cameraRotation, rideDir)}/cell-${cellIndex}`;
+  // Custom mazes repeat the two interior floor materials from the original checkerboard.
+  const cell =
+    type === RideType.Maze && isValidMazeSize(mazeSize) && mazeSize !== DEFAULT_MAZE_SIZE
+      ? 12 + ((Math.floor(cellIndex / mazeSize) + (cellIndex % mazeSize)) & 1)
+      : cellIndex;
+  return `${rideSpriteName(type)}/view-${rideCellView(cameraRotation, rideDir)}/cell-${cell}`;
 }
 
 /**

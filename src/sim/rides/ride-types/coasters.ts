@@ -476,7 +476,11 @@ export const COASTER_RIDES = {
     base: { excitement: 122, intensity: 54, nausea: 61 },
     multiplierPercent: { excitement: 102, intensity: 91, nausea: 112 },
     requirements: { minLength: 768, minDropCount: 1 },
-    rules: { maxLevel: 31, allowedPieces: [...COMPACT_CIRCUIT, ...S_BENDS] },
+    rules: {
+      maxLevel: 31,
+      vehicle: VehicleKind.Tub,
+      allowedPieces: [...COMPACT_CIRCUIT, ...S_BENDS],
+    },
   }),
   [RideType.BoardwalkDipper]: batchCoaster(RideType.BoardwalkDipper, 'Boardwalk Dipper', {
     cost: 212_000,
@@ -505,7 +509,11 @@ export const COASTER_RIDES = {
     base: { excitement: 151, intensity: 79, nausea: 48 },
     multiplierPercent: { excitement: 107, intensity: 107, nausea: 102 },
     requirements: { minLength: 1280, minDropHeight: 64, minDropCount: 1 },
-    rules: { maxLevel: 47, allowedPieces: [...BANKED_CIRCUIT, ...S_BENDS] },
+    rules: {
+      maxLevel: 47,
+      vehicle: VehicleKind.Bobsled,
+      allowedPieces: [...BANKED_CIRCUIT, ...S_BENDS],
+    },
   }),
   [RideType.IronVortex]: batchTwoCoaster(RideType.IronVortex, 'Iron Vortex', {
     cost: 565_000,

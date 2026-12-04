@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { deserialize, serialize } from '../../save/save';
 import { FeedbackDomain } from '../core/feedback';
 import { resolvePiece } from '../../ui/track-tool';
+import { Simulation } from '../core/simulation';
 import { hashWorld } from '../core/hash';
 import { TICKS_PER_WEEK } from '../economy/calendar';
 import { researchSystem } from '../research/research-system';
@@ -13,8 +14,7 @@ import { circuitStatus, getConstructionCursor } from '../track/construction';
 import { PieceMode, TrackResult } from '../track/track-types';
 import { SMALL_CIRCUIT, buildCircuit, createCoaster, flatOwnedSim, run } from './coaster-fixtures';
 import { isRideTested } from './ride-operations';
-import { RIDE_CATALOG } from './ride-types';
-import type { RideType } from './ride-types';
+import { RIDE_CATALOG, RideType } from './ride-types';
 
 const batch = [
   ['Copper Coil', 100, PieceId.CorkscrewRight],
@@ -69,6 +69,23 @@ describe('W3 coaster construction', () => {
     const restored = deserialize(serialize(sim.world));
     expect(restored.rides.cols.typeId[restored.rides.idToSlot[rideId]]).toBe(id);
     expect(hashWorld(restored)).toBe(hashWorld(sim.world));
+  });
+
+  it('continues a timed Whirlpool Tubs test from a mid-turn save', () => {
+    const sim = flatOwnedSim();
+    const rideId = createCoaster(sim, RideType.WhirlpoolTubs);
+    buildCircuit(sim, rideId, SMALL_CIRCUIT);
+    sim.enqueue({ type: 'setRideStatus', rideId, status: 'test' });
+    const { vehicles } = sim.world;
+    for (let tick = 0; tick < 4000 && vehicles.cols.spinRate[0] === 0; tick++) sim.step();
+    expect(vehicles.cols.spinRate[0]).not.toBe(0);
+
+    const loaded = new Simulation(deserialize(serialize(sim.world)));
+    expect(hashWorld(loaded.world)).toBe(hashWorld(sim.world));
+    run(sim, 4000);
+    run(loaded, 4000);
+    expect(isRideTested(loaded.world, rideId)).toBe(true);
+    expect(hashWorld(loaded.world)).toBe(hashWorld(sim.world));
   });
 
   it.each(batch)('%s offers its intended geometry in the builder', (_name, id, pieceId) => {

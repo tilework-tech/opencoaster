@@ -60,4 +60,6 @@ Path: @/src/worker
 - The `cars` layer is a pooled transferable buffer like the others, sized by default at the vehicle capacity times the maximum cars per train.
 - Ride and track layer counts are capped by their output-buffer capacities, while the park summary's ride count reflects the full simulation count. The track layer and `buildable` array follow the same pooled transfer and recycle lifecycle as the other snapshot buffers.
 
+- The maze size in `rideInfo` gives placement, boarding, rendering, and picking the same footprint. The [car pose writer](car-poses.ts) applies sled displacement to world coordinates and independent tub or watercraft rotation to the heading.
+
 Created and maintained by Nori.

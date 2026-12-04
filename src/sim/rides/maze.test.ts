@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { serialize, deserialize } from '../../save/save';
+import { flatOwnedSim } from './coaster-fixtures';
 import { flatWorld } from '../integration/fixtures';
 import { placePath } from '../map/paths';
 import { applyMapCommand } from '../map/map-commands';
@@ -51,6 +53,63 @@ describe('hedge maze', () => {
     }
     expect(hasMazeHedge(world.map, 10, 10, 0)).toBe(false);
     expect(hedgeCount(world)).toBe(20);
+  });
+
+  it.each([3, 8])(
+    'builds and restores a maze of size %i with a valid perimeter and route',
+    (mazeSize) => {
+      const sim = flatOwnedSim();
+      sim.world.research.unlocked.add(RideType.Maze);
+      const x = 20;
+      const y = 20;
+      const min = x - Math.floor((mazeSize - 1) / 2);
+      const max = min + mazeSize - 1;
+      const create = { type: 'createRide', rideType: RideType.Maze, x, y, mazeSize } as const;
+      sim.enqueue(create);
+      sim.step();
+
+      expect(sim.world.feedback.code).toBe(RideResult.Ok);
+      const world = deserialize(serialize(sim.world));
+      const rideId = world.rides.slotToId[0];
+      const apply = (command: RideCommand) => applyRideCommand(world, command);
+      for (let edge = min; edge <= max; edge++) {
+        expect(hasMazeHedge(world.map, edge, min, 3)).toBe(true);
+        expect(hasMazeHedge(world.map, max, edge, 0)).toBe(true);
+      }
+      expect(apply({ type: 'placeRideEntrance', rideId, x, y: max + 1 })).toBe(RideResult.Ok);
+      expect(apply({ type: 'placeRideExit', rideId, x, y: min - 1 })).toBe(RideResult.Ok);
+      expect(placePath(world.map, { x, y: max + 2, queue: true })).toBe(true);
+      expect(placePath(world.map, { x, y: max + 3 })).toBe(true);
+
+      const before = getRideRatings(world, rideId).excitement;
+      for (let tx = min; tx <= max; tx++)
+        expect(apply({ type: 'setMazeWall', rideId, x: tx, y, edge: 3, on: true })).toBe(
+          RideResult.Ok,
+        );
+      expect(apply({ type: 'setRideStatus', rideId, status: 'open' })).toBe(RideResult.MazeNoRoute);
+      expect(apply({ type: 'setMazeWall', rideId, x: min, y, edge: 3, on: false })).toBe(
+        RideResult.Ok,
+      );
+      expect(getRideRatings(world, rideId).excitement).toBeGreaterThan(before);
+      expect(apply({ type: 'setRideStatus', rideId, status: 'open' })).toBe(RideResult.Ok);
+    },
+  );
+
+  it('refuses to build an enlarged maze over an occupied outer tile', () => {
+    const sim = flatOwnedSim();
+    sim.world.research.unlocked.add(RideType.Maze);
+    expect(placePath(sim.world.map, { x: 24, y: 20 })).toBe(true);
+    const create = {
+      type: 'createRide',
+      rideType: RideType.Maze,
+      x: 20,
+      y: 20,
+      mazeSize: 8,
+    } as const;
+    sim.enqueue(create);
+    sim.step();
+    expect(sim.world.feedback.code).toBe(RideResult.Blocked);
+    expect(sim.world.rides.count).toBe(0);
   });
 
   it('opens the outer hedge where the entrance and the exit meet the maze', () => {

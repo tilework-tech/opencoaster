@@ -137,6 +137,8 @@ export const RIDE_SCHEMA = {
   vehicleColour: Uint8Array,
   /** `RIDE_MUSIC_STYLES` ID of the ride's music; 0 picks the category default (save version 43). */
   musicStyle: Uint8Array,
+  /** Tiles along each maze side. Zero uses the default footprint. */
+  mazeSize: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */

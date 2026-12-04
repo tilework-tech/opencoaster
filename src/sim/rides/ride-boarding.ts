@@ -15,7 +15,13 @@ export function rideBoardingTiles(world: World, slot: number): Array<[number, nu
   const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
   if (!def) return out;
   if (!def.usesTrack) {
-    return rideFootprintTiles(def, ride.rideX[slot], ride.rideY[slot], ride.dir[slot]);
+    return rideFootprintTiles(
+      def,
+      ride.rideX[slot],
+      ride.rideY[slot],
+      ride.dir[slot],
+      ride.mazeSize[slot],
+    );
   }
   const rideId = world.rides.slotToId[slot];
   const pieces = world.track.pieces;

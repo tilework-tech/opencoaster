@@ -95,6 +95,13 @@ export const VEHICLE_SCHEMA = {
   holdTicks: Uint16Array,
   /** An occupied trip has passed a photo section and can sell a photo at unload. */
   photoCaptured: Uint8Array,
+  /** Each trailing car stores a position/angle in the low word and a signed rate in the high word. */
+  carMotion2: Int32Array,
+  carMotion3: Int32Array,
+  carMotion4: Int32Array,
+  carMotion5: Int32Array,
+  /** Peak independent car motion during a test, normalized to Q8. */
+  peakCarMotionQ8: Uint16Array,
 } as const;
 
 /** Trailing `VEHICLE_SCHEMA` columns added in save version 40. */

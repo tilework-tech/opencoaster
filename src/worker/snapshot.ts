@@ -73,7 +73,7 @@ export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
 export const TRACK_LINK_STRIDE = 3;
 
 /** Ints per ride in `Snapshot.rideInfo`; index with `RideInfo`. */
-export const RIDE_INFO_STRIDE = 55;
+export const RIDE_INFO_STRIDE = 56;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
 export const GUEST_DETAIL_STRIDE = 21;
@@ -222,6 +222,7 @@ export const enum RideInfo {
   VehicleColour = 53,
   /** `RIDE_MUSIC_STYLES` ID chosen for the ride; 0 means the category default. */
   MusicStyle = 54,
+  MazeSize = 55,
 }
 
 export const enum RideFlag {
@@ -628,7 +629,14 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.Dir] = r.dir[slot];
   const definition = RIDE_CATALOG[r.typeId[slot] as RideType];
   info[o + RideInfo.BaseLevel] = definition
-    ? rideBaseLevel(world.map, definition, r.rideX[slot], r.rideY[slot], r.dir[slot])
+    ? rideBaseLevel(
+        world.map,
+        definition,
+        r.rideX[slot],
+        r.rideY[slot],
+        r.dir[slot],
+        r.mazeSize[slot],
+      )
     : 0;
   info[o + RideInfo.QueueTiles] = world.queues.tiles[slot];
   info[o + RideInfo.WaitTicks] = estimatedWaitTicks(world, slot);
@@ -646,6 +654,7 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
     : 0;
   info[o + RideInfo.StallFront] =
     definition && isShopCategory(definition.category) ? stallSlotProblem(world, slot) : 0;
+  info[o + RideInfo.MazeSize] = r.mazeSize[slot];
   info[o + RideInfo.TowerHeight] = r.towerHeight[slot];
   info[o + RideInfo.TowerCabinLevel] =
     r.typeId[slot] === RideType.ObservationTower

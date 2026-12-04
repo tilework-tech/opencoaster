@@ -23,10 +23,11 @@ export function ridePlacementLevel(
   y: number,
   dir: number,
   map: MapData,
+  mazeSize = 0,
 ): number {
   const definition = RIDE_CATALOG[type];
   let top = 0;
-  for (const [tx, ty] of rideFootprintTiles(definition, x, y, dir)) {
+  for (const [tx, ty] of rideFootprintTiles(definition, x, y, dir, mazeSize)) {
     if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
     const tile = ty * map.width + tx;
     top = Math.max(top, map.heights[tile] + (map.slope[tile] !== 0 ? 1 : 0));
@@ -43,6 +44,7 @@ export function ridePlacementValid(
   map: MapData,
   snapshot: Snapshot,
   towerHeight = DEFAULT_TOWER_HEIGHT,
+  mazeSize = 0,
 ): boolean {
   const definition = RIDE_CATALOG[type];
   const cost =
@@ -52,7 +54,7 @@ export function ridePlacementValid(
       : 0);
   if (!definition || snapshot.park.cash < cost) return false;
 
-  const tiles = rideFootprintTiles(definition, x, y, dir);
+  const tiles = rideFootprintTiles(definition, x, y, dir, mazeSize);
   let low = Infinity;
   let high = -Infinity;
   for (const [tx, ty] of tiles) {
@@ -72,7 +74,7 @@ export function ridePlacementValid(
   }
   if (high - low > (definition.supportLevels ?? DEFAULT_SUPPORT_LEVELS)) return false;
 
-  const occupied = ridePlacementOccupancies(type, x, y, dir, high * Z_STEP, towerHeight);
+  const occupied = ridePlacementOccupancies(type, x, y, dir, high * Z_STEP, towerHeight, mazeSize);
   const cap = snapshot.scenario.restrictions.maxConstructionHeight;
   if (occupied.some((v) => aboveHeightCap(cap, map, v.tileY * map.width + v.tileX, v.clearance)))
     return false;
@@ -100,7 +102,17 @@ export function ridePlacementValid(
     const existingY = snapshot.rideInfo[offset + RideInfo.RideY];
     const existingDir = snapshot.rideInfo[offset + RideInfo.Dir];
     for (const [tx, ty] of tiles) {
-      if (rideFootprintContains(existingDefinition, existingX, existingY, existingDir, tx, ty))
+      if (
+        rideFootprintContains(
+          existingDefinition,
+          existingX,
+          existingY,
+          existingDir,
+          tx,
+          ty,
+          snapshot.rideInfo[offset + RideInfo.MazeSize],
+        )
+      )
         return false;
     }
   }

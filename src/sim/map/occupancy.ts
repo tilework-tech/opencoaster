@@ -1,4 +1,5 @@
 import { liftLandingLevel } from '../rides/special-courses';
+import { rideFootprintOffsets } from '../rides/maze-size';
 import type { World } from '../core/world';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { barrierDefinition } from '../zoo/barriers';
@@ -192,7 +193,7 @@ export function rideAndEntranceOccupancies(world: World): OccupancyVolume[] {
         type === RideType.ObservationTower
           ? (rc.towerHeight[slot] || DEFAULT_TOWER_HEIGHT) * Z_STEP
           : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD);
-      for (const [dx, dy] of def.footprint) {
+      for (const [dx, dy] of rideFootprintOffsets(def, rc.mazeSize[slot])) {
         const [rx, ry] = rotate(dx, dy, rc.dir[slot]);
         out.push({
           tileX: rc.rideX[slot] + rx,
@@ -260,6 +261,7 @@ export function ridePlacementOccupancies(
   dir: number,
   base: number,
   towerHeight = DEFAULT_TOWER_HEIGHT,
+  mazeSize = 0,
 ): OccupancyVolume[] {
   const def = RIDE_CATALOG[type as RideType];
   if (!def) return [];
@@ -269,7 +271,7 @@ export function ridePlacementOccupancies(
     (type === RideType.ObservationTower
       ? towerHeight * Z_STEP
       : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD));
-  return def.footprint.map(([dx, dy]) => {
+  return rideFootprintOffsets(def, mazeSize).map(([dx, dy]) => {
     const [rx, ry] = rotate(dx, dy, dir);
     return {
       tileX: x + rx,
