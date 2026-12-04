@@ -161,6 +161,8 @@ test.describe('wall edge placement', () => {
     const tile = findOwnedEmptyTile(world, { x: 28, y: 42 });
     await startStarterPark(page);
     await chooseWall(page);
+    // Keep the tile clear of the floating picker as the map turns.
+    await centerCameraOn(page, world, tile, 1);
 
     for (let edge = 0; edge < 4; edge++) {
       const [x, y] = await edgeScreenPoint(page, world, tile, edge);
@@ -183,6 +185,7 @@ test.describe('wall edge placement', () => {
     ).toEqual([0, 1, 2, 3]);
 
     const run = findOwnedEmptyRun(world, { x: tile.x + 4, y: tile.y + 4 }, 4);
+    await centerCameraOn(page, world, run[1]!, 1);
     await dragThrough(page, world, run);
     await page.mouse.up();
     await expect
@@ -209,6 +212,7 @@ test.describe('wall edge placement', () => {
     const tile = findOwnedEmptyTile(world, { x: 28, y: 42 });
     await startStarterPark(page);
     await chooseWall(page);
+    await centerCameraOn(page, world, tile, 1);
     for (let edge = 0; edge < 4; edge++) {
       const [x, y] = await edgeScreenPoint(page, world, tile, edge);
       await page.mouse.move(x, y);
@@ -230,6 +234,7 @@ test.describe('wall edge placement', () => {
     ).toEqual([0, 1, 2, 3]);
 
     const run = findOwnedEmptyRun(world, { x: tile.x + 4, y: tile.y + 4 }, 4);
+    await centerCameraOn(page, world, run[1]!, 1);
     await dragThrough(page, world, run);
     await page.mouse.up();
     await expect
