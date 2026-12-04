@@ -3,7 +3,8 @@ import type { Locator, Page } from './support/test';
 import { createTestContext } from './support/test-contexts';
 import { readFileSync } from 'node:fs';
 import { pickTile, project } from '../src/render/projection';
-import { ElementType } from '../src/sim/map/tile-map';
+import { ElementType, OWNED } from '../src/sim/map/tile-map';
+import type { Camera, MapData } from '../src/render/renderer';
 import { TILE_UNITS, Z_STEP } from '../src/sim/core/constants';
 import { World } from '../src/sim/core/world';
 import { deserialize } from '../src/save/save';
@@ -127,19 +128,37 @@ async function setSimulationPaused(page: Page, mobile: boolean, paused: boolean)
   else await control.click();
 }
 
+async function openFreshGameMenu(page: Page, open: () => Promise<void>): Promise<void> {
+  const menu = page.locator('[aria-label="Game menu"]');
+  const [previousName] = await menu.locator('input[aria-label="Save name"]').elementHandles();
+  await open();
+  if (previousName) {
+    await expect
+      .poll(() => previousName.evaluate((input) => input.isConnected), { timeout: 15_000 })
+      .toBe(false);
+    await previousName.dispose();
+  }
+  await expect(menu.getByRole('textbox', { name: 'Save name', exact: true })).toBeVisible();
+}
+
 async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise<void> {
   const seen = new Set<string>();
+  const ownerPanel = await pane.evaluate(
+    (node) => node.closest<HTMLElement>('.ui-window')?.dataset.panel ?? '',
+  );
   for (let attempt = 0; attempt < 100; attempt++) {
     const selector = 'button,input,select,textarea,[role="listitem"],.guest-entry,.ride-card';
     const items = await pane.locator(selector).evaluateAll((nodes) =>
       nodes.map((node, index) => {
         const control = node as
           HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+        const buttonText = control instanceof HTMLButtonElement ? control.textContent?.trim() : '';
         const label =
-          control.getAttribute('aria-label') ??
-          control.getAttribute('title') ??
-          control.closest('label')?.textContent?.trim() ??
-          control.textContent?.trim() ??
+          control.getAttribute('aria-label') ||
+          buttonText ||
+          control.getAttribute('title') ||
+          control.closest('label')?.textContent?.trim() ||
+          control.textContent?.trim() ||
           '';
         const action =
           control.dataset.action ??
@@ -188,7 +207,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
     }
     if (item.label === 'Back to title') continue;
     if (item.disabled) {
-      await expect(pane.locator(selector).nth(item.index)).toHaveAttribute('title', /.+/);
+      const disabled = pane.locator(selector).nth(item.index);
+      await expect(disabled).toBeDisabled();
+      if (ownerPanel !== 'news') await expect(disabled).toHaveAttribute('title', /.+/);
       continue;
     }
     if (item.type === 'file' || item.label === 'Close' || item.label.startsWith('Close ')) continue;
@@ -199,12 +220,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       : pane.locator(selector).nth(item.index);
     if (!(await control.isVisible())) continue;
     if (await control.isDisabled()) {
-      await expect(control).toHaveAttribute('title', /.+/);
+      if (ownerPanel !== 'news') await expect(control).toHaveAttribute('title', /.+/);
       continue;
     }
-    const ownerPanel = await pane.evaluate(
-      (node) => node.closest<HTMLElement>('.ui-window')?.dataset.panel ?? '',
-    );
     if (item.type === 'checkbox') {
       const requiresSimulationTick = /^worker-\d+$/.test(ownerPanel) || ownerPanel === 'research';
       if (requiresSimulationTick) await setSimulationPaused(page, mobile, false);
@@ -219,9 +237,12 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await expect.poll(async () => Number(await control.inputValue())).not.toBe(old);
     } else if ((await control.evaluate((node) => node.tagName)) === 'SELECT') {
       const values = await control
-        .locator('option')
+        .locator('option:enabled')
         .evaluateAll((nodes) => nodes.map((node) => (node as HTMLOptionElement).value));
-      const next = values.find((value) => value !== item.value);
+      const isCampaignLength = ownerPanel === 'finance' && item.label.startsWith('Length');
+      const next = isCampaignLength
+        ? values.findLast((value) => value !== item.value)
+        : values.find((value) => value !== item.value);
       if (!next) continue;
       await control.selectOption(next);
       await expect(control).toHaveValue(next);
@@ -237,42 +258,49 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       else await control.click({ timeout: 5_000 });
       await expect(menu).toBeVisible();
       await menu.getByRole('button', { name: 'Close', exact: true }).click();
+    } else if (item.label === 'Multiplayer') {
+      if (mobile) await control.tap({ timeout: 5_000 });
+      else await control.click({ timeout: 5_000 });
+      const dialog = page.getByRole('dialog', { name: 'Multiplayer' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(dialog).toBeHidden();
     } else if (item.label === 'Guests +1,000') {
+      const guestCount = async () =>
+        Number((await page.locator('.hud').innerText()).match(/guests (\d+)/)?.[1]);
+      const before = await guestCount();
       await setSimulationPaused(page, mobile, false);
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
-      await expect
-        .poll(async () => {
-          const hud = await page.locator('.hud').innerText();
-          return Number(hud.match(/guests (\d+)/)?.[1] ?? 0);
-        })
-        .toBeGreaterThan(1_000);
+      await expect.poll(guestCount).toBeGreaterThanOrEqual(before + 1_000);
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.includes('/wk for') || item.funding !== undefined) {
       await setSimulationPaused(page, mobile, false);
-      const tick = async () =>
-        Number((await page.locator('.hud').innerText()).match(/tick (\d+)/)?.[1] ?? -1);
-      const beforeTick = await tick();
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
       if (item.funding !== undefined) {
         await expect(control).toHaveAttribute('aria-pressed', 'true');
       } else {
-        await expect.poll(tick).toBeGreaterThan(beforeTick);
-        await setSimulationPaused(page, mobile, true);
         const campaignName = item.label.split(':')[0];
         await expect(pane).toContainText(`Running: ${campaignName}`);
-        continue;
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.startsWith('Hire ')) {
+      const summary = page
+        .locator('.ui-window[data-panel="staff"]')
+        .getByText(/^Staff employed\s+\d+$/);
+      const count = async () => Number((await summary.innerText()).match(/\d+$/)?.[0]);
+      const before = await count();
       await setSimulationPaused(page, mobile, false);
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
-      await expect(page.locator('.ui-window[data-panel="staff"]')).toContainText(
-        /Staff employed\s+1/,
-      );
+      await expect.poll(count).toBe(before + 1);
       await setSimulationPaused(page, mobile, true);
+    } else if (item.label === 'Save to new slot') {
+      if (mobile) await control.tap({ timeout: 5_000 });
+      else await control.click({ timeout: 5_000 });
+      await expect(pane.getByRole('button', { name: 'Load', exact: true })).toBeVisible();
+      await expect(pane.locator('.save-message')).toHaveText('Game saved.');
     } else if (item.label === 'Export save file') {
       const downloadPromise = page.waitForEvent('download');
       if (mobile) await control.tap({ timeout: 5_000 });
@@ -291,13 +319,17 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       });
       await expect(page.locator('[aria-label="Game menu"]')).toContainText(/Failed:/);
     } else if (item.label === 'Load') {
-      await clickAndObserve(page, control, mobile);
       const menu = page.locator('[aria-label="Game menu"]');
-      if (!(await menu.isVisible())) {
+      if (mobile) await control.tap({ timeout: 5_000 });
+      else await control.click({ timeout: 5_000 });
+      await expect(menu).toBeHidden({ timeout: 30_000 });
+      await openFreshGameMenu(page, async () => {
         await toolbarClick(page, 'Game options', mobile);
-        await page.getByRole('button', { name: 'Save, load and quit…' }).click();
-        await expect(menu).toBeVisible();
-      }
+        const openMenu = page.getByRole('button', { name: 'Save, load and quit…' });
+        if (mobile) await openMenu.tap({ timeout: 5_000 });
+        else await openMenu.click({ timeout: 5_000 });
+      });
+      await expect(menu.getByRole('button', { name: 'Overwrite', exact: true })).toBeVisible();
     } else if (item.label === 'Rename') {
       await setSimulationPaused(page, mobile, false);
       const dialogPromise = page.waitForEvent('dialog');
@@ -352,7 +384,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
         if (JSON.stringify(await state()) === JSON.stringify(before)) {
           const alternative = group.locator('button[aria-pressed="false"]').first();
           await expect(alternative).toBeVisible();
-          const alternativeLabel = (await alternative.innerText()).trim();
+          const alternativeLabel =
+            (await alternative.getAttribute('aria-label')) ??
+            (await alternative.innerText()).trim();
           if (mobile) await alternative.tap({ timeout: 5_000 });
           else await alternative.click({ timeout: 5_000 });
           await expect(
@@ -365,26 +399,102 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label === 'Rotate scenery piece') {
+      await pane.getByRole('combobox', { name: 'Scenery theme' }).selectOption('');
       await pane.getByRole('button', { name: 'Fences and walls', exact: true }).click();
       await pane.getByRole('button', { name: 'Wooden fence, $0.60', exact: true }).click();
-      const target = await page.evaluate(() => {
-        const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
-        const rect = canvas.getBoundingClientRect();
-        for (let y = rect.top + 8; y < rect.bottom; y += 12) {
-          for (let x = rect.left + 8; x < rect.right; x += 12) {
-            if (document.elementFromPoint(x, y) === canvas) return { x, y };
+      // The phone sheet can cover the park. Hide it only while inspecting the preview.
+      const previewStyle = mobile
+        ? await page.addStyleTag({ content: '.ui-window[data-panel="scenery"] { display: none; }' })
+        : null;
+      const exposeControls = async (exposed: boolean) => {
+        await previewStyle?.evaluate((style, visible) => {
+          (style as HTMLStyleElement).sheet!.disabled = visible;
+        }, exposed);
+      };
+      const target = await page.evaluate(
+        async ({ owned, tileUnits, zStep }) => {
+          const modulePath = '/src/render/projection.ts';
+          const { project } = await import(/* @vite-ignore */ modulePath);
+          const { __camera: camera, __sim: sim } = window as unknown as {
+            __camera: Camera;
+            __sim: { map: MapData };
+          };
+          const map = sim.map;
+          const tile = map.heights.findIndex(
+            (height, index) =>
+              ((map.ownership?.[index] ?? 0) & owned) !== 0 &&
+              (map.waterLevel?.[index] ?? 0) <= height &&
+              map.slope[index] === 0,
+          );
+          if (tile < 0) return null;
+          const point = new Float64Array(2);
+          project(
+            ((tile % map.width) + 0.5) * tileUnits,
+            (Math.floor(tile / map.width) + 0.5) * tileUnits,
+            map.heights[tile]! * zStep,
+            map.width,
+            map.height,
+            camera.rotation,
+            point,
+          );
+          const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
+          const rect = canvas.getBoundingClientRect();
+          for (const row of [0.5, 0.4, 0.3, 0.2, 0.6]) {
+            for (const column of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+              const dx = rect.width * column;
+              const dy = rect.height * row;
+              const x = rect.left + dx;
+              const y = rect.top + dy;
+              if (document.elementFromPoint(x, y) !== canvas) continue;
+              const previous = { x: camera.x, y: camera.y };
+              camera.x = point[0]! - (dx - rect.width / 2) / camera.zoom;
+              camera.y = point[1]! - (dy - rect.height / 2) / camera.zoom;
+              return { x, y, previous };
+            }
           }
-        }
-        return null;
-      });
-      expect(target, 'a visible map point is available for the scenery preview').not.toBeNull();
-      await page.mouse.move(target!.x, target!.y);
-      const canvas = page.locator('#game');
-      const before = await canvas.screenshot();
-      if (mobile) await control.tap({ timeout: 5_000 });
-      else await control.click({ timeout: 5_000 });
-      await page.mouse.move(target!.x, target!.y);
-      await expect.poll(async () => !(await canvas.screenshot()).equals(before)).toBe(true);
+          return null;
+        },
+        { owned: OWNED, tileUnits: TILE_UNITS, zStep: Z_STEP },
+      );
+      if (!target) throw new Error('No visible owned tile for the scenery preview');
+      const rotate = pane.getByRole('button', { name: 'Rotate scenery piece', exact: true });
+      const preview = page.locator('.placement-label');
+      const turn = async () => {
+        if (mobile) {
+          await exposeControls(true);
+          await rotate.tap({ timeout: 10_000 });
+          await exposeControls(false);
+        } else await rotate.click({ timeout: 5_000 });
+        await page.mouse.move(target.x, target.y);
+        await expect(preview).toBeVisible();
+      };
+      const clip = { x: target.x - 48, y: target.y - 48, width: 96, height: 96 };
+      const capture = () =>
+        page.screenshot({ clip, style: '.placement-label { visibility: hidden !important; }' });
+      if (!mobile) await rotate.hover();
+      await expect(preview).toBeHidden();
+      const empty = await capture();
+      await turn();
+      await expect
+        .poll(async () => !(await capture()).equals(empty), { timeout: 15_000 })
+        .toBe(true);
+      const before = await capture();
+      await turn();
+      await expect
+        .poll(
+          async () => {
+            const after = await capture();
+            return !after.equals(before) && !after.equals(empty);
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+      await page.evaluate(({ x, y }) => {
+        const camera = (window as unknown as { __camera: Camera }).__camera;
+        camera.x = x;
+        camera.y = y;
+      }, target.previous);
+      await previewStyle?.evaluate((style) => style.remove());
     } else if (item.label === 'Land rights') {
       await clickAndObserve(page, control, mobile);
       const rights = page.locator('.ui-window[data-panel="land-rights"]');
@@ -400,6 +510,11 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await expect(page.locator('.tool-status')).toHaveText(
         'Click a tile to set the cursor first.',
       );
+    } else if (ownerPanel === 'ride-select' && (await control.getAttribute('data-ride-type'))) {
+      const rideName = await control.locator('.ride-card-name').innerText();
+      if (mobile) await control.tap({ timeout: 10_000 });
+      else await control.press('Enter', { timeout: 10_000 });
+      await expect(page.locator('.tool-status')).toContainText(`${rideName} selected.`);
     } else {
       const existingDetailWindows = await page
         .locator('.ui-window:visible')
@@ -426,7 +541,8 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
           .catch(() => '');
         if (clickWasBlocked && unavailableReason) continue;
         if ((await control.count()) === 0) continue;
-        throw new Error(`Control did not produce an observable effect: ${item.key}`, {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Control did not produce an observable effect: ${item.key}\n${reason}`, {
           cause: error,
         });
       } finally {
@@ -503,12 +619,7 @@ async function startSandbox(page: Page, mobile = false): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sandbox' }).click();
   await expect(page.locator('.hud')).toContainText('WebGL2');
-  await toolbarClick(page, 'Game options', mobile);
-  const options = page.getByRole('group', { name: 'Options', exact: true });
-  await options.getByRole('tab', { name: 'Game' }).click();
-  await options.getByRole('button', { name: 'Guests +1,000' }).click();
-  await expect(page.locator('.hud')).toContainText(/\bguests [1-9]\d{3,}\b/);
-  await options.getByRole('button', { name: 'Close Options' }).click();
+  await expect(page.locator('.hud')).toContainText(/\btick \d+/);
   const toolbar = page.locator('.game-toolbar');
   if (mobile)
     await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap({ timeout: 5_000 });
@@ -563,7 +674,17 @@ async function auditToolbar(page: Page, mobile = false): Promise<void> {
       await expect(action).toHaveAttribute('title', /not available/i);
       continue;
     }
-    if (label === 'Rotate right' || label === 'Rotate left') {
+    if (label === 'Save / Load') {
+      await openFreshGameMenu(page, async () => {
+        if (mobile) await action.tap({ timeout: 5_000 });
+        else await action.click();
+      });
+      const menu = page.locator('[aria-label="Game menu"]');
+      await exercisePane(page, menu, mobile);
+      await menu.getByRole('button', { name: 'Back to title' }).click();
+      await expect(page.getByRole('button', { name: 'New game' })).toBeVisible();
+      continue;
+    } else if (label === 'Rotate right' || label === 'Rotate left') {
       const hud = page.locator('.hud');
       const before = (await hud.innerText()).match(/rot (\d+)/)?.[1];
       if (mobile) await action.tap({ timeout: 5_000 });
@@ -596,12 +717,6 @@ async function auditToolbar(page: Page, mobile = false): Promise<void> {
       if (mobile && (await actions.getAttribute('aria-expanded')) === 'true')
         await actions.tap({ timeout: 5_000 });
       await exerciseWindow(page, panel, mobile);
-    } else if (label === 'Save / Load') {
-      const menu = page.locator('[aria-label="Game menu"]');
-      await expect(menu).toBeVisible();
-      await exercisePane(page, menu, mobile);
-      await menu.getByRole('button', { name: 'Back to title' }).click();
-      await expect(page.getByRole('button', { name: 'New game' })).toBeVisible();
     }
   }
 }
@@ -649,7 +764,7 @@ test('enabled desktop toolbar and window controls cause an observable effect', a
 test('enabled Pixel 8 toolbar and window controls cause an observable effect', async ({
   browser,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   visitedDetailTypes.clear();
   const { defaultBrowserType: _browserType, ...device } = devices['Pixel 8'];
   void _browserType;

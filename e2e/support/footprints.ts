@@ -1,24 +1,17 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { RIDE_CATALOG } from '../../src/sim/rides/ride-types';
 import type { RideType } from '../../src/sim/rides/ride-types';
-import { World } from '../../src/sim/core/world';
-import { parseScenarioFile } from '../../src/sim/scenario/scenario-file';
-import { prepareScenario } from '../../src/sim/scenario/scenario-layout';
 import { serialize } from '../../src/save/save';
 import { rideFootprintTiles } from '../../src/sim/rides/ride-footprint';
+import { createStarterWorld, tileScreenPoint as projectTileCenter } from '../footpath-helpers';
 
 export type Tile = readonly [x: number, y: number];
 
 /** Starter Park tile the minimap click centres the camera on for the build helpers. */
 export const MAP_CENTER: Tile = [28, 43];
-
-/** On-screen size of one tile at the default zoom, in CSS pixels. */
-const TILE_HALF_WIDTH = 32;
-const TILE_HALF_HEIGHT = 16;
 
 /**
  * Starter Park footpath network every ride-building spec shares: a spur along y = 43 and a
@@ -97,11 +90,7 @@ export async function screenshot(page: Page, testInfo: TestInfo, name: string): 
   await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
-const starterScenario = parseScenarioFile(
-  JSON.parse(
-    readFileSync(new URL('../../src/sim/scenario/scenarios/starter.json', import.meta.url), 'utf8'),
-  ),
-);
+const starterWorld = createStarterWorld();
 
 /** Imports a fresh Starter Park save in which the given ride types are already researched. */
 export async function unlockRides(
@@ -110,12 +99,7 @@ export async function unlockRides(
   types: readonly number[],
   mobile = false,
 ): Promise<void> {
-  const world = new World({
-    seed: starterScenario.seed,
-    width: starterScenario.mapWidth,
-    height: starterScenario.mapHeight,
-  });
-  prepareScenario(world, starterScenario);
+  const world = createStarterWorld();
   for (const type of types) world.research.unlocked.add(type);
   const savePath = testInfo.outputPath('starter-unlocked.park');
   await mkdir(dirname(savePath), { recursive: true });
@@ -166,8 +150,9 @@ export async function toolbarAction(page: Page, name: string, mobile = false): P
 /** Centres the camera on a tile through the minimap. */
 export async function centerMapOnTile(page: Page, [x, y]: Tile, mobile = false): Promise<void> {
   await toolbarAction(page, 'Map', mobile);
-  const minimap = page.locator('.minimap');
-  await expect.poll(() => minimap.evaluate((canvas) => canvas.width)).toBe(128);
+  const minimap = page.getByLabel('Park map', { exact: true });
+  await expect(minimap).toHaveAttribute('width', '128');
+  await expect(minimap).toHaveAttribute('height', '65');
   const bounds = await minimap.boundingBox();
   if (!bounds) throw new Error('Park map is missing');
   const size = await minimap.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
@@ -181,18 +166,10 @@ export async function centerMapOnTile(page: Page, [x, y]: Tile, mobile = false):
   await page.getByRole('button', { name: 'Close Map' }).click();
 }
 
-/** Screen position of a tile, in page CSS pixels, with the camera on {@link MAP_CENTER}. */
+/** Screen position of a Starter Park tile using its terrain height and the live camera. */
 export async function tileScreenPoint(page: Page, [x, y]: Tile): Promise<{ x: number; y: number }> {
-  const bounds = await page.locator('#game').boundingBox();
-  if (!bounds) throw new Error('Game viewport is missing');
-  // The click point is offset one tile along x and two tile-rows up so it lands on the tile's
-  // top face rather than the neighbour the projection of its corner falls on.
-  const dx = x - 1 - MAP_CENTER[0];
-  const dy = y - MAP_CENTER[1];
-  return {
-    x: bounds.x + bounds.width / 2 + (dx - dy) * TILE_HALF_WIDTH,
-    y: bounds.y + bounds.height / 2 + (dx + dy) * TILE_HALF_HEIGHT - 2 * TILE_HALF_HEIGHT,
-  };
+  const [screenX, screenY] = await projectTileCenter(page, starterWorld, { x, y });
+  return { x: screenX, y: screenY };
 }
 
 /**

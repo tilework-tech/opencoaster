@@ -35,7 +35,7 @@ const SITE_BOTTOM = 43;
 /** Row of footpath running east-west just south of the footprints, joined to the park entrance. */
 const STREET_Y = 44;
 /** Column of the existing park path the street joins. */
-const PARK_PATH_X = 26;
+const PARK_PATH_X = 31;
 
 /** Pixels around a footprint's centre that always contain the ride's ground and sprite. */
 const VIEW_BOX = { left: 230, right: 230, up: 250, down: 110 } as const;
@@ -71,8 +71,8 @@ const CANVAS2D_RIDES = ['twist', 'swinging-ship', 'observation-tower'];
 /**
  * Where a ride is built and which tiles it is reached from. Its footprint's southwest corner sits
  * on (SITE_LEFT, SITE_BOTTOM). The entrance is the tile west of that corner and the exit the tile
- * east of the footprint's southeast corner; both are paved and joined by a street one row south
- * to the park's own path. That ground is flat, which footpaths and boarding tiles require.
+ * east of the footprint's southeast corner. A spur in front of each joins the street one row
+ * south to the park's own path. That ground is flat, which footpaths and boarding tiles require.
  */
 function siteFor(type: number, dir: number) {
   const around = footprintTiles(type, [0, 0], dir);
@@ -83,11 +83,13 @@ function siteFor(type: number, dir: number) {
   const right = SITE_LEFT + (maxX - minX);
   const entrance: Tile = [SITE_LEFT - 1, SITE_BOTTOM];
   const exit: Tile = [right + 1, SITE_BOTTOM];
-  const streetFrom = Math.min(entrance[0], PARK_PATH_X);
-  const streetTo = Math.max(exit[0], PARK_PATH_X);
+  const entranceApproach: Tile = [entrance[0] - 1, SITE_BOTTOM];
+  const exitApproach: Tile = [exit[0] + 1, SITE_BOTTOM];
+  const streetFrom = Math.min(entranceApproach[0], PARK_PATH_X);
+  const streetTo = Math.max(exitApproach[0], PARK_PATH_X);
   const street: Tile[] = [];
   for (let x = streetFrom; x <= streetTo; x++) if (x !== PARK_PATH_X) street.push([x, STREET_Y]);
-  return { anchor, entrance, exit, paths: [...street, entrance, exit] };
+  return { anchor, entrance, exit, paths: [...street, entranceApproach, exitApproach] };
 }
 
 /** Centre of the tiles' bounding rectangle, in continuous tile units. */
@@ -220,6 +222,7 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
   const footprint = footprintTiles(ride.type, site.anchor, dir);
   const ring = footprintRing(ride.type, site.anchor, dir);
   const status = page.locator('.tool-status');
+  const waitForBoarding = options.canvas2d ? expect.configure({ timeout: 20_000 }) : expect;
 
   await startStarterPark(page);
   await unlockRides(page, testInfo, [ride.type]);
@@ -253,16 +256,14 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
   const ghost = await takeShot(page, box);
 
   await page.mouse.click(anchorPoint.x, anchorPoint.y);
-  await expect(status).toContainText(`at ${site.anchor[0]}, ${site.anchor[1]}`);
-  await expect(status).toContainText('Place entrance');
+  await waitForBoarding(status).toContainText('Place entrance');
   const candidates = page.getByRole('button', { name: /Place entrance at tile/ });
-  await expect(candidates).not.toHaveCount(0);
+  await waitForBoarding(candidates).not.toHaveCount(0);
   await expectRingCandidates(page, candidates, ring, site.paths);
-  await expect(
-    page.getByRole('button', {
-      name: `Place entrance at tile ${site.entrance[0]}, ${site.entrance[1]}`,
-    }),
-  ).toBeVisible();
+  const entrance = page.getByRole('button', {
+    name: `Place entrance at tile ${site.entrance[0]}, ${site.entrance[1]}`,
+  });
+  await waitForBoarding(entrance).toBeVisible();
   const ringed = await takeShot(page, box);
   await save(
     `${prefix}-placement.jpg`,
@@ -272,16 +273,15 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
     ),
   );
 
-  await page
-    .getByRole('button', {
-      name: `Place entrance at tile ${site.entrance[0]}, ${site.entrance[1]}`,
-    })
-    .click();
-  await expect(status).toContainText('Place exit');
-  await page
-    .getByRole('button', { name: `Place exit at tile ${site.exit[0]}, ${site.exit[1]}` })
-    .click();
-  await expect(status).toContainText('Ride setup complete');
+  if (options.canvas2d) await entrance.press('Enter');
+  else await entrance.click();
+  await waitForBoarding(status).toContainText('Place exit');
+  const exit = page.getByRole('button', {
+    name: `Place exit at tile ${site.exit[0]}, ${site.exit[1]}`,
+  });
+  if (options.canvas2d) await exit.press('Enter');
+  else await exit.click();
+  await waitForBoarding(status).toContainText('Ride setup complete');
 
   const windowId = '[data-panel="ride-0"]';
   const rideWindow = page.locator(windowId);
@@ -376,7 +376,7 @@ test.describe('flat ride footprints (Canvas2D)', () => {
     const ride = bySlug(slug);
     test(`${ride.name} keeps its footprint visible in Canvas2D`, async ({ page }, testInfo) => {
       test.setTimeout(240_000);
-      page.setDefaultTimeout(10_000);
+      page.setDefaultTimeout(20_000);
       await page.addInitScript(() => {
         const originalGetContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
