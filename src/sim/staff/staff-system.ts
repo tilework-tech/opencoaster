@@ -483,13 +483,11 @@ export function createStaffSystem(): System {
                   -1,
                   true,
                 );
-              } else {
-                if (
-                  ride.state[called] !== RideState.Testing &&
-                  serviceRide(world, world.rides.slotToId[called], staffId)
-                ) {
-                  recordMechanicWork(world, slot, repaired);
-                }
+              } else if (
+                ride.state[called] !== RideState.Testing &&
+                serviceRide(world, world.rides.slotToId[called], staffId)
+              ) {
+                recordMechanicWork(world, slot, repaired);
               }
               continue;
             }
