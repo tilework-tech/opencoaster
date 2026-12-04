@@ -10,6 +10,7 @@ export const enum AnimalNews {
   Sickness,
   PreyEaten,
   GuestEaten,
+  Recapture,
 }
 
 const NEWS_LIMIT = 32;
@@ -23,7 +24,7 @@ export function reportAnimalNews(world: World, id: number, kind: AnimalNews, tex
     tick: world.tick,
     awardId: -(1 + id * NEWS_KIND_SLOTS + kind),
     text,
-    positive: kind === AnimalNews.Birth,
+    positive: kind === AnimalNews.Birth || kind === AnimalNews.Recapture,
   });
   if (items.length > NEWS_LIMIT) items.splice(0, items.length - NEWS_LIMIT);
 }

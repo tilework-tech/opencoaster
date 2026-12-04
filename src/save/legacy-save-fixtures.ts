@@ -13,6 +13,7 @@ import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
 import { rideMusicMigration } from './migrations/v43-ride-music';
 import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
+import { AnimalStore } from '../sim/zoo/animal-store';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
 export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
@@ -80,6 +81,15 @@ export function withoutColumns(
   const headerEnd = 8 + headerLength;
   const header = JSON.parse(new TextDecoder().decode(current.subarray(8, headerEnd)));
   header.version = version;
+  let animalBytesAbsent = 0;
+  if (header.zoo) {
+    const absent = appendedColumnsAbsent(version, 'animals');
+    const columns = new AnimalStore().arrays();
+    animalBytesAbsent = columns
+      .slice(columns.length - absent)
+      .reduce((sum, view) => sum + view.byteLength, 0);
+    header.zoo.animals.byteLength -= animalBytesAbsent;
+  }
   if (version < parkHistoryMigration.version) delete header.economy.parkHistory;
   if (version < ZOO_FOUNDATIONS_SAVE_VERSION) {
     delete header.zoo;
@@ -208,7 +218,7 @@ export function withoutColumns(
     offset += view.byteLength;
   }
   // Z0 appended an optional zoo section beyond the ordinary columns listed in views.
-  if (header.zoo) kept.push(body.subarray(offset));
+  if (header.zoo) kept.push(body.subarray(offset, body.byteLength - animalBytesAbsent));
   const bodyBytes = kept.reduce((n, part) => n + part.byteLength, 0);
   const out = new Uint8Array(8 + encoded.length + bodyBytes);
   out.set(current.subarray(0, 8));

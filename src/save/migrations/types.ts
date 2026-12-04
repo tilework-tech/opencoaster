@@ -1,6 +1,6 @@
 import type { World } from '../../sim/core/world';
 
-export type StoreName = 'guests' | 'staff' | 'vehicles' | 'litter' | 'rides';
+export type StoreName = 'guests' | 'staff' | 'vehicles' | 'litter' | 'rides' | 'animals';
 export type MigrationStage = 'stores' | 'park' | 'seatOwners';
 
 export interface SaveMigration {

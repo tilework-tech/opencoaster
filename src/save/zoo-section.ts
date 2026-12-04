@@ -1,17 +1,20 @@
 import { restoreKeepers } from '../sim/zoo/keeper-persistence';
 import type { World } from '../sim/core/world';
 import type { SaveHeader } from './header';
+import { appendedColumnsAbsent } from './migrations';
 
 export function restoreZooSection(
   world: World,
   section: NonNullable<SaveHeader['zoo']>,
   bytes: Uint8Array,
   offset: number,
+  version: number,
 ): void {
   const { animals } = world;
   const header = section.animals;
   const views = animals.arrays();
-  const length = views.reduce((sum, view) => sum + view.byteLength, 0);
+  const savedViews = views.slice(0, views.length - appendedColumnsAbsent(version, 'animals'));
+  const length = savedViews.reduce((sum, view) => sum + view.byteLength, 0);
   if (
     !header ||
     header.capacity !== animals.capacity ||
@@ -24,7 +27,7 @@ export function restoreZooSection(
   ) {
     throw new Error('Save has an invalid animals section');
   }
-  for (const view of views) {
+  for (const view of savedViews) {
     new Uint8Array(view.buffer, view.byteOffset, view.byteLength).set(
       bytes.subarray(offset, offset + view.byteLength),
     );

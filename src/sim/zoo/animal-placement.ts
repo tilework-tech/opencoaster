@@ -15,6 +15,12 @@ export function animalTile(world: World, slot: number): number {
     : -1;
 }
 
+export function animalEscapePower(world: World, slot: number): number {
+  const { cols } = world.animals;
+  const power = SPECIES_BY_ID[cols.species[slot]]?.power ?? 0;
+  return cols.flags[slot] & AnimalFlag.Juvenile ? power >> 1 : power;
+}
+
 export function updateAnimalHeight(world: World, slot: number): void {
   const { x, y, z, species } = world.animals.cols;
   const tile = animalTile(world, slot);
@@ -27,6 +33,7 @@ export function updateAnimalHeight(world: World, slot: number): void {
 export function placeAnimal(world: World, slot: number, exhibit: number, tile: number): void {
   const { cols } = world.animals;
   cols.exhibit[slot] = exhibit;
+  if (exhibit) cols.escapeExhibit[slot] = 0;
   cols.x[slot] = (tile % world.map.width) * TILE_UNITS + TILE_UNITS / 2;
   cols.y[slot] = Math.floor(tile / world.map.width) * TILE_UNITS + TILE_UNITS / 2;
   cols.targetTile[slot] = -1;

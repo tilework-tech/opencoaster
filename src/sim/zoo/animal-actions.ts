@@ -4,8 +4,16 @@ import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { actionHandler, exhibitId, integer, isRecord, ZooResult } from './action';
 import type { ZooActionResult } from './action';
-import { arrivalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
+import {
+  animalEscapePower,
+  arrivalTile,
+  availableAnimalSpace,
+  placeAnimal,
+  spawnAnimal,
+} from './animal-placement';
+import { AnimalNews, reportAnimalNews } from './animal-news';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
+import { barrierIssue } from './barriers';
 import { keeperAccessFor } from './map-keeper-access';
 import { SPECIES_BY_ID, speciesPairing } from './species';
 import type { SpeciesDef } from './species';
@@ -16,7 +24,7 @@ type Arrival = {
   exhibitId: number;
   sex?: AnimalSex;
 };
-type Capture = { type: 'captureAnimal'; animalId: number; exhibitId: number };
+type Capture = { type: 'captureAnimal'; animalId: number; exhibitId?: number };
 type Departure = { type: 'adoptOutAnimal' | 'sellAnimal' | 'releaseAnimal'; animalId: number };
 export type AnimalAction = Arrival | Capture | Departure;
 
@@ -48,7 +56,8 @@ function accepts(value: unknown): value is AnimalAction {
     value.type === 'adoptOutAnimal' ||
     value.type === 'sellAnimal' ||
     value.type === 'releaseAnimal' ||
-    (value.type === 'captureAnimal' && exhibitId(value.exhibitId))
+    (value.type === 'captureAnimal' &&
+      (value.exhibitId === undefined || exhibitId(value.exhibitId)))
   );
 }
 
@@ -139,10 +148,31 @@ function apply(world: World, action: AnimalAction): ZooActionResult {
   if (!species) return { code: AnimalResult.UnknownSpecies };
   if (action.type === 'captureAnimal') {
     if (!escaped) return { code: AnimalResult.NotEscaped };
-    // Capture moves an existing animal and therefore needs no free entity ID.
-    const tile = acceptIntoExhibit(world, species, action.exhibitId);
+    const exhibit = action.exhibitId ?? animals.cols.escapeExhibit[slot];
+    if (!exhibit) {
+      return {
+        code: AnimalResult.ExhibitUnavailable,
+        detail: 'Choose a secure exhibit for recapture.',
+      };
+    }
+    const tile = acceptIntoExhibit(world, species, exhibit);
     if (typeof tile !== 'number') return tile;
-    placeAnimal(world, slot, action.exhibitId, tile);
+    const requirements = { ...species.barrier, strength: animalEscapePower(world, slot) };
+    const barrier = world.exhibits.weakestBarrier?.(exhibit, requirements);
+    if (barrier && barrierIssue(barrier, requirements)) {
+      return {
+        code: AnimalResult.ExhibitUnavailable,
+        detail: 'Repair or replace unsafe barriers before recapturing this animal.',
+      };
+    }
+    placeAnimal(world, slot, exhibit, tile);
+    const destination = world.exhibitMetadata.get(exhibit)?.name ?? `Exhibit ${exhibit}`;
+    reportAnimalNews(
+      world,
+      action.animalId,
+      AnimalNews.Recapture,
+      `${species.name} #${action.animalId + 1} was tranquilized and recaptured. It is safe in ${destination}.`,
+    );
   } else {
     if (escaped) return { code: AnimalResult.AnimalEscaped };
     if (action.type !== 'releaseAnimal') {
