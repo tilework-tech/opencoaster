@@ -106,8 +106,20 @@ test('the coaster picker leads with flagship designs and shows measured ratings'
     for (const stat of ['Excitement', 'Intensity', 'Nausea'])
       await expect(card).toContainText(stat);
   }
+  // Move and resize the floating picker to show several complete cards in the review capture.
+  for (const [handle, x, y] of [
+    [picker.getByText('New attraction', { exact: true }), 170, 90],
+    [picker.getByRole('button', { name: 'Resize New attraction window' }), 535, 710],
+  ] as const) {
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(cards.first()).toBeInViewport();
   const pickerPath = testInfo.outputPath('flagship-design-picker.png');
-  await page.screenshot({ path: pickerPath });
+  await picker.screenshot({ path: pickerPath });
   await testInfo.attach('Flagship design picker', { path: pickerPath, contentType: 'image/png' });
   await picker.getByRole('button', { name: /^Build Ochre Cut,/ }).click();
   const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });

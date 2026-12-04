@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCoaster, flatOwnedSim, GROUND, queueGuests } from '../sim/rides/coaster-fixtures';
+import { flatOwnedSim, GROUND, queueGuests } from '../sim/rides/coaster-fixtures';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { RideState } from '../sim/rides/ride-store';
 import { getRideRatings, getRideTestMeasurements } from '../sim/rides/ride-operations';
@@ -18,32 +18,11 @@ import { findRideTrain, maxTrainsForRide, rideTrainSlots } from '../sim/vehicles
 import { VehicleState } from '../sim/vehicles/vehicle-store';
 import { BUILTIN_DESIGNS, BUILTIN_RATINGS, FLAGSHIP_DESIGNS } from './builtin';
 import { designCost, designRefusal, designSiteProblem, planDesign } from './planner';
-import type { DesignAnchor } from './planner';
 import type { TrackDesign } from './format';
+import { placeBuiltInDesign } from './design-fixtures';
 
 const CENTRE = 24;
 const MAX_STARTER_RATING = 1500;
-
-function place(sim: Simulation, design: TrackDesign, anchor: DesignAnchor): number {
-  const rideId = createCoaster(sim, design.rideType, anchor.x, anchor.y);
-  for (const command of planDesign(design, rideId, anchor).commands) {
-    sim.enqueue(command);
-    sim.step();
-  }
-  return rideId;
-}
-
-function flatParkAnchor(design: TrackDesign, dir: number): DesignAnchor {
-  const { tiles } = planDesign(design, 0, { x: 0, y: 0, level: GROUND, dir });
-  const xs = tiles.map(([x]) => x);
-  const ys = tiles.map(([, y]) => y);
-  return {
-    x: CENTRE - Math.floor((Math.min(...xs) + Math.max(...xs)) / 2),
-    y: CENTRE - Math.floor((Math.min(...ys) + Math.max(...ys)) / 2),
-    level: GROUND,
-    dir,
-  };
-}
 
 function rideState(sim: Simulation, rideId: number) {
   const slot = sim.world.rides.idToSlot[rideId]!;
@@ -188,7 +167,7 @@ describe('built-in coaster designs', () => {
       expect(designRefusal(design)).toBeNull();
       for (const dir of [0, 1, 2, 3]) {
         const sim = flatOwnedSim();
-        const rideId = place(sim, design, flatParkAnchor(design, dir));
+        const rideId = placeBuiltInDesign(sim, design, dir);
         expect(rideState(sim, rideId), `dir ${dir}`).toEqual({
           closed: 1,
           entrance: 1,
@@ -204,7 +183,7 @@ describe('built-in coaster designs', () => {
     (_name, design) => {
       for (const dir of [0, 1, 2, 3]) {
         const sim = flatOwnedSim();
-        const rideId = place(sim, design, flatParkAnchor(design, dir));
+        const rideId = placeBuiltInDesign(sim, design, dir);
         const measured = expectSuccessfulTest(sim, rideId);
         expect(BUILTIN_RATINGS[design.name], `dir ${dir}`).toEqual(measured);
         if (FLAGSHIP_DESIGNS.includes(design)) {
@@ -236,7 +215,7 @@ describe('built-in coaster designs', () => {
     for (const design of BUILTIN_DESIGNS) {
       const sim = flatOwnedSim();
       const before = sim.world.economy.cash;
-      place(sim, design, flatParkAnchor(design, 0));
+      placeBuiltInDesign(sim, design);
       expect(before - sim.world.economy.cash, design.name).toBe(designCost(design));
     }
   });

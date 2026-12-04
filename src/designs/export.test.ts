@@ -9,7 +9,7 @@ import { createSnapshot, writeSnapshot } from '../worker/snapshot';
 import type { Simulation } from '../sim/core/simulation';
 import { BUILTIN_DESIGNS } from './builtin';
 import { exportDesign } from './export';
-import { planDesign } from './planner';
+import { placeBuiltInDesign } from './design-fixtures';
 
 function snapshotOf(sim: Simulation) {
   const snapshot = createSnapshot({ guests: 16, staff: 0, vehicles: 0, litter: 0 });
@@ -22,12 +22,7 @@ describe('saving a built coaster as a design', () => {
     'captures %s piece for piece, modes included, starting at its station',
     (_name, design) => {
       const sim = flatOwnedSim();
-      const rideId = createCoaster(sim, design.rideType, 24, 24);
-      const anchor = { x: 24, y: 24, level: GROUND, dir: 3 };
-      for (const command of planDesign(design, rideId, anchor).commands) {
-        sim.enqueue(command);
-        sim.step();
-      }
+      const rideId = placeBuiltInDesign(sim, design, 3);
       expect(exportDesign(snapshotOf(sim), rideId, 'My Copy')).toEqual({
         ...design,
         name: 'My Copy',
@@ -36,14 +31,9 @@ describe('saving a built coaster as a design', () => {
   );
 
   it('keeps a completed test run’s ratings with the exported route', () => {
-    const design = BUILTIN_DESIGNS[0]!;
+    const design = BUILTIN_DESIGNS.find(({ name }) => name === 'Garden Loop')!;
     const sim = flatOwnedSim();
-    const rideId = createCoaster(sim, design.rideType, 24, 24);
-    const anchor = { x: 24, y: 24, level: GROUND, dir: 0 };
-    for (const command of planDesign(design, rideId, anchor).commands) {
-      sim.enqueue(command);
-      sim.step();
-    }
+    const rideId = placeBuiltInDesign(sim, design);
     const ride = sim.world.rides.cols;
     for (let tick = 0; tick < 2_500 && !ride.tested[rideId]; tick++) sim.step();
     expect(ride.tested[rideId]).toBe(1);
