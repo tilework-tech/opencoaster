@@ -3,7 +3,7 @@ import { rideSpriteName } from '../../../src/render/world-art';
 import { GO_KARTS_MODEL } from './go-karts';
 import type { RideModel } from './rides';
 import { physicalToLevels, rotateMesh } from '../mesh';
-import { renderMesh } from '../raster';
+import { renderWorldMesh as renderMesh } from '../raster';
 import type { SpriteDef } from '../output';
 import {
   observationTowerBase,

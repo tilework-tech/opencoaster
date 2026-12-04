@@ -627,9 +627,9 @@ void main() {
     float foam = 1.0 - step(${glslFloat(WATER_BANK.foamDepth)}, depth);
     float shallow = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth)}, ${glslFloat(WATER_BANK.shallowDepth)}, depth);
     float deep = smoothstep(${glslFloat(WATER_BANK.shallowDepth)}, ${glslFloat(WATER_BANK.deepDepth)}, depth);
-    outColor.rgb = mix(outColor.rgb, vec3(0.12, 0.31, 0.42), deep * 0.42);
-    outColor.rgb = mix(outColor.rgb, vec3(0.25, 0.45, 0.52), shallow * 0.18);
-    outColor.rgb = mix(outColor.rgb, vec3(0.63, 0.75, 0.75), foam * 0.2);
+    outColor.rgb = mix(outColor.rgb, vec3(0.08, 0.26, 0.36), deep * 0.46);
+    outColor.rgb = mix(outColor.rgb, vec3(0.31, 0.56, 0.56), shallow * 0.22);
+    outColor.rgb = mix(outColor.rgb, vec3(0.65, 0.84, 0.77), foam * 0.32);
     outColor.a = 0.88;
   }
   if ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5))

@@ -732,24 +732,27 @@ export class Canvas2DRenderer implements Renderer {
           );
           if (clipped.length > 0) {
             ctx.save();
-            ctx.beginPath();
-            for (const polygon of clipped) {
-              for (let corner = 0; corner < polygon.length; corner++) {
-                const point = polygon[corner]!;
-                project(
-                  point.x * TILE_UNITS,
-                  point.y * TILE_UNITS,
-                  waterHeight * Z_STEP,
-                  map.width,
-                  map.height,
-                  cam.rotation,
-                  this.tmp,
-                );
-                if (corner === 0) ctx.moveTo(this.tmp[0]!, this.tmp[1]!);
-                else ctx.lineTo(this.tmp[0]!, this.tmp[1]!);
+            const traceWater = (polygons: typeof clipped): void => {
+              for (const polygon of polygons) {
+                for (let corner = 0; corner < polygon.length; corner++) {
+                  const point = polygon[corner]!;
+                  project(
+                    point.x * TILE_UNITS,
+                    point.y * TILE_UNITS,
+                    waterHeight * Z_STEP,
+                    map.width,
+                    map.height,
+                    cam.rotation,
+                    this.tmp,
+                  );
+                  if (corner === 0) ctx.moveTo(this.tmp[0]!, this.tmp[1]!);
+                  else ctx.lineTo(this.tmp[0]!, this.tmp[1]!);
+                }
+                ctx.closePath();
               }
-              ctx.closePath();
-            }
+            };
+            ctx.beginPath();
+            traceWater(clipped);
             ctx.clip();
             ctx.globalAlpha = 0.88;
             const drawn = this.atlas
@@ -775,6 +778,41 @@ export class Canvas2DRenderer implements Renderer {
               ctx.fill();
             }
             ctx.globalAlpha = 1;
+            if (mask === 0) {
+              const depth = (waterHeight - map.heights[i]!) * Z_STEP;
+              const fraction = Math.max(
+                0,
+                Math.min(
+                  1,
+                  (depth - WATER_BANK.shallowDepth) /
+                    (WATER_BANK.deepDepth - WATER_BANK.shallowDepth),
+                ),
+              );
+              if (fraction > 0) {
+                ctx.fillStyle = `rgba(20, 66, 91, ${fraction * 0.4})`;
+                ctx.fillRect(sx - TILE_W / 2, sy - waterLift, TILE_W, TILE_H);
+              }
+            } else {
+              const belowDepth = (depth: number) =>
+                clipTerrainTileTrianglesBelowHeight(
+                  tileCorners,
+                  waterHeight - depth / Z_STEP,
+                  cam.rotation,
+                );
+              ctx.beginPath();
+              traceWater(belowDepth(WATER_BANK.shallowDepth));
+              ctx.fillStyle = 'rgba(20, 66, 91, 0.13)';
+              ctx.fill();
+              ctx.beginPath();
+              traceWater(belowDepth(WATER_BANK.deepDepth));
+              ctx.fillStyle = 'rgba(20, 66, 91, 0.32)';
+              ctx.fill();
+              ctx.beginPath();
+              traceWater(clipped);
+              traceWater(belowDepth(WATER_BANK.foamDepth));
+              ctx.fillStyle = 'rgba(167, 213, 197, 0.27)';
+              ctx.fill('evenodd');
+            }
             ctx.restore();
             for (const [start, end] of terrainShorelineSegments(
               tileCorners,

@@ -7,7 +7,7 @@ import {
 import type { PathSpriteStyle } from '../../../src/sim/map/styles';
 import { material, polygon, quad } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
-import { ramp } from '../palette';
+import { ramp, worldRamp } from '../palette';
 import { hash2, voronoi } from '../noise';
 
 export const PATH_STYLES: readonly PathSpriteStyle[] = [...PAVING, DEFAULT_QUEUE_STYLE].map(
@@ -38,59 +38,67 @@ const DIRECTIONS: ReadonlyArray<readonly [number, number]> = [
 function surfaceMaterial(style: PathStyle, direction: number): Material {
   const spec = PATH_MATERIALS[style];
   const colors = ramp(spec.palette);
-  switch (spec.pattern) {
-    case 'road':
-    case 'asphalt': {
-      return material(colors, {
-        shader: (p, level) => {
-          const along = p[direction % 2]!;
-          const across = p[1 - (direction % 2)]!;
-          if (spec.pattern === 'road' && Math.abs(across) < PX && Math.abs(along) < 0.26)
-            return ramp('yellow')[3]!;
-          const speck = hash2(Math.floor(p[0] * 64), Math.floor(p[1] * 64), 3);
-          const shade = speck < 0.07 ? level - 1 : speck > 0.95 ? level + 1 : level;
-          return colors[Math.max(0, Math.min(4, shade - 1))];
-        },
-      });
-    }
-    case 'paving': {
-      return material(colors, {
-        shader: (p, level) => {
-          const cell = voronoi(p[0], p[1], 4, 5);
-          if (cell.gap < 0.13) return colors[0];
-          const tone = Math.floor(hash2(cell.id, 1, 9) * 3) - 1;
-          return colors[Math.max(0, Math.min(4, level - 1 + tone))];
-        },
-      });
-    }
-    case 'gravel': {
-      return material(colors, {
-        shader: (p, level) => {
-          const gx = Math.floor(p[0] * 32);
-          const gy = Math.floor(p[1] * 32);
-          const n = hash2(gx, gy, 11);
-          const tone = n < 0.18 ? -1 : n > 0.9 ? 1 : 0;
-          return colors[Math.max(0, Math.min(4, level - 1 + tone))];
-        },
-      });
-    }
-    case 'brick': {
-      return material(colors, {
-        shader: (p, level) => {
-          const rowSeam = Math.floor((p[1] + 0.5) * 8) !== Math.floor((p[1] + 0.5 + PX / 2) * 8);
-          const bond = Math.floor((p[1] + 0.5) * 8) % 2 === 0 ? 0 : 0.0625;
-          const colSeam =
-            Math.floor((p[0] + 0.5 + bond) * 4) !== Math.floor((p[0] + 0.5 + bond + PX / 2) * 4);
-          const base = rowSeam || colSeam ? level : level - 1;
-          return colors[Math.max(0, Math.min(4, base))];
-        },
-      });
-    }
-  }
+  const shades = worldRamp(colors);
+  const yellow = ramp('yellow');
+  const shade = (value: number) =>
+    shades[Math.max(0, Math.min(shades.length - 1, Math.round(value)))];
+  return material(colors, {
+    shader: ([x, y], level) => {
+      const gx = Math.floor(x * 48);
+      const gy = Math.floor(y * 48);
+      const grain = hash2(gx, gy, 11);
+      const base = level * 2 - 2;
+      const along = direction % 2 === 0 ? x : y;
+      const across = direction % 2 === 0 ? y : x;
+      switch (spec.pattern) {
+        case 'road':
+          if (Math.abs(across) < 0.034 && Math.abs(along) < 0.26) return yellow[3];
+          return shade(base + (grain < 0.14 ? -1 : grain > 0.87 ? 1 : 0));
+        case 'asphalt':
+          return shade(base + (grain < 0.18 ? -1 : grain > 0.84 ? 1 : 0));
+        case 'gravel': {
+          const cluster = hash2(gx >> 1, gy >> 1, 17);
+          return shade(base + (cluster > 0.74 ? 1.5 : 0) + (grain - 0.5) * 4);
+        }
+        case 'paving': {
+          const cell = voronoi(x, y, 4, 5);
+          if (cell.gap < 0.1) return shade(base - 4);
+          const stone = (hash2(cell.id, 1, 9) - 0.5) * 4;
+          const bevel = cell.gap < 0.3 ? (cell.light > 0 ? 1.65 : -1.65) : 0;
+          return shade(base + stone + bevel + (grain - 0.5) * 1.5);
+        }
+        case 'brick':
+        case 'brickwork': {
+          const course = (y + 0.5) * 6;
+          const row = Math.floor(course);
+          const brick = (x + 0.5) * 4 + (row & 1) * 0.5;
+          const jointY = course - row;
+          const jointX = brick - Math.floor(brick);
+          if (jointY < 0.13 || jointX < 0.09) return shade(base - 4);
+          const bevel = jointY < 0.26 || jointX > 0.88 ? 1.4 : jointY > 0.83 ? -1 : 0;
+          const fired = (hash2(Math.floor(brick) % 4, row, 23) - 0.5) * 3;
+          return shade(base + fired + bevel + (grain - 0.5) * 1.8);
+        }
+        case 'planks': {
+          // Fixed deck direction keeps plank joints aligned at corners and wide intersections.
+          const course = (y + 0.5) * 7;
+          const board = Math.floor(course);
+          const seam = course - board;
+          const end = (x + 0.5 + (board % 3) / 3) % 1;
+          if (seam < 0.13 || end < 0.026) return shade(base - 4);
+          const fibre = hash2(Math.floor(x * 9), Math.floor(y * 110), 42);
+          const knot = hash2(board, Math.floor(x * 21), 59) > 0.94;
+          const edge = seam < 0.24 ? 1 : seam > 0.87 ? -1 : 0;
+          return shade(base + edge + fibre * 2 - 1 + (knot ? -1.5 : 0) + hash2(board, 0, 8));
+        }
+      }
+    },
+  });
 }
 
 function kerbMaterial(style: PathStyle): Material {
-  return material(ramp(style === 'dirt' ? 'wood' : 'stone'));
+  const wood = style === 'dirt' || style === 'boardwalk';
+  return material(ramp(wood ? 'wood' : 'stone'), { finish: wood ? 'wood' : 'masonry' });
 }
 
 /** Kerb strip along one tile edge without end caps so adjacent tiles join cleanly. */
@@ -141,8 +149,16 @@ function queueRails(
   railing: PathRailing = PathRailing.Default,
 ): Mesh {
   const style = PATH_RAILINGS[railing]!;
-  const railMaterial = material(ramp(style.rail));
-  const postMaterial = material(ramp(style.post));
+  const finish =
+    style.key === 'timber' || style.key === 'rope'
+      ? 'wood'
+      : style.key === 'stone'
+        ? 'masonry'
+        : style.key === 'glass'
+          ? 'glass'
+          : 'metal';
+  const railMaterial = material(ramp(style.rail), { finish });
+  const postMaterial = material(ramp(style.post), { finish });
   const [dx, dy] = DIRECTIONS[direction];
   const mesh: Mesh = [];
   const inset = HALF - KERB_WIDTH / 2;
