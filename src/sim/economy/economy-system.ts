@@ -8,7 +8,7 @@ import {
   isBoundary,
 } from './calendar';
 import { LedgerCategory, post, rollMonth } from './ledger';
-import { weeklyInterestCents } from './finance';
+import { companyValue, weeklyInterestCents } from './finance';
 import { chargeCampaignWeek } from './marketing';
 import { parkValueOf, worldParkRating } from './park-rating';
 import { evaluateMonthlyAward } from './awards';
@@ -56,6 +56,15 @@ export const economySystem: System = {
       l.parkRating = worldParkRating(world).total;
       refreshGuestGeneration(world);
     }
-    if (monthBoundary) evaluateMonthlyAward(world, t);
+    if (monthBoundary) {
+      l.parkHistory[l.historyHead] = {
+        cash: l.cash,
+        parkValue: l.parkValue,
+        companyValue: companyValue(l),
+        rating: l.parkRating,
+        guests: world.guests.count,
+      };
+      evaluateMonthlyAward(world, t);
+    }
   },
 };

@@ -271,12 +271,14 @@ describe('zoo animal commands and simulation', () => {
     expect(news[0]).toMatchObject({ positive: true, text: expect.stringMatching(/tranquilized/i) });
     expect([...world.rng.state]).toEqual(rng);
 
-    const oldSave = withoutColumns(bytes, 49, allWorldViews(sim.world), []);
-    const old = new Simulation(deserialize(oldSave));
-    old.world.exhibits = habitat().exhibitIndex;
-    expect(send(old, action)).not.toBe(ZooResult.Ok);
-    expect(send(old, { ...action, exhibitId: PEN })).toBe(ZooResult.Ok);
-    expect(old.world.animals.cols.exhibit[old.world.animals.idToSlot[id]]).toBe(PEN);
+    for (const version of [49, 50]) {
+      const oldSave = withoutColumns(bytes, version, allWorldViews(sim.world), []);
+      const old = new Simulation(deserialize(oldSave));
+      old.world.exhibits = habitat().exhibitIndex;
+      expect(send(old, action)).not.toBe(ZooResult.Ok);
+      expect(send(old, { ...action, exhibitId: PEN })).toBe(ZooResult.Ok);
+      expect(old.world.animals.cols.exhibit[old.world.animals.idToSlot[id]]).toBe(PEN);
+    }
   });
 
   it('gives a newborn its own position inside the exhibit', () => {

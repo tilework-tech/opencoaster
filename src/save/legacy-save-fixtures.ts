@@ -1,4 +1,5 @@
 import { mazeAndVehicleMotionMigration } from './migrations/v49-maze-and-vehicle-motion';
+import { parkHistoryMigration } from './migrations/v50-park-history';
 import { appendedColumnsAbsent } from './migrations';
 import { HISTORY_MONTHS, LEGACY_LEDGER_CATEGORY_COUNT } from '../sim/economy/ledger';
 import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
@@ -89,6 +90,7 @@ export function withoutColumns(
       .reduce((sum, view) => sum + view.byteLength, 0);
     header.zoo.animals.byteLength -= animalBytesAbsent;
   }
+  if (version < parkHistoryMigration.version) delete header.economy.parkHistory;
   if (version < ZOO_FOUNDATIONS_SAVE_VERSION) {
     delete header.zoo;
     delete header.scenario.zoo;

@@ -22,6 +22,7 @@ Path: @/e2e
 
 ### Core Implementation
 
+- [park-analytics.spec.ts](park-analytics.spec.ts) imports a park with recorded months and overlapping ride and Zoo thoughts. It checks monthly chart readouts, thought counts and the matching guest list, then attaches screenshots of each chart and the summary workflow.
 - [gameplay-polish.spec.ts](gameplay-polish.spec.ts) imports a deterministic park with four urgent event types and a happy guest leaving with a balloon. It checks that each alert centers its map pin, screenshots the scene during the balloon flight at both desktop sizes with both renderers, and checks that alerts clear when the worker applies the corresponding park changes.
 - [starter-playtest.spec.ts](starter-playtest.spec.ts) starts Starter Park, hires staff, places and completes a flat ride, sets park admission pricing, and creates, exports, imports, and loads a named save. Its path-building step targets the configured entrance continuation, checks the selected tool's location feedback, and verifies the exported map contains more paths than the initial entrance connection. It confirms staff and ride state after restoration.
 - [save-persistence.spec.ts](save-persistence.spec.ts) removes `crypto.randomUUID()` in a secure browser context, then saves a sandbox to IndexedDB, reloads and restores it, and checks the restored v34 entrance, edge spawn points, and ambient trees.

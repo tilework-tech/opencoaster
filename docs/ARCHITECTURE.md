@@ -135,7 +135,9 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 
 [Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
 
-Version 50 stores the last exhibit of an escaped animal. An escapee from an earlier save can be recaptured into a player-selected exhibit.
+Version 51 stores the last exhibit of an escaped animal. An escapee from an earlier save can be recaptured into a player-selected exhibit.
+
+Version 50 stores month-end park measurements alongside the existing financial history.
 
 Version 49 stores each custom Hedge Maze footprint, independent car motion, and the peak motion measured during ride tests. Earlier parks retain their 5×5 mazes and start the new vehicle columns at zero.
 

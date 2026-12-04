@@ -305,7 +305,7 @@
   --window-top: clamp(
     var(--desktop-window-top, env(safe-area-inset-top) + var(--toolbar-h)),
     var(--y, 60px),
-    calc(100dvh - var(--window-bottom-inset) - 160px)
+    calc(100dvh - var(--window-bottom-inset) - var(--window-min-space, 160px))
   );
   position: absolute;
   left: var(--x, 40px);
@@ -324,6 +324,9 @@
   color: var(--ink);
   font-size: 13px;
   box-shadow: 3px 4px 0 #0007;
+}
+.ui-window:has(.ui-pane.active :is(.monthly-chart, .thought-summary-list)) {
+  --window-min-space: 340px;
 }
 .ui-resize-handle {
   position: absolute;
@@ -591,6 +594,99 @@
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
   image-rendering: pixelated;
   cursor: crosshair;
+}
+.monthly-chart {
+  --history-plot: #18242a;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border: 2px solid;
+  border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+  background: var(--history-plot);
+  color: #ecf0dc;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.monthly-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.monthly-chart svg text {
+  fill: #c7d4cf;
+  font-size: 10px;
+}
+.monthly-chart svg g:first-child line {
+  stroke: #43565a;
+  shape-rendering: crispEdges;
+}
+.monthly-chart svg g:first-child .monthly-chart-zero {
+  stroke: #879393;
+}
+.monthly-chart svg g:nth-child(2) {
+  stroke-width: 1.8;
+}
+.monthly-chart-target {
+  fill: transparent;
+  cursor: crosshair;
+}
+.monthly-chart-target.is-inspected,
+.monthly-chart-target:focus-visible {
+  fill: rgb(228 240 220 / 12%);
+  stroke: #a7b6aa;
+  stroke-dasharray: 2 3;
+  outline: none;
+}
+.monthly-chart-legend,
+.monthly-chart-tooltip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  line-height: 1.4;
+}
+.monthly-chart-tooltip[hidden] {
+  display: none;
+}
+.monthly-chart-key::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 4px;
+  background: var(--series-color);
+  content: '';
+}
+.monthly-chart-readout {
+  min-height: 34px;
+  padding: 4px 3px 0;
+  border-top: 1px solid #43565a;
+}
+.monthly-chart-tooltip strong {
+  flex-basis: 100%;
+}
+.thought-summary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.thought-summary-list li + li {
+  margin-top: 3px;
+}
+.thought-summary-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.thought-summary-count {
+  padding: 0 5px;
+  border: 1px solid var(--bevel-dark);
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.thought-summary-selection {
+  font-weight: bold;
 }
 .ledger-table {
   width: 100%;

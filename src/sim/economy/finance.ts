@@ -27,7 +27,7 @@ export function weeklyInterestCents(l: Ledger): number {
   );
 }
 
-export function companyValue(l: Ledger): number {
+export function companyValue(l: Pick<Ledger, 'parkValue' | 'cash' | 'loan'>): number {
   return l.parkValue + l.cash - l.loan;
 }
 
