@@ -87,12 +87,13 @@ export async function takeShot(page: Page, clip?: Box): Promise<Shot> {
   };
 }
 
-function differs(a: Shot, b: Shot, x: number, y: number): boolean {
-  const i = (y * a.width + x) * 4;
+function differs(a: Shot, b: Shot, aPixel: number, bPixel: number): boolean {
+  const i = aPixel * 4;
+  const j = bPixel * 4;
   return (
-    Math.abs(a.data[i] - b.data[i]) +
-      Math.abs(a.data[i + 1] - b.data[i + 1]) +
-      Math.abs(a.data[i + 2] - b.data[i + 2]) >
+    Math.abs(a.data[i] - b.data[j]) +
+      Math.abs(a.data[i + 1] - b.data[j + 1]) +
+      Math.abs(a.data[i + 2] - b.data[j + 2]) >
     24
   );
 }
@@ -106,9 +107,19 @@ export function changedArea(before: Shot, after: Shot, box: Box): number {
     after.height,
     Math.round((box.y + box.height - after.origin.y) * after.scale),
   );
+  const ratio = before.scale / after.scale;
+  const offsetX = (after.origin.x - before.origin.x) * before.scale;
+  const offsetY = (after.origin.y - before.origin.y) * before.scale;
   let count = 0;
-  for (let y = y0; y < y1; y++)
-    for (let x = x0; x < x1; x++) if (differs(before, after, x, y)) count++;
+  for (let y = y0; y < y1; y++) {
+    const beforeY = Math.floor(offsetY + (y + 0.5) * ratio);
+    if (beforeY < 0 || beforeY >= before.height) continue;
+    for (let x = x0; x < x1; x++) {
+      const beforeX = Math.floor(offsetX + (x + 0.5) * ratio);
+      if (beforeX < 0 || beforeX >= before.width) continue;
+      if (differs(before, after, beforeY * before.width + beforeX, y * after.width + x)) count++;
+    }
+  }
   return count / (after.scale * after.scale);
 }
 
