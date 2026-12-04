@@ -141,10 +141,10 @@ test('UI icon controls keep their accessible names and use native pixel art', as
   expect(await page.locator('#toolbar-actions-menu img.ui-icon').count()).toBeGreaterThan(0);
   const clockwise = toolbar.getByRole('button', { name: 'Rotate right' });
   await clockwise.focus();
-  await expect(clockwise).toHaveAccessibleDescription('Rotate right (Enter or Z)');
+  await expect(clockwise).toHaveAccessibleDescription('Rotate right (Z)');
   const anticlockwise = toolbar.getByRole('button', { name: 'Rotate left' });
   await anticlockwise.focus();
-  await expect(anticlockwise).toHaveAccessibleDescription('Rotate left (Shift+Enter or X)');
+  await expect(anticlockwise).toHaveAccessibleDescription('Rotate left (X)');
 });
 
 test('keeps Zoo window controls below the two-row toolbar', async ({ page }) => {

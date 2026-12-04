@@ -173,7 +173,24 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     const turned = await takeShot(page, clip);
     expect(changedArea(baseline, turned, original)).toBeLessThan(10);
 
+    const readCamera = () =>
+      page.evaluate(() => {
+        const { zoom, rotation } = (
+          window as unknown as {
+            __camera: { zoom: number; rotation: number };
+          }
+        ).__camera;
+        return { zoom, rotation };
+      });
+    const { zoom, rotation } = await readCamera();
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await readCamera()).zoom).toBeGreaterThan(zoom);
+    await expect(page.getByText('Station 1 level above ground')).toBeHidden();
     await page.keyboard.press('PageUp');
+    await expect.poll(async () => (await readCamera()).zoom).toBe(zoom);
+
+    await page.keyboard.press('Shift+PageUp');
+    expect(await readCamera()).toEqual({ zoom, rotation });
     await expect(page.getByText('Station 1 level above ground')).toBeVisible();
     expect(await railBox(25, 22, 2)).toEqual(original);
     const elevatedTrack = { ...raised, height: rotated.y + rotated.height - raised.y };

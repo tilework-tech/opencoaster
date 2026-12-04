@@ -131,8 +131,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
   rotateButton.type = 'button';
   rotateButton.className = 'ride-rotate-button';
   rotateButton.textContent = 'Rotate ride';
-  rotateButton.setAttribute('aria-label', 'Rotate ride (T)');
-  rotateButton.setAttribute('aria-keyshortcuts', 'T');
+  rotateButton.setAttribute('aria-label', 'Rotate ride (R)');
+  rotateButton.setAttribute('aria-keyshortcuts', 'R');
   rotateButton.hidden = true;
   rotateButton.addEventListener('click', () => rotatePlacement());
   ridePlacementPreview.parentElement?.append(rotateButton);
@@ -190,7 +190,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   lowerDesign.className = 'ui-button';
   lowerDesign.textContent = '−';
   lowerDesign.setAttribute('aria-label', 'Lower design station');
-  lowerDesign.setAttribute('aria-keyshortcuts', 'PageDown');
+  lowerDesign.setAttribute('aria-keyshortcuts', 'Shift+PageDown');
   lowerDesign.addEventListener('click', () => adjustDesignHeight(-1));
   const designHeightLabel = document.createElement('span');
   const raiseDesign = document.createElement('button');
@@ -198,7 +198,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   raiseDesign.className = 'ui-button';
   raiseDesign.textContent = '+';
   raiseDesign.setAttribute('aria-label', 'Raise design station');
-  raiseDesign.setAttribute('aria-keyshortcuts', 'PageUp');
+  raiseDesign.setAttribute('aria-keyshortcuts', 'Shift+PageUp');
   raiseDesign.addEventListener('click', () => adjustDesignHeight(1));
   designHeightControl.append(lowerDesign, designHeightLabel, raiseDesign);
 
@@ -242,9 +242,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
     gameUi.setToolStatus(
       isShopCategory(def.category)
-        ? `${def.name} selected. Its service window faces the highlighted edge; press T or Rotate to turn it, then tap a tile you own.`
+        ? `${def.name} selected. Its service window faces the highlighted edge; press R or Rotate to turn it, then tap a tile you own.`
         : `${def.name} selected. Tap a tile you own to build it${
-            def.footprint.length > 1 ? '; press T to rotate it' : ''
+            def.footprint.length > 1 ? '; press R to rotate it' : ''
           }.`,
     );
   }
@@ -265,7 +265,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   }
 
   function designPlacementHint(design: TrackDesign): string {
-    return `${design.name} (${formatMoney(designCost(design))}). Choose the station tile. R rotates. Page Up and Page Down adjust height.`;
+    return `${design.name} (${formatMoney(designCost(design))}). Choose the station tile. R rotates. Shift+Page Up and Shift+Page Down adjust height.`;
   }
 
   function adjustDesignHeight(direction: -1 | 1): boolean {
@@ -749,7 +749,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       deps.selectedTool() !== 'ride' ||
       placingDesign ||
       (!placingStall && selectedDef.footprint.length <= 1);
-    const rotateLabel = `${rotateName} (T)`;
+    const rotateLabel = `${rotateName} (R)`;
     if (rotateButton.getAttribute('aria-label') !== rotateLabel) {
       rotateButton.setAttribute('aria-label', rotateLabel);
       rotateButton.textContent = rotateName;
@@ -1227,7 +1227,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
               : 'it needs clear, dry land you own'
           }.`
         : ghost.problem === RideResult.Ok
-          ? `${facing} onto the footpath at ${fx}, ${fy}. T rotates.`
+          ? `${facing} onto the footpath at ${fx}, ${fy}. R rotates.`
           : `${facing}. ${feedbackMessage(FeedbackDomain.Ride, ghost.problem).text}`,
     );
   }

@@ -1,3 +1,4 @@
+import type { PieceSlope } from '../app/tools/path/run';
 import { GAME_SPEEDS } from './settings';
 
 /** Default keyboard shortcuts of the park view. Pure: maps a key event to an action. */
@@ -12,6 +13,8 @@ export type ShortcutAction =
   | { type: 'dismissMessage' }
   | { type: 'rotate'; direction: -1 | 1 }
   | { type: 'rotatePiece' }
+  | { type: 'pathSlope'; slope: PieceSlope }
+  | { type: 'designHeight'; direction: -1 | 1 }
   | { type: 'undergroundView' }
   | { type: 'zoom'; direction: -1 | 1 }
   | { type: 'window'; id: string };
@@ -31,14 +34,20 @@ const WINDOW_KEYS: Readonly<Record<string, string>> = {
   F4: 'paths',
   F5: 'ride-select',
   f: 'finance',
-  d: 'research',
-  r: 'ride-list',
+  n: 'research',
+  i: 'ride-list',
   p: 'park',
   g: 'guests',
-  s: 'staff',
+  h: 'staff',
   m: 'news',
   k: 'map',
 };
+
+export const PATH_SLOPE_KEYS = {
+  down: '[',
+  level: '\\',
+  up: ']',
+} as const satisfies Record<PieceSlope, string>;
 
 const SPEED_KEYS: readonly string[] = GAME_SPEEDS.map(String);
 
@@ -47,28 +56,39 @@ export function shortcutFor(event: KeyLike): ShortcutAction | null {
   if (SPEED_KEYS.includes(event.key)) return { type: 'speed', speed: Number(event.key) };
   if (event.key === '+' || event.key === '=') return { type: 'speedStep', direction: 1 };
   if (event.key === '-') return { type: 'speedStep', direction: -1 };
-  switch (event.key) {
-    case 'Backspace':
+  switch (event.key.toLowerCase()) {
+    case 'backspace':
       return { type: event.shiftKey ? 'closeAll' : 'closeTop' };
-    case 'Escape':
+    case 'escape':
       return { type: 'cancel' };
-    case 'Enter':
-      return { type: 'rotate', direction: event.shiftKey ? -1 : 1 };
-    case 't':
+    case 'z':
+      return { type: 'rotate', direction: 1 };
+    case 'x':
+      return { type: 'rotate', direction: -1 };
+    case 'r':
       return { type: 'rotatePiece' };
     case 'u':
       return { type: 'undergroundView' };
-    case 'PageUp':
-      return { type: 'zoom', direction: -1 };
-    case 'PageDown':
-      return { type: 'zoom', direction: 1 };
+    case 'q':
+      return { type: 'dismissMessage' };
+    case PATH_SLOPE_KEYS.down:
+      return { type: 'pathSlope', slope: 'down' };
+    case PATH_SLOPE_KEYS.level:
+      return { type: 'pathSlope', slope: 'level' };
+    case PATH_SLOPE_KEYS.up:
+      return { type: 'pathSlope', slope: 'up' };
+    case 'pageup':
+      return event.shiftKey
+        ? { type: 'designHeight', direction: 1 }
+        : { type: 'zoom', direction: -1 };
+    case 'pagedown':
+      return event.shiftKey
+        ? { type: 'designHeight', direction: -1 }
+        : { type: 'zoom', direction: 1 };
     case ' ':
-    case 'Pause':
+    case 'pause':
       return { type: 'pause' };
   }
-  if (event.key.toLowerCase() === 'q') return { type: 'dismissMessage' };
-  if (event.key.toLowerCase() === 'z') return { type: 'rotate', direction: 1 };
-  if (event.key.toLowerCase() === 'x') return { type: 'rotate', direction: -1 };
   const id = WINDOW_KEYS[event.key] ?? WINDOW_KEYS[event.key.toLowerCase()];
   return id ? { type: 'window', id } : null;
 }

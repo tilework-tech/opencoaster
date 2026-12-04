@@ -180,15 +180,18 @@ test('toolbar controls preserve the viewport focus through four turns in both di
 
   const clockwise = toolbar.getByRole('button', { name: 'Rotate right', exact: true });
   await clockwise.focus();
-  await expect(clockwise).toHaveAccessibleDescription('Rotate right (Enter or Z)');
+  await expect(clockwise).toHaveAccessibleDescription('Rotate right (Z)');
   const anticlockwise = toolbar.getByRole('button', { name: 'Rotate left', exact: true });
   await anticlockwise.focus();
-  await expect(anticlockwise).toHaveAccessibleDescription('Rotate left (Shift+Enter or X)');
+  await expect(anticlockwise).toHaveAccessibleDescription('Rotate left (X)');
 
   await toolbar.getByRole('button', { name: 'Game options', exact: true }).click();
   await page.locator('[data-panel="options"]').getByRole('tab', { name: 'Controls' }).click();
-  await expect(page.locator('[data-panel="options"]')).toContainText('Enter / Z');
-  await expect(page.locator('[data-panel="options"]')).toContainText('Shift+Enter / X');
+  const controls = page.getByRole('group', { name: 'Options', exact: true }).getByRole('tabpanel');
+  await expect(controls).toContainText('WASD or Arrow keys pan');
+  await expect(controls).toContainText('Z rotates the camera right');
+  await expect(controls).toContainText('X rotates the camera left');
+  await expect(controls).toContainText('R rotates the ride');
 
   await toolbar.getByRole('button', { name: 'Staff', exact: true }).click();
   for (const zoom of [0.5, 1, 2, 4]) {
@@ -220,22 +223,91 @@ test('toolbar controls preserve the viewport focus through four turns in both di
   }
 });
 
-test('Enter and Z rotate clockwise; Shift+Enter and X rotate anticlockwise', async ({ page }) => {
+test('Z and X rotate only the camera, while Enter activates the focused button', async ({
+  page,
+}) => {
   await startSandbox(page);
   const focus = await centerTile(page);
   let currentRotation = await rotation(page);
 
+  const land = page.getByRole('button', { name: 'Land', exact: true });
+  await land.focus();
   for (const [key, direction] of [
-    ['Enter', 1],
     ['z', 1],
-    ['Shift+Enter', -1],
     ['x', -1],
   ] as const) {
     await page.keyboard.press(key);
     currentRotation = ((currentRotation + direction + 4) % 4) as Rotation;
     await expect.poll(() => rotation(page)).toBe(currentRotation);
+    await expect(page.getByRole('group', { name: 'Land', exact: true })).toBeHidden();
     await expectCenterTile(page, focus);
   }
+
+  await land.press('Enter');
+  await expect(page.getByRole('group', { name: 'Land', exact: true })).toBeVisible();
+  expect((await cameraPose(page)).rotation).toBe(currentRotation);
+});
+
+test('held WASD and Arrow keys pan continuously without changing windows or tools', async ({
+  page,
+}) => {
+  await startSandbox(page);
+  const toolbar = page.getByRole('navigation', { name: 'Park controls' });
+  await toolbar.getByRole('button', { name: 'Footpaths', exact: true }).click();
+  await page.getByRole('tab', { name: 'Piece by piece' }).click();
+  const level = page.getByRole('button', { name: 'Level', exact: true });
+  await level.click();
+  const status = await page.locator('.tool-status').innerText();
+
+  for (const [key, axis, direction] of [
+    ['w', 'y', -1],
+    ['ArrowDown', 'y', 1],
+    ['a', 'x', -1],
+    ['ArrowRight', 'x', 1],
+    ['s', 'y', 1],
+    ['ArrowUp', 'y', -1],
+    ['d', 'x', 1],
+    ['ArrowLeft', 'x', -1],
+  ] as const) {
+    const initial = await cameraPose(page);
+    const movement = async () => ((await cameraPose(page))[axis] - initial[axis]) * direction;
+    await page.keyboard.down(key);
+    try {
+      await expect.poll(movement).toBeGreaterThan(0);
+      const first = await movement();
+      await expect.poll(movement).toBeGreaterThan(first);
+    } finally {
+      await page.keyboard.up(key);
+    }
+    const final = await cameraPose(page);
+    const otherAxis = axis === 'x' ? 'y' : 'x';
+    expect(final[otherAxis]).toBe(initial[otherAxis]);
+    expect(final.rotation).toBe(initial.rotation);
+    await expect(page.locator('.ui-window:visible')).toHaveCount(1);
+    await expect(level).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.tool-status')).toHaveText(status);
+  }
+});
+
+test('typing pan and rotation keys in an active park keeps the camera still', async ({ page }) => {
+  await startSandbox(page);
+  await page.getByRole('button', { name: 'View options', exact: true }).click();
+  await page.getByRole('button', { name: 'New viewport' }).click();
+  const search = page.getByRole('searchbox', { name: 'Find target' });
+  await search.focus();
+  const initial = await cameraPose(page);
+  for (const key of ['w', 'a', 's', 'd', 'z', 'x', 'r', 'ArrowLeft']) {
+    await page.keyboard.down(key);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    await page.keyboard.up(key);
+  }
+  await expect(search).toHaveValue('wasdzxr');
+  expect(await cameraPose(page)).toEqual(initial);
 });
 
 test('Pixel 8 exposes both rotate controls and rotates both ways with a two-finger twist', async ({

@@ -37,7 +37,7 @@ Path: @/src/app/input
 ### Things to Know
 
 - Pointer and wheel positions use CSS-pixel coordinates, while the renderer applies a capped device-pixel ratio to its backing buffer. Rotation controls are independent of the active map tool and floating windows; they update the shared camera state used by the renderer.
-- The returned key set is read by bootstrap's frame loop for continuous WASD panning.
+- Bootstrap reads only held WASD and Arrow keys for continuous panning. Editable controls keep their native keyboard behavior. Z and X turn the camera, and R turns the piece being placed.
 
 Created and maintained by Nori.
 

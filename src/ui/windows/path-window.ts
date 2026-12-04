@@ -1,4 +1,5 @@
 import { button, element } from '../dom';
+import { PATH_SLOPE_KEYS } from '../shortcuts';
 import { icon } from '../icons';
 import type { UiContext, WindowController } from '../ui-types';
 import { takeFootpathHint } from '../../app/tools/path/state';
@@ -16,12 +17,11 @@ const SURFACES: ReadonlyArray<{ style: PathStyle; label: string; swatch: string 
 const SLOPES: ReadonlyArray<{
   slope: PieceSlope;
   label: string;
-  key: string;
   icon: 'slopeUp' | 'slopeLevel' | 'slopeDown';
 }> = [
-  { slope: 'level', label: 'Level', key: 'L', icon: 'slopeLevel' },
-  { slope: 'up', label: 'Up', key: 'U', icon: 'slopeUp' },
-  { slope: 'down', label: 'Down', key: 'D', icon: 'slopeDown' },
+  { slope: 'level', label: 'Level', icon: 'slopeLevel' },
+  { slope: 'up', label: 'Up', icon: 'slopeUp' },
+  { slope: 'down', label: 'Down', icon: 'slopeDown' },
 ];
 
 /** Arrow pad laid out as a cross: north is -y on the map, so it sits above the centre. */
@@ -222,6 +222,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
   slopes.setAttribute('aria-label', 'Piece slope');
   const slopeButtons: HTMLButtonElement[] = [];
   for (const option of SLOPES) {
+    const key = PATH_SLOPE_KEYS[option.slope];
     const slopeButton = button(
       '',
       () => {
@@ -232,11 +233,11 @@ export function openPathWindow(ctx: UiContext): WindowController {
       'ui-button',
     );
     slopeButton.setAttribute('aria-label', option.label);
-    slopeButton.setAttribute('aria-keyshortcuts', option.key);
-    slopeButton.title = `${option.label} · ${option.key}`;
+    slopeButton.setAttribute('aria-keyshortcuts', key);
+    slopeButton.title = `${option.label} · ${key}`;
     slopeButton.replaceChildren(
       icon(option.icon, 16),
-      element('span', 'path-slope-label', `${option.label} ${option.key}`),
+      element('span', 'path-slope-label', `${option.label} ${key}`),
     );
     slopeButton.setAttribute('aria-pressed', String(state.slope === option.slope));
     slopeButton.dataset.slope = option.slope;

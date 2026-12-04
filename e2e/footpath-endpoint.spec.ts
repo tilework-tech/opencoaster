@@ -44,17 +44,17 @@ test('locks onto a path end and builds a five-piece raised extension', async ({ 
   await expect(up.locator('img')).toBeVisible();
   await expect(level.locator('img')).toBeVisible();
   await expect(down.locator('img')).toBeVisible();
-  await expect(up).toHaveAttribute('aria-keyshortcuts', 'U');
-  await expect(level).toHaveAttribute('aria-keyshortcuts', 'L');
-  await expect(down).toHaveAttribute('aria-keyshortcuts', 'D');
+  await expect(up).toHaveAttribute('aria-keyshortcuts', ']');
+  await expect(level).toHaveAttribute('aria-keyshortcuts', '\\');
+  await expect(down).toHaveAttribute('aria-keyshortcuts', '[');
 
-  await page.keyboard.press('l');
+  await page.keyboard.press('\\');
   await expect(level).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.path-height-readout')).toHaveText('Build height: 2');
-  await page.keyboard.press('d');
+  await page.keyboard.press('[');
   await expect(down).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.tool-status')).toHaveText('Slope: Down.');
-  await page.keyboard.press('u');
+  await page.keyboard.press(']');
   await expect(up).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.path-height-readout')).toHaveText('Build height: 2');
 

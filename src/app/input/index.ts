@@ -127,6 +127,17 @@ function pointerSample(event: PointerEvent): PointerSample {
   };
 }
 
+const PAN_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright']);
+
+function isEditable(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLSelectElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
 export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
   const { canvas, renderer, sim, camera, gameUi, coasterPanel } = deps;
   const keys = new Set<string>();
@@ -150,7 +161,9 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
   resize();
 
   document.addEventListener('visibilitychange', () => {
-    deps.setHiddenPaused(document.visibilityState === 'hidden');
+    const hidden = document.visibilityState === 'hidden';
+    if (hidden) keys.clear();
+    deps.setHiddenPaused(hidden);
     deps.syncPause();
   });
 
@@ -167,19 +180,28 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
   }
 
   window.addEventListener('keydown', (event) => {
-    const typing =
-      event.target instanceof HTMLInputElement ||
-      event.target instanceof HTMLSelectElement ||
-      event.target instanceof HTMLTextAreaElement ||
-      (event.target instanceof HTMLElement && event.target.isContentEditable);
-    const onButton = event.target instanceof HTMLButtonElement;
     if (!deps.gameActive() || deps.overlayOpen() || event.defaultPrevented || event.isComposing)
       return;
-    keys.add(event.key.toLowerCase());
+    const typing = isEditable(event.target);
+    const key = event.key.toLowerCase();
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && PAN_KEYS.has(key)) {
+      if (!typing) {
+        keys.add(key);
+        event.preventDefault();
+      }
+      return;
+    }
     if (event.key === 'Shift') refreshHoverModifier(event.shiftKey);
-    if (event.ctrlKey && event.key.toLowerCase() === 's' && !typing) {
+    if (
+      event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      key === 's' &&
+      !typing
+    ) {
       event.preventDefault();
-      downloadScreenshot();
+      if (!event.repeat) downloadScreenshot();
       return;
     }
     if (
@@ -188,17 +210,13 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       !event.metaKey &&
       !event.altKey &&
       !event.shiftKey &&
-      coasterPanel.handleShortcut(event.key.toLowerCase(), event.repeat)
+      coasterPanel.handleShortcut(key, event.repeat)
     ) {
       event.preventDefault();
       return;
     }
-    if (
-      typing &&
-      !['Escape', 'PageUp', 'PageDown', 'F1', 'F2', 'F3', 'F4', 'F5'].includes(event.key)
-    )
-      return;
-    if (onButton && (event.key === ' ' || event.key === 'Enter')) return;
+    if (typing && !['Escape', 'F1', 'F2', 'F3', 'F4', 'F5'].includes(event.key)) return;
+    if (event.target instanceof HTMLButtonElement && event.key === ' ') return;
     if (event.repeat && event.key !== 'PageUp' && event.key !== 'PageDown') return;
     if (gameUi.handleShortcut(event)) event.preventDefault();
   });
@@ -208,6 +226,9 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       refreshHoverModifier(event.shiftKey);
   });
   window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('focusin', (event) => {
+    if (isEditable(event.target)) keys.clear();
+  });
 
   const wheelStep = 60;
   let wheelAccum = 0;
