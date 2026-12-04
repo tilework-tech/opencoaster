@@ -2,8 +2,6 @@ import type { World } from '../core/world';
 import { PriceMode, post } from './ledger';
 import { LedgerCategory } from './ledger';
 import type { EconomyInputs } from './ledger';
-import type { VoucherKind } from './vouchers';
-import { marketingRideTarget as rideTarget, marketingVoucher } from './marketing';
 
 function assertAmount(cents: number): void {
   if (!Number.isSafeInteger(cents) || cents < 0) {
@@ -47,16 +45,6 @@ export function gateAdmissionCents(world: World): number {
 /** Whether rides may charge guests per ride. */
 export function ridePricingEnabled(world: World): boolean {
   return world.economy.priceMode === PriceMode.PerRide;
-}
-
-/** Voucher the next arriving guest receives, with the ride or stall it names. */
-export function arrivalVoucher(world: World): { kind: VoucherKind; target: number } {
-  return marketingVoucher(world.economy);
-}
-
-/** Ride new arrivals are drawn toward by an active ride offer or advertising campaign. */
-export function marketingTargetRide(world: World): number {
-  return rideTarget(world.economy);
 }
 
 export function recordDrowningCasualty(world: World): void {

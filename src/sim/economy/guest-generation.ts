@@ -8,10 +8,9 @@ import { getRideValueCents, isServingGuests, isShopCategory } from '../rides/rid
 import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
 import { gateAdmissionCents, ridePricingEnabled } from './api';
 import { AWARDS } from './awards';
-import { CAMPAIGNS } from './marketing';
+import { CAMPAIGNS, ZOO_CAMPAIGN_ID } from './marketing';
 import { VoucherKind } from './vouchers';
-import { NO_CAMPAIGN } from './ledger';
-import type { ActiveAward, GuestGeneration } from './ledger';
+import type { ActiveAward, ActiveCampaign, GuestGeneration } from './ledger';
 
 /** Guest generation rolls against this many outcomes every tick. */
 export const GENERATION_ROLL_RANGE = 65_536;
@@ -122,36 +121,31 @@ export function refreshGuestGeneration(world: World): void {
   l.guestGeneration = generation;
 }
 
-/**
- * Chance, out of `GENERATION_ROLL_RANGE`, per tick that the running campaign draws an extra
- * guest. Entry campaigns draw an eighth as many when the fee is already low; a free-ride
- * campaign likewise when the ride is already cheap.
- */
-export function campaignGenerationProbability(world: World): number {
-  const l = world.economy;
-  if (l.campaignWeeksLeft <= 0 || l.campaignId === NO_CAMPAIGN) return 0;
-  const campaign = CAMPAIGNS[l.campaignId];
-  let probability = campaign.guestsPerTick;
-  const fee = gateAdmissionCents(world);
-  if (campaign.voucher === VoucherKind.FreeEntry && fee < FREE_ENTRY_FEE_FLOOR_CENTS) {
-    probability = Math.trunc(probability / 8);
-  } else if (
-    campaign.voucher === VoucherKind.HalfPriceEntry &&
-    fee < HALF_PRICE_ENTRY_FEE_FLOOR_CENTS
-  ) {
-    probability = Math.trunc(probability / 8);
-  } else if (campaign.voucher === VoucherKind.FreeRide) {
-    const price = priceOfRideId(world, l.campaignTarget);
-    if (price === undefined || price < FREE_RIDE_PRICE_FLOOR_CENTS) {
-      probability = Math.trunc(probability / 8);
+/** Effective additional arrival chance for an active offer. */
+export function campaignGenerationProbability(world: World, active: ActiveCampaign): number {
+  const campaign = CAMPAIGNS[active.id];
+  const probability = campaign.guestsPerTick;
+  if (active.id === ZOO_CAMPAIGN_ID) {
+    const appeal = world.economy.inputs.zooAppeal ?? 0;
+    return Math.min(probability, appeal * 5);
+  }
+  if (campaign.target !== 'none') {
+    if (!world.rides.isAlive(active.targetId)) return 0;
+    const slot = world.rides.idToSlot[active.targetId];
+    if (!isServingGuests(world, slot)) return 0;
+    if (
+      campaign.voucher === VoucherKind.FreeRide ||
+      campaign.voucher === VoucherKind.HalfPriceRide
+    ) {
+      const price = ridePricingEnabled(world) ? world.rides.cols.price[slot] : 0;
+      return price < FREE_RIDE_PRICE_FLOOR_CENTS ? Math.trunc(probability / 8) : probability;
     }
   }
+  const fee = gateAdmissionCents(world);
+  if (
+    (campaign.voucher === VoucherKind.FreeEntry && fee < FREE_ENTRY_FEE_FLOOR_CENTS) ||
+    (campaign.voucher === VoucherKind.HalfPriceEntry && fee < HALF_PRICE_ENTRY_FEE_FLOOR_CENTS)
+  )
+    return Math.trunc(probability / 8);
   return probability;
-}
-
-function priceOfRideId(world: World, rideId: number): number | undefined {
-  for (let slot = 0; slot < world.rides.count; slot++) {
-    if (world.rides.slotToId[slot] === rideId) return world.rides.cols.price[slot];
-  }
-  return undefined;
 }

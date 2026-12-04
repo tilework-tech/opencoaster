@@ -13,6 +13,7 @@ const rideMotionColumns = [
 ];
 const optionalRideColumns = [
   'mazeSize',
+  'operatingProfitCents',
   'syncAdjacentStations',
   'calledMechanic',
   'lastBreakdownReason',
@@ -98,9 +99,10 @@ export function hashWorld(world: World): number {
     e.admissionPrice,
     e.historyHead,
     e.monthsCompleted,
-    e.campaignId,
-    e.campaignWeeksLeft,
-    e.campaignTarget,
+    // Legacy empty-campaign sentinel, retained for historical save hashes.
+    -1,
+    0,
+    -1,
     e.difficultRating ? 1 : 0,
     e.parkValue,
     e.parkRating,
@@ -110,6 +112,15 @@ export function hashWorld(world: World): number {
     e.guestGeneration.rideValueForMoney,
   ]) {
     mix(v);
+  }
+  if (e.activeCampaigns.length > 0) {
+    mix(e.activeCampaigns.length);
+    for (const active of e.activeCampaigns) {
+      mix(active.id);
+      mix(active.weeksLeft);
+      mix(active.targetId);
+      mix(active.nextChargeTick);
+    }
   }
   for (let category = 0; category < LEGACY_LEDGER_CATEGORY_COUNT; category++) {
     mix(e.monthlyTotals[category]);

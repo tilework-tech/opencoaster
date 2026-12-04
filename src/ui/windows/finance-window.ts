@@ -193,9 +193,14 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
       'money',
     ),
   };
-  const campaignInfo = element('p', 'ui-help');
+  const noCampaigns = element('p', 'ui-help', 'No active campaigns.');
+  const activeBadges = element('ul', 'campaign-badges');
+  activeBadges.setAttribute('aria-label', 'Active campaigns');
+  activeBadges.setAttribute('role', 'list');
+  let activeKey = '';
   const summaryFeedback = element('p', 'ui-help campaign-feedback');
   const marketingFeedback = element('p', 'ui-help campaign-feedback');
+  marketingFeedback.setAttribute('role', 'status');
   const feedbackLines = [summaryFeedback, marketingFeedback];
 
   const durationSelect = element('select', 'campaign-select');
@@ -247,7 +252,7 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
         table,
       );
     for (const [id, chart] of Object.entries(charts)) win.pane(id).append(chart.root);
-    win.pane('marketing').append(campaignInfo, marketingFeedback, marketing);
+    win.pane('marketing').append(noCampaigns, activeBadges, marketingFeedback, marketing);
     win.pane('research').append(funding.root);
   }
   return {
@@ -308,11 +313,13 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
         const b = campaignButtons[id];
         const unavailableReason = snapshot.scenario.restrictions.forbidMarketing
           ? RESTRICTION_REFUSALS.marketing
-          : campaign.target === 'ride' && rideOptions.length === 0
-            ? 'Build a promotable ride to run this campaign.'
-            : campaign.target === 'item' && stallOptions.length === 0
-              ? 'Build a food or drink stall to run this campaign.'
-              : undefined;
+          : e.activeCampaigns.some((active) => active.id === id)
+            ? 'This campaign is already running.'
+            : campaign.target === 'ride' && rideOptions.length === 0
+              ? 'Build a promotable ride to run this campaign.'
+              : campaign.target === 'item' && stallOptions.length === 0
+                ? 'Build a food or drink stall to run this campaign.'
+                : undefined;
         setText(
           b,
           `${campaign.name}: ${formatMoney(campaign.weeklyCostCents)}/wk for ${weeksLabel(weeks)}`,
@@ -334,12 +341,21 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
       if (snapshot.scenario.restrictions.forbidMarketing)
         setText(marketingFeedback, RESTRICTION_REFUSALS.marketing);
 
-      setText(
-        campaignInfo,
-        e.campaignId >= 0 && e.campaignWeeksLeft > 0
-          ? `Running: ${CAMPAIGNS[e.campaignId]?.name ?? 'campaign'}, ${e.campaignWeeksLeft} weeks left.`
-          : 'No campaign running.',
-      );
+      const badges = e.activeCampaigns.map(({ id, targetId, weeksLeft }) => {
+        const campaign = CAMPAIGNS[id];
+        const options = campaign.target === 'ride' ? rideOptions : stallOptions;
+        const target = targetId >= 0 ? options.find((option) => option.id === targetId)?.name : '';
+        return `${campaign.name}${target ? ` · ${target}` : ''} · ${weeksLabel(weeksLeft)} left`;
+      });
+      const nextActiveKey = badges.join('\n');
+      if (activeKey !== nextActiveKey) {
+        activeKey = nextActiveKey;
+        activeBadges.replaceChildren(
+          ...badges.map((label) => element('li', 'campaign-badge', label)),
+        );
+      }
+      noCampaigns.hidden = badges.length > 0;
+      activeBadges.hidden = badges.length === 0;
       funding.update(snapshot);
     },
   };

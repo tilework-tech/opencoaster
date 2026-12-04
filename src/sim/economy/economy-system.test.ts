@@ -165,7 +165,7 @@ describe('marketing campaigns', () => {
     const start = s.world.economy.cash;
     runUntil(s, TICKS_PER_WEEK * 3);
     expect(s.world.economy.cash).toBe(start - campaign.weeklyCostCents * 2);
-    expect(s.world.economy.campaignWeeksLeft).toBe(0);
+    expect(s.world.economy.activeCampaigns).toHaveLength(0);
   });
 
   it('runs for the chosen duration: charges every week of it and then expires', () => {
@@ -175,12 +175,13 @@ describe('marketing campaigns', () => {
     s.step();
     const start = s.world.economy.cash;
     runUntil(s, TICKS_PER_WEEK * 4);
-    expect(s.world.economy.campaignWeeksLeft).toBe(1);
-    expect(campaignGenerationProbability(s.world)).toBe(campaign.guestsPerTick / 8);
+    expect(s.world.economy.activeCampaigns[0]?.weeksLeft).toBe(1);
+    expect(campaignGenerationProbability(s.world, s.world.economy.activeCampaigns[0])).toBe(
+      campaign.guestsPerTick / 8,
+    );
     runUntil(s, TICKS_PER_WEEK * 6);
     expect(s.world.economy.cash).toBe(start - campaign.weeklyCostCents * 5);
-    expect(s.world.economy.campaignWeeksLeft).toBe(0);
-    expect(campaignGenerationProbability(s.world)).toBe(0);
+    expect(s.world.economy.activeCampaigns).toHaveLength(0);
   });
 });
 

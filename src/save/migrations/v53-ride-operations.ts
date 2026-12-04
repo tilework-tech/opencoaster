@@ -1,7 +1,7 @@
 import type { SaveMigration } from './types';
 
 export const rideOperationsMigration: SaveMigration = {
-  version: 52,
+  version: 53,
   appendedColumns: { rides: 3 },
   after: 'stores',
   apply({ rides }) {

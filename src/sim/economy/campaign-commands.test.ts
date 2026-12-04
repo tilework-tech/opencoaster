@@ -24,8 +24,8 @@ describe('campaign commands with targets', () => {
         weeks: 2,
       }),
     ).toBe(EconomyResult.Ok);
-    expect(world.economy.campaignId).toBe(PARK_ADVERTISING);
-    expect(world.economy.campaignTarget).toBe(NO_TARGET);
+    expect(world.economy.activeCampaigns[0]?.id).toBe(PARK_ADVERTISING);
+    expect(world.economy.activeCampaigns[0]?.targetId).toBe(NO_TARGET);
   });
 
   it('refuses a ride voucher without a ride target and leaves the campaign untouched', () => {
@@ -33,7 +33,7 @@ describe('campaign commands with targets', () => {
     expect(
       applyEconomyCommand(world, { type: 'startCampaign', campaignId: FREE_RIDE, weeks: 4 }),
     ).toBe(EconomyResult.MissingTarget);
-    expect(world.economy.campaignWeeksLeft).toBe(0);
+    expect(world.economy.activeCampaigns).toHaveLength(0);
   });
 
   it('starts a free ride voucher on an existing ride and stores its id', () => {
@@ -47,8 +47,8 @@ describe('campaign commands with targets', () => {
         targetId: rideId,
       }),
     ).toBe(EconomyResult.Ok);
-    expect(world.economy.campaignTarget).toBe(rideId);
-    expect(world.economy.campaignWeeksLeft).toBe(4);
+    expect(world.economy.activeCampaigns[0]?.targetId).toBe(rideId);
+    expect(world.economy.activeCampaigns[0]?.weeksLeft).toBe(4);
   });
 
   it('refuses a ride target that does not exist', () => {
@@ -61,7 +61,7 @@ describe('campaign commands with targets', () => {
         targetId: 42,
       }),
     ).toBe(EconomyResult.NoSuchRide);
-    expect(world.economy.campaignWeeksLeft).toBe(0);
+    expect(world.economy.activeCampaigns).toHaveLength(0);
   });
 
   it('accepts any food or drink stall as the target of a food offer', () => {
@@ -75,7 +75,7 @@ describe('campaign commands with targets', () => {
         targetId: burgerId,
       }),
     ).toBe(EconomyResult.Ok);
-    expect(world.economy.campaignTarget).toBe(burgerId);
+    expect(world.economy.activeCampaigns[0]?.targetId).toBe(burgerId);
   });
 
   it('refuses an information kiosk as the target of a food offer', () => {
@@ -89,7 +89,7 @@ describe('campaign commands with targets', () => {
         targetId: kioskId,
       }),
     ).toBe(EconomyResult.NotAFoodOrDrinkStall);
-    expect(world.economy.campaignWeeksLeft).toBe(0);
+    expect(world.economy.activeCampaigns).toHaveLength(0);
   });
 
   it('refuses a stall as the ride target of a ride campaign', () => {
@@ -125,7 +125,7 @@ describe('campaign commands with targets', () => {
         targetId: stallId,
       }),
     ).toBe(EconomyResult.Ok);
-    expect(world.economy.campaignTarget).toBe(stallId);
+    expect(world.economy.activeCampaigns[0]?.targetId).toBe(stallId);
   });
 
   it('rejects durations outside one to six weeks and unknown campaigns', () => {
@@ -161,6 +161,6 @@ describe('campaign commands through the simulation', () => {
     s.step();
     expect(s.world.feedback.domain).toBe(FeedbackDomain.Economy);
     expect(s.world.feedback.code).toBe(EconomyResult.MissingTarget);
-    expect(s.world.economy.campaignWeeksLeft).toBe(0);
+    expect(s.world.economy.activeCampaigns).toHaveLength(0);
   });
 });

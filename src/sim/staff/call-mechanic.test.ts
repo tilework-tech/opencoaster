@@ -3,6 +3,7 @@ import { deserialize, serialize } from '../../save/save';
 import { allWorldViews, withoutColumns } from '../../save/legacy-save-fixtures';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { Simulation } from '../core/simulation';
+import { applyEconomyCommand, EconomyResult } from '../economy/actions';
 import { placePath } from '../map/paths';
 import { flatWorld, layPath, row } from '../integration/fixtures';
 import { VehicleState } from '../vehicles/vehicle-store';
@@ -158,11 +159,22 @@ describe('Call Mechanic', () => {
     );
   });
 
-  it('loads a v51 repair job with its known breakdown cause and the new controls at their defaults', () => {
+  it.each([51, 52])('loads a v%i repair job and retains previously saved ride data', (version) => {
     const { world, rideId, slot } = setup();
     world.rides.cols.state[slot] = RideState.Open;
     triggerRideBreakdown(world, rideId, BreakdownReason.SafetyCutOut);
-    const restored = deserialize(withoutColumns(serialize(world), 51, allWorldViews(world), []));
+    world.rides.cols.operatingProfitCents[slot] = 1234;
+    expect(applyEconomyCommand(world, { type: 'startCampaign', campaignId: 0, weeks: 2 })).toBe(
+      EconomyResult.Ok,
+    );
+    const restored = deserialize(
+      withoutColumns(serialize(world), version, allWorldViews(world), []),
+    );
+
+    expect(restored.rides.cols.operatingProfitCents[slot]).toBe(version === 52 ? 1234 : 0);
+    expect(restored.economy.activeCampaigns).toEqual(
+      version === 52 ? world.economy.activeCampaigns : [],
+    );
 
     expect(restored.rides.cols.breakdownCounter[slot]).toBe(1);
     expect(restored.rides.cols.lastBreakdownReason[slot]).toBe(BreakdownReason.SafetyCutOut);

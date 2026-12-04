@@ -26,6 +26,7 @@ export const enum EconomyResult {
   NotAFoodOrDrinkStall = 7,
   /** The scenario forbids marketing campaigns. */
   MarketingForbidden = 8,
+  CampaignAlreadyActive = 9,
 }
 
 /** Returns false when the action is rejected; rejected actions leave state untouched. */
@@ -64,7 +65,7 @@ function startCampaignCommand(
   action: Extract<EconomyAction, { type: 'startCampaign' }>,
 ): EconomyResult {
   if (marketingForbidden(world)) return EconomyResult.MarketingForbidden;
-  const def = CAMPAIGNS[action.campaignId];
+  const def = Number.isInteger(action.campaignId) ? CAMPAIGNS[action.campaignId] : undefined;
   if (!def) return EconomyResult.BadCampaign;
   if (
     !Number.isInteger(action.weeks) ||
@@ -73,8 +74,13 @@ function startCampaignCommand(
   ) {
     return EconomyResult.BadDuration;
   }
+  const ledger = world.economy;
+  if (ledger.activeCampaigns.some(({ id }) => id === action.campaignId))
+    return EconomyResult.CampaignAlreadyActive;
   if (def.target === 'none') {
-    return applyEconomyAction(world.economy, action) ? EconomyResult.Ok : EconomyResult.Rejected;
+    return startCampaign(ledger, action.campaignId, action.weeks, undefined, world.tick)
+      ? EconomyResult.Ok
+      : EconomyResult.Rejected;
   }
   if (action.targetId === undefined) return EconomyResult.MissingTarget;
 
@@ -86,5 +92,7 @@ function startCampaignCommand(
   if (def.target === 'item' && RIDE_CATALOG[type].serves === undefined) {
     return EconomyResult.NotAFoodOrDrinkStall;
   }
-  return applyEconomyAction(world.economy, action) ? EconomyResult.Ok : EconomyResult.Rejected;
+  return startCampaign(ledger, action.campaignId, action.weeks, action.targetId, world.tick)
+    ? EconomyResult.Ok
+    : EconomyResult.Rejected;
 }

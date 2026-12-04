@@ -489,9 +489,15 @@ export function setRidePrice(world: World, rideId: number, priceCents: number, i
   return true;
 }
 
-export function addRideIncome(world: World, rideSlot: number, cents: number): void {
+export function addRideIncome(world: World, rideSlot: number, cents: number, stockCost = 0): void {
   const income = world.rides.cols.incomeCents;
   income[rideSlot] = Math.min(0x7fff_ffff, income[rideSlot] + cents);
+  recordRideProfit(world, rideSlot, cents - stockCost);
+}
+
+export function recordRideProfit(world: World, slot: number, cents: number): void {
+  const profit = world.rides.cols.operatingProfitCents;
+  profit[slot] = Math.max(-0x8000_0000, Math.min(0x7fff_ffff, profit[slot] + cents));
 }
 
 /** Physical excitement plus music and station synchronization, in hundredths. */

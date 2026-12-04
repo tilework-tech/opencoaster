@@ -1,5 +1,6 @@
 import { mazeAndVehicleMotionMigration } from './migrations/v49-maze-and-vehicle-motion';
 import { parkHistoryMigration } from './migrations/v50-park-history';
+import { marketingMigration } from './migrations/v52-marketing';
 import { appendedColumnsAbsent } from './migrations';
 import { HISTORY_MONTHS, LEGACY_LEDGER_CATEGORY_COUNT } from '../sim/economy/ledger';
 import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
@@ -12,7 +13,7 @@ import { testMetricsMigration } from './migrations/v39-test-metrics';
 import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
 import { rideMusicMigration } from './migrations/v43-ride-music';
-import { rideOperationsMigration } from './migrations/v52-ride-operations';
+import { rideOperationsMigration } from './migrations/v53-ride-operations';
 import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
 import { AnimalStore } from '../sim/zoo/animal-store';
 
@@ -91,6 +92,7 @@ export function withoutColumns(
       .reduce((sum, view) => sum + view.byteLength, 0);
     header.zoo.animals.byteLength -= animalBytesAbsent;
   }
+  if (version < marketingMigration.version) delete header.economy.activeCampaigns;
   if (version < parkHistoryMigration.version) delete header.economy.parkHistory;
   if (version < ZOO_FOUNDATIONS_SAVE_VERSION) {
     delete header.zoo;
@@ -150,6 +152,7 @@ export function withoutColumns(
       ? [newWorld.rides.cols.trackColour, newWorld.rides.cols.vehicleColour]
       : []),
     ...vehicleColumnsAbsent(newWorld, version),
+    ...(version < marketingMigration.version ? [newWorld.rides.cols.operatingProfitCents] : []),
     ...(version < mazeAndVehicleMotionMigration.version ? [newWorld.rides.cols.mazeSize] : []),
     ...(version < rideOperationsMigration.version
       ? [

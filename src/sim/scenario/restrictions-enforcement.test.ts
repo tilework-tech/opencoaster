@@ -442,13 +442,13 @@ describe('marketing ban', () => {
       action: { type: 'startCampaign', campaignId, weeks: 2, targetId: target },
     });
     expect(fingerprint(s)).toBe(before);
-    expect(s.world.economy.campaignWeeksLeft).toBe(0);
+    expect(s.world.economy.activeCampaigns).toHaveLength(0);
     expect(feedback(s)).toEqual([FeedbackDomain.Economy, EconomyResult.MarketingForbidden]);
   });
 
   it('runs campaigns in an unrestricted park', () => {
     const s = park();
     run(s, { type: 'economy', action: { type: 'startCampaign', campaignId: 0, weeks: 2 } });
-    expect(s.world.economy.campaignWeeksLeft).toBe(2);
+    expect(s.world.economy.activeCampaigns[0]?.weeksLeft).toBe(2);
   });
 });

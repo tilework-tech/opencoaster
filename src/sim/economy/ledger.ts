@@ -33,7 +33,6 @@ export const BASIS_POINTS = 10_000;
 export const HISTORY_MONTHS = 5;
 /** Persisted category count through save v43. Keep these IDs and their order stable. */
 export const LEGACY_LEDGER_CATEGORY_COUNT = 14;
-export const NO_CAMPAIGN = -1;
 export const NO_TARGET = -1;
 
 export interface ParkValueRide {
@@ -113,6 +112,13 @@ export interface EconomyInputs {
   zooAppeal?: number;
 }
 
+export interface ActiveCampaign {
+  id: number;
+  weeksLeft: number;
+  targetId: number;
+  nextChargeTick: number;
+}
+
 export interface Ledger {
   cash: number;
   loan: number;
@@ -131,10 +137,7 @@ export interface Ledger {
   parkHistory: Array<ParkMonthMetrics | null>;
   historyHead: number;
   monthsCompleted: number;
-  campaignId: number;
-  campaignWeeksLeft: number;
-  /** Ride or item the running campaign targets, or NO_TARGET. */
-  campaignTarget: number;
+  activeCampaigns: ActiveCampaign[];
   parkValue: number;
   parkRating: number;
   guestGeneration: GuestGeneration;
@@ -181,9 +184,7 @@ export function createLedger(): Ledger {
     parkHistory: new Array<ParkMonthMetrics | null>(HISTORY_MONTHS).fill(null),
     historyHead: 0,
     monthsCompleted: 0,
-    campaignId: NO_CAMPAIGN,
-    campaignWeeksLeft: 0,
-    campaignTarget: NO_TARGET,
+    activeCampaigns: [],
     parkValue: 0,
     parkRating: 0,
     guestGeneration: { probability: 0, suggestedGuestMax: 0, rideValueForMoney: 0 },
@@ -234,8 +235,10 @@ export interface LedgerSave {
   parkHistory?: Array<ParkMonthMetrics | null>;
   historyHead: number;
   monthsCompleted: number;
-  campaignId: number;
-  campaignWeeksLeft: number;
+  activeCampaigns?: ActiveCampaign[];
+  /** The single active offer recorded through save v51. */
+  campaignId?: number;
+  campaignWeeksLeft?: number;
   campaignTarget?: number;
   parkValue: number;
   parkRating: number;
@@ -269,9 +272,7 @@ export function saveLedger(l: Ledger): LedgerSave {
     parkHistory: l.parkHistory.slice(),
     historyHead: l.historyHead,
     monthsCompleted: l.monthsCompleted,
-    campaignId: l.campaignId,
-    campaignWeeksLeft: l.campaignWeeksLeft,
-    campaignTarget: l.campaignTarget,
+    activeCampaigns: l.activeCampaigns.map((active) => ({ ...active })),
     parkValue: l.parkValue,
     parkRating: l.parkRating,
     guestGeneration: { ...l.guestGeneration },
@@ -314,9 +315,6 @@ export function restoreLedger(l: Ledger, s: LedgerSave): void {
   }
   l.historyHead = s.historyHead;
   l.monthsCompleted = s.monthsCompleted;
-  l.campaignId = s.campaignId;
-  l.campaignWeeksLeft = s.campaignWeeksLeft;
-  l.campaignTarget = s.campaignTarget ?? NO_TARGET;
   l.parkValue = s.parkValue;
   l.parkRating = s.parkRating;
   l.guestGeneration = { ...createLedger().guestGeneration, ...s.guestGeneration };

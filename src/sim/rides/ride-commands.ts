@@ -8,6 +8,8 @@ import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { FeedbackDomain, reportFeedback } from '../core/feedback';
 import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
+import { cancelCampaignsForRide } from '../economy/marketing';
+import { VoucherKind } from '../economy/vouchers';
 import { PATH_COST_CENTS, Surface } from '../map/tile-map';
 import { placePath } from '../map/paths';
 import { circuitStatus } from '../track/construction';
@@ -392,10 +394,14 @@ function demolishRide(world: World, rideId: number): RideResult {
 
   if (ride.state[slot] === RideState.Testing) abortRideTest(world, rideId);
   removeRideTrains(world, rideId);
+  const guests = world.guests.cols;
   for (let guest = 0; guest < world.guests.count; guest++) {
-    if (world.guests.cols.targetRide[guest] !== rideId) continue;
+    if (guests.voucherTarget[guest] === rideId) {
+      guests.voucherKind[guest] = VoucherKind.None;
+      guests.voucherTarget[guest] = -1;
+    }
+    if (guests.targetRide[guest] !== rideId) continue;
     const access = disembarkTile ?? [ride.rideX[slot], ride.rideY[slot]];
-    const guests = world.guests.cols;
     guests.x[guest] = access[0]! * TILE_UNITS + (TILE_UNITS >> 1);
     guests.y[guest] = access[1]! * TILE_UNITS + (TILE_UNITS >> 1);
     guests.z[guest] = world.map.heightAt(guests.x[guest], guests.y[guest]);
@@ -414,6 +420,7 @@ function demolishRide(world: World, rideId: number): RideResult {
   }
   if (isMaze(world, slot)) clearMazeHedges(world, slot);
   earn(world, LedgerCategory.RideConstruction, refund);
+  cancelCampaignsForRide(world.economy, rideId);
   world.rides.despawnId(rideId);
   invalidateStationSyncRatings(world);
   return RideResult.Ok;

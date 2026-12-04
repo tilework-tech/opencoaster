@@ -15,6 +15,7 @@ import {
 } from '../sim/guests/guest-store';
 import type { GUEST_ITEM_COLUMNS } from '../sim/guests/guest-store';
 import { restoreLedger, saveLedger } from '../sim/economy/ledger';
+import { restoreCampaigns } from '../sim/economy/marketing';
 import { mazeAndVehicleMotionMigration } from './migrations/v49-maze-and-vehicle-motion';
 import { readZooScenario } from '../sim/zoo/scenario';
 import { hasZooState } from '../sim/zoo/state';
@@ -586,6 +587,7 @@ export function deserialize(bytes: Uint8Array): World {
     restoreZooSection(world, header.zoo, bytes, off, header.version);
   }
   restoreLedger(world.economy, header.economy);
+  restoreCampaigns(world, header.economy);
   if (header.version < PRE_PATH_STYLE_SAVE_VERSION) {
     world.economy.inputs.wageBillPerWeek = calculateStaffWageBill(world);
   }
