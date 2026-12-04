@@ -10,8 +10,6 @@
 }
 
 .ui-icon {
-  width: 24px;
-  height: 24px;
   flex: none;
   image-rendering: pixelated;
 }
@@ -28,9 +26,11 @@
   align-items: center;
   gap: 8px;
   padding: 3px 6px;
-  background: linear-gradient(var(--chrome), var(--chrome-dark));
-  border-bottom: 2px solid var(--bevel-dark);
-  box-shadow: inset 0 1px 0 var(--bevel-light);
+  background: linear-gradient(#a39a80, #77705b);
+  border-bottom: 2px solid #42382b;
+  box-shadow:
+    inset 0 1px #ddd0aa,
+    0 2px #271e1b45;
 }
 .camera-compass {
   position: absolute;
@@ -147,18 +147,14 @@
 .toolbar-speed-button {
   width: auto;
   min-width: 36px;
-  padding: 0 6px;
+  padding: 0 4px;
   font-weight: 700;
   flex-direction: column;
   gap: 0;
 }
-.toolbar-speed-button .ui-icon {
-  width: 16px;
-  height: 16px;
-}
 .toolbar-speed-label {
   font-size: 9px;
-  line-height: 10px;
+  line-height: 8px;
 }
 .toolbar-speed-note {
   padding-left: 4px;
@@ -169,8 +165,6 @@
 .toolbar-speed-note[hidden] {
   display: none;
 }
-.toolbar-button[aria-pressed='true'],
-.ui-tab.active,
 .glyph-button[aria-pressed='true'],
 .ui-button[aria-pressed='true'] {
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
@@ -184,13 +178,45 @@
   opacity: 0.55;
   cursor: default;
 }
-.toolbar-button:hover,
-.ui-tab:hover,
 .glyph-button:hover,
 .ui-button:hover,
 .ride-card:hover,
 .list-row:hover {
   filter: brightness(1.1);
+}
+.toolbar-button,
+.ui-tab,
+.ui-titlebtn {
+  --edge-light: #fff1cb;
+  --edge-dark: #584731;
+  border-color: var(--edge-light) var(--edge-dark) var(--edge-dark) var(--edge-light);
+  background: linear-gradient(#e4d9b8 0%, #cfc09b 50%, #bfb08a 100%);
+  box-shadow: inset 0 0 0 1px #74634a4d;
+}
+.toolbar-button:hover:enabled,
+.ui-tab:hover:enabled,
+.ui-titlebtn:hover:enabled {
+  background: linear-gradient(#fff0c9, #d8c392);
+}
+.toolbar-button[aria-pressed='true'],
+.ui-tab[aria-selected='true'],
+.toolbar-button:active:enabled,
+.ui-tab:active:enabled,
+.ui-titlebtn:active:enabled {
+  border-color: var(--edge-dark) var(--edge-light) var(--edge-light) var(--edge-dark);
+  background: linear-gradient(#b6a075, #e4d09a);
+  box-shadow: inset 1px 1px #6b543e66;
+}
+.toolbar-button:focus-visible,
+.ui-tab:focus-visible,
+.ui-titlebtn:focus-visible {
+  outline: 2px solid #312719;
+  outline-offset: -4px;
+}
+.button-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .icon-caption {
   font-size: 11px;
@@ -426,10 +452,6 @@
   width: 22px;
   height: 22px;
   padding: 0;
-}
-.ui-titlebtn .ui-icon {
-  width: 16px;
-  height: 16px;
 }
 .ui-tab[hidden] {
   display: none;
@@ -789,10 +811,6 @@
 }
 .ride-card[hidden] {
   display: none;
-}
-.ride-card .ui-icon {
-  width: 24px;
-  height: 24px;
 }
 .ride-card-art {
   position: relative;
@@ -1172,10 +1190,6 @@ table.ride-list {
   border: 0;
   background: transparent;
 }
-.status-left .status-chip .ui-icon {
-  width: 16px;
-  height: 16px;
-}
 .status-value {
   font-weight: 700;
 }
@@ -1202,10 +1216,6 @@ table.ride-list {
   font-size: 12px;
   cursor: pointer;
   text-align: left;
-}
-.status-weather .ui-icon {
-  width: 16px;
-  height: 16px;
 }
 .status-weather::after {
   content: attr(data-temperature);
@@ -1268,11 +1278,6 @@ table.ride-list {
 }
 .status-ticker-dismiss[hidden] {
   display: none;
-}
-.status-ticker-dismiss .ui-icon,
-.message-dismiss .ui-icon {
-  width: 14px;
-  height: 14px;
 }
 .status-ticker {
   touch-action: pan-y;
@@ -2006,14 +2011,6 @@ table.ride-list {
     line-height: 1.1;
     overflow-wrap: anywhere;
   }
-  .toolbar-menu .toolbar-button .ui-icon {
-    width: 24px;
-    height: 24px;
-  }
-  .toolbar-menu .toolbar-speed-button .ui-icon {
-    width: 16px;
-    height: 16px;
-  }
   .ui-windows {
     inset: auto env(safe-area-inset-right) calc(var(--status-h) + env(safe-area-inset-bottom))
       env(safe-area-inset-left);
@@ -2116,11 +2113,6 @@ table.ride-list {
   .status-ticker-dismiss {
     width: 44px;
     height: 44px;
-  }
-  .status-ticker-dismiss .ui-icon,
-  .message-dismiss .ui-icon {
-    width: 18px;
-    height: 18px;
   }
   .message-dismiss {
     width: 44px;
@@ -2482,11 +2474,6 @@ table.ride-list {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.build-action .ui-icon {
-  width: 16px;
-  height: 16px;
 }
 
 .ui-button.build-primary {

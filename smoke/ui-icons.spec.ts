@@ -36,7 +36,7 @@ test('UI icon controls keep their accessible names and use native pixel art', as
   expect(actionIcons['save-load']).toBe('saveLoad');
   expect(actionIcons['ride-select']).toBe('newRide');
   expect(actionIcons['ride-list']).toBe('wheel');
-  expect(actionIcons['zoo']).toBe('shelter');
+  expect(actionIcons['zoo']).toBe('zoo');
 
   await toolbar.getByRole('button', { name: 'Game options' }).click();
   const optionTabs = page.locator('.ui-window[data-panel="options"] .ui-tab');
