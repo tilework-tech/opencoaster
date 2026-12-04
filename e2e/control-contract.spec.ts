@@ -802,7 +802,7 @@ test('every window and camera shortcut produces its documented effect', async ({
     ['g', 'guests'],
     ['s', 'staff'],
     ['m', 'news'],
-    ['Tab', 'map'],
+    ['k', 'map'],
   ] as const;
   for (const [key, panel] of shortcuts) {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { World } from '../core/world';
+import { LedgerCategory } from '../economy/ledger';
 import { OWNED } from '../map/tile-map';
 import { createRide, isRideTested } from '../rides/ride-operations';
 import { RideType } from '../rides/ride-types';
@@ -13,9 +14,11 @@ import type { SnapshotLayer } from '../../worker/snapshot';
 
 /** Values per car row in the car pose layer: x, y, z and the pose word. */
 const CAR_ROW = 4;
-import { TRACK_STEPS_PER_LEVEL } from '../core/constants';
+import { TRACK_STEPS_PER_LEVEL, TRACK_Z_STEP } from '../core/constants';
 import {
+  connectStation,
   createCoaster,
+  queueGuests,
   flatOwnedSim,
   run,
   GROUND,
@@ -257,16 +260,16 @@ describe('shuttle mode', () => {
     ['up90', PieceMode.Normal],
   ];
 
-  function shuttleSim() {
+  function shuttleSim(layout = SHUTTLE) {
     const sim = flatOwnedSim(5);
     const rideId = createCoaster(sim, RideType.SteelLoopingCoaster);
     sim.enqueue({ type: 'setRideMode', rideId, mode: RideMode.Shuttle });
     sim.step();
-    const station = SHUTTLE.findIndex(([name]) => name === 'station');
+    const station = layout.findIndex(([name]) => name === 'station');
     const startZ =
       GROUND * TRACK_STEPS_PER_LEVEL -
-      SHUTTLE.slice(0, station).reduce((z, [name]) => z + pieceByName(name)!.dz, 0);
-    for (const [name, mode] of SHUTTLE) {
+      layout.slice(0, station).reduce((z, [name]) => z + pieceByName(name)!.dz, 0);
+    for (const [name, mode] of layout) {
       const cursor = getConstructionCursor(sim.world, rideId);
       sim.enqueue({
         type: 'placeTrack',
@@ -287,6 +290,39 @@ describe('shuttle mode', () => {
     const { sim, rideId } = shuttleSim();
     expect(circuitStatus(sim.world, rideId).pieces).toBe(SHUTTLE.length);
     expect(circuitStatus(sim.world, rideId).complete).toBe(true);
+  });
+
+  it('does not sell an exit photo when the shuttle turns back before reaching the camera', () => {
+    const layout = [
+      ...SHUTTLE,
+      ...Array.from({ length: 13 }, () => ['up90', PieceMode.Normal] as const),
+      ['up90ToUp60', PieceMode.Normal],
+      ['up60ToUp25', PieceMode.Normal],
+      ['up25ToFlat', PieceMode.Normal],
+      ['onRidePhoto', PieceMode.Normal],
+    ] as const;
+    const { sim, rideId } = shuttleSim(layout);
+    connectStation(sim, rideId);
+    expect(circuitStatus(sim.world, rideId).pieces).toBe(layout.length);
+    sim.enqueue({ type: 'setRideStatus', rideId, status: 'test' });
+    run(sim, 6000);
+    expect(isRideTested(sim.world, rideId)).toBe(true);
+    queueGuests(sim, rideId, 16);
+    sim.world.guests.cols.cash.fill(1000);
+    sim.world.guests.cols.happiness.fill(200);
+    sim.world.guests.cols.happinessTarget.fill(200);
+    sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
+    const { rides, vehicles, economy } = sim.world;
+    const slot = rides.idToSlot[rideId];
+    let highest = 0;
+    for (let tick = 0; tick < 6000 && rides.cols.cyclesCompleted[slot] === 0; tick++) {
+      sim.step();
+      if (vehicles.cols.passengers[0] > 0) highest = Math.max(highest, vehicles.cols.z[0]);
+    }
+    expect(highest).toBeGreaterThan(GROUND * TRACK_STEPS_PER_LEVEL * TRACK_Z_STEP);
+    expect(highest).toBeLessThan(getConstructionCursor(sim.world, rideId).z * TRACK_Z_STEP);
+    expect(rides.cols.guestsServed[slot]).toBeGreaterThan(0);
+    expect(economy.monthlyTotals[LedgerCategory.ShopSales]).toBe(0);
   });
 
   it('runs a test that launches out, rolls back through the station and returns', () => {

@@ -5,6 +5,7 @@ import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../../worker/snapsh
 import type { Snapshot } from '../../worker/snapshot';
 import type { MapData } from '../../render/renderer';
 import { element } from '../dom';
+import { collectParkIncidents, INCIDENT_KINDS } from '../park-incident-data';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
 
@@ -144,6 +145,19 @@ export function openMapWindow(ctx: UiContext): WindowController {
             map,
           );
           g.fillRect(p.x - 2, p.y - 2, 5, 5);
+        }
+      }
+      const incidents = collectParkIncidents(snapshot, map);
+      for (const kind of INCIDENT_KINDS) {
+        for (const incident of incidents[kind]) {
+          const point = tileToMap(incident.x, incident.y, map);
+          g.fillStyle = '#281711';
+          g.fillRect(point.x - 3, point.y - 3, 7, 7);
+          g.fillStyle = kind === 'weak-barrier' ? '#ffd16e' : '#ff996f';
+          g.fillRect(point.x - 2, point.y - 2, 5, 5);
+          g.fillStyle = '#281711';
+          g.fillRect(point.x, point.y - 1, 1, 2);
+          g.fillRect(point.x, point.y + 2, 1, 1);
         }
       }
     },

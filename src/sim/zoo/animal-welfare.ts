@@ -7,7 +7,6 @@ import { SPECIES_BY_ID } from './species';
 import type { SpeciesDef } from './species';
 
 const MAX_NEED = 255;
-export const ANIMAL_UPDATE_STRIDE = 8;
 const CARE_INTERVAL = 256;
 
 export function animalRoll(seed: number, tick: number, id: number, salt: number): number {

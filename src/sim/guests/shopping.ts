@@ -6,12 +6,13 @@ import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
 import {
   ShopItem,
+  type ShopItemDef,
   consumptionRelief,
   itemValueAtTemperature,
   shopItemDef,
 } from '../rides/shop-items';
 import { WeatherKind } from '../weather/weather';
-import { Souvenir } from './guest-store';
+import { GuestState, GuestThought, Souvenir, recordThought } from './guest-store';
 
 /** Food is only bought at or below this hunger, drink at or below this thirst (255 is full). */
 export const FOOD_HUNGER_LIMIT = 75;
@@ -54,6 +55,10 @@ export function ownsItem(world: World, slot: number, item: ShopItem): boolean {
       return (g.souvenirs[slot] & Souvenir.Sunglasses) !== 0;
     case ShopItem.CuddlyToy:
       return (g.souvenirs[slot] & Souvenir.CuddlyToy) !== 0;
+    case ShopItem.OnRidePhoto:
+      return (g.souvenirs[slot] & Souvenir.OnRidePhoto) !== 0;
+    case ShopItem.DeluxeRidePhoto:
+      return (g.souvenirs[slot] & Souvenir.DeluxeRidePhoto) !== 0;
     case ShopItem.Umbrella:
       return world.umbrellas[world.guests.slotToId[slot]] === 1;
     case ShopItem.Map:
@@ -157,6 +162,63 @@ export function goodDealHappiness(valueCents: number, priceCents: number): numbe
   return HAPPINESS_PER_TENTH * Math.floor(saving / CENTS_PER_TENTH);
 }
 
+function bookItemSale(
+  world: World,
+  slot: number,
+  ride: number,
+  def: ShopItemDef,
+  price: number,
+): void {
+  const foodOrDrink = def.kind !== 'souvenir';
+  world.guests.cols.cash[slot] -= price;
+  earn(world, foodOrDrink ? LedgerCategory.FoodDrinkSales : LedgerCategory.ShopSales, price);
+  charge(
+    world,
+    foodOrDrink ? LedgerCategory.FoodDrinkStock : LedgerCategory.ShopStock,
+    def.costCents,
+  );
+  addRideIncome(world, ride, price);
+}
+
+const PHOTO_HAPPINESS_FLOOR = 112;
+const DELUXE_PHOTO_ROLLS = 16;
+const PHOTO_SOUVENIRS = Souvenir.OnRidePhoto | Souvenir.DeluxeRidePhoto;
+
+/** Offer an exit photo to the riders of the next completed train, in FIFO trip order. */
+export function sellRidePhotos(world: World, ride: number, riders: number): void {
+  const rideId = world.rides.slotToId[ride];
+  const trip = world.rides.cols.cyclesCompleted[ride];
+  const tripTag = trip & 0xffff;
+  const { guests } = world;
+  const g = guests.cols;
+  const standard = shopItemDef(ShopItem.OnRidePhoto);
+  const deluxe = shopItemDef(ShopItem.DeluxeRidePhoto);
+  for (let slot = 0; slot < guests.count && riders > 0; slot++) {
+    if (
+      g.state[slot] !== GuestState.Riding ||
+      g.targetRide[slot] !== rideId ||
+      g.activityTicks[slot] !== tripTag
+    )
+      continue;
+    riders--;
+    if (g.cash[slot] < standard.defaultPriceCents || (g.souvenirs[slot] & PHOTO_SOUVENIRS) !== 0)
+      continue;
+
+    const mix =
+      Math.imul(guests.slotToId[slot] + 1, 0x85ebca6b) ^
+      Math.imul(rideId + 1, 0xc2b2ae35) ^
+      Math.imul(trip + 1, 0x27d4eb2f);
+    const roll = (Math.imul(mix ^ (mix >>> 15), 0x2c1b3c6d) >>> 8) % SOUVENIR_ROLLS;
+    if (PHOTO_HAPPINESS_FLOOR + 2 * roll > g.happiness[slot]) continue;
+
+    const photo =
+      roll < DELUXE_PHOTO_ROLLS && g.cash[slot] >= deluxe.defaultPriceCents ? deluxe : standard;
+    bookItemSale(world, slot, ride, photo, photo.defaultPriceCents);
+    giveSouvenir(world, slot, photo.id);
+    recordThought(world, slot, GuestThought.BoughtRidePhoto);
+  }
+}
+
 /** Completes the sale of the stall's `index`th item to the guest at `priceCents`. */
 export function completeSale(
   world: World,
@@ -171,15 +233,8 @@ export function completeSale(
   const item = stallItems(world, ride)[index];
   const def = shopItemDef(item);
   const price = Math.min(priceCents, g.cash[slot]);
-  g.cash[slot] -= price;
   const foodOrDrink = def.kind !== 'souvenir';
-  earn(world, foodOrDrink ? LedgerCategory.FoodDrinkSales : LedgerCategory.ShopSales, price);
-  charge(
-    world,
-    foodOrDrink ? LedgerCategory.FoodDrinkStock : LedgerCategory.ShopStock,
-    def.costCents,
-  );
-  addRideIncome(world, ride, price);
+  bookItemSale(world, slot, ride, def, price);
   if (index === 0) {
     r.itemSold0[ride]++;
     r.itemRevenue0[ride] += price;
@@ -224,6 +279,12 @@ function giveSouvenir(world: World, slot: number, item: ShopItem): void {
       break;
     case ShopItem.CuddlyToy:
       g.souvenirs[slot] |= Souvenir.CuddlyToy;
+      break;
+    case ShopItem.OnRidePhoto:
+      g.souvenirs[slot] |= Souvenir.OnRidePhoto;
+      break;
+    case ShopItem.DeluxeRidePhoto:
+      g.souvenirs[slot] |= Souvenir.DeluxeRidePhoto;
       break;
     case ShopItem.Umbrella:
       world.umbrellas[world.guests.slotToId[slot]] = 1;

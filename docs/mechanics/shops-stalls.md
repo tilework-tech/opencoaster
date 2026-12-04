@@ -52,7 +52,7 @@ All money is integer cents. "Value" is what a guest thinks the item is worth; th
 | Cookie | food | $0.40 | $0.80 | $0.80 | $0.80 | $0.70 | 75 | - |
 | Roast Sausage | food | $0.50 | $1.60 | $1.60 | $2.00 | $1.50 | 115 | - |
 
-Item IDs 13 to 35 follow the original table's items in the W6 range. The source's cups, bottles, cartons, boxes and bowls map to the three container kinds OpenCoaster draws: drink containers are thrown away as cans, the fried-chicken box as a burger box, and noodle and soup bowls as rubbish. Not implemented: on-ride photos (W2, items 40 and 41).
+Item IDs 13 to 35 follow the original table's items in the W6 range. The source's cups, bottles, cartons, boxes and bowls map to the three container kinds OpenCoaster draws: drink containers are thrown away as cans, the fried-chicken box as a burger box, and noodle and soup bowls as rubbish. The W2 range contains the [ride exit photos](#on-ride-photos).
 
 ## What each stall sells
 
@@ -112,7 +112,7 @@ Sources: [`Guest.cpp`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/ope
 
 The checks follow `GuestDecideAndBuyItem`, in this order. Any failure means no sale.
 
-1. **Already has it.** A guest buys at most one balloon, hat, T-shirt, sunglasses, cuddly toy, umbrella or map.
+1. **Already has it.** A guest can carry one of each souvenir, plus an umbrella and a map. Releasing a balloon allows another purchase.
 2. **Nausea.** At nausea 145 or more a guest refuses food and drink.
 3. **Rain.** In rain or storm nobody buys balloons, ice cream, candyfloss or sunglasses.
 4. **Cold.** Below 12 C nobody buys ice cream or sunglasses.
@@ -135,6 +135,12 @@ Guests choose a stall to walk to in this order: toilets, an umbrella from a kios
 - **Carried items.** Balloons, hats and (in rain) umbrellas are drawn on the guest; the guest window lists everything carried. A map is the existing lost-guest map.
 - **Stall statistics.** Each stall counts sales and takings per item; profit is takings less stock cost times items sold.
 
+## On-ride photos
+
+Coaster riders can buy an exit photo after their train passes a camera and returns to unload. A shuttle that turns back before reaching the camera offers no photo. The guest can buy a standard On-Ride Photo (item 40) or a Deluxe On-Ride Photo (item 41) at its fixed catalog price. Guests can keep one photo of either kind. Happiness, cash, and a stable guest, ride, and trip roll determine who buys. Guests who qualify for deluxe can buy standard if they have enough cash for it.
+
+The price posts to Shop Sales and the coaster's lifetime takings. The stock cost posts to Shop Stock. The guest window shows the photo and a happy thought. Photos are sold independently of park admission and ride ticket policy. The photo prices and demand rules are OpenCoaster tuning. [Photo purchase rules](../../src/sim/guests/shopping.ts) · [Efteling park regulations on exit photo sales](https://www.efteling.com/en/-/media/files/conditions/28-02-2025/20250228-parkreglement-en.pdf#page=2)
+
 ## The stall window
 
 The ride window's financial tab lists each item the stall sells with its own price control (the second price for a kiosk's umbrella), what guests think it is worth today (so the player sees the hot or cold value), items sold, sales and profit. Code: [stall-items.ts](../../src/ui/windows/stall-items.ts), tests in [stall-items.test.ts](../../src/ui/windows/stall-items.test.ts).
@@ -144,7 +150,7 @@ The ride window's financial tab lists each item the stall sells with its own pri
 - Eating is applied at the moment of purchase rather than over the eating time, so a guest never "hasn't finished" a previous item.
 - First Aid cures at the end of a fixed 200-tick visit rather than keeping the guest until nausea falls to 35.
 - Sunglasses and cuddly toys are carried and listed in the guest window but not drawn on the guest.
-- Balloon release (RCT2: about 0.5% at each animation refresh) is not modelled: balloons are kept until the guest leaves. Balloons are drawn in one colour, hats and umbrellas in one colour each (RCT2 uses the stall's colour scheme). T-shirts are carried but not drawn.
+- Balloon releases are triggered by a happy guest reaching the gate on the way out or an occasional stable guest-ID-and-tick roll after a delighted guest completes a ride. The sprite drifts above the launch point and then expires. The [release triggers](../../src/sim/guests/guest-system.ts) are OpenCoaster design choices. Balloons, hats and umbrellas each use one colour (RCT2 uses the stall’s colour scheme). T-shirts appear in the guest window’s carrying list.
 - The souvenir urge (one in 64 steps once a guest has taken three rides) and the umbrella-only-in-rain rule are OpenCoaster choices.
 - Hot, mild and cold values use the climate object's default thresholds (21 and 11); per-climate thresholds are not read.
 - Stall popularity and satisfaction updates in the source are not modelled.

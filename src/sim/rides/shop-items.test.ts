@@ -96,7 +96,7 @@ describe('shop item catalog', () => {
 
   it('keeps every item ID inside the W6 range or the original set', () => {
     for (const def of Object.values(SHOP_ITEMS)) {
-      expect(def.id === ShopItem.None || (def.id >= 1 && def.id <= 39)).toBe(true);
+      expect(def.id === ShopItem.None || (def.id >= 1 && def.id <= 41)).toBe(true);
     }
   });
 

@@ -19,6 +19,7 @@ import type { Command } from '../sim/core/commands';
 import type { CommandFeedback } from '../sim/core/feedback';
 import { WeatherKind } from '../sim/weather/weather';
 import { GuestState, Souvenir } from '../sim/guests/guest-store';
+import { BALLOON_RELEASE_CAPACITY } from '../sim/guests/balloon-releases';
 import { recountRideLines } from '../sim/guests/ride-lines';
 import { isSeated } from '../sim/guests/resting';
 import { circuitStatus, getConstructionCursor } from '../sim/track/construction';
@@ -46,6 +47,7 @@ import { TILE_UNITS, TRACK_Z_STEP } from '../sim/core/constants';
 import { demolitionRefund } from '../sim/rides/ride-refund';
 import {
   estimatedWaitTicks,
+  getRideExcitement,
   isShopCategory,
   rideQueueCapacity,
 } from '../sim/rides/ride-operations';
@@ -86,6 +88,8 @@ export const enum CarriedItem {
   Map = 16,
   Sunglasses = 32,
   CuddlyToy = 64,
+  OnRidePhoto = 128,
+  DeluxeRidePhoto = 256,
 }
 
 const GUEST_HEADING_SHIFT = 16;
@@ -269,6 +273,8 @@ export interface Snapshot {
     intensity?: number;
   }>;
   guests: SnapshotLayer;
+  /** Recent launches, each with a position and release tick. */
+  releasedBalloons: SnapshotLayer;
   staff: SnapshotLayer;
   /** Four ints per live animal row, packed by writeAnimals. */
   animals: SnapshotLayer;
@@ -413,6 +419,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     revision: 0,
     audioEvents: [],
     guests: layer(caps.guests),
+    releasedBalloons: layer(BALLOON_RELEASE_CAPACITY),
     staff: layer(caps.staff),
     staffIds: new Int32Array(caps.staff),
     staffOrders: new Uint16Array(caps.staff),
@@ -487,7 +494,17 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
 }
 
 export function snapshotBuffers(s: Snapshot): ArrayBuffer[] {
-  return [s.guests, s.staff, s.vehicles, s.cars, s.litter, s.rides, s.tracks, s.animals]
+  return [
+    s.guests,
+    s.staff,
+    s.vehicles,
+    s.cars,
+    s.litter,
+    s.rides,
+    s.tracks,
+    s.animals,
+    s.releasedBalloons,
+  ]
     .map((l) => l.data.buffer as ArrayBuffer)
     .concat(
       s.rideInfo.buffer as ArrayBuffer,
@@ -560,7 +577,7 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.Type] = r.typeId[slot];
   info[o + RideInfo.State] = r.state[slot];
   info[o + RideInfo.Phase] = r.phase[slot];
-  info[o + RideInfo.Excitement] = r.excitement[slot];
+  info[o + RideInfo.Excitement] = getRideExcitement(world, slot);
   info[o + RideInfo.Intensity] = r.intensity[slot];
   info[o + RideInfo.Nausea] = r.nausea[slot];
   info[o + RideInfo.QueueLength] = world.rideLines.queued[slot];
@@ -654,6 +671,8 @@ function carriedItems(world: World, slot: number): number {
     ((g.souvenirs[slot] & Souvenir.TShirt) !== 0 ? CarriedItem.TShirt : 0) |
     ((g.souvenirs[slot] & Souvenir.Sunglasses) !== 0 ? CarriedItem.Sunglasses : 0) |
     ((g.souvenirs[slot] & Souvenir.CuddlyToy) !== 0 ? CarriedItem.CuddlyToy : 0) |
+    ((g.souvenirs[slot] & Souvenir.OnRidePhoto) !== 0 ? CarriedItem.OnRidePhoto : 0) |
+    ((g.souvenirs[slot] & Souvenir.DeluxeRidePhoto) !== 0 ? CarriedItem.DeluxeRidePhoto : 0) |
     (world.umbrellas[world.guests.slotToId[slot]] === 1 ? CarriedItem.Umbrella : 0) |
     (g.hasMap[slot] === 1 ? CarriedItem.Map : 0)
   );
@@ -672,6 +691,10 @@ function drawnItems(world: World, slot: number): number {
 export function writeSnapshot(world: World, out: Snapshot): void {
   writeAnimals(world.animals, out);
   out.tick = world.tick;
+  out.releasedBalloons.count = world.balloonReleases.writeActive(
+    world.tick,
+    out.releasedBalloons.data,
+  );
   out.occupancies = worldOccupancies(world);
   out.audioEvents = world.audioEvents.map((event) => ({ ...event }));
   world.audioEvents.length = 0;

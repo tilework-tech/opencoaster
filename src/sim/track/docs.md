@@ -59,7 +59,7 @@ Coaster pieces live in [pieces/coasters.ts](pieces/coasters.ts) in the W2 track 
 | `RideMode.Shuttle`                                            | an open layout with a station            | the ride type lists the mode |
 
 - A ride’s allowlist must include each piece it offers. Horizon Giant opts into cable lifts on eligible climbs. Timber Turnabout opts into the reverser section. The same eligibility rules supply the builder and procedural art generator. [Coaster definitions](../rides/ride-types/coasters.ts), [piece rules](piece-rules.ts).
-- The on-ride photo piece exists but guests are not sold photos: the photo shop item is not defined and there is no guest-exit purchase hook.
+- An on-ride photo piece contributes a camera position to [vehicle track data](../vehicles/vehicle-track.ts). The [vehicle system](../vehicles/vehicle-system.ts) records when an occupied train passes that position.
 - Echo Drop uses Shuttle mode for a launch into a vertical spike. Estuary Run uses the existing splash drop and ordinary track. [Coaster definitions](../rides/ride-types/coasters.ts).
 
 ### Things to Know

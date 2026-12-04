@@ -20,6 +20,7 @@ export function districtTrackRide(
   capacity: number,
   ratings: readonly [number, number, number],
   trackRules: Partial<TrackRules>,
+  guestGenerationBonus: number,
   options: {
     modes?: RideTypeDef['modes'];
     clearance?: number;
@@ -44,6 +45,7 @@ export function districtTrackRide(
       breakdowns: options.breakdowns,
       trackRules: { crashable: false, ...trackRules },
       ratingRequirements: {},
+      guestGenerationBonus,
     },
   );
 }

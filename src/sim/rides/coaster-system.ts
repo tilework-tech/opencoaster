@@ -1,6 +1,7 @@
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { FeedbackDomain, reportFeedback } from '../core/feedback';
+import { sellRidePhotos } from '../guests/shopping';
 import {
   MAX_TRAINS_PER_RIDE,
   carsForCapacity,
@@ -173,7 +174,11 @@ function unloadTrain(world: World, slot: number, train: number): void {
   v.passengers[train] = 0;
   v.state[train] = VehicleState.Waiting;
   v.dispatchTicks[train] = 0;
-  if (riders > 0) completeCycle(world, slot, riders);
+  const photoCaptured = v.photoCaptured[train] !== 0;
+  v.photoCaptured[train] = 0;
+  if (riders === 0) return;
+  if (photoCaptured) sellRidePhotos(world, slot, riders);
+  completeCycle(world, slot, riders);
 }
 
 /** Phase shown for the ride as a whole, from where its trains are. */

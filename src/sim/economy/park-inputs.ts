@@ -2,7 +2,7 @@ import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { GuestState } from '../guests/guest-store';
 import { EXIT_RETRY_COUNTDOWN as LOST_BELOW } from '../guests/navigation';
-import { getRideValueCents, isShopCategory } from '../rides/ride-operations';
+import { getRideExcitement, getRideValueCents, isShopCategory } from '../rides/ride-operations';
 import { RideState } from '../rides/ride-store';
 import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
 import { calculateStaffWageBill } from '../staff/staff-store';
@@ -54,7 +54,7 @@ export const parkInputsSystem: System = {
         (ride.tested[slot] !== 0 || (!definition.usesTrack && ride.excitement[slot] > 0))
       ) {
         rated++;
-        ratedExcitement += Math.trunc(ride.excitement[slot] / RATING_UNIT_DIVISOR);
+        ratedExcitement += Math.trunc(getRideExcitement(world, slot) / RATING_UNIT_DIVISOR);
         ratedIntensity += Math.trunc(ride.intensity[slot] / RATING_UNIT_DIVISOR);
       }
       if (!shop) {
@@ -74,7 +74,7 @@ export const parkInputsSystem: System = {
         Math.floor(definition.cost / (shop ? SHOP_UPKEEP_DIVISOR : RIDE_UPKEEP_DIVISOR));
       if (!shop) {
         qualifying++;
-        excitement += ride.excitement[slot];
+        excitement += getRideExcitement(world, slot);
         intensity += ride.intensity[slot];
       }
     }

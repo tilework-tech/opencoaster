@@ -10,6 +10,7 @@ import { MAX_GUESTS, MAX_LITTER, MAX_STAFF, MAX_VEHICLES } from './constants';
 import { TileMap } from '../map/tile-map';
 import { generateTerrain } from '../map/terrain';
 import { GUEST_SCHEMA } from '../guests/guest-store';
+import { BalloonReleases } from '../guests/balloon-releases';
 import { STAFF_SCHEMA } from '../staff/staff-store';
 import { VEHICLE_SCHEMA } from '../vehicles/vehicle-store';
 import { LITTER_SCHEMA } from '../guests/litter-store';
@@ -51,6 +52,8 @@ export class World {
   readonly patrolWordsPerArea: number;
   patrolRevision = 0;
   readonly guests: EntityStore<typeof GUEST_SCHEMA>;
+  /** Recent balloon launches for rendering only, outside the hash and save data. */
+  readonly balloonReleases = new BalloonReleases();
   /** Umbrella ownership indexed by stable guest id. */
   readonly umbrellas: Uint8Array;
   /** Guest id holding each bench seat, keyed by `tile * 8 + seat code - 1`; rebuilt from guests on load. */

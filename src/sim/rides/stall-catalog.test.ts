@@ -67,10 +67,13 @@ describe('stall and facility catalog', () => {
     }
   });
 
-  it('sells every shop item from at least one stall', () => {
+  it('keeps photos exclusive to ride exits and other items available from stalls', () => {
     const sold = new Set(STALLS.flatMap((def) => def.items ?? []));
-    for (const def of Object.values(SHOP_ITEMS))
-      if (def.id !== ShopItem.None) expect(sold.has(def.id), def.name).toBe(true);
+    for (const def of Object.values(SHOP_ITEMS)) {
+      if (def.id === ShopItem.None) continue;
+      const photo = def.id === ShopItem.OnRidePhoto || def.id === ShopItem.DeluxeRidePhoto;
+      expect(sold.has(def.id), def.name).toBe(!photo);
+    }
   });
 
   it('names every stall uniquely, so each has its own sprite key', () => {

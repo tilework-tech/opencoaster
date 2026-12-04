@@ -86,6 +86,7 @@ export const TRANSPORT_RIDES = {
     4,
     [270, 70, 30],
     { allowedPieces: [PieceId.liftPlatform], driveSpeedQ8: 580, course: 'lift' },
+    40,
     {
       modes: [modeDef(RideMode.StationToStation, 'Vertical shuttle')],
       clearance: LIFT_RISE_WORLD + Z_STEP,
@@ -99,6 +100,7 @@ export const TRANSPORT_RIDES = {
     2,
     [335, 115, 50],
     { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 690 },
+    45,
   ),
   [RideType.HangingTramway]: districtTrackRide(
     RideType.HangingTramway,
@@ -108,6 +110,7 @@ export const TRANSPORT_RIDES = {
     8,
     [400, 115, 55],
     { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 980 },
+    60,
     { breakdowns: DOORED_TRANSPORT_BREAKDOWNS },
   ),
 } satisfies Partial<Record<RideType, RideTypeDef>>;
