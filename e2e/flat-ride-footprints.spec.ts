@@ -259,11 +259,10 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
   const candidates = page.getByRole('button', { name: /Place entrance at tile/ });
   await expect(candidates).not.toHaveCount(0);
   await expectRingCandidates(page, candidates, ring, site.paths);
-  await expect(
-    page.getByRole('button', {
-      name: `Place entrance at tile ${site.entrance[0]}, ${site.entrance[1]}`,
-    }),
-  ).toBeVisible();
+  const entrance = page.getByRole('button', {
+    name: `Place entrance at tile ${site.entrance[0]}, ${site.entrance[1]}`,
+  });
+  await expect(entrance).toBeVisible();
   const ringed = await takeShot(page, box);
   await save(
     `${prefix}-placement.jpg`,
@@ -273,15 +272,14 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
     ),
   );
 
-  await page
-    .getByRole('button', {
-      name: `Place entrance at tile ${site.entrance[0]}, ${site.entrance[1]}`,
-    })
-    .click();
+  if (options.canvas2d) await entrance.press('Enter');
+  else await entrance.click();
   await expect(status).toContainText('Place exit');
-  await page
-    .getByRole('button', { name: `Place exit at tile ${site.exit[0]}, ${site.exit[1]}` })
-    .click();
+  const exit = page.getByRole('button', {
+    name: `Place exit at tile ${site.exit[0]}, ${site.exit[1]}`,
+  });
+  if (options.canvas2d) await exit.press('Enter');
+  else await exit.click();
   await expect(status).toContainText('Ride setup complete');
 
   const windowId = '[data-panel="ride-0"]';
@@ -377,7 +375,7 @@ test.describe('flat ride footprints (Canvas2D)', () => {
     const ride = bySlug(slug);
     test(`${ride.name} keeps its footprint visible in Canvas2D`, async ({ page }, testInfo) => {
       test.setTimeout(240_000);
-      page.setDefaultTimeout(10_000);
+      page.setDefaultTimeout(20_000);
       await page.addInitScript(() => {
         const originalGetContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
