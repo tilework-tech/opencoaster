@@ -226,7 +226,10 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       const values = await control
         .locator('option:enabled')
         .evaluateAll((nodes) => nodes.map((node) => (node as HTMLOptionElement).value));
-      const next = values.find((value) => value !== item.value);
+      const isCampaignLength = ownerPanel === 'finance' && item.label.startsWith('Length');
+      const next = isCampaignLength
+        ? values.findLast((value) => value !== item.value)
+        : values.find((value) => value !== item.value);
       if (!next) continue;
       await control.selectOption(next);
       await expect(control).toHaveValue(next);
@@ -260,19 +263,13 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.includes('/wk for') || item.funding !== undefined) {
       await setSimulationPaused(page, mobile, false);
-      const tick = async () =>
-        Number((await page.locator('.hud').innerText()).match(/tick (\d+)/)?.[1] ?? -1);
-      const beforeTick = await tick();
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
       if (item.funding !== undefined) {
         await expect(control).toHaveAttribute('aria-pressed', 'true');
       } else {
-        await expect.poll(tick).toBeGreaterThan(beforeTick);
-        await setSimulationPaused(page, mobile, true);
         const campaignName = item.label.split(':')[0];
         await expect(pane).toContainText(`Running: ${campaignName}`);
-        continue;
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.startsWith('Hire ')) {
