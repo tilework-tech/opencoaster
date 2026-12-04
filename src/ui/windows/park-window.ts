@@ -8,6 +8,7 @@ import type { Stats } from '../../worker/protocol';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, gauge, setText, statRow } from '../dom';
 import { drawChart, formatMoney } from '../format';
+import { icon } from '../icons';
 import { objectiveLines } from '../objective';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
@@ -36,7 +37,7 @@ export function formatParkDate(tick: number): string {
   return `${date.monthName} ${date.day}, Year ${date.year}`;
 }
 
-/** Park window: entrance, rating, guest graph, admission pricing, statistics and objective. */
+/** Displays park information, admission settings, objectives and awards. */
 export function openParkWindow(ctx: UiContext): WindowController {
   const { window: win, created } = ctx.windows.open({
     id: 'park',
@@ -87,7 +88,11 @@ export function openParkWindow(ctx: UiContext): WindowController {
     litter: statRow('Litter on paths'),
   };
   const objective = element('pre', 'ui-pre');
-  const awards = element('pre', 'ui-pre');
+  const awards = element('ul', 'park-awards');
+  awards.setAttribute('role', 'list');
+  awards.hidden = true;
+  const noAwards = element('p', 'ui-help', 'No active awards.');
+  let awardsKey = '';
 
   if (created) {
     win.pane('entrance').append(
@@ -118,9 +123,7 @@ export function openParkWindow(ctx: UiContext): WindowController {
       .pane('stats')
       .append(stats.date.row, stats.tick.row, stats.rides.row, stats.staff.row, stats.litter.row);
     win.pane('objective').append(objective);
-    win
-      .pane('awards')
-      .append(element('p', 'ui-help', 'Current park awards and their remaining duration.'), awards);
+    win.pane('awards').append(noAwards, awards);
   }
   return {
     update(snapshot: Snapshot | null, simStats: Stats | null) {
@@ -165,12 +168,44 @@ export function openParkWindow(ctx: UiContext): WindowController {
       );
       const currentAwards = snapshot.activeAwards
         .filter((award) => award.expiresTick > snapshot.tick)
-        .map((award) => {
-          const name = AWARDS[award.awardId]?.name ?? `Award ${award.awardId}`;
-          const months = Math.ceil((award.expiresTick - snapshot.tick) / TICKS_PER_MONTH);
-          return `${name} · ${months} month${months === 1 ? '' : 's'} remaining`;
+        .map(({ awardId, expiresTick }) => ({
+          awardId,
+          months: Math.ceil((expiresTick - snapshot.tick) / TICKS_PER_MONTH),
+        }));
+      const currentKey = currentAwards
+        .map(({ awardId, months }) => `${awardId}:${months}`)
+        .join(',');
+      if (currentKey !== awardsKey) {
+        awardsKey = currentKey;
+        const badges = currentAwards.map(({ awardId, months }) => {
+          const award = AWARDS[awardId];
+          const badge = element('li', 'park-award');
+          const details = element('div');
+          details.append(
+            element('strong', undefined, award?.name ?? `Award ${awardId}`),
+            element(
+              'div',
+              'park-award-duration',
+              `${months} month${months === 1 ? '' : 's'} remaining`,
+            ),
+          );
+          if (award) {
+            badge.dataset.effect = award.positive ? 'boost' : 'penalty';
+            details.append(
+              element(
+                'div',
+                'park-award-effect',
+                award.positive ? 'Boosts guest arrivals' : 'Reduces guest arrivals',
+              ),
+            );
+          }
+          badge.append(icon('award', 16), details);
+          return badge;
         });
-      setText(awards, currentAwards.length ? currentAwards.join('\n') : 'No active awards.');
+        awards.replaceChildren(...badges);
+        awards.hidden = badges.length === 0;
+        noAwards.hidden = badges.length !== 0;
+      }
     },
   };
 }

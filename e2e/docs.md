@@ -68,6 +68,7 @@ Path: @/e2e
 - [mobile-runtime.spec.ts](mobile-runtime.spec.ts) checks the manifest, service-worker control, and that the app can reload offline and start a progressing sandbox simulation. It disables Chromium's HTTP cache before taking the browser offline, so the reload exercises the service-worker cache.
 - [deferred-ui.spec.ts](deferred-ui.spec.ts) covers worker inspection and orders, patrol editing, Options categories, desktop resizing, Ctrl+S screenshot download, and the classic scenario selector tabs, preview and objective. Mobile guest/path coverage checks guest details, queue/slope/removal controls including touch-and-hold removal, and 44 px targets.
 - [message-controls.spec.ts](message-controls.spec.ts) runs on desktop and emulated Pixel 8. It creates guest milestone messages through the Options UI, checks ticker X and Q dismissal plus phone swipe, opens Recent Messages and clears it, then disables Guest milestones through Options > Messages and verifies the setting suppresses the next event. It also checks the Controls description and that unavailable Marketing and Research categories are not offered.
+- [park-awards.spec.ts](park-awards.spec.ts) imports a qualifying reserve shortly before the monthly evaluation. It checks the award badge and remaining term in Park Info and the announcement in Recent Messages.
 - When enabled with `E2E_RUN_YEAR=1`, the final stage runs at 4× speed until the year-one outcome dialog appears and captures whether the objective was met or missed.
 
 ### Things to Know

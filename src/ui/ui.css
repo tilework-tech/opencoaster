@@ -463,6 +463,40 @@
   font-size: 12px;
   line-height: 1.4;
 }
+.park-awards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.park-award {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid #a09673;
+  border-inline-start-width: 3px;
+  background: #f1e8ca;
+  color: var(--ink);
+}
+.park-award + .park-award {
+  margin-top: 5px;
+}
+.park-award[data-effect='boost'] {
+  border-inline-start-color: #527237;
+}
+.park-award[data-effect='penalty'] {
+  border-inline-start-color: #a24933;
+  background: #f3e0d1;
+}
+.park-award .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.park-award-duration,
+.park-award-effect {
+  font-size: 12px;
+  line-height: 1.4;
+}
 .campaign-list {
   display: flex;
   flex-direction: column;

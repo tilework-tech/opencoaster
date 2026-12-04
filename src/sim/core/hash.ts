@@ -94,6 +94,7 @@ export function hashWorld(world: World): number {
     mix(item.positive ? 1 : 0);
     for (let i = 0; i < item.text.length; i++) mix(item.text.charCodeAt(i));
   }
+  if (e.lastAnimalEscapeTick !== undefined) mix(e.lastAnimalEscapeTick);
   const r = world.research;
   for (const v of [r.funding, r.enabledCategoryMask, r.currentIndex, r.progress, r.unlocked.size]) {
     mix(v);
