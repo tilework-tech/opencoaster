@@ -3,11 +3,34 @@ import type { Rotation } from './projection';
 import { BALLOON_RELEASE_STRIDE, BALLOON_RELEASE_TICKS } from '../sim/guests/balloon-releases';
 import { Z_STEP } from '../sim/core/constants';
 import type { SnapshotLayer } from '../worker/snapshot';
+import { staffRowCostume } from '../worker/snapshot';
+import { EntertainerCostume, isEntertainerCostume, StaffKind } from '../sim/staff/staff-store';
 import { PATH_SURFACE_Z } from './ground-anchor';
 
-export function peopleSpriteKey(kind: number, direction: number, rotation: Rotation): string {
+export function peopleSpriteKey(
+  kind: number,
+  direction: number,
+  rotation: Rotation,
+  costume: number = EntertainerCostume.Classic,
+): string {
   const view = rotateDirection(direction, rotation);
+  if (
+    kind === StaffKind.Entertainer &&
+    costume !== EntertainerCostume.Classic &&
+    isEntertainerCostume(costume)
+  )
+    return `people/staff/${kind}/costume-${costume}/direction-${view}`;
   return `people/staff/${kind}/direction-${view}`;
+}
+
+/** Staff rows pack role, facing and costume in the fourth render value. */
+export function staffRowSpriteKey(metadata: number, rotation: Rotation): string {
+  return peopleSpriteKey(
+    metadata & 0xff,
+    (metadata >>> 8) & 3,
+    rotation,
+    staffRowCostume(metadata),
+  );
 }
 
 export function walkingFrame(tick: number): number {

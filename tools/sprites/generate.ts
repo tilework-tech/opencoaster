@@ -46,7 +46,15 @@ import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
 import { shrubMesh } from './models/shrub';
 import { wallMesh, zooWallMesh } from './models/walls';
 import { animalSprites } from './models/animals';
-import { benchSitterMesh, carriedItemMesh, personMesh, seatedRiderMesh } from './models/people';
+import {
+  benchSitterMesh,
+  carriedItemMesh,
+  entertainerMesh,
+  personMesh,
+  seatedRiderMesh,
+} from './models/people';
+import { peopleSpriteKey } from '../../src/render/people-art';
+import { EntertainerCostume, StaffKind } from '../../src/sim/staff/staff-store';
 import { rideMesh as transportRideMesh } from './models/ride-model';
 import {
   benchMesh,
@@ -56,6 +64,7 @@ import {
   brokenLampMesh,
   lampMesh,
   shelterMesh,
+  queueTvMesh,
 } from './models/path-additions';
 import {
   bowlMesh,
@@ -499,6 +508,7 @@ function pathAdditionSprites(): SpriteDef[] {
     ['scenery/bench', benchMesh, false],
     ['scenery/bin', binMesh, false],
     ['scenery/lamp', lampMesh, false],
+    ['scenery/queue-tv', queueTvMesh, false],
     ['scenery/bench-broken', brokenBenchMesh, false],
     ['scenery/bin-broken', brokenBinMesh, false],
     ['scenery/lamp-broken', brokenLampMesh, false],
@@ -594,6 +604,17 @@ function peopleSprites(): SpriteDef[] {
         ),
         footprint: ONE_TILE,
       });
+  for (let costume = EntertainerCostume.Panda; costume <= EntertainerCostume.Pirate; costume++) {
+    for (let direction = 0; direction < 4; direction++) {
+      out.push({
+        key: peopleSpriteKey(StaffKind.Entertainer, direction, 0, costume),
+        frames: Array.from({ length: 4 }, (_, frame) =>
+          renderMesh(entertainerMesh(costume, direction, frame)),
+        ),
+        footprint: ONE_TILE,
+      });
+    }
+  }
   return out;
 }
 

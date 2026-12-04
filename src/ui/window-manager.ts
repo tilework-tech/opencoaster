@@ -1,7 +1,8 @@
-import { element, iconButton } from './dom';
+import { button, element, iconButton } from './dom';
 import type { IconName } from './icons';
 import {
   MOBILE_QUERY,
+  MIN_WINDOW_HEIGHT,
   cascadePosition,
   clampPosition,
   overlaps,
@@ -24,6 +25,7 @@ export interface TabSpec {
   id: string;
   label: string;
   icon?: IconName;
+  textOnly?: boolean;
 }
 
 export interface WindowSpec {
@@ -96,7 +98,7 @@ export class UiWindow {
         );
         this.root.style.setProperty(
           '--h',
-          `${Math.min(manager.bottom - rect.top - 4, Math.max(160, rect.height + next.clientY - event.clientY))}px`,
+          `${Math.min(manager.bottom - rect.top - 4, Math.max(MIN_WINDOW_HEIGHT, rect.height + next.clientY - event.clientY))}px`,
         );
       };
       const end = (): void => {
@@ -114,16 +116,14 @@ export class UiWindow {
       const strip = element('div', 'ui-tabs');
       strip.setAttribute('role', 'tablist');
       for (const tab of spec.tabs) {
-        const button = iconButton(
-          tab.icon ?? 'info',
-          tab.label,
-          () => this.showTab(tab.id),
-          'ui-tab',
-        );
-        button.setAttribute('role', 'tab');
-        button.dataset.tab = tab.id;
-        this.tabButtons.set(tab.id, button);
-        strip.append(button);
+        const select = () => this.showTab(tab.id);
+        const control = tab.textOnly
+          ? button(tab.label, select, 'ui-tab ui-tab-text')
+          : iconButton(tab.icon ?? 'info', tab.label, select, 'ui-tab');
+        control.setAttribute('role', 'tab');
+        control.dataset.tab = tab.id;
+        this.tabButtons.set(tab.id, control);
+        strip.append(control);
         const pane = element('div', 'ui-pane');
         pane.dataset.tab = tab.id;
         pane.setAttribute('role', 'tabpanel');
@@ -264,7 +264,14 @@ export class WindowManager {
       this.measureDesktopArea();
       win.root.style.removeProperty('--open-height');
       const bounds = win.root.getBoundingClientRect();
-      const size = { width: bounds.width || spec.width || 340, height: bounds.height || 260 };
+      const minimumSpace =
+        Number.parseFloat(getComputedStyle(win.root).getPropertyValue('--window-min-space')) ||
+        MIN_WINDOW_HEIGHT;
+      const size = {
+        width: bounds.width || spec.width || 340,
+        // The vertical CSS clamp reserves space for each pane to grow after opening.
+        height: Math.max(bounds.height || 260, minimumSpace),
+      };
       const occupied: WindowBounds[] = [];
       const titles: WindowBounds[] = [];
       for (const other of this.windows.values()) {

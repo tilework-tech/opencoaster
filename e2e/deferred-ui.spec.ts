@@ -21,6 +21,7 @@ test('management windows, desktop resizing, options and screenshot shortcut', as
   const toolbar = page.locator('.game-toolbar');
   await toolbar.getByRole('button', { name: 'Staff', exact: true }).click();
   const staff = page.locator('[data-panel="staff"]');
+  await staff.getByRole('tab', { name: 'Handymen', exact: true }).click();
   await staff.getByRole('button', { name: 'Hire Handyman' }).click();
   const mechanicsTab = staff.getByRole('tab', { name: 'Mechanics' });
   await mechanicsTab.click();

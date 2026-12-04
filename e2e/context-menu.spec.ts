@@ -140,6 +140,7 @@ test.describe('map right-click', () => {
     const toolbar = page.locator('.game-toolbar');
     await toolbar.getByRole('button', { name: 'Staff', exact: true }).click();
     const staff = page.locator('[data-panel="staff"]');
+    await staff.getByRole('tab', { name: 'Handymen', exact: true }).click();
     await staff.getByRole('button', { name: 'Hire Handyman' }).click();
     await staff.getByRole('button', { name: /Open Handyman .* details/ }).click();
     const worker = page.locator('[data-panel^="worker-"]');

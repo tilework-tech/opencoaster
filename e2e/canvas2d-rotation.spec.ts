@@ -30,7 +30,7 @@ test('Canvas2D survives staff hires, two full view rotations and zoom changes wi
   for (const [tab, role] of [
     ['Handymen', 'Handyman'],
     ['Mechanics', 'Mechanic'],
-    ['Security guards', 'Security'],
+    ['Security', 'Security'],
     ['Entertainers', 'Entertainer'],
   ]) {
     await staff.getByRole('tab', { name: tab }).click();

@@ -1,6 +1,11 @@
 import { rideFootprintContains } from '../sim/rides/ride-footprint';
 import { RIDE_CATALOG, type RideType } from '../sim/rides/ride-types';
-import { PathFlag, PATH_ADDITION_BROKEN } from '../sim/map/tile-map';
+import {
+  hasPathAddition,
+  PathFlag,
+  PATH_ADDITION_BROKEN,
+  PATH_QUEUE_TV,
+} from '../sim/map/tile-map';
 import { type SceneryItem, SCENERY_BY_ID, isWallScenery } from '../sim/map/scenery';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import {
@@ -15,7 +20,7 @@ import {
 } from '../worker/snapshot';
 import { animalSpecies, animalSprite } from '../render/animal-art';
 import { anchorKey } from '../render/depth-key';
-import { peopleSpriteKey } from '../render/people-art';
+import { staffRowSpriteKey, walkingFrame } from '../render/people-art';
 import { CoasterScene } from '../render/coaster-scene';
 import type { CoasterPart } from '../render/coaster-scene';
 import { RideCellScene, isSlicedRide } from '../render/ride-scene';
@@ -344,10 +349,9 @@ export function buildObjectPickTargets(
       const tileY = Math.floor(y / TILE_UNITS);
       const id = snapshot.staffIds[i]!;
       const kind = metadata & 0xff;
-      const direction = (metadata >>> 8) & 3;
-      const key = `${peopleSpriteKey(kind, direction, camera.rotation)}#0`;
+      const key = staffRowSpriteKey(metadata, camera.rotation);
       add(
-        key,
+        `${key}#${walkingFrame(snapshot.tick)}`,
         x,
         y,
         z,
@@ -358,7 +362,7 @@ export function buildObjectPickTargets(
         depth(tileX, tileY, z / Z_STEP),
         { personId: id },
       );
-      if (!atlas.resolve(key.split('#')[0]!))
+      if (!atlas.resolve(key))
         add(
           `people/staff-costumes#${kind * 4}`,
           x,
@@ -444,22 +448,23 @@ export function buildObjectPickTargets(
     const y = paths[o + 1]!;
     const flags = paths[o + 3]!;
     const data = paths[o + 4]!;
-    const addition = flags & (PathFlag.Bin | PathFlag.Bench | PathFlag.Shelter | PathFlag.Lamp);
-    if (!addition) continue;
+    if (!hasPathAddition(flags, data)) continue;
     const name =
-      flags & PathFlag.Bin
-        ? 'Bin'
-        : flags & PathFlag.Bench
-          ? 'Bench'
-          : flags & PathFlag.Shelter
-            ? 'Shelter'
-            : 'Lamp';
+      data & PATH_QUEUE_TV
+        ? 'Queue-Line TV'
+        : flags & PathFlag.Bin
+          ? 'Bin'
+          : flags & PathFlag.Bench
+            ? 'Bench'
+            : flags & PathFlag.Shelter
+              ? 'Shelter'
+              : 'Lamp';
     const broken = (data & PATH_ADDITION_BROKEN) !== 0;
-    const placements = pathAdditionPlacements(flags, paths[o + 2]!);
+    const placements = pathAdditionPlacements(flags, paths[o + 2]!, data);
     for (const placement of placements) {
       const view = (placement.edge + camera.rotation) & 3;
       const key = pathAdditionSpriteName(flags, view, data);
-      const box = pathAdditionBox(flags, view);
+      const box = pathAdditionBox(flags, view, data);
       add(
         key,
         x * TILE_UNITS + 128 + placement.x,

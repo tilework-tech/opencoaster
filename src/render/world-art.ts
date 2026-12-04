@@ -15,7 +15,12 @@ import { DEFAULT_MAZE_SIZE, isValidMazeSize } from '../sim/rides/maze-size';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RidePhase } from '../sim/rides/ride-store';
 import { stationStyle } from '../sim/rides/station-styles';
-import { PathFlag, PATH_ADDITION_BROKEN, SLOPE_DIR_SHIFT } from '../sim/map/tile-map';
+import {
+  PathFlag,
+  PATH_ADDITION_BROKEN,
+  PATH_QUEUE_TV,
+  SLOPE_DIR_SHIFT,
+} from '../sim/map/tile-map';
 import { sceneryFootprint } from '../sim/map/scenery';
 import type { SceneryDefinition } from '../sim/map/scenery';
 import type { MapData } from './renderer';
@@ -418,6 +423,7 @@ export function flowerBedSpriteName(x: number, y: number, rotation: number, slop
 
 export function pathAdditionSpriteName(flags: number, rotation: number, data: number): string {
   const view = Number.isInteger(rotation) && rotation >= 0 && rotation <= 3 ? rotation : 0;
+  if (data & PATH_QUEUE_TV) return `scenery/queue-tv/view-${view}`;
   if (flags & PathFlag.Shelter) return `scenery/shelter/view-${view}`;
   if (flags & PathFlag.Bench)
     return data & PATH_ADDITION_BROKEN
@@ -432,6 +438,18 @@ export function pathAdditionSpriteName(flags: number, rotation: number, data: nu
       ? `scenery/lamp-broken/view-${view}`
       : `scenery/lamp/view-${view}`;
   return '';
+}
+
+/** Stand and screen used until the world atlas is available. The anchor sits on the path. */
+export function drawQueueTvFallback(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.fillStyle = '#414c56';
+  ctx.fillRect(x - 4, y - 2, 8, 2);
+  ctx.fillRect(x - 1, y - 15, 2, 14);
+  ctx.fillRect(x - 7, y - 27, 14, 13);
+  ctx.fillStyle = '#9acbda';
+  ctx.fillRect(x - 5, y - 25, 10, 8);
+  ctx.fillStyle = '#627fa0';
+  ctx.fillRect(x - 4, y - 20, 5, 2);
 }
 
 export const LITTER_SPRITE_NAMES = [

@@ -95,6 +95,14 @@ export const enum PathFlag {
   Shelter = 0x4000,
   Lamp = 0x8000,
 }
+export const PATH_ADDITION_FLAGS = PathFlag.Bin | PathFlag.Bench | PathFlag.Shelter | PathFlag.Lamp;
+/** A Queue-Line TV is stored in the path payload because every flag bit is already occupied. */
+export const PATH_QUEUE_TV = 0x8000;
+
+export function hasPathAddition(flags: number, data: number): boolean {
+  return (flags & PATH_ADDITION_FLAGS) !== 0 || (data & PATH_QUEUE_TV) !== 0;
+}
+
 /** High payload bit marks a broken path addition without destroying its contents. */
 export const PATH_ADDITION_BROKEN = 0x40000000;
 /** `elData` marks on the path tile that is a ride's entrance; set and cleared by the ride queue sync. */
@@ -163,7 +171,7 @@ export function markPathElementBroken(map: TileMap, element: number): void {
 
 export function repairPathElement(map: TileMap, element: number): void {
   if (element < 0 || !isPathElementBroken(map, element)) return;
-  map.elData[element] &= PATH_KEPT_BITS;
+  map.elData[element] &= PATH_KEPT_BITS | PATH_QUEUE_TV;
   map.revision++;
 }
 export const SLOPE_DIR_SHIFT = 10;

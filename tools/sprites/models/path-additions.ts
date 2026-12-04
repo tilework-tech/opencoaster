@@ -9,6 +9,8 @@ const YELLOW = material(ramp('yellow'));
 const STEEL = material(ramp('steel'));
 const GREEN = material(ramp('green'));
 const GLASS = material(ramp('glass'));
+const TV_CASING = material(ramp('asphalt'));
+const TV_SCREEN = material(ramp('foam'), { fixedLevel: 3 });
 
 export function shelterMesh(): Mesh {
   return [
@@ -136,5 +138,19 @@ export function brokenLampMesh(): Mesh {
     ...box([-0.04, -0.04, 0.43], [0.04, 0.04, 0.45], STEEL),
     ...box([-0.032, -0.032, 0.45], [0.032, 0.032, 0.5], GLASS),
     ...box([-0.045, -0.045, 0.5], [0.0, 0.045, LAMP_TOP_Z], RED),
+  ];
+}
+
+/** A two-sided display keeps the queue in view from either direction. */
+export function queueTvMesh(): Mesh {
+  return [
+    ...cylinder(0, 0, 0, 0.035, 0.043, 0.041, 8, STEEL),
+    ...cylinder(0, 0, 0.035, 0.39, 0.017, 0.017, 8, STEEL),
+    ...box([-0.052, -0.118, 0.35], [0.052, 0.118, 0.53], TV_CASING),
+    ...box([-0.056, -0.094, 0.38], [-0.052, 0.094, 0.505], TV_SCREEN),
+    ...box([0.052, -0.094, 0.38], [0.056, 0.094, 0.505], TV_SCREEN),
+    ...box([-0.058, -0.067, 0.39], [-0.056, -0.008, 0.43], GLASS),
+    ...box([0.056, 0.008, 0.39], [0.058, 0.067, 0.43], GLASS),
+    ...box([-0.042, -0.11, 0.53], [0.042, 0.11, 0.55], STEEL),
   ];
 }

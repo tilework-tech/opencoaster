@@ -24,7 +24,7 @@ import { triggerRideBreakdown } from '../rides/ride-maintenance';
 import { RideResult } from '../rides/ride-results';
 import { RidePhase, RideState } from '../rides/ride-store';
 import { RideType } from '../rides/ride-types';
-import { setStaffOrder, spawnStaff, StaffKind } from './staff-store';
+import { setStaffOrder, spawnStaff, StaffKind, StaffTask } from './staff-store';
 
 const center = (tile: number) => tile * TILE_UNITS + TILE_UNITS / 2;
 
@@ -58,7 +58,10 @@ describe('Call Mechanic', () => {
     sim.enqueue({ type: 'callRideMechanic', rideId });
     sim.step();
     const restored = new Simulation(deserialize(serialize(world)));
-    for (let i = 0; i < 750; i++) restored.step();
+    run(restored, 16);
+    const mechanicId = world.staff.slotToId[nearby];
+    expect(restored.world.staffTasks[mechanicId]).toBe(StaffTask.InspectingRide);
+    run(restored, 734);
 
     expect(restored.world.staff.cols.ridesInspected[nearby]).toBe(1);
     for (const other of [far, disabled, disconnected])

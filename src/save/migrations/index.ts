@@ -32,6 +32,7 @@ import { parkHistoryMigration } from './v50-park-history';
 import { zooRecaptureMigration } from './v51-zoo-recapture';
 import { marketingMigration } from './v52-marketing';
 import { rideOperationsMigration } from './v53-ride-operations';
+import { staffCostumeMigration } from './v54-staff-costumes';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -73,6 +74,7 @@ const migrations: readonly SaveMigration[] = [
   zooRecaptureMigration,
   marketingMigration,
   rideOperationsMigration,
+  staffCostumeMigration,
 ];
 
 export const SAVE_VERSION = Math.max(

@@ -77,9 +77,12 @@ export function handlePathAdditionTool(deps: ToolHandlerDependencies, x: number,
         ? PathAddition.Bench
         : tool === 'shelter'
           ? PathAddition.Shelter
-          : PathAddition.Lamp;
+          : tool === 'queue-tv'
+            ? PathAddition.QueueTv
+            : PathAddition.Lamp;
   deps.sim.command({ type: 'setPathAddition', x, y, addition });
-  deps.gameUi.setToolStatus(`${tool} placement requested at ${x}, ${y}.`);
+  const label = tool === 'queue-tv' ? 'Queue-Line TV' : tool;
+  deps.gameUi.setToolStatus(`${label} placement requested at ${x}, ${y}.`);
 }
 
 export function handleFlowerbedTool(

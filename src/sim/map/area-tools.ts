@@ -4,7 +4,8 @@ import {
   MAX_HEIGHT,
   OWNED,
   PATH_KEPT_BITS,
-  PathFlag,
+  PATH_ADDITION_FLAGS,
+  hasPathAddition,
   WATER_TILE_ACTION_COST_CENTS,
 } from './tile-map';
 import type { TileMap } from './tile-map';
@@ -12,8 +13,6 @@ import { capBreachTile, LandResult, ownedSelection, structureConflict } from './
 import { isRideOnlyScenery, isTreeScenery, sceneryObjectCells, SCENERY_BY_ID } from './scenery';
 import { landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import type { SceneryItem } from './scenery';
-
-const PATH_ADDITIONS = PathFlag.Bin | PathFlag.Bench | PathFlag.Shelter | PathFlag.Lamp;
 
 /** Top-left tile and size of the square an area tool acts on. */
 export interface AreaSquare {
@@ -77,7 +76,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
         scenery.set(anchor, cells);
         costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
         for (const [memberTile] of cells) tiles.add(memberTile);
-      } else if (m.elType[e] === ElementType.Path && (m.elFlags[e] & PATH_ADDITIONS) !== 0) {
+      } else if (m.elType[e] === ElementType.Path && hasPathAddition(m.elFlags[e], m.elData[e])) {
         paths.push(e);
         tiles.add(tile);
       }
@@ -98,7 +97,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     return { ...plan, result: LandResult.InsufficientFunds };
   if (!commit) return plan;
   for (const e of paths) {
-    m.elFlags[e] &= ~PATH_ADDITIONS;
+    m.elFlags[e] &= ~PATH_ADDITION_FLAGS;
     m.elData[e] &= PATH_KEPT_BITS;
   }
   for (const cells of scenery.values()) for (const [tile, e] of cells) m.removeElement(tile, e);

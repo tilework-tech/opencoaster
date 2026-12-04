@@ -2,6 +2,7 @@ import { MultiplayerRoom } from '../../multiplayer/room';
 import { MultiplayerModal } from '../../ui/multiplayer-modal';
 import { undergroundTile } from '../../sim/track/clearance';
 import { SimClient } from '../../worker/sim-client';
+import { SNAPSHOT_STRIDE } from '../../worker/snapshot';
 import { showsLandOverlay } from '../tools/land-overlay';
 import { createRenderer } from '../../render/create-renderer';
 import { spritePages } from '../../render/sprite-pages';
@@ -44,7 +45,7 @@ import { ScenarioStatus } from '../../sim/scenario/scenario';
 import { createSaveLoadController, openSlotStore, readScenarioProgress } from '../save-load';
 import { registerPwa } from '../../pwa/register';
 import { capDevicePixelRatio, rotateCameraAtCenter } from '../../input/camera-controls';
-import { centreOnTile, connectCameraInput } from '../input';
+import { centreOnPosition, centreOnTile, connectCameraInput } from '../input';
 import { AudioEngine } from '../../audio/audio';
 import { createToolController } from '../tools';
 import { BuildHoverFeedback, buildHoverGhost } from '../tools/build-hover-feedback';
@@ -270,6 +271,17 @@ export async function bootstrap(): Promise<void> {
     },
     locate(x, y) {
       centreOnTile(x, y, sim, camera);
+    },
+    locateStaff(staffId) {
+      const snapshot = sim.latest;
+      if (!snapshot) return;
+      for (let slot = 0; slot < snapshot.staff.count; slot++) {
+        if (snapshot.staffIds[slot] !== staffId) continue;
+        const offset = slot * SNAPSHOT_STRIDE;
+        const position = snapshot.staff.data;
+        centreOnPosition(position[offset], position[offset + 1], position[offset + 2], sim, camera);
+        return;
+      }
     },
     chooseRideType(type) {
       rideSetupState.current.chooseRideType(type);
@@ -835,7 +847,8 @@ export async function bootstrap(): Promise<void> {
       (selectedTool === 'bench' ||
         selectedTool === 'bin' ||
         selectedTool === 'lamp' ||
-        selectedTool === 'shelter')
+        selectedTool === 'shelter' ||
+        selectedTool === 'queue-tv')
     )
       spriteGhosts.push(
         ...pathAdditionPreviewGhosts(

@@ -2,6 +2,7 @@ import { isValidMazeSize } from '../sim/rides/maze-size';
 import type { Command } from '../sim/core/commands';
 import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../sim/map/land';
 import { LandAction } from '../sim/map/land-tool';
+import { PathAddition } from '../sim/map/paths';
 import { PATH_RAILINGS, PATH_STYLES } from '../sim/map/styles';
 import { isWallScenery, SCENERY_BY_ID, SCENERY_SIGN_LENGTH } from '../sim/map/scenery';
 import { canBrushScenery, MAX_SCENERY_BRUSH_TILES } from '../sim/map/scenery-brush';
@@ -15,7 +16,7 @@ import { MAX_TRACK_RIDES } from '../sim/track/track-store';
 import { PIECES_BY_ID } from '../sim/track/catalog';
 import { PieceMode } from '../sim/track/track-types';
 import { isRideMusicStyle } from '../sim/rides/ride-music';
-import { isStaffKind, isStaffOrderId } from '../sim/staff/staff-store';
+import { isEntertainerCostume, isStaffKind, isStaffOrderId } from '../sim/staff/staff-store';
 import { isZooAction } from '../sim/zoo/commands';
 import type { GameInput, PreviewRequest } from '../worker/protocol';
 
@@ -157,7 +158,9 @@ function allowed(command: Record<string, unknown>): boolean {
     case 'removePath':
       return position(command) && optional(z, elementHeight);
     case 'setPathAddition':
-      return position(command) && integer(command.addition, 0, 4);
+      return (
+        position(command) && integer(command.addition, PathAddition.None, PathAddition.QueueTv)
+      );
     case 'placeScenery':
       return isSceneryPlacement(command);
     case 'sceneryBrush':
@@ -253,6 +256,8 @@ function allowed(command: Record<string, unknown>): boolean {
       return integer(staffId);
     case 'renameStaff':
       return integer(staffId) && typeof command.name === 'string' && command.name.length <= 64;
+    case 'setStaffCostume':
+      return integer(staffId) && isEntertainerCostume(command.costume);
     case 'setStaffOrder':
       return integer(staffId) && isStaffOrderId(command.order) && bool(command.enabled);
     case 'setStaffPatrolTile':

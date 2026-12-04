@@ -17,7 +17,13 @@ import { TILE_H, TILE_W, Z_PIXELS, project, unrotateTile, viewSize } from './pro
 import { SNAPSHOT_STRIDE, guestRowDrawnItems, isRidingGuestRow } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
-import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
+import {
+  hasPathAddition,
+  PathFlag,
+  PATH_QUEUE_TV,
+  SALE_LAND,
+  SALE_RIGHTS,
+} from '../sim/map/tile-map';
 import { SCENERY_BY_ID, SceneryCategory } from '../sim/map/scenery';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
@@ -46,6 +52,7 @@ import {
   pathSupports,
   queueRailSprites,
   pathAdditionSpriteName,
+  drawQueueTvFallback,
   litterSpriteName,
   placedSceneryKey,
   sceneryDepthTile,
@@ -77,7 +84,7 @@ import { animalSprite } from './animal-art';
 import {
   CARRIED_SPRITES,
   forEachReleasedBalloon,
-  peopleSpriteKey,
+  staffRowSpriteKey,
   walkingFrame,
 } from './people-art';
 import { FLOWER_BED } from '../sim/staff/grounds';
@@ -1220,7 +1227,7 @@ export class Canvas2DRenderer implements Renderer {
     view: number,
   ): void {
     const sprite = pathAdditionSpriteName(flags, view, data);
-    const box = pathAdditionBox(flags, view);
+    const box = pathAdditionBox(flags, view, data);
     if (this.atlas && sprite) {
       const drawn =
         flags & PathFlag.Shelter
@@ -1238,7 +1245,9 @@ export class Canvas2DRenderer implements Renderer {
     }
     const x = this.tmp[0];
     const y = this.tmp[1];
-    if (flags & PathFlag.Bin) {
+    if (data & PATH_QUEUE_TV) {
+      drawQueueTvFallback(ctx, x, y);
+    } else if (flags & PathFlag.Bin) {
       ctx.fillStyle = '#547d58';
       ctx.fillRect(
         x - (view & 1 ? 13 : 3),
@@ -1313,7 +1322,7 @@ export class Canvas2DRenderer implements Renderer {
     centerX: number,
     centerY: number,
   ): void {
-    if ((flags & (PathFlag.Bin | PathFlag.Bench | PathFlag.Lamp | PathFlag.Shelter)) === 0) return;
+    if (!hasPathAddition(flags, data)) return;
     if (flags & PathFlag.Shelter) {
       this.anchor(
         centerX,
@@ -1327,7 +1336,7 @@ export class Canvas2DRenderer implements Renderer {
       this.drawPathAddition(ctx, flags, data, cam.rotation);
       return;
     }
-    for (const placement of pathAdditionPlacements(flags, baseHeight)) {
+    for (const placement of pathAdditionPlacements(flags, baseHeight, data)) {
       this.anchor(
         centerX + placement.x,
         centerY + placement.y,
@@ -2081,8 +2090,7 @@ export class Canvas2DRenderer implements Renderer {
         this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
         if (!this.isVisible(t[0]!, t[1]!, cam, Math.max(STAFF_BOX.height, 24))) return;
         const kind = metadata & 0xff;
-        const direction = (metadata >>> 8) & 3;
-        const sprite = `${peopleSpriteKey(kind, direction, cam.rotation)}#${walkingFrame(tick)}`;
+        const sprite = `${staffRowSpriteKey(metadata, cam.rotation)}#${walkingFrame(tick)}`;
         if (!drawAnchoredSprite(ctx, this.atlas!, sprite, t[0]!, t[1]!))
           drawBoxedSprite(
             ctx,

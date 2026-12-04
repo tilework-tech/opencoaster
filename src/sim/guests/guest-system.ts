@@ -2,6 +2,7 @@ import { liftExitPath, liftLandingLevel } from '../rides/special-courses';
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { TILE_UNITS } from '../core/constants';
+import { PATH_QUEUE_TV, PathFlag } from '../map/tile-map';
 import { earn, gateAdmissionCents } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { CAMPAIGNS, ZOO_CAMPAIGN_ID } from '../economy/marketing';
@@ -915,13 +916,41 @@ function queuePatienceLimit(world: World, slot: number): number {
   return QUEUE_PATIENCE_BASE + world.guests.cols.happiness[slot] * QUEUE_PATIENCE_PER_HAPPINESS;
 }
 
-/** Counts a waiting guest's patience; returns true once it has run out. */
-function tickQueuePatience(world: World, slot: number, guestTick: number): boolean {
+/** A TV on this queue tile or across a clear edge at the same path level. */
+function canWatchQueueTv(world: World, slot: number, tile: number): boolean {
+  const { map } = world;
   const g = world.guests.cols;
-  g.patience[slot] = Math.min(0xffff, g.patience[slot] + UPDATE_STRIDE);
+  const path = map.pathElement(tile, -1);
+  if (path < 0 || !(map.elFlags[path] & PathFlag.Queue)) return false;
+  if (map.pathHeightAt(path, g.x[slot], g.y[slot]) !== g.z[slot]) return false;
+  if (map.elData[path] & PATH_QUEUE_TV) return true;
+  for (let dir = 0; dir < 4; dir++) {
+    const other = map.adjoiningPath(tile, path, dir);
+    if (
+      other >= 0 &&
+      map.elData[other] & PATH_QUEUE_TV &&
+      !map.wallAcrossEdge(tile, dir, map.pathEdgeHeight(path, dir))
+    )
+      return true;
+  }
+  return false;
+}
+
+/** Counts a waiting guest's patience; returns true once it has run out. */
+function tickQueuePatience(world: World, slot: number, guestTick: number, tile: number): boolean {
+  const g = world.guests.cols;
+  const watching = tile >= 0 && canWatchQueueTv(world, slot, tile);
+  g.patience[slot] = Math.min(
+    0xffff,
+    g.patience[slot] + (watching ? UPDATE_STRIDE / 2 : UPDATE_STRIDE),
+  );
+  if (watching && guestTick > 0 && guestTick % 512 === 0)
+    recordThought(world, slot, GuestThought.EnjoyedQueueTv);
   if (g.patience[slot] < QUEUE_GRUMBLE_TICKS) return false;
-  recordThought(world, slot, GuestThought.QueuingForAges);
-  if (guestTick > 0 && guestTick % 512 === 0 && g.happiness[slot] > 0) g.happiness[slot]--;
+  if (!watching) recordThought(world, slot, GuestThought.QueuingForAges);
+  const decayInterval = watching ? 1024 : 512;
+  if (guestTick > 0 && guestTick % decayInterval === 0 && g.happiness[slot] > 0)
+    g.happiness[slot]--;
   return g.patience[slot] >= queuePatienceLimit(world, slot);
 }
 
@@ -1049,11 +1078,12 @@ function updateQueuing(world: World, slot: number, guestTick: number): void {
   const map = world.map;
   const inbound = g.targetRide[slot] >= 0;
   const ride = inbound ? targetRideSlot(world, slot) : -1;
-  const gaveUp = inbound && ride >= 0 && tickQueuePatience(world, slot, guestTick);
   const tile = map.index(g.x[slot] >> 8, g.y[slot] >> 8);
   const onLine =
     ride >= 0 && (q.owner[tile] === ride || (tile === q.joinTile[ride] && q.hasQueue[ride] === 1));
-  if (!onLine || world.rides.cols.state[ride] !== RideState.Open || gaveUp) {
+  const activeLine = onLine && world.rides.cols.state[ride] === RideState.Open;
+  const gaveUp = ride >= 0 && tickQueuePatience(world, slot, guestTick, activeLine ? tile : -1);
+  if (!activeLine || gaveUp) {
     if (gaveUp) leaveQueue(world, slot, true);
     else clearDestination(world, slot);
     if (!map.isQueue(tile)) {
@@ -1368,7 +1398,8 @@ function updateGuest(
     if (ride < 0 || world.rides.cols.state[ride] !== RideState.Open) {
       leaveQueue(world, slot, false);
     } else if (hasQueueLine(world, ride)) {
-      if (tickQueuePatience(world, slot, guestTick)) leaveQueue(world, slot, true);
+      const tile = world.map.index(g.x[slot] >> 8, g.y[slot] >> 8);
+      if (tickQueuePatience(world, slot, guestTick, tile)) leaveQueue(world, slot, true);
       else followQueueLine(world, slot, ride);
     } else if (isThrillCategory(rideCategory(world, ride))) {
       g.patience[slot] = Math.min(0xffff, g.patience[slot] + UPDATE_STRIDE);

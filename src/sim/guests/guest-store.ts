@@ -49,6 +49,7 @@ export const enum GuestThought {
   FrightenedByAnimal = 23,
   BoughtRidePhoto = 24,
   SawAnimalPlay = 25,
+  EnjoyedQueueTv = 26,
 }
 
 export const GUEST_ZOO_SCHEMA = {

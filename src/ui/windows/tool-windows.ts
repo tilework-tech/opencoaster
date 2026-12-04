@@ -69,6 +69,13 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       tool: 'lamp',
       help: 'Lamps go on footpath tiles you own.',
     },
+    {
+      id: 'queue-tv',
+      label: 'Queue-Line TVs',
+      icon: 'view',
+      tool: 'queue-tv',
+      help: 'Place on a queue or nearby footpath to keep waiting guests entertained.',
+    },
   ],
 };
 

@@ -280,6 +280,18 @@ export interface SnapshotLayer {
 /** Values published per worker in `Snapshot.staffStats`. */
 export const STAFF_STAT_STRIDE = 9;
 
+const STAFF_TASK_SHIFT = 10;
+
+/** Latest task in a staff row, between the heading and costume. */
+export function staffRowTask(metadata: number): number {
+  return (metadata >>> STAFF_TASK_SHIFT) & 0x3f;
+}
+
+/** Costume in the staff row's original people-state byte. */
+export function staffRowCostume(metadata: number): number {
+  return (metadata >>> 16) & 0xff;
+}
+
 export interface Snapshot {
   tick: number;
   /** Increments for each published snapshot, including paused state changes. */
@@ -804,7 +816,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     out.staff,
     world.staff,
     world.staff.cols.kind,
-    world.staff.cols.state,
+    world.staff.cols.costume,
     (slot) => {
       const staff = world.staff.cols;
       const dx = staff.targetX[slot] - Math.floor(staff.x[slot] / TILE_UNITS);
@@ -813,7 +825,11 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     },
   );
   const staffIdCount = Math.min(world.staff.count, out.staffIds.length);
-  for (let i = 0; i < staffIdCount; i++) out.staffIds[i] = world.staff.slotToId[i];
+  for (let i = 0; i < staffIdCount; i++) {
+    const id = world.staff.slotToId[i];
+    out.staffIds[i] = id;
+    out.staff.data[i * SNAPSHOT_STRIDE + 3] |= world.staffTasks[id] << STAFF_TASK_SHIFT;
+  }
   for (let i = 0; i < staffIdCount; i++) out.patrolAreaIds[i] = world.staff.cols.patrolArea[i]!;
   out.staffOrders.set(world.staff.cols.orderFlags.subarray(0, staffIdCount));
   const staffCols = world.staff.cols;

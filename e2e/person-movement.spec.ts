@@ -239,6 +239,7 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
 
         await toolbarAction(page, 'Staff');
         const staffPanel = page.locator('[data-panel="staff"]');
+        await staffPanel.getByRole('tab', { name: 'Handymen', exact: true }).click();
         await staffPanel.getByRole('button', { name: 'Hire Handyman' }).click();
         const handyman = staffPanel
           .locator('.staff-roster li')
