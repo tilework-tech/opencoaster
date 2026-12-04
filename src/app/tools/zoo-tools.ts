@@ -1,6 +1,6 @@
 import { MAX_EDIT_SIZE } from '../../sim/map/land';
 import type { BarrierAction } from '../../sim/zoo/barrier-actions';
-import type { ZooAction } from '../../sim/zoo/commands';
+import type { HabitatAction } from '../../sim/zoo/habitat-actions';
 import type { Tile } from './path/run';
 
 export type ZooTool = 'zoo-barrier' | 'zoo-gate' | 'zoo-biome';
@@ -35,7 +35,7 @@ export function gateAction(
   return { type: 'setGate', ...tile, edge, gate: gate !== 'remove', open: gate === 'open' };
 }
 
-export function biomeAction(start: Tile, end: Tile, material: number): ZooAction {
+export function biomeAction(start: Tile, end: Tile, material: number): HabitatAction {
   const withinBrush = (from: number, to: number) =>
     Math.min(from + MAX_EDIT_SIZE - 1, Math.max(from - MAX_EDIT_SIZE + 1, to));
   return {

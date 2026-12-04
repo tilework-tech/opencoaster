@@ -5,7 +5,7 @@ import {
 } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
-import { terrainMaterial } from '../sim/map/styles';
+import { TERRAIN_MATERIALS, terrainMaterial } from '../sim/map/styles';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import {
   SNAPSHOT_STRIDE,
@@ -141,7 +141,11 @@ import {
 const CELL = 64;
 /** Present in the atlas only once the generated coaster art has been packed. */
 const ATLAS_COLUMNS = 8;
-const ATLAS_ROWS = 7;
+const FIRST_TERRAIN_TEXTURE = 52;
+const ATLAS_ROWS = Math.ceil((FIRST_TERRAIN_TEXTURE + TERRAIN_MATERIALS.length) / ATLAS_COLUMNS);
+const fallbackTerrainTextures = new Map(
+  TERRAIN_MATERIALS.map(({ key }, i) => [terrainSurfaceSpriteName(key), FIRST_TERRAIN_TEXTURE + i]),
+);
 const FALLBACK_WIDTH = CELL * ATLAS_COLUMNS;
 const FALLBACK_HEIGHT = CELL * ATLAS_ROWS;
 const INSTANCE_FLOATS = 24;
@@ -3429,7 +3433,7 @@ export class WebGL2Renderer implements Renderer {
       }
     } else {
       if (fallbackIndex < 0) {
-        fallbackIndex = 0;
+        fallbackIndex = typeof sprite === 'string' ? (fallbackTerrainTextures.get(sprite) ?? 0) : 0;
         if (typeof sprite === 'string') {
           if (sprite.startsWith('paths/')) fallbackIndex = sprite.includes('/queue/') ? 10 : 9;
           else if (sprite.startsWith('water/')) fallbackIndex = 8;
@@ -3659,6 +3663,10 @@ function drawAtlas(ctx: CanvasRenderingContext2D): void {
     else if (i >= 40 && i <= 43) drawPathAddition(ctx, 'bench', i - 40);
     else if (i >= 44 && i <= 47) drawPathAddition(ctx, 'bin', i - 44);
     else if (i >= 48 && i <= 51) drawPathAddition(ctx, 'lamp', i - 48);
+    else if (i >= FIRST_TERRAIN_TEXTURE && i < FIRST_TERRAIN_TEXTURE + TERRAIN_MATERIALS.length) {
+      ctx.fillStyle = TERRAIN_MATERIALS[i - FIRST_TERRAIN_TEXTURE]!.color;
+      ctx.fillRect(0, 0, CELL, CELL);
+    }
     ctx.restore();
   }
 }

@@ -47,6 +47,7 @@ import { BuildHoverFeedback, buildHoverGhost } from '../tools/build-hover-feedba
 import { PathFeedback } from '../tools/path-feedback';
 import { PathTool } from '../tools/path/controller';
 import { LandController } from '../tools/land-controller';
+import { BiomeBrushPreview } from '../tools/biome-brush-preview';
 import { AreaController } from '../tools/area-controller';
 import { createPathState } from '../tools/path/state';
 import { collectLiveViewports } from './viewport-views';
@@ -463,6 +464,7 @@ export async function bootstrap(): Promise<void> {
   if (storeNote) titleScreen.showError(storeNote);
 
   const viewport = { width: 0, height: 0 };
+  const biomeBrush = new BiomeBrushPreview(root, sim);
   const landController = new LandController({
     parent: root,
     canvas,
@@ -868,6 +870,12 @@ export async function bootstrap(): Promise<void> {
         buildHoverClient.y,
       );
     else heightReadout.hide();
+    biomeBrush.update(
+      toolController.previewBiomeBrush(placementHover),
+      placementHover,
+      camera,
+      viewport,
+    );
     landController.update(now);
     areaTools.clear.update(now);
     areaTools.water.update(now);
@@ -887,6 +895,7 @@ export async function bootstrap(): Promise<void> {
     scenerySpot.dispose();
     pathFeedback.dispose();
     landController.dispose();
+    biomeBrush.dispose();
     areaTools.clear.dispose();
     areaTools.water.dispose();
     buildHoverFeedback.dispose();
