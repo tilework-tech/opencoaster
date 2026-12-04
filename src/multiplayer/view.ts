@@ -110,6 +110,7 @@ export function captureView(map: MapMessage, source: Snapshot, status: ParkStatu
     patrolAreaIds: source.patrolAreaIds.slice(0, staff.count),
     patrolAreas: source.patrolAreas.slice(0, patrolEnd(source, staff.count)),
     vehicles: layer(source.vehicles, VEHICLE_SAMPLE),
+    vehicleAudio: source.vehicleAudio.slice(0, Math.min(source.vehicles.count, VEHICLE_SAMPLE)),
     cars: layer(source.cars, VEHICLE_SAMPLE),
     litter: layer(source.litter, LITTER_SAMPLE),
     rides: layer(source.rides),
@@ -123,7 +124,7 @@ export function captureView(map: MapMessage, source: Snapshot, status: ParkStatu
       unlockedRides: source.research.unlockedRides.slice(),
       lockedSceneryThemes: source.research.lockedSceneryThemes.slice(),
     },
-    audioEvents: [],
+    audioEvents: source.audioEvents.filter((event) => event.type !== 'register'),
     feedback: createFeedback(),
   };
   return { map, snapshot, guestCount: source.guests.count, status };

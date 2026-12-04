@@ -80,23 +80,46 @@ export async function bootstrap(): Promise<void> {
 
   const settings = loadSettings();
   const audio = new AudioEngine(settings);
-  document.addEventListener('pointerdown', () => void audio.unlock().catch(() => undefined), true);
+  function unlockAudio(event: Event): void {
+    if (!event.isTrusted) return;
+    void audio.unlock().catch(() => undefined);
+  }
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event.pointerType === 'mouse') unlockAudio(event);
+    },
+    true,
+  );
+  document.addEventListener(
+    'pointerup',
+    (event) => {
+      if (event.pointerType !== 'mouse') unlockAudio(event);
+    },
+    true,
+  );
   document.addEventListener('click', (event) => {
+    if (!event.isTrusted) return;
     const target = event.target;
     if (
       !(target instanceof Element) ||
       !target.closest('button, [role="button"], input, select, a')
     )
       return;
-    void audio
-      .unlock()
-      .then(() => audio.playUi('click'))
-      .catch(() => undefined);
+    unlockAudio(event);
+    audio.playUi('click');
   });
-  document.addEventListener('keydown', () => void audio.unlock().catch(() => undefined), true);
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape') unlockAudio(event);
+    },
+    true,
+  );
   let speed: GameSpeed = settings.speed;
   let userPaused = settings.paused;
   let hiddenPaused = document.visibilityState === 'hidden';
+  audio.setVisible(!hiddenPaused);
   let remotePaused = false;
   let lastSentPause: boolean | null = null;
   sim.setSpeed(speed);
@@ -532,7 +555,10 @@ export async function bootstrap(): Promise<void> {
     selectedTool: () => selectedTool,
     gameActive: () => saveLoad.current() !== null,
     overlayOpen,
-    setHiddenPaused: (value) => (hiddenPaused = value),
+    setHiddenPaused(value) {
+      hiddenPaused = value;
+      audio.setVisible(!value);
+    },
     syncPause,
     handleCanvasClick: toolController.handleCanvasClick,
     hoverObject: toolController.hoverCanvas,
@@ -690,7 +716,7 @@ export async function bootstrap(): Promise<void> {
     if (latest) rideSetupState.current.advance(latest);
     const rideNotice = rideSetupState.current.notice();
     if (rideNotice) gameUi.setToolStatus(rideNotice);
-    if (sim.latest && sim.map) {
+    if (sim.latest && sim.map && !titleScreen.visible) {
       audio.update(
         sim.latest,
         {
@@ -700,6 +726,10 @@ export async function bootstrap(): Promise<void> {
           mapHeight: sim.map.height,
         },
         camera,
+        {
+          guestTotal: sim.isRemote ? sim.stats?.guests : undefined,
+          paused: sim.isRemote ? remotePaused : !!lastSentPause,
+        },
       );
     }
     coasterPanel.update();

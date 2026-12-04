@@ -768,6 +768,21 @@
   align-items: center;
   gap: 6px;
 }
+.audio-volume {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr) 3em;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+.audio-volume input {
+  width: 100%;
+  margin: 0;
+}
+.audio-volume span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .swatches {
   display: flex;
   gap: 4px;

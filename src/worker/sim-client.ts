@@ -1,4 +1,5 @@
 import type { Command } from '../sim/core/commands';
+import type { AudioEvent } from '../sim/core/audio-event';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
 import type { WallPlacement, WallPreview } from '../sim/map/wall-preview';
@@ -40,6 +41,8 @@ export class SimClient {
   private sharing = false;
   private remoteInput: ((message: GameInput) => void) | null = null;
   private remoteFeedback: Snapshot['feedback'] = createFeedback();
+  private recentAudio: { event: AudioEvent; receivedAt: number }[] = [];
+  private lastAudioId = 0;
   /** True from a start or load request until the worker confirms it; older snapshots are stale. */
   private starting = false;
   latest: Snapshot | null = null;
@@ -117,6 +120,7 @@ export class SimClient {
           break;
         }
         this.recycleLatest();
+        this.retainAudioEvents(msg.snapshot);
         this.latest = msg.snapshot;
         break;
       case 'landPreview': {
@@ -158,6 +162,25 @@ export class SimClient {
     this.latest = null;
   }
 
+  /** Retain cues across render frames and slower multiplayer view updates. */
+  private retainAudioEvents(snapshot: Snapshot): void {
+    if (snapshot.audioEvents.length === 0 && this.recentAudio.length === 0) return;
+    const now = performance.now();
+    this.recentAudio = this.recentAudio.filter((cue) => now - cue.receivedAt < 850);
+    for (const event of snapshot.audioEvents) {
+      if (event.id <= this.lastAudioId) continue;
+      this.lastAudioId = event.id;
+      this.recentAudio.push({ event, receivedAt: now });
+    }
+    if (this.recentAudio.length > 32) this.recentAudio.splice(0, this.recentAudio.length - 32);
+    snapshot.audioEvents = this.recentAudio.map(({ event }) => event);
+  }
+
+  private resetAudioEvents(): void {
+    this.recentAudio.length = 0;
+    this.lastAudioId = 0;
+  }
+
   /** Answers the oldest request of this kind; the worker replies to requests in order. */
   private settle(kind: 'save' | 'load'): PendingRequest | undefined {
     const index = this.pending.findIndex((p) => p.kind === kind);
@@ -189,6 +212,7 @@ export class SimClient {
 
   enterRemote(input: (message: GameInput) => void): void {
     this.recycleLatest();
+    this.resetAudioEvents();
     this.resetPreviews();
     this.send({ type: 'setPaused', paused: true });
     this.remoteInput = input;
@@ -200,6 +224,7 @@ export class SimClient {
 
   leaveRemote(): void {
     this.resetPreviews();
+    this.resetAudioEvents();
     this.latest = null;
     this.map = null;
     this.stats = null;
@@ -222,6 +247,7 @@ export class SimClient {
     if (!this.remoteInput) return;
     const first = this.map === null;
     this.latest = { ...snapshot, feedback: this.remoteFeedback };
+    this.retainAudioEvents(this.latest);
     this.stats = { tick: snapshot.tick, guests, msPerTick: 0, maxMsPerTick: 0, droppedTicks: 0 };
     if (map) {
       this.map = map;
@@ -255,6 +281,7 @@ export class SimClient {
   /** Starts a new game in the worker, replacing any game already running. */
   startGame(init: Omit<InitMessage, 'type'>): void {
     this.recycleLatest();
+    this.resetAudioEvents();
     this.peerCommands.clear();
     this.peerPreviews.clear();
     this.starting = true;
@@ -277,6 +304,7 @@ export class SimClient {
     this.peerPreviews.clear();
     const copy = bytes.slice();
     this.recycleLatest();
+    this.resetAudioEvents();
     this.starting = true;
     return new Promise((resolve, reject) => {
       this.pending.push({ kind: 'load', resolve: resolve as (v: unknown) => void, reject });

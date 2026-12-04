@@ -166,6 +166,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
   function goToTitle(): void {
     deps.beforeReplacingGame?.();
     session = null;
+    deps.audio.reset();
     deps.saveMenu.close();
     deps.outcomeDialog.hide();
     deps.root.classList.add('title-open');

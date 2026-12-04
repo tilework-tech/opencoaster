@@ -26,6 +26,14 @@ import { Bank, PieceMode, Slope, TrackResult } from '../sim/track/track-types';
 import { PIECES, PieceId } from '../sim/track/catalog';
 import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG } from '../sim/rides/ride-types';
 import { StaffKind, StaffOrder } from '../sim/staff/staff-store';
+import { SceneryItem } from '../sim/map/scenery';
+import { spawnTrain, VehicleState } from '../sim/vehicles/vehicle-store';
+import {
+  createVehicleTrack,
+  VehicleSegmentFlag,
+  VehicleTrackRegistry,
+} from '../sim/vehicles/vehicle-track';
+import { kmhToSpeedQ8 } from '../sim/vehicles/speed-units';
 import {
   RideInfo,
   RIDE_INFO_STRIDE,
@@ -172,6 +180,45 @@ describe('render snapshot', () => {
     expect(snapshot.audioEvents).toEqual([{ id: 2, type: 'demolish' }]);
     writeSnapshot(simulation.world, snapshot);
     expect(snapshot.audioEvents).toEqual([]);
+  });
+
+  it('distinguishes placing and demolishing scenery and keeps rejected edits silent', () => {
+    const simulation = new Simulation({ seed: 5, width: 16, height: 16 });
+    prepareFlat(simulation.world);
+    simulation.world.economy.cash = 1_000_000;
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0 });
+    simulation.enqueue({ type: 'placeScenery', x: 4, y: 4, item: SceneryItem.OakTree });
+    simulation.enqueue({ type: 'removeScenery', x: 4, y: 4 });
+    simulation.enqueue({ type: 'removeScenery', x: 4, y: 4 });
+    simulation.applyPendingCommands();
+    writeSnapshot(simulation.world, snapshot);
+    expect(snapshot.audioEvents.map(({ type }) => type)).toEqual(['place', 'demolish']);
+  });
+
+  it('reports chain and rolling speed separately from the render words', () => {
+    const world = new World({ seed: 7, width: 16, height: 16 });
+    prepareFlat(world);
+    const rideId = createRide(world, RideType.WoodenCoaster, 4, 4);
+    expect(rideId).toBeGreaterThanOrEqual(0);
+    world.vehicleTracks = new VehicleTrackRegistry([
+      createVehicleTrack({
+        rideId,
+        points: Int32Array.of(0, 0, 0, 256, 0, 64, 512, 0, 64),
+        segmentFlags: Uint16Array.of(VehicleSegmentFlag.ChainLift, 0),
+      }),
+    ]);
+    const speed = kmhToSpeedQ8(30);
+    const slot = spawnTrain(world, { rideId, speed, state: VehicleState.Running });
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 1, litter: 0 });
+    world.vehicles.cols.lastSegment[slot] = 0;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.vehicleAudio[0]).toBe(-speed);
+    world.vehicles.cols.lastSegment[slot] = 1;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.vehicleAudio[0]).toBe(speed);
+    world.vehicles.cols.state[slot] = VehicleState.Waiting;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.vehicleAudio[0]).toBe(0);
   });
 
   it('publishes each worker activity total and hire tick by staff slot', () => {

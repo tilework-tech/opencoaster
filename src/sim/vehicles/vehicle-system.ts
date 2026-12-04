@@ -13,7 +13,7 @@ import {
   VehicleTrackRegistry,
 } from './vehicle-track';
 import { VehicleKind } from './vehicle-kind';
-import { COLLISION_SPEED_Q8 } from './speed-units';
+import { COLLISION_SPEED_Q8, kmhToSpeedQ8 } from './speed-units';
 import type { VehicleTrack } from './vehicle-track';
 
 export { VehicleState } from './vehicle-store';
@@ -42,6 +42,7 @@ const HOLD_BRAKE_DECEL_Q8 = 320;
 const ARRIVAL_CREEP_Q8 = 128;
 const DRAG_DIVISOR = 1 << 22;
 const LIFT_SPEED_Q8 = 1280;
+const DROP_SCREAM_SPEED = kmhToSpeedQ8(12);
 const WATER_CURRENT_SPEED_Q8 = 768;
 const LAUNCH_SPEED_Q8 = 4096;
 const LAUNCH_ACCEL_Q8 = 96;
@@ -405,6 +406,17 @@ function trainContactWithinTick(
   return closingSpeed > 0 && gap <= closingSpeed;
 }
 
+function steepDescent(track: VehicleTrack, segment: number): boolean {
+  if (segment >= track.segmentFlags.length) return false;
+  const point = segment * 3;
+  const fall = track.points[point + 2] - track.points[point + 5];
+  if (fall <= 0) return false;
+  const dx = track.points[point + 3] - track.points[point];
+  const dy = track.points[point + 4] - track.points[point + 1];
+  // A grade of at least 60% catches steep transitions without cheering on gentle slopes.
+  return 25 * fall * fall >= 9 * (dx * dx + dy * dy);
+}
+
 function enterSegment(
   world: World,
   track: VehicleTrack,
@@ -444,27 +456,22 @@ function enterSegment(
       cols.inversionCount[slot] = Math.min(0xff, cols.inversionCount[slot] + 1);
     }
   }
-  if (cols.state[slot] === VehicleState.Running) {
-    if (flags & VehicleSegmentFlag.DropStart) {
-      const rideSlot =
-        track.rideId < world.rides.idToSlot.length ? world.rides.idToSlot[track.rideId]! : -1;
+  if (cols.state[slot] === VehicleState.Running && cols.passengers[slot] > 0) {
+    const inversion = (flags & VehicleSegmentFlag.Inversion) !== 0;
+    const drop =
+      speed >= DROP_SCREAM_SPEED &&
+      steepDescent(track, segment) &&
+      !steepDescent(track, cols.lastSegment[slot]);
+    if (inversion || drop) {
+      const point = segment * 3;
       world.audioEvents.push({
         id: ++world.audioEventSequence,
-        type: 'scream',
-        rideId: track.rideId,
-        intensity: rideSlot < 0 ? 50 : world.rides.cols.intensity[rideSlot],
+        type: inversion ? 'cheer' : 'scream',
+        x: track.points[point],
+        y: track.points[point + 1],
+        z: track.points[point + 2],
+        intensity: Math.min(100, 50 + cols.passengers[slot] * 5),
       });
-    }
-    if (flags & VehicleSegmentFlag.ChainLift) {
-      const last = world.audioClankTick.get(track.rideId) ?? -10;
-      if (world.tick - last >= 10) {
-        world.audioClankTick.set(track.rideId, world.tick);
-        world.audioEvents.push({
-          id: ++world.audioEventSequence,
-          type: 'clank',
-          rideId: track.rideId,
-        });
-      }
     }
   }
   cols.lastSegment[slot] = segment;
