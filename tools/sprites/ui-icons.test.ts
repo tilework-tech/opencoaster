@@ -90,6 +90,16 @@ describe('generated UI icons', () => {
     'demolish',
     'sun',
     'cloud',
+    'zoo',
+    'options',
+    'saveLoad',
+    'zoomIn',
+    'zoomOut',
+    'view',
+    'rotateLeft',
+    'rotateRight',
+    'news',
+    'multiplayer',
   ] as const)('%s fills the native icon cell with shaded pixel art', (name) => {
     const sprite = renderUiIconSprite(name, 24);
     let minX = 24;
@@ -116,6 +126,12 @@ describe('generated UI icons', () => {
       new Set(sprite.pixels.filter((color) => color !== TRANSPARENT)).size,
       `${name} palette`,
     ).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each([16, 24] as const)('keeps the construction control artwork distinct at %spx', (size) => {
+    const names = ICON_NAMES.filter((name) => /^(curve|slope|bank)/.test(name));
+    const icons = names.map((name) => renderUiIconSprite(name, size).pixels.join(','));
+    expect(new Set(icons).size).toBe(names.length);
   });
 
   it('draws the paths icon as an isometric footpath segment about 22px wide', () => {

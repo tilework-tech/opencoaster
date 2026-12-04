@@ -157,7 +157,7 @@ export const TOOLBAR_BUTTON_SPECS: readonly ToolbarButtonSpec[] = [
     keys: [windowKey('m', 'M', 'news')],
   },
   { id: 'save-load', icon: 'saveLoad', label: 'Save / Load' },
-  { id: 'zoo', icon: 'shelter', label: 'Zoo tools', windowId: 'zoo' },
+  { id: 'zoo', icon: 'zoo', label: 'Zoo tools', windowId: 'zoo' },
 ];
 
 export function toolbarButtonSpec(id: string): ToolbarButtonSpec {
