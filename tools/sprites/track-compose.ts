@@ -18,7 +18,7 @@ import { rotateMesh, translateMesh } from './mesh';
 import type { Mesh } from './mesh';
 import { alignFrames } from './output';
 import type { SpriteDef } from './output';
-import { TRANSPARENT, renderMesh } from './raster';
+import { TRANSPARENT, renderWorldMesh as renderMesh } from './raster';
 import type { Sprite } from './raster';
 import { trackPieceMesh } from './models/coaster/track';
 import { TRANSPORT_STYLES } from './models/transport';

@@ -32,9 +32,8 @@ const RAMPS: Record<string, readonly string[]> = {
   'animal-ivory': ['#988378', '#b6a698', '#d8c9b6', '#eee2ce', '#fff3de'],
 };
 
-/** Eight water colours forming one closed palette-cycle loop (ping-pong through five blues). */
+/** Water base shades, darkest to lightest. */
 const WATER_BLUES = ['#356f92', '#3a7596', '#3f7b9a', '#44819e', '#4987a2'];
-export const WATER_CYCLE_LENGTH = 8;
 
 function hex(value: string): Rgb {
   const n = Number.parseInt(value.slice(1), 16);
@@ -45,7 +44,10 @@ export const PALETTE: Rgb[] = [];
 const rampIndices = new Map<string, number[]>();
 
 function register(color: string): number {
-  const rgb = hex(color);
+  return registerRgb(hex(color));
+}
+
+function registerRgb(rgb: Rgb): number {
   const existing = PALETTE.findIndex((c) => c[0] === rgb[0] && c[1] === rgb[1] && c[2] === rgb[2]);
   if (existing >= 0) return existing;
   PALETTE.push(rgb);
@@ -54,8 +56,7 @@ function register(color: string): number {
 
 for (const [name, colors] of Object.entries(RAMPS)) rampIndices.set(name, colors.map(register));
 
-const WATER_ORDER = [0, 1, 2, 3, 4, 3, 2, 1];
-const waterIndices = WATER_ORDER.map((i) => register(WATER_BLUES[i]));
+const waterIndices = WATER_BLUES.map(register);
 
 /** Palette indices of a named ramp, darkest first. */
 export function ramp(name: string): number[] {
@@ -66,11 +67,36 @@ export function ramp(name: string): number[] {
 
 export const OUTLINE = ramp('outline')[0];
 
-/** Palette index shown for water cycle slot `slot` at animation `frame`. */
-export function waterColor(slot: number, frame: number): number {
-  return waterIndices[
-    (((slot + frame) % WATER_CYCLE_LENGTH) + WATER_CYCLE_LENGTH) % WATER_CYCLE_LENGTH
-  ];
+export function waterColor(shade: number): number {
+  return waterIndices[Math.max(0, Math.min(waterIndices.length - 1, shade))];
 }
 
-if (PALETTE.length > 256) throw new Error('Palette exceeds 256 entries');
+const worldRamps = new Map<readonly number[], number[]>();
+const shadeBelow: number[] = [];
+for (const indices of rampIndices.values()) {
+  const steps = [indices[0]];
+  for (let i = 1; i < indices.length; i++) {
+    const dark = PALETTE[indices[i - 1]];
+    const light = PALETTE[indices[i]];
+    const warmth = i / (indices.length - 1);
+    const between = registerRgb([
+      Math.min(255, Math.round((dark[0] + light[0]) / 2 + 5 * warmth)),
+      Math.min(255, Math.round((dark[1] + light[1]) / 2 + 2 * warmth)),
+      Math.max(0, Math.round((dark[2] + light[2]) / 2 - 4 * warmth)),
+    ]);
+    shadeBelow[between] = steps.at(-1)!;
+    shadeBelow[indices[i]] = between;
+    steps.push(between, indices[i]);
+  }
+  worldRamps.set(indices, steps);
+}
+
+export function worldRamp(indices: readonly number[]): readonly number[] {
+  return worldRamps.get(indices) ?? indices;
+}
+
+export function contactShade(index: number): number {
+  return shadeBelow[index] ?? index;
+}
+
+if (PALETTE.length > 255) throw new Error('Palette exceeds 255 opaque entries');

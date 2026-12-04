@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import sharp from 'sharp';
 import { renderSprites } from '../sprites/generate';
+import { TERRAIN_TEXTURE_SIZE, terrainTexture } from '../sprites/models/terrain';
 import { renderUiIcons } from '../sprites/ui-icons';
 import { PREPARED_PROP_SPRITES, PREPARED_TERRAIN_MATERIALS } from './prepared-assets';
 import { earthWallPatch } from './cliff-wall';
@@ -73,56 +74,6 @@ async function cleanedImage(source: Buffer, maxDimension: number): Promise<Buffe
     .toBuffer();
 }
 
-async function opaqueTexture(source: Buffer, size: number, seed: number): Promise<Buffer> {
-  const pixels = await sharp(source).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const centerX = Math.floor(pixels.info.width / 2);
-  const centerY = Math.floor(pixels.info.height / 2);
-  const findOpaqueSample = (minimumAlpha: number): number => {
-    for (let radius = 0; radius < Math.max(pixels.info.width, pixels.info.height); radius++) {
-      for (
-        let y = Math.max(0, centerY - radius);
-        y <= Math.min(pixels.info.height - 1, centerY + radius);
-        y++
-      ) {
-        for (
-          let x = Math.max(0, centerX - radius);
-          x <= Math.min(pixels.info.width - 1, centerX + radius);
-          x++
-        ) {
-          const offset = (y * pixels.info.width + x) * 4;
-          if (pixels.data[offset + 3]! >= minimumAlpha) return offset;
-        }
-      }
-    }
-    return -1;
-  };
-  const opaqueSample = findOpaqueSample(250);
-  const sampleOffset = opaqueSample >= 0 ? opaqueSample : findOpaqueSample(1);
-  if (sampleOffset < 0) throw new Error('Generated texture source has no opaque pixels');
-
-  const texture = Buffer.alloc(size * size * 4);
-  let state = (0x9e3779b9 ^ seed) >>> 0;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const offset = (y * size + x) * 4;
-      state ^= state << 13;
-      state ^= state >>> 17;
-      state ^= state << 5;
-      state >>>= 0;
-      const noise = (state % 5) - 2;
-      for (let channel = 0; channel < 3; channel++)
-        texture[offset + channel] = Math.max(
-          0,
-          Math.min(255, pixels.data[sampleOffset + channel]! + noise),
-        );
-      texture[offset + 3] = 255;
-    }
-  }
-  return sharp(texture, { raw: { width: size, height: size, channels: 4 } })
-    .png()
-    .toBuffer();
-}
-
 function gridBounds(
   width: number,
   height: number,
@@ -168,24 +119,9 @@ async function proceduralTerrainTexture(color: string, pattern: string): Promise
       const grain = Math.round((hash2(x, y, 21) - 0.5) * 14);
       const variation = Math.round((hash2(x >> 2, y >> 2, 7) - 0.5) * 18);
       let shade = grain + variation;
-      if (pattern === 'checker')
-        shade += (Math.floor(x / 12) + Math.floor(y / 12)) % 2 === 0 ? 36 : -28;
-      else if (pattern === 'grid') shade += x % 12 === 0 || y % 12 === 0 ? 35 : 0;
-      else if (pattern === 'meadow')
-        shade += hash2(Math.floor(x / 3), Math.floor(y / 5), 4) < 0.2 ? 24 : 0;
-      else if (pattern === 'savanna-grass')
-        shade += hash2((x + (y >> 2)) >> 1, y >> 3, 31) < 0.24 ? 23 : 0;
-      else if (pattern === 'rainforest-floor')
-        shade += hash2(x >> 2, (x + y) >> 1, 61) < 0.26 ? 24 : -5;
-      else if (pattern === 'tundra-snow') shade += hash2(x >> 3, y >> 3, 119) < 0.3 ? -15 : 7;
-      else if (pattern === 'desert-sand')
-        shade += Math.round(Math.sin(((y + 2 * Math.sin((x * Math.PI) / 24)) * Math.PI) / 6) * 8);
-      else if (pattern === 'wetland-mud') shade += hash2(x >> 3, y >> 2, 45) < 0.33 ? -18 : 3;
-      else if (pattern === 'masonry')
-        shade += y % 8 === 0 || (x + (y >> 3) * 6) % 12 === 0 ? -26 : 5;
+      if (pattern === 'masonry') shade += y % 8 === 0 || (x + (y >> 3) * 6) % 12 === 0 ? -26 : 5;
       else if (pattern === 'timber') shade += y % 8 === 0 ? -30 : Math.sin(x * 0.3 + y * 1.2) * 9;
-      else if (pattern === 'frost' || pattern === 'ice') shade += (x + 2 * y) % 17 === 0 ? 21 : 0;
-      else if (pattern === 'basalt') shade += (2 * x + y + (y >> 3)) % 19 < 2 ? -19 : 0;
+      else if (pattern === 'ice') shade += (x + 2 * y) % 17 === 0 ? 21 : 0;
       const offset = (y * size + x) * channels;
       for (let c = 0; c < 3; c++) rgba[offset + c] = Math.max(0, Math.min(255, rgb[c]! + shade));
       rgba[offset + 3] = 255;
@@ -199,9 +135,14 @@ async function prepareProceduralTerrain(): Promise<void> {
   const tile = { anchor: { x: 0, y: 0 }, footprint: { width: 1, height: 1 } };
   const sheetKeys: readonly string[] = PREPARED_TERRAIN_MATERIALS;
   for (const { key, color } of TERRAIN_MATERIALS) {
-    if (sheetKeys.includes(key)) continue;
-    const texture = await proceduralTerrainTexture(color, key);
+    const size = TERRAIN_TEXTURE_SIZE;
+    const texture = await sharp(terrainTexture(key, color), {
+      raw: { width: size, height: size, channels: 4 },
+    })
+      .png()
+      .toBuffer();
     await saveSprite(`terrain/${key}/surface`, texture, tile);
+    if (sheetKeys.includes(key)) continue;
     const face = await proceduralTerrainTexture(
       color,
       key === 'frost' || key === 'tundra-snow' ? 'ice' : 'masonry',
@@ -221,13 +162,11 @@ async function prepareTerrain(): Promise<void> {
   if (!width || !height) throw new Error('Could not read terrain sheet dimensions');
   const materials = PREPARED_TERRAIN_MATERIALS;
   for (let row = 0; row < materials.length; row++) {
-    let flatTerrain: Buffer | undefined;
     for (let shape = 0; shape < 16; shape++) {
       const cleaned = await cleanedImage(
         await cell(source, gridBounds(width, height, 20, 4, shape, row)),
         128,
       );
-      if (shape === 0) flatTerrain = cleaned;
       const dimensions = await sharp(cleaned).metadata();
       const spriteId = `terrain/${materials[row]}/shape-${shape.toString(16).padStart(2, '0')}`;
       if (!dimensions.width || !dimensions.height)
@@ -237,15 +176,6 @@ async function prepareTerrain(): Promise<void> {
         footprint: { width: 1, height: 1 },
       });
     }
-    if (!flatTerrain) throw new Error(`Missing flat terrain texture for ${materials[row]}`);
-    const flatDimensions = await sharp(flatTerrain).metadata();
-    if (!flatDimensions.width || !flatDimensions.height)
-      throw new Error(`Could not read flat terrain texture for ${materials[row]}`);
-    const patch = await opaqueTexture(flatTerrain, 16, row);
-    await saveSprite(`terrain/${materials[row]}/surface`, patch, {
-      anchor: { x: 0, y: 0 },
-      footprint: { width: 1, height: 1 },
-    });
     for (let direction = 0; direction < 4; direction++) {
       const cleaned = await cleanedImage(
         await cell(source, gridBounds(width, height, 20, 4, 16 + direction, row)),

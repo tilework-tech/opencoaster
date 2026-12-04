@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
 import {
   facilitySpriteKey,
+  RIDE_HUT_SPRITE_BOUNDS,
   placedSceneryKey,
   rideSpriteName,
   sceneryDrawZ,
@@ -15,7 +16,10 @@ import { buildSprites, rideFitScale } from './generate';
 import { alignFrames } from './output';
 import { TRANSPARENT } from './raster';
 import { TRANSPORT_STYLES } from './models/transport';
-import { PALETTE } from './palette';
+import { PALETTE, ramp, worldRamp } from './palette';
+import { TERRAIN_MATERIALS } from '../../src/sim/map/styles';
+import { TERRAIN_TEXTURE_SIZE, terrainTexture } from './models/terrain';
+import { waterTexture } from './models/water';
 import { SHIP_SWING_DEGREES } from './models/flat-rides';
 import { terrainMeshTriangles } from '../../src/render/terrain-geometry';
 import { Z_STEP } from '../../src/sim/core/constants';
@@ -318,22 +322,23 @@ describe('generated sprite catalogue', () => {
     }
   });
 
-  it('animates water as a square tile texture over eight palette-cycle frames', () => {
+  it('animates water as a square tile texture over eight looping ripple frames', () => {
     const water = sprites.get('water/surface')!;
     expect(water.frames).toHaveLength(8);
     expect(water.raw).toBe(true);
     const [first, second] = water.frames;
     expect(first.width).toBe(first.height);
     expect(Buffer.from(first.pixels).equals(Buffer.from(second.pixels))).toBe(false);
-    expect(Buffer.from(water.frames[0].pixels).equals(Buffer.from(water.frames[0].pixels))).toBe(
-      true,
-    );
+    expect(waterTexture(8).pixels).toEqual(first.pixels);
   });
 
-  it('keeps every water pixel inside the water palette cycle', () => {
-    const water = sprites.get('water/surface')!;
-    const used = new Set(water.frames.flatMap((f) => [...f.pixels]));
-    expect(used.size).toBeLessThanOrEqual(5);
+  it('keeps bright ripples sparse over the blue water', () => {
+    const glints = worldRamp(ramp('foam'));
+    for (const frame of sprites.get('water/surface')!.frames) {
+      const highlights = frame.pixels.filter((index) => glints.includes(index)).length;
+      expect(highlights).toBeGreaterThan(15);
+      expect(highlights).toBeLessThan(frame.pixels.length / 4);
+    }
   });
 
   it('renders every flat ride as per-tile slices with an idle and eight operating poses', () => {
@@ -489,11 +494,10 @@ describe('generated sprite catalogue', () => {
             const sprite = sprites.get(key);
             expect(sprite, key).toBeDefined();
             const frame = alignFrames(sprite!.frames)[0];
-            // Tile art is rendered at 64 px per tile; huts should read as guest-height x2.
             expect(frame.width, key).toBeGreaterThanOrEqual(40);
-            expect(frame.width, key).toBeLessThanOrEqual(56);
-            expect(frame.height, key).toBeGreaterThanOrEqual(32);
-            expect(frame.height, key).toBeLessThanOrEqual(40);
+            expect(frame.width / 2, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.x);
+            expect(frame.anchor.y, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.y);
+            expect(frame.height - frame.anchor.y, key).toBeLessThanOrEqual(16);
           }
   });
 
@@ -682,19 +686,27 @@ describe('generated sprite catalogue', () => {
     }
   });
 
-  it('generates a textured rock top and four shaded, textured cliff faces', () => {
-    const surface = sprites.get('terrain/rock/surface');
-    expect(surface?.raw).toBe(true);
-    const top = surface?.frames[0];
-    expect(top?.width).toBe(16);
-    expect(top?.height).toBe(16);
-    expect(new Set(top?.pixels ?? []).size).toBeGreaterThan(3);
-    expect(
-      Array.from({ length: 16 * 15 }, (_, index) => index).filter(
-        (index) => top!.pixels[index] !== top!.pixels[index + 1],
-      ).length,
-    ).toBeGreaterThan(20);
+  it('produces varied, fully opaque square terrain textures with distinct material colors', () => {
+    const averageColors = new Set<string>();
+    for (const { key, color } of TERRAIN_MATERIALS) {
+      const pixels = terrainTexture(key, color);
+      const size = TERRAIN_TEXTURE_SIZE ** 2;
+      expect(pixels).toHaveLength(size * 4);
+      const swatches = new Set<string>();
+      const sums = [0, 0, 0];
+      for (let i = 0; i < pixels.length; i += 4) {
+        expect(pixels[i + 3]).toBe(255);
+        swatches.add(`${pixels[i]},${pixels[i + 1]},${pixels[i + 2]}`);
+        for (let channel = 0; channel < 3; channel++) sums[channel] += pixels[i + channel];
+      }
+      expect(swatches.size).toBeGreaterThan(12);
+      expect(terrainTexture(key, color)).toEqual(pixels);
+      averageColors.add(sums.map((sum) => Math.round(sum / size)).join(','));
+    }
+    expect(averageColors.size).toBe(TERRAIN_MATERIALS.length);
+  });
 
+  it('generates four shaded, textured rock cliff faces', () => {
     const cliffs = [0, 1, 2, 3].map((direction) => {
       const face = sprites.get(`terrain/rock/cliff-face-${direction}`);
       expect(face?.raw).toBe(true);
@@ -749,25 +761,18 @@ describe('generated sprite catalogue', () => {
           }
   });
 
-  it('keeps the water pattern to a few low-contrast ripple shades', () => {
-    const water = sprites.get('water/surface')!;
-    for (const frame of water.frames) {
-      const used = new Set(frame.pixels);
-      expect(used.size).toBeLessThanOrEqual(3);
-    }
-
-    const colors = [...new Set(sprites.get('water/surface')!.frames[0]!.pixels)].map(
-      (index) => PALETTE[index]!,
-    );
-    for (let first = 0; first < colors.length; first++) {
-      for (let second = first + 1; second < colors.length; second++) {
-        const distance = Math.hypot(
-          colors[first]![0] - colors[second]![0],
-          colors[first]![1] - colors[second]![1],
-          colors[first]![2] - colors[second]![2],
-        );
-        expect(distance).toBeLessThan(45);
-      }
+  it('keeps the water body low contrast underneath the specular ripples', () => {
+    const glints = worldRamp(ramp('foam'));
+    for (const frame of sprites.get('water/surface')!.frames) {
+      const base = [...new Set(frame.pixels)].filter((index) => !glints.includes(index));
+      expect(base.length).toBeGreaterThanOrEqual(3);
+      expect(base.length).toBeLessThanOrEqual(5);
+      for (const a of base)
+        for (const b of base) {
+          const [r1, g1, b1] = PALETTE[a];
+          const [r2, g2, b2] = PALETTE[b];
+          expect(Math.hypot(r1 - r2, g1 - g2, b1 - b2)).toBeLessThan(45);
+        }
     }
   });
 });

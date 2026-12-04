@@ -9,6 +9,8 @@ export interface Material {
   fixedLevel?: number;
   /** Added to the computed light level before clamping. */
   levelBias?: number;
+  /** World sprite surface response. Unspecified surfaces get a subtle painted finish. */
+  finish?: 'paint' | 'metal' | 'wood' | 'masonry' | 'glass';
   /** Picks the palette index for a pixel from its model-space position and light level. */
   shader?: (p: Vec3, level: number) => number;
 }

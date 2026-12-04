@@ -4,7 +4,7 @@ import {
   artPieces,
 } from '../../../../src/render/coaster-art';
 import { rotateOffset } from '../../../../src/render/projection';
-import { renderMesh, TRANSPARENT } from '../../raster';
+import { renderWorldMesh as renderMesh, TRANSPARENT } from '../../raster';
 import { clipMesh, rotateMesh, translateMesh } from '../../mesh';
 import { isVerticalPiece } from '../../../../src/sim/track/piece-rules';
 import type { Mesh } from '../../mesh';

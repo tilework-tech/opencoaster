@@ -713,59 +713,74 @@ export function slidePoint(t: number, radius = SLIDE_RADIUS): Vec3 {
   return [Math.cos(a) * radius, Math.sin(a) * radius, SLIDE_TOP - t * (SLIDE_TOP - SLIDE_BOTTOM)];
 }
 
-/** Spiral slide; `frame` is unused by the geometry (riders move), negative is idle. */
+const SLIDE_ENAMEL = material(ramp('yellow'), { finish: 'metal' });
+const SLIDE_TRIM = material(ramp('orange'), { finish: 'metal' });
+const SLIDE_COLUMN = material(ramp('white'), { finish: 'masonry' });
+const SLIDE_PAVERS = material(ramp('stone'), { finish: 'masonry' });
+
+/** Spiral slide; the geometry is static while the riders move along the chute. */
 export function spiralSlide(): Mesh {
-  const mesh: Mesh = [];
-  mesh.push(...box([-0.97, -0.97, 0], [0.97, 0.97, 0.06], mat('grass')));
-  mesh.push(...cylinder(0, 0, 0.06, 0.12, 0.45, 0.45, 12, STONE, { capBottom: true }));
-  mesh.push(...cylinder(0, 0, 0.12, SLIDE_TOP + 0.05, 0.27, 0.2, 12, WHITE));
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + 0.6;
-    mesh.push(
-      ...box(
-        [Math.cos(a) * 0.24 - 0.04, Math.sin(a) * 0.24 - 0.04, 0.12],
-        [Math.cos(a) * 0.24 + 0.04, Math.sin(a) * 0.24 + 0.04, SLIDE_TOP],
-        RED,
-      ),
-    );
-  }
-  mesh.push(
-    ...cylinder(0, 0, SLIDE_TOP + 0.05, SLIDE_TOP + 0.12, 0.52, 0.52, 12, YELLOW, {
+  const mesh: Mesh = [
+    ...cylinder(0, 0, 0, 0.055, 0.95, 0.95, 12, STONE),
+    ...cylinder(0, 0, 0.055, 0.075, 0.91, 0.89, 12, SLIDE_PAVERS),
+    ...cylinder(0, 0, 0.075, 0.145, 0.39, 0.34, 12, TIMBER),
+    ...cylinder(0, 0, 0.145, SLIDE_TOP + 0.05, 0.26, 0.2, 12, SLIDE_COLUMN),
+    ...cylinder(0, 0, SLIDE_TOP - 0.17, SLIDE_TOP - 0.1, 0.31, 0.31, 12, RED),
+    ...cylinder(0, 0, SLIDE_TOP + 0.05, SLIDE_TOP + 0.12, 0.52, 0.52, 12, TIMBER, {
       capBottom: true,
     }),
-  );
-  mesh.push(...stripedCone(0, 0, SLIDE_TOP + 0.12, SLIDE_TOP + 0.62, 0.5, 0.02, 8, RED, WHITE));
-  const steps = 56;
-  for (let i = 0; i < steps; i++) {
-    const t0 = i / steps;
-    const t1 = (i + 1) / steps;
-    const m = i % 2 === 0 ? YELLOW : ORANGE;
-    mesh.push(...beam(slidePoint(t0), slidePoint(t1), 0.26, m, 0.04));
+    ...stripedCone(0, 0, SLIDE_TOP + 0.12, SLIDE_TOP + 0.62, 0.5, 0.02, 8, RED, WHITE),
+    ...cylinder(0, 0, SLIDE_TOP + 0.6, SLIDE_TOP + 0.68, 0.05, 0.025, 8, SLIDE_ENAMEL),
+  ];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + 0.6;
+    mesh.push(...post(Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0.11, SLIDE_TOP, 0.032, RED));
+  }
+  // A continuous, rolled cross-section gives the enamel a highlight along each lip.
+  const profile = (t: number): Vec3[] =>
+    (
+      [
+        [-0.15, 0.075],
+        [-0.135, 0.09],
+        [-0.11, 0.025],
+        [-0.075, 0],
+        [0.08, 0],
+        [0.115, 0.027],
+        [0.14, 0.105],
+        [0.16, 0.093],
+      ] as const
+    ).map(([dr, dz]) => {
+      const [x, y, z] = slidePoint(t, SLIDE_RADIUS + dr);
+      return [x, y, z + dz];
+    });
+  const under = ([x, y, z]: Vec3): Vec3 => [x, y, z - 0.11];
+  const steps = 64;
+  let before = profile(0);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const after = profile(t);
     mesh.push(
-      ...beam(
-        slidePoint(t0, SLIDE_RADIUS + 0.14),
-        slidePoint(t1, SLIDE_RADIUS + 0.14),
-        0.03,
-        WHITE,
-        0.14,
-      ),
+      ...loft(before.slice(0, 2), after.slice(0, 2), WHITE),
+      ...loft(before.slice(1, -1), after.slice(1, -1), SLIDE_ENAMEL),
+      ...loft(before.slice(-2), after.slice(-2), WHITE),
+      ...quad([before[0], under(before[0]), under(after[0]), after[0]], SLIDE_TRIM),
+      ...quad([before[7], under(before[7]), under(after[7]), after[7]], SLIDE_TRIM),
+      ...quad([under(before[0]), under(before[7]), under(after[7]), under(after[0])], SLIDE_TRIM),
     );
-    mesh.push(
-      ...beam(
-        slidePoint(t0, SLIDE_RADIUS - 0.14),
-        slidePoint(t1, SLIDE_RADIUS - 0.14),
-        0.03,
-        WHITE,
-        0.14,
-      ),
-    );
-    if (i % 7 === 3) {
-      const p = slidePoint(t0);
-      mesh.push(...post(p[0], p[1], 0.06, p[2] - 0.02, 0.025, STEEL));
+    before = after;
+    if (i % 8 === 4) {
+      const [x, y, z] = slidePoint(t, SLIDE_RADIUS + 0.1);
+      const inner = slidePoint(t, 0.22);
+      mesh.push(
+        ...beam([inner[0], inner[1], z - 0.12], [x, y, z - 0.025], 0.042, STEEL),
+        ...cylinder(x, y, z - 0.045, z + 0.018, 0.035, 0.031, 6, SLIDE_TRIM),
+      );
     }
   }
-  const end = slidePoint(1);
-  mesh.push(...box([end[0] - 0.2, end[1] - 0.2, 0.06], [end[0] + 0.2, end[1] + 0.2, 0.2], ORANGE));
+  const [x, y, z] = slidePoint(1);
+  mesh.push(
+    ...orientedBox(x, y, 0.075, 0.42, 0.34, z - 0.075, Math.atan2(y, x) + Math.PI / 2, SLIDE_TRIM),
+  );
   return mesh;
 }
 

@@ -1,5 +1,6 @@
-import { OUTLINE, RAMP_LEVELS } from './palette';
+import { contactShade, OUTLINE, ramp, RAMP_LEVELS, worldRamp } from './palette';
 import type { Mesh, Vec3 } from './mesh';
+import { hash2, orderedDither } from './noise';
 
 /** Index in `Sprite.pixels` for pixels that are not drawn. */
 export const TRANSPARENT = 255;
@@ -16,6 +17,32 @@ const LIGHT: Vec3 = (() => {
   return [v[0] / length, v[1] / length, v[2] / length];
 })();
 const AMBIENT = 0.3;
+const HALF_LIGHT = (() => {
+  const v: Vec3 = [
+    LIGHT[0] + 1 / Math.sqrt(6),
+    LIGHT[1] + 1 / Math.sqrt(6),
+    LIGHT[2] + 2 / Math.sqrt(6),
+  ];
+  const length = Math.hypot(...v);
+  return v.map((component) => component / length);
+})();
+const FINISH = {
+  paint: [0.4, 0.31, 22],
+  metal: [0.27, 0.95, 32],
+  wood: [0.58, 0.04, 12],
+  masonry: [0.73, 0, 1],
+  glass: [0.16, 0.83, 38],
+} as const;
+
+const DEFAULT_FINISH = new Map<readonly number[], keyof typeof FINISH>([
+  [ramp('steel'), 'metal'],
+  [ramp('wood'), 'wood'],
+  [ramp('timber'), 'wood'],
+  [ramp('stone'), 'masonry'],
+  [ramp('brick'), 'masonry'],
+  [ramp('paving'), 'masonry'],
+  [ramp('glass'), 'glass'],
+]);
 
 export interface Sprite {
   width: number;
@@ -53,7 +80,7 @@ function depthOf(p: Vec3): number {
   return p[0] + p[1] + 2 * p[2];
 }
 
-function lightLevel(a: Vec3, b: Vec3, c: Vec3): number {
+function facingNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 {
   const ux = b[0] - a[0];
   const uy = b[1] - a[1];
   const uz = b[2] - a[2];
@@ -72,12 +99,41 @@ function lightLevel(a: Vec3, b: Vec3, c: Vec3): number {
     ny = -ny;
     nz = -nz;
   }
+  return [nx, ny, nz];
+}
+
+function diffuse([nx, ny, nz]: Vec3): number {
   const lambert = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
-  return Math.min(RAMP_LEVELS - 1, Math.floor((AMBIENT + (1 - AMBIENT) * lambert) * RAMP_LEVELS));
+  return (AMBIENT + (1 - AMBIENT) * lambert) * RAMP_LEVELS;
+}
+
+function worldColor(
+  wood: boolean,
+  shades: readonly number[],
+  grain: number,
+  light: number,
+  p: Vec3,
+  x: number,
+  y: number,
+): number {
+  const gx = Math.floor(p[0] * 38 + p[2] * 19);
+  const gy = Math.floor(p[1] * 38 - p[2] * (wood ? 3 : 23));
+  const microtexture = (hash2(gx, gy, 9) - 0.5) * grain;
+  const level = (light + microtexture) * ((shades.length - 1) / (RAMP_LEVELS - 1));
+  const shade = Math.floor(level + 0.5 + orderedDither(x, y) * 0.75);
+  return shades[Math.max(0, Math.min(shades.length - 1, shade))];
+}
+
+export function renderWorldMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
+  return rasterize(mesh, options, true);
 }
 
 /** Renders a mesh with a z-buffer, flat directional light and no anti-aliasing. */
 export function renderMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
+  return rasterize(mesh, options, false);
+}
+
+function rasterize(mesh: Mesh, options: RenderOptions, world: boolean): Sprite {
   const margin = options.outline === false ? 0 : 1;
   let minX = Infinity;
   let minY = Infinity;
@@ -107,18 +163,45 @@ export function renderMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
   const depth = new Float32Array(width * height).fill(-Infinity);
   const heights = new Float32Array(width * height).fill(NaN);
 
+  // Reconstruct the local depth plane so even a steep, unobstructed face gets no self-shadow.
+  // Clipped cells already share a continuous model, so avoid a shadow term at their cut edges.
+  const planes = world && !options.continuedBy ? new Float32Array(mesh.length * 2) : undefined;
+  const faces = planes ? new Int32Array(width * height).fill(-1) : undefined;
+
   mesh.forEach((tri, index) => {
     const [pa, pb, pc] = projected[index];
     const area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
     if (Math.abs(area) < 1e-9) return;
+    const normal = facingNormal(...tri.v);
+    const diffuseLight = diffuse(normal);
     const level = Math.max(
       0,
       Math.min(
         RAMP_LEVELS - 1,
-        (tri.material.fixedLevel ?? lightLevel(tri.v[0], tri.v[1], tri.v[2])) +
-          (tri.material.levelBias ?? 0),
+        (tri.material.fixedLevel ?? Math.floor(diffuseLight)) + (tri.material.levelBias ?? 0),
       ),
     );
+    const textured = world && !tri.material.shader && tri.material.fixedLevel === undefined;
+    const shades = textured ? worldRamp(tri.material.ramp) : tri.material.ramp;
+    const finish = textured
+      ? (tri.material.finish ?? DEFAULT_FINISH.get(tri.material.ramp) ?? 'paint')
+      : 'paint';
+    const [grain, gloss, tightness] = FINISH[finish];
+    const specular = textured
+      ? gloss *
+        Math.max(
+          0,
+          normal[0] * HALF_LIGHT[0] + normal[1] * HALF_LIGHT[1] + normal[2] * HALF_LIGHT[2],
+        ) **
+          tightness
+      : 0;
+    const light = diffuseLight - 0.45 + specular + (tri.material.levelBias ?? 0);
+    if (planes) {
+      const u = depthOf(tri.v[1]) - depthOf(tri.v[0]);
+      const v = depthOf(tri.v[2]) - depthOf(tri.v[0]);
+      planes[index * 2] = (u * (pc[1] - pa[1]) - v * (pb[1] - pa[1])) / area;
+      planes[index * 2 + 1] = (v * (pb[0] - pa[0]) - u * (pc[0] - pa[0])) / area;
+    }
     const x0 = Math.max(0, Math.floor(Math.min(pa[0], pb[0], pc[0]) - left));
     const x1 = Math.min(width - 1, Math.ceil(Math.max(pa[0], pb[0], pc[0]) - left));
     const y0 = Math.max(0, Math.floor(Math.min(pa[1], pb[1], pc[1]) - top));
@@ -141,12 +224,15 @@ export function renderMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
         if (d <= depth[at] + 1e-6) continue;
         depth[at] = d;
         heights[at] = p[2];
-        pixels[at] = tri.material.shader
-          ? tri.material.shader(p, level)
-          : tri.material.ramp[Math.min(level, tri.material.ramp.length - 1)];
+        if (faces) faces[at] = tri.material.fixedLevel === undefined ? index : -1;
+        pixels[at] = textured
+          ? worldColor(finish === 'wood', shades, grain, light, p, px + left, py + top)
+          : (tri.material.shader?.(p, level) ?? shades[Math.min(level, shades.length - 1)]);
       }
     }
   });
+
+  if (faces && planes) addContactShade(pixels, depth, faces, planes, width, height);
 
   if (margin > 0) {
     const continued = options.continuedBy
@@ -155,6 +241,38 @@ export function renderMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
     addOutline(pixels, heights, width, height, continued);
   }
   return { width, height, anchor: { x: half, y: -top }, pixels, heights };
+}
+
+function isNearbyOccluder(offset: number): number {
+  return Number(offset > 0.1 && offset < 1.05);
+}
+
+/** Darken surfaces near occluders in a two-pixel radius without changing their depth or coverage. */
+function addContactShade(
+  pixels: Uint8Array,
+  depth: Float32Array,
+  faces: Int32Array,
+  planes: Float32Array,
+  width: number,
+  height: number,
+): void {
+  for (let y = 2; y < height - 2; y++) {
+    for (let x = 2; x < width - 2; x++) {
+      const at = y * width + x;
+      if (faces[at] < 0 || pixels[at] === TRANSPARENT) continue;
+      const plane = faces[at] * 2;
+      const dx = planes[plane] * 2;
+      const dy = planes[plane + 1] * 2;
+      const d = depth[at];
+      const occluders =
+        isNearbyOccluder(depth[at - 2] - d + dx) +
+        isNearbyOccluder(depth[at + 2] - d - dx) +
+        isNearbyOccluder(depth[at - 2 * width] - d + dy) +
+        isNearbyOccluder(depth[at + 2 * width] - d - dy);
+      if (occluders) pixels[at] = contactShade(pixels[at]);
+      if (occluders > 2) pixels[at] = contactShade(pixels[at]);
+    }
+  }
 }
 
 /** Which pixels of a `width` x `height` grid whose origin is at screen (left, top) the mesh covers. */
