@@ -12,38 +12,38 @@ Tuning notes for the gameplay constants that decide how a park feels: the park r
 
 Flags: `--profile minimal|sensible|modest|ambitious` (default `modest`), `--seed N` (default: the scenario seed), `--ticks N`.
 
-The park is scripted in [bench/balance-park.ts](../bench/balance-park.ts) on flat terrain (the generated terrain is flattened so layout does not depend on the lake): a footpath spine north from the gate with rides on both sides, each with a queue and an exit path.
+The harness flattens the terrain and builds rides with queues and exit paths on both sides of a footpath spine. Stalls and facilities serve an adjacent public path, with bins at the food and drink stall entrances. The starter objective requires 360 guests and a rating of 540 by the end of year one. [Starter harness](../bench/balance-park.ts) · [Scenario definition](../src/sim/scenario/scenarios/starter.json)
 
 `tsx bench/bench-use.ts` reuses this park to measure bench use rather than balance: benches are placed at month 3 on every third eligible path tile. Guests are rarely nauseous enough to rest, so use comes from tired guests; a six-month run had about 11-12% of guests sit at least once, for about 1,080 ticks (about 27 s) on average, with at most 6 seated at once. Treat these as one-seed measurements of OpenCoaster's tuning, not reference-game figures.
 
-| Profile   | What is built                                                                                                                                                   |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| minimal   | Month 0 only: merry-go-round, Ferris wheel, food and drink stall, toilets. No staff.                                                                            |
-| sensible  | Month 0: the minimal services and four flat rides, with two handymen and one mechanic.                                                                          |
-| modest    | Minimal plus swinging ship, twist, kiosk and a second set of stalls (month 1), a third set of stalls and a wooden coaster (month 2), 4 handymen and a mechanic. |
-| ambitious | Modest plus nine more flat rides, one per fortnight from month 2.                                                                                               |
+| Profile   | What is built                                                                                                                                                                                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| minimal   | Month 0 only: merry-go-round, Ferris wheel, food and drink stall, toilets. No staff.                                                                                                                                                                                         |
+| sensible  | Month 0: the minimal services and four flat rides, with two handymen and one mechanic.                                                                                                                                                                                       |
+| modest    | Minimal layout with two handymen and a mechanic at opening. Month 1 adds a swinging ship, twist, kiosk, more stalls and two handymen. Month 2 adds a third group of stalls, a wooden coaster, eight handymen and a second mechanic, for 12 handymen and two mechanics total. |
+| ambitious | Modest plus nine more flat rides, one per fortnight from month 2.                                                                                                                                                                                                            |
 
-`bench/balance.test.ts` runs the modest profile for four months in CI and checks the sensible profile's early cash flow and opening roster. The modest checks cover crowd and rating ranges, ride usage, determinism, and save/load; the sensible check confirms four flat rides, basic services, two handymen and a mechanic.
+CI tests check the sensible profile's opening roster and cash flow. For the modest profile, they check crowd, rating, ride usage, determinism, save/load, and winning at the year-one deadline on the default seed and seeds 1 to 3. [Balance tests](../bench/balance.test.ts)
 
-## Starter economy calibration
+## Historical starter economy calibration
 
-The sensible profile is a small opening park: four flat rides, food and drink stalls, toilets, two handymen and one mechanic. It uses the starter's $50 average-cash setting, pay-per-ride mode, zero gate fee and default ride/stall prices. The six-month run uses scenario seed 2026, $50,000 starting cash and a $20,000 loan. The starter objective remains 100 guests and rating 450 by year end.
+The economy calibration used a sensible opening park with four flat rides, food and drink stalls, toilets, two handymen and one mechanic. The six-month run used seed 2026, a $50 average guest wallet, pay-per-ride mode, free admission, default prices, $50,000 starting cash and a $20,000 loan. The objective at the time was 100 guests and a rating of 450 by year end.
 
-| Month                  | Main ending cash | Current ending cash | Current cash change |
-| ---------------------- | ---------------: | ------------------: | ------------------: |
-| Opening                |          $50,000 |             $50,000 |                   — |
-| 1 (construction month) |          $42,966 |             $42,431 |             -$7,569 |
-| 2                      |          $42,770 |             $42,798 |               +$367 |
-| 3                      |          $42,333 |             $43,251 |               +$453 |
-| 4                      |          $41,876 |             $43,686 |               +$435 |
-| 5                      |          $41,461 |             $44,193 |               +$507 |
-| 6                      |          $41,019 |             $44,788 |               +$595 |
+| Month                  | Baseline ending cash | Calibrated ending cash | Calibrated cash change |
+| ---------------------- | -------------------: | ---------------------: | ---------------------: |
+| Opening                |              $50,000 |                $50,000 |                      — |
+| 1 (construction month) |              $42,966 |                $42,431 |                -$7,569 |
+| 2                      |              $42,770 |                $42,798 |                  +$367 |
+| 3                      |              $42,333 |                $43,251 |                  +$453 |
+| 4                      |              $41,876 |                $43,686 |                  +$435 |
+| 5                      |              $41,461 |                $44,193 |                  +$507 |
+| 6                      |              $41,019 |                $44,788 |                  +$595 |
 
-The current park has positive month-to-month cash flow from month 2 onward, reaching +$435 in month 4. The matched main baseline declines after the month-one build. Both runs use the same sensible build script from this branch against the respective source trees; on main the script and its profile definition were copied into the temporary measurement snapshot so the construction plan matched exactly. Month-end finances and the detailed RCT2/OpenRCT2 source crosswalk are in [economy fidelity](fidelity/economy.md#economy-calibration-crosswalk).
+The calibrated park had positive month-to-month cash flow from month 2 onward, reaching +$435 in month 4. The matched baseline declined after the month-one build. Both runs used the same sensible construction script. Month-end finances and the detailed RCT2/OpenRCT2 source crosswalk are in [economy fidelity](fidelity/economy.md#economy-calibration-crosswalk).
 
-The full eight-month sensible run ends with 281 guests and rating 553, winning the unchanged year-end objective of 100 guests and rating 450. No scenario objective values were changed; this sensible build now clears the starter objective comfortably, so the target is left unchanged.
+The full eight-month sensible run ended with 281 guests and a rating of 553, meeting the objective at the time.
 
-The six-month modest profile, which adds more rides and increases the handyman roster from two to four, ends at $40,551 versus $44,788 for the sensible profile. Its extra construction ($4,412), running costs ($465) and wages ($700) outweigh much of its higher ticket and stall income, leaving it $4,237 behind while still solvent. Main's same modest profile ends at $36,990, so the calibrated economy improves its six-month cash by $3,561 while preserving the visible cost of expansion and over-hiring.
+The modest profile used in this calibration added more rides and increased the handyman roster from two to four. After six months, it was solvent at $40,551, $4,237 below the sensible profile's $44,788. Extra construction ($4,412), running costs ($465) and wages ($700) outweighed much of its higher ticket and stall income. The same modest profile ended with $36,990 on the baseline, $3,561 below the calibrated run.
 
 ## Scenario and performance effects
 

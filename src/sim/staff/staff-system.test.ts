@@ -18,7 +18,7 @@ import {
   setStaffPatrolTile,
   spawnStaff,
 } from './staff-store';
-import { dropLitter, LitterKind } from '../guests/litter-store';
+import { discardContainer, dropLitter, LitterKind } from '../guests/litter-store';
 import { staffSystem } from './staff-system';
 import { isReachable } from '../pathfinding';
 import { OWNED } from '../map/tile-map';
@@ -165,6 +165,32 @@ describe('staff commands and work', () => {
     }
 
     expect(world.litter.count).toBe(0);
+  });
+
+  it('sweeps packaging on the upper level of a stacked path', () => {
+    const { world } = new Simulation({ seed: 20, width: 16, height: 16 });
+    world.map.fillFlat(2);
+    world.map.ownership.fill(OWNED);
+    for (const x of [6, 7, 8]) {
+      expect(placePath(world.map, { x, y: 6, z: 2 })).toBe(true);
+      expect(placePath(world.map, { x, y: 6, z: 6 })).toBe(true);
+    }
+
+    expect(discardContainer(world, 6 * 256 + 128, 6 * 256 + 128, 6 * 64, LitterKind.DrinkCup)).toBe(
+      true,
+    );
+    expect(spawnStaff(world, StaffKind.Handyman)).toBe(true);
+    const staff = world.staff.cols;
+    staff.x[0] = 7 * 256 + 128;
+    staff.y[0] = 6 * 256 + 128;
+    staff.z[0] = 6 * 64;
+    expect(setStaffPatrolTile(world, world.staff.slotToId[0], 7, 6, true)).toBe(true);
+
+    workStaffUntil(world, () => world.litter.count === 0);
+
+    expect(world.litter.count).toBe(0);
+    expect(staff.sweeps[0]).toBe(1);
+    expect(staff.z[0]).toBe(6 * 64);
   });
 
   it('treats vertical distance as four tiles per height level when finding litter', () => {

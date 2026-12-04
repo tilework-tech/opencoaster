@@ -39,6 +39,7 @@ import {
   terrainCliffSpriteName,
   terrainSpriteName,
   terrainSurfaceSpriteName,
+  LITTER_SPRITE_NAMES,
 } from '../../src/render/world-art';
 import { trackArtByFamily } from '../../src/render/ride-modules';
 import { transportTrackCells } from '../../src/render/coaster-art';
@@ -417,7 +418,7 @@ export function buildArtCoverage(): ArtCoverageRow[] {
       [`water/surface#${frame}`],
       'Eight-frame animated surface texture.',
     );
-  for (const item of ['trash', 'vomit', 'can', 'burger-box', 'exhibit-waste'])
+  for (const item of LITTER_SPRITE_NAMES)
     add(
       'Litter',
       item,

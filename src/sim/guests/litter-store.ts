@@ -2,17 +2,50 @@ import type { World } from '../core/world';
 import { isParkInterior } from './park-interior';
 import { TILE_UNITS } from '../core/constants';
 import {
+  ElementType,
+  isBoardingGate,
   isPathElementBroken,
   PATH_ADDITION_BROKEN,
   PATH_KEPT_BITS,
   PathFlag,
 } from '../map/tile-map';
+import { Container } from '../rides/shop-items';
 
 export const enum LitterKind {
   Trash = 0,
   Vomit = 1,
   Can = 2,
   BurgerBox = 3,
+  // 4 is the renderer's exhibit waste variant.
+  DrinkCup = 5,
+  FriesBox = 6,
+  IceCreamCone = 7,
+  Stick = 8,
+  PizzaBox = 9,
+  PopcornBox = 10,
+  Wrapper = 11,
+  Bowl = 12,
+  Carton = 13,
+}
+
+const CONTAINER_LITTER: Readonly<Record<Container, LitterKind>> = {
+  [Container.None]: LitterKind.Trash,
+  [Container.Rubbish]: LitterKind.Trash,
+  [Container.Can]: LitterKind.Can,
+  [Container.BurgerBox]: LitterKind.BurgerBox,
+  [Container.DrinkCup]: LitterKind.DrinkCup,
+  [Container.FriesBox]: LitterKind.FriesBox,
+  [Container.IceCreamCone]: LitterKind.IceCreamCone,
+  [Container.Stick]: LitterKind.Stick,
+  [Container.PizzaBox]: LitterKind.PizzaBox,
+  [Container.PopcornBox]: LitterKind.PopcornBox,
+  [Container.Wrapper]: LitterKind.Wrapper,
+  [Container.Bowl]: LitterKind.Bowl,
+  [Container.Carton]: LitterKind.Carton,
+};
+
+export function containerLitter(container: number): LitterKind {
+  return CONTAINER_LITTER[container as Container] ?? LitterKind.Trash;
 }
 
 export const LITTER_LIMIT = 500;
@@ -50,7 +83,10 @@ function assignBirthOrder(w: World, slot: number): void {
 /** A guest drops an empty container in the working bin on the tile, if one has room on any side. */
 export function useBin(w: World, x: number, y: number): boolean {
   if (!w.map.inBounds(x, y)) return false;
-  const element = w.map.pathElement(w.map.index(x, y), -1);
+  return fillBin(w, w.map.pathElement(w.map.index(x, y), -1));
+}
+
+function fillBin(w: World, element: number, spread = false): boolean {
   if (
     element < 0 ||
     (w.map.elFlags[element] & PathFlag.Bin) === 0 ||
@@ -58,13 +94,19 @@ export function useBin(w: World, x: number, y: number): boolean {
   )
     return false;
   const data = w.map.elData[element];
+  let room = 0;
+  let side = 0;
   for (let corner = 0; corner < 4; corner++) {
     const shift = corner * 2;
-    if (((data >> shift) & 3) === 0) continue;
-    w.map.elData[element] = data - (1 << shift);
-    return true;
+    const free = (data >> shift) & 3;
+    if (free <= room) continue;
+    room = free;
+    side = shift;
+    if (!spread || room === 3) break;
   }
-  return false;
+  if (room === 0) return false;
+  w.map.elData[element] = data - (1 << side);
+  return true;
 }
 
 export function dropLitter(w: World, x: number, y: number, kind: LitterKind): boolean {
@@ -90,13 +132,64 @@ export function dropLitter(w: World, x: number, y: number, kind: LitterKind): bo
       return true;
     }
   }
+  const xu = x * TILE_UNITS + (TILE_UNITS >> 1);
+  const yu = y * TILE_UNITS + (TILE_UNITS >> 1);
+  return placeLitter(w, xu, yu, w.map.heightAt(xu, yu), kind);
+}
+
+/** Disposes of packaging on its walking layer, using a bin within one connected path step. */
+export function discardContainer(
+  w: World,
+  xu: number,
+  yu: number,
+  z: number,
+  kind: LitterKind,
+): boolean {
+  const { map } = w;
+  const x = xu >> 8;
+  const y = yu >> 8;
+  if (!isParkInterior(w, x, y)) return false;
+
+  const tile = map.index(x, y);
+  let path = -1;
+  for (let element = map.tileHead[tile]; element >= 0; element = map.elNext[element]) {
+    if (map.elType[element] !== ElementType.Path || map.pathHeightAt(element, xu, yu) !== z)
+      continue;
+    path = element;
+    break;
+  }
+  if (path < 0 || (map.elFlags[path] & PathFlag.Queue) !== 0) return false;
+  if (fillBin(w, path, true)) return true;
+
+  const edges = map.pathEdgesOf(path);
+  for (let dir = 0; dir < 4; dir++) {
+    if ((edges & (1 << dir)) === 0) continue;
+    const adjacent = map.adjoiningPath(tile, path, dir);
+    if (
+      adjacent < 0 ||
+      (map.elFlags[adjacent] & PathFlag.Queue) !== 0 ||
+      isBoardingGate(map, adjacent) ||
+      map.wallAcrossEdge(tile, dir, map.pathEdgeHeight(path, dir))
+    )
+      continue;
+    const next = map.neighbor(tile, dir);
+    if (
+      isParkInterior(w, next % map.width, Math.floor(next / map.width)) &&
+      fillBin(w, adjacent, true)
+    )
+      return true;
+  }
+  return placeLitter(w, xu, yu, z, kind);
+}
+
+function placeLitter(w: World, x: number, y: number, z: number, kind: LitterKind): boolean {
   while (w.litter.count >= LITTER_LIMIT) evictNewestLitter(w);
   const slot = w.litter.spawn();
   if (slot < 0) return false;
   assignBirthOrder(w, slot);
-  w.litter.cols.x[slot] = x * TILE_UNITS + (TILE_UNITS >> 1);
-  w.litter.cols.y[slot] = y * TILE_UNITS + (TILE_UNITS >> 1);
-  w.litter.cols.z[slot] = w.map.heightAt(w.litter.cols.x[slot], w.litter.cols.y[slot]);
+  w.litter.cols.x[slot] = x;
+  w.litter.cols.y[slot] = y;
+  w.litter.cols.z[slot] = z;
   w.litter.cols.kind[slot] = kind;
   return true;
 }
