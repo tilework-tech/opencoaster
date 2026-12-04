@@ -74,7 +74,12 @@ import type { ObjectPickTarget } from '../input/object-picking';
 import { guestSpriteName, staffSpriteName } from './webgl2-renderer';
 import { anchorKey } from './depth-key';
 import { animalSprite } from './animal-art';
-import { CARRIED_SPRITES, peopleSpriteKey, walkingFrame } from './people-art';
+import {
+  CARRIED_SPRITES,
+  forEachReleasedBalloon,
+  peopleSpriteKey,
+  walkingFrame,
+} from './people-art';
 import { FLOWER_BED } from '../sim/staff/grounds';
 import { FLOWER_BED_BOX, GUEST_BOX, STAFF_BOX } from './sprite-layout';
 import {
@@ -143,6 +148,7 @@ export class Canvas2DRenderer implements Renderer {
   private ch = 1;
   private dpr = 1;
   private readonly nightPass = new CanvasNightPass();
+  private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   private readonly lampLights = new LampLightBuffer();
   private readonly tmp = new Float64Array(2);
   private readonly cliffPoints = Array.from({ length: 4 }, () => new Float64Array(2));
@@ -377,6 +383,8 @@ export class Canvas2DRenderer implements Renderer {
       this.drawRides(ctx, snapshot, map, cam);
       this.appendAnimals(ctx, snapshot, map, cam);
       this.drawGuests(ctx, snapshot.guests, snapshot.tick, map, cam);
+      if (!this.recordIds && snapshot.releasedBalloons?.count)
+        this.drawReleasedBalloons(ctx, snapshot.releasedBalloons, snapshot.tick, map, cam);
     }
     this.drawOrder.sort((a, b) => a.depth - b.depth || a.order - b.order);
     for (const item of this.drawOrder) if (item.ground) item.draw();
@@ -2030,6 +2038,25 @@ export class Canvas2DRenderer implements Renderer {
         this.visibleCount++;
       });
     }
+  }
+
+  private drawReleasedBalloons(
+    ctx: CanvasRenderingContext2D,
+    layer: SnapshotLayer,
+    tick: number,
+    map: MapData,
+    cam: Camera,
+  ): void {
+    const atlas = this.atlas;
+    if (!atlas) return;
+    const t = this.tmp;
+    forEachReleasedBalloon(layer, tick, this.reducedMotion?.matches ?? false, (x, y, z) => {
+      this.enqueue(map, cam, x, y, z, () => {
+        this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
+        if (!this.isVisible(t[0]!, t[1]!, cam, GUEST_BOX.height)) return;
+        if (drawAnchoredSprite(ctx, atlas, CARRIED_SPRITES[0], t[0]!, t[1]!)) this.visibleCount++;
+      });
+    });
   }
 
   private drawStaff(

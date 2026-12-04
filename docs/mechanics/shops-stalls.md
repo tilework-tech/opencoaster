@@ -112,7 +112,7 @@ Sources: [`Guest.cpp`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/ope
 
 The checks follow `GuestDecideAndBuyItem`, in this order. Any failure means no sale.
 
-1. **Already has it.** A guest buys at most one balloon, hat, T-shirt, sunglasses, cuddly toy, umbrella or map.
+1. **Already has it.** A guest can carry one of each souvenir, plus an umbrella and a map. Releasing a balloon allows another purchase.
 2. **Nausea.** At nausea 145 or more a guest refuses food and drink.
 3. **Rain.** In rain or storm nobody buys balloons, ice cream, candyfloss or sunglasses.
 4. **Cold.** Below 12 C nobody buys ice cream or sunglasses.
@@ -150,7 +150,7 @@ The ride window's financial tab lists each item the stall sells with its own pri
 - Eating is applied at the moment of purchase rather than over the eating time, so a guest never "hasn't finished" a previous item.
 - First Aid cures at the end of a fixed 200-tick visit rather than keeping the guest until nausea falls to 35.
 - Sunglasses and cuddly toys are carried and listed in the guest window but not drawn on the guest.
-- Balloon release (RCT2: about 0.5% at each animation refresh) is not modelled: balloons are kept until the guest leaves. Balloons are drawn in one colour, hats and umbrellas in one colour each (RCT2 uses the stall's colour scheme). T-shirts are carried but not drawn.
+- Balloon releases are triggered by a happy guest reaching the gate on the way out or an occasional stable guest-ID-and-tick roll after a delighted guest completes a ride. The sprite drifts above the launch point and then expires. The [release triggers](../../src/sim/guests/guest-system.ts) are OpenCoaster design choices. Balloons, hats and umbrellas each use one colour (RCT2 uses the stall’s colour scheme). T-shirts appear in the guest window’s carrying list.
 - The souvenir urge (one in 64 steps once a guest has taken three rides) and the umbrella-only-in-rain rule are OpenCoaster choices.
 - Hot, mild and cold values use the climate object's default thresholds (21 and 11); per-climate thresholds are not read.
 - Stall popularity and satisfaction updates in the source are not modelled.

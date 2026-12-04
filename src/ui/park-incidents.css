@@ -1,0 +1,122 @@
+.park-notices {
+  position: fixed;
+  z-index: 44;
+  top: calc(env(safe-area-inset-top) + var(--toolbar-h) + 6px);
+  left: max(8px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  max-width: calc(100vw - 16px);
+  pointer-events: none;
+}
+.park-notices .objective-strip {
+  position: static;
+}
+.park-incidents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.park-incident-control,
+.park-incident-pin {
+  --incident-border: #ffaf8a;
+  --incident-ground: #6b2925;
+  --incident-ink: #fff3e0;
+  border: 1px solid var(--incident-border);
+  background: var(--incident-ground);
+  color: var(--incident-ink);
+  box-shadow: 0 1px 3px #000b;
+}
+.park-incident-control[data-kind='weak-barrier'],
+.park-incident-marker[data-kind='weak-barrier'] .park-incident-pin {
+  --incident-border: #f3cb73;
+  --incident-ground: #63501d;
+  --incident-ink: #fff6cf;
+}
+.park-incident-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 7px;
+  font:
+    700 12px/1.2 Arial,
+    sans-serif;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.park-incident-control:hover,
+.park-incident-control:focus-visible {
+  filter: brightness(1.25);
+}
+.park-incident-control:focus-visible {
+  outline: 2px solid #fff4bf;
+  outline-offset: 2px;
+}
+.park-incidents .ui-icon,
+.park-incident-marker .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.park-incident-markers {
+  position: fixed;
+  z-index: 38;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.park-incident-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.park-incident-pin {
+  position: absolute;
+  bottom: 8px;
+  left: -12px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  place-items: center;
+  border-radius: 4px;
+}
+.park-incident-pin::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  border-top: 9px solid var(--incident-border);
+  content: '';
+  transform: translateX(-50%);
+}
+.park-incident-marker[data-kind='animal'] {
+  z-index: 1;
+}
+.park-incidents[hidden],
+.park-incident-control[hidden],
+#app.title-open .park-notices,
+#app.title-open .park-incident-markers {
+  display: none;
+}
+@media (width >= 700px) {
+  #app.hud-visible .park-incidents {
+    max-width: calc(60vw - 20px);
+  }
+}
+@media (width < 700px) {
+  .park-notices {
+    top: calc(92px + env(safe-area-inset-top));
+  }
+  .park-incident-control {
+    min-height: 44px;
+  }
+  #app.hud-visible .park-incidents {
+    position: fixed;
+    top: calc(204px + env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+  }
+}

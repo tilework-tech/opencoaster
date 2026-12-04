@@ -3,6 +3,7 @@ import { SceneryItem } from '../sim/map/scenery';
 import { ElementType } from '../sim/map/tile-map';
 import { StaffKind } from '../sim/staff/staff-store';
 import { barrierIssue, type BarrierIssue } from '../sim/zoo/barriers';
+import type { BarrierLocation } from '../sim/zoo/exhibits';
 import { scoreHabitatValue, type HabitatComposition } from '../sim/zoo/habitat';
 import { exhibitWaste, feederStock } from '../sim/zoo/keeper-state';
 import { SPECIES_BY_ID, SPECIES_CATALOG, type SpeciesDef } from '../sim/zoo/species';
@@ -35,7 +36,7 @@ export interface ZooExhibitView {
   readonly viewingTiles?: readonly number[];
   readonly healthCheck?: { readonly tick: number; readonly lowestHealth: number };
   readonly feederCount?: number;
-  readonly barrierRisks?: readonly { readonly speciesId: number; readonly issue: BarrierIssue }[];
+  readonly barrierRisks?: readonly (BarrierRisk & { readonly speciesId: number })[];
   readonly waste?: number;
   readonly food?: number;
   readonly donations?: number;
@@ -55,13 +56,18 @@ export interface ZooView {
   readonly pregnancyTicks?: Readonly<Record<number, number>>;
 }
 
+interface BarrierRisk {
+  readonly issue: BarrierIssue;
+  readonly edge: BarrierLocation;
+}
+
 interface Geometry {
   readonly index: World['exhibits'];
   readonly indexRevision: number | undefined;
   readonly revision: number;
   readonly membership: Uint16Array;
   feeders: Map<number, number[]>;
-  barrierIssues: Map<number, Map<number, BarrierIssue | undefined>>;
+  barrierIssues: Map<number, Map<number, BarrierRisk | undefined>>;
   mapRevision: number;
 }
 
@@ -157,15 +163,16 @@ export function projectZoo(world: World): ZooView {
     const feeders = geometry.feeders.get(id) ?? [];
     const barrierRisks = [];
     if (!open && group.length) {
-      const issues = geometry.barrierIssues.get(id) ?? new Map<number, BarrierIssue | undefined>();
+      const issues = geometry.barrierIssues.get(id) ?? new Map<number, BarrierRisk | undefined>();
       geometry.barrierIssues.set(id, issues);
       for (const species of new Set(group)) {
         if (!issues.has(species.id)) {
           const boundary = world.exhibits.weakestBarrier?.(id, species.barrier);
-          issues.set(species.id, boundary ? barrierIssue(boundary, species.barrier) : undefined);
+          const issue = boundary && barrierIssue(boundary, species.barrier);
+          issues.set(species.id, boundary && issue ? { issue, edge: boundary.edge } : undefined);
         }
-        const issue = issues.get(species.id);
-        if (issue) barrierRisks.push({ speciesId: species.id, issue });
+        const risk = issues.get(species.id);
+        if (risk) barrierRisks.push({ speciesId: species.id, ...risk });
       }
     }
     exhibits.push({

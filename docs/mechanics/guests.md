@@ -99,7 +99,7 @@ Current OpenRCT2 source, read only as a description of observable behaviour, sup
 
 ### 2.6 Umbrellas, balloons, items
 
-- U-1 Balloons, hats, T-shirts, umbrellas and maps are bought once per guest from stalls and carried; balloons and hats are drawn on the guest, an umbrella while it rains. Buying them follows the OpenRCT2 purchase routine (souvenir mood roll, three rides, rain and cold refusals, value check); an umbrella in the rain is bought at any price, and a good-value sale lifts happiness. See [shops-stalls.md](shops-stalls.md). [S] ([`Guest.cpp` `GuestDecideAndBuyItem`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/entity/Guest.cpp), [`ShopItem.cpp`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/ride/ShopItem.cpp))
+- U-1 Guests buy balloons, hats, T-shirts, umbrellas and maps from stalls and can carry one of each at a time. Balloons and hats are drawn on the guest, and umbrellas are visible in rain. A happy guest releases a carried balloon at the park gate on the way out, and a delighted guest sometimes releases one after a completed ride. A guest who releases a balloon can buy a replacement. Buying them follows the OpenRCT2 purchase routine (souvenir mood roll, three rides, rain and cold refusals, value check); an umbrella in the rain is bought at any price, and a good-value sale lifts happiness. See [shops-stalls.md](shops-stalls.md). [S] ([`Guest.cpp` `GuestDecideAndBuyItem`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/entity/Guest.cpp), [`ShopItem.cpp`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/ride/ShopItem.cpp))
 
 ### 2.7 Leaving the park
 
@@ -214,7 +214,7 @@ Fidelity pass:
 13. Implement R-2 ride ratings and the preferred-intensity penalty (S-8).
 14. Litter, vomit, and vandalism (V-1 to V-3).
 15. Crowding (G2G-1).
-16. Umbrellas, balloons, and other items (U-1), once a rule is confirmed.
+16. Umbrellas, balloons, and other items (U-1).
 17. Full thoughts list (2.10).
 
 Testing: each item above needs black-box tests that check inputs and outputs (per the project coding rules). Do not test internals.
@@ -229,11 +229,10 @@ Testing: each item above needs black-box tests that check inputs and outputs (pe
 4. Nausea tolerance and preferred intensity formulas (S-7, S-8).
 5. Hunger-driven pathing: does a hungry guest seek the nearest stall or wander? (S-3 conflict)
 6. Queue joining and patience thresholds (Q-1).
-7. Umbrellas, balloons, and items (U-1).
-8. Park exit thresholds (L-2).
-9. Full thoughts list and trigger conditions (2.10).
-10. Lost-guest trigger (P-8) and search radius (P-9 conflicts).
-11. Whether RCT1 and RCT2 differ for each item above. Prefer RCT2 per brief, but no differences were captured.
+7. Park exit thresholds (L-2).
+8. Full thoughts list and trigger conditions (2.10).
+9. Lost-guest trigger (P-8) and search radius (P-9 conflicts).
+10. Whether RCT1 and RCT2 differ for each item above. Prefer RCT2 per brief, but no differences were captured.
 
 ---
 

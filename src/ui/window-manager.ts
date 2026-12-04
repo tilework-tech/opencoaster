@@ -1,13 +1,20 @@
 import { element, iconButton } from './dom';
 import type { IconName } from './icons';
 import {
-  BOTTOM_INSET,
   MOBILE_QUERY,
-  TOP_INSET,
   cascadePosition,
   clampPosition,
+  overlaps,
   positionAwayFromPoint,
 } from './window-layout';
+import type { DesktopArea, Point, WindowBounds, WindowPlacement } from './window-layout';
+
+const TOP_CHROME = '.game-toolbar, .camera-compass, .objective-strip, .hud, .park-incidents';
+const BOTTOM_CHROME = '.status-left, .status-right';
+
+function windowBounds(rect: DOMRect): WindowBounds {
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
 
 /** Selects the title-bar and body colour scheme. */
 export type WindowKind =
@@ -34,6 +41,7 @@ export interface WindowSpec {
 export class UiWindow {
   readonly root: HTMLElement;
   readonly body: HTMLElement;
+  readonly header: HTMLElement;
   readonly panes = new Map<string, HTMLElement>();
   private readonly titleText: HTMLElement;
   private readonly tabButtons = new Map<string, HTMLButtonElement>();
@@ -50,7 +58,7 @@ export class UiWindow {
     this.root.setAttribute('aria-label', spec.title);
     if (spec.width) this.root.style.setProperty('--w', `${spec.width}px`);
 
-    const header = element('header', 'ui-titlebar');
+    const header = (this.header = element('header', 'ui-titlebar'));
     this.titleText = element('strong', 'ui-title', spec.title);
     const pin = iconButton(
       'pin',
@@ -88,7 +96,7 @@ export class UiWindow {
         );
         this.root.style.setProperty(
           '--h',
-          `${Math.max(160, Math.min(window.innerHeight - rect.top - 4, rect.height + next.clientY - event.clientY))}px`,
+          `${Math.min(manager.bottom - rect.top - 4, Math.max(160, rect.height + next.clientY - event.clientY))}px`,
         );
       };
       const end = (): void => {
@@ -183,26 +191,51 @@ export class WindowManager {
   readonly layer: HTMLElement;
   private readonly windows = new Map<string, UiWindow>();
   private readonly media = window.matchMedia(MOBILE_QUERY);
+  private readonly lifecycle = new AbortController();
+  private readonly chromeResize = new ResizeObserver(() => this.relayout());
+  private readonly chromeMutation = new MutationObserver(() => this.observeChrome());
+  private topChrome: Element[] = [];
+  private bottomChrome: Element[] = [];
+  private area: DesktopArea = {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    top: 0,
+    bottom: 0,
+  };
   private z = 10;
   private opened = 0;
   private readonly positions = new Map<string, { x: number; y: number }>();
   private pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 
-  constructor(parent: HTMLElement) {
+  constructor(private readonly parent: HTMLElement) {
     this.layer = element('div', 'ui-windows');
     parent.append(this.layer);
-    this.media.addEventListener('change', () => this.relayout());
-    window.addEventListener('resize', () => this.relayout());
-    window.addEventListener('pointermove', (event) => {
-      this.pointer = { x: event.clientX, y: event.clientY };
+    const signal = this.lifecycle.signal;
+    this.media.addEventListener('change', () => this.relayout(true), { signal });
+    window.addEventListener('resize', () => this.relayout(true), { signal });
+    for (const event of ['pointermove', 'pointerdown'] as const) {
+      window.addEventListener(
+        event,
+        (pointer) => {
+          this.pointer = { x: pointer.clientX, y: pointer.clientY };
+        },
+        { signal },
+      );
+    }
+    this.chromeMutation.observe(parent, {
+      attributes: true,
+      attributeFilter: ['class'],
+      childList: true,
     });
-    window.addEventListener('pointerdown', (event) => {
-      this.pointer = { x: event.clientX, y: event.clientY };
-    });
+    this.observeChrome();
   }
 
   get mobile(): boolean {
     return this.media.matches;
+  }
+
+  get bottom(): number {
+    return this.area.height - this.area.bottom;
   }
 
   get(id: string): UiWindow | undefined {
@@ -223,62 +256,41 @@ export class WindowManager {
     const win = new UiWindow(spec, this);
     this.windows.set(spec.id, win);
     this.layer.append(win.root);
-    const fallback = cascadePosition(
-      this.opened++,
-      window.innerWidth,
-      window.innerHeight,
-      spec.width,
-    );
+    const index = this.opened++;
     const remembered = this.positions.get(spec.id);
     const openingPointer = this.pointer;
     const place = (): void => {
       if (!win.root.isConnected || this.mobile) return;
+      this.measureDesktopArea();
+      win.root.style.removeProperty('--open-height');
       const bounds = win.root.getBoundingClientRect();
       const size = { width: bounds.width || spec.width || 340, height: bounds.height || 260 };
-      const placementSize = remembered
-        ? size
-        : {
-            width: size.width,
-            height: Math.max(size.height, window.innerHeight - TOP_INSET - BOTTOM_INSET - 4),
-          };
-      const occupied = [...this.windows.values()]
-        .filter((other) => other !== win)
-        .map((other) => {
-          const rect = other.root.getBoundingClientRect();
-          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
-        });
-      for (const element of this.layer.parentElement?.querySelectorAll<HTMLElement>(
-        '.objective-strip, .hud, .tool-status',
-      ) ?? []) {
-        const rect = element.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0)
-          occupied.push({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+      const occupied: WindowBounds[] = [];
+      const titles: WindowBounds[] = [];
+      for (const other of this.windows.values()) {
+        if (other === win) continue;
+        const body = windowBounds(other.root.getBoundingClientRect());
+        occupied.push(body);
+        titles.push(other.pinned ? body : windowBounds(other.header.getBoundingClientRect()));
       }
+      const toolStatus = this.parent.querySelector('.tool-status')?.getBoundingClientRect();
+      if (toolStatus?.width && toolStatus.height) occupied.push(windowBounds(toolStatus));
       const rememberedAt = remembered
-        ? clampPosition(remembered.x, remembered.y, size, window.innerWidth, window.innerHeight)
+        ? clampPosition(remembered.x, remembered.y, size, this.area)
         : undefined;
-      const rememberedIsOccupied =
-        rememberedAt !== undefined &&
-        occupied.some(
-          (rect) =>
-            rememberedAt.x < rect.x + rect.width &&
-            rememberedAt.x + size.width > rect.x &&
-            rememberedAt.y < rect.y + rect.height &&
-            rememberedAt.y + size.height > rect.y,
-        );
-      const at =
-        rememberedAt && !rememberedIsOccupied
+      const at: WindowPlacement =
+        rememberedAt && !occupied.some((rect) => overlaps({ ...rememberedAt, ...size }, rect))
           ? rememberedAt
           : positionAwayFromPoint(
-              fallback,
-              remembered ? size : placementSize,
+              cascadePosition(index, this.area, size.width),
+              size,
               openingPointer,
-              window.innerWidth,
-              window.innerHeight,
+              this.area,
               occupied,
+              titles,
             );
-      win.root.style.setProperty('--x', `${at.x}px`);
-      win.root.style.setProperty('--y', `${at.y}px`);
+      this.setPosition(win, at);
+      if (at.height !== undefined) win.root.style.setProperty('--open-height', `${at.height}px`);
     };
     place();
     win.root.addEventListener('pointerdown', () => this.focus(win, true), true);
@@ -316,6 +328,9 @@ export class WindowManager {
   }
 
   dispose(): void {
+    this.chromeMutation.disconnect();
+    this.chromeResize.disconnect();
+    this.lifecycle.abort();
     this.layer.remove();
     this.windows.clear();
   }
@@ -338,15 +353,8 @@ export class WindowManager {
       const grabY = event.clientY - rect.top;
       handle.setPointerCapture(event.pointerId);
       const move = (e: PointerEvent): void => {
-        const at = clampPosition(
-          e.clientX - grabX,
-          e.clientY - grabY,
-          { width: rect.width, height: rect.height },
-          window.innerWidth,
-          window.innerHeight,
-        );
-        win.root.style.setProperty('--x', `${at.x}px`);
-        win.root.style.setProperty('--y', `${at.y}px`);
+        const at = clampPosition(e.clientX - grabX, e.clientY - grabY, rect, this.area);
+        this.setPosition(win, at);
       };
       const end = (): void => {
         handle.removeEventListener('pointermove', move);
@@ -363,8 +371,46 @@ export class WindowManager {
     });
   }
 
+  private setPosition(win: UiWindow, at: Point): void {
+    win.root.style.setProperty('--x', `${at.x}px`);
+    win.root.style.setProperty('--y', `${at.y}px`);
+  }
+
+  private observeChrome(): void {
+    this.topChrome = [...this.parent.querySelectorAll(TOP_CHROME)];
+    this.bottomChrome = [...this.parent.querySelectorAll(BOTTOM_CHROME)];
+    for (const element of [...this.topChrome, ...this.bottomChrome])
+      this.chromeResize.observe(element);
+    this.relayout();
+  }
+
+  private measureDesktopArea(): boolean {
+    const { innerWidth: width, innerHeight: height } = window;
+    let top = 0;
+    let bottom = 0;
+    for (const element of this.topChrome) {
+      if (element.classList.contains('hud') && !this.parent.classList.contains('hud-visible'))
+        continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.height > 0) top = Math.max(top, Math.ceil(rect.bottom) + 6);
+    }
+    for (const element of this.bottomChrome) {
+      const rect = element.getBoundingClientRect();
+      if (rect.height > 0) bottom = Math.max(bottom, height - Math.floor(rect.top));
+    }
+    if (this.area.top !== top) this.layer.style.setProperty('--desktop-window-top', `${top}px`);
+    if (this.area.bottom !== bottom)
+      this.layer.style.setProperty('--desktop-window-bottom', `${bottom}px`);
+    const old = this.area;
+    if (old.width === width && old.height === height && old.top === top && old.bottom === bottom)
+      return false;
+    this.area = { width, height, top, bottom };
+    return true;
+  }
+
   /** Mobile: only the front (or pinned) sheet is expanded; desktop: pull strays back on screen. */
-  private relayout(): void {
+  private relayout(force = false): void {
+    if (!this.mobile && !this.measureDesktopArea() && !force) return;
     for (const win of this.windows.values()) {
       if (this.mobile) {
         const expanded = win.root.classList.contains('front') || win.pinned;
@@ -374,15 +420,7 @@ export class WindowManager {
         win.root.classList.remove('collapsed');
         const rect = win.root.getBoundingClientRect();
         if (rect.width === 0) continue;
-        const at = clampPosition(
-          rect.left,
-          Math.max(TOP_INSET, rect.top),
-          rect,
-          window.innerWidth,
-          window.innerHeight,
-        );
-        win.root.style.setProperty('--x', `${at.x}px`);
-        win.root.style.setProperty('--y', `${at.y}px`);
+        this.setPosition(win, clampPosition(rect.left, rect.top, rect, this.area));
       }
     }
   }

@@ -2,12 +2,14 @@ import { packTrackMetadata } from './track-metadata';
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../sim/core/simulation';
 import { World } from '../sim/core/world';
-import { TILE_UNITS } from '../sim/core/constants';
+import { TICK_RATE, TILE_UNITS } from '../sim/core/constants';
 import { OWNED, RIGHTS_OWNED, SALE_RIGHTS } from '../sim/map/tile-map';
 import { createCoaster, buildCircuit, flatOwnedSim } from '../sim/rides/coaster-fixtures';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { RidePhase, RideState } from '../sim/rides/ride-store';
-import { GuestState } from '../sim/guests/guest-store';
+import { GuestState, Souvenir } from '../sim/guests/guest-store';
+import { guestSystem } from '../sim/guests/guest-system';
+import { deserialize, serialize } from '../save/save';
 import { flatWorld, guestAt, layPath, openRide, row } from '../sim/integration/fixtures';
 import { RideType } from '../sim/rides/ride-types';
 import { createRide } from '../sim/rides/ride-operations';
@@ -35,6 +37,88 @@ import {
 } from './snapshot';
 
 describe('render snapshot', () => {
+  it('publishes the released balloon at the gate until it expires, and leaves it out of saves', () => {
+    const world = flatWorld();
+    layPath(world, [[4, 5]]);
+    const slot = guestAt(world, 4, 5);
+    const g = world.guests.cols;
+    g.state[slot] = GuestState.Leaving;
+    g.happiness[slot] = g.happinessTarget[slot] = 240;
+    g.souvenirs[slot] = Souvenir.Balloon;
+    const position = [g.x[slot], g.y[slot], g.z[slot]];
+    const savedPark = serialize(world);
+    const snapshot = createSnapshot({ guests: 1, staff: 0, vehicles: 0, litter: 0 });
+
+    for (let i = 0; i < 4; i++) {
+      guestSystem.update(world);
+      world.tick++;
+    }
+    expect(world.guests.count).toBe(0);
+    writeSnapshot(world, snapshot);
+    expect(snapshot.releasedBalloons?.count).toBe(1);
+    expect(Array.from(snapshot.releasedBalloons.data.subarray(0, 3))).toEqual(position);
+    expect(snapshotBuffers(snapshot)).toContain(snapshot.releasedBalloons.data.buffer);
+
+    world.tick += TICK_RATE;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.releasedBalloons.count).toBe(1);
+    const restored = deserialize(serialize(world));
+    writeSnapshot(restored, snapshot);
+    expect(snapshot.releasedBalloons.count).toBe(0);
+
+    world.tick += TICK_RATE * 4;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.releasedBalloons.count).toBe(0);
+    const loadedGuest = deserialize(savedPark);
+    writeSnapshot(loadedGuest, snapshot);
+    expect(snapshot.guests.count).toBe(1);
+    expect(snapshot.releasedBalloons.count).toBe(0);
+    expect(loadedGuest.guests.cols.souvenirs[0]).toBe(Souvenir.Balloon);
+  });
+
+  it('keeps only a bounded set of recent releases when many guests reach the exit together', () => {
+    const world = flatWorld(24, 5, 256);
+    layPath(world, [[4, 5]]);
+    for (let i = 0; i < 256; i++) {
+      const slot = guestAt(world, 4, 5);
+      const g = world.guests.cols;
+      g.state[slot] = GuestState.Leaving;
+      g.happiness[slot] = g.happinessTarget[slot] = 240;
+      g.souvenirs[slot] = Souvenir.Balloon;
+    }
+    for (; world.tick < 4; world.tick++) guestSystem.update(world);
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0 });
+
+    writeSnapshot(world, snapshot);
+
+    expect(world.guests.count).toBe(0);
+    expect(snapshot.releasedBalloons?.count).toBeGreaterThan(0);
+    expect(snapshot.releasedBalloons.count).toBeLessThan(256);
+    expect(snapshot.releasedBalloons.data[3]).toBe(3);
+  });
+
+  it('only releases at an actual park exit when the guest is happy', () => {
+    const snapshot = createSnapshot({ guests: 1, staff: 0, vehicles: 0, litter: 0 });
+    for (const [hasGate, happiness] of [
+      [false, 240],
+      [true, 100],
+    ] as const) {
+      const world = flatWorld();
+      if (hasGate) layPath(world, [[4, 5]]);
+      const slot = guestAt(world, 4, 5);
+      const g = world.guests.cols;
+      g.state[slot] = GuestState.Leaving;
+      g.happiness[slot] = g.happinessTarget[slot] = happiness;
+      g.souvenirs[slot] = Souvenir.Balloon;
+      for (; world.tick < 4; world.tick++) guestSystem.update(world);
+
+      writeSnapshot(world, snapshot);
+
+      expect(world.guests.count).toBe(0);
+      expect(snapshot.releasedBalloons?.count).toBe(0);
+    }
+  });
+
   it('publishes the next enabled invention and its three progress stages', () => {
     const world = new World({ seed: 1, width: 16, height: 16 });
     applyScenario(world, {

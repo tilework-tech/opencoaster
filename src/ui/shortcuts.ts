@@ -37,7 +37,7 @@ const WINDOW_KEYS: Readonly<Record<string, string>> = {
   g: 'guests',
   s: 'staff',
   m: 'news',
-  Tab: 'map',
+  k: 'map',
 };
 
 const SPEED_KEYS: readonly string[] = GAME_SPEEDS.map(String);
