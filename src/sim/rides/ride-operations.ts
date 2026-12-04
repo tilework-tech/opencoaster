@@ -4,6 +4,8 @@ import { Surface } from '../map/tile-map';
 import { maxCarsForRide, maxTrainsForRide, RIDERS_PER_CAR } from '../vehicles/ride-trains';
 import { LOAD_TARGET_THRESHOLD, LoadTarget } from './ride-modes';
 import { RideMode } from './ride-modes';
+import { rideMusicEffect } from './ride-music';
+import { MAX_RATING } from '../vehicles/vehicle-ratings';
 import { RELIABILITY_MAX, isRideInspectionDueAt } from './ride-maintenance';
 import { occupanciesAboveCap, rideBaseLevel, rideFootprintTiles } from './ride-footprint';
 import { syncStallFront } from './stall-front';
@@ -481,11 +483,22 @@ export function addRideIncome(world: World, rideSlot: number, cents: number): vo
   income[rideSlot] = Math.min(0x7fff_ffff, income[rideSlot] + cents);
 }
 
+/** Physical excitement plus the selected theme's effect, in hundredths. */
+export function getRideExcitement(world: World, slot: number): number {
+  const ride = world.rides.cols;
+  const base = ride.excitement[slot];
+  const style = ride.musicStyle[slot];
+  if (style === 0 || base === 0) return base;
+  const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
+  if (!def || (def.usesTrack && ride.tested[slot] === 0)) return base;
+  return Math.min(MAX_RATING, base + rideMusicEffect(style, def.category).excitement);
+}
+
 export function getRideRatings(world: World, rideId: number): RideRatings {
   const slot = slotForRide(world, rideId);
   if (slot < 0) return { excitement: 0, intensity: 0, nausea: 0 };
   return {
-    excitement: world.rides.cols.excitement[slot],
+    excitement: getRideExcitement(world, slot),
     intensity: world.rides.cols.intensity[slot],
     nausea: world.rides.cols.nausea[slot],
   };
@@ -505,7 +518,7 @@ export function getRideValueCents(world: World, rideId: number): number {
 
   const rating = rideValueUnits(
     {
-      excitement: ride.excitement[slot],
+      excitement: getRideExcitement(world, slot),
       intensity: ride.intensity[slot],
       nausea: ride.nausea[slot],
     },

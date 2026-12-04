@@ -47,7 +47,8 @@ export const enum GuestThought {
   EnjoyedAnimals = 21,
   ConcernedForAnimals = 22,
   FrightenedByAnimal = 23,
-  SawAnimalPlay = 24,
+  BoughtRidePhoto = 24,
+  SawAnimalPlay = 25,
 }
 
 export const GUEST_ZOO_SCHEMA = {
@@ -161,6 +162,8 @@ export const enum Souvenir {
   TShirt = 4,
   Sunglasses = 8,
   CuddlyToy = 16,
+  OnRidePhoto = 32,
+  DeluxeRidePhoto = 64,
 }
 
 /** Guest columns added in save version 32. */

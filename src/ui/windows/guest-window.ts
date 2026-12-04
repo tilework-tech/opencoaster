@@ -45,6 +45,7 @@ export const THOUGHT_LABELS: readonly string[] = [
   'The animals look well cared for',
   'I’m worried about these animals',
   'That animal scared me!',
+  'I love my ride photo!',
   'I loved watching the animals play!',
 ];
 
@@ -166,6 +167,8 @@ export function carriedItemsText(mask: number): string {
     [CarriedItem.Map, 'Park Map'],
     [CarriedItem.Sunglasses, 'Sunglasses'],
     [CarriedItem.CuddlyToy, 'Cuddly Toy'],
+    [CarriedItem.OnRidePhoto, 'On-Ride Photo'],
+    [CarriedItem.DeluxeRidePhoto, 'Deluxe On-Ride Photo'],
   ] as const;
   const held = names.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name);
   return held.length ? `Carrying: ${held.join(', ')}` : 'Carrying no items.';

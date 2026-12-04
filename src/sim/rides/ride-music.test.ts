@@ -4,7 +4,7 @@ import { RideType } from './ride-types';
 import { createSnapshot, RideInfo, writeSnapshot } from '../../worker/snapshot';
 import { deserialize, serialize } from '../../save/save';
 import { allWorldViews, withoutColumns } from '../../save/legacy-save-fixtures';
-import { createRide } from './ride-operations';
+import { createRide, getRideRatings } from './ride-operations';
 import {
   RIDE_MUSIC_STYLE_COUNT,
   RIDE_MUSIC_STYLES,
@@ -58,6 +58,30 @@ describe('ride music styles', () => {
     sim.enqueue({ type: 'setRideMusic', rideId, style: 0 });
     sim.step();
     expect(publishedMusic(sim)).toBe(0);
+  });
+
+  it('publishes a style-dependent excitement rating and restores the physical rating on Automatic', () => {
+    const sim = new Simulation({ seed: 3, width: 24, height: 24 });
+    const rideId = createRide(sim.world, RideType.MerryGoRound, 8, 8);
+    const baseline = getRideRatings(sim.world, rideId);
+    const choose = (style: number) => {
+      sim.enqueue({ type: 'setRideMusic', rideId, style });
+      sim.step();
+      const snapshot = createSnapshot({ rides: 1, guests: 0, staff: 0, vehicles: 0, litter: 0 });
+      writeSnapshot(sim.world, snapshot);
+      const ratings = getRideRatings(sim.world, rideId);
+      expect(snapshot.rideInfo[RideInfo.Excitement]).toBe(ratings.excitement);
+      expect(ratings.intensity).toBe(baseline.intensity);
+      expect(ratings.nausea).toBe(baseline.nausea);
+      return ratings.excitement;
+    };
+
+    const organ = choose(1);
+    const rock = choose(11);
+    expect(organ).toBeGreaterThan(rock);
+    expect(organ).toBeGreaterThan(baseline.excitement);
+    expect(choose(1)).toBe(organ);
+    expect(choose(0)).toBe(baseline.excitement);
   });
 
   it('leaves stalls and facilities without music', () => {

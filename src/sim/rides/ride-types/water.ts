@@ -69,6 +69,7 @@ export const WATER_RIDES = {
     2,
     [335, 70, 25],
     { allowedPieces: [PieceId.harborDock], driveSpeedQ8: 760, course: 'hire' },
+    34,
     { modes: HIRE_BOAT_MODES },
   ),
   [RideType.SpiralCreekDinghies]: districtTrackRide(
@@ -79,6 +80,7 @@ export const WATER_RIDES = {
     2,
     [455, 250, 150],
     { allowedPieces: [...GRADED_GUIDEWAY, PieceId.WaterSplashDrop], waterCurrent: true },
+    50,
   ),
   [RideType.MeadowRafts]: districtTrackRide(
     RideType.MeadowRafts,
@@ -88,6 +90,7 @@ export const WATER_RIDES = {
     4,
     [320, 105, 60],
     { allowedPieces: GRADED_GUIDEWAY, waterCurrent: true },
+    45,
   ),
   [RideType.BreakwaterSplashBoats]: districtTrackRide(
     RideType.BreakwaterSplashBoats,
@@ -97,6 +100,7 @@ export const WATER_RIDES = {
     12,
     [560, 330, 210],
     { allowedPieces: [...GRADED_GUIDEWAY, PieceId.WaterSplashDrop], waterCurrent: true },
+    75,
   ),
   [RideType.GlassfinSubmarines]: districtTrackRide(
     RideType.GlassfinSubmarines,
@@ -106,5 +110,6 @@ export const WATER_RIDES = {
     8,
     [390, 100, 45],
     { allowedPieces: LEVEL_GUIDEWAY, driveSpeedQ8: 710, course: 'submarine' },
+    55,
   ),
 } satisfies Partial<Record<RideType, RideTypeDef>>;

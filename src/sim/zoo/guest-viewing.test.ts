@@ -7,7 +7,7 @@ import type { World } from '../core/world';
 import { economySystem } from '../economy/economy-system';
 import { completedMonthTotal, LedgerCategory, rollMonth } from '../economy/ledger';
 import { parkInputsSystem } from '../economy/park-inputs';
-import { GuestState, GuestThought, HEADING_NONE } from '../guests/guest-store';
+import { GuestState, GuestThought, HEADING_NONE, recordThought } from '../guests/guest-store';
 import { createGuestSystem } from '../guests/guest-system';
 import { flatWorld, layPath, row } from '../integration/fixtures';
 import { placeScenery, SceneryItem } from '../map/scenery';
@@ -190,6 +190,7 @@ describe('zoo guest visits', () => {
       }
       const g = world.guests.cols;
       g.cash[0] = cash;
+      recordThought(world, 0, GuestThought.BoughtRidePhoto);
       const rng = [...world.rng.state];
       until(world, () => g.state[0] === GuestState.Viewing);
       if (play === 'visible') world.animals.cols.state[0] = AnimalPoseState.Playing;
@@ -213,11 +214,9 @@ describe('zoo guest visits', () => {
       const donated = loaded.economy.monthlyTotals[LedgerCategory.Donations];
       const guest = loaded.guests.cols;
       expect(cash - guest.cash[0]).toBe(donated);
-      expect(
-        [guest.thought0[0], guest.thought1[0], guest.thought2[0], guest.thought3[0]].includes(
-          GuestThought.SawAnimalPlay,
-        ),
-      ).toBe(play === 'visible');
+      const thoughts = [guest.thought0[0], guest.thought1[0], guest.thought2[0], guest.thought3[0]];
+      expect(thoughts).toContain(GuestThought.BoughtRidePhoto);
+      expect(thoughts.includes(GuestThought.SawAnimalPlay)).toBe(play === 'visible');
       return donated;
     };
     const ordinary = watch(true, 10_000, 'none');
