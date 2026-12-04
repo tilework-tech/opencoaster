@@ -1,5 +1,6 @@
 import { refreshMaze, syncMazePerimeter } from './maze';
 import type { World } from '../core/world';
+import { stationSyncExcitement } from './station-sync';
 import { Surface } from '../map/tile-map';
 import { maxCarsForRide, maxTrainsForRide, RIDERS_PER_CAR } from '../vehicles/ride-trains';
 import { LOAD_TARGET_THRESHOLD, LoadTarget } from './ride-modes';
@@ -493,15 +494,17 @@ export function addRideIncome(world: World, rideSlot: number, cents: number): vo
   income[rideSlot] = Math.min(0x7fff_ffff, income[rideSlot] + cents);
 }
 
-/** Physical excitement plus the selected theme's effect, in hundredths. */
+/** Physical excitement plus music and station synchronization, in hundredths. */
 export function getRideExcitement(world: World, slot: number): number {
   const ride = world.rides.cols;
   const base = ride.excitement[slot];
   const style = ride.musicStyle[slot];
-  if (style === 0 || base === 0) return base;
+  if (base === 0 || (style === 0 && ride.syncAdjacentStations[slot] === 0)) return base;
   const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
   if (!def || (def.usesTrack && ride.tested[slot] === 0)) return base;
-  return Math.min(MAX_RATING, base + rideMusicEffect(style, def.category).excitement);
+  const music = style === 0 ? 0 : rideMusicEffect(style, def.category).excitement;
+  const sync = stationSyncExcitement(world, slot);
+  return Math.min(MAX_RATING, base + music + sync);
 }
 
 export function getRideRatings(world: World, rideId: number): RideRatings {

@@ -2,6 +2,8 @@ import { refreshQueueIndex } from './queue-lines';
 import { exceedsHeightCap, heightCapDetail } from '../scenario/restrictions';
 import { popcount4 } from '../pathfinding/directions';
 import type { World } from '../core/world';
+import { invalidateStationSyncRatings } from './station-sync';
+import { callRideMechanic } from '../staff/mechanic-dispatch';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { FeedbackDomain, reportFeedback } from '../core/feedback';
 import { charge, earn } from '../economy/api';
@@ -73,6 +75,8 @@ export type RideCommand =
   | { type: 'setRideMode'; rideId: number; mode: RideMode }
   /** `minutes` is one of `INSPECTION_INTERVAL_MINUTES`, or 0 for never. */
   | { type: 'setRideInspection'; rideId: number; minutes: number }
+  | { type: 'setRideStationSync'; rideId: number; enabled: boolean }
+  | { type: 'callRideMechanic'; rideId: number }
   | { type: 'setObservationTowerHeight'; rideId: number; height: number }
   /** Adds (`on`) or removes the hedge on edge `edge` (0 = +x .. 3 = -y) of a maze tile. */
   | { type: 'setMazeWall'; rideId: number; x: number; y: number; edge: number; on: boolean }
@@ -411,6 +415,7 @@ function demolishRide(world: World, rideId: number): RideResult {
   if (isMaze(world, slot)) clearMazeHedges(world, slot);
   earn(world, LedgerCategory.RideConstruction, refund);
   world.rides.despawnId(rideId);
+  invalidateStationSyncRatings(world);
   return RideResult.Ok;
 }
 
@@ -494,6 +499,23 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
       if (result === RideResult.Ok && rideCourse(world, c.rideId) === 'hire')
         invalidateRideTest(world, c.rideId);
       break;
+    case 'callRideMechanic':
+      result = callRideMechanic(world, c.rideId);
+      break;
+    case 'setRideStationSync': {
+      const slot = world.rides.idToSlot[c.rideId] ?? -1;
+      if (slot < 0) result = RideResult.NoSuchRide;
+      else {
+        const definition = RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType];
+        if (definition.category !== 'coaster' || !definition.usesTrack) result = RideResult.Blocked;
+        else {
+          world.rides.cols.syncAdjacentStations[slot] = c.enabled ? 1 : 0;
+          invalidateStationSyncRatings(world);
+          result = RideResult.Ok;
+        }
+      }
+      break;
+    }
     case 'setRideInspection':
       result = !world.rides.isAlive(c.rideId)
         ? RideResult.NoSuchRide

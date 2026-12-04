@@ -50,4 +50,5 @@ export const enum RideResult {
   MazeOuterEdge = 31,
   /** Hedges change only while the maze is closed and empty. */
   MazeOpen = 32,
+  NoMechanicAvailable = 33,
 }

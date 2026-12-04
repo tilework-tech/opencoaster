@@ -1,5 +1,8 @@
 import { circuitLabel } from '../coaster-panel';
 import { INSPECTION_INTERVAL_MINUTES, RIDE_CATALOG, RideType } from '../../sim/rides/ride-types';
+import { FeedbackDomain } from '../../sim/core/feedback';
+import { feedbackMessage } from '../track-tool';
+import { BreakdownReason } from '../../sim/rides/breakdown-reasons';
 import { RideMode } from '../../sim/rides/ride-modes';
 import { RideResult } from '../../sim/rides/ride-results';
 import { RIDE_COLOURS } from '../../sim/rides/ride-colours';
@@ -51,6 +54,18 @@ const MECHANIC_STATUS_LABELS = [
   'On the way',
   'Working on it',
 ] as const;
+const BREAKDOWN_LABELS: Record<BreakdownReason, string> = {
+  [BreakdownReason.None]: 'Unknown',
+  [BreakdownReason.SafetyCutOut]: 'Safety cut-out',
+  [BreakdownReason.RestraintsStuckClosed]: 'Restraints stuck closed',
+  [BreakdownReason.RestraintsStuckOpen]: 'Restraints stuck open',
+  [BreakdownReason.DoorsStuckClosed]: 'Doors stuck closed',
+  [BreakdownReason.DoorsStuckOpen]: 'Doors stuck open',
+  [BreakdownReason.VehicleMalfunction]: 'Vehicle malfunction',
+  [BreakdownReason.BrakesFailure]: 'Brake failure',
+  [BreakdownReason.ControlFailure]: 'Control failure',
+};
+
 const GRAPH_INTERVAL_TICKS = 40;
 
 /** Short blocker label for why guests cannot reach a stall's service window. */
@@ -295,13 +310,36 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   const trainsRow = element('div', 'button-row');
   trainsRow.append(trainsInput, carsInput, setTrains);
   const trainsReason = element('p', 'ui-help train-layout-reason');
+  const stationSync = element('input');
+  stationSync.type = 'checkbox';
+  stationSync.addEventListener('change', () =>
+    ctx.actions.command({ type: 'setRideStationSync', rideId, enabled: stationSync.checked }),
+  );
+  const stationSyncLabel = element('label', 'button-row station-sync-row');
+  stationSyncLabel.append(
+    stationSync,
+    document.createTextNode('Synchronize with Adjacent Stations'),
+  );
   const reliability = gauge('Reliability');
   const maintenance = {
     downtime: statRow('Downtime'),
     lastInspection: statRow('Last inspection'),
     mechanic: statRow('Mechanic'),
-    breakdowns: statRow('Condition'),
+    breakdowns: statRow('Breakdowns'),
+    cause: statRow('Breakdown reason'),
   };
+  const callMechanic = button(
+    'Call Mechanic',
+    () => ctx.actions.command({ type: 'callRideMechanic', rideId }),
+    'ui-button',
+  );
+  const callMechanicRow = element('div', 'button-row call-mechanic-row');
+  callMechanicRow.append(callMechanic);
+  const maintenanceFeedback = element('p', 'ui-help');
+  let maintenanceFeedbackSeq: number | null = null;
+  const liveMaintenance = element('div');
+  liveMaintenance.setAttribute('aria-live', 'polite');
+  liveMaintenance.append(maintenance.mechanic.row, maintenanceFeedback);
   const inspectionInterval = element('select', 'inspection-interval');
   inspectionInterval.setAttribute('aria-label', 'Inspection interval');
   for (const minutes of [...INSPECTION_INTERVAL_MINUTES, 0]) {
@@ -409,6 +447,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       musicRow,
       modeRow,
       modeReason,
+      stationSyncLabel,
       operating.load.row,
       operating.run.row,
       operating.unload.row,
@@ -421,13 +460,10 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       maintenance.downtime.row,
       inspectionRow,
       maintenance.lastInspection.row,
-      maintenance.mechanic.row,
+      liveMaintenance,
       maintenance.breakdowns.row,
-      element(
-        'p',
-        'ui-help',
-        'Hire mechanics in the Staff window; they inspect and repair rides they can reach.',
-      ),
+      maintenance.cause.row,
+      callMechanicRow,
     );
     p('measurements').append(
       measurements.tested.row,
@@ -697,6 +733,10 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
         def?.usesTrack ? 'set by the track' : seconds(def?.runTicks ?? 0),
       );
       setText(operating.unload.value, seconds(def?.unloadTicks ?? 0));
+      stationSyncLabel.hidden = def?.category !== 'coaster' || !def.usesTrack;
+      stationSync.checked = info[o + RideInfo.SyncAdjacentStations] !== 0;
+      callMechanicRow.hidden = (def?.breakdowns.length ?? 0) === 0;
+      callMechanic.disabled = state === RideState.Testing;
       const reliabilityPercent = info[o + RideInfo.Reliability];
       reliability.set(reliabilityPercent / 100, `${reliabilityPercent}%`);
       setText(maintenance.downtime.value, `${info[o + RideInfo.Downtime]}%`);
@@ -716,7 +756,26 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
         maintenance.mechanic.value,
         MECHANIC_STATUS_LABELS[info[o + RideInfo.MechanicStatus]] ?? 'None needed',
       );
-      setText(maintenance.breakdowns.value, state === 3 ? 'Broken down' : 'Working');
+      const breakdowns = info[o + RideInfo.BreakdownCount];
+      const reason = info[o + RideInfo.LastBreakdownReason] as BreakdownReason;
+      const feedback = snapshot.feedback;
+      if (
+        maintenanceFeedbackSeq !== null &&
+        feedback.seq !== maintenanceFeedbackSeq &&
+        feedback.domain === FeedbackDomain.Ride &&
+        feedback.subject === rideId &&
+        feedback.code === RideResult.NoMechanicAvailable
+      ) {
+        setText(maintenanceFeedback, feedbackMessage(feedback.domain, feedback.code).text);
+      }
+      maintenanceFeedbackSeq = feedback.seq;
+      if (info[o + RideInfo.MechanicStatus] > 1) setText(maintenanceFeedback, '');
+      maintenanceFeedback.hidden = maintenanceFeedback.textContent === '';
+      setText(maintenance.breakdowns.value, String(breakdowns));
+      setText(
+        maintenance.cause.value,
+        breakdowns > 0 ? (BREAKDOWN_LABELS[reason] ?? 'Unknown') : 'None',
+      );
       setText(measurements.tested.value, tested ? 'Tested' : 'Run a test to measure it');
       setText(
         measurements.excitement.value,

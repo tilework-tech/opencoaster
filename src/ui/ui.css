@@ -777,7 +777,9 @@
 .scenery-groups[hidden],
 .scenery-piece-option[hidden],
 .station-style-row[hidden],
-.ride-music-row[hidden] {
+.ride-music-row[hidden],
+.station-sync-row[hidden],
+.call-mechanic-row[hidden] {
   display: none;
 }
 

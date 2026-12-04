@@ -60,6 +60,7 @@ export function buildCircuit(
   sim: Simulation,
   rideId: number,
   layout: ReadonlyArray<readonly [string, PieceMode]> = SMALL_CIRCUIT,
+  start = { x: STATION_X, y: STATION_Y, z: GROUND * TRACK_STEPS_PER_LEVEL, dir: 0 },
 ): void {
   for (const [name, mode] of layout) {
     const cursor = getConstructionCursor(sim.world, rideId);
@@ -67,10 +68,10 @@ export function buildCircuit(
       type: 'placeTrack',
       rideId,
       pieceType: pieceByName(name)!.id,
-      x: cursor.hasTrack ? cursor.x : STATION_X,
-      y: cursor.hasTrack ? cursor.y : STATION_Y,
-      z: cursor.hasTrack ? cursor.z : GROUND * TRACK_STEPS_PER_LEVEL,
-      dir: cursor.hasTrack ? cursor.dir : 0,
+      x: cursor.hasTrack ? cursor.x : start.x,
+      y: cursor.hasTrack ? cursor.y : start.y,
+      z: cursor.hasTrack ? cursor.z : start.z,
+      dir: cursor.hasTrack ? cursor.dir : start.dir,
       mode,
     });
     sim.step();

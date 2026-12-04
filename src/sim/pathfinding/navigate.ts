@@ -205,6 +205,17 @@ export function isReachable(
   return bfsFirstDir(net, from, to, patrol, true, INF) !== DIR_NONE;
 }
 
+/** The first step of a complete directed route, with ties resolved in map direction order. */
+export function shortestPathDirection(
+  world: PathWorld,
+  from: number,
+  to: number,
+  patrol: PatrolMask | null,
+): number {
+  if (from === to) return DIR_NONE;
+  return bfsFirstDir(networkFor(resolveGraph(world.map)), from, to, patrol, true, INF);
+}
+
 function lowestDir(mask: number): number {
   return mask & 1 ? 0 : mask & 2 ? 1 : mask & 4 ? 2 : 3;
 }
@@ -423,7 +434,7 @@ function bfsFirstDir(
   net: PathNetwork,
   start: number,
   target: number,
-  patrol: PatrolMask,
+  patrol: PatrolMask | null,
   restrict: boolean,
   budget: number,
 ): number {
@@ -442,9 +453,9 @@ function bfsFirstDir(
       if ((m & (1 << d)) === 0) continue;
       const nb = stepNode(g, t, d);
       if (stamp[nb] === visit) continue;
-      if (restrict && !patrolContains(patrol, nodeTile(g, nb))) continue;
+      if (restrict && patrol && !patrolContains(patrol, nodeTile(g, nb))) continue;
       const f = t === start ? d : first[t];
-      if (target >= 0 ? nb === target : patrolContains(patrol, nodeTile(g, nb))) return f;
+      if (target >= 0 ? nb === target : patrol && patrolContains(patrol, nodeTile(g, nb))) return f;
       stamp[nb] = visit;
       first[nb] = f;
       q[tail++] = nb;

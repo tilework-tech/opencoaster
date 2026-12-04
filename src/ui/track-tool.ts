@@ -412,6 +412,7 @@ const RIDE_MESSAGES: Record<RideResult, string> = {
     'Hedges block every way from the maze entrance to its exit. Open a route with the maze tool.',
   [RideResult.MazeOuterEdge]:
     'Only edges inside the maze can change. The outer hedge opens where the entrance and exit stand.',
+  [RideResult.NoMechanicAvailable]: 'No available mechanic can reach this ride.',
   [RideResult.MazeOpen]: 'Close the maze and wait for guests to leave before changing its hedges.',
 };
 

@@ -139,6 +139,10 @@ export const RIDE_SCHEMA = {
   musicStyle: Uint8Array,
   /** Tiles along each maze side. Zero uses the default footprint. */
   mazeSize: Uint8Array,
+  syncAdjacentStations: Uint8Array,
+  /** Stable staff ID plus one while a mechanic is responding to a manual call. */
+  calledMechanic: Uint16Array,
+  lastBreakdownReason: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */

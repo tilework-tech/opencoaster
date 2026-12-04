@@ -3,7 +3,12 @@ import type { World } from '../core/world';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { resolveGraph } from '../pathfinding/graph';
 import { networkFor } from '../pathfinding/network';
-import { isReachable, nextDirection, DEFAULT_STAFF_OPTS } from '../pathfinding/navigate';
+import {
+  isReachable,
+  nextDirection,
+  shortestPathDirection,
+  DEFAULT_STAFF_OPTS,
+} from '../pathfinding/navigate';
 import type { PatrolMask } from '../pathfinding/navigate';
 import type { NavOptions } from '../pathfinding/navigate';
 import { isRideInspectionDue } from '../rides/ride-operations';
@@ -13,6 +18,11 @@ import {
   rideServiceY,
   serviceRide,
 } from '../rides/ride-maintenance';
+import {
+  calledRideForMechanic,
+  mechanicCanService,
+  mechanicServiceTile,
+} from './mechanic-dispatch';
 import { MOW_TILE_DELAY, StaffKind, StaffOrder } from './staff-store';
 import {
   DIR_DX,
@@ -66,6 +76,7 @@ function moveStaff(
   navOptions: NavOptions,
   navPatrol: PatrolMask | null = patrol,
   sweepNode = -1,
+  manualCall = false,
 ): void {
   const staff = world.staff.cols;
   const map = world.map;
@@ -75,10 +86,11 @@ function moveStaff(
   const from = map.walkNode(tile, staff.z[slot]);
   const upperPath = from !== tile;
   const targetTile = map.index(staff.targetX[slot], staff.targetY[slot]);
-  const target =
-    sweepNode >= 0 ? sweepNode : upperPath ? map.walkNode(targetTile, staff.z[slot]) : targetTile;
+  const target = upperPath && !manualCall ? map.walkNode(targetTile, staff.z[slot]) : targetTile;
   navOptions.patrol = navPatrol;
-  const dir = nextDirection(world, from, target, world.rng, navOptions);
+  const dir = manualCall
+    ? shortestPathDirection(world, from, target, navPatrol)
+    : nextDirection(world, from, sweepNode >= 0 ? sweepNode : target, world.rng, navOptions);
   if (dir < 0) {
     if (upperPath) return;
     // A worker off the paths is put on the network guests enter by when it can be, never on a
@@ -101,6 +113,7 @@ function moveStaff(
     for (let i = 0; i < walkableCount; i++) {
       const tile = walkableTiles[i];
       if (!patrolAllows(patrol, tile)) continue;
+      if (manualCall && !isReachable(world, tile, target, navPatrol)) continue;
       if (
         keeperComponent >= 0 &&
         (net.component(tile) !== keeperComponent || net.isSourceOnly(tile))
@@ -132,7 +145,7 @@ function moveStaff(
   staff.x[slot] += dx;
   staff.y[slot] += dy;
   staff.z[slot] =
-    sweepNode >= 0 || upperPath
+    sweepNode >= 0 || upperPath || manualCall
       ? map.heightNear(staff.x[slot], staff.y[slot], staff.z[slot])
       : map.heightAt(staff.x[slot], staff.y[slot]);
   if (((staff.x[slot] / TILE_UNITS) | 0) !== x || ((staff.y[slot] / TILE_UNITS) | 0) !== y)
@@ -423,12 +436,58 @@ export function createStaffSystem(): System {
           let targetTile = -1;
           let targetKey = 0x7fffffff;
           const staffTile = map.index(x, y);
-          if (area > 0 && !patrolAllows(activePatrol, staffTile)) {
+          const staffId = world.staff.slotToId[slot];
+          const called = calledRideForMechanic(world, staffId);
+          const patrol = area > 0 ? activePatrol : null;
+          if (patrol && !patrolAllows(patrol, staffTile)) {
+            if (called >= 0) world.rides.cols.calledMechanic[called] = 0;
             moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
             continue;
           }
-          const canCheckRoute = map.isWalkable(staffTile);
+          if (called >= 0) {
+            const staffNode = map.walkNode(staffTile, staff.z[slot]);
+            const ride = world.rides.cols;
+            const serviceTile = mechanicCanService(world, slot, called)
+              ? mechanicServiceTile(
+                  world,
+                  staffTile,
+                  rideServiceX(world, called),
+                  rideServiceY(world, called),
+                  patrol,
+                  staffNode,
+                )
+              : -1;
+            if (serviceTile >= 0) {
+              markMechanicHeading(world, called);
+              staff.targetX[slot] = serviceTile % map.width;
+              staff.targetY[slot] = (serviceTile / map.width) | 0;
+              if (staffNode !== serviceTile) {
+                moveStaff(
+                  world,
+                  slot,
+                  activePatrol,
+                  walkableTiles,
+                  walkableCount,
+                  navOptions,
+                  patrol,
+                  -1,
+                  true,
+                );
+              } else {
+                const repaired = ride.state[called] === RideState.Broken;
+                if (
+                  ride.state[called] !== RideState.Testing &&
+                  serviceRide(world, world.rides.slotToId[called], staffId)
+                ) {
+                  recordMechanicWork(world, slot, repaired);
+                }
+              }
+              continue;
+            }
+            ride.calledMechanic[called] = 0;
+          }
           for (let i = 0; i < world.rides.count; i++) {
+            if (world.rides.cols.calledMechanic[i] !== 0) continue;
             const rideId = world.rides.slotToId[i];
             const broken =
               (orders & (1 << StaffOrder.RepairRides)) !== 0 &&
@@ -439,26 +498,7 @@ export function createStaffSystem(): System {
             const rideX = rideServiceX(world, i);
             const rideY = rideServiceY(world, i);
             if (answeredByNearerMechanic(world, slot, rideX, rideY)) continue;
-            let serviceTile = -1;
-            for (let dir = 0; dir < 4; dir++) {
-              const tileX = rideX + DIR_DX[dir];
-              const tileY = rideY + DIR_DY[dir];
-              if (!map.inBounds(tileX, tileY)) continue;
-              const candidate = map.index(tileX, tileY);
-              if (
-                !map.isWalkable(candidate) ||
-                (area > 0 && !patrolAllows(activePatrol, candidate))
-              )
-                continue;
-              if (
-                canCheckRoute &&
-                staffTile !== candidate &&
-                !isReachable(world, staffTile, candidate, area > 0 ? activePatrol : null)
-              )
-                continue;
-              serviceTile = candidate;
-              break;
-            }
+            const serviceTile = mechanicServiceTile(world, staffTile, rideX, rideY, patrol);
             if (serviceTile < 0) continue;
             const distance = Math.abs(rideX - x) + Math.abs(rideY - y);
             const key = (broken ? 0 : 0x10000) + distance;
@@ -489,9 +529,7 @@ export function createStaffSystem(): System {
               shouldService &&
               serviceRide(world, rideId, world.staff.slotToId[slot])
             ) {
-              if (currentState === RideState.Broken)
-                staff.ridesFixed[slot] = Math.min(0xffff, staff.ridesFixed[slot] + 1);
-              else staff.ridesInspected[slot] = Math.min(0xffff, staff.ridesInspected[slot] + 1);
+              recordMechanicWork(world, slot, currentState === RideState.Broken);
             }
           } else {
             wander(world, slot, activePatrol, mapSize);
@@ -544,6 +582,12 @@ export function createStaffSystem(): System {
       world.economy.inputs.litter = Math.min(100, world.litter.count);
     },
   };
+}
+
+function recordMechanicWork(world: World, slot: number, repaired: boolean): void {
+  const staff = world.staff.cols;
+  const count = repaired ? staff.ridesFixed : staff.ridesInspected;
+  count[slot] = Math.min(0xffff, count[slot] + 1);
 }
 
 /** Nearest mowable and waterable sites found by the last `findGardenSites` call, or -1. */
