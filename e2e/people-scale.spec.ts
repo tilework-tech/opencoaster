@@ -1,21 +1,25 @@
 import { expect, test, devices } from './support/test';
 import { createTestContext } from './support/test-contexts';
+import { toolbarAction } from './support/park';
 import type { Page } from './support/test';
 import sharp from 'sharp';
 
 async function startSandbox(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sandbox' }).click();
-  await expect(page.locator('.hud')).toContainText('guests 1000');
-  await expect(page.locator('.hud')).toContainText('WebGL2');
-}
-
-async function toolbarAction(page: Page, name: string, mobile: boolean): Promise<void> {
-  const toolbar = page.locator('.game-toolbar');
-  if (mobile) {
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
-    await toolbar.getByRole('button', { name, exact: true }).tap();
-  } else await toolbar.getByRole('button', { name, exact: true }).click();
+  const hud = page.locator('.hud');
+  await expect(hud).toContainText('WebGL2', { timeout: 20_000 });
+  await toolbarAction(page, 'Game options');
+  await page.getByRole('button', { name: 'Guests +1,000' }).click();
+  await expect
+    .poll(
+      () => hud.textContent().then((text) => Number(text?.match(/\bguests (\d+)\b/)?.[1] ?? 0)),
+      {
+        timeout: 20_000,
+      },
+    )
+    .toBeGreaterThanOrEqual(1000);
+  await page.getByRole('button', { name: 'Close Options' }).click();
 }
 
 async function visibleColorPixels(page: Page): Promise<number> {
@@ -48,7 +52,7 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
     const page = await context.newPage();
     page.setDefaultTimeout(8_000);
     await startSandbox(page);
-    await toolbarAction(page, 'Pause', mobile);
+    await toolbarAction(page, 'Pause');
     const canvas = page.locator('canvas').first();
     const screenshot = await canvas.screenshot();
     await testInfo.attach(`${profile}-people-in-park.png`, {
@@ -68,7 +72,7 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
     const page = await context.newPage();
     page.setDefaultTimeout(8_000);
     await startSandbox(page);
-    await toolbarAction(page, 'Staff', mobile);
+    await toolbarAction(page, 'Staff');
     const staff = page.locator('[data-panel="staff"]');
     for (const [tab, role] of [
       ['Handymen', 'Handyman'],
@@ -81,7 +85,7 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
     }
     await expect(staff).toContainText('Staff employed  4');
     await page.getByRole('button', { name: 'Close Staff' }).click();
-    await toolbarAction(page, 'Pause', mobile);
+    await toolbarAction(page, 'Pause');
     const screenshot = await page.locator('canvas').first().screenshot();
     await testInfo.attach(`${profile}-staff-in-park.png`, {
       body: screenshot,
