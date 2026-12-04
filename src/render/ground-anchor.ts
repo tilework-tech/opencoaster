@@ -1,4 +1,4 @@
-import { DIR_DX, DIR_DY, PathFlag, SLOPE_DIR_SHIFT } from '../sim/map/tile-map';
+import { DIR_DX, DIR_DY, PATH_QUEUE_TV, PathFlag, SLOPE_DIR_SHIFT } from '../sim/map/tile-map';
 import type { SceneryDefinition } from '../sim/map/scenery';
 import { Z_STEP } from '../sim/core/constants';
 import { terrainMeshTriangles } from './terrain-geometry';
@@ -55,7 +55,8 @@ export function pathAdditionEdgeGroundZ(baseHeight: number, flags: number, edge:
   return baseZ + Z_STEP / 2;
 }
 
-export function pathAdditionBox(flags: number, view = 0): GroundBox {
+export function pathAdditionBox(flags: number, view = 0, data = 0): GroundBox {
+  if (data & PATH_QUEUE_TV) return { width: 16, height: 28 };
   let box: GroundBox;
   if (flags & PathFlag.Shelter) box = { width: 54, height: 52 };
   else if (flags & PathFlag.Bench) box = { width: 22, height: 18 };
@@ -113,10 +114,15 @@ export interface PathAdditionPlacement {
 
 /**
  * Every copy of a bench, bin, or lamp a path tile draws: one on each open (unconnected) edge,
- * backed onto the grass and facing the path. Only lamps stand on a crossroads, as four corner
- * posts. Placements depend on the tile alone, so camera rotation only turns the sprite.
+ * backed onto the grass and facing the path. Lamps use the corners at crossroads. A TV uses
+ * one edge or one corner. Placements depend on the tile alone, so rotation only turns the sprite.
  */
-export function pathAdditionPlacements(flags: number, baseHeight: number): PathAdditionPlacement[] {
+export function pathAdditionPlacements(
+  flags: number,
+  baseHeight: number,
+  data = 0,
+): PathAdditionPlacement[] {
+  const single = (data & PATH_QUEUE_TV) !== 0;
   const connections = pathConnectionEdges(flags);
   const placements: PathAdditionPlacement[] = [];
   for (let edge = 0; edge < 4; edge++) {
@@ -128,9 +134,10 @@ export function pathAdditionPlacements(flags: number, baseHeight: number): PathA
       y: offset.y,
       groundZ: pathAdditionEdgeGroundZ(baseHeight, flags, edge),
     });
+    if (single) return placements;
   }
-  if (placements.length === 0 && flags & PathFlag.Lamp)
-    for (let corner = 0; corner < 4; corner++) {
+  if (placements.length === 0 && (single || flags & PathFlag.Lamp))
+    for (let corner = 0; corner < (single ? 1 : 4); corner++) {
       const [sx, sy] = PATH_ADDITION_CORNERS[corner]!;
       const first = pathAdditionEdgeGroundZ(baseHeight, flags, corner);
       const second = pathAdditionEdgeGroundZ(baseHeight, flags, corner + 1);

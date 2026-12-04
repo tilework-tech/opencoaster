@@ -8,7 +8,7 @@ import { spawnPoints } from '../sim/guests/park';
 import { placeTrack } from '../sim/track/construction';
 import { PieceMode, TrackResult } from '../sim/track/track-types';
 import { SAVE_VERSION, deserialize, serialize } from './save';
-import { allWorldViews, withoutColumns } from './legacy-save-fixtures';
+import { allWorldViews, staffColumnsAbsent, withoutColumns } from './legacy-save-fixtures';
 import {
   RIDER_HISTORY_WINDOWS,
   RIDE_COLUMNS_ADDED_IN_V10,
@@ -1190,7 +1190,7 @@ describe('save: version 4 migration', () => {
       .slice(0, -1)
       .concat(
         legacyGuestArrays(world),
-        world.staff.arrays().slice(0, -1),
+        world.staff.arrays().slice(0, -1 - staffColumnsAbsent(world, 4).length),
         world.vehicles.arrays(),
         world.litter.arrays(),
         world.rides

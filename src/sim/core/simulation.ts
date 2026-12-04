@@ -10,6 +10,7 @@ import {
   fireStaff,
   hireStaff,
   renameStaff,
+  setStaffCostume,
   setStaffOrder,
   setStaffKindPatrolTile,
   setStaffPatrolTile,
@@ -251,6 +252,9 @@ export class Simulation {
         break;
       case 'renameStaff':
         renameStaff(w, c.staffId, c.name);
+        break;
+      case 'setStaffCostume':
+        setStaffCostume(w, c.staffId, c.costume);
         break;
       case 'setPersonPosition':
         setPersonPosition(w, c.person, c.personId, c.x, c.y);

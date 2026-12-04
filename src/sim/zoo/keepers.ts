@@ -4,7 +4,7 @@ import { charge } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { isReachable } from '../pathfinding/navigate';
 import type { PatrolMask } from '../pathfinding/navigate';
-import { StaffOrder } from '../staff/staff-store';
+import { StaffOrder, StaffTask } from '../staff/staff-store';
 import { animalTile } from './animal-placement';
 import { AnimalFlag, animalHealthStatus } from './animal-store';
 import { keeperGrid } from './keeper-grid';
@@ -27,6 +27,13 @@ const enum Work {
   CheckHealth,
   TreatAnimal,
 }
+
+const KEEPER_TASKS = [
+  StaffTask.FeedingAnimals,
+  StaffTask.CleaningExhibit,
+  StaffTask.CheckingAnimalHealth,
+  StaffTask.TreatingAnimal,
+] as const;
 
 const work = { tile: -1, kind: Work.Feed, urgency: 0, score: 0, patient: -1 };
 function offerWork(grid: ExhibitGrid | null, tile: number, kind: Work, urgency: number): void {
@@ -264,6 +271,7 @@ function updateVisit(
   const from = insideTile(world, slot);
   const exhibit = world.exhibits.exhibitOf(from);
   if (exhibit === 0) {
+    world.staffTasks[staffId] = StaffTask.Patrolling;
     world.keepers.visits.delete(staffId);
     return;
   }
@@ -286,6 +294,7 @@ function updateVisit(
   if (!visit.returning) {
     findWork(world, access, grid, exhibit, orders);
     if (work.tile >= 0) {
+      world.staffTasks[staffId] = KEEPER_TASKS[work.kind];
       if (work.tile === from || (work.patient >= 0 && grid.canContinue(exhibit, from, work.tile))) {
         finishWork(world, exhibit);
       } else visit.stepTile = grid.firstStep(work.tile);
@@ -294,6 +303,7 @@ function updateVisit(
     visit.returning = true;
   }
 
+  world.staffTasks[staffId] = StaffTask.LeavingExhibit;
   let exit: KeeperGate | undefined;
   for (const gate of access.gates()) {
     if (
@@ -326,9 +336,12 @@ export function updateKeeper(
   patrol: PatrolMask | null,
   step: number,
 ): number {
-  const access = keeperAccessFor(world);
-  if (!access) return -1;
   const staffId = world.staff.slotToId[slot];
+  const access = keeperAccessFor(world);
+  if (!access) {
+    world.staffTasks[staffId] = StaffTask.Patrolling;
+    return -1;
+  }
   const orders = world.staff.cols.orderFlags[slot];
   const visit = world.keepers.visits.get(staffId);
   if (visit) {
@@ -336,6 +349,7 @@ export function updateKeeper(
     return -1;
   }
   const gate = chooseGate(world, access, from, staffId, orders, patrol);
+  world.staffTasks[staffId] = gate ? StaffTask.HeadingToExhibit : StaffTask.Patrolling;
   if (!gate) return -1;
   if (gate.pathTile !== from) return gate.pathTile;
   crossGate(world, slot, access, gate, true);

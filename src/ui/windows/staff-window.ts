@@ -1,12 +1,13 @@
 import { StaffKind } from '../../sim/staff/staff-store';
 import { button, element, setText } from '../dom';
 import { icon } from '../icons';
-import { STAFF_KIND_NAMES, StaffRoster } from '../staff-roster';
+import { rosterEntries, STAFF_KIND_NAMES, StaffRoster } from '../staff-roster';
+import type { StaffRosterActions } from '../staff-roster';
 import type { Snapshot } from '../../worker/snapshot';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
 
-const PLURALS = ['Handymen', 'Mechanics', 'Security guards', 'Entertainers', 'Zookeepers'] as const;
+const PLURALS = ['Handymen', 'Mechanics', 'Security', 'Entertainers', 'Zookeepers'] as const;
 const STAFF_HELP = [
   'Sweep litter, empty bins, mow grass and water flowers.',
   'Inspect rides and fix breakdowns. Keep exits connected so mechanics can reach them.',
@@ -14,28 +15,44 @@ const STAFF_HELP = [
   'Perform near paths and queues to cheer up guests.',
   'Feed animals, clean exhibits and check animal health. Assign exhibits and edit patrol areas in a keeper’s Orders tab.',
 ] as const;
-const TAB_ICONS = ['staff', 'build', 'info', 'guests', 'food'] as const;
+export const STAFF_TABS: readonly TabSpec[] = [
+  { id: 'all', label: 'All', textOnly: true },
+  ...PLURALS.map((label, kind) => ({ id: String(kind), label, textOnly: true })),
+];
 
-export const STAFF_TABS: readonly TabSpec[] = STAFF_KIND_NAMES.map((_, kind) => ({
-  id: String(kind),
-  label: PLURALS[kind],
-  icon: TAB_ICONS[kind],
-}));
-
-/** Staff window: one tab per role with a hire button and that role's roster. */
+/** Staff window: an overall roster plus role-specific hiring and controls. */
 export function openStaffWindow(ctx: UiContext): WindowController {
+  let roster: StaffRoster | undefined;
+  let entries = rosterEntries(null);
+  function showRoster(tab: string): void {
+    if (!roster) return;
+    roster.showIn(win.pane(tab));
+    roster.update(entries, tab === 'all' ? undefined : Number(tab));
+  }
   const { window: win, created } = ctx.windows.open({
     id: 'staff',
     title: 'Staff',
     kind: 'staff',
-    width: 340,
+    width: 430,
     tabs: STAFF_TABS,
+    onTab(tab) {
+      if (!roster) return;
+      showRoster(tab);
+      win.body.scrollTop = 0;
+    },
   });
   const keeperTab = String(StaffKind.Zookeeper);
   win.setTabVisible(keeperTab, false);
   const summary = element('p', 'ui-help');
-  const rosters: StaffRoster[] = [];
   if (created) {
+    const actions: StaffRosterActions = {
+      open: (staffId) => ctx.openWorker(staffId),
+      locate: (staffId) => ctx.actions.locateStaff(staffId),
+      rename: (staffId, newName) => ctx.actions.renameStaff(staffId, newName),
+      fire: (staffId) => ctx.actions.fireStaff(staffId),
+      setCostume: (staffId, costume) =>
+        ctx.actions.command({ type: 'setStaffCostume', staffId, costume }),
+    };
     win.body.prepend(summary);
     STAFF_KIND_NAMES.forEach((name, kind) => {
       const pane = win.pane(String(kind));
@@ -65,24 +82,15 @@ export function openStaffWindow(ctx: UiContext): WindowController {
         row,
         element('h3', 'build-heading', 'Roster'),
       );
-      rosters.push(
-        new StaffRoster(
-          pane,
-          {
-            open: (staffId) => ctx.openWorker(staffId),
-            rename: (staffId, newName) => ctx.actions.renameStaff(staffId, newName),
-            fire: (staffId) => ctx.actions.fireStaff(staffId),
-          },
-          kind,
-        ),
-      );
     });
+    roster = new StaffRoster(win.pane(win.activeTab), actions);
   }
   return {
     update(snapshot: Snapshot | null) {
       win.setTabVisible(keeperTab, snapshot?.scenario.zooEnabled === true);
       setText(summary, `Staff employed  ${snapshot?.staff.count ?? 0}`);
-      for (const roster of rosters) roster.update(snapshot);
+      entries = rosterEntries(snapshot);
+      showRoster(win.activeTab);
     },
   };
 }

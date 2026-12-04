@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderUiIconSprite } from '../../../tools/sprites/ui-icons';
 import type { IconName } from '../icons';
+import type { TabSpec } from '../window-manager';
 import { OPTIONS_TABS } from '../game-ui';
 import { FINANCE_TABS } from './finance-window';
 import { GUEST_SUMMARY_TABS, GUEST_TABS } from './guest-window';
@@ -15,7 +16,7 @@ import { SCENERY_WINDOW } from './tool-windows';
 import { STAFF_TABS } from './staff-window';
 import { WORKER_TABS } from './worker-window';
 
-const WINDOW_TABS = [
+const WINDOW_TABS: readonly (readonly [string, readonly TabSpec[]])[] = [
   ['Options', OPTIONS_TABS],
   ['Footpaths', PATH_TABS],
   ['New attraction', NEW_RIDE_TABS],
@@ -38,18 +39,18 @@ function renderedArt(name: string): string {
 
 describe('window tab icons', () => {
   it.each(WINDOW_TABS)('%s uses a distinct icon id for each tab', (_window, tabs) => {
-    const iconIds = tabs.map((tab) => tab.icon ?? 'info');
+    const iconIds = tabs.filter((tab) => !tab.textOnly).map((tab) => tab.icon ?? 'info');
     expect(new Set(iconIds).size).toBe(iconIds.length);
   });
 
   it.each(WINDOW_TABS)('%s draws different artwork for each tab', (_window, tabs) => {
-    const art = tabs.map((tab) => renderedArt(tab.icon ?? 'info'));
+    const art = tabs.filter((tab) => !tab.textOnly).map((tab) => renderedArt(tab.icon ?? 'info'));
     expect(new Set(art).size).toBe(art.length);
   });
 });
 
 describe('window tab names', () => {
-  it.each(WINDOW_TABS)('%s gives every tab a unique non-empty name for its tooltip', (_w, tabs) => {
+  it.each(WINDOW_TABS)('%s gives every tab a unique non-empty accessible name', (_w, tabs) => {
     const labels = tabs.map((tab) => tab.label.trim());
     expect(labels.every((label) => label !== '')).toBe(true);
     expect(new Set(labels).size).toBe(labels.length);

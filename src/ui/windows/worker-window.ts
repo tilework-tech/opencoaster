@@ -158,7 +158,7 @@ export function openWorkerWindow(
     const locate = button(
       'Locate',
       () => {
-        if (currentWorker) ctx.actions.locate(currentWorker.tileX, currentWorker.tileY);
+        ctx.actions.locateStaff(staffId);
       },
       'ui-button',
     );

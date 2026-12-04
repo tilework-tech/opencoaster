@@ -325,6 +325,9 @@
   font-size: 13px;
   box-shadow: 3px 4px 0 #0007;
 }
+.ui-window[data-panel='staff'] {
+  --window-min-space: 300px;
+}
 .ui-window:has(.ui-pane.active :is(.monthly-chart, .thought-summary-list)) {
   --window-min-space: 340px;
 }
@@ -436,6 +439,11 @@
   width: 34px;
   height: 30px;
   padding: 0;
+}
+.ui-window .ui-tab-text {
+  width: auto;
+  padding: 0 6px;
+  font-size: 12px;
 }
 .ui-body {
   flex: 1;
@@ -1059,10 +1067,25 @@ table.ride-list {
   list-style: none;
 }
 .staff-roster li {
+  padding: 4px 0;
+}
+.staff-roster-heading,
+.staff-roster-controls,
+.staff-costume {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+}
+.staff-roster-controls,
+.staff-costume {
+  margin-top: 4px;
+}
+.staff-task {
+  border: 1px solid var(--bevel-dark);
+  background: var(--bevel-light);
+  padding: 1px 4px;
+  font-size: 11px;
 }
 .staff-roster button {
   min-height: 26px;

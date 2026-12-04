@@ -78,6 +78,7 @@ const PATH_ADDITIONS = new Set([
   'bin-broken',
   'lamp',
   'lamp-broken',
+  'queue-tv',
 ]);
 
 /** Kind of the world object an atlas key (optionally with a `#frame` suffix) draws. */

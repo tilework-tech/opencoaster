@@ -23,6 +23,54 @@ export const enum StaffKind {
   Zookeeper = 4,
 }
 
+export const enum EntertainerCostume {
+  Classic = 0,
+  Panda = 1,
+  Tiger = 2,
+  Knight = 3,
+  Astronaut = 4,
+  Pirate = 5,
+}
+
+export const ENTERTAINER_COSTUME_NAMES = [
+  'Classic',
+  'Panda',
+  'Tiger',
+  'Knight',
+  'Astronaut',
+  'Pirate',
+] as const;
+
+export function isEntertainerCostume(value: unknown): value is EntertainerCostume {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= EntertainerCostume.Classic &&
+    value <= EntertainerCostume.Pirate
+  );
+}
+
+/** Staff activity reported to the roster, independent of their enabled orders. */
+export const enum StaffTask {
+  Patrolling,
+  Sweeping,
+  EmptyingBin,
+  WateringGarden,
+  MowingGrass,
+  RepairingBarrier,
+  InspectingRide,
+  RepairingRide,
+  WatchingForVandalism,
+  Entertaining,
+  HeadingToExhibit,
+  FeedingAnimals,
+  CleaningExhibit,
+  CheckingAnimalHealth,
+  TreatingAnimal,
+  LeavingExhibit,
+  Idle,
+}
+
 export const enum StaffOrder {
   SweepPaths = 0,
   EmptyBins = 1,
@@ -127,6 +175,8 @@ export const STAFF_SCHEMA = {
   mowTimeout: Uint8Array,
   /** Non-zero while a security guard is slowed by a crowd. */
   walkSlow: Uint8Array,
+  /** Selected costume for entertainers. Zero preserves the classic uniform. */
+  costume: Uint8Array,
 } as const;
 
 /** Columns added in save version 32, after the stopped-vandal counter. */
@@ -193,6 +243,18 @@ export function setStaffOrder(
   return true;
 }
 
+export function setStaffCostume(w: World, staffId: number, costume: number): boolean {
+  const slot = w.staff.idToSlot[staffId] ?? -1;
+  if (
+    slot < 0 ||
+    w.staff.cols.kind[slot] !== StaffKind.Entertainer ||
+    !isEntertainerCostume(costume)
+  )
+    return false;
+  w.staff.cols.costume[slot] = costume;
+  return true;
+}
+
 export function staffOrderEnabled(w: World, staffId: number, order: StaffOrder): boolean {
   const slot = w.staff.idToSlot[staffId] ?? -1;
   return slot >= 0 && (w.staff.cols.orderFlags[slot] & (1 << order)) !== 0;
@@ -211,6 +273,7 @@ export function fireStaff(w: World, staffId: number): boolean {
   w.keepers.visits.delete(staffId);
   w.keepers.assignments.delete(staffId);
   clearStaffPatrol(w, slot);
+  w.staffTasks[staffId] = StaffTask.Patrolling;
   w.economy.inputs.wageBillPerWeek -= STAFF_WAGE_CENTS_PER_WEEK[w.staff.cols.kind[slot]] ?? 0;
   w.staff.despawnSlot(slot);
   w.staffNames.delete(staffId);

@@ -3,7 +3,13 @@ import { flatWorld, guestAt, layPath, row } from '../integration/fixtures';
 import { Z_STEP } from '../core/constants';
 import { GuestState } from '../guests/guest-store';
 import { ENTERTAINER_WAVE_ROLL, entertainNearbyGuests, QUEUE_WAIT_RELIEF } from './entertainer';
-import { setStaffPatrolTile, spawnStaff, StaffKind } from './staff-store';
+import {
+  EntertainerCostume,
+  setStaffCostume,
+  setStaffPatrolTile,
+  spawnStaff,
+  StaffKind,
+} from './staff-store';
 import { staffSystem } from './staff-system';
 import { TILE_UNITS } from '../core/constants';
 
@@ -25,16 +31,22 @@ function guest(w: ReturnType<typeof setup>, x: number, state: GuestState, target
 }
 
 describe('entertainer wave', () => {
-  it('lifts the happiness target of a walking guest by 4 and a queuing guest by 3', () => {
+  it.each([
+    ['Classic', EntertainerCostume.Classic],
+    ['Tiger', EntertainerCostume.Tiger],
+  ])('a %s costume cheers both walking and waiting guests', (_name, costume) => {
     const w = setup();
+    expect(setStaffCostume(w, w.staff.slotToId[0], costume)).toBe(true);
     const walking = guest(w, 11, GuestState.Wandering);
     const queuing = guest(w, 5, GuestState.Queuing);
     const waiting = guest(w, 6, GuestState.Waiting);
     w.guests.cols.patience[queuing] = 500;
     w.guests.cols.patience[waiting] = 150;
 
+    const rng = [...w.rng.state];
     const affected = entertainNearbyGuests(w, 0);
 
+    expect([...w.rng.state]).toEqual(rng);
     expect(w.guests.cols.happinessTarget[walking]).toBe(104);
     expect(w.guests.cols.happinessTarget[queuing]).toBe(103);
     expect(w.guests.cols.happinessTarget[waiting]).toBe(103);

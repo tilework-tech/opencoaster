@@ -81,6 +81,7 @@ test('plays the starter park shell and exercises save file round trips', async (
   await screenshot('02-starter-park');
 
   await toolbarButton('Staff').click();
+  await page.getByRole('tab', { name: 'Handymen', exact: true }).click();
   await page.getByRole('button', { name: 'Hire Handyman' }).click();
   await page.getByRole('tab', { name: 'Mechanics' }).click();
   await page.getByRole('button', { name: 'Hire Mechanic' }).click();

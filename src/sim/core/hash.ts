@@ -48,6 +48,7 @@ export function hashWorld(world: World): number {
         (Object.hasOwn(GUEST_ZOO_SCHEMA, key) || Object.hasOwn(GUEST_CONSUMPTION_SCHEMA, key))
       )
         continue;
+      if (store === world.staff && key === 'costume') continue;
       const col = (store.cols as unknown as Record<string, Int32Array>)[key];
       const optional =
         store === world.vehicles
@@ -247,6 +248,13 @@ export function hashWorld(world: World): number {
     mix(slot);
     mix(consumableItem[slot]);
     mix(consumableTicks[slot]);
+  }
+  for (let slot = 0; slot < world.staff.count; slot++) {
+    const costume = world.staff.cols.costume[slot];
+    if (costume === 0) continue;
+    mix(0x434f5354); // COST
+    mix(slot);
+    mix(costume);
   }
   return h >>> 0;
 }

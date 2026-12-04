@@ -6,11 +6,13 @@ import {
   ElementType,
   isWallElement,
   MAX_ELEMENT_BASE,
+  PATH_ADDITION_FLAGS,
   PATH_ENTRANCE_MARK,
   PATH_EXIT_MARK,
   PATH_KEPT_BITS,
   PATH_QUEUE_LINK_SHIFT,
   PATH_QUEUE_LINKS,
+  PATH_QUEUE_TV,
   PathFlag,
   PathStyle,
   repairPathElement,
@@ -71,9 +73,10 @@ export const enum PathAddition {
   Bench = 2,
   Shelter = 3,
   Lamp = 4,
+  QueueTv = 5,
 }
 
-const PATH_ADDITION_FLAGS: Readonly<Record<number, number>> = {
+const ADDITION_FLAG: Readonly<Partial<Record<PathAddition, PathFlag>>> = {
   [PathAddition.Bin]: PathFlag.Bin,
   [PathAddition.Bench]: PathFlag.Bench,
   [PathAddition.Shelter]: PathFlag.Shelter,
@@ -81,16 +84,21 @@ const PATH_ADDITION_FLAGS: Readonly<Record<number, number>> = {
 };
 
 export function setPathAddition(m: TileMap, x: number, y: number, addition: PathAddition): boolean {
-  if (!m.inBounds(x, y) || !Number.isInteger(addition) || addition < 0 || addition > 4)
+  if (
+    !m.inBounds(x, y) ||
+    !Number.isInteger(addition) ||
+    addition < PathAddition.None ||
+    addition > PathAddition.QueueTv
+  )
     return false;
   const tile = m.index(x, y);
   if (!m.canBuild(tile)) return false;
   const element = m.pathElement(tile, -1);
   if (element < 0) return false;
-  m.elFlags[element] &= ~(PathFlag.Bin | PathFlag.Bench | PathFlag.Shelter | PathFlag.Lamp);
-  m.elFlags[element] |= PATH_ADDITION_FLAGS[addition] ?? 0;
-  m.elData[element] =
-    (addition === PathAddition.Bin ? 0xff : 0) | (m.elData[element] & PATH_KEPT_BITS);
+  m.elFlags[element] = (m.elFlags[element] & ~PATH_ADDITION_FLAGS) | (ADDITION_FLAG[addition] ?? 0);
+  const payload =
+    addition === PathAddition.QueueTv ? PATH_QUEUE_TV : addition === PathAddition.Bin ? 0xff : 0;
+  m.elData[element] = (m.elData[element] & PATH_KEPT_BITS) | payload;
   m.revision++;
   return true;
 }

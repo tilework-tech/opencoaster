@@ -4,7 +4,7 @@ import type { MapCommand } from '../map/map-commands';
 import type { ResearchAction } from '../research/research';
 import type { RideCommand } from '../rides/ride-commands';
 import type { RideType } from '../rides/ride-types';
-import type { StaffOrderId } from '../staff/staff-store';
+import type { EntertainerCostume, StaffOrderId } from '../staff/staff-store';
 import type { ZooCommand } from '../zoo/commands';
 
 /**
@@ -21,6 +21,7 @@ export type Command =
   | { type: 'setStaffPatrolTile'; staffId: number; x: number; y: number; enabled: boolean }
   | { type: 'setStaffKindPatrolTile'; kind: number; x: number; y: number; enabled: boolean }
   | { type: 'renameStaff'; staffId: number; name: string }
+  | { type: 'setStaffCostume'; staffId: number; costume: EntertainerCostume }
   | { type: 'setPersonPosition'; person: 'guest' | 'staff'; personId: number; x: number; y: number }
   | { type: 'setStaffOrder'; staffId: number; order: StaffOrderId; enabled: boolean }
   | { type: 'setFlowerBed'; x: number; y: number; enabled: boolean }

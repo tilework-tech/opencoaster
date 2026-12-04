@@ -64,6 +64,7 @@ function isConstructionCommand(command: Command): boolean {
     case 'buyLand':
     case 'setFlowerBed':
     case 'setPersonPosition':
+    case 'setStaffCostume':
       return true;
     default:
       return false;

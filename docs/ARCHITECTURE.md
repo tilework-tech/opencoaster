@@ -19,7 +19,7 @@ The simulation owns all game state and runs in a Web Worker. The main thread ren
 - 40 ticks per second (`TICK_RATE`), fixed step, 25 ms per tick at 1x speed.
 - The worker polls a timer; `FixedStepScheduler` converts elapsed wall time to a whole number of ticks (speed multiplier, pause, catch-up cap of 8 ticks). Timer jitter changes _when_ ticks run, never _what_ they compute.
 - If the sim falls behind past the cap, ticks are dropped and counted (`droppedTicks` in stats) instead of spiralling.
-- `Simulation.step()` applies queued commands, runs the park’s fixed system order and increments `tick`. Every playable park runs barriers → staff → animals → guests. The historical v43 continuation test explicitly uses guests → staff to reproduce the original hashes. Pausing drains commands already queued for the next tick. During pause, shared parks apply accepted edits from every player immediately. Solo parks apply construction, person movement and zoo commands immediately. A save also flushes deferred local commands before serialization. These flushes publish changed state without running systems or incrementing `tick`.
+- `Simulation.step()` applies queued commands, runs the park’s fixed system order and increments `tick`. Every playable park runs barriers → staff → animals → guests. The historical v43 continuation test explicitly uses guests → staff to reproduce the original hashes. Pausing drains commands already queued for the next tick. During pause, shared parks apply accepted edits from every player immediately. Solo parks apply construction, person movement, costume changes and zoo commands immediately. A save also flushes deferred local commands before serialization. These flushes publish changed state without running systems or incrementing `tick`.
 
 ## Determinism
 
@@ -134,6 +134,8 @@ Profiling the baseline (headless Chromium 156, SwiftShader, single vCPU) showed 
 ## Save/load
 
 [Save and load](../src/save/docs.md) writes a versioned JSON header followed by raw typed-array columns. The loader rebuilds a `World` and runs the [migration registry](../src/save/migrations/index.ts) at the points where each migration's data is available. Older saves can restore their original park layout and continue under the current simulation rules.
+
+Version 54 stores the chosen entertainer costume. Staff from earlier saves retain their original uniforms. Queue-Line TVs use the existing map payload, and live staff tasks are rebuilt after loading.
 
 Version 53 stores each coaster’s station synchronization setting, active manual mechanic calls, and the latest breakdown cause. Earlier parks start with synchronization off and no manual call. The cause carries forward if an earlier save still recorded it for an active breakdown.
 

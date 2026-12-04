@@ -23,7 +23,7 @@ import {
   mechanicCanService,
   mechanicServiceTile,
 } from './mechanic-dispatch';
-import { MOW_TILE_DELAY, StaffKind, StaffOrder } from './staff-store';
+import { MOW_TILE_DELAY, StaffKind, StaffOrder, StaffTask } from './staff-store';
 import {
   DIR_DX,
   DIR_DY,
@@ -249,7 +249,9 @@ export function createStaffSystem(): System {
         }
       }
       for (let slot = 0; slot < world.staff.count; slot++) {
-        if ((world.tick + world.staff.slotToId[slot]) % STAFF_UPDATE_STRIDE !== 0) continue;
+        const staffId = world.staff.slotToId[slot];
+        const phase = world.tick + staffId;
+        if (phase % STAFF_UPDATE_STRIDE !== 0) continue;
         const orders = staff.orderFlags[slot];
         const area = staff.patrolArea[slot];
         let activePatrol: PatrolMask = unrestricted;
@@ -274,7 +276,6 @@ export function createStaffSystem(): System {
         const y = (staff.y[slot] / TILE_UNITS) | 0;
         if (staff.kind[slot] === StaffKind.Zookeeper) {
           const from = map.index(x, y);
-          const staffId = world.staff.slotToId[slot];
           const wasInside = world.keepers.visits.has(staffId);
           const target = updateKeeper(
             world,
@@ -297,6 +298,7 @@ export function createStaffSystem(): System {
           }
           continue;
         }
+        world.staffTasks[staffId] = StaffTask.Patrolling;
         if (staff.kind[slot] === StaffKind.Handyman) {
           const staffTile = map.index(x, y);
           if (!map.isWalkable(staffTile)) {
@@ -319,6 +321,7 @@ export function createStaffSystem(): System {
                 )
               : -1;
           if (nearest >= 0 && !shouldIgnoreLitter(world, map.isQueue(staffTile))) {
+            world.staffTasks[staffId] = StaffTask.Sweeping;
             const litter = world.litter.cols;
             const tx = litter.x[nearest] >> 8;
             const ty = litter.y[nearest] >> 8;
@@ -345,6 +348,7 @@ export function createStaffSystem(): System {
           }
           if (world.scenario.zoo?.enabled && (orders & (1 << StaffOrder.RepairBarriers)) !== 0) {
             const target = barrierRepairTarget(world, staffTile, patrolOrNull);
+            if (target !== -1) world.staffTasks[staffId] = StaffTask.RepairingBarrier;
             if (target === -2) continue;
             if (target >= 0) {
               staff.targetX[slot] = target % map.width;
@@ -366,6 +370,7 @@ export function createStaffSystem(): System {
           const mowStand =
             mowSite >= 0 ? standTileFor(world, mowSite, staffTile, patrolOrNull) : -1;
           if (mowStand >= 0) {
+            world.staffTasks[staffId] = StaffTask.MowingGrass;
             staff.targetX[slot] = mowStand % map.width;
             staff.targetY[slot] = (mowStand / map.width) | 0;
             moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
@@ -392,6 +397,7 @@ export function createStaffSystem(): System {
             }
           }
           if (bin >= 0) {
+            world.staffTasks[staffId] = StaffTask.EmptyingBin;
             staff.targetX[slot] = bin % map.width;
             staff.targetY[slot] = (bin / map.width) | 0;
             moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
@@ -408,6 +414,7 @@ export function createStaffSystem(): System {
           const waterStand =
             waterSite >= 0 ? standTileFor(world, waterSite, staffTile, patrolOrNull) : -1;
           if (waterStand >= 0) {
+            world.staffTasks[staffId] = StaffTask.WateringGarden;
             staff.targetX[slot] = waterStand % map.width;
             staff.targetY[slot] = (waterStand / map.width) | 0;
             moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
@@ -436,7 +443,6 @@ export function createStaffSystem(): System {
           let targetTile = -1;
           let targetKey = 0x7fffffff;
           const staffTile = map.index(x, y);
-          const staffId = world.staff.slotToId[slot];
           const called = calledRideForMechanic(world, staffId);
           const patrol = area > 0 ? activePatrol : null;
           if (patrol && !patrolAllows(patrol, staffTile)) {
@@ -458,6 +464,10 @@ export function createStaffSystem(): System {
                 )
               : -1;
             if (serviceTile >= 0) {
+              const repaired = ride.state[called] === RideState.Broken;
+              world.staffTasks[staffId] = repaired
+                ? StaffTask.RepairingRide
+                : StaffTask.InspectingRide;
               markMechanicHeading(world, called);
               staff.targetX[slot] = serviceTile % map.width;
               staff.targetY[slot] = (serviceTile / map.width) | 0;
@@ -474,7 +484,6 @@ export function createStaffSystem(): System {
                   true,
                 );
               } else {
-                const repaired = ride.state[called] === RideState.Broken;
                 if (
                   ride.state[called] !== RideState.Testing &&
                   serviceRide(world, world.rides.slotToId[called], staffId)
@@ -509,6 +518,10 @@ export function createStaffSystem(): System {
             }
           }
           if (targetRide >= 0) {
+            world.staffTasks[staffId] =
+              world.rides.cols.state[targetRide] === RideState.Broken
+                ? StaffTask.RepairingRide
+                : StaffTask.InspectingRide;
             const rideId = world.rides.slotToId[targetRide];
             markMechanicHeading(world, targetRide);
             staff.targetX[slot] = targetTile % map.width;
@@ -527,7 +540,7 @@ export function createStaffSystem(): System {
               nx === staff.targetX[slot] &&
               ny === staff.targetY[slot] &&
               shouldService &&
-              serviceRide(world, rideId, world.staff.slotToId[slot])
+              serviceRide(world, rideId, staffId)
             ) {
               recordMechanicWork(world, slot, currentState === RideState.Broken);
             }
@@ -550,7 +563,6 @@ export function createStaffSystem(): System {
           (staff.kind[slot] === StaffKind.Security &&
             (orders & (1 << StaffOrder.WatchForVandalism)) !== 0)
         ) {
-          const phase = world.tick + world.staff.slotToId[slot];
           const workTick = phase % WANDER_STRIDE === 0;
           const target = mapIndex(world, staff.targetX[slot], staff.targetY[slot]);
           if (
@@ -568,15 +580,25 @@ export function createStaffSystem(): System {
               }
             }
           }
-          if (staff.kind[slot] === StaffKind.Security && phase % SECURITY_CROWD_STRIDE === 0)
-            staff.walkSlow[slot] = guardIsCrowded(world, slot) ? 1 : 0;
+          if (staff.kind[slot] === StaffKind.Security) {
+            world.staffTasks[staffId] = StaffTask.WatchingForVandalism;
+            if (phase % SECURITY_CROWD_STRIDE === 0)
+              staff.walkSlow[slot] = guardIsCrowded(world, slot) ? 1 : 0;
+          }
           moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
           if (
             staff.kind[slot] === StaffKind.Entertainer &&
             workTick &&
             world.rng.int(0x10000) <= ENTERTAINER_WAVE_ROLL
-          )
+          ) {
+            world.staffTasks[staffId] = StaffTask.Entertaining;
             entertainNearbyGuests(world, slot);
+          }
+        } else if (
+          staff.kind[slot] === StaffKind.Entertainer ||
+          staff.kind[slot] === StaffKind.Security
+        ) {
+          world.staffTasks[staffId] = StaffTask.Idle;
         }
       }
       world.economy.inputs.litter = Math.min(100, world.litter.count);

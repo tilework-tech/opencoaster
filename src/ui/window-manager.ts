@@ -1,4 +1,4 @@
-import { element, iconButton } from './dom';
+import { button, element, iconButton } from './dom';
 import type { IconName } from './icons';
 import {
   MOBILE_QUERY,
@@ -24,6 +24,7 @@ export interface TabSpec {
   id: string;
   label: string;
   icon?: IconName;
+  textOnly?: boolean;
 }
 
 export interface WindowSpec {
@@ -114,16 +115,14 @@ export class UiWindow {
       const strip = element('div', 'ui-tabs');
       strip.setAttribute('role', 'tablist');
       for (const tab of spec.tabs) {
-        const button = iconButton(
-          tab.icon ?? 'info',
-          tab.label,
-          () => this.showTab(tab.id),
-          'ui-tab',
-        );
-        button.setAttribute('role', 'tab');
-        button.dataset.tab = tab.id;
-        this.tabButtons.set(tab.id, button);
-        strip.append(button);
+        const select = () => this.showTab(tab.id);
+        const control = tab.textOnly
+          ? button(tab.label, select, 'ui-tab ui-tab-text')
+          : iconButton(tab.icon ?? 'info', tab.label, select, 'ui-tab');
+        control.setAttribute('role', 'tab');
+        control.dataset.tab = tab.id;
+        this.tabButtons.set(tab.id, control);
+        strip.append(control);
         const pane = element('div', 'ui-pane');
         pane.dataset.tab = tab.id;
         pane.setAttribute('role', 'tabpanel');

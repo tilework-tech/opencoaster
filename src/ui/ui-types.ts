@@ -21,6 +21,7 @@ export type ToolMode =
   | 'bin'
   | 'bench'
   | 'shelter'
+  | 'queue-tv'
   | 'flowerbed'
   | 'lamp'
   | 'ride'
@@ -116,6 +117,8 @@ export interface GameUIActions {
   rotatePiece(): void;
   /** Centres the camera on a tile. */
   locate(x: number, y: number): void;
+  /** Centres the camera on the latest position of a staff member. */
+  locateStaff(staffId: number): void;
   /** Selects the ride type the Ride tool places. */
   chooseRideType(type: RideType): void;
   /** Arms the Ride tool to place a whole track design at the next tile tapped. */

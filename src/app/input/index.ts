@@ -16,18 +16,26 @@ import type { AreaController } from '../tools/area-controller';
 import { TILE_UNITS } from '../../sim/core/constants';
 
 export function centreOnTile(x: number, y: number, sim: SimClient, camera: Camera): void {
-  const map = sim.map;
-  if (!map) return;
-  const out = new Float64Array(2);
-  project(
+  centreOnPosition(
     x * TILE_UNITS + TILE_UNITS / 2,
     y * TILE_UNITS + TILE_UNITS / 2,
     0,
-    map.width,
-    map.height,
-    camera.rotation,
-    out,
+    sim,
+    camera,
   );
+}
+
+export function centreOnPosition(
+  x: number,
+  y: number,
+  z: number,
+  sim: SimClient,
+  camera: Camera,
+): void {
+  const map = sim.map;
+  if (!map) return;
+  const out = new Float64Array(2);
+  project(x, y, z, map.width, map.height, camera.rotation, out);
   camera.x = out[0];
   camera.y = out[1];
 }

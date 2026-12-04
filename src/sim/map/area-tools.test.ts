@@ -17,13 +17,14 @@ import {
   ElementType,
   MAX_HEIGHT,
   OWNED,
+  PATH_QUEUE_TV,
   PathFlag,
   RIGHTS_OWNED,
   WATER_TILE_ACTION_COST_CENTS,
 } from './tile-map';
 import type { TileMap } from './tile-map';
 import { placeScenery, SceneryItem, SCENERY_CATALOG } from './scenery';
-import { PathAddition, placePath, setPathAddition } from './paths';
+import { PathAddition, placePath, queueLinkMask, setPathAddition } from './paths';
 import { materializeAmbientTrees } from './ambient-trees';
 
 function sim(): Simulation {
@@ -129,6 +130,36 @@ describe('clear scenery tool', () => {
     expect(cash - s.world.economy.cash).toBe(
       SCENERY_CATALOG[SceneryItem.OakTree].removalPriceCents,
     );
+  });
+
+  it('replaces and clears queue TVs while keeping queue tiles linked', () => {
+    const s = sim();
+    const m = s.world.map;
+    placePath(m, { x: 8, y: 8, queue: true });
+    placePath(m, { x: 9, y: 8, queue: true });
+    const tile = m.index(8, 8);
+    const path = m.pathElement(tile, -1);
+    const links = queueLinkMask(m, path);
+    expect(links).toBeGreaterThan(0);
+
+    s.enqueue({ type: 'setPathAddition', x: 8, y: 8, addition: PathAddition.QueueTv });
+    s.applyPendingCommands();
+    expect(m.elData[path] & PATH_QUEUE_TV).toBeTruthy();
+
+    s.enqueue({ type: 'setPathAddition', x: 8, y: 8, addition: PathAddition.Bin });
+    s.applyPendingCommands();
+    expect(m.elData[path] & PATH_QUEUE_TV).toBe(0);
+    expect(m.elFlags[path] & PathFlag.Bin).toBeTruthy();
+
+    s.enqueue({ type: 'setPathAddition', x: 8, y: 8, addition: PathAddition.QueueTv });
+    s.applyPendingCommands();
+    expect(m.elFlags[path] & PathFlag.Bin).toBe(0);
+    expect(planArea(s.world, clear(8, 8, 1)).removed).toBe(1);
+    s.enqueue({ type: 'clearScenery', x: 8, y: 8, width: 1, height: 1 });
+    s.applyPendingCommands();
+    expect(m.elData[path] & PATH_QUEUE_TV).toBe(0);
+    expect(m.isQueue(tile)).toBe(true);
+    expect(queueLinkMask(m, path)).toBe(links);
   });
 
   it('refuses land the park does not own and leaves its scenery', () => {

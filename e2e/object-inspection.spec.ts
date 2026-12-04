@@ -348,6 +348,7 @@ async function inspectScenery(
     await page.locator('[data-panel="options"]').locator('button[aria-label^="Close"]').click();
     await toolbarAction(page, 'Staff');
     const staffPanel = page.locator('[data-panel="staff"]');
+    await staffPanel.getByRole('tab', { name: 'Handymen', exact: true }).click();
     await staffPanel.getByRole('button', { name: 'Hire Handyman' }).click();
     await staffPanel.locator('button[aria-label^="Close"]').click();
     await page.waitForTimeout(2_000);

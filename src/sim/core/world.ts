@@ -60,6 +60,8 @@ export class World {
   /** Guest id holding each bench seat, keyed by `tile * 8 + seat code - 1`; rebuilt from guests on load. */
   readonly seatOwners = new Map<number, number>();
   readonly staff: EntityStore<typeof STAFF_SCHEMA>;
+  /** Latest staff activity by stable id, available to snapshots and rebuilt as staff update. */
+  readonly staffTasks = new Uint8Array(MAX_STAFF);
   readonly animals = new AnimalStore();
   exhibits: ExhibitIndex = EMPTY_EXHIBIT_INDEX;
   /** Static species definitions supplied by the animal catalog, keyed by saved species ID. */

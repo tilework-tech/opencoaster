@@ -41,12 +41,19 @@ export function guestColumnsAbsent(world: World, version: number): ArrayBufferVi
   return views.slice(views.length - appendedColumnsAbsent(version, 'guests'));
 }
 
+/** Trailing staff columns introduced after the fixture's save version. */
+export function staffColumnsAbsent(world: World, version: number): ArrayBufferView[] {
+  const views = world.staff.arrays();
+  return views.slice(views.length - appendedColumnsAbsent(version, 'staff'));
+}
+
 /** Columns that saves before version 32 did not store: guest sight memory and staff activity, plus everything newer. */
 export function statsVersionColumns(world: World): ArrayBufferView[] {
   return [
     world.guests.cols.sightMemory,
     ...restVersionColumns(world),
     ...STAFF_STAT_COLUMNS.map((name) => world.staff.cols[name]),
+    ...staffColumnsAbsent(world, 31),
   ];
 }
 
@@ -134,6 +141,7 @@ export function withoutColumns(
   ];
   const additions = [
     ...guestColumnsAbsent(newWorld, version),
+    ...staffColumnsAbsent(newWorld, version),
     ...(version < 15
       ? [
           newWorld.guests.cols.litterMemory,

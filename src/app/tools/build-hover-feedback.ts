@@ -8,6 +8,7 @@ const BUILD_TOOLS = new Set<ToolMode>([
   'bin',
   'bench',
   'shelter',
+  'queue-tv',
   'flowerbed',
   'lamp',
   'ride',

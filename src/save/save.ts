@@ -147,18 +147,18 @@ const PRE_ORDER_STAFF_SCHEMA = Object.fromEntries(
       name !== 'vandalsStopped' &&
       !isStatColumn(name),
   ),
-) as Omit<typeof STAFF_SCHEMA, 'orderFlags' | 'sweeps' | 'vandalsStopped' | StatColumn>;
+) as Omit<typeof STAFF_SCHEMA, 'orderFlags' | 'sweeps' | 'vandalsStopped' | 'costume' | StatColumn>;
 const LEGACY_STAFF_SCHEMA = { ...STAFF_SCHEMA, orderFlags: Uint8Array };
 const PRE_SWEEP_STAFF_SCHEMA = Object.fromEntries(
   legacySchemaEntries(LEGACY_STAFF_SCHEMA, STAFF_SWEEP_SAVE_VERSION - 1, 'staff').filter(
     ([name]) => name !== 'sweeps' && name !== 'vandalsStopped' && !isStatColumn(name),
   ),
-) as Omit<typeof LEGACY_STAFF_SCHEMA, 'sweeps' | 'vandalsStopped' | StatColumn>;
+) as Omit<typeof LEGACY_STAFF_SCHEMA, 'sweeps' | 'vandalsStopped' | 'costume' | StatColumn>;
 const PRE_VANDAL_STOP_STAFF_SCHEMA = Object.fromEntries(
   legacySchemaEntries(LEGACY_STAFF_SCHEMA, PREVIOUS_SAVE_VERSION, 'staff').filter(
     ([name]) => name !== 'vandalsStopped' && !isStatColumn(name),
   ),
-) as Omit<typeof LEGACY_STAFF_SCHEMA, 'vandalsStopped' | StatColumn>;
+) as Omit<typeof LEGACY_STAFF_SCHEMA, 'vandalsStopped' | 'costume' | StatColumn>;
 const LEGACY_LITTER_SCHEMA = Object.fromEntries(
   legacySchemaEntries(LITTER_SCHEMA, LITTER_ORDER_SAVE_VERSION - 1, 'litter').filter(
     ([name]) => name !== 'birthOrder',

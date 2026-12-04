@@ -13,6 +13,7 @@ import { guestSystem } from './guest-system';
 import { hashWorld } from '../core/hash';
 import { setParkEntrance } from './park';
 import { Surface } from '../map/tile-map';
+import { PathAddition, setPathAddition } from '../map/paths';
 
 /** Main path along y=5, a queue along y=5 into a ride at (11, 4), exit at (12, 4). */
 function parkWithLongQueue(queueTiles = 7): { w: World; ride: number } {
@@ -280,6 +281,36 @@ describe('queuing guests', () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  it('makes a long wait more pleasant when a TV is on the queue or the neighboring footpath', () => {
+    function atTheFront(tv?: readonly [number, number]) {
+      const { w, ride } = parkWithLongQueue();
+      const slot = sendToRide(w, ride);
+      step(w, 1200, undefined, false);
+      expect(w.guests.cols.state[slot]).toBe(GuestState.Waiting);
+      expect(tileOf(w, slot)).toBe(w.map.index(11, 5));
+      if (tv) expect(setPathAddition(w.map, ...tv, PathAddition.QueueTv)).toBe(true);
+      w.guests.cols.patience[slot] = 2400;
+      step(w, 512, undefined, false);
+      const g = w.guests.cols;
+      return {
+        patience: g.patience[slot],
+        happiness: g.happiness[slot],
+        thoughts: [g.thought0[slot], g.thought1[slot], g.thought2[slot], g.thought3[slot]],
+        rng: [...w.rng.state],
+      };
+    }
+
+    const plain = atTheFront();
+    const distant = atTheFront([8, 6]);
+    expect(distant).toEqual(plain);
+    for (const tv of [atTheFront([11, 5]), atTheFront([11, 6])]) {
+      expect(tv.patience).toBeLessThan(plain.patience);
+      expect(tv.happiness).toBeGreaterThan(plain.happiness);
+      expect(tv.thoughts).toContain(GuestThought.EnjoyedQueueTv);
+      expect(tv.rng).toEqual(plain.rng);
+    }
   });
 
   it('loses patience, complains, and walks out through the open end', () => {

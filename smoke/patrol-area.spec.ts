@@ -229,6 +229,7 @@ test('paints separate staff patrol blocks on hills through the worker windows', 
 
   await toolbarAction(page, 'Staff');
   const staff = page.locator('[data-panel="staff"]');
+  await staff.getByRole('tab', { name: 'Handymen', exact: true }).click();
   await staff.getByRole('button', { name: 'Hire Handyman' }).click();
   await staff.getByRole('button', { name: 'Hire Handyman' }).click();
   const rows = staff.locator('[data-staff-id]');

@@ -73,7 +73,7 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
     for (const [tab, role] of [
       ['Handymen', 'Handyman'],
       ['Mechanics', 'Mechanic'],
-      ['Security guards', 'Security'],
+      ['Security', 'Security'],
       ['Entertainers', 'Entertainer'],
     ]) {
       await page.getByRole('tab', { name: tab }).click();

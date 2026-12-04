@@ -17,7 +17,7 @@ import {
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
-import { PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
+import { hasPathAddition, PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
 import { renderedScenery } from './barrier-art';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
@@ -78,7 +78,7 @@ import { animalSprite } from './animal-art';
 import {
   CARRIED_SPRITES,
   forEachReleasedBalloon,
-  peopleSpriteKey,
+  staffRowSpriteKey,
   walkingFrame,
 } from './people-art';
 import type { PageFrame, SpriteEntry } from './sprite-pages';
@@ -120,6 +120,7 @@ import {
   flowerBedSpriteName,
   pathSpriteName,
   pathAdditionSpriteName,
+  drawQueueTvFallback,
   litterSpriteName,
   rideSpriteFrame,
   rideSpriteKey,
@@ -147,6 +148,7 @@ import {
 const CELL = 64;
 /** Present in the atlas only once the generated coaster art has been packed. */
 const ATLAS_COLUMNS = 8;
+const QUEUE_TV_FALLBACK = 38;
 const FIRST_TERRAIN_TEXTURE = 52;
 const ATLAS_ROWS = Math.ceil((FIRST_TERRAIN_TEXTURE + TERRAIN_MATERIALS.length) / ATLAS_COLUMNS);
 const fallbackTerrainTextures = new Map(
@@ -2775,7 +2777,8 @@ export class WebGL2Renderer implements Renderer {
         for (const rail of queueRailSprites(flags, camera.rotation, paths[o + 5]!))
           this.append(worldX, worldY, z, 40, 26, rail.sprite, depth);
       }
-      if ((flags & (PathFlag.Bin | PathFlag.Bench | PathFlag.Lamp | PathFlag.Shelter)) !== 0) {
+      const data = paths[o + 4];
+      if (hasPathAddition(flags, data)) {
         if (flags & PathFlag.Shelter) {
           const shelterZ = pathAdditionGroundZ(baseHeight, flags);
           const box = pathAdditionBox(flags);
@@ -2785,20 +2788,20 @@ export class WebGL2Renderer implements Renderer {
             shelterZ,
             box.width,
             box.height,
-            pathAdditionSpriteName(flags, camera.rotation, paths[o + 4]),
+            pathAdditionSpriteName(flags, camera.rotation, data),
             anchorKey(map, camera.rotation, worldX, worldY, shelterZ),
           );
         } else
-          for (const placement of pathAdditionPlacements(flags, baseHeight)) {
+          for (const placement of pathAdditionPlacements(flags, baseHeight, data)) {
             const view = pathAdditionView(placement.edge, camera.rotation);
-            const box = pathAdditionBox(flags, view);
+            const box = pathAdditionBox(flags, view, data);
             this.append(
               worldX + placement.x,
               worldY + placement.y,
               placement.groundZ,
               box.width,
               box.height,
-              pathAdditionSpriteName(flags, view, paths[o + 4]),
+              pathAdditionSpriteName(flags, view, data),
               anchorKey(
                 map,
                 camera.rotation,
@@ -3324,12 +3327,11 @@ export class WebGL2Renderer implements Renderer {
       if (i === this.heldStaffSlot) continue;
       const metadata = layer.data[offset + 3];
       const kind = metadata & 0xff;
-      const direction = (metadata >>> 8) & 3;
       const x = layer.data[offset];
       const y = layer.data[offset + 1];
       const z = layer.data[offset + 2] + PATH_SURFACE_Z;
-      const key = `${peopleSpriteKey(kind, direction, camera.rotation)}#${walkingFrame(tick)}`;
-      const entry = spritePages.resolve(key.split('#')[0]);
+      const key = staffRowSpriteKey(metadata, camera.rotation);
+      const entry = spritePages.resolve(key);
       const frame = entry?.frames[0];
       const width = frame?.width ?? 16;
       const height = frame?.height ?? 24;
@@ -3346,7 +3348,15 @@ export class WebGL2Renderer implements Renderer {
           height,
         )
       )
-        this.append(x, y, z, width, height, entry ? key : staffSpriteName(kind), depth);
+        this.append(
+          x,
+          y,
+          z,
+          width,
+          height,
+          entry ? `${key}#${walkingFrame(tick)}` : staffSpriteName(kind),
+          depth,
+        );
     }
   }
 
@@ -3509,6 +3519,7 @@ export class WebGL2Renderer implements Renderer {
             fallbackIndex = sprite.includes('/view-')
               ? 48 + Number(sprite.match(/view-(\d)/)?.[1] ?? 0)
               : 30;
+          else if (sprite.startsWith('scenery/queue-tv/')) fallbackIndex = QUEUE_TV_FALLBACK;
           else if (sprite.includes('/park-entrance')) fallbackIndex = 31;
           else if (sprite.includes('/flower-bed')) fallbackIndex = 0;
           else if (sprite.startsWith('people/guest-walk'))
@@ -3720,7 +3731,10 @@ function drawAtlas(ctx: CanvasRenderingContext2D): void {
     else if (i === 32) drawMarker(ctx, 'out');
     else if (i >= 33 && i <= 36) drawRamp(ctx, i - 33);
     else if (i === 37) drawPathAddition(ctx, 'shelter');
-    else if (i >= 40 && i <= 43) drawPathAddition(ctx, 'bench', i - 40);
+    else if (i === QUEUE_TV_FALLBACK) {
+      ctx.scale(CELL / 16, CELL / 28);
+      drawQueueTvFallback(ctx, 8, 28);
+    } else if (i >= 40 && i <= 43) drawPathAddition(ctx, 'bench', i - 40);
     else if (i >= 44 && i <= 47) drawPathAddition(ctx, 'bin', i - 44);
     else if (i >= 48 && i <= 51) drawPathAddition(ctx, 'lamp', i - 48);
     else if (i >= FIRST_TERRAIN_TEXTURE && i < FIRST_TERRAIN_TEXTURE + TERRAIN_MATERIALS.length) {
