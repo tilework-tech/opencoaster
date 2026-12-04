@@ -18,10 +18,8 @@ export interface CampaignDef {
 }
 
 /**
- * The six RCT2 campaign families, in manual order; the index is the campaign id. Weekly prices
- * follow the RCT2 price table (docs/mechanics/research-marketing.md; DECISIONS.md). Each campaign draws extra guests at its own
- * per-tick chance, in the original game's proportions (free entry 400, free rides 300, park
- * advertising 250, half-price entry, free food and ride advertising 200).
+ * Campaign IDs are array indices. Keep the first six offers in their released order and append
+ * new offers. See docs/mechanics/research-marketing.md for weekly prices and recruitment odds.
  */
 export const CAMPAIGNS: readonly CampaignDef[] = [
   {
