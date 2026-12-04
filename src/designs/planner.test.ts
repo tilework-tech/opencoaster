@@ -16,7 +16,7 @@ import { TICK_RATE } from '../sim/core/constants';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { findRideTrain, maxTrainsForRide, rideTrainSlots } from '../sim/vehicles/ride-trains';
 import { VehicleState } from '../sim/vehicles/vehicle-store';
-import { BUILTIN_DESIGNS } from './builtin';
+import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from './builtin';
 import { designCost, designRefusal, designSiteProblem, planDesign } from './planner';
 import type { DesignAnchor } from './planner';
 import type { TrackDesign } from './format';
@@ -77,6 +77,7 @@ function expectSuccessfulTest(sim: Simulation, rideId: number) {
     expect(rating).toBeGreaterThanOrEqual(0);
     expect(rating).toBeLessThan(MAX_STARTER_RATING);
   }
+  return { excitement, intensity, nausea };
 }
 
 function expectRunningTrainsToReturn(sim: Simulation, rideId: number) {
@@ -137,6 +138,30 @@ describe('built-in coaster designs', () => {
     expect(new Set(BUILTIN_DESIGNS.map((d) => d.name)).size).toBe(BUILTIN_DESIGNS.length);
   });
 
+  it('offers at least two designs for each starter coaster and presets for six additional families', () => {
+    for (const type of [
+      RideType.WoodenCoaster,
+      RideType.JuniorRollerCoaster,
+      RideType.WildMouseCoaster,
+    ])
+      expect(
+        BUILTIN_DESIGNS.filter((design) => design.rideType === type).length,
+      ).toBeGreaterThanOrEqual(2);
+    for (const type of [
+      RideType.NightTalon,
+      RideType.SkylineFlyer,
+      RideType.QuarryRunner,
+      RideType.Highstep,
+      RideType.CanopySwing,
+      RideType.AlpineSled,
+    ])
+      expect(
+        BUILTIN_DESIGNS.some((design) => design.rideType === type),
+        RIDE_CATALOG[type].name,
+      ).toBe(true);
+    expect(BUILTIN_DESIGNS.length).toBeGreaterThanOrEqual(18);
+  });
+
   it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
     '%s builds as a complete circuit with an entrance, exit and test run facing any direction',
     (_name, design) => {
@@ -160,7 +185,8 @@ describe('built-in coaster designs', () => {
       for (const dir of [0, 1, 2, 3]) {
         const sim = flatOwnedSim();
         const rideId = place(sim, design, { x: CENTRE, y: CENTRE, level: GROUND, dir });
-        expectSuccessfulTest(sim, rideId);
+        const measured = expectSuccessfulTest(sim, rideId);
+        expect(BUILTIN_RATINGS[design.name], `dir ${dir}`).toEqual(measured);
 
         const { world } = sim;
         const ride = world.rides.cols;

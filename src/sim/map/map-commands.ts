@@ -49,6 +49,9 @@ import type { TileMap } from './tile-map';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
 import type { OccupancyVolume } from './occupancy';
+import { canBrushScenery, MAX_SCENERY_BRUSH_TILES } from './scenery-brush';
+import type { SceneryBrush, SceneryBrushPreview } from './scenery-brush';
+import { FLOWER_BED, FLOWER_BED_COST_CENTS, isGrassSite, setFlowerBed } from '../staff/grounds';
 import { sceneryResearchAvailable } from '../research/scenery-research';
 
 /** Map-owned player commands; the core `Command` union includes this type. */
@@ -114,6 +117,7 @@ export type MapCommand =
       z?: number;
       text?: string;
     }
+  | { type: 'sceneryBrush'; brush: SceneryBrush }
   | { type: 'removeScenery'; x: number; y: number; edge?: number; z?: number }
   | { type: 'buyLand'; x: number; y: number; width: number; height: number; rights: boolean };
 
@@ -402,6 +406,18 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       }
       break;
     }
+    case 'sceneryBrush':
+      for (const { x, y, result } of previewSceneryBrush(w, c.brush)) {
+        if (result !== SceneryResult.Ok) continue;
+        if ('flowers' in c.brush) {
+          setFlowerBed(w, x, y, c.brush.flowers);
+        } else {
+          const { item, rotation } = c.brush;
+          if (placeScenery(m, x, y, item, rotation))
+            charge(w, LedgerCategory.Landscaping, SCENERY_BY_ID[item].priceCents);
+        }
+      }
+      break;
     case 'removeScenery': {
       const keepTrees = treesProtected(w);
       const item = removeScenery(m, c.x, c.y, c.edge, keepTrees, c.z);
@@ -507,6 +523,63 @@ export function previewScenery(
   }));
   if (firstOccupancyBlocker(candidates, occupancy())) return SceneryResult.Blocked;
   return cash >= item.priceCents ? SceneryResult.Ok : SceneryResult.InsufficientFunds;
+}
+
+/** Preview and placement reserve funds and element slots in the same stroke order. */
+export function previewSceneryBrush(w: World, brush: SceneryBrush): SceneryBrushPreview[] {
+  const { map } = w;
+  if (brush.tiles.length > MAX_SCENERY_BRUSH_TILES) return [];
+  if ('item' in brush && !canBrushScenery(brush.item)) return [];
+  let cash = w.economy.cash;
+  let free = map.elementCapacity - map.elementCount;
+  const seen = new Set<number>();
+  const previews: SceneryBrushPreview[] = [];
+  let volumes: Map<number, OccupancyVolume[]> | undefined;
+  function occupancy(tile: number): OccupancyVolume[] {
+    if (!volumes) {
+      volumes = new Map();
+      const targets = new Set(brush.tiles.map(({ x, y }) => map.index(x, y)));
+      for (const volume of worldOccupancies(w)) {
+        const index = map.index(volume.tileX, volume.tileY);
+        if (!targets.has(index)) continue;
+        const stack = volumes.get(index);
+        if (stack) stack.push(volume);
+        else volumes.set(index, [volume]);
+      }
+    }
+    return volumes.get(tile) ?? [];
+  }
+  for (const { x, y } of brush.tiles) {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !map.inBounds(x, y)) continue;
+    const tile = map.index(x, y);
+    if (seen.has(tile)) continue;
+    seen.add(tile);
+    let result: SceneryResult;
+    if ('flowers' in brush) {
+      const cost =
+        brush.flowers && (w.grounds[tile] & FLOWER_BED) === 0 ? FLOWER_BED_COST_CENTS : 0;
+      if (!map.canBuild(tile)) result = SceneryResult.NotOwned;
+      else if (!isGrassSite(w, tile)) result = SceneryResult.Blocked;
+      else if (cost > 0 && cash < cost) result = SceneryResult.InsufficientFunds;
+      else {
+        result = SceneryResult.Ok;
+        cash -= cost;
+      }
+    } else {
+      result =
+        free > 0
+          ? previewScenery(w, { x, y, item: brush.item, rotation: brush.rotation }, cash, () =>
+              occupancy(tile),
+            )
+          : SceneryResult.Blocked;
+      if (result === SceneryResult.Ok) {
+        cash -= SCENERY_BY_ID[brush.item].priceCents;
+        free--;
+      }
+    }
+    previews.push({ x, y, result });
+  }
+  return previews;
 }
 
 /** What one footpath piece in a previewed run would be, once the run is laid. */

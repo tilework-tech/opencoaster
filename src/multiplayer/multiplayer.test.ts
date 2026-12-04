@@ -1,7 +1,7 @@
 import { LandAction } from '../sim/map/land-tool';
 import { LandMaterial, PathRailing, PathStyle, TerrainEdgeStyle } from '../sim/map/styles';
 import { OWNED } from '../sim/map/tile-map';
-import type { SceneryItem } from '../sim/map/scenery';
+import { SceneryItem } from '../sim/map/scenery';
 import { Simulation } from '../sim/core/simulation';
 import { describe, expect, it } from 'vitest';
 import { createBenchScenario } from '../../bench/scenario';
@@ -19,6 +19,30 @@ import type { FromWorker } from '../worker/protocol';
 import { RideType } from '../sim/rides/ride-types';
 import { World } from '../sim/core/world';
 import { deserialize, serialize } from '../save/save';
+
+it('validates bounded scenery brush commands and previews from a guest', () => {
+  const tiles = [
+    { x: 4, y: 7 },
+    { x: 5, y: 7 },
+  ];
+  const foliage = { tiles, item: SceneryItem.OakTree, rotation: 0 };
+  const flowers = { tiles, flowers: true };
+  for (const brush of [foliage, flowers]) {
+    const command = { type: 'command', command: { type: 'sceneryBrush', brush } };
+    const preview = { type: 'previewSceneryBrush', id: 1, brush };
+    expect(readInput(command)).toEqual(command);
+    expect(readInput(preview)).toEqual(preview);
+  }
+  for (const brush of [
+    { ...foliage, tiles: Array.from({ length: 257 }, () => tiles[0]) },
+    { ...foliage, tiles: [{ x: 5.5, y: 7 }] },
+    { ...foliage, item: SceneryItem.WoodenFence },
+    { ...foliage, flowers: true },
+  ]) {
+    expect(readInput({ type: 'command', command: { type: 'sceneryBrush', brush } })).toBeNull();
+    expect(readInput({ type: 'previewSceneryBrush', id: 1, brush })).toBeNull();
+  }
+});
 
 describe('multiplayer command boundary', () => {
   it('only accepts bounded game commands and processes a request id once per player', () => {

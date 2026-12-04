@@ -4,6 +4,7 @@ import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../sim/map/land';
 import { LandAction } from '../sim/map/land-tool';
 import { PATH_RAILINGS, PATH_STYLES } from '../sim/map/styles';
 import { isWallScenery, SCENERY_BY_ID, SCENERY_SIGN_LENGTH } from '../sim/map/scenery';
+import { canBrushScenery, MAX_SCENERY_BRUSH_TILES } from '../sim/map/scenery-brush';
 import { MAX_ELEMENT_BASE, MAX_HEIGHT } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideMode } from '../sim/rides/ride-modes';
@@ -69,6 +70,22 @@ function isSceneryPlacement(value: Record<string, unknown>): boolean {
       value.text,
       (text) => typeof text === 'string' && Array.from(text).length <= SCENERY_SIGN_LENGTH,
     )
+  );
+}
+
+function isSceneryBrush(value: unknown): boolean {
+  return (
+    record(value) &&
+    Array.isArray(value.tiles) &&
+    value.tiles.length > 0 &&
+    value.tiles.length <= MAX_SCENERY_BRUSH_TILES &&
+    value.tiles.every((point) => record(point) && position(point)) &&
+    (value.item === undefined
+      ? bool(value.flowers)
+      : value.flowers === undefined &&
+        scenery(value.item) &&
+        canBrushScenery(Number(value.item)) &&
+        dir(value.rotation))
   );
 }
 
@@ -143,6 +160,8 @@ function allowed(command: Record<string, unknown>): boolean {
       return position(command) && integer(command.addition, 0, 4);
     case 'placeScenery':
       return isSceneryPlacement(command);
+    case 'sceneryBrush':
+      return isSceneryBrush(command.brush);
     case 'removeScenery':
       return position(command) && optional(command.edge, dir) && optional(z, elementHeight);
     case 'setTileHeight':
@@ -276,6 +295,8 @@ function preview(value: Record<string, unknown>): boolean {
         value.placements.length <= 256 &&
         value.placements.every(wallPlacement)
       );
+    case 'previewSceneryBrush':
+      return isSceneryBrush(value.brush);
     case 'previewScenery':
       return record(value.spot) && isSceneryPlacement(value.spot) && dir(value.spot.rotation);
     case 'previewLand':

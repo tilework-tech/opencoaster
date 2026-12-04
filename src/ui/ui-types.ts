@@ -1,3 +1,4 @@
+import type { SceneryBrushSize } from '../sim/map/scenery-brush';
 import type { MessageFilter } from './messages';
 import type { Command } from '../sim/core/commands';
 import type { RideType } from '../sim/rides/ride-types';
@@ -108,6 +109,8 @@ export interface GameUIActions {
   setWater(settings: AreaToolSettings): void;
   footpath: FootpathControls;
   setSceneryItem(item: number): void;
+  sceneryBrushSize(tool: 'scenery' | 'flowerbed'): SceneryBrushSize;
+  setSceneryBrushSize(tool: 'scenery' | 'flowerbed', size: SceneryBrushSize): void;
   setSceneryHeight(levels: number): void;
   setSceneryText(text: string): void;
   /** Turns the scenery piece the Scenery tool places by a quarter turn. */

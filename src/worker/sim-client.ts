@@ -4,6 +4,7 @@ import type { AudioEvent } from '../sim/core/audio-event';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
 import type { WallPlacement, WallPreview } from '../sim/map/wall-preview';
+import type { SceneryBrush, SceneryBrushPreview } from '../sim/map/scenery-brush';
 import { SceneryResult } from '../sim/map/scenery';
 import type {
   InitMessage,
@@ -34,6 +35,7 @@ export class SimClient {
   private pending: PendingRequest[] = [];
   private previews = new Map<number, (pieces: PathPiecePreview[]) => void>();
   private sceneryPreviews = new Map<number, (result: SceneryResult) => void>();
+  private brushPreviews = new Map<number, (tiles: SceneryBrushPreview[]) => void>();
   private wallPreviews = new Map<number, (walls: WallPreview[]) => void>();
   private circuitPreviews = new Map<number, (plan: CircuitPlan | null) => void>();
   private nextPreviewId = 1;
@@ -77,6 +79,8 @@ export class SimClient {
     for (const request of this.pending.splice(0)) request.reject(err);
     this.previews.clear();
     this.sceneryPreviews.clear();
+    for (const resolve of this.brushPreviews.values()) resolve([]);
+    this.brushPreviews.clear();
     for (const resolve of this.wallPreviews.values()) resolve([]);
     this.wallPreviews.clear();
     for (const resolve of this.circuitPreviews.values()) resolve(null);
@@ -113,6 +117,10 @@ export class SimClient {
       case 'pathPreview':
         this.previews.get(msg.id)?.(msg.pieces);
         this.previews.delete(msg.id);
+        break;
+      case 'sceneryBrushPreview':
+        this.brushPreviews.get(msg.id)?.(msg.tiles);
+        this.brushPreviews.delete(msg.id);
         break;
       case 'wallPreview':
         this.wallPreviews.get(msg.id)?.(msg.walls);
@@ -245,6 +253,8 @@ export class SimClient {
     for (const resolve of this.sceneryPreviews.values()) resolve(SceneryResult.Invalid);
     this.previews.clear();
     this.sceneryPreviews.clear();
+    for (const resolve of this.brushPreviews.values()) resolve([]);
+    this.brushPreviews.clear();
     for (const resolve of this.wallPreviews.values()) resolve([]);
     this.wallPreviews.clear();
     for (const resolve of this.circuitPreviews.values()) resolve(null);
@@ -377,6 +387,18 @@ export class SimClient {
       if (this.remoteInput)
         setTimeout(() => {
           if (this.sceneryPreviews.delete(id)) resolve(SceneryResult.Invalid);
+        }, 2_500);
+    });
+  }
+  /** Validates a scenery stroke in release order, with shared cash and available map elements. */
+  previewSceneryBrush(brush: SceneryBrush): Promise<SceneryBrushPreview[]> {
+    const id = this.nextPreviewId++;
+    return new Promise((resolve) => {
+      this.brushPreviews.set(id, resolve);
+      this.input({ type: 'previewSceneryBrush', id, brush });
+      if (this.remoteInput)
+        setTimeout(() => {
+          if (this.brushPreviews.delete(id)) resolve([]);
         }, 2_500);
     });
   }

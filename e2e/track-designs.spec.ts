@@ -4,16 +4,21 @@ import { changedArea, takeShot } from './support/shots';
 import { Z_PIXELS } from '../src/render/projection';
 import { World } from '../src/sim/core/world';
 import { OWNED } from '../src/sim/map/tile-map';
-import { RideType } from '../src/sim/rides/ride-types';
+import { RIDE_CATALOG, RideType } from '../src/sim/rides/ride-types';
 import { serialize } from '../src/save/save';
 import { centerCameraOn, startStarterPark, tileScreenPoint, toolbarTool } from './footpath-helpers';
 
-async function openFlatDesignPark(page: Page): Promise<World> {
+async function openFlatDesignPark(page: Page, unlockCoasters = false): Promise<World> {
   const world = new World({ seed: 5, width: 48, height: 48 });
   world.map.fillFlat(4);
   world.map.waterLevel.fill(0);
   world.map.ownership.fill(OWNED);
   world.research.unlocked.add(RideType.WoodenCoaster);
+  if (unlockCoasters) {
+    for (const ride of Object.values(RIDE_CATALOG)) {
+      if (ride.category === 'coaster') world.research.unlocked.add(ride.id);
+    }
+  }
   world.economy.cash = 5_000_000;
   await startStarterPark(page);
   await toolbarTool(page, 'Save / Load');
@@ -68,6 +73,36 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await toolbarTool(page, 'New ride');
   await page.getByRole('tab', { name: 'Designs' }).click();
   await expect(page.getByRole('button', { name: /^Delete / })).toHaveCount(1);
+});
+
+test('the expanded coaster picker shows completed test ratings for nine more circuits', async ({
+  page,
+}, testInfo) => {
+  const world = await openFlatDesignPark(page, true);
+  await toolbarTool(page, 'New ride');
+  await page.getByRole('tab', { name: 'Designs' }).click();
+  const picker = page.getByRole('group', { name: 'New attraction', exact: true });
+  const cards = picker.getByRole('button', { name: /^Build / });
+  await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(18);
+  for (const card of await cards.all()) {
+    await expect(card).toContainText('Test ratings');
+    for (const stat of ['Excitement', 'Intensity', 'Nausea'])
+      await expect(card).toContainText(stat);
+  }
+  const coaster = picker.getByRole('button', { name: /^Build Ochre Cut,/ });
+  await coaster.scrollIntoViewIfNeeded();
+  const pickerPath = testInfo.outputPath('expanded-design-picker.png');
+  await page.screenshot({ path: pickerPath });
+  await testInfo.attach('Expanded design picker', { path: pickerPath, contentType: 'image/png' });
+  await coaster.click();
+  const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
+  await page.mouse.click(x, y);
+  await toolbarTool(page, 'Rides');
+  await expect(
+    page
+      .getByRole('group', { name: 'Rides and attractions' })
+      .getByRole('button', { name: /^Quarry Runner 1\b/ }),
+  ).toBeVisible();
 });
 
 for (const backend of ['WebGL2', 'Canvas2D']) {
