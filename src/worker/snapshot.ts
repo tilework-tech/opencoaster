@@ -14,7 +14,8 @@ import {
   getRideMechanicStatus,
   getRideMinutesSinceInspection,
 } from '../sim/rides/ride-maintenance';
-import { RidePhase } from '../sim/rides/ride-store';
+import { RidePhase, ridersInRecentWindow } from '../sim/rides/ride-store';
+import type { ActiveCampaign } from '../sim/economy/ledger';
 import { observationTowerCabinMilli } from '../sim/rides/observation-tower';
 import type { Command } from '../sim/core/commands';
 import type { AudioEvent } from '../sim/core/audio-event';
@@ -77,7 +78,7 @@ export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
 export const TRACK_LINK_STRIDE = 3;
 
 /** Ints per ride in `Snapshot.rideInfo`; index with `RideInfo`. */
-export const RIDE_INFO_STRIDE = 56;
+export const RIDE_INFO_STRIDE = 58;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
 export const GUEST_DETAIL_STRIDE = 21;
@@ -227,6 +228,8 @@ export const enum RideInfo {
   /** `RIDE_MUSIC_STYLES` ID chosen for the ride; 0 means the category default. */
   MusicStyle = 54,
   MazeSize = 55,
+  OperatingProfitCents = 56,
+  RecentCustomers = 57,
 }
 
 export const enum RideFlag {
@@ -353,8 +356,7 @@ export interface SnapshotEconomy {
   maxLoan: number;
   parkValue: number;
   annualInterestBps: number;
-  campaignId: number;
-  campaignWeeksLeft: number;
+  activeCampaigns: ActiveCampaign[];
   wageBillPerWeek: number;
   thisMonth: number[];
   lastMonth: number[];
@@ -475,8 +477,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
       maxLoan: 0,
       parkValue: 0,
       annualInterestBps: 0,
-      campaignId: -1,
-      campaignWeeksLeft: 0,
+      activeCampaigns: [],
       wageBillPerWeek: 0,
       thisMonth: new Array<number>(LedgerCategory.COUNT).fill(0),
       lastMonth: new Array<number>(LedgerCategory.COUNT).fill(0),
@@ -629,6 +630,8 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.MinutesSinceInspection] = getRideMinutesSinceInspection(world, rideId);
   info[o + RideInfo.MechanicStatus] = getRideMechanicStatus(world, rideId);
   info[o + RideInfo.IncomeCents] = r.incomeCents[slot];
+  info[o + RideInfo.OperatingProfitCents] = r.operatingProfitCents[slot];
+  info[o + RideInfo.RecentCustomers] = ridersInRecentWindow(world, slot);
   info[o + RideInfo.RideX] = r.rideX[slot];
   info[o + RideInfo.RideY] = r.rideY[slot];
   info[o + RideInfo.DemolitionRefund] = demolitionRefund(world, rideId);
@@ -913,8 +916,13 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   economy.maxLoan = ledger.maxLoan;
   economy.parkValue = ledger.parkValue;
   economy.annualInterestBps = ledger.annualInterestBps;
-  economy.campaignId = ledger.campaignId;
-  economy.campaignWeeksLeft = ledger.campaignWeeksLeft;
+  const activeCampaigns = economy.activeCampaigns;
+  activeCampaigns.length = ledger.activeCampaigns.length;
+  for (let i = 0; i < activeCampaigns.length; i++) {
+    const active = ledger.activeCampaigns[i];
+    if (activeCampaigns[i]) Object.assign(activeCampaigns[i], active);
+    else activeCampaigns[i] = { ...active };
+  }
   economy.wageBillPerWeek = ledger.inputs.wageBillPerWeek;
   economy.monthsCompleted = ledger.monthsCompleted;
   for (let m = 0; m < HISTORY_MONTHS; m++) {

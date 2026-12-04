@@ -30,7 +30,10 @@ export function financeOutlook(snapshot: Snapshot): FinanceOutlook {
     (snapshot.park.loan * e.annualInterestBps) / (BASIS_POINTS * WEEKS_PER_YEAR),
   );
   const researchPerWeek = FUNDING_WEEKLY_CENTS[snapshot.research.funding] ?? 0;
-  const marketingPerWeek = CAMPAIGNS[e.campaignId]?.weeklyCostCents ?? 0;
+  const marketingPerWeek = e.activeCampaigns.reduce(
+    (total, active) => total + (CAMPAIGNS[active.id]?.weeklyCostCents ?? 0),
+    0,
+  );
   const upkeepPerWeek = Math.floor(e.rideUpkeepPerFortnight / 2);
   const weeklyBills =
     wagesPerWeek + interestPerWeek + researchPerWeek + marketingPerWeek + upkeepPerWeek;

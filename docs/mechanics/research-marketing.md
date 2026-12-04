@@ -1,6 +1,6 @@
 # Research and Marketing
 
-This note records the RCT2 behavior OpenCoaster implements for the Research and Development and Marketing windows. The [RCT2 manual](https://rct2.rctspace.com/rct2_manual.pdf) describes research funding, category focus, and marketing campaigns as player controls. Campaign costs and details are read from the in-game campaign list; the prices are represented as weekly charges.
+This note records OpenCoaster’s research and marketing mechanics. The RCT2 manual describes research funding, category focus, and marketing campaigns as player controls. [RCT2 manual](https://rct2.rctspace.com/rct2_manual.pdf)
 
 ## Research and Development
 
@@ -14,7 +14,7 @@ OpenCoaster treats each researchable scenery theme as one invention. When it com
 
 ## Marketing
 
-Marketing has six campaign types, each available for one to six weeks. The weekly prices used by the game are:
+Open Marketing from Finances or the Park window. Select a duration of one to six weeks and a target when the campaign calls for one. Different offers can run together, with one active campaign per offer. The countdown badges show the weeks remaining, and each charge is due after a full week of the campaign. The weekly prices and effects are shown below.
 
 | Campaign | Weekly cost | Guest effect |
 | --- | ---: | --- |
@@ -24,10 +24,12 @@ Marketing has six campaign types, each available for one to six weeks. The weekl
 | Half-price park-entry vouchers | $50 | Attracts arrivals who pay half the gate fee. |
 | Free food or drink vouchers | $50 | Attracts arrivals carrying a voucher for the selected food or drink stall. |
 | Selected-ride advertising | $200 | Raises arrivals and sends them toward the selected ride without a voucher. |
+| Half-price ride vouchers | $50 | Attracts arrivals who can pay half the ticket price once at the selected ride. |
+| Zoo Wildlife Ad Campaign | $200 | Attracts guests according to the appeal of viewable exhibits and directs them to reachable viewing paths when possible. |
 
-The RCT2 manual says campaigns bring new guests to the park, lists six campaign choices, and lets the player choose a duration in weeks. [Manual, Research and Marketing](https://rct2.rctspace.com/rct2_manual.pdf#page=26) OpenRCT2 is used only as a behavior reference for the campaign attraction weights and voucher/target distinctions; its implementation is not copied. [OpenRCT2 Marketing reference](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/management/Marketing.cpp)
+The manual describes the original six offers and their durations. OpenCoaster uses the OpenRCT2 reference prices and recruitment weights for those offers, with the weights interpreted as chances out of 65,536 per tick. Half-price ride vouchers and wildlife advertising use OpenCoaster’s own prices and recruitment weights. [Manual, Research and Marketing](https://rct2.rctspace.com/rct2_manual.pdf#page=26) · [OpenRCT2 marketing reference](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/management/Marketing.cpp)
 
-Each running campaign rolls once per tick against its own chance out of 65,536 (free entry 400, free rides 300, park advertising 250, the others 200) for an extra guest, separately from the natural arrival roll that depends on the park rating; those chances are OpenRCT2's relative weights used as probabilities, not a claim of exact vanilla RCT2 values. Entry vouchers affect the gate charge; ride and food vouchers are stored on guests and only apply to the selected target. Ride campaigns direct arriving guests to their selected open ride. Campaigns charge once per active week and stop after their selected duration.
+Campaign recruitment and the recruited guest’s initial profile are deterministic functions of the park seed, tick, and offer. Natural arrivals keep using the park’s shared random stream. Entry vouchers adjust the gate fee. Targeted vouchers stay with the guest until redeemed at the named attraction or discarded after its demolition. A wildlife campaign recruits guests while the park has appeal from viewable exhibits. [Campaign eligibility and rates](../../src/sim/economy/guest-generation.ts) · [Guest arrivals](../../src/sim/guests/docs.md)
 
 ## Sources and limits
 
@@ -35,4 +37,4 @@ Each running campaign rolls once per tick against its own chance out of 65,536 (
 - [RCT2 finance reference](https://rct.fandom.com/wiki/Financial_Summary): monthly research costs and their four weekly-quarter charges.
 - [OpenRCT2 Research reference](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/management/Research.cpp) and [Marketing reference](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/openrct2/management/Marketing.cpp): public behavior references, not proof that every detail matches vanilla RCT2.
 - [RCT2 string inventory](https://github-wiki-see.page/m/openrct2/openrct2/wiki/Strings-used-in-the-game): category names and new-ride news text.
-- The manual's extracted marketing screenshot text has inconsistent campaign prices across reproductions. The values above follow the RCT2/OpenRCT2 campaign price table and the task's hand-worked weekly amounts; treat the source screenshot as a UI reference rather than a price table.
+- The manual’s marketing screenshot has inconsistent prices across reproductions. The table above gives the prices players see in OpenCoaster. [Campaign catalog](../../src/sim/economy/marketing.ts)

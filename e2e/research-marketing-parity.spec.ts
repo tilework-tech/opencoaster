@@ -40,7 +40,7 @@ test('research and marketing windows expose RCT2 research and campaign details',
     'Thrill Rides',
     'Water Rides',
     'Shops & Stalls',
-    'Scenery & Themeing',
+    'Scenery & Theming',
   ]) {
     await expect(page.getByText(category, { exact: true })).toBeVisible();
   }
@@ -70,6 +70,8 @@ test('research and marketing windows expose RCT2 research and campaign details',
     ['Half-price park-entry vouchers', '$50.00/wk'],
     ['Free food or drink vouchers', '$50.00/wk'],
     ['Selected-ride advertising', '$200.00/wk'],
+    ['Half-price ride vouchers', '$50.00/wk'],
+    ['Zoo Wildlife Ad Campaign', '$200.00/wk'],
   ];
   for (const [id, [name, price]] of campaigns.entries()) {
     await expect(page.locator(`[data-campaign="${id}"]`)).toContainText(name);

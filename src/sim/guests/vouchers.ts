@@ -36,3 +36,18 @@ export function guestPriceCents(
 ): number {
   return carriesVoucherFor(world, slot, rideId, kind) ? 0 : priceCents;
 }
+
+/** Quotes or redeems either type of ride voucher using the same fare at every price check. */
+export function guestRideFare(
+  world: World,
+  slot: number,
+  rideId: number,
+  fullFare: number,
+  redeem = false,
+): number {
+  const kind = world.guests.cols.voucherKind[slot];
+  if (kind !== VoucherKind.FreeRide && kind !== VoucherKind.HalfPriceRide) return fullFare;
+  if (!carriesVoucherFor(world, slot, rideId, kind)) return fullFare;
+  if (redeem) spendVoucher(world, slot, rideId, kind);
+  return kind === VoucherKind.FreeRide ? 0 : Math.floor(fullFare / 2);
+}

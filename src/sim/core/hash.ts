@@ -11,7 +11,7 @@ const rideMotionColumns = [
   'carMotion5',
   'peakCarMotionQ8',
 ];
-const optionalRideColumns = ['mazeSize'];
+const optionalRideColumns = ['mazeSize', 'operatingProfitCents'];
 
 const zooGuestColumns = Object.keys(GUEST_ZOO_SCHEMA) as (keyof typeof GUEST_ZOO_SCHEMA)[];
 
@@ -93,9 +93,10 @@ export function hashWorld(world: World): number {
     e.admissionPrice,
     e.historyHead,
     e.monthsCompleted,
-    e.campaignId,
-    e.campaignWeeksLeft,
-    e.campaignTarget,
+    // Legacy empty-campaign sentinel, retained for historical save hashes.
+    -1,
+    0,
+    -1,
     e.difficultRating ? 1 : 0,
     e.parkValue,
     e.parkRating,
@@ -105,6 +106,15 @@ export function hashWorld(world: World): number {
     e.guestGeneration.rideValueForMoney,
   ]) {
     mix(v);
+  }
+  if (e.activeCampaigns.length > 0) {
+    mix(e.activeCampaigns.length);
+    for (const active of e.activeCampaigns) {
+      mix(active.id);
+      mix(active.weeksLeft);
+      mix(active.targetId);
+      mix(active.nextChargeTick);
+    }
   }
   for (let category = 0; category < LEGACY_LEDGER_CATEGORY_COUNT; category++) {
     mix(e.monthlyTotals[category]);

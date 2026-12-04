@@ -108,6 +108,14 @@ export function openParkWindow(ctx: UiContext): WindowController {
       entrance.rides.row,
       entrance.value.row,
       button('Land rights', () => ctx.openWindow('land-rights'), 'ui-button'),
+      button(
+        'Marketing campaigns',
+        () => {
+          ctx.openWindow('finance');
+          ctx.windows.get('finance')?.showTab('marketing');
+        },
+        'ui-button',
+      ),
     );
     win
       .pane('rating')

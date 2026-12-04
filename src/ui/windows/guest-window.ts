@@ -154,6 +154,7 @@ export function guestDetailsText(details: GuestDetails): string {
 
 /** Describes the voucher a guest carries and the ride or stall it names. */
 export function voucherText(kind: number, targetName: string): string {
+  if (kind === VoucherKind.HalfPriceRide) return `Voucher: half-price ride on ${targetName}`;
   if (kind === VoucherKind.FreeRide) return `Voucher: free ride on ${targetName}`;
   if (kind === VoucherKind.FreeFoodOrDrink) return `Voucher: free food or drink at ${targetName}`;
   return 'Carrying no vouchers.';

@@ -282,7 +282,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
         await expect(control).toHaveAttribute('aria-pressed', 'true');
       } else {
         const campaignName = item.label.split(':')[0];
-        await expect(pane).toContainText(`Running: ${campaignName}`);
+        await expect(pane.getByRole('list', { name: 'Active campaigns' })).toContainText(
+          campaignName,
+        );
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.startsWith('Hire ')) {

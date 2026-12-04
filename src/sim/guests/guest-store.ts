@@ -220,14 +220,14 @@ export function recordThought(w: World, slot: number, thought: GuestThought): vo
   g.thoughtCursor[slot] = kept & 3;
 }
 
-export function spawnGuest(w: World): boolean {
+export function spawnGuest(w: World, rng: Pick<World['rng'], 'int'> = w.rng): boolean {
   const spawns = spawnPoints(w);
   if (spawns.length === 0) return false;
   const g = w.guests;
   const slot = g.spawn();
   if (slot < 0) return false;
   w.umbrellas[g.slotToId[slot]] = 0;
-  const spawn = spawns.length === 1 ? spawns[0]! : spawns[w.rng.int(spawns.length)]!;
+  const spawn = spawns.length === 1 ? spawns[0]! : spawns[rng.int(spawns.length)]!;
   const tx = spawn.x;
   const ty = spawn.y;
   g.cols.x[slot] = tx * TILE_UNITS + (TILE_UNITS >> 1);
@@ -238,17 +238,17 @@ export function spawnGuest(w: World): boolean {
   g.cols.targetRide[slot] = -1;
   g.cols.state[slot] = GuestState.Wandering;
   g.cols.heading[slot] = HEADING_NONE;
-  g.cols.tint[slot] = w.rng.int(8);
-  g.cols.happiness[slot] = 96 + w.rng.int(96);
+  g.cols.tint[slot] = rng.int(8);
+  g.cols.happiness[slot] = 96 + rng.int(96);
   g.cols.happinessTarget[slot] = g.cols.happiness[slot];
-  g.cols.energy[slot] = 65 + w.rng.int(64);
-  g.cols.hunger[slot] = 128 + w.rng.int(128);
-  g.cols.thirst[slot] = 128 + w.rng.int(128);
-  const toleranceRoll = w.rng.int(8);
+  g.cols.energy[slot] = 65 + rng.int(64);
+  g.cols.hunger[slot] = 128 + rng.int(128);
+  g.cols.thirst[slot] = 128 + rng.int(128);
+  const toleranceRoll = rng.int(8);
   g.cols.nauseaTolerance[slot] =
     toleranceRoll === 0 ? 0 : toleranceRoll < 3 ? 1 : toleranceRoll < 6 ? 2 : 3;
-  g.cols.preferredIntensity[slot] = 48 + w.rng.int(176);
-  const cashVariation = w.rng.int(4) * 1_000 - 1_000;
+  g.cols.preferredIntensity[slot] = 48 + rng.int(176);
+  const cashVariation = rng.int(4) * 1_000 - 1_000;
   g.cols.cash[slot] = Math.max(0, w.scenario.averageGuestCashCents + cashVariation);
   g.cols.patience[slot] = 600;
   g.cols.visitTicks[slot] = 0;

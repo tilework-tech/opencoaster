@@ -9,7 +9,7 @@ import {
 } from './calendar';
 import { LedgerCategory, post, rollMonth } from './ledger';
 import { companyValue, weeklyInterestCents } from './finance';
-import { chargeCampaignWeek } from './marketing';
+import { chargeCampaigns } from './marketing';
 import { parkValueOf, worldParkRating } from './park-rating';
 import { evaluateMonthlyAward } from './awards';
 import { refreshGuestGeneration } from './guest-generation';
@@ -38,8 +38,8 @@ export const economySystem: System = {
       if (wages > keeperWages) post(l, LedgerCategory.Wages, keeperWages - wages);
       const interest = weeklyInterestCents(l);
       if (interest > 0) post(l, LedgerCategory.Interest, -interest);
-      chargeCampaignWeek(l);
     }
+    chargeCampaigns(l, t);
     if (isBoundary(t, TICKS_PER_FORTNIGHT)) {
       const upkeep = l.inputs.rideUpkeepPerFortnight;
       if (upkeep > 0) post(l, LedgerCategory.RideRunning, -upkeep);

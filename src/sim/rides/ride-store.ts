@@ -16,11 +16,12 @@ export enum RidePhase {
 
 export const RIDER_HISTORY_WINDOWS = 60;
 export const RIDER_HISTORY_WINDOW_TICKS = 200;
+const riderWindowKeys = Array.from(
+  { length: RIDER_HISTORY_WINDOWS },
+  (_, index) => `ridersWindow${String(index).padStart(2, '0')}`,
+);
 const riderHistorySchema = Object.fromEntries(
-  Array.from({ length: RIDER_HISTORY_WINDOWS }, (_, index) => [
-    `ridersWindow${String(index).padStart(2, '0')}`,
-    Uint16Array,
-  ]),
+  riderWindowKeys.map((key) => [key, Uint16Array]),
 ) as Record<string, Uint16ArrayConstructor>;
 
 /** Per-ride-instance state. Static tuning data lives in ride-types.ts. */
@@ -139,6 +140,8 @@ export const RIDE_SCHEMA = {
   musicStyle: Uint8Array,
   /** Tiles along each maze side. Zero uses the default footprint. */
   mazeSize: Uint8Array,
+  /** Recorded ticket and sales income less stock and operating charges, in cents. */
+  operatingProfitCents: Int32Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */
@@ -162,7 +165,7 @@ export function updateRideRiderWindow(world: {
 }): void {
   if (world.tick % RIDER_HISTORY_WINDOW_TICKS !== 0) return;
   const window = Math.floor(world.tick / RIDER_HISTORY_WINDOW_TICKS) % RIDER_HISTORY_WINDOWS;
-  const key = `ridersWindow${String(window).padStart(2, '0')}`;
+  const key = riderWindowKeys[window];
   const column = (world.rides.cols as Record<string, Uint16Array>)[key];
   column.fill(0, 0, world.rides.count);
 }
@@ -173,7 +176,7 @@ export function recordRideRiders(
   count: number,
 ): void {
   const window = Math.floor(world.tick / RIDER_HISTORY_WINDOW_TICKS) % RIDER_HISTORY_WINDOWS;
-  const key = `ridersWindow${String(window).padStart(2, '0')}`;
+  const key = riderWindowKeys[window];
   const column = (world.rides.cols as Record<string, Uint16Array>)[key];
   column[slot] = Math.min(0xffff, column[slot] + count);
 }
@@ -182,12 +185,9 @@ export function ridersInRecentWindow(
   world: { rides: { cols: unknown }; tick: number },
   slot: number,
 ): number {
-  const current = Math.floor(world.tick / RIDER_HISTORY_WINDOW_TICKS) % RIDER_HISTORY_WINDOWS;
   const cols = world.rides.cols as Record<string, Uint16Array>;
   let total = 0;
-  for (let offset = 0; offset < RIDER_HISTORY_WINDOWS; offset++) {
-    const window = (current - offset + RIDER_HISTORY_WINDOWS) % RIDER_HISTORY_WINDOWS;
-    total += cols[`ridersWindow${String(window).padStart(2, '0')}`][slot];
-  }
+  for (let index = 0; index < riderWindowKeys.length; index++)
+    total += cols[riderWindowKeys[index]][slot];
   return total;
 }

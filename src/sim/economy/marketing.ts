@@ -1,5 +1,7 @@
-import { LedgerCategory, NO_CAMPAIGN, NO_TARGET, post } from './ledger';
-import type { Ledger } from './ledger';
+import { LedgerCategory, NO_TARGET, post } from './ledger';
+import type { ActiveCampaign, Ledger, LedgerSave } from './ledger';
+import type { World } from '../core/world';
+import { TICKS_PER_WEEK } from './calendar';
 import { VoucherKind } from './vouchers';
 
 /** What a campaign points guests at: the whole park, one ride, or one food or drink item. */
@@ -64,57 +66,107 @@ export const CAMPAIGNS: readonly CampaignDef[] = [
     guestsPerTick: 200,
     voucher: VoucherKind.None,
   },
+  {
+    name: 'Half-price ride vouchers',
+    target: 'ride',
+    weeklyCostCents: 5_000,
+    guestsPerTick: 200,
+    voucher: VoucherKind.HalfPriceRide,
+  },
+  {
+    name: 'Zoo Wildlife Ad Campaign',
+    target: 'none',
+    weeklyCostCents: 20_000,
+    guestsPerTick: 250,
+    voucher: VoucherKind.None,
+  },
 ];
+
+export const ZOO_CAMPAIGN_ID = 7;
 
 export const MIN_CAMPAIGN_WEEKS = 1;
 export const MAX_CAMPAIGN_WEEKS = 6;
 
-/**
- * Starts a campaign, replacing any running one. Targeted campaigns need a non-negative target
- * id; park-wide campaigns store none. Whether the target ride or item exists is checked by the
- * caller, which owns those tables.
- */
+/** Starts a new offer for its full duration, measured from the launch tick. */
 export function startCampaign(
-  l: Ledger,
-  campaignId: number,
+  ledger: Ledger,
+  id: number,
   weeks: number,
-  targetId: number = NO_TARGET,
+  targetId = NO_TARGET,
+  tick = 0,
 ): boolean {
-  if (!Number.isInteger(campaignId) || campaignId < 0 || campaignId >= CAMPAIGNS.length) {
+  const def = Number.isInteger(id) ? CAMPAIGNS[id] : undefined;
+  if (!def || !validDuration(weeks) || ledger.activeCampaigns.some((active) => active.id === id)) {
     return false;
   }
-  if (!Number.isInteger(weeks) || weeks < MIN_CAMPAIGN_WEEKS || weeks > MAX_CAMPAIGN_WEEKS) {
-    return false;
-  }
-  const def = CAMPAIGNS[campaignId];
-  if (def.target === 'none') {
-    l.campaignTarget = NO_TARGET;
-  } else {
-    if (!Number.isSafeInteger(targetId) || targetId < 0) return false;
-    l.campaignTarget = targetId;
-  }
-  l.campaignId = campaignId;
-  l.campaignWeeksLeft = weeks;
+  if (def.target !== 'none' && (!Number.isSafeInteger(targetId) || targetId < 0)) return false;
+  ledger.activeCampaigns.push({
+    id,
+    weeksLeft: weeks,
+    targetId: def.target === 'none' ? NO_TARGET : targetId,
+    nextChargeTick: tick + TICKS_PER_WEEK,
+  });
   return true;
 }
 
-/** Ride the campaign attracts guests toward, or NO_TARGET for a park-wide campaign. */
-export function marketingRideTarget(l: Ledger): number {
-  if (l.campaignWeeksLeft <= 0 || l.campaignId === NO_CAMPAIGN) return NO_TARGET;
-  return CAMPAIGNS[l.campaignId].target === 'ride' ? l.campaignTarget : NO_TARGET;
+function validDuration(weeks: number): boolean {
+  return Number.isInteger(weeks) && weeks >= MIN_CAMPAIGN_WEEKS && weeks <= MAX_CAMPAIGN_WEEKS;
 }
 
-/** The voucher a guest arriving now receives, and the ride or stall it names (NO_TARGET if none). */
-export function marketingVoucher(l: Ledger): { kind: VoucherKind; target: number } {
-  if (l.campaignWeeksLeft <= 0 || l.campaignId === NO_CAMPAIGN) {
-    return { kind: VoucherKind.None, target: NO_TARGET };
+/** Bills each campaign on its own weekly anniversary and removes expired campaigns. */
+export function chargeCampaigns(ledger: Ledger, tick: number): void {
+  const campaigns = ledger.activeCampaigns;
+  for (let index = campaigns.length - 1; index >= 0; index--) {
+    const active = campaigns[index];
+    if (tick < active.nextChargeTick) continue;
+    post(ledger, LedgerCategory.Marketing, -CAMPAIGNS[active.id].weeklyCostCents);
+    active.weeksLeft--;
+    if (active.weeksLeft === 0) campaigns.splice(index, 1);
+    else active.nextChargeTick += TICKS_PER_WEEK;
   }
-  return { kind: CAMPAIGNS[l.campaignId].voucher, target: l.campaignTarget };
 }
 
-/** Called once per week: pays for the running campaign and consumes one of its weeks. */
-export function chargeCampaignWeek(l: Ledger): void {
-  if (l.campaignWeeksLeft <= 0 || l.campaignId === NO_CAMPAIGN) return;
-  post(l, LedgerCategory.Marketing, -CAMPAIGNS[l.campaignId].weeklyCostCents);
-  l.campaignWeeksLeft--;
+export function cancelCampaignsForRide(ledger: Ledger, rideId: number): void {
+  const campaigns = ledger.activeCampaigns;
+  for (let index = campaigns.length - 1; index >= 0; index--) {
+    if (campaigns[index].targetId === rideId) campaigns.splice(index, 1);
+  }
+}
+
+/** Older offers were billed at park calendar boundaries. Keep that first due date on import. */
+export function restoreCampaigns(world: World, saved: LedgerSave): void {
+  const { economy: ledger, tick } = world;
+  const { campaignId, campaignWeeksLeft, campaignTarget } = saved;
+  const legacy: ActiveCampaign[] =
+    campaignId !== undefined && campaignWeeksLeft !== undefined
+      ? [
+          {
+            id: campaignId,
+            weeksLeft: campaignWeeksLeft,
+            targetId: campaignTarget ?? NO_TARGET,
+            nextChargeTick: Math.max(1, Math.ceil(tick / TICKS_PER_WEEK)) * TICKS_PER_WEEK,
+          },
+        ]
+      : [];
+  const stored = Array.isArray(saved.activeCampaigns) ? saved.activeCampaigns : legacy;
+  ledger.activeCampaigns.length = 0;
+  for (const active of stored) {
+    const def = active && Number.isInteger(active.id) ? CAMPAIGNS[active.id] : undefined;
+    if (
+      !def ||
+      !validDuration(active.weeksLeft) ||
+      !Number.isSafeInteger(active.nextChargeTick) ||
+      active.nextChargeTick < tick ||
+      (def.target !== 'none' &&
+        (!Number.isSafeInteger(active.targetId) || !world.rides.isAlive(active.targetId))) ||
+      ledger.activeCampaigns.some(({ id }) => id === active.id)
+    )
+      continue;
+    ledger.activeCampaigns.push({
+      id: active.id,
+      weeksLeft: active.weeksLeft,
+      targetId: def.target === 'none' ? NO_TARGET : active.targetId,
+      nextChargeTick: active.nextChargeTick,
+    });
+  }
 }

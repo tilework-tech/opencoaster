@@ -1,3 +1,4 @@
+import { startCampaign } from './marketing';
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../core/simulation';
 import { layPath, openRide, prepareFlat, row } from '../integration/fixtures';
@@ -160,22 +161,19 @@ describe('refreshing the generation figures', () => {
 
 describe('campaign guest generation', () => {
   const run = (campaignId: number, patch: (s: Simulation) => void = () => {}) => {
-    const s = parkWith(RideType.MerryGoRound);
-    s.world.economy.campaignId = campaignId;
-    s.world.economy.campaignWeeksLeft = 2;
-    s.world.economy.campaignTarget = s.world.rides.slotToId[0];
+    const s =
+      campaignId === 4 ? parkWith(null, RideType.FoodStall) : parkWith(RideType.MerryGoRound);
+    const { world } = s;
+    world.economy.priceMode = PriceMode.PerRide;
+    if (campaignId === 4) world.rides.cols.entrancePlaced[0] = 1;
+    startCampaign(world.economy, campaignId, 2, world.rides.slotToId[0]);
     patch(s);
-    return campaignGenerationProbability(s.world);
+    return campaignGenerationProbability(world, world.economy.activeCampaigns[0]);
   };
   const admission = (price: number) => (s: Simulation) => {
     s.world.economy.priceMode = PriceMode.Admission;
     s.world.economy.admissionPrice = price;
   };
-
-  it('is zero without a running campaign', () => {
-    const s = parkWith(null);
-    expect(campaignGenerationProbability(s.world)).toBe(0);
-  });
 
   it('draws extra guests at each campaign type’s own per-tick chance', () => {
     expect(run(0, admission(400))).toBe(400);

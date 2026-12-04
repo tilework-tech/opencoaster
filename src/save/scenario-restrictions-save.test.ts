@@ -66,7 +66,7 @@ describe('saved scenario restrictions', () => {
     });
     tryRemoveTreeAndAdvertise(loaded);
     expect(hasTree(loaded)).toBe(true);
-    expect(loaded.world.economy.campaignWeeksLeft).toBe(0);
+    expect(loaded.world.economy.activeCampaigns).toHaveLength(0);
   });
 
   it('loads a save without recorded rules as unrestricted', () => {
@@ -74,6 +74,6 @@ describe('saved scenario restrictions', () => {
     const loaded = new Simulation(deserialize(old));
     tryRemoveTreeAndAdvertise(loaded);
     expect(hasTree(loaded)).toBe(false);
-    expect(loaded.world.economy.campaignWeeksLeft).toBe(1);
+    expect(loaded.world.economy.activeCampaigns[0]?.weeksLeft).toBe(1);
   });
 });
