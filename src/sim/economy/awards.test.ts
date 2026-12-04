@@ -88,6 +88,7 @@ describe('monthly park awards', () => {
       'Untidiest Park',
       'Worst Park Food',
       'Worst Park Value',
+      'Best Wildlife Reserve',
     ]);
     const sim = new Simulation({ seed: 14, width: 16, height: 16 });
     sim.world.economy.activeAwards.push({
