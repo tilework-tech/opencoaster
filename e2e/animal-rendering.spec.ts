@@ -2,6 +2,7 @@ import { expect, test } from './support/test';
 import type * as CanvasModule from '../src/render/canvas2d-renderer';
 import type * as WebGLModule from '../src/render/webgl2-renderer';
 import type * as SnapshotModule from '../src/worker/snapshot';
+import { AnimalPoseState } from '../src/sim/zoo/animal-presentation';
 import type * as ProjectionModule from '../src/render/projection';
 import type * as PagesModule from '../src/render/sprite-pages';
 import type * as SceneryModule from '../src/sim/map/scenery';
@@ -15,7 +16,7 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
     }),
   );
   await page.goto('/animal-rendering-test');
-  const draw = await page.evaluate(async () => {
+  const draw = await page.evaluate(async (playState) => {
     const glPath = '/src/render/webgl2-renderer.ts';
     const canvasPath = '/src/render/canvas2d-renderer.ts';
     const snapshotPath = '/src/worker/snapshot.ts';
@@ -38,9 +39,8 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
     };
     const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, animals: 1 });
     snapshot.animals.count = 1;
-    snapshot.tick = 9;
     snapshot.animalIds[0] = 42;
-    snapshot.animals.data.set([worldX, worldY, worldZ, (1 << 16) | (2 << 8) | (1 << 2) | 1]);
+    snapshot.animals.data.set([worldX, worldY, worldZ]);
     const rotation = 2;
     const centre = new Float64Array(2);
     project(worldX, worldY, worldZ, map.width, map.height, rotation, centre);
@@ -57,6 +57,8 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
       renderer.attach(canvas);
       renderer.resize(width, height, 1);
       renderer.setMap(map);
+      snapshot.tick = 9;
+      snapshot.animals.data[3] = (1 << 16) | (2 << 8) | (1 << 2) | 1;
 
       let target;
       const deadline = performance.now() + 10_000;
@@ -92,7 +94,23 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
               Math.floor(index / width) + 0.5,
               viewport,
             );
+      snapshot.animals.data[3] = (1 << 16) | (playState << 8) | (1 << 2) | 1;
+      const play = [0, 7].map((tick) => {
+        snapshot.tick = tick;
+        snapshot.revision++;
+        renderer.draw(snapshot, camera);
+        const output = renderer.captureObjectIds(snapshot, camera);
+        const playTarget = renderer
+          .objectTargets(snapshot, camera, viewport)
+          .find(({ kind }) => kind === 'animal');
+        return {
+          sprite: playTarget?.sprite,
+          hasPixels: output.ids.some((id) => output.kinds.get(id) === 'animal'),
+        };
+      });
+      snapshot.tick = 9;
       results.push({
+        play,
         id: pick?.id,
         anchorHeight: captured.sprites.find(({ id }) => id === captured.ids[index])?.anchorHeight,
         sprite: target.sprite,
@@ -102,12 +120,19 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
       renderer.draw(snapshot, camera);
     }
     return results;
-  });
+  }, AnimalPoseState.Playing);
   expect(draw[0]).toMatchObject({
     id: 'animal:42',
     anchorHeight: 1,
     sprite: 'animals/zebra/juvenile/eat/direction-3#1',
   });
+  const frames = draw[0]!.play;
+  expect(frames).toHaveLength(2);
+  for (const frame of frames) {
+    expect(frame.sprite).toMatch(/^animals\/zebra\/juvenile\/play\/direction-3#/);
+    expect(frame.hasPixels).toBe(true);
+  }
+  expect(new Set(frames.map(({ sprite }) => sprite)).size).toBe(2);
   expect(draw[1]).toEqual(draw[0]);
   await page.locator('body').screenshot({ path: testInfo.outputPath('animal-rendering.png') });
 });

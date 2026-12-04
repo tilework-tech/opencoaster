@@ -13,7 +13,7 @@ export const ANIMAL_POSES = {
   eat: { frames: 6 },
   sleep: { frames: 4 },
   stalk: { frames: 8, ticksPerFrame: 2 },
-  play: { frames: 8 },
+  play: { frames: 8, ticksPerFrame: 5 },
 } as const;
 export type AnimalPose = keyof typeof ANIMAL_POSES;
 

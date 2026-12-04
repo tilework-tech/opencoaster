@@ -211,6 +211,7 @@ function updateVisit(
   staffId: number,
   access: KeeperAccess,
   visit: KeeperVisit,
+  patrol: PatrolMask | null,
   orders: number,
   step: number,
 ): void {
@@ -230,7 +231,11 @@ function updateVisit(
   }
   grid.search(exhibit, from);
   const assignments = world.keepers.assignments.get(staffId);
-  if (exhibit !== visit.exhibitId || (assignments && !assignments.includes(exhibit)))
+  if (
+    exhibit !== visit.exhibitId ||
+    (assignments && !assignments.includes(exhibit)) ||
+    !patrolContains(patrol, visit.pathTile)
+  )
     visit.returning = true;
   if (!visit.returning) {
     findWork(world, access, grid, exhibit, orders);
@@ -280,7 +285,7 @@ export function updateKeeper(
   const orders = world.staff.cols.orderFlags[slot];
   const visit = world.keepers.visits.get(staffId);
   if (visit) {
-    updateVisit(world, slot, staffId, access, visit, orders, step);
+    updateVisit(world, slot, staffId, access, visit, patrol, orders, step);
     return -1;
   }
   const gate = chooseGate(world, access, from, staffId, orders, patrol);

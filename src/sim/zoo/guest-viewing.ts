@@ -11,6 +11,7 @@ import { parkEntranceTile } from '../guests/park';
 import { ElementType } from '../map/tile-map';
 import { SceneryItem } from '../map/scenery/definitions';
 import { isReachable } from '../pathfinding';
+import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag, MAX_ANIMALS } from './animal-store';
 import type { ExhibitIndex } from './exhibits';
 import { VIEW_RANGE, viewingPath } from './viewing';
@@ -21,6 +22,8 @@ const APPROACH_TICKS = 2400;
 const VISIT_COOLDOWN = 1200;
 const EDUCATION_PER_SIGN = 24;
 const HAPPY_ANIMALS = 128;
+const SAW_PLAY = 0x8000;
+const VIEW_TICKS_MASK = SAW_PLAY - 1;
 const DEFAULT_POPULARITY = 100;
 
 interface ExhibitRoster {
@@ -85,9 +88,16 @@ interface VisibleAnimals {
   happiness: number;
   popularity: number;
   juveniles: number;
+  playing: boolean;
 }
 
-const visible: VisibleAnimals = { count: 0, happiness: 0, popularity: 0, juveniles: 0 };
+const visible: VisibleAnimals = {
+  count: 0,
+  happiness: 0,
+  popularity: 0,
+  juveniles: 0,
+  playing: false,
+};
 
 function observe(
   world: World,
@@ -99,10 +109,12 @@ function observe(
   const y = Math.floor(tile / world.map.width);
   const a = world.animals.cols;
   visible.count = visible.happiness = visible.popularity = visible.juveniles = 0;
+  visible.playing = false;
   for (let slot = roster.head[exhibit]; slot >= 0; slot = roster.next[slot]) {
     if (Math.abs((a.x[slot] >> 8) - x) > VIEW_RANGE || Math.abs((a.y[slot] >> 8) - y) > VIEW_RANGE)
       continue;
     visible.count++;
+    if (a.state[slot] === AnimalPoseState.Playing) visible.playing = true;
     visible.happiness += a.happiness[slot];
     visible.popularity += world.zooSpecies[a.species[slot]]?.popularity ?? DEFAULT_POPULARITY;
     if (a.flags[slot] & AnimalFlag.Juvenile) visible.juveniles++;
@@ -233,12 +245,13 @@ export function approachViewing(world: World, slot: number, fromNode: number): n
     return -1;
   }
   if (tile === fromNode) {
-    if (observe(world, exhibitRoster(world), exhibit, tile).count === 0) {
+    const animals = observe(world, exhibitRoster(world), exhibit, tile);
+    if (animals.count === 0) {
       abortViewing(world, slot);
       return -1;
     }
     g.state[slot] = GuestState.Viewing;
-    g.viewingTicks[slot] = WATCH_TICKS;
+    g.viewingTicks[slot] = WATCH_TICKS | (animals.playing ? SAW_PLAY : 0);
     for (let dir = 0; dir < 4; dir++) {
       const inside = world.map.neighbor(tile, dir);
       if (inside >= 0 && world.exhibits.exhibitOf(inside) === exhibit) {
@@ -305,9 +318,19 @@ export function updateViewing(world: World, slot: number, node: number): void {
     abortViewing(world, slot);
     return;
   }
-  g.viewingTicks[slot] = Math.max(0, g.viewingTicks[slot] - GUEST_UPDATE_STRIDE);
-  if (g.viewingTicks[slot] > 0) return;
+  const progress = g.viewingTicks[slot];
+  const remaining = Math.max(0, (progress & VIEW_TICKS_MASK) - GUEST_UPDATE_STRIDE);
+  const alreadySawPlay = (progress & SAW_PLAY) !== 0;
+  if (remaining > 0 && alreadySawPlay) {
+    g.viewingTicks[slot] = remaining | SAW_PLAY;
+    return;
+  }
   const animals = observe(world, exhibitRoster(world), exhibit, tile);
+  const sawPlay = alreadySawPlay || animals.playing;
+  if (remaining > 0) {
+    g.viewingTicks[slot] = remaining | (sawPlay ? SAW_PLAY : 0);
+    return;
+  }
   if (animals.count === 0) {
     abortViewing(world, slot);
     return;
@@ -323,6 +346,7 @@ export function updateViewing(world: World, slot: number, node: number): void {
     slot,
     happy ? GuestThought.EnjoyedAnimals : GuestThought.ConcernedForAnimals,
   );
+  if (sawPlay) recordThought(world, slot, GuestThought.SawAnimalPlay);
 
   const amenities = amenitiesAt(world, tile, exhibit);
   if (amenities & INFO_SIGN)
@@ -330,7 +354,8 @@ export function updateViewing(world: World, slot: number, node: number): void {
   if (amenities & DONATION_BOX) {
     const probability = Math.trunc((happiness + g.happiness[slot]) / 5) + g.education[slot];
     const roll = viewingRoll(world, slot, exhibit, world.tick) & 255;
-    const amount = Math.min(g.cash[slot], 25 + happiness + g.education[slot] * 4);
+    const baseAmount = 25 + happiness + g.education[slot] * 4;
+    const amount = Math.min(g.cash[slot], baseAmount + (sawPlay ? Math.floor(baseAmount / 2) : 0));
     if (amount > 0 && roll < probability) {
       g.cash[slot] -= amount;
       earn(world, LedgerCategory.Donations, amount);

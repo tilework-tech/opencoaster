@@ -13,6 +13,8 @@ test('Starter Park can hire keepers and change their orders', async ({ page }, t
   await workerButton.click();
   const worker = page.getByRole('group', { name: 'Worker', exact: true });
   await worker.getByRole('tab', { name: 'Orders' }).click();
+  await expect(worker.getByRole('group', { name: 'Exhibit assignments' })).toBeVisible();
+  await expect(worker.getByRole('button', { name: 'Edit this worker patrol area' })).toBeVisible();
   const feed = worker.getByRole('checkbox', { name: 'Feed animals' });
   await expect(feed).toBeChecked();
   await feed.uncheck();

@@ -9,6 +9,7 @@ export const enum SceneryCategory {
   Features = 'features',
   Themed = 'themed',
   Habitat = 'habitat',
+  Enrichment = 'enrichment',
 }
 
 export const enum SceneryItem {
@@ -63,6 +64,10 @@ export const enum SceneryItem {
   ShadeCanopy = 10006,
   TimberDen = 10007,
   ExhibitFeeder = 10008,
+  PlayBall = 10009,
+  ClimbingFrame = 10010,
+  ScratchingPost = 10011,
+  WallowingTrough = 10012,
 }
 
 export interface SceneryDefinition {

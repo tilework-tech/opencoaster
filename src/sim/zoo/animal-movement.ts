@@ -6,21 +6,22 @@ import { AnimalPoseState } from './animal-presentation';
 import { animalRoll } from './animal-welfare';
 import { ExhibitGrid } from './exhibit-grid';
 import type { HabitatRole } from './habitat';
+import type { SpeciesDef } from './species';
 
-type ResourceNeed = 'hunger' | 'thirst' | 'rest' | 'enrichment';
+type ResourceNeed = 'hunger' | 'thirst' | 'rest';
 const NEED_RESOURCES: Readonly<Record<ResourceNeed, HabitatRole>> = {
   hunger: 'feeder',
   thirst: 'water',
   rest: 'shelter',
-  enrichment: 'enrichment',
 };
-const THIRST_FIRST: readonly ResourceNeed[] = ['thirst', 'hunger', 'rest', 'enrichment'];
-const HUNGER_FIRST: readonly ResourceNeed[] = ['hunger', 'thirst', 'rest', 'enrichment'];
-import type { SpeciesDef } from './species';
-
+const THIRST_FIRST: readonly ResourceNeed[] = ['thirst', 'hunger', 'rest'];
+const HUNGER_FIRST: readonly ResourceNeed[] = ['hunger', 'thirst', 'rest'];
 const CARE_THRESHOLD = 172;
 const WALK_SPEED = 48;
 const CHASE_SPEED = 96;
+const URGENT_NEED = 72;
+const PLAY_CYCLE = 512;
+const PLAY_WINDOW = 160;
 
 export class AnimalMovement {
   private readonly grid: ExhibitGrid;
@@ -35,7 +36,10 @@ export class AnimalMovement {
     const { cols } = world.animals;
     const tile = animalTile(world, slot);
     const exhibit = cols.exhibit[slot];
-    if (tile < 0 || world.exhibits.exhibitOf(tile) !== exhibit) return false;
+    if (tile < 0 || world.exhibits.exhibitOf(tile) !== exhibit) {
+      if (cols.state[slot] === AnimalPoseState.Playing) cols.state[slot] = AnimalPoseState.Idle;
+      return false;
+    }
     grid.configure(world.exhibits, exhibit, species.swims);
     const quarryTile =
       species.predation === 'hunter' ? hunt(world, grid, slot, id, species, tile) : -1;
@@ -48,8 +52,25 @@ export class AnimalMovement {
       next = chasing ? grid.nextStep(tile, quarryTile) : -1;
       if (next < 0) {
         chasing = false;
-        if (exhibit && this.satisfyResource(slot, tile)) return false;
-        next = this.chooseStep(slot, id, tile);
+        if (exhibit) {
+          if (this.satisfyResource(slot, tile)) return false;
+          next = this.careStep(slot, tile);
+          if (
+            next < 0 &&
+            (world.tick + id * 29) % PLAY_CYCLE < PLAY_WINDOW &&
+            Math.min(cols.hunger[slot], cols.thirst[slot], cols.rest[slot]) >= URGENT_NEED &&
+            world.exhibits.composition(exhibit)?.enrichment !== 0
+          ) {
+            next = grid.nextStep(tile, 'enrichment');
+            if (next === tile) {
+              cols.enrichment[slot] = 245;
+              cols.state[slot] = AnimalPoseState.Playing;
+              cols.targetTile[slot] = -1;
+              return false;
+            }
+          }
+        }
+        if (next < 0) next = this.wander(id, tile);
       }
       if (next < 0) {
         cols.state[slot] = AnimalPoseState.Idle;
@@ -91,34 +112,27 @@ export class AnimalMovement {
     } else if (cols.rest[slot] < CARE_THRESHOLD && grid.hasResource(tile, 'shelter')) {
       cols.rest[slot] = 245;
       cols.state[slot] = AnimalPoseState.Sleeping;
-    } else if (cols.enrichment[slot] < CARE_THRESHOLD && grid.hasResource(tile, 'enrichment')) {
-      cols.enrichment[slot] = 245;
-      cols.state[slot] = AnimalPoseState.Playing;
     } else return false;
     cols.targetTile[slot] = -1;
     return true;
   }
 
-  private chooseStep(slot: number, id: number, tile: number): number {
+  private careStep(slot: number, tile: number): number {
     const { world, grid } = this;
     const { cols } = world.animals;
     const exhibit = cols.exhibit[slot];
-    if (exhibit) {
-      const priorities = cols.thirst[slot] <= cols.hunger[slot] ? THIRST_FIRST : HUNGER_FIRST;
-      for (const need of priorities) {
-        if (cols[need][slot] >= CARE_THRESHOLD) continue;
-        if (need === 'rest' || need === 'enrichment') {
-          const composition = world.exhibits.composition(exhibit);
-          if (
-            composition &&
-            (need === 'rest' ? composition.shelterCapacity : composition.enrichment) === 0
-          )
-            continue;
-        }
-        const next = grid.nextStep(tile, NEED_RESOURCES[need]);
-        if (next >= 0 && next !== tile) return next;
-      }
+    const priorities = cols.thirst[slot] <= cols.hunger[slot] ? THIRST_FIRST : HUNGER_FIRST;
+    for (const need of priorities) {
+      if (cols[need][slot] >= CARE_THRESHOLD) continue;
+      if (need === 'rest' && world.exhibits.composition(exhibit)?.shelterCapacity === 0) continue;
+      const next = grid.nextStep(tile, NEED_RESOURCES[need]);
+      if (next >= 0 && next !== tile) return next;
     }
+    return -1;
+  }
+
+  private wander(id: number, tile: number): number {
+    const { world, grid } = this;
     const mask = grid.edgeMask(tile);
     const start = animalRoll(world.seed, world.tick, id, 0x318e271) & 3;
     for (let offset = 0; offset < 4; offset++) {

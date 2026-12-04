@@ -116,6 +116,7 @@ export interface HabitatSuitability {
 }
 
 const FULL_SCORE = 1000;
+const MAX_ENRICHMENT_BONUS = 100;
 
 function perMille(count: number, total: number): number {
   return total === 0 ? 0 : Math.min(FULL_SCORE, Math.floor((count * FULL_SCORE) / total));
@@ -197,7 +198,11 @@ function evaluateHabitat(
     tilesRequired ?? requirements.tilesPerAnimal * population,
     factors,
   );
-  return area === 0 ? 0 : Math.floor(total / (count + 1));
+  if (area === 0) return 0;
+  const bonus = Math.floor(
+    (Math.min(composition.enrichment, population) * MAX_ENRICHMENT_BONUS) / population,
+  );
+  return Math.min(FULL_SCORE, Math.floor(total / (count + 1)) + bonus);
 }
 
 /** Bands have equal weight. Absolute minimums score the fraction of their target that is met. */
