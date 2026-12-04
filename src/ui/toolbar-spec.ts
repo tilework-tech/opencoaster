@@ -50,24 +50,13 @@ export const TOOLBAR_BUTTON_SPECS: readonly ToolbarButtonSpec[] = [
     id: 'rotate-clockwise',
     icon: 'rotateRight',
     label: 'Rotate right',
-    keys: [
-      { key: 'Enter', label: 'Enter', action: { type: 'rotate', direction: 1 } },
-      { key: 'z', label: 'Z', action: { type: 'rotate', direction: 1 } },
-    ],
+    keys: [{ key: 'z', label: 'Z', action: { type: 'rotate', direction: 1 } }],
   },
   {
     id: 'rotate-anticlockwise',
     icon: 'rotateLeft',
     label: 'Rotate left',
-    keys: [
-      {
-        key: 'Enter',
-        shiftKey: true,
-        label: 'Shift+Enter',
-        action: { type: 'rotate', direction: -1 },
-      },
-      { key: 'x', label: 'X', action: { type: 'rotate', direction: -1 } },
-    ],
+    keys: [{ key: 'x', label: 'X', action: { type: 'rotate', direction: -1 } }],
   },
   { id: 'view', icon: 'view', label: 'View options', windowId: 'view' },
   { id: 'map', icon: 'map', label: 'Map', windowId: 'map', keys: [windowKey('k', 'K', 'map')] },
@@ -119,14 +108,14 @@ export const TOOLBAR_BUTTON_SPECS: readonly ToolbarButtonSpec[] = [
     icon: 'research',
     label: 'Research',
     windowId: 'research',
-    keys: [windowKey('d', 'D', 'research')],
+    keys: [windowKey('n', 'N', 'research')],
   },
   {
     id: 'ride-list',
     icon: 'wheel',
     label: 'Rides',
     windowId: 'ride-list',
-    keys: [windowKey('r', 'R', 'ride-list')],
+    keys: [windowKey('i', 'I', 'ride-list')],
   },
   {
     id: 'park',
@@ -140,7 +129,7 @@ export const TOOLBAR_BUTTON_SPECS: readonly ToolbarButtonSpec[] = [
     icon: 'staff',
     label: 'Staff',
     windowId: 'staff',
-    keys: [windowKey('s', 'S', 'staff')],
+    keys: [windowKey('h', 'H', 'staff')],
   },
   {
     id: 'guests',

@@ -1,27 +1,30 @@
-import { waterColor } from '../palette';
+import { hash2, orderedDither } from '../noise';
+import { ramp, waterColor, worldRamp } from '../palette';
 import type { Sprite } from '../raster';
 
 export const WATER_FRAMES = 8;
-
-/**
- * Ripple shade (0-2) at a texel. Broad, low-amplitude waves avoid a checker pattern at close zoom;
- * the palette frame advances these neighboring shades to give the surface a gentle shimmer.
- */
-export function waterSlot(i: number, j: number): number {
-  const wave = Math.sin((i + j) * 0.2 + Math.sin((i - j) * 0.13) * 1.2);
-  return Math.max(0, Math.min(2, Math.round(1 + wave)));
-}
-
 export const WATER_TEXTURE_SIZE = 32;
 
-/**
- * Square tile-space water texture (u along +x, v along +y of the tile) for the terrain mesh
- * renderer; periodic so neighbouring tiles join seamlessly. Frames differ only by palette cycle.
- */
+const GLINT = worldRamp(ramp('foam'));
+const TAU = Math.PI * 2;
+
+/** Tile-space ripples with a coherent, eight-frame loop and short, broken highlights. */
 export function waterTexture(frame: number): Sprite {
   const size = WATER_TEXTURE_SIZE;
   const pixels = new Uint8Array(size * size);
-  for (let j = 0; j < size; j++)
-    for (let i = 0; i < size; i++) pixels[j * size + i] = waterColor(waterSlot(i, j), frame);
+  const time = ((frame % WATER_FRAMES) * TAU) / WATER_FRAMES;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x * TAU) / size;
+      const v = (y * TAU) / size;
+      const swell = Math.sin(u + 2 * v - time);
+      const ripple = Math.sin(2 * u + 3 * v + swell * 1.15 - time);
+      const chop = Math.cos(3 * u - v + time);
+      const crest = ripple + chop * 0.36 + orderedDither(x, y) * 0.11;
+      const slot = Math.round(1.5 + swell * 1.2 + ripple * 0.6);
+      const shine = crest > 1.08 && hash2(x, y, 39) > 0.22;
+      pixels[y * size + x] = shine ? GLINT[crest > 1.24 ? 1 : 0] : waterColor(slot);
+    }
+  }
   return { width: size, height: size, anchor: { x: 0, y: 0 }, pixels };
 }

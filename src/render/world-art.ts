@@ -103,6 +103,9 @@ export function rideHutFacingForFootprint(
   return rideHutFacing(rideX, rideY, partX, partY);
 }
 
+/** Native sprite extents from the tile anchor, including the roof and outline. */
+export const RIDE_HUT_SPRITE_BOUNDS = { x: 32, y: 48 };
+
 export function rideHutSpriteKey(
   type: RideType,
   part: 'entrance' | 'exit',

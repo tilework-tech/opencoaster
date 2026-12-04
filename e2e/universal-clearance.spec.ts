@@ -90,7 +90,7 @@ async function captureAllViews(page: Page, prefix: string): Promise<void> {
     const path = `.local/pr-proof/${prefix}-rotation-${rotation}.png`;
     await mkdir(dirname(path), { recursive: true });
     await page.screenshot({ path, fullPage: true });
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('z');
     await page.waitForTimeout(250);
   }
 }

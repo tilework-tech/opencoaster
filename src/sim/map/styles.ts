@@ -13,6 +13,8 @@ export const enum PathStyle {
   QueueGreen = 10,
   QueueGold = 11,
   QueueViolet = 12,
+  Boardwalk = 13,
+  Brick = 14,
 }
 
 export const enum PathRailing {
@@ -66,6 +68,14 @@ export const PATH_STYLES = [
     palette: 'purple',
     pattern: 'brick',
   },
+  {
+    key: 'boardwalk',
+    label: 'Wooden boardwalk',
+    color: '#986540',
+    palette: 'wood',
+    pattern: 'planks',
+  },
+  { key: 'brick', label: 'Brick paving', color: '#aa6350', palette: 'brick', pattern: 'brickwork' },
 ] as const;
 
 export const DEFAULT_QUEUE_STYLE = {

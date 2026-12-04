@@ -131,7 +131,7 @@ test('exposes toolbar and ticker hints on hover and focus without trapping Tab',
   await rides.hover();
   await rides.focus();
   await page.mouse.move(0, 200);
-  await expect(page.getByRole('tooltip')).toHaveText('Rides (R)');
+  await expect(page.getByRole('tooltip')).toHaveText('Rides (I)');
   await page.keyboard.press('Tab');
   await expect(zoo).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveText('Zoo tools');

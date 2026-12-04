@@ -349,13 +349,13 @@ export function buildArtCoverage(): ArtCoverageRow[] {
         'Terrain surface',
         `${surface} / corner mask ${slope.toString(16)}`,
         [terrainSpriteName(surface, slope)],
-        'Prepared authored texture cell; projected to terrain geometry.',
+        'Prepared shape reference.',
       );
     add(
       'Terrain texture',
       `${surface} / flat`,
       [terrainSurfaceSpriteName(surface)],
-      'Prepared surface texture.',
+      'Procedural square texture projected onto flat and sloped surfaces.',
     );
     for (let direction = 0; direction < 4; direction++)
       add(

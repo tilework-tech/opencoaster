@@ -397,7 +397,7 @@ const RIDE_MESSAGES: Record<RideResult, string> = {
   [RideResult.TooSteep]: 'The ground under the ride is too uneven for its supports.',
   [RideResult.Underwater]: 'Part of the ride would be under water.',
   [RideResult.StallNoPath]:
-    'No footpath in front of the service window. Build one on the highlighted tile, or rotate the stall (T).',
+    'No footpath in front of the service window. Build one on the highlighted tile, or rotate the stall (R).',
   [RideResult.StallQueue]:
     'The service window faces a queue line. Guests only buy from an ordinary footpath.',
   [RideResult.StallHeight]:

@@ -189,7 +189,7 @@ async function closeWindows(page: Page): Promise<void> {
 
 async function rotate(page: Page): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('z');
   await page.waitForTimeout(1200);
 }
 

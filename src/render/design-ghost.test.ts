@@ -11,7 +11,7 @@ import { designGhostSprites } from './design-ghost';
 import { designTrackSiteProblem } from '../app/ride-setup/design-site';
 import type { MapData } from './renderer';
 
-const design = BUILTIN_DESIGNS[0]!;
+const design = BUILTIN_DESIGNS.find(({ name }) => name === 'Garden Loop')!;
 const anchor = { x: 20, y: 20, dir: 0, level: 4 };
 const plan = planDesign(design, -1, anchor);
 const size = 48;

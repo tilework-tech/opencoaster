@@ -25,15 +25,19 @@ function ownedMap(): TileMap {
 }
 
 describe('construction styles', () => {
-  it('builds and joins a road-textured footpath just like any other footpath', () => {
+  it.each([
+    [PathStyle.Road, 'road'],
+    [PathStyle.Boardwalk, 'boardwalk'],
+    [PathStyle.Brick, 'brick'],
+  ])('builds and joins the %s footpath using its own texture', (style, key) => {
     const map = ownedMap();
-    expect(placePathOutcome(map, { x: 3, y: 3, style: PathStyle.Road })).toBe(PathResult.Ok);
+    expect(placePathOutcome(map, { x: 3, y: 3, style })).toBe(PathResult.Ok);
     expect(placePathOutcome(map, { x: 4, y: 3 })).toBe(PathResult.Ok);
     const tile = map.index(3, 3);
     const path = map.pathElement(tile, -1);
     expect(map.pathEdges(tile)).toBe(1);
     expect(pathElementSprite(map.elFlags[path]!, map.pathStyle[path]!, 0)).toBe(
-      'paths/road/connection-01',
+      `paths/${key}/connection-01`,
     );
   });
 

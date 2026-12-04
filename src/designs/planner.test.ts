@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCoaster, flatOwnedSim, GROUND, queueGuests } from '../sim/rides/coaster-fixtures';
+import { flatOwnedSim, GROUND, queueGuests } from '../sim/rides/coaster-fixtures';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { RideState } from '../sim/rides/ride-store';
 import { getRideRatings, getRideTestMeasurements } from '../sim/rides/ride-operations';
@@ -16,22 +16,13 @@ import { TICK_RATE } from '../sim/core/constants';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { findRideTrain, maxTrainsForRide, rideTrainSlots } from '../sim/vehicles/ride-trains';
 import { VehicleState } from '../sim/vehicles/vehicle-store';
-import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from './builtin';
+import { BUILTIN_DESIGNS, BUILTIN_RATINGS, FLAGSHIP_DESIGNS } from './builtin';
 import { designCost, designRefusal, designSiteProblem, planDesign } from './planner';
-import type { DesignAnchor } from './planner';
 import type { TrackDesign } from './format';
+import { placeBuiltInDesign } from './design-fixtures';
 
 const CENTRE = 24;
 const MAX_STARTER_RATING = 1500;
-
-function place(sim: Simulation, design: TrackDesign, anchor: DesignAnchor): number {
-  const rideId = createCoaster(sim, design.rideType, anchor.x, anchor.y);
-  for (const command of planDesign(design, rideId, anchor).commands) {
-    sim.enqueue(command);
-    sim.step();
-  }
-  return rideId;
-}
 
 function rideState(sim: Simulation, rideId: number) {
   const slot = sim.world.rides.idToSlot[rideId]!;
@@ -162,13 +153,21 @@ describe('built-in coaster designs', () => {
     expect(BUILTIN_DESIGNS.length).toBeGreaterThanOrEqual(18);
   });
 
+  it('leads the catalog with eight full-size designs from distinct families', () => {
+    expect(FLAGSHIP_DESIGNS).toHaveLength(8);
+    expect(new Set(FLAGSHIP_DESIGNS.map((design) => design.rideType)).size).toBe(8);
+    expect(BUILTIN_DESIGNS.slice(0, FLAGSHIP_DESIGNS.length)).toEqual(FLAGSHIP_DESIGNS);
+    for (const design of FLAGSHIP_DESIGNS)
+      expect(design.pieces.length, design.name).toBeGreaterThanOrEqual(40);
+  });
+
   it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
     '%s builds as a complete circuit with an entrance, exit and test run facing any direction',
     (_name, design) => {
       expect(designRefusal(design)).toBeNull();
       for (const dir of [0, 1, 2, 3]) {
         const sim = flatOwnedSim();
-        const rideId = place(sim, design, { x: CENTRE, y: CENTRE, level: GROUND, dir });
+        const rideId = placeBuiltInDesign(sim, design, dir);
         expect(rideState(sim, rideId), `dir ${dir}`).toEqual({
           closed: 1,
           entrance: 1,
@@ -184,9 +183,17 @@ describe('built-in coaster designs', () => {
     (_name, design) => {
       for (const dir of [0, 1, 2, 3]) {
         const sim = flatOwnedSim();
-        const rideId = place(sim, design, { x: CENTRE, y: CENTRE, level: GROUND, dir });
+        const rideId = placeBuiltInDesign(sim, design, dir);
         const measured = expectSuccessfulTest(sim, rideId);
         expect(BUILTIN_RATINGS[design.name], `dir ${dir}`).toEqual(measured);
+        if (FLAGSHIP_DESIGNS.includes(design)) {
+          const moderate =
+            design.rideType === RideType.WildMouseCoaster ||
+            design.rideType === RideType.QuarryRunner;
+          expect(measured.excitement).toBeGreaterThanOrEqual(moderate ? 600 : 650);
+          expect(measured.intensity).toBeLessThan(1000);
+          expect(maxTrainsForRide(sim.world, rideId)).toBe(2);
+        }
 
         const { world } = sim;
         const ride = world.rides.cols;
@@ -208,7 +215,7 @@ describe('built-in coaster designs', () => {
     for (const design of BUILTIN_DESIGNS) {
       const sim = flatOwnedSim();
       const before = sim.world.economy.cash;
-      place(sim, design, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
+      placeBuiltInDesign(sim, design);
       expect(before - sim.world.economy.cash, design.name).toBe(designCost(design));
     }
   });
@@ -276,7 +283,7 @@ describe('design compatibility', () => {
 });
 
 describe('checking a site before building', () => {
-  const garden = () => BUILTIN_DESIGNS[0]!;
+  const garden = () => BUILTIN_DESIGNS.find(({ name }) => name === 'Garden Loop')!;
 
   it('accepts a site on land the park owns', () => {
     const sim = flatOwnedSim();

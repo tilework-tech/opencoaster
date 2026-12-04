@@ -4,7 +4,7 @@ import { PATH_RAILINGS } from '../../src/sim/map/styles';
 import type { PathRailing } from '../../src/sim/map/styles';
 import { alignFrames, writeSpriteDef } from './output';
 import type { SpriteDef } from './output';
-import { TILE_W, renderMesh } from './raster';
+import { TILE_W, renderWorldMesh as renderMesh } from './raster';
 import { ramp } from './palette';
 import type { Sprite } from './raster';
 import { placeOnFootprint, rideCellContext, rideCellMesh } from './ride-cells';
@@ -127,20 +127,12 @@ function rockTexture(width: number, height: number, direction = 0): SpriteDef['f
 }
 
 function rockSprites(): SpriteDef[] {
-  return [
-    {
-      key: 'terrain/rock/surface',
-      frames: [rockTexture(16, 16)],
-      footprint: ONE_TILE,
-      raw: true,
-    },
-    ...Array.from({ length: 4 }, (_, direction): SpriteDef => ({
-      key: `terrain/rock/cliff-face-${direction}`,
-      frames: [rockTexture(64, 16, direction)],
-      footprint: ONE_TILE,
-      raw: true,
-    })),
-  ];
+  return Array.from({ length: 4 }, (_, direction): SpriteDef => ({
+    key: `terrain/rock/cliff-face-${direction}`,
+    frames: [rockTexture(64, 16, direction)],
+    footprint: ONE_TILE,
+    raw: true,
+  }));
 }
 
 function trenchSprites(): SpriteDef[] {

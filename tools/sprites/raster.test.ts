@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PALETTE, ramp } from './palette';
 import { box, material, quad, rotateMesh } from './mesh';
-import { project, renderMesh, TRANSPARENT } from './raster';
+import { project, renderMesh, renderWorldMesh, TRANSPARENT } from './raster';
 
 const asphalt = material(ramp('asphalt'));
 
@@ -124,5 +124,35 @@ describe('renderMesh height map', () => {
       if (sprite.pixels[i] === TRANSPARENT) expect(Number.isNaN(sprite.heights![i])).toBe(true);
       else expect(Number.isFinite(sprite.heights![i])).toBe(true);
     }
+  });
+});
+
+describe('world sprite lighting', () => {
+  it('dithers broad faces without changing their depth or coverage', () => {
+    const mesh = box([-0.4, -0.4, 0], [0.4, 0.4, 1], asphalt);
+    const icon = renderMesh(mesh, { outline: false });
+    const world = renderWorldMesh(mesh, { outline: false });
+    const top = (sprite: typeof world) =>
+      sprite.pixels.filter((_, i) => Math.abs(sprite.heights![i] - 1) < 0.001);
+    expect(new Set(top(world)).size).toBeGreaterThan(new Set(top(icon)).size);
+    expect(world.heights).toEqual(icon.heights);
+    expect(renderWorldMesh(mesh, { outline: false }).pixels).toEqual(world.pixels);
+  });
+
+  it('darkens a ledge next to a raised part without extending the silhouette', () => {
+    const base = box([-0.5, -0.5, 0], [0.5, 0.5, 0.1], asphalt);
+    const post = box([-0.08, -0.15, 0.1], [0.08, 0.15, 0.7], asphalt);
+    const open = renderWorldMesh(base, { outline: false });
+    const withPost = renderWorldMesh([...base, ...post], { outline: false });
+    const at = (sprite: typeof open, x: number, y: number) =>
+      sprite.pixels[(sprite.anchor.y + y) * sprite.width + sprite.anchor.x + x];
+    const sum = (index: number) => PALETTE[index].reduce((a, b) => a + b, 0);
+    const darker = [-1, 0, 1].some((x) =>
+      [2, 3, 4, 5, 6].some((y) => sum(at(withPost, x, y)) < sum(at(open, x, y))),
+    );
+    expect(darker).toBe(true);
+    expect(opaqueCount(withPost.pixels)).toBe(
+      opaqueCount(renderMesh([...base, ...post], { outline: false }).pixels),
+    );
   });
 });

@@ -249,7 +249,7 @@ export async function bootstrap(): Promise<void> {
       sceneryWallEdge = null;
     },
     rotatePiece() {
-      if (rideSetupState.current.rotatePlacement()) return;
+      if (rideSetupState.current.rotatePlacement() || selectedTool !== 'scenery') return;
       if (isWallScenery(sceneryItem)) {
         let edge = sceneryWallEdge;
         if (edge === null && placementHover && sim.map) {
@@ -671,10 +671,11 @@ export async function bootstrap(): Promise<void> {
     }
     syncSnapshotRate();
     const pan = (0.6 * dt) / camera.zoom;
-    if (keys.has('a')) camera.x -= pan;
-    if (keys.has('d')) camera.x += pan;
-    if (keys.has('w')) camera.y -= pan;
-    if (keys.has('s')) camera.y += pan;
+    if (keys.size && overlayOpen()) keys.clear();
+    if (keys.has('a') || keys.has('arrowleft')) camera.x -= pan;
+    if (keys.has('d') || keys.has('arrowright')) camera.x += pan;
+    if (keys.has('w') || keys.has('arrowup')) camera.y -= pan;
+    if (keys.has('s') || keys.has('arrowdown')) camera.y += pan;
     const latest = sim.latest;
     if (import.meta.env.DEV)
       (window as unknown as { __snapshot?: typeof latest }).__snapshot = latest;

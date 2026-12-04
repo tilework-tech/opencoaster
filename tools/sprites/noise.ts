@@ -16,7 +16,7 @@ export function voronoi(
   v: number,
   cells: number,
   seed: number,
-): { id: number; gap: number } {
+): { id: number; gap: number; light: number } {
   const x = (((u + 0.5) % 1) + 1) % 1;
   const y = (((v + 0.5) % 1) + 1) % 1;
   const cx = Math.floor(x * cells);
@@ -24,6 +24,7 @@ export function voronoi(
   let best = Infinity;
   let second = Infinity;
   let id = 0;
+  let light = 0;
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       const gx = cx + dx;
@@ -37,8 +38,16 @@ export function voronoi(
         second = best;
         best = d;
         id = wy * cells + wx;
+        light = (x - fx - (y - fy)) * cells;
       } else if (d < second) second = d;
     }
   }
-  return { id, gap: (second - best) * cells };
+  return { id, gap: (second - best) * cells, light };
 }
+
+/** Centered 4 × 4 Bayer threshold, anchored at the projected model origin. */
+export function orderedDither(x: number, y: number): number {
+  return (BAYER_4[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+}
+
+const BAYER_4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
