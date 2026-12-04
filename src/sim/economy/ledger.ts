@@ -63,6 +63,15 @@ export interface ParkNewsItem {
   positive: boolean;
 }
 
+/** Park measurements taken at the close of a month. Monetary values are in cents. */
+export interface ParkMonthMetrics {
+  readonly cash: number;
+  readonly parkValue: number;
+  readonly companyValue: number;
+  readonly rating: number;
+  readonly guests: number;
+}
+
 /** Values reported by other systems (rides, staff, guests) that the economy reads each refresh. */
 export interface EconomyInputs {
   /** Staff wages owed per week, cents. */
@@ -118,6 +127,8 @@ export interface Ledger {
   monthlyTotals: Float64Array;
   /** Ring of the last HISTORY_MONTHS completed months, category-major within each month. */
   history: Float64Array;
+  /** Shares the ledger's history cursor. Older saves have no measurements for these slots. */
+  parkHistory: Array<ParkMonthMetrics | null>;
   historyHead: number;
   monthsCompleted: number;
   campaignId: number;
@@ -167,6 +178,7 @@ export function createLedger(): Ledger {
     },
     monthlyTotals: new Float64Array(LedgerCategory.COUNT),
     history: new Float64Array(HISTORY_MONTHS * LedgerCategory.COUNT),
+    parkHistory: new Array<ParkMonthMetrics | null>(HISTORY_MONTHS).fill(null),
     historyHead: 0,
     monthsCompleted: 0,
     campaignId: NO_CAMPAIGN,
@@ -195,6 +207,7 @@ export function completedMonthTotal(l: Ledger, category: LedgerCategory, monthsA
 export function rollMonth(l: Ledger): void {
   l.historyHead = (l.historyHead + 1) % HISTORY_MONTHS;
   l.history.set(l.monthlyTotals, l.historyHead * LedgerCategory.COUNT);
+  l.parkHistory[l.historyHead] = null;
   l.monthlyTotals.fill(0);
   l.monthsCompleted++;
 }
@@ -218,6 +231,7 @@ export interface LedgerSave {
   /** Positional ring in saves through v43. */
   monthlyTotals?: number[];
   history?: number[];
+  parkHistory?: Array<ParkMonthMetrics | null>;
   historyHead: number;
   monthsCompleted: number;
   campaignId: number;
@@ -252,6 +266,7 @@ export function saveLedger(l: Ledger): LedgerSave {
     admissionPrice: l.admissionPrice,
     inputs: { ...l.inputs },
     categories,
+    parkHistory: l.parkHistory.slice(),
     historyHead: l.historyHead,
     monthsCompleted: l.monthsCompleted,
     campaignId: l.campaignId,
@@ -286,6 +301,16 @@ export function restoreLedger(l: Ledger, s: LedgerSave): void {
         saved?.history?.[month] ??
         (legacy ? (s.history?.[month * LEGACY_LEDGER_CATEGORY_COUNT + category] ?? 0) : 0);
     }
+  }
+  for (let slot = 0; slot < HISTORY_MONTHS; slot++) {
+    const sample = Array.isArray(s.parkHistory) ? s.parkHistory[slot] : null;
+    l.parkHistory[slot] =
+      sample &&
+      [sample.cash, sample.parkValue, sample.companyValue, sample.rating, sample.guests].every(
+        Number.isSafeInteger,
+      )
+        ? sample
+        : null;
   }
   l.historyHead = s.historyHead;
   l.monthsCompleted = s.monthsCompleted;

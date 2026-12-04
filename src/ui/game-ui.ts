@@ -1,6 +1,5 @@
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
-import { LedgerCategory } from '../sim/economy/ledger';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { LandMaterial } from '../sim/map/styles';
 import { ZooResult } from '../sim/zoo/action';
@@ -11,7 +10,6 @@ import { zooView } from './zoo-data';
 import { openAnimal, openBuyAnimal, openExhibit, openZooTools } from './windows/zoo-windows';
 import { ControlHint } from './control-hint';
 import { button, element } from './dom';
-import { SampleSeries } from './format';
 import { icon } from './icons';
 import { NewsTracker } from './news';
 import type { NewsItem } from './news';
@@ -136,9 +134,6 @@ function isZooWindow(id: string): boolean {
   );
 }
 
-const SERIES_INTERVAL_TICKS = 160;
-const SERIES_LENGTH = 120;
-
 /** The park interface: toolbar, status bar, ticker and every floating window. */
 export class GameUI {
   private readonly toolbar: Toolbar;
@@ -150,12 +145,6 @@ export class GameUI {
   private readonly controllers = new Map<string, WindowController>();
   private news = new NewsTracker();
   private readonly messages = new MessageQueue<NewsItem>();
-  private readonly series = {
-    cash: new SampleSeries(SERIES_LENGTH, SERIES_INTERVAL_TICKS),
-    value: new SampleSeries(SERIES_LENGTH, SERIES_INTERVAL_TICKS),
-    profit: new SampleSeries(SERIES_LENGTH, SERIES_INTERVAL_TICKS),
-    guests: new SampleSeries(SERIES_LENGTH, SERIES_INTERVAL_TICKS),
-  };
   private readonly ctx: UiContext;
   private paused = false;
   private tool: ToolMode = 'select';
@@ -201,7 +190,6 @@ export class GameUI {
       },
       alternate: () => this.alternate,
       selectedGuest: () => this.selectedGuest,
-      series: this.series,
       openRide: (id, pieceId) => this.openRide(id, pieceId),
       clickedTrackPiece: (id) => this.clickedPieces.get(id),
       openGuest: (id) => this.openWindow(`guest-${id}`),
@@ -316,12 +304,6 @@ export class GameUI {
       const fresh = filterMessages(this.news.observe(snapshot), this.actions.messageFilter());
       for (const item of fresh) this.messages.enqueue(item, now);
       if (fresh.length > 0) this.actions.playUiSound('news');
-      let profit = 0;
-      for (let c = 0; c < LedgerCategory.COUNT; c++) profit += snapshot.economy.thisMonth[c];
-      this.series.cash.record(snapshot.tick, snapshot.park.cash - snapshot.park.loan);
-      this.series.value.record(snapshot.tick, snapshot.economy.parkValue);
-      this.series.profit.record(snapshot.tick, profit);
-      this.series.guests.record(snapshot.tick, stats?.guests ?? snapshot.guests.count);
     }
     this.statusBar.setMessage(this.messages.current(now));
     this.statusBar.update(snapshot, stats);
