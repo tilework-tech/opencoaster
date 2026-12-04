@@ -512,6 +512,16 @@ export function createToolController(deps: ToolControllerDependencies) {
     return cachedWallPreview.placements;
   }
 
+  function previewBiomeBrush(hover: PlacementHover | null) {
+    if (!hover || deps.selectedTool() !== 'zoo-biome') return null;
+    const tile = { x: hover.tile[0], y: hover.tile[1] };
+    return biomeAction(
+      biomeDrag?.start ?? tile,
+      biomeDrag?.end ?? tile,
+      deps.gameUi.zooTools.material,
+    );
+  }
+
   const wallDrag = {
     start(clientX: number, clientY: number, shiftKey: boolean): boolean {
       const tool = deps.selectedTool();
@@ -946,6 +956,7 @@ export function createToolController(deps: ToolControllerDependencies) {
     clearObjectHover,
     pathDrag,
     wallDrag,
+    previewBiomeBrush,
     hasWallDrag: () => wallDragTool === deps.selectedTool(),
     previewWallPlacements,
     beginPersonMove,

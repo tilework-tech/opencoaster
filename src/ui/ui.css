@@ -1954,6 +1954,7 @@
   stroke: #ffb04d;
 }
 .land-tip,
+.biome-brush-tip,
 .area-tip {
   position: fixed;
   z-index: 46;
@@ -1966,12 +1967,14 @@
   font-size: 12px;
 }
 .land-tip.land-tip-bad,
+.biome-brush-tip.land-tip-bad,
 .area-tip.area-tip-bad {
   background: rgba(46, 16, 14, 0.92);
   border-color: #c85a4e;
   color: #ffd9d3;
 }
 .land-tip[hidden],
+.biome-brush-tip[hidden],
 .area-tip[hidden] {
   display: none;
 }

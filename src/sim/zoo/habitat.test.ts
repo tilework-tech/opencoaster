@@ -29,6 +29,33 @@ const brush = {
 } as const;
 
 describe('biome painting', () => {
+  it('reports how many tiles changed and explains why a brush had no effect', () => {
+    const sim = park();
+    const { map } = sim.world;
+    sim.enqueue(brush);
+    sim.applyPendingCommands();
+    expect(sim.world.feedback.detail).toMatch(/6 tiles.*wetland mud/i);
+    sim.enqueue(brush);
+    sim.applyPendingCommands();
+    expect(sim.world.feedback.detail).toMatch(/already/i);
+    map.ownership[map.index(2, 2)] = 0;
+    sim.enqueue({ ...brush, action: { ...brush.action, material: LandMaterial.DesertSand } });
+    sim.applyPendingCommands();
+    expect(sim.world.feedback.detail).toMatch(/not owned/i);
+    expect(terrainMaterial(map.terrain[map.index(1, 1)]!).id).toBe(LandMaterial.WetlandMud);
+  });
+
+  it('explains scenario restrictions without repainting the terrain', () => {
+    const sim = park();
+    const { map } = sim.world;
+    sim.world.scenario.restrictions = { forbidLandscaping: true };
+    sim.enqueue(brush);
+    sim.applyPendingCommands();
+    expect(sim.world.feedback.code).toBe(ZooResult.PaintRefused);
+    expect(sim.world.feedback.detail).toMatch(/landscaping is not allowed/i);
+    expect(terrainMaterial(map.terrain[map.index(1, 1)]!).id).toBe(LandMaterial.Grass);
+  });
+
   it('applies a reversed rectangle through the command queue and keeps or sets cliff edges', () => {
     const sim = park();
     const { map } = sim.world;

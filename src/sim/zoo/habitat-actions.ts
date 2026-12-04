@@ -1,6 +1,8 @@
 import type { World } from '../core/world';
 import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../map/land';
-import { applyLand, LandAction, LandResult } from '../map/land-tool';
+import { applyLand, LandAction, LandResult, type LandEdit } from '../map/land-tool';
+import { terrainAppearance, terrainMaterial } from '../map/styles';
+import { RESTRICTION_REFUSALS } from '../scenario/restrictions';
 import { actionHandler, integer, isRecord, mapCoordinate, ZooResult } from './action';
 import type { ZooActionResult } from './action';
 
@@ -30,9 +32,8 @@ function accepts(value: unknown): value is HabitatAction {
   );
 }
 
-function paintBiome(world: World, action: HabitatAction): ZooActionResult {
-  const { x0, y0, x1, y1, material, edge } = action;
-  const plan = applyLand(world, {
+export function biomeLandEdit({ x0, y0, x1, y1, material, edge }: HabitatAction): LandEdit {
+  return {
     action: LandAction.Paint,
     x: Math.min(x0, x1),
     y: Math.min(y0, y1),
@@ -40,10 +41,42 @@ function paintBiome(world: World, action: HabitatAction): ZooActionResult {
     height: Math.abs(y0 - y1) + 1,
     material,
     edge,
-  });
-  if (plan.result === LandResult.Ok || plan.result === LandResult.NoChange)
-    return { code: ZooResult.Ok };
-  return { code: ZooResult.PaintRefused, subject: plan.subject };
+  };
+}
+
+export function biomeMaterialLabel(material: number): string {
+  return terrainMaterial(terrainAppearance(material, 0)).label;
+}
+
+export function biomePaintRefusal(result: Exclude<LandResult, LandResult.Ok>): string {
+  switch (result) {
+    case LandResult.NoChange:
+      return 'This area already uses that biome material.';
+    case LandResult.NotOwned:
+      return 'Part of this brush area is on land not owned by the park.';
+    case LandResult.OutOfBounds:
+      return 'Part of this brush area is outside the park map.';
+    case LandResult.LandscapingForbidden:
+      return RESTRICTION_REFUSALS.landscaping;
+    default:
+      return 'The biome brush could not paint that area.';
+  }
+}
+
+function paintBiome(world: World, action: HabitatAction): ZooActionResult {
+  const plan = applyLand(world, biomeLandEdit(action));
+  if (plan.result === LandResult.Ok) {
+    const count = plan.tiles.length;
+    return {
+      code: ZooResult.Ok,
+      detail: `Painted ${count} ${count === 1 ? 'tile' : 'tiles'} with ${biomeMaterialLabel(action.material)}.`,
+    };
+  }
+  return {
+    code: plan.result === LandResult.NoChange ? ZooResult.Ok : ZooResult.PaintRefused,
+    subject: plan.subject,
+    detail: biomePaintRefusal(plan.result),
+  };
 }
 
 export const habitatActions = actionHandler(accepts, paintBiome);

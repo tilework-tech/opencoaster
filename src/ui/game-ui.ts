@@ -354,11 +354,11 @@ export class GameUI {
     this.zooFeedbackSeq = feedback.seq;
     if (feedback.domain !== FeedbackDomain.Zoo) return;
     const messages: Partial<Record<number, string>> = {
-      [ZooResult.Ok]: 'Zoo action completed.',
+      [ZooResult.Ok]: feedback.detail || 'Zoo action completed.',
       [ZooResult.ResearchRequired]: 'Research this zoo item before using it.',
       [ZooResult.Disabled]: 'Zoo tools are disabled in this park.',
       [ZooResult.NotImplemented]: 'This zoo action is unavailable.',
-      [ZooResult.PaintRefused]: 'The biome brush could not paint that area.',
+      [ZooResult.PaintRefused]: feedback.detail || 'The biome brush could not paint that area.',
       [ZooResult.Invalid]: 'That zoo action is invalid.',
       [ZooResult.NotOwned]: 'The park does not have construction rights there.',
       [ZooResult.Blocked]: feedback.detail
@@ -972,6 +972,10 @@ export class GameUI {
     this.applySpeed();
     if (tool === 'zoo-inspect') {
       this.setToolStatus('Click inside a closed exhibit to inspect it and buy animals.');
+      return;
+    }
+    if (tool === 'zoo-biome') {
+      this.setToolStatus('Click to paint a tile or drag to paint a rectangle.');
       return;
     }
     this.status.textContent =

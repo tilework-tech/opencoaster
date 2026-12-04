@@ -30,6 +30,8 @@ export interface LandOverlayState {
   selection: { x: number; y: number; width: number; height: number; corners: number };
   /** The worker's answer for this selection, or null while it is pending. */
   plan: LandPlan | null;
+  /** Show every tile in the footprint when an edit requires the entire rectangle. */
+  showWholeSelection?: boolean;
   /** Tile a recent refusal points at. */
   flagged?: number;
 }
@@ -59,7 +61,7 @@ export class LandOverlay {
   }
 
   draw(state: LandOverlayState): void {
-    const { camera, viewport, selection, plan, flagged } = state;
+    const { camera, viewport, selection, plan, flagged, showWholeSelection } = state;
     const signature = [
       camera.x,
       camera.y,
@@ -72,6 +74,7 @@ export class LandOverlay {
       selection.width,
       selection.height,
       selection.corners,
+      showWholeSelection === true,
       plan
         ? `${plan.result}:${plan.costCents}:${plan.vertices.length}:${plan.tiles.length}`
         : 'wait',
@@ -85,7 +88,8 @@ export class LandOverlay {
     const refused = plan !== null && plan.result !== LandResult.Ok;
     const selected = new Set<number>();
     const ordered: number[] = [];
-    if (plan && plan.selected.length > 0) for (const t of plan.selected) selected.add(t);
+    if (!showWholeSelection && plan && plan.selected.length > 0)
+      for (const t of plan.selected) selected.add(t);
     else
       for (let y = selection.y; y < selection.y + selection.height; y++)
         for (let x = selection.x; x < selection.x + selection.width; x++)

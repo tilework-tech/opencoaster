@@ -173,11 +173,13 @@ export class LandController {
     const latest = sim.latest;
     if (latest && latest.feedback.seq !== this.feedbackSeq) {
       this.feedbackSeq = latest.feedback.seq;
-      const { domain, code, subject } = latest.feedback;
+      const { domain, code, subject, detail } = latest.feedback;
       const landRefused = domain === FeedbackDomain.Land && code !== LandResult.Ok;
       const biomeRefused = domain === FeedbackDomain.Zoo && code === ZooResult.PaintRefused;
       if (landRefused || biomeRefused) {
-        this.feedbackText = landRefused ? landRefusalText(code) : 'This area could not be painted.';
+        this.feedbackText = landRefused
+          ? landRefusalText(code)
+          : detail || 'This area could not be painted.';
         this.feedbackTile = subject >= 0 ? subject : undefined;
         this.feedbackUntil = now + FEEDBACK_MS;
       }
