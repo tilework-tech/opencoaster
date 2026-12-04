@@ -344,7 +344,7 @@ const TRACK_MESSAGES: Record<TrackResult, string> = {
   [TrackResult.OutOfBounds]: 'The piece would leave the map. Turn the track back into the park.',
   [TrackResult.NotConnected]: 'The piece does not connect to an open end of the track.',
   [TrackResult.Blocked]:
-    'The piece needs more clearance. Try a different piece or clear the obstruction.',
+    'Blocked by existing construction. Try a different piece or clear the obstruction.',
   [TrackResult.BelowGround]: 'Blocked by terrain. Raise the track or lower the land.',
   [TrackResult.TooHigh]: 'The piece is too high for this ride. Choose a lower piece.',
   [TrackResult.BadMode]: 'This piece cannot use that drive mode.',
