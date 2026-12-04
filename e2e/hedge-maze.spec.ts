@@ -10,8 +10,15 @@ import { RideResult } from '../src/sim/rides/ride-results';
 import { RideType } from '../src/sim/rides/ride-types';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { startStarterPark, toolbarAction } from './support/footprints';
+import {
+  centerMapOnTile,
+  chooseRide,
+  startStarterPark,
+  toolbarAction,
+  unlockRides,
+} from './support/footprints';
 import type { Tile } from './support/footprints';
+import { tilePickPoint } from './support/shots';
 import { openPage, savedWorld, starterWorld } from './support/park';
 
 /** A 5 x 5 maze covering x 23-27, y 38-42: west of the Starter Park branch, north of its spur. */
@@ -80,4 +87,20 @@ test('the Maze tool plants a hedge inside a Hedge Maze from its ride window', as
   await page.mouse.click(game.x + game.width / 2 + 14, game.y + game.height / 2 - 7);
   await expect(page.locator('.tool-status')).toHaveText('Done.');
   await expect.poll(async () => mazeHedges(await savedWorld(page))).toBe(before + 1);
+});
+
+test('selects a 3 × 3 maze in the build tool and saves its smaller perimeter', async ({
+  page,
+}, testInfo) => {
+  await startStarterPark(page);
+  await unlockRides(page, testInfo, [RideType.Maze]);
+  await centerMapOnTile(page, MAZE_ANCHOR);
+  await chooseRide(page, 'Gentle rides', RideType.Maze);
+  const footprint = page.getByRole('combobox', { name: 'Maze size' });
+  await expect(footprint).toHaveValue('5');
+  await footprint.selectOption('3');
+  const point = await tilePickPoint(page, MAZE_ANCHOR);
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator('.tool-status')).toContainText('entrance');
+  await expect.poll(async () => mazeHedges(await savedWorld(page))).toBe(12);
 });

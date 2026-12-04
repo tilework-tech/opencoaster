@@ -1,3 +1,7 @@
+import { hasIndependentMotion } from './car-motion';
+import { VehicleKind } from './vehicle-kind';
+import { RIDE_CATALOG } from '../rides/ride-types';
+import type { RideType } from '../rides/ride-types';
 import type { World } from '../core/world';
 import { RideState } from '../rides/ride-store';
 import { spawnTrain, VehicleState } from './vehicle-store';
@@ -99,8 +103,8 @@ function currentTrack(world: World, rideId: number): VehicleTrack | undefined {
   return tracks.get(rideId);
 }
 
-/** Restores parked and testing trains to the station positions implied by their ride state. */
-export function repairSavedRideTrains(world: World): void {
+/** Restores parked trains and test runs from saves without independent car motion. */
+export function repairSavedRideTrains(world: World, resumeIndependentMotion: boolean): void {
   const vehicles = world.vehicles.cols;
   const rides = world.rides.cols;
   const parked: number[] = [];
@@ -108,6 +112,10 @@ export function repairSavedRideTrains(world: World): void {
     const rideSlot = world.rides.idToSlot[vehicles.rideId[slot]];
     if (rideSlot < 0) continue;
     const rideState = rides.state[rideSlot];
+    if (resumeIndependentMotion && vehicles.state[slot] === VehicleState.Testing) {
+      const kind = RIDE_CATALOG[rides.typeId[rideSlot] as RideType]?.trackRules?.vehicle;
+      if (hasIndependentMotion(kind ?? VehicleKind.Standard)) continue;
+    }
     if (
       (rideState === RideState.Closed ||
         rideState === RideState.Testing ||

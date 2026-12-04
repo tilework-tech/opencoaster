@@ -1,3 +1,9 @@
+import {
+  hasIndependentMotion,
+  MOTION_CARS,
+  moveIndependentCar,
+  TROUGH_LIMIT_Q8,
+} from './car-motion';
 import type { World } from '../core/world';
 import type { System } from '../core/system';
 import { RIDE_CATALOG } from '../rides/ride-types';
@@ -107,6 +113,27 @@ function verticalGravityGQ8(track: VehicleTrack, segment: number): number {
   const dy = track.points[point + 4] - track.points[point + 1];
   const horizontalLength = integerSqrt(dx * dx + dy * dy);
   return Math.trunc((horizontalLength * Q8) / track.segmentLengths[segment]);
+}
+
+/** Signed sideways force after rotating into the banked track's frame. */
+function sidewaysForceQ8(track: VehicleTrack, segment: number, speed: number): number {
+  const side = curveGQ8(speed, track.lateralCurvatureQ8[segment], track.curvatureShift);
+  const normal =
+    verticalGravityGQ8(track, segment) +
+    curveGQ8(speed, track.verticalCurvatureQ8[segment], track.curvatureShift);
+  return (
+    Math.trunc((side * track.bankCosQ8[segment]) / Q8) -
+    Math.trunc((normal * track.bankSinQ8[segment]) / Q8)
+  );
+}
+
+function leavesTrough(track: VehicleTrack, segment: number, speed: number): boolean {
+  return (
+    track.crashable &&
+    track.vehicle === VehicleKind.Bobsled &&
+    track.lateralCurvatureQ8[segment] !== 0 &&
+    Math.abs(sidewaysForceQ8(track, segment, speed)) > TROUGH_LIMIT_Q8
+  );
 }
 
 function sampleForces(
@@ -514,6 +541,7 @@ function updateRideTestStats(world: World, track: VehicleTrack, slot: number): v
       maxLateralGQ8: cols.maxLateralGQ8[slot],
       rideLength: cols.rideLength[slot],
       airtimeTicks: cols.airtimeTicks[slot],
+      peakCarMotionQ8: cols.peakCarMotionQ8[slot],
       elements: track.elements,
       ...stationSurroundings(world, track),
     },
@@ -670,6 +698,10 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     const boundary = track.cumulativeLengthsQ8[segment + 1];
     const distanceToBoundary = boundary - nextPosition;
     if (availableDistance < distanceToBoundary) {
+      if (leavesTrough(track, segment, Math.max(currentSpeed, segmentEndSpeed))) {
+        derailSled(track, cols, slot, segment, nextPosition, currentSpeed);
+        return;
+      }
       nextPosition += availableDistance;
       currentSpeed = segmentEndSpeed;
       break;
@@ -678,11 +710,16 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       timeRemaining,
       Math.max(1, Math.ceil((distanceToBoundary * Q8) / Math.max(averageSpeed, 1))),
     );
-    currentSpeed = Math.max(
+    const exitSpeed = Math.max(
       0,
       currentSpeed + speedChange(driving, rollingFriction, timeToBoundary, dither),
     );
-    currentSpeed = driveSpeed(track, flags, currentSpeed, timeToBoundary, arriving);
+    const boundarySpeed = driveSpeed(track, flags, exitSpeed, timeToBoundary, arriving);
+    if (leavesTrough(track, segment, Math.max(currentSpeed, boundarySpeed))) {
+      derailSled(track, cols, slot, segment, nextPosition, currentSpeed);
+      return;
+    }
+    currentSpeed = boundarySpeed;
     cols.maxSpeed[slot] = Math.min(0xffff, Math.max(cols.maxSpeed[slot], currentSpeed));
     nextPosition = boundary;
     timeRemaining -= timeToBoundary;
@@ -745,6 +782,26 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
   cols.trackPos[slot] = nextPosition;
   cols.speed[slot] = nextSpeed;
 
+  if (hasIndependentMotion(track.vehicle)) {
+    const carsWithMotion = Math.min(cars, MOTION_CARS);
+    for (let car = 0; car < carsWithMotion; car++) {
+      const centre = carSegment(track, nextPosition, (car + 0.5) * CAR_LENGTH_Q8);
+      if (leavesTrough(track, centre, nextSpeed)) {
+        cols.state[slot] = VehicleState.Crashed;
+        return;
+      }
+      const motion = moveIndependentCar(
+        cols,
+        slot,
+        car,
+        track.vehicle,
+        sidewaysForceQ8(track, centre, nextSpeed),
+        (track.segmentFlags[centre] & VehicleSegmentFlag.StationDrive) !== 0,
+      );
+      if (testing) cols.peakCarMotionQ8[slot] = Math.max(cols.peakCarMotionQ8[slot], motion);
+    }
+  }
+
   if (stopped && arriving && !followed) {
     cols.trackPos[slot] = stop >= track.totalLengthQ8 ? 0 : stop;
     cols.state[slot] = VehicleState.Unloading;
@@ -805,6 +862,20 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       cols.trackPos[slot] = 0;
     }
   }
+}
+
+function derailSled(
+  track: VehicleTrack,
+  cols: World['vehicles']['cols'],
+  slot: number,
+  segment: number,
+  position: number,
+  speed: number,
+): void {
+  placeTrain(track, cols, slot, segment, position);
+  cols.trackPos[slot] = position;
+  cols.speed[slot] = speed;
+  cols.state[slot] = VehicleState.Crashed;
 }
 
 /** Interpolates the train's world position at arclength `positionQ8` on `segment`. */

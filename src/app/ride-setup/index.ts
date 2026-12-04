@@ -17,6 +17,7 @@ import {
 } from '../../sim/rides/observation-tower';
 import { formatMoney } from '../../ui/format';
 import { FeedbackDomain } from '../../sim/core/feedback';
+import { DEFAULT_MAZE_SIZE, MAX_MAZE_SIZE, MIN_MAZE_SIZE } from '../../sim/rides/maze-size';
 import { rideFootprintTiles } from '../../sim/rides/ride-footprint';
 import { DIR_DX, DIR_DY, Surface } from '../../sim/map/tile-map';
 import { RIDE_INFO_STRIDE, RideFlag, RideInfo } from '../../worker/snapshot';
@@ -122,6 +123,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   /** Quarter turns the ride being placed is rotated by. */
   let placementDir = 0;
   let placementTowerHeight = DEFAULT_TOWER_HEIGHT;
+  let placementMazeSize = DEFAULT_MAZE_SIZE;
   let designRaise = 0;
   let designHover: DesignHover | null = null;
 
@@ -160,6 +162,23 @@ export function createRideSetup(deps: RideSetupDependencies) {
   });
   towerHeightControl.append(lowerTower, towerHeightLabel, raiseTower);
   ridePlacementPreview.parentElement?.append(towerHeightControl);
+
+  const mazeSizeControl = document.createElement('div');
+  mazeSizeControl.className = 'ride-placement-height-control';
+  mazeSizeControl.hidden = true;
+  const mazeSizeLabel = document.createElement('label');
+  mazeSizeLabel.textContent = 'Maze size ';
+  const mazeSizePicker = document.createElement('select');
+  for (let size = MIN_MAZE_SIZE; size <= MAX_MAZE_SIZE; size++)
+    mazeSizePicker.add(new Option(`${size} × ${size}`, String(size)));
+  mazeSizePicker.value = String(placementMazeSize);
+  mazeSizePicker.addEventListener('change', () => {
+    placementMazeSize = Number(mazeSizePicker.value);
+    drawRidePlacementPreview(ridePlacementPreview.clientWidth, ridePlacementPreview.clientHeight);
+  });
+  mazeSizeLabel.append(mazeSizePicker);
+  mazeSizeControl.append(mazeSizeLabel);
+  ridePlacementPreview.parentElement?.append(mazeSizeControl);
 
   const designHeightControl = document.createElement('div');
   designHeightControl.className = 'ride-placement-height-control';
@@ -215,6 +234,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
     builtStallRideId = null;
     builtStallTile = null;
     placementTowerHeight = DEFAULT_TOWER_HEIGHT;
+    placementMazeSize = DEFAULT_MAZE_SIZE;
+    mazeSizePicker.value = String(placementMazeSize);
     designRaise = 0;
     designHover = null;
     gameUi.selectTool('ride', keepRidePicker);
@@ -461,6 +482,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
           y,
           stall ? stall.facing : placementDir,
           coasterPanel.rideType === RideType.ObservationTower ? placementTowerHeight : undefined,
+          coasterPanel.rideType === RideType.Maze ? placementMazeSize : undefined,
         ),
       );
     }
@@ -792,6 +814,10 @@ export function createRideSetup(deps: RideSetupDependencies) {
       }
     }
     canvas.classList.toggle('ride-stall-front-preview', stallFrontShown);
+    mazeSizeControl.hidden =
+      coasterPanel.rideType !== RideType.Maze ||
+      ridePlacement !== null ||
+      deps.selectedTool() !== 'ride';
     const selectedTower = coasterPanel.rideType === RideType.ObservationTower;
     towerHeightControl.hidden =
       !selectedTower || ridePlacement !== null || deps.selectedTool() !== 'ride';
@@ -845,7 +871,13 @@ export function createRideSetup(deps: RideSetupDependencies) {
         if (boardingCells.length === 0)
           boardingCells.push(
             ...(def
-              ? rideFootprintTiles(def, x, y, snapshot.rideInfo[offset + RideInfo.Dir])
+              ? rideFootprintTiles(
+                  def,
+                  x,
+                  y,
+                  snapshot.rideInfo[offset + RideInfo.Dir],
+                  snapshot.rideInfo[offset + RideInfo.MazeSize],
+                )
               : [[x, y] as [number, number]]),
           );
         const ownTiles = def?.usesTrack
@@ -879,6 +911,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
         rideX,
         rideY,
         snapshot.rideInfo[offset + RideInfo.Dir],
+        snapshot.rideInfo[offset + RideInfo.MazeSize],
       )) {
         if (tileX >= 0 && tileY >= 0 && tileX < map.width && tileY < map.height)
           occupiedRideTiles.add(tileY * map.width + tileX);
@@ -1233,7 +1266,14 @@ export function createRideSetup(deps: RideSetupDependencies) {
           y,
           facing: stallGhost?.facing ?? placementDir,
           dir: placementDir,
-          baseLevel: ridePlacementLevel(coasterPanel.rideType, x, y, placementDir, map),
+          baseLevel: ridePlacementLevel(
+            coasterPanel.rideType,
+            x,
+            y,
+            placementDir,
+            map,
+            placementMazeSize,
+          ),
           valid: ridePlacementValid(
             coasterPanel.rideType,
             x,
@@ -1242,8 +1282,10 @@ export function createRideSetup(deps: RideSetupDependencies) {
             map,
             snapshot,
             placementTowerHeight,
+            placementMazeSize,
           ),
           towerHeight: placementTowerHeight,
+          mazeSize: placementMazeSize,
         },
         map,
         camera.rotation,

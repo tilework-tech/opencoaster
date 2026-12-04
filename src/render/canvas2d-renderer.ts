@@ -1732,6 +1732,7 @@ export class Canvas2DRenderer implements Renderer {
             snapshot.rideInfo[o + RideInfo.Dir]!,
             x,
             y,
+            snapshot.rideInfo[o + RideInfo.MazeSize],
           );
           if (
             !this.atlas ||

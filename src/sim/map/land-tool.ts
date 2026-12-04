@@ -253,6 +253,7 @@ export function structureConflict(
       ride.rideX[slot],
       ride.rideY[slot],
       ride.dir[slot],
+      ride.mazeSize[slot],
     )) {
       if (m.inBounds(x, y) && flagged[m.index(x, y)])
         return hit(LandResult.RideInTheWay, m.index(x, y));

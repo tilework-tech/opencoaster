@@ -3,7 +3,7 @@ import { World } from '../core/world';
 import { LedgerCategory } from '../economy/ledger';
 import { OWNED } from '../map/tile-map';
 import { createRide, isRideTested } from '../rides/ride-operations';
-import { RideType } from '../rides/ride-types';
+import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { RideMode } from '../rides/ride-modes';
 import { pieceByName } from '../track/catalog';
 import { getConstructionCursor, placeTrack, circuitStatus } from '../track/construction';
@@ -166,6 +166,71 @@ describe('W2 vehicle attachments', () => {
   it('never swings or spins a standard car', () => {
     const state = rideThrough(VehicleKind.Standard, 40);
     expect([state.swing, state.spinRate]).toEqual([0, 0]);
+  });
+});
+
+describe('free-moving coaster and water cars', () => {
+  function runTurn(type: RideType, ticks: number, bankSinQ8 = 0, curvature = 3, speed = 2048) {
+    const w = world();
+    const numSegments = 50;
+    const lateral = new Int16Array(numSegments);
+    lateral.fill(curvature, 2, 8);
+    const banks = new Int16Array(numSegments);
+    banks.fill(bankSinQ8, 2, 8);
+    const bankCosines = new Int16Array(numSegments).fill(256);
+    if (bankSinQ8 !== 0) bankCosines.fill(200, 2, 8);
+    const tracks = new VehicleTrackRegistry([
+      createVehicleTrack({
+        rideId: 0,
+        points: Int32Array.from(line(numSegments, 16)),
+        segmentFlags: new Uint16Array(numSegments),
+        lateralCurvatureQ8: lateral,
+        bankSinQ8: banks,
+        bankCosQ8: bankCosines,
+        vehicle: RIDE_CATALOG[type].trackRules?.vehicle,
+      }),
+    ]);
+    w.vehicleTracks = tracks;
+    const slot = spawnTrain(w, {
+      rideId: 0,
+      state: VehicleState.Testing,
+      speed,
+      mass: 3600,
+      carCount: 2,
+    });
+    steps(w, tracks, ticks);
+    const poses: SnapshotLayer = { data: new Int32Array(2 * CAR_ROW), count: 0 };
+    writeCarPoses(w, poses);
+    const headings = [decodeCarPose(poses.data[3]).heading, decodeCarPose(poses.data[7]).heading];
+    return { train: getTrainState(w, slot), poses, headings };
+  }
+
+  it('slides a sled outwards and derails an overspeed sled on a flat turn before the banked one', () => {
+    const modest = runTurn(RideType.AlpineSled, 14, 0, 1);
+    expect(modest.poses.data[1]).toBeLessThan(0);
+    expect(modest.poses.data[1]).toBeGreaterThanOrEqual(-28);
+    const flat = runTurn(RideType.AlpineSled, 12, 0, 1, 3200);
+    const banked = runTurn(RideType.AlpineSled, 12, 160, 1, 3200);
+    expect(flat.train.state).toBe(VehicleState.Crashed);
+    expect(banked.train.state).toBe(VehicleState.Testing);
+  });
+
+  it('gives two tubs separate headings and rates a spinning run higher than the same forces on rigid cars', () => {
+    const tub = runTurn(RideType.WhirlpoolTubs, 18);
+    expect(tub.headings[0]).not.toBe(tub.headings[1]);
+    const spinning = runTurn(RideType.WhirlpoolTubs, 170).train;
+    const rigid = runTurn(RideType.BoardwalkDipper, 170).train;
+    expect(rigid.state).toBe(VehicleState.TestComplete);
+    expect(spinning.state).toBe(VehicleState.TestComplete);
+    expect(spinning.excitement).toBeGreaterThan(rigid.excitement);
+    expect(spinning.intensity).toBeGreaterThan(rigid.intensity);
+  });
+
+  it('lets rafts keep rotating while dinghies straighten out after a turn', () => {
+    const raft = runTurn(RideType.MeadowRafts, 42).train;
+    const dinghy = runTurn(RideType.SpiralCreekDinghies, 42).train;
+    expect(raft.spin).not.toBe(dinghy.spin);
+    expect(Math.abs(raft.spinRate)).toBeGreaterThan(Math.abs(dinghy.spinRate));
   });
 });
 

@@ -609,7 +609,7 @@ export class CoasterPanel {
   }
 
   /** Sends the create command for the selected ride type; selects the new ride on success. */
-  createRideAt(x: number, y: number, dir = 0, towerHeight?: number): string {
+  createRideAt(x: number, y: number, dir = 0, towerHeight?: number, mazeSize?: number): string {
     const def = RIDE_CATALOG[this.rideType];
     this.hover = [x, y];
     this.awaitingCreate = !this.actions.sharedPark?.();
@@ -620,6 +620,7 @@ export class CoasterPanel {
       y,
       dir,
       ...(towerHeight === undefined ? {} : { towerHeight }),
+      ...(mazeSize === undefined ? {} : { mazeSize }),
     });
     return `Building ${def.name} at ${x}, ${y}…`;
   }

@@ -32,6 +32,7 @@ export type Command =
       y: number;
       dir?: number;
       towerHeight?: number;
+      mazeSize?: number;
     }
   | MapCommand
   | RideCommand

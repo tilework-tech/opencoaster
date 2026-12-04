@@ -2,9 +2,9 @@
 
 exports[`W3 coaster construction > Alpine Sled builds and tests a circuit that survives a save round trip 1`] = `
 [
-  492,
-  373,
-  140,
+  514,
+  400,
+  151,
 ]
 `;
 
@@ -66,8 +66,8 @@ exports[`W3 coaster construction > Timber Switchback builds and tests a circuit 
 
 exports[`W3 coaster construction > Whirlpool Tubs builds and tests a circuit that survives a save round trip 1`] = `
 [
-  439,
-  294,
-  169,
+  526,
+  385,
+  218,
 ]
 `;

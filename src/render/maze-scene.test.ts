@@ -58,6 +58,21 @@ describe('Hedge Maze drawing', () => {
     expect(walkers(scene)).toHaveLength(0);
   });
 
+  it('draws a larger maze and walks through the column outside the legacy footprint', () => {
+    const scene = new RideCellScene();
+    const snapshot = mazeSnapshot(RideState.Open, RidePhase.Running, 500);
+    snapshot.rideInfo[RideInfo.MazeSize] = 8;
+    snapshot.rideInfo[RideInfo.EntranceX] = 14;
+    snapshot.rideInfo[RideInfo.EntranceY] = 15;
+    snapshot.rideInfo[RideInfo.ExitX] = 14;
+    snapshot.rideInfo[RideInfo.ExitY] = 6;
+    scene.build(snapshot, mapWith([]), 0);
+    const floor = scene.items.slice(0, scene.length).filter((item) => item.key.includes('/cell-'));
+    expect(floor).toHaveLength(64);
+    expect(walkers(scene).length).toBeGreaterThan(0);
+    for (const item of walkers(scene)) expect(item.x / TILE_UNITS).toBeCloseTo(14.5, 5);
+  });
+
   it('walks guests from the entrance side towards the exit through an open maze', () => {
     const start = new RideCellScene();
     start.build(mazeSnapshot(RideState.Open, RidePhase.Running, 100), mapWith([]), 0);

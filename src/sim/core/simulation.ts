@@ -121,6 +121,7 @@ function applyCreateRide(
   y: number,
   dir: number,
   towerHeight = DEFAULT_TOWER_HEIGHT,
+  mazeSize?: number,
 ): void {
   const report = (code: RideResult, rideId = -1): void =>
     reportFeedback(
@@ -142,10 +143,10 @@ function applyCreateRide(
   if (rideTypeForbidden(w, type)) return report(RideResult.RideTypeForbidden);
   if (!isUnlocked(w, type)) return report(RideResult.ResearchRequired);
   if (w.economy.cash < cost) return report(RideResult.InsufficientFunds);
-  const placement = validateRidePlacement(w, type, x, y, dir & 3, towerHeight);
+  const placement = validateRidePlacement(w, type, x, y, dir & 3, towerHeight, mazeSize);
   if (placement !== RideResult.Ok) return report(placement);
 
-  const rideId = createRide(w, type, x, y, dir & 3, towerHeight);
+  const rideId = createRide(w, type, x, y, dir & 3, towerHeight, mazeSize);
   if (rideId < 0) return report(RideResult.Blocked);
   if (isShopCategory(definition.category)) setRideOpen(w, rideId, true);
   charge(w, LedgerCategory.RideConstruction, cost);
@@ -260,7 +261,7 @@ export class Simulation {
         setFlowerBed(w, c.x, c.y, c.enabled);
         break;
       case 'createRide':
-        applyCreateRide(w, c.rideType, c.x, c.y, c.dir ?? 0, c.towerHeight);
+        applyCreateRide(w, c.rideType, c.x, c.y, c.dir ?? 0, c.towerHeight, c.mazeSize);
         break;
       case 'placeRideEntrance':
       case 'placeRideExit':

@@ -7,6 +7,7 @@ import { RideMode } from './ride-modes';
 import { rideMusicEffect } from './ride-music';
 import { MAX_RATING } from '../vehicles/vehicle-ratings';
 import { RELIABILITY_MAX, isRideInspectionDueAt } from './ride-maintenance';
+import { DEFAULT_MAZE_SIZE, isValidMazeSize } from './maze-size';
 import { occupanciesAboveCap, rideBaseLevel, rideFootprintTiles } from './ride-footprint';
 import { syncStallFront } from './stall-front';
 import { inferBoardingFronts } from './boarding-front';
@@ -128,9 +129,11 @@ export function createRide(
   y: number,
   dir = 0,
   towerHeight = DEFAULT_TOWER_HEIGHT,
+  mazeSize = DEFAULT_MAZE_SIZE,
 ): number {
   const definition = RIDE_CATALOG[type];
   if (!definition || !world.map.inBounds(x, y)) return -1;
+  if (type === RideTypeId.Maze && !isValidMazeSize(mazeSize)) return -1;
   const slot = world.rides.spawn();
   if (slot < 0) return -1;
 
@@ -166,6 +169,7 @@ export function createRide(
   ride.entranceY[slot] = y;
   if (isShopCategory(definition.category)) syncStallFront(world, slot);
   if (type === RideTypeId.Maze) {
+    if (mazeSize !== DEFAULT_MAZE_SIZE) ride.mazeSize[slot] = mazeSize;
     syncMazePerimeter(world, slot);
     refreshMaze(world, slot);
   }
@@ -248,7 +252,13 @@ export function placeRideEntranceExit(
   }
   if (entrance.x === exit.x && entrance.y === exit.y) return false;
 
-  const tiles = rideFootprintTiles(definition, ride.rideX[slot], ride.rideY[slot], ride.dir[slot]);
+  const tiles = rideFootprintTiles(
+    definition,
+    ride.rideX[slot],
+    ride.rideY[slot],
+    ride.dir[slot],
+    ride.mazeSize[slot],
+  );
   const adjacentToFootprint = (position: TilePosition): boolean =>
     tiles.some(([x, y]) => Math.abs(position.x - x) + Math.abs(position.y - y) === 1) &&
     !tiles.some(([x, y]) => position.x === x && position.y === y);

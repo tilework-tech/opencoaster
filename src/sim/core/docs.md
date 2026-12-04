@@ -36,4 +36,6 @@ Path: @/src/sim/core
 - `setPersonPosition` returns a success boolean to its command handler, but the general `Command` boundary does not publish a person-movement result in `world.feedback`; the main-thread drop interaction validates the same destination constraints for immediate user feedback.
 - `coasterSystem` must stay right after `vehicleSystem`: it consumes train state the vehicle system just advanced.
 
+- `createRide` accepts a Hedge Maze size at build time. The worker validates the chosen footprint and stores it with the ride.
+
 Created and maintained by Nori.

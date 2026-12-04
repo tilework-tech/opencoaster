@@ -2964,6 +2964,7 @@ export class WebGL2Renderer implements Renderer {
             snapshot.rideInfo[o + RideInfo.Dir],
             x,
             y,
+            snapshot.rideInfo[o + RideInfo.MazeSize],
           );
           this.append(
             centerX,

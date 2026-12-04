@@ -10,4 +10,8 @@ export const enum VehicleKind {
   Spinning = 3,
   /** Riders lie along the car: on their backs on upright track, face down when it is upside down. */
   Flying = 4,
+  Bobsled = 5,
+  Tub = 6,
+  Dinghy = 7,
+  Raft = 8,
 }
