@@ -63,6 +63,7 @@ import {
   rideSpriteKey,
   facilitySpriteKey,
   LITTER_SPRITE_SIZE,
+  RIDE_HUT_SPRITE_BOUNDS,
   rideHutFacingForFootprint,
   rideHutSpriteKey,
   waterFrameIndex,
@@ -1771,7 +1772,7 @@ export class Canvas2DRenderer implements Renderer {
             : map.heights[y * map.width + x]! * Z_STEP;
         this.enqueue(map, cam, worldX, worldY, z, () => {
           this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);
-          if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, 24)) return;
+          if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, RIDE_HUT_SPRITE_BOUNDS.y)) return;
           const facing = rideHutFacingForFootprint(
             type,
             snapshot.rideInfo[o + RideInfo.RideX]!,

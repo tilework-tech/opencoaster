@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
 import {
   facilitySpriteKey,
+  RIDE_HUT_SPRITE_BOUNDS,
   placedSceneryKey,
   rideSpriteName,
   sceneryDrawZ,
@@ -493,11 +494,10 @@ describe('generated sprite catalogue', () => {
             const sprite = sprites.get(key);
             expect(sprite, key).toBeDefined();
             const frame = alignFrames(sprite!.frames)[0];
-            // Tile art is rendered at 64 px per tile; huts should read as guest-height x2.
             expect(frame.width, key).toBeGreaterThanOrEqual(40);
-            expect(frame.width, key).toBeLessThanOrEqual(56);
-            expect(frame.height, key).toBeGreaterThanOrEqual(32);
-            expect(frame.height, key).toBeLessThanOrEqual(40);
+            expect(frame.width / 2, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.x);
+            expect(frame.anchor.y, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.y);
+            expect(frame.height - frame.anchor.y, key).toBeLessThanOrEqual(16);
           }
   });
 
@@ -761,25 +761,18 @@ describe('generated sprite catalogue', () => {
           }
   });
 
-  it('keeps the water pattern to a few low-contrast ripple shades', () => {
-    const water = sprites.get('water/surface')!;
-    for (const frame of water.frames) {
-      const used = new Set(frame.pixels);
-      expect(used.size).toBeLessThanOrEqual(3);
-    }
-
-    const colors = [...new Set(sprites.get('water/surface')!.frames[0]!.pixels)].map(
-      (index) => PALETTE[index]!,
-    );
-    for (let first = 0; first < colors.length; first++) {
-      for (let second = first + 1; second < colors.length; second++) {
-        const distance = Math.hypot(
-          colors[first]![0] - colors[second]![0],
-          colors[first]![1] - colors[second]![1],
-          colors[first]![2] - colors[second]![2],
-        );
-        expect(distance).toBeLessThan(45);
-      }
+  it('keeps the water body low contrast underneath the specular ripples', () => {
+    const glints = worldRamp(ramp('foam'));
+    for (const frame of sprites.get('water/surface')!.frames) {
+      const base = [...new Set(frame.pixels)].filter((index) => !glints.includes(index));
+      expect(base.length).toBeGreaterThanOrEqual(3);
+      expect(base.length).toBeLessThanOrEqual(5);
+      for (const a of base)
+        for (const b of base) {
+          const [r1, g1, b1] = PALETTE[a];
+          const [r2, g2, b2] = PALETTE[b];
+          expect(Math.hypot(r1 - r2, g1 - g2, b1 - b2)).toBeLessThan(45);
+        }
     }
   });
 });

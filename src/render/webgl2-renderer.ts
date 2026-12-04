@@ -126,6 +126,7 @@ import {
   rideSpriteKey,
   facilitySpriteKey,
   LITTER_SPRITE_SIZE,
+  RIDE_HUT_SPRITE_BOUNDS,
   rideHutFacingForFootprint,
   rideHutSpriteKey,
   spriteViewName,
@@ -2956,8 +2957,8 @@ export class WebGL2Renderer implements Renderer {
             camera,
             viewportWidth,
             viewportHeight,
-            10,
-            14,
+            RIDE_HUT_SPRITE_BOUNDS.x,
+            RIDE_HUT_SPRITE_BOUNDS.y,
           )
         ) {
           const facing = rideHutFacingForFootprint(
