@@ -12,7 +12,7 @@ import type { Tile } from './footprints';
 const MAP_SIZE = 64;
 
 /** Ground height level of the Starter Park around its build area. */
-export const STARTER_GROUND_LEVEL = 2;
+export const STARTER_GROUND_LEVEL = 4;
 
 /** A decoded screenshot: raw RGBA pixels in device pixels. */
 export interface Shot {

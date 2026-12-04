@@ -1,18 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { RIDE_CATALOG } from '../../src/sim/rides/ride-types';
 import type { RideType } from '../../src/sim/rides/ride-types';
-import { World } from '../../src/sim/core/world';
-import { parseScenarioFile } from '../../src/sim/scenario/scenario-file';
-import { prepareScenario } from '../../src/sim/scenario/scenario-layout';
 import { serialize } from '../../src/save/save';
 import { rideFootprintTiles } from '../../src/sim/rides/ride-footprint';
-import { tilePickPoint } from './shots';
-
-export { tilePickPoint as tileScreenPoint };
+import { createStarterWorld, tileScreenPoint as projectTileCenter } from '../footpath-helpers';
 
 export type Tile = readonly [x: number, y: number];
 
@@ -96,11 +90,7 @@ export async function screenshot(page: Page, testInfo: TestInfo, name: string): 
   await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
-const starterScenario = parseScenarioFile(
-  JSON.parse(
-    readFileSync(new URL('../../src/sim/scenario/scenarios/starter.json', import.meta.url), 'utf8'),
-  ),
-);
+const starterWorld = createStarterWorld();
 
 /** Imports a fresh Starter Park save in which the given ride types are already researched. */
 export async function unlockRides(
@@ -109,12 +99,7 @@ export async function unlockRides(
   types: readonly number[],
   mobile = false,
 ): Promise<void> {
-  const world = new World({
-    seed: starterScenario.seed,
-    width: starterScenario.mapWidth,
-    height: starterScenario.mapHeight,
-  });
-  prepareScenario(world, starterScenario);
+  const world = createStarterWorld();
   for (const type of types) world.research.unlocked.add(type);
   const savePath = testInfo.outputPath('starter-unlocked.park');
   await mkdir(dirname(savePath), { recursive: true });
@@ -181,6 +166,12 @@ export async function centerMapOnTile(page: Page, [x, y]: Tile, mobile = false):
   await page.getByRole('button', { name: 'Close Map' }).click();
 }
 
+/** Screen position of a Starter Park tile using its terrain height and the live camera. */
+export async function tileScreenPoint(page: Page, [x, y]: Tile): Promise<{ x: number; y: number }> {
+  const [screenX, screenY] = await projectTileCenter(page, starterWorld, { x, y });
+  return { x: screenX, y: screenY };
+}
+
 /**
  * Clicks a tile and checks the tool status names the tile that was hit. Re-centres the camera on
  * {@link MAP_CENTER} first unless `recenter` is false.
@@ -192,7 +183,7 @@ export async function clickTile(
   recenter = true,
 ): Promise<void> {
   if (recenter) await centerMapOnTile(page, MAP_CENTER, mobile);
-  const point = await tilePickPoint(page, tile);
+  const point = await tileScreenPoint(page, tile);
   await page.mouse.click(point.x, point.y);
   // Footpath laying answers after the sim previews it, so wait for the status to name this tile.
   await expect

@@ -35,7 +35,7 @@ const SITE_BOTTOM = 43;
 /** Row of footpath running east-west just south of the footprints, joined to the park entrance. */
 const STREET_Y = 44;
 /** Column of the existing park path the street joins. */
-const PARK_PATH_X = 26;
+const PARK_PATH_X = 31;
 
 /** Pixels around a footprint's centre that always contain the ride's ground and sprite. */
 const VIEW_BOX = { left: 230, right: 230, up: 250, down: 110 } as const;
@@ -71,8 +71,8 @@ const CANVAS2D_RIDES = ['twist', 'swinging-ship', 'observation-tower'];
 /**
  * Where a ride is built and which tiles it is reached from. Its footprint's southwest corner sits
  * on (SITE_LEFT, SITE_BOTTOM). The entrance is the tile west of that corner and the exit the tile
- * east of the footprint's southeast corner; both are paved and joined by a street one row south
- * to the park's own path. That ground is flat, which footpaths and boarding tiles require.
+ * east of the footprint's southeast corner. A spur in front of each joins the street one row
+ * south to the park's own path. That ground is flat, which footpaths and boarding tiles require.
  */
 function siteFor(type: number, dir: number) {
   const around = footprintTiles(type, [0, 0], dir);
@@ -83,11 +83,13 @@ function siteFor(type: number, dir: number) {
   const right = SITE_LEFT + (maxX - minX);
   const entrance: Tile = [SITE_LEFT - 1, SITE_BOTTOM];
   const exit: Tile = [right + 1, SITE_BOTTOM];
-  const streetFrom = Math.min(entrance[0], PARK_PATH_X);
-  const streetTo = Math.max(exit[0], PARK_PATH_X);
+  const entranceApproach: Tile = [entrance[0] - 1, SITE_BOTTOM];
+  const exitApproach: Tile = [exit[0] + 1, SITE_BOTTOM];
+  const streetFrom = Math.min(entranceApproach[0], PARK_PATH_X);
+  const streetTo = Math.max(exitApproach[0], PARK_PATH_X);
   const street: Tile[] = [];
   for (let x = streetFrom; x <= streetTo; x++) if (x !== PARK_PATH_X) street.push([x, STREET_Y]);
-  return { anchor, entrance, exit, paths: [...street, entrance, exit] };
+  return { anchor, entrance, exit, paths: [...street, entranceApproach, exitApproach] };
 }
 
 /** Centre of the tiles' bounding rectangle, in continuous tile units. */

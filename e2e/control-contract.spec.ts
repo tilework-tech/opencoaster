@@ -3,7 +3,8 @@ import type { Locator, Page } from './support/test';
 import { createTestContext } from './support/test-contexts';
 import { readFileSync } from 'node:fs';
 import { pickTile, project } from '../src/render/projection';
-import { ElementType } from '../src/sim/map/tile-map';
+import { ElementType, OWNED } from '../src/sim/map/tile-map';
+import type { Camera, MapData } from '../src/render/renderer';
 import { TILE_UNITS, Z_STEP } from '../src/sim/core/constants';
 import { World } from '../src/sim/core/world';
 import { deserialize } from '../src/save/save';
@@ -219,7 +220,7 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await expect.poll(async () => Number(await control.inputValue())).not.toBe(old);
     } else if ((await control.evaluate((node) => node.tagName)) === 'SELECT') {
       const values = await control
-        .locator('option')
+        .locator('option:enabled')
         .evaluateAll((nodes) => nodes.map((node) => (node as HTMLOptionElement).value));
       const next = values.find((value) => value !== item.value);
       if (!next) continue;
@@ -357,7 +358,9 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
         if (JSON.stringify(await state()) === JSON.stringify(before)) {
           const alternative = group.locator('button[aria-pressed="false"]').first();
           await expect(alternative).toBeVisible();
-          const alternativeLabel = (await alternative.innerText()).trim();
+          const alternativeLabel =
+            (await alternative.getAttribute('aria-label')) ??
+            (await alternative.innerText()).trim();
           if (mobile) await alternative.tap({ timeout: 5_000 });
           else await alternative.click({ timeout: 5_000 });
           await expect(
@@ -370,26 +373,89 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label === 'Rotate scenery piece') {
+      await pane.getByRole('combobox', { name: 'Scenery theme' }).selectOption('');
       await pane.getByRole('button', { name: 'Fences and walls', exact: true }).click();
       await pane.getByRole('button', { name: 'Wooden fence, $0.60', exact: true }).click();
-      const target = await page.evaluate(() => {
-        const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
-        const rect = canvas.getBoundingClientRect();
-        for (let y = rect.top + 8; y < rect.bottom; y += 12) {
-          for (let x = rect.left + 8; x < rect.right; x += 12) {
-            if (document.elementFromPoint(x, y) === canvas) return { x, y };
+      const target = await page.evaluate(
+        async ({ owned, tileUnits, zStep }) => {
+          const modulePath = '/src/render/projection.ts';
+          const { project } = await import(/* @vite-ignore */ modulePath);
+          const { __camera: camera, __sim: sim } = window as unknown as {
+            __camera: Camera;
+            __sim: { map: MapData };
+          };
+          const map = sim.map;
+          const tile = map.heights.findIndex(
+            (height, index) =>
+              ((map.ownership?.[index] ?? 0) & owned) !== 0 &&
+              (map.waterLevel?.[index] ?? 0) <= height &&
+              map.slope[index] === 0,
+          );
+          if (tile < 0) return null;
+          const point = new Float64Array(2);
+          project(
+            ((tile % map.width) + 0.5) * tileUnits,
+            (Math.floor(tile / map.width) + 0.5) * tileUnits,
+            map.heights[tile]! * zStep,
+            map.width,
+            map.height,
+            camera.rotation,
+            point,
+          );
+          const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
+          const rect = canvas.getBoundingClientRect();
+          for (const row of [0.5, 0.4, 0.3, 0.2, 0.6]) {
+            for (const column of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+              const dx = rect.width * column;
+              const dy = rect.height * row;
+              const x = rect.left + dx;
+              const y = rect.top + dy;
+              if (document.elementFromPoint(x, y) !== canvas) continue;
+              const previous = { x: camera.x, y: camera.y };
+              camera.x = point[0]! - (dx - rect.width / 2) / camera.zoom;
+              camera.y = point[1]! - (dy - rect.height / 2) / camera.zoom;
+              return { x, y, previous };
+            }
           }
-        }
-        return null;
-      });
-      expect(target, 'a visible map point is available for the scenery preview').not.toBeNull();
-      await page.mouse.move(target!.x, target!.y);
-      const canvas = page.locator('#game');
-      const before = await canvas.screenshot();
-      if (mobile) await control.tap({ timeout: 5_000 });
-      else await control.click({ timeout: 5_000 });
-      await page.mouse.move(target!.x, target!.y);
-      await expect.poll(async () => !(await canvas.screenshot()).equals(before)).toBe(true);
+          return null;
+        },
+        { owned: OWNED, tileUnits: TILE_UNITS, zStep: Z_STEP },
+      );
+      if (!target) throw new Error('No visible owned tile for the scenery preview');
+      const rotate = pane.getByRole('button', { name: 'Rotate scenery piece', exact: true });
+      const preview = page.locator('.placement-label');
+      const turn = async () => {
+        if (mobile) await rotate.tap({ timeout: 5_000 });
+        else await rotate.click({ timeout: 5_000 });
+        await page.mouse.move(target.x, target.y);
+        await expect(preview).toBeVisible();
+      };
+      const clip = { x: target.x - 48, y: target.y - 48, width: 96, height: 96 };
+      const capture = () =>
+        page.screenshot({ clip, style: '.placement-label { visibility: hidden !important; }' });
+      await rotate.hover();
+      await expect(preview).toBeHidden();
+      const empty = await capture();
+      await turn();
+      await expect
+        .poll(async () => !(await capture()).equals(empty), { timeout: 15_000 })
+        .toBe(true);
+      const before = await capture();
+      await turn();
+      await expect
+        .poll(
+          async () => {
+            const after = await capture();
+            return !after.equals(before) && !after.equals(empty);
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+      await page.evaluate(({ x, y }) => {
+        const camera = (window as unknown as { __camera: Camera }).__camera;
+        camera.x = x;
+        camera.y = y;
+      }, target.previous);
     } else if (item.label === 'Land rights') {
       await clickAndObserve(page, control, mobile);
       const rights = page.locator('.ui-window[data-panel="land-rights"]');
@@ -405,6 +471,11 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await expect(page.locator('.tool-status')).toHaveText(
         'Click a tile to set the cursor first.',
       );
+    } else if (ownerPanel === 'ride-select' && (await control.getAttribute('data-ride-type'))) {
+      const rideName = await control.locator('.ride-card-name').innerText();
+      if (mobile) await control.tap({ timeout: 10_000 });
+      else await control.press('Enter', { timeout: 10_000 });
+      await expect(page.locator('.tool-status')).toContainText(`${rideName} selected.`);
     } else {
       const existingDetailWindows = await page
         .locator('.ui-window:visible')
@@ -431,7 +502,8 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
           .catch(() => '');
         if (clickWasBlocked && unavailableReason) continue;
         if ((await control.count()) === 0) continue;
-        throw new Error(`Control did not produce an observable effect: ${item.key}`, {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Control did not produce an observable effect: ${item.key}\n${reason}`, {
           cause: error,
         });
       } finally {
