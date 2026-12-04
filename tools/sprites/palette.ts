@@ -29,6 +29,7 @@ const RAMPS: Record<string, readonly string[]> = {
   'animal-gold': ['#694024', '#976237', '#c59152', '#e3b56f', '#f6d692'],
   'animal-chestnut': ['#382421', '#59392d', '#805137', '#a96f47', '#cf955c'],
   'animal-slate': ['#242633', '#3c4252', '#596374', '#7f8999', '#a7b0ba'],
+  signal: ['#154a59', '#166d80', '#1398a9', '#39cfda', '#79fff2'],
   'animal-ivory': ['#988378', '#b6a698', '#d8c9b6', '#eee2ce', '#fff3de'],
 };
 

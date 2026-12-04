@@ -95,10 +95,10 @@ const zones: readonly Zone[] = [
 function showcasePark() {
   const world = flatWorld(64);
   const { map } = world;
-  map.surface.fill(LandMaterial.Meadow);
+  map.terrain.fill(LandMaterial.Meadow);
   for (const { x, y, ground, path, slug, pieces } of zones) {
     for (let dx = 0; dx < 8; dx++)
-      for (let dy = 0; dy < 8; dy++) map.surface[map.index(x + dx, y + dy)] = ground;
+      for (let dy = 0; dy < 8; dy++) map.terrain[map.index(x + dx, y + dy)] = ground;
     for (let offset = 0; offset < 8; offset++) {
       expect(placePath(map, { x: x + offset, y: y + 7, style: path })).toBe(true);
       if (offset !== 7) expect(placePath(map, { x: x + 7, y: y + offset, style: path })).toBe(true);
@@ -174,7 +174,11 @@ test.describe('on a phone', () => {
 for (const renderer of ['WebGL2', 'Canvas2D']) {
   test(`@art-review the three scenery courtyards in ${renderer}`, async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.addInitScript(() => {
+      localStorage.setItem('opencoaster-option-gridlines', 'false');
+      localStorage.setItem('opencoaster-option-reduce-resolution-when-slow', 'false');
+    });
     if (renderer === 'Canvas2D') await forceCanvas2D(page);
     await openSandbox(page);
     await expect(page.locator('.hud')).toContainText(renderer);
@@ -237,7 +241,13 @@ for (const renderer of ['WebGL2', 'Canvas2D']) {
         }),
       )
       .toBe(true);
-    await centerCameraOn(page, world, { x: 27, y: 37 }, 1);
+    await expect(themes.getByRole('button', { name: 'General', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(themes.getByRole('button', { name: 'Wonderland', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await centerCameraOn(page, world, { x: 29, y: 35 }, 1);
     await capture('picker');
   });
 }

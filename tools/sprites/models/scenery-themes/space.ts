@@ -1,4 +1,14 @@
-import { beam, box, cylinder, mapMesh, polygon, rotateX, rotateY, rotateZ } from '../../mesh';
+import {
+  beam,
+  box,
+  cylinder,
+  mapMesh,
+  polygon,
+  rotateX,
+  rotateY,
+  rotateZ,
+  translateMesh,
+} from '../../mesh';
 import type { Mesh, Vec3 } from '../../mesh';
 import { edge, ellipsoid, glow, line, paint, square, turn } from './landmark-mesh';
 
@@ -8,10 +18,11 @@ const hull = paint('white');
 const marking = paint('red', 1);
 const hazard = paint('yellow', 1);
 const orange = paint('orange', 1);
-const cyan = glow('foam');
+const cyan = glow('signal');
 const blue = paint('blue', 1);
 const violet = paint('purple');
 const quartz = paint('foam', 1);
+const ionGlass = paint('signal', 1);
 const glass = paint('glass', 1);
 
 function launchpad(): Mesh {
@@ -26,6 +37,22 @@ function launchpad(): Mesh {
     ],
     marking,
   );
+  const serviceTower: Mesh = [
+    ...[-0.35, 0.04].flatMap((x) =>
+      [-0.32, -0.02].flatMap((y) => beam([x, y, 0.1], [x, y, 2.72], 0.045, alloy)),
+    ),
+    ...Array.from({ length: 6 }, (_, level) => {
+      const base = 0.12 + level * 0.43;
+      return [
+        ...beam([-0.35, -0.32, base], [0.04, -0.32, base], 0.04, gunmetal),
+        ...beam([-0.35, -0.32, base], [0.04, -0.32, base + 0.42], 0.036, orange),
+        ...beam([-0.35, -0.02, base], [0.04, -0.02, base + 0.42], 0.036, alloy),
+      ];
+    }).flat(),
+    ...box([-0.36, -0.32, 2.77], [0.51, 0.095, 2.84], alloy),
+    ...beam([-0.36, -0.31, 2.906], [0.51, -0.31, 2.906], 0.024, orange),
+    ...beam([0.51, -0.31, 2.906], [0.51, 0.095, 2.906], 0.024, orange),
+  ];
   return [
     ...box([-0.45, -0.45, 0], [1.45, 1.45, 0.1], gunmetal),
     ...square(bodyX, bodyY, 0.1, 0.2, 0.62, 0.54, alloy),
@@ -53,18 +80,7 @@ function launchpad(): Mesh {
     ),
     ...ellipsoid([bodyX + 0.242, bodyY, 2.39], [0.053, 0.095, 0.115], glass),
     ...ellipsoid([bodyX + 0.27, bodyY + 0.018, 2.42], [0.027, 0.043, 0.047], cyan, 8),
-    ...[-0.35, 0.04].flatMap((x) =>
-      [-0.32, -0.02].flatMap((y) => beam([x, y, 0.1], [x, y, 2.72], 0.045, alloy)),
-    ),
-    ...Array.from({ length: 6 }, (_, level) => {
-      const base = 0.12 + level * 0.43;
-      return [
-        ...beam([-0.35, -0.32, base], [0.04, -0.32, base], 0.04, gunmetal),
-        ...beam([-0.35, -0.32, base], [0.04, -0.32, base + 0.42], 0.036, orange),
-        ...beam([-0.35, -0.02, base], [0.04, -0.02, base + 0.42], 0.036, alloy),
-      ];
-    }).flat(),
-    ...box([-0.36, -0.32, 2.77], [0.53, 0.34, 2.84], alloy),
+    ...translateMesh(serviceTower, 0, 0.72, 0),
     ...[-0.33, -0.06, 0.23, 0.5].flatMap((x) =>
       box([x, 1.33, 0.101], [x + 0.12, 1.43, 0.113], hazard),
     ),
@@ -239,7 +255,7 @@ function crystal(x: number, y: number, radius: number, height: number, lean: num
     0,
     [
       [0.06, radius * 0.78, blue],
-      [height * 0.8, radius, quartz],
+      [height * 0.8, radius, ionGlass],
       [height, 0, cyan],
     ],
     5,

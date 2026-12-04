@@ -328,6 +328,9 @@
   font-size: 13px;
   box-shadow: 3px 4px 0 #0007;
 }
+.ui-window:has(.scenery-pane.active > .scenery-themes) {
+  --window-min-space: 500px;
+}
 .ui-window[data-panel='staff'] {
   --window-min-space: 300px;
 }
@@ -824,6 +827,10 @@
 }
 
 .scenery-themes {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  background: var(--body);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
