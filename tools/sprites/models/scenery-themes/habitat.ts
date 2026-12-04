@@ -109,6 +109,52 @@ function timberDen(): Mesh {
   ];
 }
 
+function playBall(): Mesh {
+  const red = material(ramp('red'));
+  const radii = [0.055, 0.125, 0.165, 0.17, 0.154, 0.111, 0.03];
+  return radii
+    .slice(1)
+    .flatMap((radius, i) =>
+      cylinder(0, 0, i * 0.052, (i + 1) * 0.052, radii[i]!, radius, 12, i === 3 ? sand : red),
+    );
+}
+
+function climbingFrame(): Mesh {
+  const mesh: Mesh = [
+    ...box([-0.36, -0.29, 0.8], [0.36, 0.29, 0.88], timber),
+    ...beam([-0.34, -0.28, 0.3], [0.34, -0.28, 0.8], 0.065, wood),
+  ];
+  for (const x of [-0.31, 0.31])
+    for (const y of [-0.26, 0.26]) mesh.push(...cylinder(x, y, 0, 0.97, 0.049, 0.044, 6, wood));
+  for (const z of [0.2, 0.4, 0.6])
+    mesh.push(...beam([0.31, -0.26, z], [0.31, 0.26, z], 0.06, timber));
+  return mesh;
+}
+
+function scratchingPost(): Mesh {
+  const mesh: Mesh = [
+    ...box([-0.23, -0.23, 0], [0.23, 0.23, 0.07], timber),
+    ...cylinder(0, 0, 0.07, 0.72, 0.083, 0.081, 8, wood),
+    ...cylinder(0, 0, 0.69, 0.76, 0.12, 0.115, 8, timber),
+  ];
+  for (let z = 0.15; z < 0.65; z += 0.043)
+    mesh.push(...cylinder(0, 0, z, z + 0.031, 0.102, 0.098, 8, sand));
+  return mesh;
+}
+
+function wallowingTrough(): Mesh {
+  return [
+    ...box([-0.38, -0.25, 0], [0.38, 0.25, 0.11], stone),
+    ...box([-0.31, -0.18, 0.11], [0.31, 0.18, 0.145], teal),
+    ...box([-0.38, -0.25, 0.11], [0.38, -0.18, 0.2], stone),
+    ...box([-0.38, 0.18, 0.11], [0.38, 0.25, 0.2], stone),
+    ...box([-0.38, -0.18, 0.11], [-0.31, 0.18, 0.2], stone),
+    ...box([0.31, -0.18, 0.11], [0.38, 0.18, 0.2], stone),
+    ...box([-0.2, -0.02, 0.144], [-0.03, -0.003, 0.15], canvas),
+    ...box([0.04, 0.08, 0.144], [0.23, 0.096, 0.15], canvas),
+  ];
+}
+
 export const HABITAT_MODELS: Readonly<Record<string, () => Mesh>> = {
   'savanna-acacia': savannaAcacia,
   'broadleaf-fern': () => rosette(9, 0.41, 0.47, leaf),
@@ -126,6 +172,10 @@ export const HABITAT_MODELS: Readonly<Record<string, () => Mesh>> = {
   ],
   'shade-canopy': shadeCanopy,
   'timber-den': timberDen,
+  'play-ball': playBall,
+  'climbing-frame': climbingFrame,
+  'scratching-post': scratchingPost,
+  'wallowing-trough': wallowingTrough,
   'exhibit-feeder': () => [
     ...box([-0.29, -0.12, 0], [-0.22, 0.12, 0.21], wood),
     ...box([0.22, -0.12, 0], [0.29, 0.12, 0.21], wood),

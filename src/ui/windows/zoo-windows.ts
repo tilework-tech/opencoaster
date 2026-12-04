@@ -5,6 +5,8 @@ import { FeedbackDomain } from '../../sim/core/feedback';
 import { ZooResult } from '../../sim/zoo/action';
 import { AnimalResult } from '../../sim/zoo/animal-actions';
 import { TERRAIN_MATERIALS } from '../../sim/map/styles';
+import { AnimalPoseState } from '../../sim/zoo/animal-presentation';
+import { animalState } from '../../render/animal-art';
 import { AnimalFlag } from '../../sim/zoo/animal-store';
 import { BARRIER_CATALOG } from '../../sim/zoo/barriers';
 import type { BarrierIssue } from '../../sim/zoo/barriers';
@@ -13,6 +15,7 @@ import { Biome, scoreHabitat } from '../../sim/zoo/habitat';
 import type { HabitatBand, HabitatComposition, HabitatRequirements } from '../../sim/zoo/habitat';
 import type { ZooAction } from '../../sim/zoo/commands';
 import { AnimalInfo } from '../../worker/animal-snapshot';
+import { SNAPSHOT_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, gauge, setText, statRow } from '../dom';
 import { formatMoney } from '../format';
@@ -136,16 +139,18 @@ export function openZooTools(
     ['Enclose', 'Close a loop with barriers.'],
     ['Add a gate', 'Face a closed keeper gate onto a regular footpath.'],
     ['Buy an animal', 'Choose a species and its exhibit.'],
-    [
-      'Care for it',
-      'Match its biome, place a feeder from Scenery, and hire and assign a Zookeeper.',
-    ],
+    ['Care for it', 'Match its biome, add a feeder and enrichment, and assign a Zookeeper.'],
   ]) {
     const step = element('li');
     step.append(element('strong', undefined, label), document.createTextNode(` ${hint}`));
     steps.append(step);
   }
-  tools.append(...toolButtons);
+  const habitatFeatures = actionButton('Habitat features', () =>
+    ctx.openWindow('habitat-features'),
+  );
+  habitatFeatures.classList.add('build-action');
+  habitatFeatures.prepend(icon('scenery', 16));
+  tools.append(...toolButtons, habitatFeatures);
   pane.append(element('h3', 'zoo-heading', 'Build an exhibit'), steps, tools, controls);
   const barrier = picker(controls, 'Barrier type');
   const barrierChoices = BARRIER_CATALOG.map(
@@ -656,6 +661,10 @@ export function openExhibit(
                 target:
                   current.suitability === undefined ? 'Unavailable' : percent(current.suitability),
               },
+              {
+                label: 'Enrichment items',
+                target: current.composition?.enrichment.toString() ?? 'Unavailable',
+              },
               { label: 'Waste', target: current.waste?.toString() ?? 'Unavailable' },
               { label: 'Food stock', target: current.food?.toString() ?? 'Unavailable' },
               {
@@ -692,6 +701,14 @@ export function openExhibit(
     },
   };
 }
+
+const ANIMAL_ACTIVITIES = {
+  [AnimalPoseState.Idle]: 'Idle',
+  [AnimalPoseState.Walking]: 'Walking',
+  [AnimalPoseState.Eating]: 'Eating or drinking',
+  [AnimalPoseState.Sleeping]: 'Resting',
+  [AnimalPoseState.Playing]: 'Playing',
+} as const;
 
 const ANIMAL_METERS = [
   ['Happiness', AnimalInfo.Happiness],
@@ -769,7 +786,12 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
               ? 'Adult'
               : 'Unavailable';
       const exhibitId = detail(AnimalInfo.Exhibit);
+      const activity = animalState(snapshot.animals.data[slot * SNAPSHOT_STRIDE + 3]);
       renderRequirements(info, [
+        {
+          label: 'Activity',
+          target: ANIMAL_ACTIVITIES[activity as keyof typeof ANIMAL_ACTIVITIES] ?? 'Unknown',
+        },
         { label: 'Age', target: `${age} days` },
         { label: 'Condition', target: flags & AnimalFlag.Sick ? 'Sick' : 'No illness reported' },
         { label: 'Breeding', target: breeding },

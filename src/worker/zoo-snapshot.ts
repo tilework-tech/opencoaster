@@ -46,7 +46,11 @@ export interface ZooExhibitView {
 export interface ZooView {
   readonly species: readonly ZooSpecies[];
   readonly exhibits: readonly ZooExhibitView[];
-  readonly keepers: readonly { readonly id: number; readonly name: string }[];
+  readonly keepers: readonly {
+    readonly id: number;
+    readonly name: string;
+    readonly exhibitIds?: readonly number[];
+  }[];
   /** Map row-major, with zero reserved for land outside an exhibit. */
   readonly exhibitOf: Uint16Array;
   readonly geometryRevision?: number;
@@ -124,13 +128,14 @@ export function projectZoo(world: World): ZooView {
     residents.set(id, group);
   }
 
-  const keepers: Array<{ id: number; name: string }> = [];
+  const keepers: Array<ZooView['keepers'][number]> = [];
   const assignments = new Map<number, number[]>();
   for (let slot = 0; slot < staff.count; slot++) {
     if (staff.cols.kind[slot] !== StaffKind.Zookeeper) continue;
     const id = staff.slotToId[slot];
-    keepers.push({ id, name: world.staffNames.get(id) ?? `Zookeeper ${id + 1}` });
-    for (const exhibit of world.keepers.assignments.get(id) ?? []) {
+    const exhibitIds = world.keepers.assignments.get(id) ?? [];
+    keepers.push({ id, name: world.staffNames.get(id) ?? `Zookeeper ${id + 1}`, exhibitIds });
+    for (const exhibit of exhibitIds) {
       const keeperIds = assignments.get(exhibit) ?? [];
       keeperIds.push(id);
       assignments.set(exhibit, keeperIds);

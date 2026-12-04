@@ -69,6 +69,7 @@ export class ExhibitGrid implements PathGraph {
 
   hasResource(tile: number, role: HabitatRole): boolean {
     if (role === 'feeder' && this.index.foodAvailable) return this.index.foodAvailable(tile);
+    if (role === 'enrichment' && this.wet(tile)) return false;
     if (role === 'water') {
       if (this.wet(tile)) return true;
       for (let dir = 0; dir < 4; dir++) {

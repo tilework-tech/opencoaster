@@ -95,6 +95,7 @@ function drawThumbnail(canvas: HTMLCanvasElement, key: string): boolean {
 export function buildSceneryPicker(
   ctx: UiContext,
   pane: HTMLElement,
+  habitatOnly = false,
 ): { update(snapshot?: Snapshot | null): void } {
   pane.classList.add('scenery-pane');
   const groups = element('div', 'scenery-groups');
@@ -191,7 +192,13 @@ export function buildSceneryPicker(
       ctx.actions.setSceneryItem(-1);
       return;
     }
-    const entries = theme ? sceneryInTheme(theme.id) : sceneryInGroup(next);
+    const entries = habitatOnly
+      ? SCENERY_CATALOG.filter(
+          ({ habitat }) => habitat === 'enrichment' || habitat === 'feeder',
+        ).map((definition) => ({ index: definition.id, definition }))
+      : theme
+        ? sceneryInTheme(theme.id)
+        : sceneryInGroup(next);
     for (const entry of entries) {
       const card = element('button', 'ride-card scenery-card');
       card.type = 'button';
@@ -211,7 +218,10 @@ export function buildSceneryPicker(
         element('span', 'ride-card-name', entry.definition.name),
         element('span', 'ride-card-cost', formatMoney(entry.definition.priceCents)),
       );
-      card.addEventListener('click', () => choose(entry));
+      card.addEventListener('click', () => {
+        if (habitatOnly) ctx.chooseTool('scenery');
+        choose(entry);
+      });
       grid.append(card);
       cards.push({ button: card, canvas, entry });
     }
@@ -239,15 +249,8 @@ export function buildSceneryPicker(
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
   themeSelect.addEventListener('change', () => showGroup(category));
-  pane.append(
-    themeLabel,
-    groups,
-    element('h3', 'build-heading', 'Pieces'),
-    grid,
-    heightRow,
-    textRow,
-    footer,
-  );
+  if (!habitatOnly) pane.append(themeLabel, groups, element('h3', 'build-heading', 'Pieces'));
+  pane.append(grid, heightRow, textRow, footer);
   showGroup(category);
 
   return {

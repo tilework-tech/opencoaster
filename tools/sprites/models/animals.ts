@@ -164,23 +164,28 @@ function oval(at: Vec3, radius: Vec3, coat: Material | Coat, rings = 6): Mesh {
   return mesh;
 }
 
+// Crouch, spring, tuck the feet, and land.
+const PLAY_LIFT = [-0.025, 0.1, 0.065, 0.015];
+
 function mammalMesh(key: keyof typeof MAMMALS, def: Mammal, pose: AnimalPose, frame: number): Mesh {
   const coat = material(ramp(def.coat));
   const accent = material(ramp(def.accent));
   const asleep = pose === 'sleep';
   const eating = pose === 'eat';
-  const stride = pose === 'walk' ? WALK_STRIDE[frame]! : 0;
+  const playing = pose === 'play';
+  const lift = playing ? PLAY_LIFT[frame]! : 0;
+  const stride = pose === 'walk' || playing ? WALK_STRIDE[frame]! : 0;
   const breath = asleep ? frame * 0.024 : 0;
   const [length, width, depth] = def.body;
   const [headLength, headWidth, headHeight] = def.head;
-  const bodyZ = (asleep ? 0.026 : def.legs) + depth + breath / 2;
+  const bodyZ = (asleep ? 0.026 : def.legs) + depth + breath / 2 + lift;
   const shoulder: Vec3 = [length * 0.63, 0, bodyZ + depth * 0.22];
   const head: Vec3 = [
     length * (eating ? 1.03 : asleep ? 0.82 : 0.98) + (eating ? def.neck * 0.4 : 0),
     asleep ? width * 0.52 : 0,
     eating
       ? headHeight + 0.025 + [0.04, 0.015, 0][frame]!
-      : bodyZ + (asleep ? -depth * 0.44 : def.neck),
+      : bodyZ + (asleep ? -depth * 0.44 : def.neck) + (playing ? stride * 0.045 : 0),
   ];
   const patterned: Coat = (ring, side) => {
     if (def.pattern === 'stripes') return ring % 3 === 1 ? accent : coat;
@@ -273,7 +278,7 @@ function mammalMesh(key: keyof typeof MAMMALS, def: Mammal, pose: AnimalPose, fr
       const foot: Vec3 = [
         hip[0] + (asleep ? -end * length * 0.33 : gait * def.legs * 0.36),
         hip[1] + (asleep ? side * 0.04 : 0),
-        asleep ? 0.035 : Math.max(0, gait) * def.legs * 0.15 + 0.018,
+        asleep ? 0.035 : Math.max(0, gait) * def.legs * 0.15 + 0.018 + Math.max(0, lift * 0.8),
       ];
       const legWidth = width * (key === 'elephant' ? 0.57 : 0.49);
       mesh.push(...beam(hip, foot, legWidth, coat));
@@ -313,13 +318,15 @@ function birdMesh(key: 'ostrich' | 'penguin', pose: AnimalPose, frame: number): 
   const tall = key === 'ostrich';
   const asleep = pose === 'sleep';
   const eating = pose === 'eat';
-  const stride = pose === 'walk' ? WALK_STRIDE[frame]! : 0;
-  const bodyZ = asleep ? 0.13 + frame * 0.016 : tall ? 0.4 : 0.18;
+  const playing = pose === 'play';
+  const lift = playing ? PLAY_LIFT[frame]! : 0;
+  const stride = pose === 'walk' || playing ? WALK_STRIDE[frame]! : 0;
+  const bodyZ = (asleep ? 0.13 + frame * 0.016 : tall ? 0.4 : 0.18) + lift;
   const body: Vec3 = [0, 0, bodyZ];
   const head: Vec3 = [
     eating ? (tall ? 0.32 : 0.15) : asleep ? 0.13 : tall ? 0.15 : 0.04,
     asleep ? 0.052 : 0,
-    eating ? [0.13, 0.088, 0.068][frame]! : asleep ? 0.21 : tall ? 0.75 : 0.36,
+    (eating ? [0.13, 0.088, 0.068][frame]! : asleep ? 0.21 : tall ? 0.75 : 0.36) + lift,
   ];
   const darkCoat = material(ramp(tall ? 'asphalt' : 'steel'));
   const neck = tall ? material(ramp('skin')) : darkCoat;
@@ -356,7 +363,11 @@ function birdMesh(key: 'ostrich' | 'penguin', pose: AnimalPose, frame: number): 
         ),
       );
     const gait = side * stride;
-    const foot: Vec3 = [gait * (tall ? 0.125 : 0.048), side * 0.061, 0.017];
+    const foot: Vec3 = [
+      gait * (tall ? 0.125 : 0.048),
+      side * 0.061,
+      0.017 + Math.max(0, lift * 0.8),
+    ];
     mesh.push(
       ...beam([0, side * 0.064, bodyZ * 0.85], foot, tall ? 0.032 : 0.043, tall ? neck : BEAK),
     );
@@ -365,7 +376,12 @@ function birdMesh(key: 'ostrich' | 'penguin', pose: AnimalPose, frame: number): 
     if (tall) mesh.push(...oval(wing, [0.134, 0.046, 0.063], LIGHT));
     else
       mesh.push(
-        ...beam(wing, [-0.042 + gait * 0.019, side * 0.146, bodyZ - 0.098], 0.049, darkCoat),
+        ...beam(
+          wing,
+          [-0.042 + gait * 0.019, side * (playing ? 0.2 : 0.146), bodyZ - 0.098 + lift],
+          0.049,
+          darkCoat,
+        ),
       );
   }
   return mesh;

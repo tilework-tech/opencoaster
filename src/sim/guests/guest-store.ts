@@ -47,13 +47,14 @@ export const enum GuestThought {
   EnjoyedAnimals = 21,
   ConcernedForAnimals = 22,
   FrightenedByAnimal = 23,
+  SawAnimalPlay = 24,
 }
 
 export const GUEST_ZOO_SCHEMA = {
   /** Ground path tile plus one, or zero when no exhibit visit is in progress. */
   viewingGoal: Int32Array,
   viewingExhibit: Uint16Array,
-  /** Remaining approach or watching time. */
+  /** Remaining approach or watching time. Watching uses bit 15 to remember visible play. */
   viewingTicks: Uint16Array,
   viewingCooldown: Uint16Array,
   exhibitsSeen: Uint16Array,

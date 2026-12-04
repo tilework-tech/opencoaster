@@ -23,4 +23,5 @@ export const AnimalPoseState = {
   Walking: 1,
   Eating: 2,
   Sleeping: 3,
+  Playing: 4,
 } as const;

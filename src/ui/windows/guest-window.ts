@@ -45,6 +45,7 @@ export const THOUGHT_LABELS: readonly string[] = [
   'The animals look well cared for',
   'I’m worried about these animals',
   'That animal scared me!',
+  'I loved watching the animals play!',
 ];
 
 export interface GuestDetails {

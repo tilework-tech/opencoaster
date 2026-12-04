@@ -85,12 +85,23 @@ function moveStaff(
       world.park.entranceX >= 0 ? map.index(world.park.entranceX, world.park.entranceY) : -1;
     const gateComponent =
       graph.edgeMask(from) === 0 && gate >= 0 && map.isWalkable(gate) ? net.component(gate) : -1;
+    const keeperComponent =
+      staff.kind[slot] === StaffKind.Zookeeper &&
+      !patrolAllows(patrol, from) &&
+      graph.edgeMask(from) !== 0
+        ? net.component(from)
+        : -1;
     let best = -1;
     let bestJoined = false;
     let distance = 0x7fffffff;
     for (let i = 0; i < walkableCount; i++) {
       const tile = walkableTiles[i];
       if (!patrolAllows(patrol, tile)) continue;
+      if (
+        keeperComponent >= 0 &&
+        (net.component(tile) !== keeperComponent || net.isSourceOnly(tile))
+      )
+        continue;
       const joined = gateComponent >= 0 && net.component(tile) === gateComponent;
       if (bestJoined && !joined) continue;
       const d = Math.abs((tile % map.width) - x) + Math.abs(((tile / map.width) | 0) - y);
@@ -252,13 +263,14 @@ export function createStaffSystem(): System {
             area > 0 ? activePatrol : null,
             staffStepUnits(STAFF_ENERGY, false),
           );
+          const needsPath = !map.isWalkable(from) || map.isQueue(from);
           if (
             target >= 0 ||
             (!wasInside &&
               !world.keepers.visits.has(staffId) &&
-              (!map.isWalkable(from) || map.isQueue(from)))
+              (needsPath || !patrolAllows(activePatrol, from)))
           ) {
-            const approach = target >= 0 ? target : from;
+            const approach = target >= 0 ? target : needsPath ? from : -1;
             staff.targetX[slot] = approach % map.width;
             staff.targetY[slot] = Math.floor(approach / map.width);
             moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);

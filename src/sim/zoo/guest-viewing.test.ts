@@ -11,6 +11,7 @@ import { GuestState, GuestThought, HEADING_NONE } from '../guests/guest-store';
 import { createGuestSystem } from '../guests/guest-system';
 import { flatWorld, layPath, row } from '../integration/fixtures';
 import { placeScenery, SceneryItem } from '../map/scenery';
+import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag } from './animal-store';
 
 function installExhibits(world: World) {
@@ -178,6 +179,53 @@ describe('zoo guest visits', () => {
     const noBox = makePark(1, { sign: true });
     visit(noBox);
     expect(noBox.guests.cols.cash[0]).toBe(10_000);
+  });
+
+  it('remembers visible play through a save and increases successful donations without drawing RNG', () => {
+    const watch = (box: boolean, cash: number, play: 'visible' | 'distant' | 'none') => {
+      const world = makePark(71, { sign: true, box });
+      if (play === 'distant') {
+        const inner = world.exhibits.exhibitOf;
+        world.exhibits.exhibitOf = (tile) => (tile === world.map.index(12, 4) ? 1 : inner(tile));
+      }
+      const g = world.guests.cols;
+      g.cash[0] = cash;
+      const rng = [...world.rng.state];
+      until(world, () => g.state[0] === GuestState.Viewing);
+      if (play === 'visible') world.animals.cols.state[0] = AnimalPoseState.Playing;
+      if (play === 'distant') {
+        const distant = world.animals.spawn();
+        world.animals.cols.x[distant] = 12 * 256 + 128;
+        world.animals.cols.y[distant] = 4 * 256 + 128;
+        world.animals.cols.exhibit[distant] = 1;
+        world.animals.cols.state[distant] = AnimalPoseState.Playing;
+      }
+      tick(world);
+      world.animals.cols.state[0] = AnimalPoseState.Idle;
+      const loaded = deserialize(serialize(world));
+      installExhibits(loaded);
+      loaded.exhibits.exhibitOf = world.exhibits.exhibitOf;
+      for (const candidate of [world, loaded]) {
+        until(candidate, () => candidate.guests.cols.state[0] === GuestState.Wandering);
+        expect([...candidate.rng.state]).toEqual(rng);
+      }
+      expect(hashWorld(loaded)).toBe(hashWorld(world));
+      const donated = loaded.economy.monthlyTotals[LedgerCategory.Donations];
+      const guest = loaded.guests.cols;
+      expect(cash - guest.cash[0]).toBe(donated);
+      expect(
+        [guest.thought0[0], guest.thought1[0], guest.thought2[0], guest.thought3[0]].includes(
+          GuestThought.SawAnimalPlay,
+        ),
+      ).toBe(play === 'visible');
+      return donated;
+    };
+    const ordinary = watch(true, 10_000, 'none');
+    expect(ordinary).toBeGreaterThan(0);
+    expect(watch(true, 10_000, 'visible')).toBeGreaterThan(ordinary);
+    expect(watch(true, 10_000, 'distant')).toBe(ordinary);
+    expect(watch(false, 10_000, 'visible')).toBe(0);
+    expect(watch(true, 20, 'visible')).toBe(20);
   });
 
   it('drops a visit when its viewing path is removed', () => {

@@ -1,3 +1,4 @@
+import { deserialize, serialize } from '../../save/save';
 import { expect, it } from 'vitest';
 import { hashWorld } from '../core/hash';
 import { flatWorld, layPath } from '../integration/fixtures';
@@ -8,6 +9,10 @@ import { LandMaterial } from '../map/styles';
 import { Funding } from '../research/research';
 import { parseScenarioFile } from '../scenario/scenario-file';
 import starter from '../scenario/scenarios/starter.json';
+import { AnimalPoseState } from './animal-presentation';
+import { animalTile, spawnAnimal } from './animal-placement';
+import { AnimalSex } from './animal-store';
+import { SPECIES_CATALOG } from './species';
 import { BarrierId, withBarrierCondition } from './barriers';
 import { applyZooCommand } from './commands';
 import { renderedScenery, KEEPER_GATE_CLOSED, KEEPER_GATE_OPEN } from '../../render/barrier-art';
@@ -204,4 +209,57 @@ it('blocks zoo construction and purchases until their inventions complete', () =
   expect(world.animals.count).toBe(1);
   expect(world.map.firstElement(world.map.index(9, 4))).toBeGreaterThanOrEqual(0);
   expect(world.map.firstElement(world.map.index(4, 4))).toBeGreaterThanOrEqual(0);
+});
+
+it('plays with reachable enrichment, improves welfare, and continues through a save', () => {
+  const setup = (withToy: boolean) => {
+    const world = flatWorld(12);
+    world.scenario.zoo = { enabled: true };
+    const sim = new Simulation(world);
+    const exhibit = buildEnclosure(sim);
+    // Both parks have a toy across the exhibit boundary.
+    sim.enqueue({ type: 'placeScenery', x: 2, y: 4, item: SceneryItem.PlayBall });
+    if (withToy) sim.enqueue({ type: 'placeScenery', x: 5, y: 4, item: SceneryItem.PlayBall });
+    sim.applyPendingCommands();
+    spawnAnimal(world, SPECIES_CATALOG[1], exhibit, world.map.index(4, 4), AnimalSex.Female, 0);
+    world.animals.cols.enrichment[0] = 30;
+    return sim;
+  };
+  const enriched = setup(true);
+  const control = setup(false);
+  const { world } = enriched;
+  const played = () => world.animals.cols.state[0] === AnimalPoseState.Playing;
+  while (!played() && world.tick < 512) {
+    enriched.step();
+    control.step();
+    expect(control.world.animals.cols.state[0]).not.toBe(AnimalPoseState.Playing);
+  }
+  expect(played()).toBe(true);
+  expect(animalTile(world, 0)).toBe(world.map.index(5, 4));
+  expect(world.animals.cols.enrichment[0]).toBeGreaterThan(200);
+
+  const resumed = new Simulation(deserialize(serialize(world)));
+  for (let i = 0; i < 32; i++) {
+    resumed.step();
+    enriched.step();
+    control.step();
+  }
+  expect(hashWorld(resumed.world)).toBe(hashWorld(world));
+  for (let i = 0; i < 320; i++) {
+    enriched.step();
+    control.step();
+  }
+  expect(world.animals.cols.happiness[0]).toBeGreaterThan(control.world.animals.cols.happiness[0]);
+
+  while (!played() && world.tick < 1600) enriched.step();
+  expect(played()).toBe(true);
+  const opened = new Simulation(deserialize(serialize(world)));
+  opened.enqueue({ type: 'zoo', action: { type: 'removeBarrier', x: 3, y: 4, edge: 2 } });
+  enriched.enqueue({ type: 'removeScenery', x: 5, y: 4 });
+  for (let i = 0; i < 8; i++) {
+    enriched.step();
+    opened.step();
+  }
+  expect(played()).toBe(false);
+  expect(opened.world.animals.cols.state[0]).not.toBe(AnimalPoseState.Playing);
 });

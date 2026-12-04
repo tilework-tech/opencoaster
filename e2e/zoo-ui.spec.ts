@@ -26,6 +26,7 @@ import type { SimClient } from '../src/worker/sim-client';
 import { guestRowState, SNAPSHOT_STRIDE, type Snapshot } from '../src/worker/snapshot';
 import { flatWorld, layPath, row } from '../src/sim/integration/fixtures';
 import { setParkEntrance } from '../src/sim/guests/park';
+import { staffPatrolTileEnabled } from '../src/sim/staff/staff-store';
 import { SceneryItem } from '../src/sim/map/scenery';
 import { SPECIES_CATALOG } from '../src/sim/zoo/species';
 import type { ZooCommand } from '../src/sim/zoo/commands';
@@ -444,11 +445,33 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       .poll(async () => changedArea(withoutOverlay, await takeShot(page, tilePatch), tilePatch))
       .toBeGreaterThan(5);
 
+    await tools.getByRole('button', { name: 'Habitat features' }).click();
+    const habitat = page.getByRole('group', { name: 'Habitat features', exact: true });
+    for (const item of ['Climbing frame', 'Scratching post', 'Wallowing trough']) {
+      await expect(habitat.getByRole('button', { name: new RegExp(item) })).toBeVisible();
+    }
+    await habitat.getByRole('button', { name: /Play ball/ }).click();
+    await page.mouse.click(...(await tileScreenPoint(page, world, { x: 10, y: 9 })));
+    await habitat.getByRole('button', { name: 'Close Habitat features' }).click();
+    const enrichmentRow = enclosure.getByText('Enrichment items', { exact: true }).locator('..');
+    await expect(enrichmentRow).toContainText('1');
+
+    await toolbarAction(page, 'Resume');
     await toolbarAction(page, 'Staff');
     const staff = page.getByRole('group', { name: 'Staff', exact: true });
     await staff.getByRole('tab', { name: 'Zookeepers' }).click();
     await staff.getByRole('button', { name: 'Hire Zookeeper' }).click();
+    await staff.getByRole('button', { name: /Open Zookeeper .* details/ }).click();
     await staff.getByRole('button', { name: 'Close Staff' }).click();
+    const keeper = page.getByRole('group', { name: 'Worker', exact: true });
+    await keeper.getByRole('tab', { name: 'Orders' }).click();
+    const assignment = keeper.getByRole('checkbox', { name: 'Exhibit 1' });
+    await assignment.click();
+    await expect(assignment).toBeChecked();
+    await expect(enclosure.getByRole('button', { name: 'Unassign keeper' })).toBeVisible();
+    await keeper.getByRole('button', { name: 'Edit this worker patrol area' }).click();
+    await page.mouse.click(...(await tileScreenPoint(page, world, { x: 9, y: 12 })));
+    await keeper.getByRole('button', { name: 'Close Worker' }).click();
     await page.evaluate(
       ({ feeder, box }) => {
         const sim = (window as unknown as { __sim: SimClient }).__sim;
@@ -460,10 +483,10 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       },
       { feeder: SceneryItem.ExhibitFeeder, box: SceneryItem.DonationBox },
     );
-    await toolbarAction(page, 'Resume');
-    await expect(enclosure.getByRole('button', { name: 'Assign keeper' })).toBeEnabled();
-    await enclosure.getByRole('button', { name: 'Assign keeper' }).click();
-    await expect(enclosure.getByRole('button', { name: 'Unassign keeper' })).toBeVisible();
+    await enclosure.getByRole('button', { name: /Plains zebra/ }).click();
+    const animal = page.getByRole('group', { name: 'Animal', exact: true });
+    await expect(animal.getByText('Playing', { exact: true })).toBeVisible({ timeout: 25_000 });
+    await animal.getByRole('button', { name: 'Close Animal' }).click();
 
     await expect
       .poll(
@@ -510,6 +533,8 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     const loaded = await savedWorld(page);
     expect(loaded.animals.count).toBe(1);
     expect(loaded.keepers.assignments.get(0)).toEqual([1]);
+    expect(staffPatrolTileEnabled(loaded, 0, 9, 12)).toBe(true);
+    expect(loaded.exhibits.composition(1)?.enrichment).toBe(1);
     const gateTile = loaded.map.index(9, 11);
     const gateStates = [];
     for (let el = loaded.map.firstElement(gateTile); el >= 0; el = loaded.map.nextElement(el)) {

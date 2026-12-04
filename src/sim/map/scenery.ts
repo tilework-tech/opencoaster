@@ -28,6 +28,7 @@ export const SCENERY_GROUPS: readonly SceneryGroup[] = [
   { category: SceneryCategory.Themed, label: 'Themed decorations' },
   { category: SceneryCategory.Fences, label: 'Fences and walls' },
   { category: SceneryCategory.Habitat, label: 'Habitat' },
+  { category: SceneryCategory.Enrichment, label: 'Enrichment' },
 ];
 
 /** Whether the item is a tree, which a scenario may forbid removing. */

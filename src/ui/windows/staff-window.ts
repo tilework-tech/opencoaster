@@ -12,7 +12,7 @@ const STAFF_HELP = [
   'Inspect rides and fix breakdowns. Keep exits connected so mechanics can reach them.',
   'Patrol busy paths to discourage vandalism.',
   'Perform near paths and queues to cheer up guests.',
-  'Feed animals, clean exhibits and check animal health. Assign keepers from the exhibit window.',
+  'Feed animals, clean exhibits and check animal health. Assign exhibits and edit patrol areas in a keeper’s Orders tab.',
 ] as const;
 const TAB_ICONS = ['staff', 'build', 'info', 'guests', 'food'] as const;
 

@@ -7,6 +7,7 @@ export const ANIMAL_POSES = {
   walk: { frames: 4, ticksPerFrame: 6 },
   eat: { frames: 3, ticksPerFrame: 9 },
   sleep: { frames: 2, ticksPerFrame: 22 },
+  play: { frames: 4, ticksPerFrame: 7 },
 } as const;
 export type AnimalPose = keyof typeof ANIMAL_POSES;
 
@@ -37,7 +38,9 @@ export function animalSprite(packed: number, tick: number, rotation: Rotation): 
       ? 'eat'
       : state === AnimalPoseState.Sleeping
         ? 'sleep'
-        : 'walk';
+        : state === AnimalPoseState.Playing
+          ? 'play'
+          : 'walk';
   const { frames, ticksPerFrame } = ANIMAL_POSES[pose];
   const frame =
     pose === 'walk' && state !== AnimalPoseState.Walking
