@@ -41,6 +41,7 @@ test('research and marketing windows expose RCT2 research and campaign details',
     'Water Rides',
     'Shops & Stalls',
     'Scenery & Theming',
+    'Zoo',
   ]) {
     await expect(page.getByText(category, { exact: true })).toBeVisible();
   }
@@ -53,7 +54,7 @@ test('research and marketing windows expose RCT2 research and campaign details',
   await page.getByRole('tab', { name: 'Funding' }).click();
   await rollerCoasters.uncheck();
   await page.getByRole('tab', { name: 'Development' }).click();
-  await expect(page.getByText('No research selected', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Wooden Coaster — Initial research/)).toBeHidden();
   await page.getByRole('tab', { name: 'Funding' }).click();
   await rollerCoasters.check();
   await page.getByRole('tab', { name: 'Development' }).click();
