@@ -1,6 +1,6 @@
 import { submergedGuideway } from '../sim/rides/special-courses';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
-import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
+import { TRACK_STEPS_PER_LEVEL, Z_STEP } from '../sim/core/constants';
 import {
   aboveHeightCap,
   heightLimitRefusal,
@@ -28,7 +28,7 @@ import {
 import type { PieceShape, TrackPieceDef } from '../sim/track/track-types';
 import { occupancyConflict } from '../sim/map/occupancy';
 import type { OccupancyVolume } from '../sim/map/occupancy';
-import { Z_STEP } from '../sim/core/constants';
+import { Surface } from '../sim/map/tile-map';
 import { TRACK_CLEARANCE_WORLD } from '../sim/map/occupancy-constants';
 
 export type TurnKind = PieceShape;
@@ -239,12 +239,36 @@ export function previewStatus(
   rideType?: RideType,
   heightCap?: number,
 ): TrackResult {
-  for (const [x, y] of footprintTiles(piece, placement.x, placement.y, placement.dir)) {
+  const terrain = 'heights' in map ? (map as TerrainTiles) : null;
+  const water =
+    'waterLevel' in map && 'surface' in map
+      ? (map as TerrainTiles & { waterLevel: Uint8Array; surface: Uint8Array })
+      : null;
+  const ride = rideType === undefined ? undefined : RIDE_CATALOG[rideType];
+  for (const cell of piece.footprint) {
+    const [dx, dy] = rotateTile(cell.i, cell.j, placement.dir);
+    const x = placement.x + dx;
+    const y = placement.y + dy;
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return TrackResult.OutOfBounds;
-    if (!buildable?.[y * map.width + x]) return TrackResult.NotOwned;
+    const tile = y * map.width + x;
+    const base = level * Z_STEP + cell.zMin;
+    if (
+      base < 0 ||
+      (terrain && !(piece.flags & PieceFlag.TunnelOk) && base < terrain.heights[tile] * Z_STEP)
+    )
+      return TrackResult.BelowGround;
+    if (
+      ride &&
+      !ride.allowsWater &&
+      water &&
+      water.surface[tile] === Surface.Water &&
+      water.waterLevel[tile] > water.heights[tile]
+    )
+      return TrackResult.OverWater;
+    if (!buildable?.[tile]) return TrackResult.NotOwned;
   }
   if (cash < piece.cost) return TrackResult.InsufficientFunds;
-  const course = rideType === undefined ? undefined : RIDE_CATALOG[rideType]?.trackRules?.course;
+  const course = ride?.trackRules?.course;
   if (
     course === 'submarine' &&
     piece.shape !== 'station' &&
@@ -317,17 +341,18 @@ const TRACK_MESSAGES: Record<TrackResult, string> = {
   [TrackResult.Ok]: 'Track piece placed.',
   [TrackResult.NoSuchRide]: 'That ride no longer exists.',
   [TrackResult.NoSuchPiece]: 'There is no track piece to remove there.',
-  [TrackResult.OutOfBounds]: 'The piece would leave the map.',
+  [TrackResult.OutOfBounds]: 'The piece would leave the map. Turn the track back into the park.',
   [TrackResult.NotConnected]: 'The piece does not connect to an open end of the track.',
-  [TrackResult.Blocked]: 'Blocked by other track.',
-  [TrackResult.BelowGround]: 'The piece would go below the ground.',
-  [TrackResult.TooHigh]: 'The piece is too high for this ride.',
+  [TrackResult.Blocked]:
+    'The piece needs more clearance. Try a different piece or clear the obstruction.',
+  [TrackResult.BelowGround]: 'Blocked by terrain. Raise the track or lower the land.',
+  [TrackResult.TooHigh]: 'The piece is too high for this ride. Choose a lower piece.',
   [TrackResult.BadMode]: 'This piece cannot use that drive mode.',
   [TrackResult.TooManyPieces]: 'This ride has too many track pieces.',
   [TrackResult.CircuitClosed]: 'The circuit is complete; remove a piece to extend it.',
   [TrackResult.StoreFull]: 'The park cannot hold any more track.',
-  [TrackResult.NotOwned]: 'You need to own the land or its construction rights.',
-  [TrackResult.InsufficientFunds]: 'Not enough cash for that piece.',
+  [TrackResult.NotOwned]: 'Outside owned park land. Buy the land or construction rights.',
+  [TrackResult.InsufficientFunds]: 'Insufficient funds. Choose cheaper track or raise more cash.',
   [TrackResult.PieceNotAllowed]: 'This ride type cannot use that piece or mode.',
   [TrackResult.TunnelBlocked]: 'Tunnels cannot run under rides, footpaths or water.',
   [TrackResult.TunnelEntry]:
@@ -396,7 +421,8 @@ export function editRefused(domain: FeedbackDomain, code: number): boolean {
     return (
       code !== TrackResult.Ok &&
       code !== TrackWarning.LiftIntoInversion &&
-      code !== TrackNotice.Removed
+      code !== TrackNotice.Removed &&
+      code !== TrackNotice.CircuitCompleted
     );
   return !feedbackMessage(domain, code).ok;
 }
@@ -411,6 +437,7 @@ export function feedbackMessage(domain: FeedbackDomain, code: number, detail = '
       return { text: TRACK_WARNING_MESSAGES[code], ok: false };
     }
     if (code === TrackNotice.Removed) return { text: 'Track piece removed.', ok: true };
+    if (code === TrackNotice.CircuitCompleted) return { text: 'Circuit complete.', ok: true };
     return { text: TRACK_MESSAGES[code as TrackResult] ?? `Track result ${code}`, ok: code === 0 };
   }
   if (domain === FeedbackDomain.Ride) {

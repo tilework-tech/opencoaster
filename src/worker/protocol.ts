@@ -1,3 +1,4 @@
+import type { CircuitPlan } from '../sim/track/circuit-search';
 import type { CommandFeedback } from '../sim/core/feedback';
 import type { Command } from '../sim/core/commands';
 import type { ScenarioDef } from '../sim/scenario/scenario';
@@ -42,7 +43,8 @@ export type ToWorker =
   | { type: 'previewArea'; id: number; edit: AreaEdit }
   /** Asks whether a scenery placement would be accepted now; answered with `scenerySpotPreview`. */
   | { type: 'previewScenery'; id: number; spot: ScenerySpot }
-  | { type: 'previewWalls'; id: number; placements: WallPlacement[] };
+  | { type: 'previewWalls'; id: number; placements: WallPlacement[] }
+  | { type: 'previewCircuit'; id: number; rideId: number };
 
 export interface MapMessage {
   type: 'map';
@@ -92,7 +94,8 @@ export type FromWorker =
   | { type: 'landPreview'; id: number; plan: LandPlan }
   | { type: 'areaPreview'; id: number; plan: AreaPlan }
   | { type: 'scenerySpotPreview'; id: number; result: SceneryResult }
-  | { type: 'wallPreview'; id: number; walls: WallPreview[] };
+  | { type: 'wallPreview'; id: number; walls: WallPreview[] }
+  | { type: 'circuitPreview'; id: number; plan: CircuitPlan | null };
 
 export type PreviewRequest = Extract<ToWorker, { id: number }>;
 export type PreviewReply = Extract<FromWorker, { id: number }>;

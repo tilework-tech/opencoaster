@@ -74,10 +74,10 @@ export async function toolbarAction(page: Page, name: string): Promise<void> {
   await action.click();
 }
 
-export async function centreOnTile(page: Page, x: number, y: number): Promise<void> {
+export async function centreOnTile(page: Page, x: number, y: number, mapSize = 64): Promise<void> {
   await toolbarAction(page, 'Map');
   const minimap = page.locator('.minimap');
-  await expect.poll(() => minimap.evaluate((canvas) => canvas.width)).toBe(128);
+  await expect.poll(() => minimap.evaluate((canvas) => canvas.width)).toBe(mapSize * 2);
   const bounds = await minimap.boundingBox();
   if (!bounds) throw new Error('Park map is missing');
   const size = await minimap.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));

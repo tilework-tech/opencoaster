@@ -162,9 +162,11 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     const typing =
       event.target instanceof HTMLInputElement ||
       event.target instanceof HTMLSelectElement ||
-      event.target instanceof HTMLTextAreaElement;
+      event.target instanceof HTMLTextAreaElement ||
+      (event.target instanceof HTMLElement && event.target.isContentEditable);
     const onButton = event.target instanceof HTMLButtonElement;
-    if (!deps.gameActive() || deps.overlayOpen()) return;
+    if (!deps.gameActive() || deps.overlayOpen() || event.defaultPrevented || event.isComposing)
+      return;
     keys.add(event.key.toLowerCase());
     if (event.key === 'Shift') refreshHoverModifier(event.shiftKey);
     if (event.ctrlKey && event.key.toLowerCase() === 's' && !typing) {
@@ -172,9 +174,15 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       downloadScreenshot();
       return;
     }
-    if (event.key === 'Delete' && deps.selectedTool() === 'track' && !typing) {
+    if (
+      !typing &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      coasterPanel.handleShortcut(event.key.toLowerCase(), event.repeat)
+    ) {
       event.preventDefault();
-      coasterPanel.removeLast();
       return;
     }
     if (

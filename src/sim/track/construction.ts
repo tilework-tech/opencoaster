@@ -7,7 +7,7 @@ import { PieceId, PIECES, PIECES_BY_ID } from './catalog';
 import { MAX_PIECES_PER_RIDE, MAX_TRACK_LEVEL, MAX_TRACK_RIDES } from './track-store';
 import { PieceFlag, PieceMode, Slope, TrackResult } from './track-types';
 import type { Bank, Direction } from './track-types';
-import { firstOccupancyBlocker, trackClearanceForRide, worldOccupancies } from '../map/occupancy';
+import { occupancyConflict, trackClearanceForRide, worldOccupancies } from '../map/occupancy';
 import type { OccupancyVolume } from '../map/occupancy';
 
 export interface PlaceRequest {
@@ -199,58 +199,91 @@ export function attachPoint(world: World, req: PlaceRequest): Attach | TrackResu
   return { after, before };
 }
 
-/**
- * Checks terrain, height and bounds, then clearance against all placed track. Where a vertical
- * end meets the piece it joins, that piece does not block the new one: a vertical column climbs
- * through one tile piece by piece.
- */
-function checkSpace(world: World, req: PlaceRequest, attach: Attach): TrackResult {
+/** Footprint used by both committed and proposed track. */
+export function trackPlacementVolumes(req: PlaceRequest, clearance: number): OccupancyVolume[] {
   const def = PIECES_BY_ID[req.pieceType];
-  const map = world.map;
   const baseZ = req.z * TRACK_Z_STEP;
-  const tunnelOk = (def.flags & PieceFlag.TunnelOk) !== 0;
-  for (const cell of def.footprint) {
-    const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
-    const tx = req.x + rx;
-    const ty = req.y + ry;
-    if (!map.inBounds(tx, ty)) return TrackResult.OutOfBounds;
-    const low = baseZ + cell.zMin;
-    if (low < 0) return TrackResult.BelowGround;
-    if (low < map.heights[map.index(tx, ty)] * Z_STEP && !tunnelOk) return TrackResult.BelowGround;
-    if (baseZ + cell.zMax > MAX_TRACK_LEVEL * Z_STEP) return TrackResult.TooHigh;
-  }
-
-  const trackClearance = trackClearanceForRide(world, req.rideId);
-  const candidates: OccupancyVolume[] = def.footprint.map((cell) => {
+  return def.footprint.map((cell) => {
     const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
     return {
       tileX: req.x + rx,
       tileY: req.y + ry,
       base: baseZ + cell.zMin,
-      clearance: baseZ + cell.zMax + trackClearance,
+      clearance: baseZ + cell.zMax + clearance,
       kind: def.shape === 'station' ? 'station' : 'track',
       name: 'Track',
       levelCrossing: def.shape === 'straight' && cell.zMin === 0,
     };
   });
-  const pieces = world.track.pieces;
-  const verticalJoin = (id: number, joinsAtNewExit: boolean): boolean => {
-    if (id < 0) return false;
-    const joined = PIECES_BY_ID[pieces.cols.pieceType[pieces.idToSlot[id]]];
-    const slope = joinsAtNewExit ? def.exitSlope : def.entrySlope;
-    const other = joinsAtNewExit ? joined.entrySlope : joined.exitSlope;
-    return Math.abs(slope) === Math.abs(Slope.Up90) || Math.abs(other) === Math.abs(Slope.Up90);
-  };
-  const exempt = new Set<number>();
-  if (verticalJoin(attach.after, false)) exempt.add(attach.after);
-  if (verticalJoin(attach.before, true)) exempt.add(attach.before);
-  const existing = worldOccupancies(world).filter(
-    (volume) => volume.trackPiece === undefined || !exempt.has(volume.trackPiece),
-  );
-  const blocker = firstOccupancyBlocker(candidates, existing);
-  world.track.lastBlockerName = blocker ? describeBlocker(blocker, candidates) : '';
-  if (blocker) return TrackResult.Blocked;
+}
+
+export interface ClearanceJoin {
+  id: number;
+  pieceType: number;
+}
+
+/** Terrain, height and clearance rules shared by manual placement and circuit completion. */
+export function checkTrackSpace(
+  world: World,
+  req: PlaceRequest,
+  candidates: readonly OccupancyVolume[],
+  after: ClearanceJoin | null,
+  before: ClearanceJoin | null,
+  occupied: (candidate: OccupancyVolume) => Iterable<OccupancyVolume>,
+  reportBlocker: (name: string) => void,
+): TrackResult {
+  const def = PIECES_BY_ID[req.pieceType];
+  const map = world.map;
+  const tunnelOk = (def.flags & PieceFlag.TunnelOk) !== 0;
+  const clearance = trackClearanceForRide(world, req.rideId);
+  for (const { tileX, tileY, base, clearance: top } of candidates) {
+    if (!map.inBounds(tileX, tileY)) return TrackResult.OutOfBounds;
+    if (base < 0 || (!tunnelOk && base < map.heights[map.index(tileX, tileY)] * Z_STEP))
+      return TrackResult.BelowGround;
+    if (top - clearance > MAX_TRACK_LEVEL * Z_STEP) return TrackResult.TooHigh;
+  }
+
+  const vertical = (slope: Slope): boolean => Math.abs(slope) === Slope.Up90;
+  const afterExempt =
+    after && (vertical(def.entrySlope) || vertical(PIECES_BY_ID[after.pieceType].exitSlope))
+      ? after.id
+      : undefined;
+  const beforeExempt =
+    before && (vertical(def.exitSlope) || vertical(PIECES_BY_ID[before.pieceType].entrySlope))
+      ? before.id
+      : undefined;
+  for (const candidate of candidates) {
+    for (const blocker of occupied(candidate)) {
+      if (
+        blocker.trackPiece !== undefined &&
+        (blocker.trackPiece === afterExempt || blocker.trackPiece === beforeExempt)
+      )
+        continue;
+      if (occupancyConflict(candidate, blocker)) {
+        reportBlocker(describeBlocker(blocker, candidates));
+        return TrackResult.Blocked;
+      }
+    }
+  }
+  reportBlocker('');
   return TrackResult.Ok;
+}
+
+function checkSpace(world: World, req: PlaceRequest, attach: Attach): TrackResult {
+  const pieces = world.track.pieces;
+  const join = (id: number): ClearanceJoin | null =>
+    id < 0 ? null : { id, pieceType: pieces.cols.pieceType[pieces.idToSlot[id]] };
+  // Defer building the occupancy list until the candidate passes the terrain checks.
+  let existing: OccupancyVolume[] | undefined;
+  return checkTrackSpace(
+    world,
+    req,
+    trackPlacementVolumes(req, trackClearanceForRide(world, req.rideId)),
+    join(attach.after),
+    join(attach.before),
+    () => (existing ??= worldOccupancies(world)),
+    (name) => (world.track.lastBlockerName = name),
+  );
 }
 
 function describeBlocker(blocker: OccupancyVolume, candidates: readonly OccupancyVolume[]): string {
@@ -386,7 +419,13 @@ export function placeTrack(world: World, req: PlaceRequest): TrackResult {
   t.lastPiece = -1;
   if (result !== TrackResult.Ok) return result;
 
-  const attach = attachPoint(world, req) as Attach;
+  insertTrack(world, req, attachPoint(world, req) as Attach);
+  return TrackResult.Ok;
+}
+
+/** Inserts an already validated placement at its resolved joins. */
+export function insertTrack(world: World, req: PlaceRequest, attach: Attach): number {
+  const t = world.track;
   const slot = t.pieces.spawn();
   const id = t.pieces.slotToId[slot];
   const c = t.pieces.cols;
@@ -404,7 +443,7 @@ export function placeTrack(world: World, req: PlaceRequest): TrackResult {
   focusSection(world, req.rideId, id);
   relinkRide(world, req.rideId);
   t.lastPiece = id;
-  return TrackResult.Ok;
+  return id;
 }
 
 /**
