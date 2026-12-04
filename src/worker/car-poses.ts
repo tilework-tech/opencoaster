@@ -149,7 +149,7 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
           (dx * offset * track.bankCosQ8[segment]) / (horizontalLength * 256),
         );
         out.data[o + 2] += Math.round(
-          (offset * offset) / 96 - (offset * track.bankSinQ8[segment]) / 256,
+          (offset * offset) / 96 + (offset * track.bankSinQ8[segment]) / 256,
         );
       }
       const spin =
