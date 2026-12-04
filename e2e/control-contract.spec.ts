@@ -382,6 +382,12 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await pane.getByRole('combobox', { name: 'Scenery theme' }).selectOption('');
       await pane.getByRole('button', { name: 'Fences and walls', exact: true }).click();
       await pane.getByRole('button', { name: 'Wooden fence, $0.60', exact: true }).click();
+      const scenery = page.getByRole('group', { name: 'Scenery', exact: true });
+      const title = scenery.locator('.ui-titlebar').getByText('Scenery', { exact: true });
+      if (mobile) {
+        await title.tap();
+        await expect(scenery).toHaveClass(/collapsed/);
+      }
       const target = await page.evaluate(
         async ({ owned, tileUnits, zStep }) => {
           const modulePath = '/src/render/projection.ts';
@@ -431,15 +437,19 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       const rotate = pane.getByRole('button', { name: 'Rotate scenery piece', exact: true });
       const preview = page.locator('.placement-label');
       const turn = async () => {
-        if (mobile) await rotate.tap({ timeout: 5_000 });
-        else await rotate.click({ timeout: 5_000 });
+        if (mobile) {
+          await title.tap();
+          await rotate.tap({ timeout: 5_000 });
+          await title.tap();
+          await expect(scenery).toHaveClass(/collapsed/);
+        } else await rotate.click({ timeout: 5_000 });
         await page.mouse.move(target.x, target.y);
         await expect(preview).toBeVisible();
       };
       const clip = { x: target.x - 48, y: target.y - 48, width: 96, height: 96 };
       const capture = () =>
         page.screenshot({ clip, style: '.placement-label { visibility: hidden !important; }' });
-      await rotate.hover();
+      if (!mobile) await rotate.hover();
       await expect(preview).toBeHidden();
       const empty = await capture();
       await turn();
@@ -462,6 +472,7 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
         camera.x = x;
         camera.y = y;
       }, target.previous);
+      if (mobile) await title.tap();
     } else if (item.label === 'Land rights') {
       await clickAndObserve(page, control, mobile);
       const rights = page.locator('.ui-window[data-panel="land-rights"]');
