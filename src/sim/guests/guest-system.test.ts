@@ -513,6 +513,7 @@ describe('stalls and toilets', () => {
     g.thirst[slot] = 200;
     const cash = g.cash[slot];
     runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    runUntil(w, () => g.hunger[slot] >= 180);
     expect(g.hunger[slot]).toBeGreaterThanOrEqual(180);
     expect(g.cash[slot]).toBe(cash - price);
     expect(w.economy.monthlyTotals[LedgerCategory.FoodDrinkSales]).toBe(price);
@@ -529,6 +530,7 @@ describe('stalls and toilets', () => {
     g.thirst[slot] = 10;
     g.hunger[slot] = 200;
     runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    runUntil(w, () => g.thirst[slot] > 180);
     expect(g.thirst[slot]).toBeGreaterThan(180);
     expect(w.economy.monthlyTotals[LedgerCategory.FoodDrinkStock]).toBe(
       -SHOP_ITEMS[ShopItem.Drink].costCents,
@@ -793,6 +795,7 @@ describe('campaign vouchers', () => {
     g.voucherTarget[slot] = id;
     const cash = g.cash[slot];
     runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    runUntil(w, () => g.hunger[slot] > 170);
     expect(g.hunger[slot]).toBeGreaterThan(170);
     expect(g.cash[slot]).toBe(cash);
     expect(w.economy.monthlyTotals[LedgerCategory.FoodDrinkSales]).toBe(0);
@@ -808,6 +811,7 @@ describe('campaign vouchers', () => {
     g.hunger[slot] = 10;
     g.thirst[slot] = 200;
     runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    runUntil(w, () => g.thirst[slot] < 80);
     expect(g.hunger[slot]).toBeGreaterThan(170);
     // a burger takes 150 ticks to eat: 50 steps of -3 thirst
     expect(g.thirst[slot]).toBeLessThan(80);

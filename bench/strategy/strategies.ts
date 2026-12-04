@@ -142,7 +142,7 @@ STRATEGIES['thunderhead-mesa'] = sitePlanStrategy({
     null,
   ],
   prices: RIDE_PRICES,
-  itemsPerHandyman: 2,
+  itemsPerHandyman: 3,
   attractionsPerMechanic: 2.5,
 });
 

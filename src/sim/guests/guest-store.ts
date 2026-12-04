@@ -63,6 +63,13 @@ export const GUEST_ZOO_SCHEMA = {
   lastExhibit: Uint16Array,
 } as const;
 
+export const GUEST_CONSUMPTION_SCHEMA = {
+  /** ShopItem being consumed or waiting for its packaging to be discarded. */
+  consumableItem: Uint8Array,
+  /** Remaining consumption time. Zero with an item means only the packaging remains. */
+  consumableTicks: Uint16Array,
+} as const;
+
 /** Guest columns. Needs and preferences use 0..255; money is integer cents. */
 export const GUEST_SCHEMA = {
   x: Int32Array,
@@ -138,7 +145,7 @@ export const GUEST_SCHEMA = {
   restCooldown: Uint16Array,
   /** `Souvenir` bits for the balloon, hat and T-shirt the guest carries. */
   souvenirs: Uint8Array,
-  /** `Container` the guest holds after finishing food or a drink, to drop as litter. */
+  /** Empty `Container` carried by a guest loaded from an older park. */
   container: Uint8Array,
   /**
    * Tiles left before the guest gives up: 200 while it heads for a ride, 254 once it is leaving
@@ -151,6 +158,7 @@ export const GUEST_SCHEMA = {
   pathHistory2: Int32Array,
   pathHistory3: Int32Array,
   ...GUEST_ZOO_SCHEMA,
+  ...GUEST_CONSUMPTION_SCHEMA,
 } as const;
 
 /** Guest columns added for stall items in save version 37. */

@@ -19,40 +19,40 @@ All money is integer cents. "Value" is what a guest thinks the item is worth; th
 | Balloon    | souvenir |      $0.30 |        $1.40 |                     $1.40 |                       $1.40 |       $0.90 |           - | -             |
 | Park Map   | souvenir |      $0.10 |        $0.70 |                     $0.70 |                       $0.80 |       $0.60 |           - | -             |
 | Umbrella   | souvenir |      $2.00 |        $3.50 |                     $2.50 |                       $5.00 |       $2.50 |           - | -             |
-| Drink      | drink    |      $0.30 |        $1.20 |                     $2.00 |                       $1.00 |       $1.20 |         100 | can           |
+| Drink      | drink    |      $0.30 |        $1.20 |                     $2.00 |                       $1.00 |       $1.20 |         100 | drink cup     |
 | Burger     | food     |      $0.50 |        $1.90 |                     $1.90 |                       $2.20 |       $1.50 |         150 | burger box    |
-| Chips      | food     |      $0.40 |        $1.60 |                     $1.60 |                       $1.80 |       $1.50 |         120 | rubbish       |
-| Ice Cream  | food     |      $0.40 |        $1.00 |                     $1.50 |                       $0.60 |       $0.90 |          60 | -             |
-| Candyfloss | food     |      $0.30 |        $0.90 |                     $0.90 |                       $0.60 |       $0.80 |          50 | -             |
-| Pizza      | food     |      $0.60 |        $2.10 |                     $2.10 |                       $2.50 |       $1.60 |         150 | rubbish       |
-| Popcorn    | food     |      $0.50 |        $1.30 |                     $1.30 |                       $1.10 |       $1.20 |          75 | rubbish       |
+| Chips      | food     |      $0.40 |        $1.60 |                     $1.60 |                       $1.80 |       $1.50 |         120 | fries box     |
+| Ice Cream  | food     |      $0.40 |        $1.00 |                     $1.50 |                       $0.60 |       $0.90 |          60 | cone          |
+| Candyfloss | food     |      $0.30 |        $0.90 |                     $0.90 |                       $0.60 |       $0.80 |          50 | stick         |
+| Pizza      | food     |      $0.60 |        $2.10 |                     $2.10 |                       $2.50 |       $1.60 |         150 | pizza box     |
+| Popcorn    | food     |      $0.50 |        $1.30 |                     $1.30 |                       $1.10 |       $1.20 |          75 | popcorn box   |
 | Hat        | souvenir |      $0.90 |        $2.70 |                     $3.20 |                       $2.40 |       $1.50 |           - | -             |
 | T-Shirt    | souvenir |      $2.00 |        $3.70 |                     $3.70 |                       $3.70 |       $3.00 |           - | -             |
 | Cuddly Toy | souvenir | $1.50 | $3.00 | $3.00 | $3.00 | $2.50 | - | - |
-| Hot Dog | food | $0.50 | $1.70 | $1.70 | $2.00 | $1.00 | 133 | - |
-| Fried Squid | food | $1.10 | $2.20 | $2.00 | $1.80 | $1.50 | 110 | - |
-| Toffee Apple | food | $0.40 | $1.00 | $1.00 | $1.00 | $0.70 | 50 | - |
-| Doughnut | food | $0.40 | $0.80 | $0.70 | $1.00 | $0.70 | 80 | - |
-| Coffee | drink | $0.30 | $1.10 | $1.50 | $2.00 | $1.20 | 90 | can |
+| Hot Dog | food | $0.50 | $1.70 | $1.70 | $2.00 | $1.00 | 133 | wrapper |
+| Fried Squid | food | $1.10 | $2.20 | $2.00 | $1.80 | $1.50 | 110 | stick |
+| Toffee Apple | food | $0.40 | $1.00 | $1.00 | $1.00 | $0.70 | 50 | stick |
+| Doughnut | food | $0.40 | $0.80 | $0.70 | $1.00 | $0.70 | 80 | wrapper |
+| Coffee | drink | $0.30 | $1.10 | $1.50 | $2.00 | $1.20 | 90 | drink cup |
 | Fried Chicken | food | $0.50 | $1.90 | $1.90 | $2.20 | $1.50 | 170 | burger box |
-| Lemonade | drink | $0.40 | $1.10 | $2.10 | $1.00 | $1.20 | 115 | can |
-| Pretzel | food | $0.50 | $1.10 | $1.10 | $1.10 | $1.10 | 70 | - |
-| Hot Chocolate | drink | $0.40 | $1.30 | $1.30 | $2.00 | $1.20 | 85 | can |
+| Lemonade | drink | $0.40 | $1.10 | $2.10 | $1.00 | $1.20 | 115 | drink cup |
+| Pretzel | food | $0.50 | $1.10 | $1.10 | $1.10 | $1.10 | 70 | wrapper |
+| Hot Chocolate | drink | $0.40 | $1.30 | $1.30 | $2.00 | $1.20 | 85 | drink cup |
 | Iced Tea | drink | $0.30 | $1.00 | $2.00 | $1.00 | $1.10 | 95 | can |
-| Funnel Cake | food | $0.50 | $1.30 | $1.10 | $1.40 | $1.20 | 90 | - |
+| Funnel Cake | food | $0.50 | $1.30 | $1.10 | $1.40 | $1.20 | 90 | wrapper |
 | Sunglasses | souvenir | $0.80 | $1.50 | $2.00 | $1.20 | $1.50 | - | - |
-| Beef Noodles | food | $0.70 | $1.70 | $1.70 | $2.00 | $1.50 | 130 | rubbish |
-| Fried Rice Noodles | food | $0.60 | $1.70 | $1.70 | $2.00 | $1.50 | 120 | rubbish |
-| Wonton Soup | food | $0.40 | $1.30 | $1.30 | $1.50 | $1.50 | 100 | rubbish |
-| Meatball Soup | food | $0.50 | $1.40 | $1.40 | $1.60 | $1.50 | 110 | rubbish |
-| Fruit Juice | drink | $0.40 | $1.10 | $1.90 | $1.10 | $1.20 | 110 | can |
-| Soybean Milk | drink | $0.40 | $1.00 | $1.40 | $1.00 | $1.20 | 90 | can |
-| Sujeonggwa | drink | $0.30 | $1.10 | $1.40 | $1.10 | $1.20 | 100 | can |
-| Sub Sandwich | food | $0.50 | $1.90 | $1.90 | $1.70 | $1.50 | 130 | - |
-| Cookie | food | $0.40 | $0.80 | $0.80 | $0.80 | $0.70 | 75 | - |
-| Roast Sausage | food | $0.50 | $1.60 | $1.60 | $2.00 | $1.50 | 115 | - |
+| Beef Noodles | food | $0.70 | $1.70 | $1.70 | $2.00 | $1.50 | 130 | bowl |
+| Fried Rice Noodles | food | $0.60 | $1.70 | $1.70 | $2.00 | $1.50 | 120 | bowl |
+| Wonton Soup | food | $0.40 | $1.30 | $1.30 | $1.50 | $1.50 | 100 | bowl |
+| Meatball Soup | food | $0.50 | $1.40 | $1.40 | $1.60 | $1.50 | 110 | bowl |
+| Fruit Juice | drink | $0.40 | $1.10 | $1.90 | $1.10 | $1.20 | 110 | carton |
+| Soybean Milk | drink | $0.40 | $1.00 | $1.40 | $1.00 | $1.20 | 90 | carton |
+| Sujeonggwa | drink | $0.30 | $1.10 | $1.40 | $1.10 | $1.20 | 100 | drink cup |
+| Sub Sandwich | food | $0.50 | $1.90 | $1.90 | $1.70 | $1.50 | 130 | wrapper |
+| Cookie | food | $0.40 | $0.80 | $0.80 | $0.80 | $0.70 | 75 | wrapper |
+| Roast Sausage | food | $0.50 | $1.60 | $1.60 | $2.00 | $1.50 | 115 | wrapper |
 
-Item IDs 13 to 35 follow the original table's items in the W6 range. The source's cups, bottles, cartons, boxes and bowls map to the three container kinds OpenCoaster draws: drink containers are thrown away as cans, the fried-chicken box as a burger box, and noodle and soup bowls as rubbish. The W2 range contains the [ride exit photos](#on-ride-photos).
+Item IDs 13 to 35 follow the original table's items in the W6 range. OpenCoaster assigns packaging by product. Products with similar packaging share a litter sprite, such as noodle and soup bowls. The W2 range contains the [ride exit photos](#on-ride-photos).
 
 ## What each stall sells
 
@@ -112,7 +112,7 @@ Sources: [`Guest.cpp`](https://github.com/OpenRCT2/OpenRCT2/blob/develop/src/ope
 
 The checks follow `GuestDecideAndBuyItem`, in this order. Any failure means no sale.
 
-1. **Already has it.** A guest can carry one of each souvenir, plus an umbrella and a map. Releasing a balloon allows another purchase.
+1. **Already has it.** A guest can carry one of each souvenir, plus an umbrella and a map. Releasing a balloon allows another purchase. A guest can buy another food or drink after finishing the current item and discarding its packaging.
 2. **Nausea.** At nausea 145 or more a guest refuses food and drink.
 3. **Rain.** In rain or storm nobody buys balloons, ice cream, candyfloss or sunglasses.
 4. **Cold.** Below 12 C nobody buys ice cream or sunglasses.
@@ -125,14 +125,14 @@ A sale at or below value lifts happiness and its target by four per tenth of a d
 
 A guest also checks the souvenir mood roll when choosing a souvenir stall, so a guest who would be refused on arrival does not walk there.
 
-Guests choose a stall to walk to in this order: toilets, an umbrella from a kiosk in the rain, food or drink at the hunger or thirst threshold, a souvenir stall, then a ride. A guest with three rides behind them considers a souvenir stall at about one in 64 steps (an OpenCoaster choice; RCT2 guests decide as they pass an entrance). Only lost guests buy maps.
+Guests look for toilets, First Aid, a cash machine, an umbrella in the rain, and food or drink at the hunger or thirst threshold, in that order. They can also stop at a bench, consider a souvenir stall, or choose a ride or exhibit. A guest with three rides behind them considers a souvenir stall at about one in 64 steps (an OpenCoaster choice; RCT2 guests decide as they pass an entrance). Only lost guests buy maps.
 
 ## What a purchase does
 
-- **Money.** Food and drink post to `FoodDrinkSales` with the stock cost to `FoodDrinkStock`; souvenirs, maps and umbrellas post to `ShopSales` with the cost to `ShopStock`. Park rating formulas and scenario objectives are unchanged.
-- **Eating.** Each 3 ticks of eating time is one step. A food step adds 7 hunger, removes 3 thirst and adds 2 toilet need; a drink step adds 7 thirst. Needs cap at 0 and 255. A burger (150 ticks, 50 steps) therefore fills the guest, removes 150 thirst and adds 100 toilet need. This applies to every food, including ice cream; a community guide says ice cream does not affect thirst, but the purchase routine does not special-case it.
-- **Litter.** A guest holds the empty container (can, burger box or rubbish) and drops it on a footpath at about one in 51 of the litter checks made every 160 ticks (about once per 8,192 ticks, matching the source's 1 in 512 ticks times 1 in 16). A guest holding a container who steps onto a tile with a working bin that has room puts it in the bin instead (RCT2 walks the guest to the bin; here the guest uses a bin on the tile it is standing on, at a tile centre). The container litter adds to the generic background trash OpenCoaster already had, which has no RCT2 source.
-- **Carried items.** Balloons, hats and (in rain) umbrellas are drawn on the guest; the guest window lists everything carried. A map is the existing lost-guest map.
+- **Money.** Food and drink post to `FoodDrinkSales` with the stock cost to `FoodDrinkStock`; souvenirs, maps and umbrellas post to `ShopSales` with the cost to `ShopStock`.
+- **Eating and drinking.** Guests leave the stall carrying the product. They eat and drink while walking or resting, and pause while queuing, riding, or using a facility. Each 3 ticks of consumption grants one step of relief, with a final step for any time left over. A food step raises hunger satisfaction by 7 and toilet need by 2, and reduces thirst satisfaction by 3. A drink step raises thirst satisfaction by 7. Each need stays within 0–255. A burger takes 150 ticks and supplies 50 steps of relief. [Shop-item catalog](../../src/sim/rides/shop-items.ts)
+- **Litter.** Guests discard packaging when they finish a product on an ordinary path inside the park. They use a working bin with space on their tile or one connected path tile away. Packaging goes into the side with the most room. Full or broken bins, blocked edges, and separate path layers can leave the guest without an accessible bin. The packaging then falls onto the guest's path. If the guest finishes away from an eligible path, they carry it until they reach one. Handymen sweep containers, and accumulated litter can trigger guest complaints and lower the park rating. [Original game manual, Cleaning Up](https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/285310/manuals/rollercoaster_tycoon.pdf?t=1733161367#page=15)
+- **Carried items.** The guest window’s Carrying tab lists the food or drink until the guest finishes it, alongside souvenirs. Balloons, hats, and umbrellas in use also appear on the guest sprite.
 - **Stall statistics.** Each stall counts sales and takings per item; profit is takings less stock cost times items sold.
 
 ## On-ride photos
@@ -147,7 +147,7 @@ The ride window's financial tab lists each item the stall sells with its own pri
 
 ## Deviations and assumptions
 
-- Eating is applied at the moment of purchase rather than over the eating time, so a guest never "hasn't finished" a previous item.
+- One tile of bin reach and the packaging assignments are OpenCoaster choices.
 - First Aid cures at the end of a fixed 200-tick visit rather than keeping the guest until nausea falls to 35.
 - Sunglasses and cuddly toys are carried and listed in the guest window but not drawn on the guest.
 - Balloon releases are triggered by a happy guest reaching the gate on the way out or an occasional stable guest-ID-and-tick roll after a delighted guest completes a ride. The sprite drifts above the launch point and then expires. The [release triggers](../../src/sim/guests/guest-system.ts) are OpenCoaster design choices. Balloons, hats and umbrellas each use one colour (RCT2 uses the stall’s colour scheme). T-shirts appear in the guest window’s carrying list.

@@ -4,7 +4,7 @@ import { PathAddition, setPathAddition } from '../map/paths';
 import { markPathElementBroken } from '../map/tile-map';
 import { GuestThought } from './guest-store';
 import { guestSystem } from './guest-system';
-import { dropLitter, LitterKind } from './litter-store';
+import { dropLitter, LitterKind, LITTER_LIMIT } from './litter-store';
 import { BAD_LITTER_ROLL, PATH_SIGHT_HAPPINESS_LOSS, noteTileSights } from './path-sights';
 
 function pathWorld() {
@@ -43,6 +43,18 @@ describe('path sights', () => {
     const fired = arrivals(w, [8], 1200, GuestThought.BadLitter);
     expect(fired / 1200).toBeGreaterThan(0.12);
     expect(fired / 1200).toBeLessThan(0.21);
+  });
+
+  it('forgets the old location when the newest litter is replaced at the cap', () => {
+    const w = pathWorld();
+    for (let i = 0; i < LITTER_LIMIT - 3; i++) dropLitter(w, 5, 6, LitterKind.Trash);
+    for (let i = 0; i < 3; i++) dropLitter(w, 8, 6, LitterKind.DrinkCup);
+    expect(arrivals(w, [8], 100, GuestThought.BadLitter)).toBeGreaterThan(0);
+
+    expect(dropLitter(w, 12, 6, LitterKind.DrinkCup)).toBe(true);
+
+    expect(arrivals(w, [8], 100, GuestThought.BadLitter)).toBe(0);
+    expect(w.litter.count).toBe(LITTER_LIMIT);
   });
 
   it('adds the counts of the last three tiles', () => {

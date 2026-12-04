@@ -23,6 +23,8 @@ const HISTORY_MASK = 0x3f;
 interface TileCounts {
   litterCount: number;
   newestOrder: number;
+  lastTile: number;
+  lastKind: number;
   map: World['map'];
   version: number;
   /** Per tile: `version << 4 | vomit << 2 | trash`; the counts are valid while the version matches. */
@@ -67,12 +69,19 @@ function isVandalised(counts: TileCounts, tile: number): boolean {
 function tileCounts(world: World): TileCounts {
   const { map, litter } = world;
   const size = map.width * map.height;
-  const newestOrder = litter.count === 0 ? 0 : litter.cols.birthOrder[litter.count - 1];
+  const last = litter.count - 1;
+  const newestOrder = litter.cols.birthOrder[last] ?? 0;
+  // Capped litter can replace the tail while reusing both its slot and birth order.
+  const lastTile =
+    (litter.cols.y[last] >> TILE_SHIFT) * map.width + (litter.cols.x[last] >> TILE_SHIFT);
+  const lastKind = litter.cols.kind[last] ?? 0;
   let counts = lastWorld === world ? lastCounts! : countsByWorld.get(world);
   if (
     counts &&
     counts.litterCount === litter.count &&
     counts.newestOrder === newestOrder &&
+    counts.lastTile === lastTile &&
+    counts.lastKind === lastKind &&
     counts.map === map
   ) {
     lastWorld = world;
@@ -83,6 +92,8 @@ function tileCounts(world: World): TileCounts {
     counts = {
       litterCount: 0,
       newestOrder: 0,
+      lastTile: -1,
+      lastKind: 0,
       map,
       version: 0,
       litterInfo: new Uint32Array(size),
@@ -111,6 +122,8 @@ function tileCounts(world: World): TileCounts {
   }
   counts.litterCount = litter.count;
   counts.newestOrder = newestOrder;
+  counts.lastTile = lastTile;
+  counts.lastKind = lastKind;
   lastWorld = world;
   lastCounts = counts;
   return counts;

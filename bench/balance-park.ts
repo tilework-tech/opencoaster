@@ -6,6 +6,7 @@ import { RIDE_CATALOG, RideType } from '../src/sim/rides/ride-types';
 import { rideFootprintTiles } from '../src/sim/rides/ride-footprint';
 import { RideState } from '../src/sim/rides/ride-store';
 import { StaffKind } from '../src/sim/staff/staff-store';
+import { PathAddition } from '../src/sim/map/paths';
 import { buildCircuit, GROUND, SMALL_CIRCUIT } from '../src/sim/rides/coaster-fixtures';
 import { TICKS_PER_MONTH } from '../src/sim/economy/calendar';
 
@@ -17,12 +18,8 @@ const COASTER_STATION = { x: 20, y: 20 };
 /** Last row beside the spine the coaster's track and paths reach on the west side. */
 const COASTER_CLEARANCE_BOTTOM = 27;
 const COASTER_TEST_TICKS = 6000;
-/**
- * Handymen hired with the coaster. Once three hundred guests are in the park, six handymen leave
- * litter standing in the dozens between sweeps, which pulls the park rating down; two more keep
- * it in the teens and twenties.
- */
-const COASTER_HANDYMEN = 4;
+/** Extra handymen cover the coaster expansion and the busier food courts. */
+const COASTER_HANDYMEN = 8;
 
 type Side = 'east' | 'west';
 
@@ -193,6 +190,8 @@ function place(sim: Simulation, p: Placement): number {
     y: directAccess ? y + 1 : y,
   });
   if (!directAccess) sim.enqueue({ type: 'placeRideExit', rideId, x: frontX, y: y + 1 });
+  if (p.type === RideType.FoodStall || p.type === RideType.DrinkStall)
+    sim.enqueue({ type: 'setPathAddition', x: frontX, y: y + 1, addition: PathAddition.Bin });
   sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
   sim.step();
   return rideId;

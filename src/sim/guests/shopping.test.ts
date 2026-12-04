@@ -7,7 +7,21 @@ import { rideSystem } from '../rides/ride-system';
 import { rideQueueSystem } from '../rides/queue-system';
 import { Container } from '../rides/shop-items';
 import type { World } from '../core/world';
-import { PathAddition, setPathAddition } from '../map/paths';
+import { PathAddition, placePath, setPathAddition } from '../map/paths';
+import { PATH_ADDITION_BROKEN } from '../map/tile-map';
+import { setParkEntrance } from './park';
+import { allWorldViews, withoutColumns } from '../../save/legacy-save-fixtures';
+import { deserialize, serialize } from '../../save/save';
+import { hashWorld } from '../core/hash';
+import { litterSpriteName } from '../../render/world-art';
+import { createSnapshot, writeSnapshot } from '../../worker/snapshot';
+import { carriedItemsText } from '../../ui/windows/guest-window';
+import { StaffKind, spawnStaff } from '../staff/staff-store';
+import { staffSystem } from '../staff/staff-system';
+import { parkInputsSystem } from '../economy/park-inputs';
+import { LITTER_COUNTS_AFTER_TICKS, worldParkRating } from '../economy/park-rating';
+import { GuestThought } from './guest-store';
+import { noteTileSights } from './path-sights';
 import { WeatherKind } from '../weather/weather';
 import { guestSystem } from './guest-system';
 import { Souvenir } from './guest-store';
@@ -50,6 +64,7 @@ function stallWorld(type: RideType, temperature = 17): { w: World; stall: number
  */
 function guestAtStall(w: World, stall: number): number {
   const slot = guestAt(w, ...STALL_ENTRANCE);
+  setParkEntrance(w, 2, 5);
   const g = w.guests.cols;
   g.cash[slot] = 5000;
   g.happiness[slot] = 100;
@@ -108,26 +123,42 @@ describe('buying food and drink', () => {
     g.thirst[slot] = 220;
     g.toilet[slot] = 20;
     runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
-    // 60 ticks of eating -> 20 steps: +140 hunger, -60 thirst, +40 toilet
-    expect([g.hunger[slot], g.thirst[slot], g.toilet[slot]]).toEqual([150, 160, 60]);
+    expect([g.hunger[slot], g.thirst[slot], g.toilet[slot]]).toEqual([10, 220, 20]);
     expect(g.cash[slot]).toBe(5000 - 90);
     expect(w.economy.monthlyTotals[LedgerCategory.FoodDrinkSales]).toBe(90);
     expect(w.economy.monthlyTotals[LedgerCategory.FoodDrinkStock]).toBe(-40);
     // worth 150 hot, sold for 90: the 60c gap is under the 80c floor, so +4 x 8
     expect(g.happinessTarget[slot]).toBe(132);
     expect(g.happiness[slot]).toBe(132);
-    expect(g.container[slot]).toBe(Container.None);
     expect(w.rides.cols.itemSold0[stall]).toBe(1);
     expect(w.rides.cols.itemRevenue0[stall]).toBe(90);
     expect(w.rides.cols.itemSold1[stall]).toBe(0);
+    const snapshot = createSnapshot({ guests: 1, staff: 0, vehicles: 0, litter: 1 });
+    writeSnapshot(w, snapshot);
+    expect(carriedItemsText(snapshot.guestDetails[19])).toContain('Ice Cream');
+
+    run(w, 8);
+    expect(g.hunger[slot]).toBeGreaterThan(10);
+    expect(g.hunger[slot]).toBeLessThan(75);
+    expect(w.litter.count).toBe(0);
+    run(w, 48);
+    expect(w.litter.count).toBe(0);
+    run(w, 4);
+    expect([g.hunger[slot], g.thirst[slot], g.toilet[slot]]).toEqual([150, 160, 60]);
+    expect(w.rides.cols.guestsServed[stall]).toBe(1);
+    expect(w.litter.count).toBe(1);
+    expect(litterSpriteName(w.litter.cols.kind[0], 0)).toBe('litter/ice-cream-cone/view-0');
+    writeSnapshot(w, snapshot);
+    expect(carriedItemsText(snapshot.guestDetails[19])).toBe('Carrying no items.');
   });
 
   it.each([
-    [RideType.CandyflossStall, 'candyfloss', 50, [129, 169, 54]],
-    [RideType.PopcornStall, 'popcorn', 75, [185, 145, 70]],
+    [RideType.CandyflossStall, 'candyfloss', 52, [129, 169, 54], 'stick'],
+    [RideType.PopcornStall, 'popcorn', 76, [183, 145, 71], 'popcorn-box'],
+    [RideType.ChipsStall, 'chips', 120, [255, 100, 101], 'fries-box'],
   ] as const)(
-    'feeds a %s buyer by its eating time, and leaves a wrapper for popcorn',
-    (type, _name, _ticks, [hunger, thirst, toilet]) => {
+    'feeds a %s buyer over time and leaves the right packaging',
+    (type, _name, ticks, [hunger, thirst, toilet], kind) => {
       const { w, stall } = stallWorld(type, 17);
       const slot = guestAtStall(w, stall);
       const g = w.guests.cols;
@@ -135,9 +166,10 @@ describe('buying food and drink', () => {
       g.thirst[slot] = 220;
       g.toilet[slot] = 20;
       runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
-      // candyfloss: 17 steps -> +119, -51, +34; popcorn: 25 steps -> +175, -75, +50
+      run(w, ticks);
       expect([g.hunger[slot], g.thirst[slot], g.toilet[slot]]).toEqual([hunger, thirst, toilet]);
-      expect(g.container[slot]).toBe(type === RideType.PopcornStall ? Container.Rubbish : 0);
+      expect(w.litter.count).toBe(1);
+      expect(litterSpriteName(w.litter.cols.kind[0], 0)).toBe(`litter/${kind}/view-0`);
     },
   );
 
@@ -147,19 +179,26 @@ describe('buying food and drink', () => {
     const g = w.guests.cols;
     g.hunger[slot] = 10;
     runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
-    // 150 ticks of eating -> 50 steps: hunger capped at 255, thirst -150, toilet +100
-    expect([g.hunger[slot], g.thirst[slot], g.toilet[slot]]).toEqual([255, 50, 100]);
-    expect(g.container[slot]).toBe(Container.BurgerBox);
+    run(w, 152);
+    expect([g.hunger[slot], g.thirst[slot], g.toilet[slot]]).toEqual([255, 50, 101]);
+    expect(w.litter.count).toBe(1);
+    expect(litterSpriteName(w.litter.cols.kind[0], 0)).toBe('litter/burger-box/view-0');
   });
 
-  it('gives a drink buyer a can to drop', () => {
+  it('quenches thirst over several sips before dropping the cup', () => {
     const { w, stall } = stallWorld(RideType.DrinkStall, 17);
     const slot = guestAtStall(w, stall);
     w.guests.cols.thirst[slot] = 10;
     runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
-    // 100 ticks of eating -> 34 steps of +7, capped at 255
+    expect(w.guests.cols.thirst[slot]).toBe(10);
+    run(w, 20);
+    expect(w.guests.cols.thirst[slot]).toBeGreaterThan(10);
+    expect(w.guests.cols.thirst[slot]).toBeLessThan(248);
+    expect(w.litter.count).toBe(0);
+    run(w, 80);
     expect(w.guests.cols.thirst[slot]).toBe(248);
-    expect(w.guests.cols.container[slot]).toBe(Container.Can);
+    expect(w.litter.count).toBe(1);
+    expect(litterSpriteName(w.litter.cols.kind[0], 0)).toBe('litter/drink-cup/view-0');
   });
 
   describe('refusals, each with the nearest sale as a control', () => {
@@ -368,6 +407,101 @@ describe('using bins', () => {
   });
 });
 
+describe('discarding finished consumables', () => {
+  it.each(['working', 'full', 'broken', 'elevated'])(
+    'uses the adjacent bin only when it is reachable and working (%s)',
+    (condition) => {
+      const { w, stall } = stallWorld(RideType.IceCreamStall);
+      const slot = guestAtStall(w, stall);
+      const g = w.guests.cols;
+      g.hunger[slot] = 10;
+      runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+      run(w, 56);
+      g.x[slot] = 12 * 256 + 72;
+      g.y[slot] = 5 * 256 + 128;
+      const tile = w.map.index(12, 6);
+      expect(placePath(w.map, { x: 12, y: 6, z: condition === 'elevated' ? 8 : 4 })).toBe(true);
+      expect(setPathAddition(w.map, 12, 6, PathAddition.Bin)).toBe(true);
+      const bin = w.map.pathElement(tile, -1);
+      if (condition === 'working') w.map.elData[bin] = 0xfe;
+      if (condition === 'full') w.map.elData[bin] = 0;
+      if (condition === 'broken') w.map.elData[bin] |= PATH_ADDITION_BROKEN;
+      const before = w.map.elData[bin];
+      const control = deserialize(serialize(w));
+      control.guests.cols.consumableItem[slot] = 0;
+      control.guests.cols.consumableTicks[slot] = 0;
+      run(control, 4);
+      run(w, 4);
+      expect(w.rng.state).toEqual(control.rng.state);
+      expect(w.map.elData[bin]).toBe(condition === 'working' ? before - 4 : before);
+      expect(w.litter.count).toBe(condition === 'working' ? 0 : 1);
+    },
+  );
+
+  it('restores a half-finished drink and discards it exactly once', () => {
+    const { w, stall } = stallWorld(RideType.DrinkStall);
+    const slot = guestAtStall(w, stall);
+    w.guests.cols.thirst[slot] = 10;
+    runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    run(w, 48);
+    const restored = deserialize(serialize(w));
+    run(w, 52);
+    run(restored, 52);
+    expect(restored.guests.cols.thirst[slot]).toBe(248);
+    expect(restored.litter.count).toBe(1);
+    expect(hashWorld(restored)).toBe(hashWorld(w));
+  });
+
+  it('loads v47 with no active drink and retains its recorded sale', () => {
+    const { w, stall } = stallWorld(RideType.DrinkStall);
+    const slot = guestAtStall(w, stall);
+    w.guests.cols.thirst[slot] = 10;
+    runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    w.guests.cols.thirst[slot] = 248; // v47 had already applied the entire purchase.
+    const restored = deserialize(withoutColumns(serialize(w), 47, allWorldViews(w), []));
+    restored.rides.cols.state[stall] = RideState.Closed;
+    run(restored, 108);
+    expect(restored.rides.cols.guestsServed[stall]).toBe(1);
+    expect(restored.guests.cols.thirst[slot]).toBe(248);
+    expect(restored.litter.count).toBe(0);
+  });
+
+  it('makes discarded cups count toward guest complaints and park rating until swept', () => {
+    const { w, stall } = stallWorld(RideType.DrinkStall);
+    for (let i = 0; i < 3; i++) {
+      const slot = guestAtStall(w, stall);
+      const g = w.guests.cols;
+      g.thirst[slot] = 10;
+      runUntil(w, () => w.rides.cols.guestsServed[stall] === i + 1);
+      run(w, 96);
+      g.x[slot] = 12 * 256 + 72;
+      g.y[slot] = 5 * 256 + 128;
+      run(w, 4);
+    }
+    expect(w.litter.count).toBe(3);
+    const tile = w.map.index(12, 5);
+    for (let i = 0; i < 150; i++) noteTileSights(w, 0, tile);
+    const { thought0, thought1, thought2, thought3 } = w.guests.cols;
+    expect([thought0[0], thought1[0], thought2[0], thought3[0]]).toContain(GuestThought.BadLitter);
+    w.litter.cols.age.fill(LITTER_COUNTS_AFTER_TICKS, 0, w.litter.count);
+    w.tick = 8192;
+    parkInputsSystem.update(w);
+    expect(worldParkRating(w).litter).toBeLessThan(0);
+
+    expect(spawnStaff(w, StaffKind.Handyman)).toBe(true);
+    w.staff.cols.x[0] = 12 * 256 + 128;
+    w.staff.cols.y[0] = 5 * 256 + 128;
+    for (let i = 0; i < 100 && w.litter.count > 0; i++) {
+      staffSystem.update(w);
+      w.tick++;
+    }
+    expect(w.litter.count).toBe(0);
+    w.tick = 8320;
+    parkInputsSystem.update(w);
+    expect(worldParkRating(w).litter).toBe(0);
+  });
+});
+
 describe('new stall items', () => {
   const eager = (w: World, slot: number) => {
     w.guests.cols.happiness[slot] = 255;
@@ -377,8 +511,8 @@ describe('new stall items', () => {
     const { w, stall } = stallWorld(RideType.HotDogStall);
     const slot = guestAtStall(w, stall);
     w.guests.cols.hunger[slot] = 20;
-    run(w, 100);
-    expect(w.rides.cols.guestsServed[stall]).toBe(1);
+    runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    run(w, 136);
     expect(w.guests.cols.hunger[slot]).toBeGreaterThan(200);
     expect(w.economy.monthlyTotals[LedgerCategory.FoodDrinkSales]).toBe(100);
   });
@@ -388,8 +522,8 @@ describe('new stall items', () => {
     expect(itemValueCents(w, stall, 0)).toBe(200);
     const slot = guestAtStall(w, stall);
     w.guests.cols.thirst[slot] = 20;
-    run(w, 100);
-    expect(w.rides.cols.guestsServed[stall]).toBe(1);
+    runUntil(w, () => w.rides.cols.guestsServed[stall] === 1);
+    run(w, 120);
     expect(w.guests.cols.thirst[slot]).toBeGreaterThan(200);
   });
 

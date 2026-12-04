@@ -50,7 +50,7 @@ import {
   updateRideMaintenance,
 } from './index';
 import {
-  guestViewingVersionColumns,
+  guestColumnsAbsent,
   shopItemsVersionColumns,
   vehicleColumnsAbsent,
   statsVersionColumns,
@@ -698,7 +698,7 @@ function downgradeToVersion9(w: World): Uint8Array {
     ...statsVersionColumns(w),
     ...shopItemsVersionColumns(w),
     ...vehicleColumnsAbsent(w, 9),
-    ...guestViewingVersionColumns(w),
+    ...guestColumnsAbsent(w, 9),
   ]);
   const head = current.subarray(headerEnd);
   const sections: Uint8Array[] = [];

@@ -197,7 +197,11 @@ export function isReachable(
   if (graph.edgeMask(from) === 0 || graph.edgeMask(to) === 0) return false;
   if (from === to) return true;
   if (patrol === null) return !net.isSourceOnly(to) && net.component(from) === net.component(to);
-  if (!patrolContains(patrol, from) || !patrolContains(patrol, to)) return false;
+  if (
+    !patrolContains(patrol, nodeTile(graph, from)) ||
+    !patrolContains(patrol, nodeTile(graph, to))
+  )
+    return false;
   return bfsFirstDir(net, from, to, patrol, true, INF) !== DIR_NONE;
 }
 
@@ -392,10 +396,10 @@ function patrolDirection(
 ): number {
   const g = net.graph;
   const mask = g.edgeMask(tile);
-  if (!patrolContains(patrol, tile))
+  if (!patrolContains(patrol, nodeTile(g, tile)))
     return bfsFirstDir(net, tile, -1, patrol, false, opts.maxTiles);
 
-  if (target >= 0 && patrolContains(patrol, target)) {
+  if (target >= 0 && patrolContains(patrol, nodeTile(g, target))) {
     const d = bfsFirstDir(net, tile, target, patrol, true, opts.maxTiles);
     if (d !== DIR_NONE) return d;
   }

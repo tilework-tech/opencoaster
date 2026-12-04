@@ -55,6 +55,15 @@ export const enum Container {
   Rubbish = 1,
   Can = 2,
   BurgerBox = 3,
+  DrinkCup = 4,
+  FriesBox = 5,
+  IceCreamCone = 6,
+  Stick = 7,
+  PizzaBox = 8,
+  PopcornBox = 9,
+  Wrapper = 10,
+  Bowl = 11,
+  Carton = 12,
 }
 
 export interface ShopItemDef {
@@ -120,25 +129,26 @@ function item(
 const SUMMER_ONLY: ItemWeather = { notInRain: true, minTemperature: ICE_CREAM_MIN_TEMPERATURE };
 const DRY_ONLY: ItemWeather = { notInRain: true };
 
-/** A food sold without a container to throw away. */
+/** Food served with a wrapper unless it comes in other packaging. */
 function food(
   id: ShopItem,
   name: string,
   values: readonly [cost: number, base: number, hot: number, cold: number, price: number],
   consumeTicks: number,
-  container = Container.None,
+  container = Container.Wrapper,
 ): ShopItemDef {
   return item(id, name, 'food', ...values, consumeTicks, container);
 }
 
-/** A drink; cups, bottles and cartons are all thrown away like cans. */
+/** A drink served in a cup unless it comes in other packaging. */
 function drink(
   id: ShopItem,
   name: string,
   values: readonly [cost: number, base: number, hot: number, cold: number, price: number],
   consumeTicks: number,
+  container = Container.DrinkCup,
 ): ShopItemDef {
-  return item(id, name, 'drink', ...values, consumeTicks, Container.Can);
+  return item(id, name, 'drink', ...values, consumeTicks, container);
 }
 
 export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
@@ -168,7 +178,7 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     100,
     120,
     100,
-    Container.Can,
+    Container.DrinkCup,
   ),
   [ShopItem.Burger]: item(
     ShopItem.Burger,
@@ -192,7 +202,7 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     180,
     150,
     120,
-    Container.Rubbish,
+    Container.FriesBox,
   ),
   [ShopItem.IceCream]: item(
     ShopItem.IceCream,
@@ -204,7 +214,7 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     60,
     90,
     60,
-    Container.None,
+    Container.IceCreamCone,
     SUMMER_ONLY,
   ),
   [ShopItem.Candyfloss]: item(
@@ -217,7 +227,7 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     60,
     80,
     50,
-    Container.None,
+    Container.Stick,
     DRY_ONLY,
   ),
   [ShopItem.Pizza]: item(
@@ -230,7 +240,7 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     250,
     160,
     150,
-    Container.Rubbish,
+    Container.PizzaBox,
   ),
   [ShopItem.Popcorn]: item(
     ShopItem.Popcorn,
@@ -242,14 +252,26 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     110,
     120,
     75,
-    Container.Rubbish,
+    Container.PopcornBox,
   ),
   [ShopItem.Hat]: item(ShopItem.Hat, 'Hat', 'souvenir', 90, 270, 320, 240, 150),
   [ShopItem.TShirt]: item(ShopItem.TShirt, 'T-Shirt', 'souvenir', 200, 370, 370, 370, 300),
   [ShopItem.CuddlyToy]: item(ShopItem.CuddlyToy, 'Cuddly Toy', 'souvenir', 150, 300, 300, 300, 250),
   [ShopItem.HotDog]: food(ShopItem.HotDog, 'Hot Dog', [50, 170, 170, 200, 100], 133),
-  [ShopItem.FriedSquid]: food(ShopItem.FriedSquid, 'Fried Squid', [110, 220, 200, 180, 150], 110),
-  [ShopItem.ToffeeApple]: food(ShopItem.ToffeeApple, 'Toffee Apple', [40, 100, 100, 100, 70], 50),
+  [ShopItem.FriedSquid]: food(
+    ShopItem.FriedSquid,
+    'Fried Squid',
+    [110, 220, 200, 180, 150],
+    110,
+    Container.Stick,
+  ),
+  [ShopItem.ToffeeApple]: food(
+    ShopItem.ToffeeApple,
+    'Toffee Apple',
+    [40, 100, 100, 100, 70],
+    50,
+    Container.Stick,
+  ),
   [ShopItem.Doughnut]: food(ShopItem.Doughnut, 'Doughnut', [40, 80, 70, 100, 70], 80),
   [ShopItem.Coffee]: drink(ShopItem.Coffee, 'Coffee', [30, 110, 150, 200, 120], 90),
   [ShopItem.FriedChicken]: food(
@@ -267,7 +289,13 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     [40, 130, 130, 200, 120],
     85,
   ),
-  [ShopItem.IcedTea]: drink(ShopItem.IcedTea, 'Iced Tea', [30, 100, 200, 100, 110], 95),
+  [ShopItem.IcedTea]: drink(
+    ShopItem.IcedTea,
+    'Iced Tea',
+    [30, 100, 200, 100, 110],
+    95,
+    Container.Can,
+  ),
   [ShopItem.FunnelCake]: food(ShopItem.FunnelCake, 'Funnel Cake', [50, 130, 110, 140, 120], 90),
   [ShopItem.Sunglasses]: item(
     ShopItem.Sunglasses,
@@ -287,31 +315,43 @@ export const SHOP_ITEMS: Readonly<Record<ShopItem, ShopItemDef>> = {
     'Beef Noodles',
     [70, 170, 170, 200, 150],
     130,
-    Container.Rubbish,
+    Container.Bowl,
   ),
   [ShopItem.FriedRiceNoodles]: food(
     ShopItem.FriedRiceNoodles,
     'Fried Rice Noodles',
     [60, 170, 170, 200, 150],
     120,
-    Container.Rubbish,
+    Container.Bowl,
   ),
   [ShopItem.WontonSoup]: food(
     ShopItem.WontonSoup,
     'Wonton Soup',
     [40, 130, 130, 150, 150],
     100,
-    Container.Rubbish,
+    Container.Bowl,
   ),
   [ShopItem.MeatballSoup]: food(
     ShopItem.MeatballSoup,
     'Meatball Soup',
     [50, 140, 140, 160, 150],
     110,
-    Container.Rubbish,
+    Container.Bowl,
   ),
-  [ShopItem.FruitJuice]: drink(ShopItem.FruitJuice, 'Fruit Juice', [40, 110, 190, 110, 120], 110),
-  [ShopItem.SoybeanMilk]: drink(ShopItem.SoybeanMilk, 'Soybean Milk', [40, 100, 140, 100, 120], 90),
+  [ShopItem.FruitJuice]: drink(
+    ShopItem.FruitJuice,
+    'Fruit Juice',
+    [40, 110, 190, 110, 120],
+    110,
+    Container.Carton,
+  ),
+  [ShopItem.SoybeanMilk]: drink(
+    ShopItem.SoybeanMilk,
+    'Soybean Milk',
+    [40, 100, 140, 100, 120],
+    90,
+    Container.Carton,
+  ),
   [ShopItem.Sujeonggwa]: drink(ShopItem.Sujeonggwa, 'Sujeonggwa', [30, 110, 140, 110, 120], 100),
   [ShopItem.SubSandwich]: food(ShopItem.SubSandwich, 'Sub Sandwich', [50, 190, 190, 170, 150], 130),
   [ShopItem.Cookie]: food(ShopItem.Cookie, 'Cookie', [40, 80, 80, 80, 70], 75),
@@ -355,11 +395,7 @@ export function itemValueAtTemperature(id: ShopItem, temperature: number): numbe
 }
 
 /** Ticks of eating that pass in one consumption step, and what each step does to a guest. */
-const CONSUME_STEP_TICKS = 3;
-const FOOD_HUNGER_PER_STEP = 7;
-const FOOD_THIRST_PER_STEP = -3;
-const FOOD_TOILET_PER_STEP = 2;
-const DRINK_THIRST_PER_STEP = 7;
+export const CONSUME_STEP_TICKS = 3;
 
 export interface ConsumptionRelief {
   hunger: number;
@@ -367,18 +403,17 @@ export interface ConsumptionRelief {
   toilet: number;
 }
 
+export const RELIEF_PER_STEP: Readonly<Record<ShopItemKind, ConsumptionRelief>> = {
+  food: { hunger: 7, thirst: -3, toilet: 2 },
+  drink: { hunger: 0, thirst: 7, toilet: 0 },
+  souvenir: { hunger: 0, thirst: 0, toilet: 0 },
+};
+
 function reliefFor(id: ShopItem): ConsumptionRelief {
   const def = shopItemDef(id);
   const steps = Math.ceil(def.consumeTicks / CONSUME_STEP_TICKS);
-  if (def.kind === 'food') {
-    return {
-      hunger: steps * FOOD_HUNGER_PER_STEP,
-      thirst: steps * FOOD_THIRST_PER_STEP,
-      toilet: steps * FOOD_TOILET_PER_STEP,
-    };
-  }
-  if (def.kind === 'drink') return { hunger: 0, thirst: steps * DRINK_THIRST_PER_STEP, toilet: 0 };
-  return { hunger: 0, thirst: 0, toilet: 0 };
+  const { hunger, thirst, toilet } = RELIEF_PER_STEP[def.kind];
+  return { hunger: steps * hunger, thirst: steps * thirst, toilet: steps * toilet };
 }
 
 const RELIEF: Readonly<Record<ShopItem, ConsumptionRelief>> = Object.fromEntries(
