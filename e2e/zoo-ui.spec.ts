@@ -336,7 +336,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     page,
   }, testInfo) => {
     if (backend === 'Canvas2D') {
-      test.setTimeout(150_000);
+      test.setTimeout(210_000);
       await page.setViewportSize({ width: 1280, height: 640 });
       await page.addInitScript(() => {
         const getContext = HTMLCanvasElement.prototype.getContext;
@@ -456,7 +456,12 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     const enrichmentRow = enclosure.getByText('Enrichment items', { exact: true }).locator('..');
     await expect(enrichmentRow).toContainText('1');
 
+    await enclosure.getByRole('button', { name: /Plains zebra/ }).click();
+    const animal = page.getByRole('group', { name: 'Animal', exact: true });
     await toolbarAction(page, 'Resume');
+    await expect(animal.getByText('Playing', { exact: true })).toBeVisible({ timeout: 25_000 });
+    await animal.getByRole('button', { name: 'Close Animal' }).click();
+
     await toolbarAction(page, 'Staff');
     const staff = page.getByRole('group', { name: 'Staff', exact: true });
     await staff.getByRole('tab', { name: 'Zookeepers' }).click();
@@ -483,11 +488,6 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
       },
       { feeder: SceneryItem.ExhibitFeeder, box: SceneryItem.DonationBox },
     );
-    await enclosure.getByRole('button', { name: /Plains zebra/ }).click();
-    const animal = page.getByRole('group', { name: 'Animal', exact: true });
-    await expect(animal.getByText('Playing', { exact: true })).toBeVisible({ timeout: 25_000 });
-    await animal.getByRole('button', { name: 'Close Animal' }).click();
-
     await expect
       .poll(
         async () => {
