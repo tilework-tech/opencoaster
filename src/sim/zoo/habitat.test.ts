@@ -152,6 +152,25 @@ describe('exhibit habitat', () => {
     expect(scoreHabitat(collectHabitatComposition(map, []), requirements, 1).score).toBe(0);
   });
 
+  it('counts enrichment inside the exhibit and caps the suitability benefit per resident', () => {
+    const { map } = park().world;
+    const tiles = [9, 10, 11, 12];
+    const requirements = { tilesPerAnimal: 2, shelterPerAnimal: 1 };
+    const score = (residents: number) =>
+      scoreHabitatValue(collectHabitatComposition(map, tiles), requirements, residents);
+    const baseline = [score(1), score(2)];
+    expect(placeScenery(map, 1, 1, SceneryItem.PlayBall)).toBe(true);
+    expect(placeScenery(map, 1, 2, SceneryItem.ClimbingFrame)).toBe(true);
+    expect(collectHabitatComposition(map, tiles).enrichment).toBe(1);
+    const fullBenefit = score(1) - baseline[0];
+    expect(fullBenefit).toBeGreaterThan(0);
+    expect(score(2) - baseline[1]).toBeLessThan(fullBenefit);
+    expect(placeScenery(map, 2, 1, SceneryItem.ScratchingPost)).toBe(true);
+    expect(placeScenery(map, 3, 1, SceneryItem.WallowingTrough)).toBe(true);
+    expect(score(1) - baseline[0]).toBe(fullBenefit);
+    expect(score(2) - baseline[1]).toBe(fullBenefit);
+  });
+
   it('limits recomputation and picks up scenery edits and a new exhibit region', () => {
     const { map } = park().world;
     const cache = new HabitatCache();

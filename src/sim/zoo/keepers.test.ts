@@ -258,6 +258,21 @@ describe('zookeeper maintenance', () => {
     expect(feederStock(deserialize(serialize(world)), feeders[0])).toBe(28);
   });
 
+  it('returns to a painted gate approach from outside and only feeds and cleans inside its patrol', () => {
+    const { sim, world, feeders, passages } = fixture();
+    const staffId = hire(sim, StaffKind.Zookeeper, 1);
+    recordExhibitWaste(world, feeders[0], 8);
+    recordExhibitWaste(world, feeders[1], 16);
+    sim.enqueue({ type: 'setStaffPatrolTile', staffId, x: 5, y: 5, enabled: true });
+    sim.step();
+    expect(world.staff.cols.x[world.staff.idToSlot[staffId]] >> 8).toBe(1);
+    step(sim, 1000);
+    expect(passages).toEqual([1, 1]);
+    expect(feeders.map((tile) => feederStock(world, tile))).toEqual([32, 0, 0]);
+    expect(exhibitWaste(world, 1)).toBe(0);
+    expect(exhibitWaste(world, 2)).toBe(16);
+  });
+
   it('leaves a queue and can reach a gate from the ordinary path network', () => {
     const { sim, world, feeders } = fixture();
     layPath(world, [[1, 4]], true);

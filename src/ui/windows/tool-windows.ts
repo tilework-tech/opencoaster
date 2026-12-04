@@ -12,7 +12,7 @@ interface ToolTab {
   help: string;
   /** Label for the alternate action toggle (lower, remove) when the tool has one. */
   alternate?: string;
-  scenery?: boolean;
+  scenery?: 'all' | 'habitat';
 }
 
 interface ToolWindowSpec {
@@ -30,8 +30,8 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       label: 'Place scenery',
       icon: 'scenery',
       tool: 'scenery',
-      help: 'Pick a piece, then tap owned land. Use the other tabs for path furniture or the Habitat category for feeders.',
-      scenery: true,
+      help: 'Pick a piece, then tap owned land. Use the other tabs for path furniture. Zoo tools has feeders and enrichment.',
+      scenery: 'all',
     },
     {
       id: 'flowerbed',
@@ -68,6 +68,21 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       icon: 'lamp',
       tool: 'lamp',
       help: 'Lamps go on footpath tiles you own.',
+    },
+  ],
+};
+
+export const HABITAT_FEATURES_WINDOW: ToolWindowSpec = {
+  id: 'habitat-features',
+  title: 'Habitat features',
+  tabs: [
+    {
+      id: 'place-habitat-feature',
+      label: 'Place habitat feature',
+      icon: 'scenery',
+      tool: 'scenery',
+      help: 'Place enrichment within a closed exhibit where its animals can reach it.',
+      scenery: 'habitat',
     },
   ],
 };
@@ -115,7 +130,8 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
         toggle.setAttribute('aria-pressed', 'false');
         pane.append(toggle);
       }
-      if (tab.scenery) pickersByWindow.set(win.root, buildSceneryPicker(ctx, pane));
+      if (tab.scenery)
+        pickersByWindow.set(win.root, buildSceneryPicker(ctx, pane, tab.scenery === 'habitat'));
     }
     if (spec.tabs.length === 1) select(spec.tabs[0]);
   }

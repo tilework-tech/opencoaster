@@ -1,6 +1,7 @@
 import { TILE_SHIFT } from '../core/constants';
 import type { World } from '../core/world';
 import { AnimalNews, reportAnimalNews } from './animal-news';
+import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag } from './animal-store';
 import { scoreHabitatValue } from './habitat';
 import { SPECIES_BY_ID } from './species';
@@ -35,7 +36,9 @@ export class AnimalWelfare {
     const { world } = this;
     const { cols } = world.animals;
     if ((world.tick + id) % CARE_INTERVAL === 0) this.refreshNeeds(slot, id, species);
-    cols.happiness[slot] = approach(cols.happiness[slot], cols.happinessTarget[slot], 3);
+    const playBonus = cols.state[slot] === AnimalPoseState.Playing ? 18 : 0;
+    const target = Math.min(MAX_NEED, cols.happinessTarget[slot] + playBonus);
+    cols.happiness[slot] = approach(cols.happiness[slot], target, 3);
   }
 
   private refreshNeeds(slot: number, id: number, species: SpeciesDef): void {

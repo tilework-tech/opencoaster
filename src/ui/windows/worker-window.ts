@@ -1,5 +1,5 @@
 import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
-import { STAFF_WAGE_CENTS_PER_WEEK, StaffOrder } from '../../sim/staff/staff-store';
+import { STAFF_WAGE_CENTS_PER_WEEK, StaffKind, StaffOrder } from '../../sim/staff/staff-store';
 import { SNAPSHOT_STRIDE, STAFF_STAT_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, setText, statRow } from '../dom';
@@ -9,6 +9,7 @@ import { gameDate } from '../../sim/economy/calendar';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
 import { STAFF_KIND_NAMES } from '../staff-roster';
+import { zooView } from '../zoo-data';
 
 export interface WorkerDetails {
   id: number;
@@ -140,6 +141,18 @@ export function openWorkerWindow(
     'ui-help',
     'This worker follows only the tiles in this patrol area.',
   );
+  const assignments = element('fieldset', 'worker-task-orders');
+  const assignmentRows = element('div');
+  const assignmentHint = element('p', 'ui-help');
+  assignments.append(
+    element('legend', 'stat-label', 'Exhibit assignments'),
+    assignmentRows,
+    assignmentHint,
+  );
+  const exhibitControls = new Map<
+    number,
+    { row: HTMLLabelElement; checkbox: HTMLInputElement; label: HTMLElement }
+  >();
   if (created) {
     const view = win.pane('view');
     const locate = button(
@@ -193,7 +206,7 @@ export function openWorkerWindow(
       'ui-button',
     );
     patrol.setAttribute('aria-label', 'Edit this worker patrol area');
-    orders.append(taskOrders, taskHint, patrol, patrolHint);
+    orders.append(taskOrders, taskHint, assignments, patrol, patrolHint);
 
     const statistics = win.pane('statistics');
     statistics.append(wage.row, employed.row, activity);
@@ -244,6 +257,65 @@ export function openWorkerWindow(
         checkbox.checked = (orders & ORDER_BITS[order]) !== 0;
       }
       const zooEnabled = snapshot?.scenario.zooEnabled === true;
+      const isKeeper = zooEnabled && selectedKind === StaffKind.Zookeeper;
+      assignments.hidden = !isKeeper;
+      if (isKeeper) {
+        const zoo = zooView(snapshot);
+        const exhibitIds = zoo?.keepers.find(({ id }) => id === staffId)?.exhibitIds ?? [];
+        const selected = new Set(exhibitIds);
+        const choices = new Map<number, string>();
+        for (const exhibit of zoo?.exhibits ?? []) {
+          if (exhibit.keeperIds.includes(staffId)) selected.add(exhibit.id);
+          if (!exhibit.open || selected.has(exhibit.id))
+            choices.set(exhibit.id, exhibit.open ? `${exhibit.name} (open)` : exhibit.name);
+        }
+        for (const id of selected) {
+          if (!choices.has(id)) choices.set(id, `Exhibit ${id} (unavailable)`);
+        }
+        for (const [id, control] of exhibitControls) {
+          if (choices.has(id)) continue;
+          control.row.remove();
+          exhibitControls.delete(id);
+        }
+        for (const [id, title] of choices) {
+          let control = exhibitControls.get(id);
+          if (!control) {
+            const row = element('label', 'worker-order');
+            const checkbox = element('input');
+            checkbox.type = 'checkbox';
+            checkbox.addEventListener('change', () =>
+              ctx.actions.command({
+                type: 'zoo',
+                action: {
+                  type: 'assignKeeper',
+                  staffId,
+                  exhibitId: id,
+                  assigned: checkbox.checked,
+                },
+              }),
+            );
+            const label = element('span');
+            row.append(checkbox, label);
+            assignmentRows.append(row);
+            control = { row, checkbox, label };
+            exhibitControls.set(id, control);
+          }
+          setText(control.label, title);
+          control.checkbox.checked = selected.has(id);
+        }
+        setText(
+          assignmentHint,
+          choices.size
+            ? 'Without assignments, this keeper can visit any reachable exhibit.'
+            : 'Close an enclosure to assign this keeper to it.',
+        );
+      }
+      setText(
+        patrolHint,
+        isKeeper
+          ? 'Paint a connected route to each keeper gate you want this worker to use.'
+          : 'This worker follows only the tiles in this patrol area.',
+      );
       const orderKey = selectedKind + '/' + zooEnabled;
       if (orderGroup.dataset.kind !== orderKey) {
         orderGroup.dataset.kind = orderKey;
