@@ -28,7 +28,8 @@ test('research and marketing windows expose RCT2 research and campaign details',
   await waitForSprites(page);
 
   await toolbarAction(page, 'Research');
-  await page.getByRole('tab', { name: 'Funding' }).click();
+  const research = page.getByRole('group', { name: 'Research and development', exact: true });
+  await research.getByRole('tab', { name: 'Funding' }).click();
   await page.getByRole('button', { name: /Maximum.*400.*month/i }).click();
   const rollerCoasters = page.getByLabel('Roller Coasters');
   await rollerCoasters.check();
@@ -40,9 +41,10 @@ test('research and marketing windows expose RCT2 research and campaign details',
     'Thrill Rides',
     'Water Rides',
     'Shops & Stalls',
-    'Scenery & Themeing',
+    'Scenery & Theming',
+    'Zoo',
   ]) {
-    await expect(page.getByText(category, { exact: true })).toBeVisible();
+    await expect(research.getByRole('checkbox', { name: category, exact: true })).toBeVisible();
   }
   await page.screenshot({
     path: testInfo.outputPath('research-funding-window.png'),
@@ -53,7 +55,7 @@ test('research and marketing windows expose RCT2 research and campaign details',
   await page.getByRole('tab', { name: 'Funding' }).click();
   await rollerCoasters.uncheck();
   await page.getByRole('tab', { name: 'Development' }).click();
-  await expect(page.getByText('No research selected', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Wooden Coaster — Initial research/)).toBeHidden();
   await page.getByRole('tab', { name: 'Funding' }).click();
   await rollerCoasters.check();
   await page.getByRole('tab', { name: 'Development' }).click();
@@ -70,6 +72,8 @@ test('research and marketing windows expose RCT2 research and campaign details',
     ['Half-price park-entry vouchers', '$50.00/wk'],
     ['Free food or drink vouchers', '$50.00/wk'],
     ['Selected-ride advertising', '$200.00/wk'],
+    ['Half-price ride vouchers', '$50.00/wk'],
+    ['Zoo Wildlife Ad Campaign', '$200.00/wk'],
   ];
   for (const [id, [name, price]] of campaigns.entries()) {
     await expect(page.locator(`[data-campaign="${id}"]`)).toContainText(name);

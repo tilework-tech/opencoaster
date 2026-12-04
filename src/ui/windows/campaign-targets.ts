@@ -15,6 +15,7 @@ const ECONOMY_MESSAGES: Record<EconomyResult, string> = {
   [EconomyResult.NotARide]: 'Shops and facilities cannot be promoted as rides. Choose a ride.',
   [EconomyResult.NotAFoodOrDrinkStall]: 'Choose a food or drink stall for this offer.',
   [EconomyResult.MarketingForbidden]: RESTRICTION_REFUSALS.marketing,
+  [EconomyResult.CampaignAlreadyActive]: 'That campaign is already running.',
 };
 
 /** Player-facing text for the outcome of the latest economy command. */

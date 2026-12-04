@@ -325,13 +325,16 @@ describe('each hard park enforces the rules it advertises', () => {
   it('Thunderhead Mesa refuses marketing and tall construction', () => {
     const tryBoth = (sim: Simulation) => {
       const l = sim.world.economy;
-      const campaign = l.campaignId;
+      const campaignCount = l.activeCampaigns.length;
       sim.enqueue({ type: 'economy', action: { type: 'startCampaign', campaignId: 1, weeks: 2 } });
       const m = sim.world.map;
       const ground = m.heights[m.index(44, 14)];
       sim.enqueue({ type: 'placePath', x: 44, y: 14, z: ground + 8 });
       sim.step();
-      return { marketed: l.campaignId !== campaign, tall: m.pathElement(m.index(44, 14), -1) >= 0 };
+      return {
+        marketed: l.activeCampaigns.length !== campaignCount,
+        tall: m.pathElement(m.index(44, 14), -1) >= 0,
+      };
     };
     expect(tryBoth(fresh('thunderhead-mesa', false))).toEqual({ marketed: true, tall: true });
     expect(tryBoth(fresh('thunderhead-mesa'))).toEqual({ marketed: false, tall: false });

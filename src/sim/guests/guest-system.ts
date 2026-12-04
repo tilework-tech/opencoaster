@@ -2,8 +2,10 @@ import { liftExitPath, liftLandingLevel } from '../rides/special-courses';
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { TILE_UNITS } from '../core/constants';
-import { arrivalVoucher, earn, gateAdmissionCents, marketingTargetRide } from '../economy/api';
+import { earn, gateAdmissionCents } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
+import { CAMPAIGNS, ZOO_CAMPAIGN_ID } from '../economy/marketing';
+import { Prng } from '../core/prng';
 import { GENERATION_ROLL_RANGE, campaignGenerationProbability } from '../economy/guest-generation';
 import { gateFeeAfterVoucher, isEntryVoucher, VoucherKind } from '../economy/vouchers';
 import {
@@ -23,7 +25,7 @@ import {
   rideQueueCapacity,
 } from '../rides/ride-operations';
 import { stallServiceNode } from '../rides/stall-front';
-import { RideState } from '../rides/ride-store';
+import { RideState, recordRideRiders } from '../rides/ride-store';
 import { rideMusicEffect } from '../rides/ride-music';
 import {
   directionBetween,
@@ -80,7 +82,7 @@ import {
 } from './shopping';
 import { useBin } from './litter-store';
 import { noteTileSights } from './path-sights';
-import { carriesVoucherFor, guestPriceCents, spendVoucher } from './vouchers';
+import { carriesVoucherFor, guestPriceCents, guestRideFare, spendVoucher } from './vouchers';
 import {
   applyGuestBudget,
   checkCantFindExit,
@@ -193,26 +195,11 @@ function tripFinished(completed: number, tag: number): boolean {
   return passed >= 1 && passed < 0x8000;
 }
 
-const economyVoucher = { kind: VoucherKind.None, target: -1 };
-const economyCampaign = { probability: 0, voucher: economyVoucher, targetRide: -1 };
-const economyAdmission: GuestAdmission = {
-  generationProbability: 0,
-  entranceFee: 0,
-  campaign: economyCampaign,
-};
-
-/** Reads the arrival odds from the ledger into one reused record, so a tick allocates nothing. */
-function admissionFromEconomy(world: World): GuestAdmission {
-  economyAdmission.generationProbability = world.economy.guestGeneration.probability;
-  economyAdmission.entranceFee = gateAdmissionCents(world);
-  economyCampaign.probability = campaignGenerationProbability(world);
-  if (economyCampaign.probability > 0) {
-    const voucher = arrivalVoucher(world);
-    economyVoucher.kind = voucher.kind;
-    economyVoucher.target = voucher.target;
-    economyCampaign.targetRide = marketingTargetRide(world);
-  }
-  return economyAdmission;
+/** Independent recruitment stream keyed by the park, tick, and offer. */
+function campaignSeed(world: World, id: number): number {
+  const seed = world.seed ^ Math.imul(world.tick, 0x9e3779b1) ^ Math.imul(id + 1, 0x85ebca6b);
+  const mixed = Math.imul(seed ^ (seed >>> 16), 0x7feb352d);
+  return Math.imul(mixed ^ (mixed >>> 15), 0x846ca68b) >>> 0;
 }
 
 function rideCategory(world: World, ride: number): RideCategory {
@@ -276,12 +263,11 @@ function taste(world: World, slot: number, ride: number): number {
 function scoreRide(world: World, slot: number, ride: number): number {
   const r = world.rides.cols;
   const g = world.guests.cols;
-  const price = guestPriceCents(
+  const price = guestRideFare(
     world,
     slot,
     world.rides.slotToId[ride],
     ticketPriceCents(world, ride),
-    VoucherKind.FreeRide,
   );
   if (r.state[ride] !== RideState.Open || r.entrancePlaced[ride] === 0 || price > g.cash[slot]) {
     return NOT_OFFERED;
@@ -815,6 +801,7 @@ function finishShopping(world: World, slot: number, ride: number): void {
     addRideIncome(world, ride, price);
   }
   r.guestsServed[ride]++;
+  recordRideRiders(world, ride, 1);
 }
 
 /** Starts using a stall or facility at its entrance tile. */
@@ -841,7 +828,7 @@ function arriveAtDestination(world: World, slot: number, ride: number): void {
   const stallIndex = !items || isThrillCategory(category) ? -1 : chooseStallItem(world, slot, ride);
   const item = stallIndex >= 0 ? items![stallIndex] : undefined;
   const price = isThrillCategory(category)
-    ? guestPriceCents(world, slot, rideId, ticketPriceCents(world, ride), VoucherKind.FreeRide)
+    ? guestRideFare(world, slot, rideId, ticketPriceCents(world, ride))
     : guestPriceCents(
         world,
         slot,
@@ -984,13 +971,7 @@ function joinQueueLine(world: World, slot: number, ride: number): void {
   const r = world.rides.cols;
   const q = world.queues;
   const rideId = world.rides.slotToId[ride];
-  const price = guestPriceCents(
-    world,
-    slot,
-    rideId,
-    ticketPriceCents(world, ride),
-    VoucherKind.FreeRide,
-  );
+  const price = guestRideFare(world, slot, rideId, ticketPriceCents(world, ride));
   const lines = world.rideLines;
   if (r.state[ride] !== RideState.Open || price > g.cash[slot]) {
     clearDestination(world, slot);
@@ -1530,9 +1511,11 @@ function spawnArrival(
   entranceFee: number,
   voucher: { kind: VoucherKind; target: number },
   targetRide = -1,
+  rng?: Prng,
+  wildlife = false,
 ): void {
   if (world.guests.count >= world.guests.capacity) return;
-  if (!spawnGuest(world)) return;
+  if (!spawnGuest(world, rng)) return;
   const slot = world.guests.count - 1;
   const guest = world.guests.cols;
   const fee = Math.min(gateFeeAfterVoucher(voucher.kind, entranceFee), guest.cash[slot]);
@@ -1548,14 +1531,18 @@ function spawnArrival(
     const targetSlot = world.rides.idToSlot[targetRide];
     if (world.rides.cols.state[targetSlot] === RideState.Open)
       setDestination(world, slot, targetSlot);
+  } else if (wildlife) {
+    const tile = world.map.index(guest.x[slot] >> 8, guest.y[slot] >> 8);
+    selectViewingDestination(world, slot, tile, guestNode(world, slot, tile), viewingDestination);
+    if (viewingDestination.score > 0) aimForViewing(world, slot, viewingDestination);
   }
 }
 
-export function createGuestSystem(
-  admissionProvider: GuestAdmissionProvider = admissionFromEconomy,
-): System {
+export function createGuestSystem(admissionProvider?: GuestAdmissionProvider): System {
   const nav: NavOptions = { ...DEFAULT_GUEST_OPTS };
   const escapedAnimals = new EscapedAnimals();
+  const campaignRng = new Prng(0);
+  const voucher = { kind: VoucherKind.None, target: -1 };
   return {
     name: 'guests',
     update(world) {
@@ -1563,14 +1550,41 @@ export function createGuestSystem(
       recountRideLines(world);
       updateQueueLines(world);
       if (hasParkEntrance(world)) {
-        const admission = admissionProvider(world);
-        if (world.rng.int(GENERATION_ROLL_RANGE) < admission.generationProbability) {
-          spawnArrival(world, admission.entranceFee, NO_VOUCHER);
+        const admission = admissionProvider?.(world);
+        const fee = admission?.entranceFee ?? gateAdmissionCents(world);
+        const probability =
+          admission?.generationProbability ?? world.economy.guestGeneration.probability;
+        if (world.rng.int(GENERATION_ROLL_RANGE) < probability) {
+          spawnArrival(world, fee, NO_VOUCHER);
         }
-        const campaign = admission.campaign;
-        if (campaign && campaign.probability > 0) {
-          if (world.rng.int(GENERATION_ROLL_RANGE) < campaign.probability) {
-            spawnArrival(world, admission.entranceFee, campaign.voucher, campaign.targetRide);
+        if (admission) {
+          const campaign = admission.campaign;
+          if (campaign) {
+            const seed = campaignSeed(world, 0);
+            if (seed >>> 16 < campaign.probability) {
+              campaignRng.seed(seed);
+              spawnArrival(world, fee, campaign.voucher, campaign.targetRide, campaignRng);
+            }
+          }
+        } else {
+          const campaigns = world.economy.activeCampaigns;
+          for (let i = 0; i < campaigns.length && world.guests.count < world.guests.capacity; i++) {
+            const active = campaigns[i];
+            if (active.weeksLeft === 1 && world.tick >= active.nextChargeTick) continue;
+            const odds = campaignGenerationProbability(world, active);
+            const seed = campaignSeed(world, active.id);
+            if (seed >>> 16 >= odds) continue;
+            campaignRng.seed(seed);
+            voucher.kind = CAMPAIGNS[active.id].voucher;
+            voucher.target = active.targetId;
+            spawnArrival(
+              world,
+              fee,
+              voucher,
+              active.targetId,
+              campaignRng,
+              active.id === ZOO_CAMPAIGN_ID,
+            );
           }
         }
       }

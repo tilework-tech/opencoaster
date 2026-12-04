@@ -2,11 +2,17 @@ import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { GuestState } from '../guests/guest-store';
 import { EXIT_RETRY_COUNTDOWN as LOST_BELOW } from '../guests/navigation';
-import { getRideExcitement, getRideValueCents, isShopCategory } from '../rides/ride-operations';
+import {
+  getRideExcitement,
+  getRideValueCents,
+  isShopCategory,
+  recordRideProfit,
+} from '../rides/ride-operations';
 import { RideState } from '../rides/ride-store';
 import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
 import { calculateStaffWageBill } from '../staff/staff-store';
 import { setEconomyInputs } from './api';
+import { isBoundary, TICKS_PER_FORTNIGHT } from './calendar';
 import {
   HAPPY_ABOVE,
   LITTER_COUNTS_AFTER_TICKS,
@@ -34,6 +40,7 @@ export const parkInputsSystem: System = {
     if (world.tick % INPUT_REFRESH_TICKS !== 0) return;
     const ride = world.rides.cols;
     let upkeep = 0;
+    const chargeUpkeep = isBoundary(world.tick, TICKS_PER_FORTNIGHT);
     const valueRides: ParkValueRide[] = [];
     let qualifying = 0;
     let excitement = 0;
@@ -69,9 +76,11 @@ export const parkInputsSystem: System = {
         });
       }
       if (ride.state[slot] !== RideState.Open) continue;
-      upkeep +=
+      const runningCost =
         definition.runningCostPerFortnightCents ??
         Math.floor(definition.cost / (shop ? SHOP_UPKEEP_DIVISOR : RIDE_UPKEEP_DIVISOR));
+      upkeep += runningCost;
+      if (chargeUpkeep) recordRideProfit(world, slot, -runningCost);
       if (!shop) {
         qualifying++;
         excitement += getRideExcitement(world, slot);

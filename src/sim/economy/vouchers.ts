@@ -5,6 +5,7 @@ export const enum VoucherKind {
   HalfPriceEntry = 2,
   FreeRide = 3,
   FreeFoodOrDrink = 4,
+  HalfPriceRide = 5,
 }
 
 /** Entry vouchers are used up at the gate; the others wait for the targeted ride or stall. */

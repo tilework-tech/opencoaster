@@ -2,6 +2,7 @@ import type { World } from '../core/world';
 import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { addRideIncome } from '../rides/ride-operations';
+import { recordRideRiders } from '../rides/ride-store';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
 import {
@@ -183,7 +184,7 @@ function bookItemSale(
     foodOrDrink ? LedgerCategory.FoodDrinkStock : LedgerCategory.ShopStock,
     def.costCents,
   );
-  addRideIncome(world, ride, price);
+  addRideIncome(world, ride, price, def.costCents);
 }
 
 const PHOTO_HAPPINESS_FLOOR = 112;
@@ -249,6 +250,7 @@ export function completeSale(
     r.itemRevenue1[ride] += price;
   }
   r.guestsServed[ride]++;
+  recordRideRiders(world, ride, 1);
 
   if (foodOrDrink) {
     g.consumableItem[slot] = item;

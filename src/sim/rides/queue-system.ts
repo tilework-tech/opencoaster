@@ -4,8 +4,7 @@ import { TILE_UNITS } from '../core/constants';
 import { earn, ridePricingEnabled } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { GuestState, recordRideHistory } from '../guests/guest-store';
-import { spendVoucher } from '../guests/vouchers';
-import { VoucherKind } from '../economy/vouchers';
+import { guestRideFare } from '../guests/vouchers';
 import { RidePhase } from './ride-store';
 import { addRideIncome } from './ride-operations';
 import { RIDE_CATALOG } from './ride-types';
@@ -46,9 +45,7 @@ export function seatQueuedGuests(world: World, slot: number, count: number, tag:
     }
     if (next < 0) break;
     const g = next;
-    const fare = spendVoucher(world, g, id, VoucherKind.FreeRide)
-      ? 0
-      : Math.min(price, guests.cash[g]);
+    const fare = Math.min(guestRideFare(world, g, id, price, true), guests.cash[g]);
     guests.cash[g] -= fare;
     if (fare > 0) {
       earn(world, LedgerCategory.RideTickets, fare);

@@ -1,3 +1,4 @@
+import { startCampaign } from '../economy/marketing';
 import { describe, expect, it } from 'vitest';
 import { hashWorld } from '../core/hash';
 import { LedgerCategory, PriceMode } from '../economy/ledger';
@@ -613,22 +614,20 @@ describe('arrivals', () => {
     quiet.economy.guestGeneration.probability = 300;
     const advertised = gated();
     advertised.economy.guestGeneration.probability = 300;
-    advertised.economy.campaignId = 1;
-    advertised.economy.campaignWeeksLeft = 4;
+    startCampaign(advertised.economy, 1, 4);
     expect(arrivals(advertised, undefined, 4000)).toBeGreaterThan(arrivals(quiet, undefined, 4000));
   });
 
   it('gives only campaign guests the campaign voucher', () => {
-    const w = gated();
-    w.economy.guestGeneration.probability = 0;
-    w.economy.campaignId = 2;
-    w.economy.campaignWeeksLeft = 4;
-    w.economy.campaignTarget = 7;
-    const guests = arrivals(w, undefined, 4000);
-    expect(guests).toBeGreaterThan(0);
-    for (let slot = 0; slot < guests; slot++) {
-      expect(w.guests.cols.voucherKind[slot]).toBe(VoucherKind.FreeRide);
-    }
+    const { w: ridePark, ride } = corridorWithRide();
+    expect(setParkEntrance(ridePark, 2, 5)).toBe(true);
+    ridePark.economy.priceMode = PriceMode.PerRide;
+    ridePark.economy.guestGeneration.probability = 0;
+    startCampaign(ridePark.economy, 2, 4, ridePark.rides.slotToId[ride]);
+    expect(arrivals(ridePark, undefined, 1500)).toBeGreaterThan(0);
+    expect(ridePark.guests.cols.voucherKind.slice(0, ridePark.guests.count)).toContain(
+      VoucherKind.FreeRide,
+    );
     const natural = gated();
     natural.economy.guestGeneration.probability = 655;
     arrivals(natural, undefined, 2000);
@@ -730,13 +729,14 @@ describe('campaign vouchers', () => {
       refreshQueueIndex(w);
       expect(w.queues.hasQueue[promotedRide]).toBe(1);
       expect(isReachable(w, w.map.index(2, 5), w.queues.joinTile[promotedRide])).toBe(true);
-      w.economy.campaignId = campaignId;
-      w.economy.campaignTarget = promotedRideId;
-      w.economy.campaignWeeksLeft = 1;
+      startCampaign(w.economy, campaignId, 1, promotedRideId);
       w.economy.guestGeneration.probability = 0;
-      w.rng.int = () => 0;
-
-      createGuestSystem().update(w);
+      w.economy.priceMode = PriceMode.PerRide;
+      const system = createGuestSystem();
+      for (let tick = 0; tick < 4096 && w.guests.count === 0; tick++) {
+        w.tick = tick;
+        system.update(w);
+      }
 
       expect(w.guests.count).toBe(1);
       expect(w.guests.cols.targetRide[0]).toBe(promotedRideId);

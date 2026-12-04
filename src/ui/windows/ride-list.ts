@@ -1,17 +1,14 @@
+import { FeedbackDomain } from '../../sim/core/feedback';
+import { RideState } from '../../sim/rides/ride-store';
 import { RIDE_CATALOG } from '../../sim/rides/ride-types';
-import { RideInfo, RIDE_INFO_STRIDE } from '../../worker/snapshot';
+import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, setText } from '../dom';
 import { formatMoney } from '../format';
+import { feedbackMessage } from '../track-tool';
 import type { UiContext, WindowController } from '../ui-types';
 
 export const RIDE_STATE_NAMES = ['Closed', 'Open', 'Testing', 'Broken down'] as const;
-
-interface RideListRow {
-  item: HTMLLIElement;
-  name: HTMLSpanElement;
-  meta: HTMLSpanElement;
-}
 
 export const LIST_TABS = [
   {
@@ -24,13 +21,203 @@ export const LIST_TABS = [
   { id: 'facilities', label: 'Guest facilities', icon: 'toilet', categories: ['facility'] },
 ] as const;
 
-/** Rides, shops/stalls and guest facilities in the park; tapping a row opens that object's window. */
+const COLUMNS = [
+  { key: 'name', label: 'Name', description: '' },
+  { key: 'status', label: 'Status', description: '' },
+  { key: 'profit', label: 'Profit', description: 'Recorded revenue less stock and running costs' },
+  {
+    key: 'popularity',
+    label: 'Popularity',
+    description: 'Customers served in the recent five-minute window',
+  },
+  { key: 'excitement', label: 'Excitement', description: 'Measured ride excitement' },
+  { key: 'queue', label: 'Queue', description: 'Guests currently waiting' },
+] as const;
+
+type SortKey = (typeof COLUMNS)[number]['key'];
+type TabId = (typeof LIST_TABS)[number]['id'];
+type Direction = 1 | -1;
+const names = new Intl.Collator('en', { numeric: true });
+
+interface Attraction {
+  id: number;
+  name: string;
+  status: RideState;
+  profit: number;
+  popularity: number;
+  excitement: number | null;
+  queue: number;
+  x: number;
+  y: number;
+}
+
+function compareAttractions(
+  a: Attraction,
+  b: Attraction,
+  key: SortKey,
+  direction: Direction,
+): number {
+  const left = a[key];
+  const right = b[key];
+  if (left === null || right === null) {
+    if (left !== right) return left === null ? 1 : -1;
+  }
+  const byValue =
+    typeof left === 'number' && typeof right === 'number'
+      ? left - right
+      : typeof left === 'string' && typeof right === 'string'
+        ? names.compare(left, right)
+        : 0;
+  return byValue * direction || names.compare(a.name, b.name) || a.id - b.id;
+}
+
+function makeAttractionRow(ctx: UiContext, id: number, onStatus: (id: number) => void) {
+  const row = element('tr');
+  const nameCell = element('th');
+  nameCell.scope = 'row';
+  const name = button('', () => ctx.openRide(id), 'list-row');
+  name.dataset.rideId = String(id);
+  name.title = 'Open attraction details';
+  const label = element('span', 'list-name');
+  name.append(label);
+  nameCell.append(name);
+  const status = element('td');
+  const profit = element('td', 'ride-list-number');
+  const popularity = element('td', 'ride-list-number');
+  const excitement = element('td', 'ride-list-number');
+  const queue = element('td', 'ride-list-number');
+  const actions = element('td', 'ride-list-actions');
+  let data: Attraction;
+  const toggle = button(
+    '',
+    () => {
+      onStatus(id);
+      ctx.actions.setRideStatus(id, data.status === RideState.Closed ? 'open' : 'close');
+    },
+    'ui-button',
+  );
+  const locate = button('Locate', () => ctx.actions.locate(data.x, data.y), 'ui-button');
+  actions.append(toggle, locate);
+  row.append(nameCell, status, profit, popularity, excitement, queue, actions);
+  return {
+    row,
+    update(next: Attraction): void {
+      data = next;
+      setText(label, data.name);
+      setText(status, RIDE_STATE_NAMES[data.status] ?? 'Unknown');
+      setText(profit, formatMoney(data.profit));
+      setText(popularity, String(data.popularity));
+      setText(excitement, data.excitement === null ? '—' : (data.excitement / 100).toFixed(2));
+      setText(queue, String(data.queue));
+      const action = data.status === RideState.Closed ? 'Open' : 'Close';
+      setText(toggle, action);
+      toggle.setAttribute('aria-label', action + ' ' + data.name);
+      toggle.disabled = data.status === RideState.Broken;
+      locate.setAttribute('aria-label', 'Locate ' + data.name);
+    },
+  };
+}
+
+function attractionTable(
+  ctx: UiContext,
+  tab: (typeof LIST_TABS)[number],
+  onStatus: (id: number) => void,
+) {
+  const scroll = element('div', 'ride-list-scroll');
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', tab.label + ' management');
+  const table = element('table', 'ride-list');
+  table.setAttribute('aria-label', tab.label);
+  const headers = table.createTHead().insertRow();
+  const body = table.createTBody();
+  const feedback = element('p', 'ui-help ride-list-feedback');
+  feedback.setAttribute('role', 'status');
+  const empty = element(
+    'p',
+    'ui-help',
+    tab.id === 'rides'
+      ? 'No rides built yet.'
+      : tab.id === 'stalls'
+        ? 'No shops or stalls built yet.'
+        : 'No facilities built yet.',
+  );
+  const rendered = new Map<number, ReturnType<typeof makeAttractionRow>>();
+  let records: Attraction[] = [];
+  let key: SortKey = 'name';
+  let direction: Direction = 1;
+  const sortHeaders = new Map<SortKey, HTMLElement>();
+
+  function render(): void {
+    const present = new Set(records.map(({ id }) => id));
+    for (const [id, nodes] of rendered) {
+      if (present.has(id)) continue;
+      nodes.row.remove();
+      rendered.delete(id);
+    }
+    records.sort((a, b) => compareAttractions(a, b, key, direction));
+    for (const [index, attraction] of records.entries()) {
+      let nodes = rendered.get(attraction.id);
+      if (!nodes) {
+        nodes = makeAttractionRow(ctx, attraction.id, onStatus);
+        rendered.set(attraction.id, nodes);
+      }
+      nodes.update(attraction);
+      const atIndex = body.children[index] ?? null;
+      if (nodes.row !== atIndex) body.insertBefore(nodes.row, atIndex);
+    }
+    scroll.hidden = records.length === 0;
+    empty.hidden = records.length > 0;
+  }
+
+  for (const column of COLUMNS) {
+    const th = element('th');
+    th.scope = 'col';
+    if (column.key === key) th.setAttribute('aria-sort', 'ascending');
+    const sort = button(
+      column.label,
+      () => {
+        sortHeaders.get(key)?.removeAttribute('aria-sort');
+        direction =
+          key === column.key
+            ? direction === 1
+              ? -1
+              : 1
+            : column.key === 'name' || column.key === 'status'
+              ? 1
+              : -1;
+        key = column.key;
+        th.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+        render();
+      },
+      'ui-button ride-list-sort',
+    );
+    if (column.description) sort.title = column.description;
+    th.append(sort);
+    headers.append(th);
+    sortHeaders.set(column.key, th);
+  }
+  const actions = element('th', '', 'Actions');
+  actions.scope = 'col';
+  headers.append(actions);
+  scroll.append(table);
+  scroll.hidden = true;
+  return {
+    nodes: [feedback, scroll, empty],
+    feedback,
+    update(next: Attraction[]): void {
+      records = next;
+      render();
+    },
+  };
+}
+
+/** Management tables for built rides, stalls, and facilities. */
 export function openRideList(ctx: UiContext): WindowController {
   const { window: win } = ctx.windows.open({
     id: 'ride-list',
     title: 'Rides and attractions',
     kind: 'ride',
-    width: 360,
     tabs: LIST_TABS.map(({ id, label, icon }) => ({ id, label, icon })),
   });
   const build = button(
@@ -40,97 +227,62 @@ export function openRideList(ctx: UiContext): WindowController {
   );
   build.title = 'Browse attractions to build';
   win.body.append(build);
-  const lists = new Map<string, HTMLElement>();
-  const renderedRows = new Map<string, Map<string, RideListRow>>();
+  const tables = new Map<TabId, ReturnType<typeof attractionTable>>();
+  let lastFeedbackSeq: number | undefined;
+  let pendingStatus: { id: number; tab: TabId } | undefined;
   for (const tab of LIST_TABS) {
-    const list = element('ul', 'ride-list');
-    list.setAttribute('aria-label', tab.label);
-    list.addEventListener('click', (event) => {
-      const row = (event.target as HTMLElement).closest<HTMLButtonElement>('.list-row');
-      if (row?.dataset.rideId) ctx.openRide(Number(row.dataset.rideId));
+    const view = attractionTable(ctx, tab, (id) => {
+      pendingStatus = { id, tab: tab.id };
+      setText(view.feedback, '');
     });
-    win
-      .pane(tab.id)
-      .append(
-        element(
-          'p',
-          'build-guide',
-          tab.id === 'rides'
-            ? 'Select a ride to see its queue, change admission, or test and open it.'
-            : 'Select an attraction to see its status, prices and sales.',
-        ),
-        list,
-      );
-    lists.set(tab.id, list);
-    renderedRows.set(tab.id, new Map());
+    win.pane(tab.id).append(...view.nodes);
+    tables.set(tab.id, view);
   }
+
   return {
     update(snapshot: Snapshot | null) {
       if (!snapshot) return;
-      const rows = new Map<
-        string,
-        { id: string; name: string; state: string; queue: number; price: number }[]
-      >(LIST_TABS.map((tab) => [tab.id, []]));
+      const rows: Record<TabId, Attraction[]> = { rides: [], stalls: [], facilities: [] };
+      const info = snapshot.rideInfo;
       for (let i = 0; i < snapshot.rides.count; i++) {
         const o = i * RIDE_INFO_STRIDE;
-        const i32 = snapshot.rideInfo;
-        const id = String(i32[o + RideInfo.Id]);
-        const def = RIDE_CATALOG[i32[o + RideInfo.Type] as keyof typeof RIDE_CATALOG];
-        const tab = LIST_TABS.find((t) =>
-          (t.categories as readonly string[]).includes(def?.category ?? 'gentle'),
-        );
-        rows.get(tab?.id ?? 'rides')!.push({
+        const id = info[o + RideInfo.Id];
+        const def = RIDE_CATALOG[info[o + RideInfo.Type] as keyof typeof RIDE_CATALOG];
+        const category = def?.category;
+        const tab =
+          category === 'stall' || category === 'shop'
+            ? 'stalls'
+            : category === 'facility'
+              ? 'facilities'
+              : 'rides';
+        const rated =
+          tab === 'rides' &&
+          ((info[o + RideInfo.Flags] & RideFlag.Tested) !== 0 ||
+            (!def?.usesTrack && info[o + RideInfo.Excitement] > 0));
+        rows[tab].push({
           id,
-          name: def?.name ?? 'Ride',
-          state: RIDE_STATE_NAMES[i32[o + RideInfo.State]] ?? '',
-          queue: i32[o + RideInfo.QueueLength],
-          price: i32[o + RideInfo.Price],
+          name: (def?.name ?? 'Ride') + ' ' + (id + 1),
+          status: info[o + RideInfo.State],
+          profit: info[o + RideInfo.OperatingProfitCents],
+          popularity: info[o + RideInfo.RecentCustomers],
+          excitement: rated ? info[o + RideInfo.Excitement] : null,
+          queue: info[o + RideInfo.QueueLength],
+          x: info[o + RideInfo.RideX],
+          y: info[o + RideInfo.RideY],
         });
       }
-      for (const [tabId, tabRows] of rows) {
-        const list = lists.get(tabId)!;
-        const rendered = renderedRows.get(tabId)!;
-        if (tabRows.length === 0) {
-          for (const row of rendered.values()) row.item.remove();
-          rendered.clear();
-          if (!list.querySelector('.ui-help'))
-            list.replaceChildren(
-              element(
-                'li',
-                'ui-help',
-                `No ${tabId === 'stalls' ? 'shops or stalls' : tabId === 'facilities' ? 'facilities' : 'rides'} built yet.`,
-              ),
-            );
-          continue;
-        }
-        list.querySelector('.ui-help')?.remove();
-        const present = new Set(tabRows.map((row) => row.id));
-        for (const [id, row] of rendered) {
-          if (present.has(id)) continue;
-          row.item.remove();
-          rendered.delete(id);
-        }
-        for (const [index, row] of tabRows.entries()) {
-          let nodes = rendered.get(row.id);
-          if (!nodes) {
-            const item = element('li');
-            const open = element('button', 'list-row');
-            open.title = 'Open attraction details';
-            open.type = 'button';
-            open.dataset.rideId = row.id;
-            const name = element('span', 'list-name');
-            const meta = element('span', 'list-meta');
-            open.append(name, meta);
-            item.append(open);
-            nodes = { item, name, meta };
-            rendered.set(row.id, nodes);
-          }
-          setText(nodes.name, `${row.name} ${Number(row.id) + 1}`);
-          setText(nodes.meta, `${row.state} · queue ${row.queue} · ${formatMoney(row.price)}`);
-          const atIndex = list.children[index] ?? null;
-          if (atIndex !== nodes.item) list.insertBefore(nodes.item, atIndex);
-        }
+      for (const [tab, view] of tables) view.update(rows[tab]);
+      const feedback = snapshot.feedback;
+      if (
+        feedback.seq !== lastFeedbackSeq &&
+        feedback.domain === FeedbackDomain.Ride &&
+        pendingStatus?.id === feedback.subject
+      ) {
+        const message = feedbackMessage(feedback.domain, feedback.code, feedback.detail);
+        setText(tables.get(pendingStatus.tab)!.feedback, message.ok ? '' : message.text);
+        pendingStatus = undefined;
       }
+      lastFeedbackSeq = feedback.seq;
     },
   };
 }
