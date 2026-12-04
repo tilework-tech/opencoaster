@@ -376,7 +376,7 @@ export function buildObjectPickTargets(
       const offset = i * SNAPSHOT_STRIDE;
       const packed = snapshot.animals.data[offset + 3]!;
       const species = animalSpecies(packed);
-      const key = animalSprite(packed, snapshot.tick, camera.rotation);
+      const key = animalSprite(packed, snapshot.tick, camera.rotation, snapshot.animalIds[i]);
       if (!species || !key) continue;
       const x = snapshot.animals.data[offset]!;
       const y = snapshot.animals.data[offset + 1]!;

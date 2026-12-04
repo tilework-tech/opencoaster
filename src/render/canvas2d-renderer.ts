@@ -375,7 +375,7 @@ export class Canvas2DRenderer implements Renderer {
           '#de8840',
         ]);
       this.drawRides(ctx, snapshot, map, cam);
-      this.appendAnimals(ctx, snapshot.animals, snapshot.tick, map, cam);
+      this.appendAnimals(ctx, snapshot, map, cam);
       this.drawGuests(ctx, snapshot.guests, snapshot.tick, map, cam);
     }
     this.drawOrder.sort((a, b) => a.depth - b.depth || a.order - b.order);
@@ -1975,16 +1975,16 @@ export class Canvas2DRenderer implements Renderer {
 
   private appendAnimals(
     ctx: CanvasRenderingContext2D,
-    layer: SnapshotLayer,
-    tick: number,
+    snapshot: Snapshot,
     map: MapData,
     cam: Camera,
   ): void {
     const atlas = this.atlas;
     if (!atlas) return;
     const t = this.tmp;
+    const { animals: layer, tick, animalIds } = snapshot;
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
-      const sprite = animalSprite(layer.data[offset + 3]!, tick, cam.rotation);
+      const sprite = animalSprite(layer.data[offset + 3]!, tick, cam.rotation, animalIds[i]);
       if (!sprite) continue;
       const frame = atlas.resolve(sprite.slice(0, sprite.lastIndexOf('#')))?.frames[0];
       if (!frame) continue;

@@ -1,12 +1,19 @@
-import { ANIMAL_PRESENTATIONS, AnimalPoseState } from '../sim/zoo/animal-presentation';
+import {
+  ANIMAL_PRESENTATIONS,
+  ANIMAL_UPDATE_STRIDE,
+  AnimalPoseState,
+} from '../sim/zoo/animal-presentation';
 import type { AnimalSpriteKey } from '../sim/zoo/animal-presentation';
 import { rotateDirection } from './projection';
 import type { Rotation } from './projection';
 
 export const ANIMAL_POSES = {
-  walk: { frames: 4, ticksPerFrame: 6 },
-  eat: { frames: 3, ticksPerFrame: 9 },
-  sleep: { frames: 2, ticksPerFrame: 22 },
+  idle: { frames: 6, ticksPerFrame: 11 },
+  walk: { frames: 8, ticksPerFrame: 3 },
+  eat: { frames: 6 },
+  sleep: { frames: 4 },
+  stalk: { frames: 8, ticksPerFrame: 2 },
+  play: { frames: 8 },
 } as const;
 export type AnimalPose = keyof typeof ANIMAL_POSES;
 
@@ -27,22 +34,33 @@ export function animalSpriteKey(
   return `animals/${species}/${juvenile ? 'juvenile' : 'adult'}/${pose}/direction-${direction}`;
 }
 
+const POSE_FOR_STATE: Readonly<Partial<Record<number, AnimalPose>>> = {
+  [AnimalPoseState.Idle]: 'idle',
+  [AnimalPoseState.Walking]: 'walk',
+  [AnimalPoseState.Eating]: 'eat',
+  [AnimalPoseState.Sleeping]: 'sleep',
+  [AnimalPoseState.Stalking]: 'stalk',
+  [AnimalPoseState.Playing]: 'play',
+};
+
 /** Selects the same native atlas frame for both backends and alpha-mask picking. */
-export function animalSprite(packed: number, tick: number, rotation: Rotation): string | undefined {
+export function animalSprite(
+  packed: number,
+  tick: number,
+  rotation: Rotation,
+  animalId: number,
+): string | undefined {
   const species = animalSpecies(packed);
   if (!species) return undefined;
-  const state = animalState(packed);
-  const pose =
-    state === AnimalPoseState.Eating
-      ? 'eat'
-      : state === AnimalPoseState.Sleeping
-        ? 'sleep'
-        : 'walk';
-  const { frames, ticksPerFrame } = ANIMAL_POSES[pose];
+  const pose = POSE_FOR_STATE[animalState(packed)] ?? 'idle';
+  const animation = ANIMAL_POSES[pose];
+  // Each short action lasts one behavior update. The published tick follows the update tick.
+  const age = (tick + animalId + ANIMAL_UPDATE_STRIDE - 1) % ANIMAL_UPDATE_STRIDE;
+  // Stable phases keep looping motion independent of the animal's row in the snapshot.
   const frame =
-    pose === 'walk' && state !== AnimalPoseState.Walking
-      ? 1
-      : Math.floor(tick / ticksPerFrame) % frames;
+    'ticksPerFrame' in animation
+      ? Math.floor((tick + animalId * 13) / animation.ticksPerFrame) % animation.frames
+      : Math.floor((age * animation.frames) / ANIMAL_UPDATE_STRIDE);
   const direction = rotateDirection((packed >>> 2) & 3, rotation);
   return `${animalSpriteKey(species.spriteKey, pose, (packed & 3) === 1, direction)}#${frame}`;
 }
