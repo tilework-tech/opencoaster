@@ -1,3 +1,4 @@
+import { appendedColumnsAbsent } from './migrations';
 import { HISTORY_MONTHS, LEGACY_LEDGER_CATEGORY_COUNT } from '../sim/economy/ledger';
 import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
 import { Simulation } from '../sim/core/simulation';
@@ -10,13 +11,10 @@ import {
 import { STAFF_STAT_COLUMNS } from '../sim/staff/staff-store';
 import { sceneryStylesMigration } from './migrations/v38-scenery-styles';
 import { testMetricsMigration } from './migrations/v39-test-metrics';
-import { VEHICLE_COLUMNS_ADDED_IN_V40 } from '../sim/vehicles/vehicle-store';
-import { vehicleAttachmentMigration } from './migrations/v40-vehicle-attachments';
 import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
 import { rideMusicMigration } from './migrations/v43-ride-music';
 import { guestViewingMigration } from './migrations/v45-guest-viewing';
-import { ridePhotoMigration } from './migrations/v47-ride-photos';
 import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
 
 /** Guest souvenir and container columns and the stall item columns absent before version 37. */
@@ -31,9 +29,10 @@ export function shopItemsVersionColumns(world: World): ArrayBufferView[] {
   ];
 }
 
-/** Train swing, spin and holding-brake columns absent before version 40. */
-export function vehicleAttachmentVersionColumns(world: World): ArrayBufferView[] {
-  return VEHICLE_COLUMNS_ADDED_IN_V40.map((name) => world.vehicles.cols[name]);
+/** Trailing vehicle columns introduced after the fixture's save version. */
+export function vehicleColumnsAbsent(world: World, version: number): ArrayBufferView[] {
+  const views = world.vehicles.arrays();
+  return views.slice(views.length - appendedColumnsAbsent(version, 'vehicles'));
 }
 
 export function guestViewingVersionColumns(world: World): ArrayBufferView[] {
@@ -123,7 +122,6 @@ export function withoutColumns(
     ...newWorld.track.rideTables(),
   ];
   const additions = [
-    ...(version < ridePhotoMigration.version ? [newWorld.vehicles.cols.photoCaptured] : []),
     ...(version < guestViewingMigration.version ? guestViewingVersionColumns(newWorld) : []),
     ...(version < 15
       ? [
@@ -142,9 +140,7 @@ export function withoutColumns(
     ...(version < rideColoursMigration.version
       ? [newWorld.rides.cols.trackColour, newWorld.rides.cols.vehicleColour]
       : []),
-    ...(version < vehicleAttachmentMigration.version
-      ? vehicleAttachmentVersionColumns(newWorld)
-      : []),
+    ...vehicleColumnsAbsent(newWorld, version),
     ...(version < rideMusicMigration.version
       ? RIDE_COLUMNS_ADDED_IN_V43.map((name) => newWorld.rides.cols[name])
       : []),
