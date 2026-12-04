@@ -64,7 +64,7 @@ describe('crowd murmur and rain beds', () => {
     const first = renderCrowdMurmur(RATE);
     const second = renderCrowdMurmur(RATE);
     expect(second).toEqual(first);
-    expect(Math.max(...first.map(Math.abs))).toBeCloseTo(0.5, 5);
+    expect(first.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)).toBeCloseTo(0.5, 5);
   });
 });
 

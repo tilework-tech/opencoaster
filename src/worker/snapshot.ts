@@ -17,8 +17,11 @@ import {
 import { RidePhase } from '../sim/rides/ride-store';
 import { observationTowerCabinMilli } from '../sim/rides/observation-tower';
 import type { Command } from '../sim/core/commands';
+import type { AudioEvent } from '../sim/core/audio-event';
 import type { CommandFeedback } from '../sim/core/feedback';
 import { WeatherKind } from '../sim/weather/weather';
+import { VehicleState } from '../sim/vehicles/vehicle-store';
+import { VehicleSegmentFlag } from '../sim/vehicles/vehicle-track';
 import { GuestState, Souvenir } from '../sim/guests/guest-store';
 import { BALLOON_RELEASE_CAPACITY } from '../sim/guests/balloon-releases';
 import { recountRideLines } from '../sim/guests/ride-lines';
@@ -273,13 +276,8 @@ export interface Snapshot {
   tick: number;
   /** Increments for each published snapshot, including paused state changes. */
   revision: number;
-  /** Successful construction commands produced since the previous simulation tick. */
-  audioEvents: Array<{
-    id: number;
-    type: 'build' | 'demolish' | 'scream' | 'clank' | 'register';
-    rideId?: number;
-    intensity?: number;
-  }>;
+  /** One-shots produced since the previous snapshot was published. */
+  audioEvents: AudioEvent[];
   guests: SnapshotLayer;
   /** Recent launches, each with a position and release tick. */
   releasedBalloons: SnapshotLayer;
@@ -302,6 +300,8 @@ export interface Snapshot {
   /** Player-given staff names by staff id. */
   staffNames: ReadonlyMap<number, string>;
   vehicles: SnapshotLayer;
+  /** Moving coaster speeds in Q8, aligned with vehicles. Negative values indicate chain lift. */
+  vehicleAudio: Int32Array;
   /** One row per car of every train: x, y, z and a packed pose (see car-poses.ts). */
   cars: SnapshotLayer;
   litter: SnapshotLayer;
@@ -437,6 +437,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     staffStats: new Int32Array(caps.staff * STAFF_STAT_STRIDE),
     staffNames: new Map(),
     vehicles: layer(caps.vehicles),
+    vehicleAudio: new Int32Array(caps.vehicles),
     cars: layer(caps.cars ?? caps.vehicles * MAX_CARS),
     litter: layer(caps.litter),
     rides: layer(caps.rides ?? SNAPSHOT_RIDE_CAPACITY),
@@ -516,6 +517,7 @@ export function snapshotBuffers(s: Snapshot): ArrayBuffer[] {
     .map((l) => l.data.buffer as ArrayBuffer)
     .concat(
       s.rideInfo.buffer as ArrayBuffer,
+      s.vehicleAudio.buffer as ArrayBuffer,
       s.trackLinks.buffer as ArrayBuffer,
       s.buildable.buffer as ArrayBuffer,
       s.grounds.buffer as ArrayBuffer,
@@ -812,6 +814,24 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   const patrolCount = Math.min(world.patrolAreas.length, out.patrolAreas.length);
   out.patrolAreas.set(world.patrolAreas.subarray(0, patrolCount));
   writeLayer(out.vehicles, world.vehicles, world.vehicles.cols.state, null);
+  const train = world.vehicles.cols;
+  for (let i = 0; i < out.vehicles.count; i++) {
+    out.vehicleAudio[i] = 0;
+    if (
+      train.speed[i] === 0 ||
+      (train.state[i] !== VehicleState.Running &&
+        train.state[i] !== VehicleState.Testing &&
+        train.state[i] !== VehicleState.Arriving)
+    )
+      continue;
+    const ride = world.rides.idToSlot[train.rideId[i]] ?? -1;
+    if (ride < 0 || RIDE_CATALOG[world.rides.cols.typeId[ride] as RideType]?.category !== 'coaster')
+      continue;
+    const track = world.vehicleTracks?.get(train.rideId[i]);
+    const flags = track?.segmentFlags[train.lastSegment[i]] ?? 0;
+    out.vehicleAudio[i] =
+      Math.abs(train.speed[i]) * (flags & VehicleSegmentFlag.ChainLift ? -1 : 1);
+  }
   writeCarPoses(world, out.cars);
   writeLayer(out.litter, world.litter, world.litter.cols.kind, null);
   if (world.keepers.waste.size > 0) appendWasteDecals(world, out.litter);

@@ -5,6 +5,7 @@ import { World } from './world';
 import type { WorldOptions } from './world';
 import { spawnGuest } from '../guests/guest-store';
 import { applyMapCommand } from '../map/map-commands';
+import { PathAddition } from '../map/paths';
 import {
   fireStaff,
   hireStaff,
@@ -90,6 +91,29 @@ const LEGACY_SYSTEM_ORDER = SYSTEM_ORDER.flatMap((system) => {
   return [system];
 });
 
+function constructionCue(command: Command): 'build' | 'place' | 'demolish' {
+  switch (command.type) {
+    case 'clearScenery':
+    case 'demolishRide':
+    case 'removePath':
+    case 'removeScenery':
+    case 'removeTrack':
+      return 'demolish';
+    case 'setPathAddition':
+      return command.addition === PathAddition.None ? 'demolish' : 'place';
+    case 'setMazeWall':
+      return command.on ? 'place' : 'demolish';
+    case 'placeScenery':
+    case 'placeRideEntrance':
+    case 'placeRideExit':
+      return 'place';
+    case 'zoo':
+      return command.action.type === 'removeBarrier' ? 'demolish' : 'place';
+    default:
+      return 'build';
+  }
+}
+
 function applyCreateRide(
   w: World,
   type: RideType,
@@ -156,6 +180,9 @@ export class Simulation {
       const rides = w.rides.count;
       const tracks = w.track.pieces.count;
       this.apply(command);
+      const placedBoardingTile =
+        (command.type === 'placeRideEntrance' || command.type === 'placeRideExit') &&
+        w.feedback.code === RideResult.Ok;
       refreshExhibits(
         w,
         command.type === 'placeRideEntrance' ||
@@ -172,10 +199,10 @@ export class Simulation {
       if (
         w.map.revision !== mapRevision ||
         w.rides.count !== rides ||
-        w.track.pieces.count !== tracks
+        w.track.pieces.count !== tracks ||
+        placedBoardingTile
       ) {
-        const removal = command.type === 'removePath' || command.type === 'removeTrack';
-        w.audioEvents.push({ id: ++w.audioEventSequence, type: removal ? 'demolish' : 'build' });
+        w.audioEvents.push({ id: ++w.audioEventSequence, type: constructionCue(command) });
       }
     }
     return true;

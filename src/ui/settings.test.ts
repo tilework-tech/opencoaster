@@ -12,7 +12,9 @@ describe('player settings', () => {
     expect(parseSettings(JSON.stringify({ speed: 4, paused: true }))).toEqual({
       speed: 4,
       paused: true,
-      soundVolume: 1,
+      masterVolume: 1,
+      sfxVolume: 1,
+      ambienceVolume: 1,
       musicVolume: 0.7,
       musicOn: true,
       muted: false,
@@ -52,11 +54,19 @@ describe('player settings', () => {
 
   it('clamps invalid audio levels and restores mute independently', () => {
     expect(
-      parseSettings(JSON.stringify({ soundVolume: 2, musicVolume: -1, muted: true })),
+      parseSettings(JSON.stringify({ masterVolume: 2, musicVolume: -1, muted: true })),
     ).toMatchObject({
-      soundVolume: 1,
+      masterVolume: 1,
       musicVolume: 0,
       muted: true,
+    });
+  });
+
+  it('uses the legacy Sound level for both buses unless a bus has its own valid setting', () => {
+    expect(parseSettings('{"soundVolume":0.35,"sfxVolume":0.8}')).toMatchObject({
+      masterVolume: 1,
+      sfxVolume: 0.8,
+      ambienceVolume: 0.35,
     });
   });
 
@@ -76,7 +86,14 @@ describe('player settings', () => {
       clear: () => values.clear(),
       key: (index: number) => [...values.keys()][index] ?? null,
     } satisfies Storage;
-    const settings = { ...DEFAULT_SETTINGS, soundVolume: 0.35, musicVolume: 0.9, muted: true };
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      masterVolume: 0.7,
+      musicVolume: 0.9,
+      sfxVolume: 0.35,
+      ambienceVolume: 0.2,
+      muted: true,
+    };
     saveSettings(settings, storage);
     expect(loadSettings(storage)).toEqual(settings);
   });

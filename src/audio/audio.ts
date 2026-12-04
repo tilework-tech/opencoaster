@@ -1,5 +1,5 @@
 import { TICK_RATE } from '../sim/core/constants';
-import type { PlayerSettings } from '../ui/settings';
+import type { AudioSettings } from '../ui/settings';
 import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
 import { animalSpecies, animalState } from '../render/animal-art';
@@ -9,23 +9,20 @@ import { project } from '../render/projection';
 import type { Camera } from '../render/renderer';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType, RideTypeDef } from '../sim/rides/ride-types';
-import {
-  renderAnimalCall,
-  renderCrowdMurmur,
-  renderMusicLoop,
-  renderRain,
-  rideMusicStyle,
-} from './synth';
-import type { MusicStyle, RideMusicStyle } from './synth';
+import { renderAnimalCall, renderMusicLoop, renderParkEffect, rideMusicStyle } from './synth';
+import type { MusicStyle, ParkEffect, RideMusicStyle } from './synth';
+import { AudioProjection, ParkSoundscape, sampleBuffer } from './park-soundscape';
+import type { AudioViewport } from './park-soundscape';
+
+export { crowdLevel } from './park-soundscape';
 
 export interface AudioLevels {
-  sound: number;
+  master: number;
   music: number;
+  sfx: number;
+  ambience: number;
 }
 
-/** Bed levels are relative to the sound volume. Crowd murmur reaches its peak at 500 guests. */
-const CROWD_BED_LEVEL = 0.08;
-const RAIN_BED_LEVEL = 0.03;
 const RIDE_MUSIC_LEVEL = 0.35;
 const PARK_THEME_LEVEL = 0.3;
 /** Park theme steps back while a ride's music is audible, so the two never pile up. */
@@ -35,36 +32,28 @@ const ANIMAL_CALL_INTERVAL = 4 * TICK_RATE;
 const ANIMAL_CALL_COOLDOWN = 3;
 const ANIMAL_CALL_GAIN = 0.25;
 
-export function soundLevels(
-  settings: Pick<PlayerSettings, 'soundVolume' | 'musicVolume' | 'musicOn' | 'muted'>,
-): AudioLevels {
-  if (settings.muted) return { sound: 0, music: 0 };
+export function soundLevels(settings: AudioSettings): AudioLevels {
   return {
-    sound: settings.soundVolume,
+    master: settings.muted ? 0 : settings.masterVolume,
     music: settings.musicOn ? settings.musicVolume : 0,
+    sfx: settings.sfxVolume,
+    ambience: settings.ambienceVolume,
   };
-}
-
-export function crowdLevel(guests: number): number {
-  return Math.min(1, Math.sqrt(Math.max(0, guests) / 500));
 }
 
 export function rideMusicGain(distanceFromCenter: number): number {
   return Math.max(0, 1 - Math.max(0, distanceFromCenter - 0.2) / 0.8);
 }
 
-type SoundName =
-  | 'click'
-  | 'open'
-  | 'close'
-  | 'news'
-  | 'register'
-  | 'build'
-  | 'demolish'
-  | 'bell'
-  | 'scream'
-  | 'clank'
-  | 'thunder';
+type UiCue = 'click' | 'open' | 'close' | 'news';
+const TONE_FREQUENCIES = {
+  click: 760,
+  open: 520,
+  close: 390,
+  news: 880,
+  register: 1180,
+  bell: 990,
+};
 
 interface MusicVoice {
   style: RideMusicStyle;
@@ -77,35 +66,45 @@ interface MusicVoice {
 /** Main-thread, original procedural audio. It never owns or mutates simulation state. */
 export class AudioEngine {
   private context: AudioContext | null = null;
-  private effects: GainNode | null = null;
-  private music: GainNode | null = null;
-  private ambience: GainNode | null = null;
-  private rain: GainNode | null = null;
+  private buses: Record<keyof AudioLevels, GainNode> | null = null;
+  private soundscape: ParkSoundscape | null = null;
   private parkTheme: GainNode | null = null;
+  private visible = true;
   private lastTick = -1;
-  private lastWeather = 0;
   private lastAudioEvent = 0;
   private lastRegisterTime = Number.NEGATIVE_INFINITY;
   private lastAnimalCallTime = Number.NEGATIVE_INFINITY;
+  private lastRiderCueTime = Number.NEGATIVE_INFINITY;
   private lastRideCount = 0;
   private updateFrame = 0;
   private readonly rideStates = new Map<number, number>();
-  private readonly pendingUiSounds: Array<'click' | 'open' | 'close' | 'news'> = [];
+  private pendingUiCue: { name: UiCue; time: number } | null = null;
+  private readonly effectBuffers = new Map<ParkEffect, AudioBuffer>();
   private readonly animalCallBuffers = new Map<AnimalCallVoice, AudioBuffer>();
   private readonly musicBuffers = new Map<MusicStyle, AudioBuffer>();
   private readonly musicVoices = new Map<number, MusicVoice>();
   private readonly projected = new Float64Array(2);
+  private readonly cuePosition = new AudioProjection();
 
   constructor(
-    private settings: PlayerSettings,
+    private settings: AudioSettings,
     private readonly createContext = () => new AudioContext(),
   ) {}
 
-  setSettings(settings: PlayerSettings): void {
+  setSettings(settings: AudioSettings): void {
     this.settings = settings;
+    if (!this.buses || !this.context) return;
     const levels = soundLevels(settings);
-    this.effects?.gain.setTargetAtTime(levels.sound, this.context!.currentTime, 0.04);
-    this.music?.gain.setTargetAtTime(levels.music, this.context!.currentTime, 0.04);
+    if (!this.visible) levels.master = 0;
+    for (const key of Object.keys(levels) as (keyof AudioLevels)[]) {
+      this.buses[key].gain.setTargetAtTime(levels[key], this.context.currentTime, 0.04);
+    }
+  }
+
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    if (!visible) this.soundscape?.reset();
+    this.setSettings(this.settings);
   }
 
   reset(): void {
@@ -113,12 +112,13 @@ export class AudioEngine {
     for (const voice of this.musicVoices.values()) this.stopVoice(voice, now);
     this.musicVoices.clear();
     this.rideStates.clear();
-    this.pendingUiSounds.length = 0;
+    this.soundscape?.reset();
+    this.pendingUiCue = null;
     this.lastTick = -1;
-    this.lastWeather = 0;
     this.lastAudioEvent = 0;
     this.lastRegisterTime = Number.NEGATIVE_INFINITY;
     this.lastAnimalCallTime = Number.NEGATIVE_INFINITY;
+    this.lastRiderCueTime = Number.NEGATIVE_INFINITY;
     this.lastRideCount = 0;
     this.updateFrame = 0;
   }
@@ -127,76 +127,99 @@ export class AudioEngine {
     if (!this.context) {
       const ctx = this.createContext();
       this.context = ctx;
-      this.effects = ctx.createGain();
-      this.music = ctx.createGain();
-      this.ambience = ctx.createGain();
-      this.rain = ctx.createGain();
-      this.ambience.gain.value = 0;
-      this.rain.gain.value = 0;
-      this.effects.connect(ctx.destination);
-      this.music.connect(ctx.destination);
-      this.ambience.connect(this.effects);
-      this.rain.connect(this.effects);
-      this.setSettings(this.settings);
-      this.startAmbience();
+      const levels = soundLevels(this.settings);
+      const master = ctx.createGain();
+      master.gain.value = this.visible ? levels.master : 0;
+      this.buses = {
+        master,
+        sfx: ctx.createGain(),
+        music: ctx.createGain(),
+        ambience: ctx.createGain(),
+      };
+      for (const key of ['sfx', 'music', 'ambience'] as const) {
+        this.buses[key].gain.value = levels[key];
+        this.buses[key].connect(master);
+      }
+      master.connect(ctx.destination);
+    }
+    const ctx = this.context;
+    if (ctx.state !== 'running') await ctx.resume();
+    if (this.context !== ctx || ctx.state !== 'running') return;
+    if (!this.soundscape) {
+      this.soundscape = new ParkSoundscape(ctx, this.buses!.ambience, this.buses!.sfx);
       this.startParkTheme();
     }
-    if (this.context.state !== 'running') await this.context.resume();
-    for (const name of this.pendingUiSounds.splice(0)) this.play(name);
+    const pending = this.pendingUiCue;
+    this.pendingUiCue = null;
+    if (pending && performance.now() - pending.time < 300) this.playTone(pending.name);
   }
 
-  playUi(name: 'click' | 'open' | 'close' | 'news'): void {
+  playUi(name: UiCue): void {
     if (!this.context) return;
     if (this.context.state !== 'running') {
-      if (this.pendingUiSounds.length < 8) this.pendingUiSounds.push(name);
+      if (!this.soundscape) this.pendingUiCue = { name, time: performance.now() };
       return;
     }
-    this.play(name);
+    this.playTone(name);
   }
 
   update(
     snapshot: Snapshot,
-    viewport: { width: number; height: number; mapWidth: number; mapHeight: number },
+    viewport: AudioViewport,
     camera: Camera,
+    options: { guestTotal?: number; paused?: boolean } = {},
   ): void {
     const ctx = this.context;
-    if (!ctx || ctx.state !== 'running') return;
-    this.updateFrame++;
-    if (snapshot.tick < this.lastTick) {
-      this.lastTick = -1;
-      this.lastWeather = 0;
-      this.lastAudioEvent = 0;
-      this.lastRegisterTime = Number.NEGATIVE_INFINITY;
-      this.lastAnimalCallTime = Number.NEGATIVE_INFINITY;
-      this.rideStates.clear();
-      this.lastRideCount = 0;
+    if (snapshot.tick < this.lastTick) this.reset();
+    if (!ctx || ctx.state !== 'running' || !this.soundscape || !this.visible) {
+      this.lastTick = snapshot.tick;
+      for (const event of snapshot.audioEvents)
+        this.lastAudioEvent = Math.max(this.lastAudioEvent, event.id);
+      return;
     }
+    this.updateFrame++;
     const now = ctx.currentTime;
     const level = soundLevels(this.settings);
-    this.ambience!.gain.setTargetAtTime(
-      crowdLevel(snapshot.guests.count) * CROWD_BED_LEVEL,
-      now,
-      0.4,
-    );
-    const raining = snapshot.weather.kind >= 2;
-    this.rain!.gain.setTargetAtTime(raining ? RAIN_BED_LEVEL : 0, now, 0.6);
-    if (snapshot.tick !== this.lastTick) {
-      if (snapshot.weather.kind === 3 && this.lastWeather !== 3) this.play('thunder');
-      for (const event of snapshot.audioEvents) {
-        if (event.id <= this.lastAudioEvent) continue;
-        if (event.type === 'register') {
-          if (now - this.lastRegisterTime < 0.16) {
-            this.lastAudioEvent = event.id;
-            continue;
-          }
-          this.lastRegisterTime = now;
-        }
-        this.play(event.type, Math.min(1, (event.intensity ?? 100) / 100));
-        this.lastAudioEvent = event.id;
+    const sfxAudible = level.master > 0 && level.sfx > 0;
+    if (
+      this.soundscape.update(
+        snapshot,
+        viewport,
+        camera,
+        options.guestTotal ?? snapshot.guests.count,
+        options.paused ?? false,
+      ) &&
+      level.master > 0 &&
+      level.ambience > 0
+    ) {
+      this.playEffect('thunder', 0.32, this.buses!.ambience);
+    }
+    for (const event of snapshot.audioEvents) {
+      if (event.id <= this.lastAudioEvent) continue;
+      this.lastAudioEvent = event.id;
+      if (!sfxAudible) continue;
+      if (event.type === 'register') {
+        if (now - this.lastRegisterTime < 0.16) continue;
+        this.lastRegisterTime = now;
+        this.playTone('register');
+      } else if (event.type === 'scream' || event.type === 'cheer') {
+        this.cuePosition.place(event.x, event.y, event.z, viewport, camera);
+        const proximity = this.cuePosition.proximity;
+        if (proximity <= 0 || now - this.lastRiderCueTime < 0.22) continue;
+        this.lastRiderCueTime = now;
+        this.playEffect(
+          event.type,
+          ((proximity * (event.intensity ?? 100)) / 100) * 0.45,
+          this.buses!.sfx,
+          this.cuePosition.pan,
+        );
+      } else {
+        this.playEffect(event.type, 0.34, this.buses!.sfx);
       }
-      if (level.sound > 0) this.updateAnimalCalls(snapshot, viewport, camera, ctx);
+    }
+    if (snapshot.tick !== this.lastTick) {
+      if (sfxAudible) this.updateAnimalCalls(snapshot, viewport, camera, ctx);
       this.lastTick = snapshot.tick;
-      this.lastWeather = snapshot.weather.kind;
     }
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
@@ -222,10 +245,17 @@ export class AudioEngine {
       const distance = Math.sqrt(dx * dx + dy * dy);
       const key = (state << 8) | phase;
       if (this.rideStates.get(id) !== undefined && this.rideStates.get(id) !== key) {
-        if (phase === 5) this.play('bell');
+        if (phase === 5 && sfxAudible && Math.abs(dx) <= 1 && Math.abs(dy) <= 1)
+          this.playTone('bell');
       }
       this.rideStates.set(id, key);
-      if (state === 1 && Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && level.music > 0) {
+      if (
+        state === 1 &&
+        Math.abs(dx) <= 1 &&
+        Math.abs(dy) <= 1 &&
+        level.master > 0 &&
+        level.music > 0
+      ) {
         const def: RideTypeDef | undefined = RIDE_CATALOG[type as RideType];
         const selected = snapshot.rideInfo[o + RideInfo.MusicStyle];
         this.syncMusic(id, rideMusicStyle(def?.category, selected), distance, dx);
@@ -262,13 +292,18 @@ export class AudioEngine {
     for (const voice of this.musicVoices.values()) this.stopVoice(voice, now);
     this.musicVoices.clear();
     this.animalCallBuffers.clear();
+    this.musicBuffers.clear();
+    this.effectBuffers.clear();
     void this.context?.close();
     this.context = null;
+    this.buses = null;
+    this.soundscape = null;
+    this.parkTheme = null;
   }
 
   private updateAnimalCalls(
     snapshot: Snapshot,
-    viewport: { width: number; height: number; mapWidth: number; mapHeight: number },
+    viewport: AudioViewport,
     camera: Camera,
     ctx: AudioContext,
   ): void {
@@ -312,39 +347,17 @@ export class AudioEngine {
   ): void {
     let buffer = this.animalCallBuffers.get(voice);
     if (!buffer) {
-      const samples = renderAnimalCall(voice, ctx.sampleRate);
-      buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
-      buffer.getChannelData(0).set(samples);
+      buffer = sampleBuffer(ctx, renderAnimalCall(voice, ctx.sampleRate));
       this.animalCallBuffers.set(voice, buffer);
     }
-    const source = ctx.createBufferSource();
-    const panner = ctx.createStereoPanner();
-    const gain = ctx.createGain();
-    panner.pan.value = pan;
-    gain.gain.value = ANIMAL_CALL_GAIN / (1 + distance);
-    source.buffer = buffer;
-    source.connect(panner);
-    panner.connect(gain);
-    gain.connect(this.effects!);
-    source.onended = () => {
-      source.disconnect();
-      panner.disconnect();
-      gain.disconnect();
-    };
-    source.start();
-  }
-
-  private startAmbience(): void {
-    const sampleRate = this.context!.sampleRate;
-    this.loopSource(renderCrowdMurmur(sampleRate), this.ambience!).start();
-    this.loopSource(renderRain(sampleRate), this.rain!).start();
+    this.playBuffer(buffer, ANIMAL_CALL_GAIN / (1 + distance), this.buses!.sfx, pan);
   }
 
   private startParkTheme(): void {
     const ctx = this.context!;
     this.parkTheme = ctx.createGain();
     this.parkTheme.gain.value = PARK_THEME_LEVEL;
-    this.parkTheme.connect(this.music!);
+    this.parkTheme.connect(this.buses!.music);
     const source = ctx.createBufferSource();
     source.buffer = this.musicBuffer('park');
     source.loop = true;
@@ -352,24 +365,11 @@ export class AudioEngine {
     source.start();
   }
 
-  private loopSource(samples: Float32Array, destination: AudioNode): AudioBufferSourceNode {
-    const ctx = this.context!;
-    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
-    buffer.getChannelData(0).set(samples);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    source.connect(destination);
-    return source;
-  }
-
   private musicBuffer(style: MusicStyle): AudioBuffer {
     let buffer = this.musicBuffers.get(style);
     if (!buffer) {
       const ctx = this.context!;
-      const samples = renderMusicLoop(style, ctx.sampleRate);
-      buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
-      buffer.getChannelData(0).set(samples);
+      buffer = sampleBuffer(ctx, renderMusicLoop(style, ctx.sampleRate));
       this.musicBuffers.set(style, buffer);
     }
     return buffer;
@@ -393,7 +393,7 @@ export class AudioEngine {
       source.loop = true;
       source.connect(panner);
       panner.connect(gain);
-      gain.connect(this.music!);
+      gain.connect(this.buses!.music);
       source.start();
       voice = { style, gain, panner, source, visibleFrame: this.updateFrame };
       this.musicVoices.set(id, voice);
@@ -418,36 +418,56 @@ export class AudioEngine {
     voice.source.stop(when);
   }
 
-  private play(name: SoundName, intensity = 1): void {
-    if (!this.context || !this.effects || this.context.state !== 'running') return;
+  private playEffect(name: ParkEffect, level: number, route: AudioNode, pan?: number): void {
+    let buffer = this.effectBuffers.get(name);
+    if (!buffer) {
+      const ctx = this.context!;
+      buffer = sampleBuffer(ctx, renderParkEffect(name, ctx.sampleRate));
+      this.effectBuffers.set(name, buffer);
+    }
+    this.playBuffer(buffer, level, route, pan);
+  }
+
+  private playBuffer(buffer: AudioBuffer, level: number, route: AudioNode, pan?: number): void {
+    const ctx = this.context!;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    const panner = pan === undefined ? undefined : ctx.createStereoPanner();
+    if (panner) {
+      panner.pan.value = pan!;
+      source.connect(panner);
+      panner.connect(gain);
+    } else {
+      source.connect(gain);
+    }
+    gain.gain.value = level;
+    gain.connect(route);
+    source.buffer = buffer;
+    source.onended = () => {
+      source.disconnect();
+      panner?.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+  }
+
+  private playTone(name: keyof typeof TONE_FREQUENCIES): void {
+    if (!this.context || !this.buses || this.context.state !== 'running') return;
+    const levels = soundLevels(this.settings);
+    if (levels.master === 0 || levels.sfx === 0) return;
     const ctx = this.context;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    const frequencies: Record<SoundName, number> = {
-      click: 760,
-      open: 520,
-      close: 390,
-      news: 880,
-      register: 1180,
-      build: 680,
-      demolish: 240,
-      bell: 990,
-      scream: 310,
-      clank: 150,
-      thunder: 68,
-    };
-    osc.type = name === 'thunder' ? 'sawtooth' : name === 'scream' ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(frequencies[name], now);
-    if (name === 'scream') osc.frequency.exponentialRampToValueAtTime(150, now + 0.24);
-    if (name === 'thunder') osc.frequency.exponentialRampToValueAtTime(38, now + 0.8);
+    const duration = name === 'click' ? 0.07 : 0.22;
+    osc.frequency.setValueAtTime(TONE_FREQUENCIES[name], now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.005, 0.08 * intensity), now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + (name === 'thunder' ? 1 : 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
-    gain.connect(this.effects);
+    gain.connect(this.buses.sfx);
     osc.start(now);
-    osc.stop(now + (name === 'thunder' ? 1 : 0.27));
+    osc.stop(now + duration + 0.01);
     osc.onended = () => {
       osc.disconnect();
       gain.disconnect();

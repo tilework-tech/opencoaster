@@ -33,6 +33,7 @@ import { TrackState } from '../track/track-store';
 import type { VehicleTrackRegistry } from '../vehicles/vehicle-track';
 import { createFeedback } from './feedback';
 import type { CommandFeedback } from './feedback';
+import type { AudioEvent } from './audio-event';
 
 export interface WorldOptions {
   seed: number;
@@ -86,13 +87,7 @@ export class World {
   readonly queues: QueueIndex;
   /** Outcome of the latest command, for UI display; not hashed or saved. */
   readonly feedback: CommandFeedback = createFeedback();
-  readonly audioEvents: Array<{
-    id: number;
-    type: 'build' | 'demolish' | 'scream' | 'clank' | 'register';
-    rideId?: number;
-    intensity?: number;
-  }> = [];
-  readonly audioClankTick = new Map<number, number>();
+  readonly audioEvents: AudioEvent[] = [];
   audioEventSequence = 0;
   audioRegisterTick = -1;
 

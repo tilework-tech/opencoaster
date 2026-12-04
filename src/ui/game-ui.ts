@@ -24,7 +24,7 @@ import { Toolbar } from './toolbar';
 import { toolbarButtonSpec, toolbarTooltip } from './toolbar-spec';
 import type { ToolbarItem } from './toolbar';
 import { GAME_SPEEDS } from './settings';
-import type { GameSpeed } from './settings';
+import type { AudioVolume, GameSpeed } from './settings';
 import type {
   GameUIActions,
   GuestSelection,
@@ -804,9 +804,10 @@ export class GameUI {
       }
       const soundPane = win.pane('sound');
       soundPane.append(
-        element('p', 'ui-help', 'Sound and music settings'),
-        this.audioRange('Sound volume', 'soundVolume'),
+        this.audioRange('Master volume', 'masterVolume'),
         this.audioRange('Music volume', 'musicVolume'),
+        this.audioRange('SFX volume', 'sfxVolume'),
+        this.audioRange('Ambience volume', 'ambienceVolume'),
         this.audioMusicToggle(),
         this.audioMute(),
       );
@@ -905,8 +906,8 @@ export class GameUI {
     return label;
   }
 
-  private audioRange(labelText: string, key: 'soundVolume' | 'musicVolume'): HTMLLabelElement {
-    const row = element('label', 'coaster-row');
+  private audioRange(labelText: string, key: AudioVolume): HTMLLabelElement {
+    const row = element('label', 'audio-volume');
     const input = element('input');
     input.type = 'range';
     input.min = '0';
@@ -914,10 +915,14 @@ export class GameUI {
     input.step = '0.05';
     input.value = String(this.actions.audioSettings()[key]);
     input.setAttribute('aria-label', labelText);
+    const percent = element('span', '', `${Math.round(Number(input.value) * 100)}%`);
+    percent.setAttribute('aria-hidden', 'true');
     input.addEventListener('input', () => {
-      this.actions.setAudioSettings({ [key]: Number(input.value) });
+      const level = Number(input.value);
+      percent.textContent = `${Math.round(level * 100)}%`;
+      this.actions.setAudioSettings({ [key]: level });
     });
-    row.append(element('span', '', labelText), input);
+    row.append(element('span', '', labelText), input, percent);
     return row;
   }
 

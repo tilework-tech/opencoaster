@@ -4,7 +4,7 @@ import type { RideType } from '../sim/rides/ride-types';
 import type { Camera, MapData } from '../render/renderer';
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
-import type { PlayerSettings } from './settings';
+import type { AudioSettings } from './settings';
 import type { SampleSeries } from './format';
 import type { WindowManager } from './window-manager';
 import type { PathMode, PathToolState } from '../app/tools/path/state';
@@ -128,10 +128,8 @@ export interface GameUIActions {
   editMaze(rideId: number): void;
   map(): MapData | null;
   camera(): Camera;
-  audioSettings(): Pick<PlayerSettings, 'soundVolume' | 'musicVolume' | 'musicOn' | 'muted'>;
-  setAudioSettings(
-    settings: Partial<Pick<PlayerSettings, 'soundVolume' | 'musicVolume' | 'musicOn' | 'muted'>>,
-  ): void;
+  audioSettings(): AudioSettings;
+  setAudioSettings(settings: Partial<AudioSettings>): void;
   playUiSound(name: 'click' | 'open' | 'close' | 'news'): void;
   messageFilter(): MessageFilter;
   setMessageFilter(filter: Partial<MessageFilter>): void;

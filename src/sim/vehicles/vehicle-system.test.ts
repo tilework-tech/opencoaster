@@ -5,7 +5,7 @@ import { PieceId } from '../track/catalog';
 import { getConstructionCursor, placeTrack } from '../track/construction';
 import { getTrackPath } from '../track/track-path';
 import { PieceMode, TrackResult } from '../track/track-types';
-import { CREST_CRASH_SPEED_Q8 } from './speed-units';
+import { CREST_CRASH_SPEED_Q8, kmhToSpeedQ8 } from './speed-units';
 import { calculateTrackedRideRatings } from './vehicle-ratings';
 import {
   createVehicleTrack,
@@ -67,6 +67,34 @@ function registry(...tracks: ReturnType<typeof track>[]) {
 }
 
 describe('vehicle simulation', () => {
+  it('emits positioned reactions when occupied trains cross steep drops and inversions', () => {
+    const speed = kmhToSpeedQ8(48);
+    const route = track(
+      0,
+      [0, 0, 192, 256, 0, 32, 512, 0, 32],
+      [VehicleSegmentFlag.DropStart, VehicleSegmentFlag.Inversion],
+    );
+    const empty = world();
+    const occupied = world();
+    spawnTrain(empty, { rideId: 0, speed, state: VehicleState.Running });
+    const slot = spawnTrain(occupied, {
+      rideId: 0,
+      speed,
+      passengers: 4,
+      state: VehicleState.Running,
+    });
+    const routes = registry(route);
+    stepVehicles(empty, routes);
+    expect(empty.audioEvents).toEqual([]);
+    stepVehicles(occupied, routes);
+    expect(occupied.audioEvents.at(-1)).toMatchObject({ type: 'scream', x: 0, y: 0, z: 192 });
+
+    occupied.vehicles.cols.trackPos[slot] = route.cumulativeLengthsQ8[1];
+    stepVehicles(occupied, routes);
+    stepVehicles(occupied, routes);
+    expect(occupied.audioEvents.map(({ type }) => type)).toEqual(['scream', 'cheer']);
+    expect(occupied.audioEvents.at(-1)).toMatchObject({ x: 256, y: 0, z: 32 });
+  });
   it('accelerates downhill and loses speed while climbing', () => {
     const downhillWorld = world();
     const downhill = registry(track(0, [0, 0, 0, 256, 0, -128]));

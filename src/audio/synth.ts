@@ -116,16 +116,13 @@ function seamlessLoop(signal: Float64Array, length: number): Float32Array {
   return out;
 }
 
-/**
- * Band-limited noise bed. The band is the only spectral shaping: no hiss above the band.
- * `swell` adds slow level movement with an integer number of cycles per loop, so it repeats exactly.
- */
+/** Band-limited noise with optional modulation and a crossfade across the loop seam. */
 function bandNoise(
   sampleRate: number,
   seconds: number,
   seed: number,
   band: { low: number; high: number },
-  swell: boolean,
+  shape?: (signal: Float64Array, sampleRate: number, length: number) => void,
 ): Float32Array {
   const length = Math.round(sampleRate * seconds);
   const crossfade = Math.round(sampleRate * 0.5);
@@ -135,24 +132,108 @@ function bandNoise(
   filter(signal, biquad('lowpass', band.high, sampleRate));
   filter(signal, biquad('lowpass', band.high, sampleRate));
   filter(signal, biquad('highpass', band.low, sampleRate));
-  if (swell) {
-    for (let i = 0; i < signal.length; i++) {
-      const phase = i / length;
-      signal[i] *=
-        1 + 0.3 * Math.sin(2 * Math.PI * 3 * phase) + 0.2 * Math.sin(2 * Math.PI * 5 * phase + 1.3);
-    }
-  }
+  shape?.(signal, sampleRate, length);
   return normalize(seamlessLoop(signal, length), LOOP_PEAK);
 }
 
 /** Soft, low-passed crowd murmur that swells slowly. Quiet by design; the engine scales it by crowd size. */
 export function renderCrowdMurmur(sampleRate: number): Float32Array {
-  return bandNoise(sampleRate, 6, 7, { low: 180, high: 1200 }, true);
+  return bandNoise(sampleRate, 8, 7, { low: 180, high: 1200 }, (signal, rate, length) => {
+    const turn = 2 * Math.PI;
+    for (let i = 0; i < signal.length; i++) {
+      const phase = (turn * i) / length;
+      const syllables = Math.max(0, Math.sin(23 * phase + Math.sin(7 * phase)));
+      signal[i] *= 0.65 + 0.2 * Math.sin(3 * phase) + 0.35 * syllables;
+      signal[i] +=
+        0.017 * syllables * (Math.sin((turn * 230 * i) / rate) + Math.sin((turn * 397 * i) / rate));
+    }
+  });
 }
 
-/** Rain hiss kept in the upper mids so it does not read as broadband static. */
+/** A soft bed with short, irregular droplets on top. */
 export function renderRain(sampleRate: number): Float32Array {
-  return bandNoise(sampleRate, 4, 11, { low: 1500, high: 6000 }, false);
+  return bandNoise(sampleRate, 5, 11, { low: 1500, high: 6000 }, (signal, rate) => {
+    const rng = makeRng(19);
+    const decay = Math.exp(-180 / rate);
+    let drop = 0;
+    for (let i = 0; i < signal.length; i++) {
+      if (rng() < 48 / rate) drop = 0.03 + rng() * 0.1;
+      signal[i] = signal[i] * 0.45 + drop * Math.sin((2 * Math.PI * 2300 * i) / rate);
+      drop *= decay;
+    }
+  });
+}
+
+/** Dry metallic teeth with a short resonance and a second, quieter strike. */
+export function renderChainLift(sampleRate: number): Float32Array {
+  const length = Math.round(sampleRate * 1.28);
+  const signal = new Float32Array(length);
+  const rng = makeRng(37);
+  for (let i = 0; i < length; i++) {
+    const step = (i * 8) / length;
+    const t = (step % 1) * 0.16;
+    const ring = Math.sin(2 * Math.PI * 735 * t) + 0.45 * Math.sin(2 * Math.PI * 1114 * t);
+    const strike = Math.exp(-150 * t) * (1 - Math.exp(-2200 * t));
+    const rebound = t > 0.026 ? 0.35 * Math.exp(-225 * (t - 0.026)) : 0;
+    signal[i] = (ring + 0.45 * (rng() * 2 - 1)) * (strike + rebound);
+  }
+  return normalize(signal, LOOP_PEAK);
+}
+
+export function renderTrackRoar(sampleRate: number): Float32Array {
+  return bandNoise(sampleRate, 3, 41, { low: 65, high: 980 }, (signal, rate) => {
+    for (let i = 0; i < signal.length; i++) {
+      const t = i / rate;
+      signal[i] *= 0.85 + 0.15 * Math.sin(2 * Math.PI * 43 * t);
+      signal[i] += 0.045 * Math.sin(2 * Math.PI * 87 * t);
+    }
+  });
+}
+
+export type ParkEffect = 'thunder' | 'scream' | 'cheer' | 'build' | 'place' | 'demolish';
+
+export function renderParkEffect(effect: ParkEffect, rate: number): Float32Array {
+  if (effect === 'thunder') {
+    const rumble = bandNoise(rate, 3.8, 71, { low: 26, high: 165 });
+    for (let i = 0; i < rumble.length; i++) {
+      const t = i / rate;
+      const rolls = 0.6 + 0.35 * Math.sin(t * 8) + 0.25 * Math.sin(t * 17);
+      rumble[i] *= rolls * (1 - Math.exp(-9 * t)) * (1 - i / rumble.length) ** 2;
+    }
+    return rumble;
+  }
+
+  if (effect === 'scream' || effect === 'cheer') {
+    const cheer = effect === 'cheer';
+    const signal = new Float32Array(Math.round(rate * (cheer ? 0.84 : 0.68)));
+    for (let voice = 0; voice < 4; voice++) {
+      const delay = Math.round(voice * rate * 0.052);
+      let phase = 0;
+      for (let i = delay; i < signal.length; i++) {
+        const t = (i - delay) / rate;
+        const release = (signal.length - i) / (signal.length - delay);
+        const pitch =
+          355 + 67 * voice + (cheer ? 230 * t : -165 * t) + 22 * Math.sin(42 * t + voice);
+        phase += (2 * Math.PI * pitch) / rate;
+        const vowel = Math.sin(phase) + 0.45 * Math.sin(2 * phase) + 0.18 * Math.sin(4 * phase);
+        signal[i] += vowel * (1 - Math.exp(-35 * t)) * release ** 1.5;
+      }
+    }
+    return normalize(signal, LOOP_PEAK);
+  }
+
+  const rng = makeRng(53);
+  const duration = effect === 'demolish' ? 0.22 : 0.14;
+  const pitch = effect === 'place' ? 1030 : effect === 'build' ? 580 : 175;
+  const grit = effect === 'demolish' ? 0.8 : 0.2;
+  const signal = new Float32Array(Math.round(rate * duration));
+  for (let i = 0; i < signal.length; i++) {
+    const t = i / rate;
+    const phase = 2 * Math.PI * pitch * t * (1 - t * 1.6);
+    const attack = (1 - Math.exp(-1500 * t)) * (1 - t / duration) ** 3;
+    signal[i] = (Math.sin(phase) + grit * (rng() * 2 - 1)) * attack;
+  }
+  return normalize(signal, LOOP_PEAK);
 }
 
 interface CallProfile {
