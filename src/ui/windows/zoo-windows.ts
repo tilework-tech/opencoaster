@@ -7,7 +7,7 @@ import { AnimalResult } from '../../sim/zoo/animal-actions';
 import { TERRAIN_MATERIALS } from '../../sim/map/styles';
 import { AnimalPoseState } from '../../sim/zoo/animal-presentation';
 import { animalState } from '../../render/animal-art';
-import { AnimalFlag } from '../../sim/zoo/animal-store';
+import { AnimalFlag, animalHealthStatus } from '../../sim/zoo/animal-store';
 import { BARRIER_CATALOG } from '../../sim/zoo/barriers';
 import type { BarrierIssue } from '../../sim/zoo/barriers';
 import { speciesPairing } from '../../sim/zoo/species';
@@ -61,6 +61,16 @@ function picker(pane: HTMLElement, name: string): HTMLSelectElement {
 interface Choice {
   id: number;
   name: string;
+  badges?: readonly AnimalBadge[];
+}
+
+type AnimalBadge = 'Baby' | 'Sick' | 'Injured' | 'Escaped';
+
+function renderAnimalBadges(badges: readonly AnimalBadge[]): (string | HTMLElement)[] {
+  return badges.flatMap((badge) => [
+    ' ',
+    element('span', badge === 'Baby' ? 'zoo-badge' : 'zoo-badge zoo-badge-alert', badge),
+  ]);
 }
 
 function syncChoices(select: HTMLSelectElement, choices: readonly Choice[]): void {
@@ -91,16 +101,22 @@ function syncLinks(
   if (
     choices.length === root.children.length &&
     choices.every(
-      ({ id, name }, index) =>
-        (root.children[index] as HTMLElement).dataset.id === String(id) &&
-        root.children[index]?.textContent === name,
+      ({ id }, index) => (root.children[index] as HTMLElement).dataset.id === String(id),
     )
-  )
+  ) {
+    choices.forEach(({ name, badges = [] }, index) => {
+      const link = root.children[index];
+      if (link.textContent !== [name, ...badges].join(' ')) {
+        link.replaceChildren(name, ...renderAnimalBadges(badges));
+      }
+    });
     return;
+  }
   root.replaceChildren(
-    ...choices.map(({ id, name }) => {
+    ...choices.map(({ id, name, badges = [] }) => {
       const link = actionButton(name, () => open(id));
       link.dataset.id = String(id);
+      link.append(...renderAnimalBadges(badges));
       return link;
     }),
   );
@@ -291,7 +307,7 @@ export function openZooTools(
       setText(
         escapeWarning,
         escaped
-          ? `${escaped} escaped ${escaped === 1 ? 'animal' : 'animals'}. Secure an exhibit, then open the animal’s window and use Capture animal.`
+          ? `${escaped} escaped ${escaped === 1 ? 'animal' : 'animals'}. Secure the enclosure, then open the animal’s window to recapture it.`
           : '',
       );
       syncLinks(animals, choices, (id) => ctx.openWindow(`animal-${id}`));
@@ -305,9 +321,23 @@ function animalChoices(snapshot: Snapshot, exhibitId?: number): Choice[] {
   for (let slot = 0; slot < snapshot.animals.count; slot++) {
     if (exhibitId !== undefined && animalDetail(snapshot, slot, AnimalInfo.Exhibit) !== exhibitId)
       continue;
-    choices.push({ id: snapshot.animalIds[slot]!, name: animalName(snapshot, slot) });
+    choices.push({
+      id: snapshot.animalIds[slot]!,
+      name: animalName(snapshot, slot),
+      badges: exhibitId === undefined ? undefined : animalBadges(snapshot, slot),
+    });
   }
   return choices.sort((a, b) => a.id - b.id);
+}
+
+function animalBadges(snapshot: Snapshot, slot: number): AnimalBadge[] {
+  const flags = animalDetail(snapshot, slot, AnimalInfo.Flags);
+  const condition = animalHealthStatus(flags, animalDetail(snapshot, slot, AnimalInfo.Health));
+  const badges: AnimalBadge[] = [];
+  if (flags & AnimalFlag.Juvenile) badges.push('Baby');
+  if (condition) badges.push(condition);
+  if (animalDetail(snapshot, slot, AnimalInfo.Exhibit) === 0) badges.push('Escaped');
+  return badges;
 }
 
 function percent(thousandths: number): string {
@@ -746,14 +776,26 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
   const actions = element('div', 'zoo-actions');
   actions.append(follow, sell);
   pane.append(name, view, actions, info, ...meters.map(({ row }) => row));
-  const destination = picker(pane, 'Capture destination');
+  const recovery = element('p', 'purchase-note purchase-warning');
+  recovery.hidden = true;
+  const recapture = actionButton('Recapture', () =>
+    submit(ctx, { type: 'captureAnimal', animalId }),
+  );
+  recapture.hidden = true;
+  pane.append(recovery, recapture);
+  const fallback = element('details');
+  const fallbackLabel = element('summary', undefined, 'Choose another exhibit');
+  fallback.append(fallbackLabel);
+  fallback.hidden = true;
+  const destination = picker(fallback, 'Capture destination');
   const capture = actionButton('Capture animal', () => {
     const exhibitId = choiceId(destination);
     if (exhibitId !== null) submit(ctx, { type: 'captureAnimal', animalId, exhibitId });
   });
-  destination.parentElement!.hidden = capture.hidden = true;
   capture.disabled = true;
-  pane.append(capture);
+  fallback.append(capture);
+  pane.append(fallback);
+  let showingHome = false;
   return {
     update(snapshot) {
       const slot = snapshot ? animalSlot(snapshot, animalId) : -1;
@@ -761,11 +803,15 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
         setText(name, 'Animal unavailable');
         view.hidden = true;
         follow.setAttribute('aria-pressed', 'false');
-        actions.hidden = info.hidden = destination.parentElement!.hidden = capture.hidden = true;
+        actions.hidden = info.hidden = fallback.hidden = recovery.hidden = recapture.hidden = true;
         for (const { row } of meters) row.hidden = true;
         return;
       }
-      setText(name, animalName(snapshot, slot));
+      const label = animalName(snapshot, slot);
+      const badges = animalBadges(snapshot, slot);
+      if (name.textContent !== [label, ...badges].join(' ')) {
+        name.replaceChildren(label, ...renderAnimalBadges(badges));
+      }
       actions.hidden = info.hidden = false;
       const detail = (column: AnimalInfo) => animalDetail(snapshot, slot, column);
       for (const { row, set, column } of meters) {
@@ -794,7 +840,6 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
           target: ANIMAL_ACTIVITIES[activity as keyof typeof ANIMAL_ACTIVITIES] ?? 'Unknown',
         },
         { label: 'Age', target: `${age} days` },
-        { label: 'Condition', target: flags & AnimalFlag.Sick ? 'Sick' : 'No illness reported' },
         { label: 'Breeding', target: breeding },
         {
           label: 'Exhibit',
@@ -803,8 +848,28 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
             (exhibitId ? `Exhibit ${exhibitId}` : 'Outside an exhibit'),
         },
       ]);
-      syncChoices(destination, data?.exhibits ?? []);
-      destination.parentElement!.hidden = capture.hidden = exhibitId !== 0;
+      const homeId = data?.escapeExhibits?.[animalId];
+      const home = data?.exhibits.find(({ id }) => id === homeId);
+      const escaped = exhibitId === 0;
+      recapture.hidden = !escaped || !home;
+      recapture.disabled = !home || !!home.open || !!home.quarantined;
+      recovery.hidden = recapture.hidden || !recapture.disabled;
+      if (!recovery.hidden) {
+        setText(
+          recovery,
+          home?.open
+            ? `Repair the enclosure at ${home.name} before recapture.`
+            : 'End the exhibit quarantine before recapture.',
+        );
+      }
+      syncChoices(
+        destination,
+        data?.exhibits.filter(({ open, quarantined }) => !open && !quarantined) ?? [],
+      );
+      fallback.hidden = !escaped;
+      fallbackLabel.hidden = !home;
+      if (!home || !showingHome) fallback.open = !home;
+      showingHome = !!home;
       capture.disabled = choiceId(destination) === null;
     },
   };

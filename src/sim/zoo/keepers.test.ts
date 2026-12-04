@@ -16,7 +16,7 @@ import { ElementType } from '../map/tile-map';
 import { SceneryItem } from '../map/scenery';
 import { createRide } from '../rides/ride-operations';
 import { RideType } from '../rides/ride-types';
-import { AnimalSex } from './animal-store';
+import { AnimalFlag, AnimalSex } from './animal-store';
 import { spawnAnimal } from './animal-placement';
 import { SPECIES_CATALOG } from './species';
 
@@ -332,6 +332,33 @@ describe('zookeeper maintenance', () => {
       sim.step();
     }
     expect(world.keepers.healthChecks.get(1)?.lowestHealth).toBe(beforeCheck);
+  });
+
+  it('treats the sickest reachable resident before a refill or routine recheck', () => {
+    const { sim, world, tile, feeders } = fixture();
+    const species = SPECIES_CATALOG[0];
+    const sick = spawnAnimal(world, species, 1, tile(5, 4), AnimalSex.Female, AnimalFlag.Sick);
+    const injured = spawnAnimal(world, species, 1, tile(6, 4), AnimalSex.Male, 0);
+    const cols = world.animals.cols;
+    cols.health[sick] = 65;
+    cols.health[injured] = 100;
+    world.keepers.healthChecks.set(1, { tick: world.tick, lowestHealth: 100 });
+    const id = hire(sim, StaffKind.Zookeeper);
+    assign(sim, id, 1);
+    order(sim, id, 'check-animal-health', false);
+    step(sim, 40);
+    expect(cols.flags[sick] & AnimalFlag.Sick).toBeTruthy();
+    expect(cols.health[injured]).toBeLessThan(120);
+    // Leave refill work waiting so the order of treatment remains observable.
+    world.keepers.food.set(feeders[0], 0);
+    order(sim, id, 'check-animal-health', true);
+    const deadline = world.tick + 900;
+    while (cols.flags[sick] & AnimalFlag.Sick && world.tick < deadline) sim.step();
+    expect(cols.flags[sick] & AnimalFlag.Sick).toBe(0);
+    expect(cols.health[sick]).toBeGreaterThan(175);
+    expect(feederStock(world, feeders[0])).toBe(0);
+    while (cols.health[injured] < 120 && world.tick < deadline) sim.step();
+    expect(cols.health[injured]).toBeGreaterThan(175);
   });
 
   it.each(['fire', 'relocate', 'disable orders'] as const)(

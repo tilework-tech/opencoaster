@@ -355,7 +355,9 @@ export function updateViewing(world: World, slot: number, node: number): void {
     const probability = Math.trunc((happiness + g.happiness[slot]) / 5) + g.education[slot];
     const roll = viewingRoll(world, slot, exhibit, world.tick) & 255;
     const baseAmount = 25 + happiness + g.education[slot] * 4;
-    const amount = Math.min(g.cash[slot], baseAmount + (sawPlay ? Math.floor(baseAmount / 2) : 0));
+    const playBonus = sawPlay ? Math.floor(baseAmount / 2) : 0;
+    const babyBonus = animals.juveniles > 0 ? Math.floor(baseAmount / 4) : 0;
+    const amount = Math.min(g.cash[slot], baseAmount + playBonus + babyBonus);
     if (amount > 0 && roll < probability) {
       g.cash[slot] -= amount;
       earn(world, LedgerCategory.Donations, amount);

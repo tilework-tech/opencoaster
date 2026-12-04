@@ -13,6 +13,12 @@ export const enum AnimalFlag {
   Adopted = 1 << 2,
 }
 
+export function animalHealthStatus(flags: number, health: number): 'Sick' | 'Injured' | undefined {
+  if (flags & AnimalFlag.Sick) return 'Sick';
+  if (health < 120) return 'Injured';
+  return undefined;
+}
+
 export const ANIMAL_SCHEMA = {
   species: Uint8Array,
   sex: Uint8Array,
@@ -40,6 +46,7 @@ export const ANIMAL_SCHEMA = {
   stress: Uint8Array,
   pregnancyTicks: Uint16Array, // Remaining eight-tick animal updates.
   flags: Uint8Array,
+  escapeExhibit: Uint16Array, // Last exhibit of an escapee; zero when unknown.
 };
 
 export class AnimalStore extends EntityStore<typeof ANIMAL_SCHEMA> {

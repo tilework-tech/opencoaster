@@ -50,7 +50,8 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
     for (const renderer of [new WebGL2Renderer(), new Canvas2DRenderer()]) {
       const figure = document.createElement('figure');
       const caption = document.createElement('figcaption');
-      caption.textContent = renderer instanceof WebGL2Renderer ? 'WebGL2' : 'Canvas2D';
+      const backend = renderer instanceof WebGL2Renderer ? 'WebGL2' : 'Canvas2D';
+      caption.textContent = `${backend} baby`;
       const canvas = document.createElement('canvas');
       figure.append(caption, canvas);
       document.body.append(figure);
@@ -76,6 +77,9 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
       }
       renderer.draw(snapshot, camera);
       const captured = renderer.captureObjectIds(snapshot, camera);
+      const animalPixels = (output: typeof captured) =>
+        output.ids.reduce((count, id) => count + Number(output.kinds.get(id) === 'animal'), 0);
+      const juvenilePixels = animalPixels(captured);
       const index = captured.ids.findIndex(
         (id, pixel) =>
           captured.kinds.get(id) === 'animal' &&
@@ -94,6 +98,19 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
               Math.floor(index / width) + 0.5,
               viewport,
             );
+      snapshot.animals.data[3] &= ~1;
+      snapshot.revision++;
+      renderer.draw(snapshot, camera);
+      const adult = document.createElement('figure');
+      const adultCaption = document.createElement('figcaption');
+      adultCaption.textContent = `${backend} adult`;
+      const adultCanvas = document.createElement('canvas');
+      adultCanvas.width = width;
+      adultCanvas.height = height;
+      adultCanvas.getContext('2d')!.drawImage(canvas, 0, 0);
+      adult.append(adultCaption, adultCanvas);
+      document.body.append(adult);
+      const adultPixels = animalPixels(renderer.captureObjectIds(snapshot, camera));
       snapshot.animals.data[3] = (1 << 16) | (playState << 8) | (1 << 2) | 1;
       const play = [0, 7].map((tick) => {
         snapshot.tick = tick;
@@ -109,6 +126,8 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
         };
       });
       snapshot.tick = 9;
+      snapshot.animals.data[3] = (1 << 16) | (2 << 8) | (1 << 2) | 1;
+      snapshot.revision++;
       results.push({
         play,
         id: pick?.id,
@@ -116,6 +135,8 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
         sprite: target.sprite,
         width: target.width,
         height: target.height,
+        juvenilePixels,
+        adultPixels,
       });
       renderer.draw(snapshot, camera);
     }
@@ -133,7 +154,18 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
     expect(frame.hasPixels).toBe(true);
   }
   expect(new Set(frames.map(({ sprite }) => sprite)).size).toBe(2);
-  expect(draw[1]).toEqual(draw[0]);
+  for (const result of draw) {
+    expect(result?.juvenilePixels).toBeGreaterThan(0);
+    expect(result!.juvenilePixels).toBeLessThan(result!.adultPixels * 0.8);
+  }
+  expect(draw[1]).toMatchObject({
+    id: draw[0]!.id,
+    anchorHeight: draw[0]!.anchorHeight,
+    sprite: draw[0]!.sprite,
+    play: draw[0]!.play,
+    width: draw[0]!.width,
+    height: draw[0]!.height,
+  });
   await page.locator('body').screenshot({ path: testInfo.outputPath('animal-rendering.png') });
 });
 

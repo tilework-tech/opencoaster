@@ -2522,6 +2522,20 @@
   margin: 8px 0 4px;
   font-size: inherit;
 }
+.zoo-badge {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid #496c42;
+  background: #e8f2d6;
+  color: #284629;
+  font-size: 0.9em;
+  font-weight: 700;
+}
+.zoo-badge-alert {
+  border-color: #9b522a;
+  background: #f4e0b1;
+  color: #4d2918;
+}
 .zoo-actions .ui-button[aria-pressed='true'],
 [data-panel='zoo'] > .ui-body .ui-button[aria-pressed='true'] {
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);

@@ -5,7 +5,13 @@ import { isBoundary, TICKS_PER_MONTH } from '../economy/calendar';
 import { LedgerCategory } from '../economy/ledger';
 import { AnimalMovement } from './animal-movement';
 import { AnimalNews, reportAnimalNews } from './animal-news';
-import { animalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
+import {
+  animalEscapePower,
+  animalTile,
+  availableAnimalSpace,
+  placeAnimal,
+  spawnAnimal,
+} from './animal-placement';
 import { ANIMAL_UPDATE_STRIDE, AnimalPoseState } from './animal-presentation';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
 import { AnimalWelfare, animalRoll } from './animal-welfare';
@@ -17,16 +23,17 @@ import type { SpeciesDef } from './species';
 const DAYS_PER_MONTH = 30;
 const BREEDING_HAPPINESS = 174;
 function reconcileExhibit(world: World, slot: number): void {
-  const { cols, slotToId } = world.animals;
-  if (cols.exhibit[slot] === 0) return;
+  const { cols } = world.animals;
+  const previous = cols.exhibit[slot];
+  if (previous === 0) return;
   const actual = world.exhibits.exhibitOf(animalTile(world, slot));
-  if (actual === cols.exhibit[slot]) return;
+  if (actual === previous) return;
   cols.exhibit[slot] = actual;
   cols.targetTile[slot] = -1;
   cols.state[slot] = AnimalPoseState.Idle;
   if (actual === 0) {
     const species = SPECIES_BY_ID[cols.species[slot]];
-    if (species) reportEscape(world, slotToId[slot], species);
+    if (species) reportEscape(world, slot, previous, species);
   }
 }
 
@@ -37,19 +44,21 @@ const ESCAPE_CAUSE: Record<BarrierIssue, string> = {
   worn: 'A worn barrier broke.',
 };
 
-function reportEscape(world: World, id: number, species: SpeciesDef, issue?: BarrierIssue): void {
+function reportEscape(
+  world: World,
+  slot: number,
+  exhibit: number,
+  species: SpeciesDef,
+  issue?: BarrierIssue,
+): void {
+  const id = world.animals.slotToId[slot];
+  world.animals.cols.escapeExhibit[slot] = exhibit;
   reportAnimalNews(
     world,
     id,
     AnimalNews.Escape,
-    `${species.name} #${id + 1} escaped. ${issue ? ESCAPE_CAUSE[issue] : 'The enclosure opened.'} Secure an exhibit, then use Capture animal.`,
+    `${species.name} #${id + 1} escaped. ${issue ? ESCAPE_CAUSE[issue] : 'The enclosure opened.'} Secure its exhibit, then use Recapture in the Animal window.`,
   );
-}
-
-function powerAt(world: World, slot: number): number {
-  const { cols } = world.animals;
-  const power = SPECIES_BY_ID[cols.species[slot]]?.power ?? 0;
-  return cols.flags[slot] & AnimalFlag.Juvenile ? power >> 1 : power;
 }
 
 /** Try one barrier per exhibit. The topology can change synchronously during a breach. */
@@ -69,7 +78,7 @@ function checkBarriers(world: World, checked: Set<number>): void {
         exhibits.exhibitOf(animalTile(world, other)) !== exhibit
       )
         continue;
-      const otherPower = powerAt(world, other);
+      const otherPower = animalEscapePower(world, other);
       if (otherPower > power) {
         strongest = other;
         power = otherPower;
@@ -77,9 +86,10 @@ function checkBarriers(world: World, checked: Set<number>): void {
     }
     if (strongest < 0) continue;
     const species = SPECIES_BY_ID[animals.cols.species[strongest]]!;
-    const barrier = exhibits.weakestBarrier(exhibit, species.barrier);
+    const requirements = { ...species.barrier, strength: power };
+    const barrier = exhibits.weakestBarrier(exhibit, requirements);
     if (!barrier) continue;
-    const issue = barrierIssue(barrier, { ...species.barrier, strength: power });
+    const issue = barrierIssue(barrier, requirements);
     if (!issue) continue;
 
     const outside = barrier.outsideTile;
@@ -90,7 +100,7 @@ function checkBarriers(world: World, checked: Set<number>): void {
       (species.swims || world.map.waterLevel[outside] <= world.map.heights[outside])
     ) {
       placeAnimal(world, strongest, 0, outside);
-      reportEscape(world, animals.slotToId[strongest], species, issue);
+      reportEscape(world, strongest, exhibit, species, issue);
     }
   }
 }
@@ -140,6 +150,35 @@ function startPregnancy(world: World, mother: number, species: SpeciesDef): void
   }
 }
 
+function newbornTile(world: World, exhibit: number, motherTile: number, direction: number): number {
+  const { map, exhibits, animals } = world;
+  for (let offset = 0; offset < 4; offset++) {
+    const edge = (direction + offset) & 3;
+    const tile = map.neighbor(motherTile, edge);
+    if (
+      tile < 0 ||
+      exhibits.exhibitOf(tile) !== exhibit ||
+      map.waterLevel[tile] > map.heights[tile] ||
+      Math.abs(map.heights[motherTile] - map.heights[tile]) > 1 ||
+      !(
+        exhibits.edgeOpen?.(motherTile, edge) ??
+        !map.wallAcrossEdge(motherTile, edge, Math.max(map.heights[motherTile], map.heights[tile]))
+      )
+    ) {
+      continue;
+    }
+    let occupied = false;
+    for (let slot = 0; slot < animals.count; slot++) {
+      if (animalTile(world, slot) === tile) {
+        occupied = true;
+        break;
+      }
+    }
+    if (!occupied) return tile;
+  }
+  return motherTile;
+}
+
 function advancePregnancy(world: World, mother: number, species: SpeciesDef): void {
   const { cols, slotToId, freeCount } = world.animals;
   const exhibit = cols.exhibit[mother];
@@ -153,7 +192,8 @@ function advancePregnancy(world: World, mother: number, species: SpeciesDef): vo
   const litter = Math.min(places, min + (roll % (max - min + 1)));
   for (let i = 0; i < litter; i++) {
     const sex = (animalRoll(world.seed, world.tick, motherId + i, 0x4f1bbcdd) & 1) as AnimalSex;
-    const child = spawnAnimal(world, species, exhibit, tile, sex, AnimalFlag.Juvenile);
+    const arrival = newbornTile(world, exhibit, tile, cols.heading[mother] + i);
+    const child = spawnAnimal(world, species, exhibit, arrival, sex, AnimalFlag.Juvenile);
     cols.parentA[child] = motherId;
     cols.parentB[child] = cols.stateTimer[mother] - 1;
   }

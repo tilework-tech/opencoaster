@@ -238,6 +238,25 @@ describe('zoo guest visits', () => {
     expect(world.economy.monthlyTotals[LedgerCategory.Donations]).toBe(0);
   });
 
+  it('boosts donations for a visible juvenile until it matures without drawing RNG', () => {
+    const watch = (stage: 'juvenile' | 'matured' | 'adult') => {
+      const world = makePark(71, { sign: true, box: true });
+      if (stage !== 'adult') world.animals.cols.flags[0] = AnimalFlag.Juvenile;
+      const rng = [...world.rng.state];
+      until(world, () => world.guests.cols.state[0] === GuestState.Viewing);
+      if (stage === 'matured') world.animals.cols.flags[0] = 0;
+      until(world, () => world.guests.cols.state[0] === GuestState.Wandering);
+      const donated = world.economy.monthlyTotals[LedgerCategory.Donations];
+      expect(10_000 - world.guests.cols.cash[0]).toBe(donated);
+      expect([...world.rng.state]).toEqual(rng);
+      return donated;
+    };
+    const ordinary = watch('adult');
+    expect(ordinary).toBeGreaterThan(0);
+    expect(watch('juvenile')).toBe(ordinary + Math.floor(ordinary / 4));
+    expect(watch('matured')).toBe(ordinary);
+  });
+
   it('uses only enabled exhibits to improve zoo park rating and arrival capacity', () => {
     const zoo = makePark();
     const ordinary = makePark(194, { enabled: false });

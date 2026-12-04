@@ -58,6 +58,8 @@ export interface ZooView {
   readonly lockedResearchIds?: readonly number[];
   /** Only live pregnancies are listed. Omitted when breeding data is unavailable. */
   readonly pregnancyTicks?: Readonly<Record<number, number>>;
+  /** Former exhibit IDs for current escapees with a known home. */
+  readonly escapeExhibits?: Readonly<Record<number, number>>;
 }
 
 interface BarrierRisk {
@@ -123,10 +125,13 @@ export function projectZoo(world: World): ZooView {
   const { animals, staff } = world;
   const residents = new Map<number, SpeciesDef[]>();
   const pregnancyTicks: Record<number, number> = {};
+  const escapeExhibits: Record<number, number> = {};
   for (let slot = 0; slot < animals.count; slot++) {
     const ticks = animals.cols.pregnancyTicks[slot];
     if (ticks > 0) pregnancyTicks[animals.slotToId[slot]] = ticks;
     const id = animals.cols.exhibit[slot];
+    const home = animals.cols.escapeExhibit[slot];
+    if (!id && home) escapeExhibits[animals.slotToId[slot]] = home;
     const species = SPECIES_BY_ID[animals.cols.species[slot]];
     if (!id || !species) continue;
     const group = residents.get(id) ?? [];
@@ -205,6 +210,7 @@ export function projectZoo(world: World): ZooView {
     exhibitOf: geometry.membership,
     geometryRevision: geometry.revision,
     pregnancyTicks,
+    escapeExhibits,
     lockedResearchIds: lockedZooResearch(world.research),
   };
 }

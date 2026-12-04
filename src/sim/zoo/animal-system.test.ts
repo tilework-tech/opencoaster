@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deserialize, serialize } from '../../save/save';
+import { allWorldViews, withoutColumns } from '../../save/legacy-save-fixtures';
 import { readCommand } from '../../multiplayer/commands';
 import { AnimalInfo } from '../../worker/animal-snapshot';
 import { createSnapshot, writeSnapshot } from '../../worker/snapshot';
@@ -245,6 +246,53 @@ describe('zoo animal commands and simulation', () => {
     sim.world.exhibits = habitat().exhibitIndex;
     expect(send(sim, { type: 'captureAnimal', animalId: id, exhibitId: PEN })).toBe(ZooResult.Ok);
     expect(sim.world.animals.cols.exhibit[0]).toBe(PEN);
+  });
+
+  it('recaptures the same escapee at home after repair across a save', () => {
+    const { sim } = park({ weak: true });
+    const id = buy(sim);
+    sim.world.tick = TICKS_PER_MONTH;
+    stepAnimals(sim, 1);
+    const bytes = serialize(sim.world);
+    const loaded = new Simulation(deserialize(bytes));
+    const { world } = loaded;
+    world.exhibits = sim.world.exhibits;
+    const rng = [...world.rng.state];
+    const action = { type: 'captureAnimal', animalId: id };
+    expect(send(loaded, action)).not.toBe(ZooResult.Ok);
+    world.exhibits = habitat({ weak: true }).exhibitIndex;
+    expect(send(loaded, action)).not.toBe(ZooResult.Ok);
+    world.exhibits = habitat().exhibitIndex;
+    expect(send(loaded, action)).toBe(ZooResult.Ok);
+    expect(world.animals.cols.exhibit[world.animals.idToSlot[id]]).toBe(PEN);
+    expect(send(loaded, action)).not.toBe(ZooResult.Ok);
+    const news = world.economy.parkNews.filter(({ text }) => /recaptured/i.test(text));
+    expect(news).toHaveLength(1);
+    expect(news[0]).toMatchObject({ positive: true, text: expect.stringMatching(/tranquilized/i) });
+    expect([...world.rng.state]).toEqual(rng);
+
+    const oldSave = withoutColumns(bytes, 49, allWorldViews(sim.world), []);
+    const old = new Simulation(deserialize(oldSave));
+    old.world.exhibits = habitat().exhibitIndex;
+    expect(send(old, action)).not.toBe(ZooResult.Ok);
+    expect(send(old, { ...action, exhibitId: PEN })).toBe(ZooResult.Ok);
+    expect(old.world.animals.cols.exhibit[old.world.animals.idToSlot[id]]).toBe(PEN);
+  });
+
+  it('gives a newborn its own position inside the exhibit', () => {
+    const { sim } = park();
+    const mother = buy(sim);
+    buy(sim, 1);
+    const { animals } = sim.world;
+    animals.cols.pregnancyTicks[animals.idToSlot[mother]] = 1;
+    stepAnimals(sim, 1);
+    const juvenile = [...animals.cols.flags.subarray(0, animals.count)].findIndex(
+      (flags) => flags & AnimalFlag.Juvenile,
+    );
+    expect(juvenile).toBeGreaterThanOrEqual(0);
+    const adult = animals.idToSlot[mother];
+    expect(currentTile(sim, juvenile)).not.toBe(currentTile(sim, adult));
+    expect(sim.world.exhibits.exhibitOf(currentTile(sim, juvenile))).toBe(PEN);
   });
 
   it('reaches an available feeder when the more urgent water need cannot be met', () => {

@@ -583,7 +583,7 @@ export function deserialize(bytes: Uint8Array): World {
   world.track.lastResult = header.track.lastResult;
   world.track.lastPiece = header.track.lastPiece;
   if (header.version >= ZOO_FOUNDATIONS_SAVE_VERSION && header.zoo) {
-    restoreZooSection(world, header.zoo, bytes, off);
+    restoreZooSection(world, header.zoo, bytes, off, header.version);
   }
   restoreLedger(world.economy, header.economy);
   if (header.version < PRE_PATH_STYLE_SAVE_VERSION) {

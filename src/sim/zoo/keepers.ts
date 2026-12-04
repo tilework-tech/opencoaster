@@ -5,6 +5,8 @@ import { LedgerCategory } from '../economy/ledger';
 import { isReachable } from '../pathfinding/navigate';
 import type { PatrolMask } from '../pathfinding/navigate';
 import { StaffOrder } from '../staff/staff-store';
+import { animalTile } from './animal-placement';
+import { AnimalFlag, animalHealthStatus } from './animal-store';
 import { keeperGrid } from './keeper-grid';
 import type { ExhibitGrid } from './keeper-grid';
 import type { KeeperAccess, KeeperGate } from './keeper-access';
@@ -17,14 +19,16 @@ const FOOD_CENTS_PER_UNIT = 5;
 const HEALTH_CHECK_TICKS = 1200;
 const FULL_CONDITION = 255;
 const REPAIR_RADIUS = 5;
+const TREATED_HEALTH = 180;
 
 const enum Work {
   Feed,
   Clean,
   CheckHealth,
+  TreatAnimal,
 }
 
-const work = { tile: -1, kind: Work.Feed, urgency: 0, score: 0 };
+const work = { tile: -1, kind: Work.Feed, urgency: 0, score: 0, patient: -1 };
 function offerWork(grid: ExhibitGrid | null, tile: number, kind: Work, urgency: number): void {
   if (grid && grid.firstStep(tile) < 0) return;
   work.score += urgency;
@@ -38,11 +42,29 @@ function offerWork(grid: ExhibitGrid | null, tile: number, kind: Work, urgency: 
   }
 }
 
-function animalTile(world: World, slot: number): number {
-  const { x, y } = world.animals.cols;
-  const tx = Math.floor(x[slot] / TILE_UNITS);
-  const ty = Math.floor(y[slot] / TILE_UNITS);
-  return world.map.inBounds(tx, ty) ? world.map.index(tx, ty) : -1;
+function findPatient(world: World, grid: ExhibitGrid | null, exhibit: number): void {
+  const { cols, count, slotToId } = world.animals;
+  for (let slot = 0; slot < count; slot++) {
+    if (
+      cols.exhibit[slot] !== exhibit ||
+      !animalHealthStatus(cols.flags[slot], cols.health[slot])
+    ) {
+      continue;
+    }
+    const severity = 256 - cols.health[slot];
+    if (
+      severity < work.urgency ||
+      (severity === work.urgency && slotToId[slot] >= slotToId[work.patient])
+    ) {
+      continue;
+    }
+    const tile = animalTile(world, slot);
+    if (tile < 0 || (grid && grid.firstStep(tile) < 0)) continue;
+    work.patient = slot;
+    work.tile = tile;
+    work.kind = Work.TreatAnimal;
+    work.urgency = work.score = severity;
+  }
 }
 
 /** Evaluate only work that the keeper can actually reach within this exhibit. */
@@ -56,6 +78,12 @@ function findWork(
   work.tile = -1;
   work.urgency = 0;
   work.score = 0;
+  work.patient = -1;
+  const healthOrder = (orders & (1 << StaffOrder.CheckAnimalHealth)) !== 0;
+  if (healthOrder) {
+    findPatient(world, grid, exhibit);
+    if (work.patient >= 0) return;
+  }
   if ((orders & (1 << StaffOrder.FeedAnimals)) !== 0) {
     for (const tile of access.feederTiles(exhibit)) {
       const stock = feederStock(world, tile);
@@ -66,7 +94,7 @@ function findWork(
     const piles = world.keepers.waste.get(exhibit);
     if (piles) for (const pile of piles) offerWork(grid, pile.tile, Work.Clean, pile.units);
   }
-  if ((orders & (1 << StaffOrder.CheckAnimalHealth)) === 0) return;
+  if (!healthOrder) return;
   const last = world.keepers.healthChecks.get(exhibit);
   if (last && world.tick - last.tick < HEALTH_CHECK_TICKS) return;
   const animals = world.animals;
@@ -90,7 +118,8 @@ function finishWork(world: World, exhibit: number): void {
     case Work.Clean:
       cleanWastePile(world, exhibit, work.tile);
       break;
-    case Work.CheckHealth: {
+    case Work.CheckHealth:
+    case Work.TreatAnimal: {
       const animals = world.animals;
       let lowestHealth = 255;
       for (let slot = 0; slot < animals.count; slot++) {
@@ -98,6 +127,11 @@ function finishWork(world: World, exhibit: number): void {
           lowestHealth = Math.min(lowestHealth, animals.cols.health[slot]);
       }
       world.keepers.healthChecks.set(exhibit, { tick: world.tick, lowestHealth });
+      if (work.patient >= 0) {
+        const { cols } = animals;
+        cols.health[work.patient] = Math.max(TREATED_HEALTH, cols.health[work.patient]);
+        cols.flags[work.patient] &= ~AnimalFlag.Sick;
+      }
       break;
     }
   }
@@ -155,6 +189,21 @@ function compareGates(a: KeeperGate, b: KeeperGate): number {
   return a.exhibitId - b.exhibitId || a.pathTile - b.pathTile || a.insideTile - b.insideTile;
 }
 
+function workOutranksGate(
+  candidate: KeeperGate,
+  best: KeeperGate | undefined,
+  score: number,
+  treating: boolean,
+): boolean {
+  if (work.score === 0) return false;
+  const hasPatient = work.patient >= 0;
+  if (hasPatient !== treating) return hasPatient;
+  return (
+    work.score > score ||
+    (work.score === score && best !== undefined && compareGates(candidate, best) < 0)
+  );
+}
+
 function patrolContains(patrol: PatrolMask | null, tile: number): boolean {
   if (!patrol) return true;
   return patrol instanceof Uint8Array ? patrol[tile] !== 0 : patrol.contains(tile);
@@ -172,6 +221,7 @@ function chooseGate(
   const grid = keeperGrid(world);
   let best: KeeperGate | undefined;
   let score = 0;
+  let treating = false;
   for (const gate of access.gates()) {
     if (
       (assignments && !assignments.includes(gate.exhibitId)) ||
@@ -189,17 +239,13 @@ function chooseGate(
     }
     if (occupied) continue;
     findWork(world, access, null, gate.exhibitId, orders);
-    if (
-      work.score === 0 ||
-      work.score < score ||
-      (work.score === score && best && compareGates(gate, best) >= 0)
-    )
-      continue;
+    if (!workOutranksGate(gate, best, score, treating)) continue;
     grid.search(gate.exhibitId, gate.insideTile);
     findWork(world, access, grid, gate.exhibitId, orders);
-    if (work.score > score || (work.score === score && best && compareGates(gate, best) < 0)) {
+    if (workOutranksGate(gate, best, score, treating)) {
       best = gate;
       score = work.score;
+      treating = work.patient >= 0;
     }
   }
   return best;
@@ -240,8 +286,9 @@ function updateVisit(
   if (!visit.returning) {
     findWork(world, access, grid, exhibit, orders);
     if (work.tile >= 0) {
-      if (work.tile === from) finishWork(world, exhibit);
-      else visit.stepTile = grid.firstStep(work.tile);
+      if (work.tile === from || (work.patient >= 0 && grid.canContinue(exhibit, from, work.tile))) {
+        finishWork(world, exhibit);
+      } else visit.stepTile = grid.firstStep(work.tile);
       return;
     }
     visit.returning = true;
