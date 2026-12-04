@@ -1,6 +1,6 @@
 import type { World } from './world';
 import { HISTORY_MONTHS, LedgerCategory, LEGACY_LEDGER_CATEGORY_COUNT } from '../economy/ledger';
-import { GUEST_ZOO_SCHEMA } from '../guests/guest-store';
+import { GUEST_CONSUMPTION_SCHEMA, GUEST_ZOO_SCHEMA } from '../guests/guest-store';
 import { saveKeepers } from '../zoo/keeper-persistence';
 import { hasZooState } from '../zoo/state';
 
@@ -28,7 +28,11 @@ export function hashWorld(world: World): number {
   ]) {
     mix(store.count);
     for (const key of Object.keys(store.cols)) {
-      if (store === world.guests && Object.hasOwn(GUEST_ZOO_SCHEMA, key)) continue;
+      if (
+        store === world.guests &&
+        (Object.hasOwn(GUEST_ZOO_SCHEMA, key) || Object.hasOwn(GUEST_CONSUMPTION_SCHEMA, key))
+      )
+        continue;
       const col = (store.cols as unknown as Record<string, Int32Array>)[key];
       for (let i = 0; i < store.count; i++) mix(col[i]);
     }
@@ -183,6 +187,15 @@ export function hashWorld(world: World): number {
       mix(data.length);
       for (let i = 0; i < data.length; i++) mix(data.charCodeAt(i));
     }
+  }
+  // Older worlds have no active consumables and keep their original hash.
+  const { consumableItem, consumableTicks } = world.guests.cols;
+  for (let slot = 0; slot < world.guests.count; slot++) {
+    if (consumableItem[slot] === 0) continue;
+    mix(0x454154); // EAT
+    mix(slot);
+    mix(consumableItem[slot]);
+    mix(consumableTicks[slot]);
   }
   return h >>> 0;
 }

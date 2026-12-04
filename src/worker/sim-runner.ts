@@ -12,6 +12,7 @@ import { planLand } from '../sim/map/land-tool';
 import { planArea } from '../sim/map/area-tools';
 import { extractMapData } from './map-data';
 import { previewPathRun, previewScenery } from '../sim/map/map-commands';
+import { previewCircuit } from '../sim/track/track-commands';
 import { previewWallRun } from '../sim/map/wall-preview';
 import type { ScenerySpot } from '../sim/map/map-commands';
 import { SceneryResult } from '../sim/map/scenery';
@@ -38,6 +39,7 @@ function isConstructionCommand(command: Command): boolean {
     case 'placeRideEntrance':
     case 'placeRideExit':
     case 'placeTrack':
+    case 'completeCircuit':
     case 'removeTrack':
     case 'setTileHeight':
     case 'raiseLand':
@@ -139,6 +141,13 @@ export class SimRunner {
         break;
       case 'load':
         this.load(msg.bytes);
+        break;
+      case 'previewCircuit':
+        this.port.post({
+          type: 'circuitPreview',
+          id: msg.id,
+          plan: this.sim ? previewCircuit(this.sim.world, msg.rideId) : null,
+        });
         break;
       case 'previewPaths':
         this.previewPaths(msg.id, msg.placements);

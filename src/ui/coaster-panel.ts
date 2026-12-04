@@ -1,6 +1,9 @@
 import type { Command } from '../sim/core/commands';
 import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
 import { MAX_TRACK_LEVEL } from '../sim/track/track-store';
+import { acceptsCircuit, nearCircuitStart } from '../sim/track/circuit-search';
+import type { CircuitPlan } from '../sim/track/circuit-search';
+import type { Direction } from '../sim/track/track-types';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import type { RideTypeDef } from '../sim/rides/ride-types';
@@ -48,6 +51,7 @@ import type { BuildEnd, BuildPoint, SnapshotPiece } from './track-selection';
 
 export interface CoasterPanelActions {
   command(command: Command): void;
+  previewCircuit(rideId: number): Promise<CircuitPlan | null>;
   sharedPark?(): boolean;
   selectTool(tool: ToolMode): void;
   /** Latest published snapshot; read on demand because consumed snapshots are recycled. */
@@ -70,6 +74,11 @@ export interface TrackGhost {
 }
 
 type BuildMode = 'track' | 'entrance' | 'exit';
+
+interface CircuitPreview {
+  plan: CircuitPlan;
+  ghosts: TrackGhost[];
+}
 
 /** The piece picked in the construction window; `signature` catches a reused id. */
 interface Selection {
@@ -150,6 +159,7 @@ const BANK_ICONS: Record<number, IconName> = {
   [Bank.Right]: 'bankRight',
   [Bank.UpsideDown]: 'bankInverted',
 };
+const BANK_SHORTCUT_ORDER = [Bank.None, Bank.Left, Bank.Right, Bank.UpsideDown];
 const MAIN_TURNS: readonly TurnKind[] = [
   'smallLeft',
   'mediumLeft',
@@ -210,6 +220,11 @@ export class CoasterPanel {
   private readonly trackEndButton: HTMLButtonElement;
   private readonly buildBeforeButton: HTMLButtonElement;
   private readonly removeButton: HTMLButtonElement;
+  private readonly circuitButton: HTMLButtonElement;
+  private circuitKey = '';
+  private circuitRequest = 0;
+  private findingCircuit = false;
+  private circuitPreview: CircuitPreview | null = null;
 
   private tool: ToolMode = 'select';
   private buildMode: BuildMode = 'track';
@@ -273,6 +288,12 @@ export class CoasterPanel {
     this.modeSelect = this.select([], (value) => {
       this.mode = Number(value) as PieceMode;
     });
+    this.modeSelect.title = 'Toggle chain lift (L)';
+    this.modeSelect.setAttribute('aria-keyshortcuts', 'L');
+    for (const [bank, label] of BANK_LABELS) {
+      this.bankButtons.get(bank)!.title = `${label} · Cycle bank (V)`;
+      this.bankButtons.get(bank)!.setAttribute('aria-keyshortcuts', 'V');
+    }
 
     this.directionButton = this.button('Start direction: +x', () => {
       this.startDir = (this.startDir + 1) & 3;
@@ -292,7 +313,27 @@ export class CoasterPanel {
     this.heightLine.className = 'coaster-height';
     this.placeButton = this.button('Build piece', () => this.placeAtCursor());
     this.placeButton.classList.add('primary');
+    this.placeButton.title = 'Build piece (B)';
+    this.placeButton.setAttribute('aria-keyshortcuts', 'B');
     this.removeButton = this.button('Demolish last piece', () => this.removeLast());
+    this.removeButton.setAttribute('aria-keyshortcuts', 'Delete');
+    this.circuitButton = this.button('Auto-Complete Circuit', () => this.completeCircuit());
+    this.circuitButton.hidden = true;
+    this.circuitButton.classList.add('coaster-circuit-button');
+    this.circuitButton.title = 'Preview a short route back to the station';
+    this.circuitButton.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') this.requestCircuit();
+    });
+    this.circuitButton.addEventListener('focus', () => {
+      if (this.circuitButton.matches(':focus-visible')) this.requestCircuit();
+    });
+    this.circuitButton.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse' && document.activeElement !== this.circuitButton)
+        this.clearCircuit();
+    });
+    this.circuitButton.addEventListener('blur', () => {
+      if (!this.circuitButton.matches(':hover')) this.clearCircuit();
+    });
     this.selectionLine = el('div', 'coaster-selection-line');
     this.previousButton = this.button('Previous piece', () => this.step('previous'));
     this.nextButton = this.button('Next piece', () => this.step('next'));
@@ -347,6 +388,7 @@ export class CoasterPanel {
       this.heightLine,
       this.costLine,
       buildRow,
+      this.circuitButton,
     );
 
     this.rideInfo = document.createElement('pre');
@@ -381,6 +423,10 @@ export class CoasterPanel {
   /** Shows the construction window while the track tool is active and hides it otherwise. */
   setTool(tool: ToolMode): void {
     this.tool = tool;
+    if (tool !== 'track') {
+      this.circuitKey = '';
+      this.clearCircuit();
+    }
     if (tool === 'track' && !this.window) {
       const { window: win } = this.windows.open({
         id: 'construction',
@@ -609,6 +655,156 @@ export class CoasterPanel {
     this.actions.command({ type: 'removeTrack', rideId: ride.id, pieceId: piece ? piece.id : -1 });
   }
 
+  /** Track-specific keys share the panel's build and selection actions. */
+  handleShortcut(key: string, repeat: boolean): boolean {
+    const ride = this.activeRide();
+    if (!ride || !this.window || this.tool !== 'track') return false;
+    if (key === 'delete') {
+      if (!repeat) this.removeLast();
+      return true;
+    }
+    if (this.buildMode !== 'track' || !['b', 'l', 'v'].includes(key)) return false;
+    if (repeat) return true;
+    if (key === 'b') {
+      this.placeAtCursor();
+    } else if (key === 'l') {
+      const piece = this.chosenPiece(ride, this.choice);
+      if (piece && allowedModes(piece, ride.type).includes(PieceMode.ChainLift))
+        this.mode = this.mode === PieceMode.ChainLift ? PieceMode.Normal : PieceMode.ChainLift;
+    } else {
+      const banks = BANK_SHORTCUT_ORDER;
+      const current = banks.indexOf(this.choice.bank);
+      const currentPiece = this.chosenPiece(ride, this.choice);
+      for (let offset = 1; offset < banks.length; offset++) {
+        const bank = banks[(current + offset) % banks.length];
+        const piece = this.chosenPiece(ride, { ...this.choice, bank });
+        if (piece && piece.id !== currentPiece?.id) {
+          this.choice.bank = bank;
+          if (!allowedModes(piece, ride.type).includes(this.mode)) this.mode = PieceMode.Normal;
+          break;
+        }
+      }
+    }
+    return true;
+  }
+
+  private chosenPiece(ride: RideSummary, choice: PieceChoice): TrackPieceDef | undefined {
+    if (!this.selection)
+      return resolvePiece(decodeCursor(this.infoAt(ride)[RideInfo.Cursor]), choice, ride.type);
+    const point = this.selectionBuildPoint();
+    return point ? resolveBuild(point, choice, ride.type)?.piece : undefined;
+  }
+
+  circuitGhosts(): readonly TrackGhost[] {
+    return this.tool === 'track' && this.buildMode === 'track' && !this.selection
+      ? (this.circuitPreview?.ghosts ?? [])
+      : [];
+  }
+
+  private clearCircuit(): void {
+    this.circuitRequest++;
+    this.findingCircuit = false;
+    this.circuitPreview = null;
+    this.circuitButton.textContent = 'Auto-Complete Circuit';
+    this.circuitButton.removeAttribute('aria-busy');
+  }
+
+  private requestCircuit(): void {
+    const ride = this.activeRide();
+    if (!ride || !this.circuitKey || this.findingCircuit || this.circuitPreview) return;
+    const token = ++this.circuitRequest;
+    this.findingCircuit = true;
+    this.circuitButton.setAttribute('aria-busy', 'true');
+    void this.actions.previewCircuit(ride.id).then((plan) => {
+      if (token !== this.circuitRequest) return;
+      this.findingCircuit = false;
+      this.circuitButton.removeAttribute('aria-busy');
+      if (!plan) {
+        this.showPlacementFeedback(
+          'No short route fits here. Build closer to the station or check clearance and funds.',
+        );
+        return;
+      }
+      this.circuitPreview = {
+        plan,
+        ghosts: plan.pieces.map(({ pieceType, ...placement }) => ({
+          rideType: ride.type,
+          piece: PIECES_BY_ID[pieceType],
+          placement,
+          level: placement.z / TRACK_STEPS_PER_LEVEL,
+          status: TrackResult.Ok,
+        })),
+      };
+      this.circuitButton.textContent = `Auto-Complete Circuit · ${dollars(plan.cost)}`;
+      this.feedbackLine.textContent = '';
+    });
+  }
+
+  private completeCircuit(): void {
+    const ride = this.activeRide();
+    const snapshot = this.actions.snapshot();
+    if (!ride || !snapshot) return;
+    this.refreshCircuit(ride, snapshot);
+    const preview = this.circuitPreview;
+    if (!preview) {
+      this.requestCircuit();
+      return;
+    }
+    this.clearCircuit();
+    this.actions.command({ type: 'completeCircuit', rideId: ride.id, pieces: preview.plan.pieces });
+  }
+
+  private refreshCircuit(ride: RideSummary | undefined, snapshot: Snapshot): void {
+    let key = '';
+    if (ride && this.tool === 'track' && this.buildMode === 'track' && !this.selection) {
+      const info = this.infoAt(ride);
+      const cursor = decodeCursor(info[RideInfo.Cursor]);
+      if (
+        cursor.hasTrack &&
+        !(info[RideInfo.Flags] & RideFlag.CircuitClosed) &&
+        acceptsCircuit(ride.def, info[RideInfo.Mode]) &&
+        !this.rideBusy(info)
+      ) {
+        let start: SnapshotPiece | null = null;
+        for (let row = 0; row < snapshot.tracks.count; row++) {
+          const link = row * TRACK_LINK_STRIDE;
+          if (snapshot.trackLinks[link + 1] >= 0) continue;
+          const piece = snapshotPiece(snapshot, snapshot.trackLinks[link]);
+          if (piece?.rideId !== ride.id) continue;
+          if (start) {
+            start = null;
+            break;
+          }
+          start = piece;
+        }
+        const end = {
+          x: info[RideInfo.CursorX],
+          y: info[RideInfo.CursorY],
+          z: info[RideInfo.CursorZ],
+          dir: cursor.dir as Direction,
+        };
+        if (
+          start &&
+          PIECES_BY_ID[start.pieceType].shape === 'station' &&
+          nearCircuitStart(end, { ...start, dir: start.dir as Direction })
+        ) {
+          key = `${ride.id}:${start.id}:${signatureOf(start)}:${info[RideInfo.TrackPieces]}:${end.x}:${end.y}:${end.z}:${info[RideInfo.Cursor]}`;
+        }
+      }
+    }
+    if (key !== this.circuitKey) {
+      this.circuitKey = key;
+      this.clearCircuit();
+    }
+    this.circuitButton.hidden = !key;
+  }
+
+  private showPlacementFeedback(text: string): string {
+    this.feedbackLine.textContent = text;
+    this.feedbackLine.dataset.ok = 'false';
+    return text;
+  }
+
   /** The piece the controls resolve to for the active ride, with its target placement. */
   ghost(): TrackGhost | null {
     const ride = this.activeRide();
@@ -664,16 +860,8 @@ export class CoasterPanel {
     if (!this.window) return;
     const ride = this.activeRide();
     this.refreshControls(ride, snapshot);
-    this.showPreviewRefusal();
+    this.refreshCircuit(ride, snapshot);
     this.rideInfo.textContent = ride ? this.describeRide(ride) : 'No coaster selected.';
-  }
-
-  /** Explains a tunnel refusal the build preview shows, before the player tries to build. */
-  private showPreviewRefusal(): void {
-    const ghost = this.ghost();
-    if (ghost?.status !== TrackResult.TunnelEntry) return;
-    this.feedbackLine.textContent = feedbackMessage(FeedbackDomain.Track, ghost.status).text;
-    this.feedbackLine.dataset.ok = 'false';
   }
 
   dispose(): void {
@@ -682,13 +870,14 @@ export class CoasterPanel {
   }
 
   private place(ride: RideSummary): string {
-    if (this.singlePlatformBuilt(ride)) return 'This attraction uses one platform.';
+    if (this.singlePlatformBuilt(ride))
+      return this.showPlacementFeedback('This attraction uses one platform.');
     if (this.selection) return this.placeAtSelection(ride);
     const map = this.actions.map();
     const info = this.infoAt(ride);
     const cursor = decodeCursor(info[RideInfo.Cursor]);
     const piece = resolvePiece(cursor, this.choice, ride.type);
-    if (!piece) return 'No track piece matches those controls.';
+    if (!piece) return this.showPlacementFeedback('No track piece matches those controls.');
     let command: Command;
     if (cursor.hasTrack) {
       command = {
@@ -702,7 +891,8 @@ export class CoasterPanel {
         mode: this.mode,
       };
     } else {
-      if (!this.hover || !map) return 'Click a tile to start the track.';
+      if (!this.hover || !map)
+        return this.showPlacementFeedback('Click a tile to start the track.');
       const [x, y] = this.hover;
       command = {
         type: 'placeTrack',
@@ -723,9 +913,11 @@ export class CoasterPanel {
     const piece = this.selected();
     const point = this.selectionBuildPoint();
     if (!piece || !point)
-      return 'The selected piece is joined on both sides. Demolish it, or pick an open end with Previous piece or Next piece.';
+      return this.showPlacementFeedback(
+        'The selected piece is joined on both sides. Demolish it, or pick an open end with Previous piece or Next piece.',
+      );
     const build = resolveBuild(point, this.choice, ride.type);
-    if (!build) return 'No track piece matches those controls.';
+    if (!build) return this.showPlacementFeedback('No track piece matches those controls.');
     this.pendingFollow = { from: piece.id, end: point.end };
     this.actions.command({
       type: 'placeTrack',
@@ -793,6 +985,7 @@ export class CoasterPanel {
     if (feedback.seq === this.lastFeedbackSeq) return;
     this.lastFeedbackSeq = feedback.seq;
     if (feedback.domain !== FeedbackDomain.Track && feedback.domain !== FeedbackDomain.Ride) return;
+    if (feedback.domain === FeedbackDomain.Track && feedback.subject !== this.activeRideId) return;
     const line = feedbackMessage(feedback.domain, feedback.code, feedback.detail);
     this.feedbackLine.textContent = line.text;
     this.feedbackLine.dataset.ok = String(line.ok);
@@ -882,32 +1075,43 @@ export class CoasterPanel {
     }
     if (!modes.includes(this.mode)) this.mode = PieceMode.Normal;
     this.modeSelect.value = String(this.mode);
-    const busy =
+    const busy = this.rideBusy(info);
+    const selected = this.selected();
+    const refusal = busy || closed || this.circuitPreview ? undefined : this.ghost()?.status;
+    const previewRefusal =
+      refusal !== undefined && refusal !== TrackResult.Ok && refusal !== TrackResult.Blocked
+        ? feedbackMessage(FeedbackDomain.Track, refusal).text
+        : '';
+    this.costLine.textContent = busy
+      ? 'Close the ride and wait for its train to return before changing the track.'
+      : previewRefusal ||
+        (selected && !point
+          ? openEnds(selected).length === 0
+            ? 'This piece is joined on both sides: demolish it to rebuild this section.'
+            : 'Press Build before this piece to extend the track backward from here.'
+          : closed && !this.selection
+            ? !hasEntrance
+              ? `${layout}. Place an entrance next to the station.`
+              : !hasExit
+                ? course === 'lift'
+                  ? 'Place the upper exit beside the shaft.'
+                  : 'Place an exit next to the station.'
+                : !tested
+                  ? 'Test the ride before opening it.'
+                  : `${layout}. Remove a piece to change the layout.`
+            : piece
+              ? `${circuitLabel(flags, course)}. ${piece.name}: ${dollars(piece.cost)} of ${dollars(snapshot.park.cash)} cash`
+              : 'No piece fits those controls here.');
+  }
+
+  private rideBusy(info: Int32Array): boolean {
+    return (
       info[RideInfo.State] === RideState.Open ||
       info[RideInfo.State] === RideState.Testing ||
       info[RideInfo.Phase] === RidePhase.Loading ||
       info[RideInfo.Phase] === RidePhase.Running ||
-      info[RideInfo.Phase] === RidePhase.Unloading;
-    const selected = this.selected();
-    this.costLine.textContent = busy
-      ? 'Close the ride and wait for its train to return before changing the track.'
-      : selected && !point
-        ? openEnds(selected).length === 0
-          ? 'This piece is joined on both sides: demolish it to rebuild this section.'
-          : 'Press Build before this piece to extend the track backward from here.'
-        : closed && !this.selection
-          ? !hasEntrance
-            ? `${layout}. Place an entrance next to the station.`
-            : !hasExit
-              ? course === 'lift'
-                ? 'Place the upper exit beside the shaft.'
-                : 'Place an exit next to the station.'
-              : !tested
-                ? 'Test the ride before opening it.'
-                : `${layout}. Remove a piece to change the layout.`
-          : piece
-            ? `${circuitLabel(flags, course)}. ${piece.name}: ${dollars(piece.cost)} of ${dollars(snapshot.park.cash)} cash`
-            : 'No piece fits those controls here.';
+      info[RideInfo.Phase] === RidePhase.Unloading
+    );
   }
 
   private refreshSelectionControls(ride: RideSummary | undefined, snapshot: Snapshot): void {
@@ -927,7 +1131,9 @@ export class CoasterPanel {
     this.trackEndButton.disabled = !piece;
     this.buildBeforeButton.hidden = !piece || !openEnds(piece).includes('before');
     this.buildBeforeButton.setAttribute('aria-pressed', String(this.buildEnd === 'before'));
-    this.removeButton.textContent = piece ? 'Demolish selected piece' : 'Demolish last piece';
+    const removeLabel = piece ? 'Demolish selected piece' : 'Demolish last piece';
+    this.removeButton.textContent = removeLabel;
+    this.removeButton.title = `${removeLabel} (Delete)`;
   }
 
   private singlePlatformBuilt(ride: RideSummary): boolean {

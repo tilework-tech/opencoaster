@@ -8,7 +8,12 @@ import {
 } from '../rides/ride-operations';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
-import { GUEST_SCHEMA, GUEST_ZOO_SCHEMA, spawnGuest } from '../guests/guest-store';
+import {
+  GUEST_CONSUMPTION_SCHEMA,
+  GUEST_SCHEMA,
+  GUEST_ZOO_SCHEMA,
+  spawnGuest,
+} from '../guests/guest-store';
 import { setParkEntrance } from '../guests/park';
 
 /** Flat, fully owned, dry map so tests can lay paths and rides wherever they like. */
@@ -28,6 +33,7 @@ export function prepareFlat(w: World): void {
 export function legacyGuestArrays(w: World): ArrayBufferView[] {
   const columnsAbsentFromVersion3 = new Set([
     ...Object.keys(GUEST_ZOO_SCHEMA),
+    ...Object.keys(GUEST_CONSUMPTION_SCHEMA),
     'heading',
     'happinessTarget',
     'lostCountdown',

@@ -1,3 +1,4 @@
+import type { CircuitPiece } from '../track/circuit-search';
 import type { EconomyAction } from '../economy/actions';
 import type { MapCommand } from '../map/map-commands';
 import type { ResearchAction } from '../research/research';
@@ -47,6 +48,7 @@ export type Command =
       dir: number;
       mode: number;
     }
+  | { type: 'completeCircuit'; rideId: number; pieces: CircuitPiece[] }
   | { type: 'removeTrack'; rideId: number; pieceId: number };
 
 export interface TimedCommand {

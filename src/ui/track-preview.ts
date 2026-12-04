@@ -144,9 +144,10 @@ export class TrackPreviewOverlay {
     viewport: { width: number; height: number },
     pixelRatio: number,
     tileGhost: TileGhost | null = null,
+    circuitGhosts: readonly TrackGhost[] = [],
   ): void {
     const { canvas, ctx } = this;
-    if (!ghost && !tileGhost && !this.hasContent) return;
+    if (!ghost && !tileGhost && !circuitGhosts.length && !this.hasContent) return;
     const width = Math.round(viewport.width * pixelRatio);
     const height = Math.round(viewport.height * pixelRatio);
     if (canvas.width !== width || canvas.height !== height) {
@@ -155,13 +156,23 @@ export class TrackPreviewOverlay {
     }
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, viewport.width, viewport.height);
-    const active = ghost !== null || tileGhost !== null;
+    const active = ghost !== null || tileGhost !== null || circuitGhosts.length > 0;
     this.hasContent = active;
     canvas.hidden = !active;
     if (tileGhost) this.drawTileGhost(tileGhost, map, camera, viewport);
     this.ghostTiles = [];
-    if (!ghost) return;
+    if (ghost) this.drawTrackGhost(ghost, map, camera, viewport, this.ghostTiles);
+    for (const piece of circuitGhosts) this.drawTrackGhost(piece, map, camera, viewport);
+  }
 
+  private drawTrackGhost(
+    ghost: TrackGhost,
+    map: PreviewMap,
+    camera: Camera,
+    viewport: { width: number; height: number },
+    hitTiles?: number[][],
+  ): void {
+    const { ctx } = this;
     const fill = ghost.status === TrackResult.Ok ? VALID_FILL : INVALID_FILL;
     const tiles = footprintTiles(
       ghost.piece,
@@ -174,11 +185,11 @@ export class TrackPreviewOverlay {
     ctx.strokeStyle = ENTRY_MARK;
     ctx.lineWidth = 1.5;
     for (const [tx, ty] of tiles) {
-      const quad: number[] = [];
-      this.ghostTiles.push(quad);
+      const quad: number[] | undefined = hitTiles && [];
+      if (quad) hitTiles?.push(quad);
       ctx.beginPath();
       this.corners(tx, ty, z, map, camera, viewport, (x, y, first) => {
-        quad.push(x, y);
+        quad?.push(x, y);
         if (first) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });

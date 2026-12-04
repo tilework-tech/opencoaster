@@ -72,6 +72,7 @@ import {
   SOUVENIR_ROLLS,
   chooseStallItem,
   completeSale,
+  consumeHeldItem,
   ignoresPrice,
   itemPriceCents,
   passesSouvenirRoll,
@@ -527,7 +528,7 @@ function chooseDestination(world: World, slot: number, tile: number): number {
   }
   const hungry = g.hunger[slot] <= HUNGER_SEEK;
   const thirsty = g.thirst[slot] <= THIRST_SEEK;
-  if (hungry || thirsty) {
+  if ((hungry || thirsty) && g.consumableItem[slot] === ShopItem.None) {
     const foodFirst = hungry && (!thirsty || g.hunger[slot] <= g.thirst[slot]);
     const first = foodFirst ? 'food' : 'drink';
     const second = foodFirst ? 'drink' : 'food';
@@ -1310,6 +1311,15 @@ function updateGuest(
   if (guestTick > 0 && guestTick % NEED_DECAY_TICKS === 0) {
     ageNeeds(world, slot);
   }
+  const state = g.state[slot];
+  if (
+    g.consumableItem[slot] !== ShopItem.None &&
+    (state === GuestState.Wandering ||
+      state === GuestState.Sitting ||
+      state === GuestState.Viewing ||
+      state === GuestState.Leaving)
+  )
+    consumeHeldItem(world, slot, UPDATE_STRIDE);
   if (guestTick > 0 && guestTick % IDLE_MOTIVE_TICKS === 0) {
     g.energy[slot] = Math.max(ENERGY_MIN, g.energy[slot] - 1);
     g.happinessTarget[slot] = Math.max(
@@ -1325,7 +1335,6 @@ function updateGuest(
     if (decideToLeave(world, slot)) return false;
   }
   if (guestTick > 0 && guestTick % THOUGHT_TICKS === 0) thinkAboutNeeds(world, slot);
-  const state = g.state[slot];
   if (
     world.weather.kind >= WeatherKind.Rain &&
     world.umbrellas[world.guests.slotToId[slot]] === 0 &&

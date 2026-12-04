@@ -2216,7 +2216,8 @@
     order: -2;
   }
   .coaster-section > .coaster-cost,
-  .coaster-section > .coaster-build-row {
+  .coaster-section > .coaster-build-row,
+  .coaster-section > .coaster-circuit-button {
     order: -1;
   }
 }

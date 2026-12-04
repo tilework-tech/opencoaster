@@ -7,12 +7,14 @@ import type { RideType } from '../rides/ride-types';
 import {
   ShopItem,
   type ShopItemDef,
-  consumptionRelief,
+  CONSUME_STEP_TICKS,
+  RELIEF_PER_STEP,
   itemValueAtTemperature,
   shopItemDef,
 } from '../rides/shop-items';
 import { WeatherKind } from '../weather/weather';
 import { GuestState, GuestThought, Souvenir, recordThought } from './guest-store';
+import { containerLitter, discardContainer } from './litter-store';
 
 /** Food is only bought at or below this hunger, drink at or below this thirst (255 is full). */
 export const FOOD_HUNGER_LIMIT = 75;
@@ -74,7 +76,11 @@ export function itemAllowed(world: World, slot: number, item: ShopItem): boolean
   if (ownsItem(world, slot, item)) return false;
   const def = shopItemDef(item);
   const kind = def.kind;
-  if (kind !== 'souvenir' && g.nausea[slot] >= NAUSEA_REFUSES_ITEMS) return false;
+  if (
+    kind !== 'souvenir' &&
+    (g.nausea[slot] >= NAUSEA_REFUSES_ITEMS || g.consumableItem[slot] !== ShopItem.None)
+  )
+    return false;
   if (def.notInRain && raining(world)) return false;
   if (def.minTemperature !== undefined && world.weather.temperature < def.minTemperature)
     return false;
@@ -245,11 +251,8 @@ export function completeSale(
   r.guestsServed[ride]++;
 
   if (foodOrDrink) {
-    const relief = consumptionRelief(item);
-    g.hunger[slot] = addCapped(g.hunger[slot], relief.hunger);
-    g.thirst[slot] = addCapped(g.thirst[slot], relief.thirst);
-    g.toilet[slot] = addCapped(g.toilet[slot], relief.toilet);
-    if (def.container !== 0) g.container[slot] = def.container;
+    g.consumableItem[slot] = item;
+    g.consumableTicks[slot] = def.consumeTicks;
   } else {
     giveSouvenir(world, slot, item);
   }
@@ -260,6 +263,30 @@ export function completeSale(
     g.happinessTarget[slot] = Math.min(MAX_NEED, g.happinessTarget[slot] + growth);
     g.happiness[slot] = Math.min(MAX_NEED, g.happiness[slot] + growth);
   }
+}
+
+/** Advances a held item by the time since the guest's last update. */
+export function consumeHeldItem(world: World, slot: number, ticks: number): void {
+  const g = world.guests.cols;
+  const def = shopItemDef(g.consumableItem[slot] as ShopItem);
+  const remaining = g.consumableTicks[slot];
+  if (remaining > 0) {
+    const next = Math.max(0, remaining - ticks);
+    const priorSteps = Math.floor((def.consumeTicks - remaining) / CONSUME_STEP_TICKS);
+    const elapsed = (def.consumeTicks - next) / CONSUME_STEP_TICKS;
+    const steps = (next === 0 ? Math.ceil(elapsed) : Math.floor(elapsed)) - priorSteps;
+    const relief = RELIEF_PER_STEP[def.kind];
+    g.hunger[slot] = addCapped(g.hunger[slot], steps * relief.hunger);
+    g.thirst[slot] = addCapped(g.thirst[slot], steps * relief.thirst);
+    g.toilet[slot] = addCapped(g.toilet[slot], steps * relief.toilet);
+    g.consumableTicks[slot] = next;
+    if (next > 0) return;
+  }
+  if (
+    def.container === 0 ||
+    discardContainer(world, g.x[slot], g.y[slot], g.z[slot], containerLitter(def.container))
+  )
+    g.consumableItem[slot] = ShopItem.None;
 }
 
 function giveSouvenir(world: World, slot: number, item: ShopItem): void {

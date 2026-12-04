@@ -1,7 +1,7 @@
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { Container } from '../rides/shop-items';
-import { LitterKind, dropLitter } from './litter-store';
+import { LitterKind, containerLitter, dropLitter } from './litter-store';
 
 /** A guest drops trash at roughly one in this many litter checks (every 160 ticks). */
 const TRASH_ONE_IN = 128;
@@ -12,14 +12,6 @@ const TRASH_ONE_IN = 128;
 const CONTAINER_ONE_IN = 51;
 export const VOMIT_NAUSEA_THRESHOLD = 140;
 export const VOMIT_NAUSEA_REDUCTION = 30;
-
-export function containerLitter(container: number): LitterKind {
-  return container === Container.Can
-    ? LitterKind.Can
-    : container === Container.BurgerBox
-      ? LitterKind.BurgerBox
-      : LitterKind.Trash;
-}
 
 export function createLitterSystem(): System {
   return {

@@ -148,6 +148,7 @@ export async function bootstrap(): Promise<void> {
   const selectionReveal = new SelectionReveal();
   const coasterPanel = new CoasterPanel(windows, {
     command: (command) => sim.command(command),
+    previewCircuit: (rideId) => sim.previewCircuit(rideId),
     sharedPark: () => sim.sharedPark,
     selectTool: (tool) => gameUi.selectTool(tool),
     snapshot: () => sim.latest,
@@ -842,7 +843,8 @@ export async function bootstrap(): Promise<void> {
         : null;
     pathFeedback.setOwnershipWarning(hoverGhost !== null);
     buildHoverFeedback.update(hoverGhost);
-    const trackGhost = sim.map ? coasterPanel.ghost() : null;
+    const circuitGhosts = coasterPanel.circuitGhosts();
+    const trackGhost = sim.map && circuitGhosts.length === 0 ? coasterPanel.ghost() : null;
     renderer.setUndergroundView(
       displayOptionEnabled('underground-view') ||
         (trackGhost !== null &&
@@ -863,6 +865,7 @@ export async function bootstrap(): Promise<void> {
       viewport,
       capDevicePixelRatio(window.devicePixelRatio || 1) * appliedScale,
       pathGhost ?? hoverGhost,
+      circuitGhosts,
     );
     trackSelectionOutline.update(
       coasterPanel.selectedPiece(),

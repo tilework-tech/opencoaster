@@ -31,6 +31,7 @@ Path: @/src/app/input
 - The gesture recognizer routes `press` and mouse hover/leave to the Land controller or the matching Clear scenery / Water `AreaController`, depending on the selected tool. Land receives terrain-edit drags, path line mode receives path-run drags, and Patrol receives interpolated paint samples. Patrol context-click uses the same tile command path with removal enabled. Shift-click and the staff window's Remove tiles action also remove the selected worker's block.
 - Placement hover gives the tool controller the projected tile and pointer position for edge picking and the Biome brush outline. Wall drag callbacks forward movement and release to preview a run or paint rectangle before sending commands. Pointer cancellation clears the gesture and hover preview.
 - `centreOnTile` projects a map tile into camera coordinates for locate actions.
+- While the construction window is active, [CoasterPanel](../../ui/coaster-panel.ts) handles its build, demolition, chain lift and bank shortcuts before the general key map. The input handler preserves editable controls, modified keys, IME composition and native button activation. Holding a construction shortcut triggers only one action.
 - Input is gated by active-game and overlay callbacks; visibility changes update app pause state.
 
 ### Things to Know

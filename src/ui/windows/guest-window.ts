@@ -1,3 +1,4 @@
+import { ShopItem, shopItemDef } from '../../sim/rides/shop-items';
 import { RIDE_CATALOG } from '../../sim/rides/ride-types';
 import { VoucherKind } from '../../sim/economy/vouchers';
 import { TILE_UNITS } from '../../sim/core/constants';
@@ -11,6 +12,7 @@ import {
   GUEST_TARGET_RIDE_OFFSET,
   SNAPSHOT_STRIDE,
   CarriedItem,
+  carriedConsumable,
   guestRowState,
 } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
@@ -170,7 +172,12 @@ export function carriedItemsText(mask: number): string {
     [CarriedItem.OnRidePhoto, 'On-Ride Photo'],
     [CarriedItem.DeluxeRidePhoto, 'Deluxe On-Ride Photo'],
   ] as const;
-  const held = names.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name);
+  const held: string[] = names.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name);
+  const item = carriedConsumable(mask);
+  if (item !== ShopItem.None) {
+    const def = shopItemDef(item);
+    if (def) held.push(def.name);
+  }
   return held.length ? `Carrying: ${held.join(', ')}` : 'Carrying no items.';
 }
 

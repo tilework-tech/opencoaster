@@ -95,10 +95,17 @@ test('drags and resizes a desktop window within the usable area across the toolb
   await drag(page, header, 140, 0);
 
   await page.setViewportSize(size(960));
+  await expect
+    .poll(async () => {
+      const [window, controls, objective] = await Promise.all([
+        bounds(park),
+        bounds(toolbar),
+        bounds(page.locator('.objective-strip')),
+      ]);
+      return window.y - Math.max(controls.y + controls.height, objective.y + objective.height);
+    })
+    .toBeGreaterThanOrEqual(0);
   const twoRows = await bounds(toolbar);
-  expect((await bounds(park)).y).toBeGreaterThanOrEqual(twoRows.y + twoRows.height);
-  const objective = await bounds(page.locator('.objective-strip'));
-  expect((await bounds(park)).y).toBeGreaterThanOrEqual(objective.y + objective.height);
   await drag(page, park.getByRole('button', { name: 'Resize Park window' }), 940, 718);
   const resized = await bounds(park);
   const status = await bounds(page.getByRole('button', { name: 'Cash', exact: true }));

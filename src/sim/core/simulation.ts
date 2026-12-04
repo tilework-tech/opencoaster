@@ -188,6 +188,7 @@ export class Simulation {
         command.type === 'placeRideEntrance' ||
           command.type === 'placeRideExit' ||
           command.type === 'placeTrack' ||
+          command.type === 'completeCircuit' ||
           command.type === 'removeTrack',
       );
       if (complete && priorFeedback) {
@@ -291,6 +292,7 @@ export class Simulation {
         applyResearchAction(w.research, c.action);
         break;
       case 'placeTrack':
+      case 'completeCircuit':
       case 'removeTrack':
         applyTrackCommand(w, c);
         break;

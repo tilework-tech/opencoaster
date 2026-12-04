@@ -8,6 +8,8 @@ import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideMode } from '../sim/rides/ride-modes';
 import { stationStyle } from '../sim/rides/station-styles';
 import { validRideColours } from '../sim/rides/ride-colours';
+import { MAX_CIRCUIT_PIECES } from '../sim/track/circuit-search';
+import { MAX_TRACK_RIDES } from '../sim/track/track-store';
 import { PIECES_BY_ID } from '../sim/track/catalog';
 import { PieceMode } from '../sim/track/track-types';
 import { isRideMusicStyle } from '../sim/rides/ride-music';
@@ -21,6 +23,16 @@ export function record(value: unknown): value is Record<string, unknown> {
 
 function integer(value: unknown, min = 0, max = 0x7fff_ffff): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function trackPlacement(value: Record<string, unknown>): boolean {
+  return (
+    position(value) &&
+    integer(value.z, 0, 255) &&
+    dir(value.dir) &&
+    integer(value.pieceType) &&
+    Object.hasOwn(PIECES_BY_ID, value.pieceType)
+  );
 }
 
 function optional(value: unknown, check: (value: unknown) => boolean): boolean {
@@ -165,13 +177,17 @@ function allowed(command: Record<string, unknown>): boolean {
       );
     case 'placeTrack':
       return (
-        position(command) &&
+        trackPlacement(command) &&
         integer(rideId) &&
-        integer(z, 0, 255) &&
-        dir(command.dir) &&
-        integer(command.mode, PieceMode.Normal, PieceMode.HoldingBrake) &&
-        integer(command.pieceType) &&
-        Object.hasOwn(PIECES_BY_ID, command.pieceType)
+        integer(command.mode, PieceMode.Normal, PieceMode.HoldingBrake)
+      );
+    case 'completeCircuit':
+      return (
+        integer(rideId, 0, MAX_TRACK_RIDES - 1) &&
+        Array.isArray(command.pieces) &&
+        command.pieces.length > 0 &&
+        command.pieces.length <= MAX_CIRCUIT_PIECES &&
+        command.pieces.every((piece) => record(piece) && trackPlacement(piece))
       );
     case 'removeTrack':
       return integer(rideId) && integer(command.pieceId);
@@ -245,6 +261,8 @@ function wallPlacement(value: unknown): boolean {
 
 function preview(value: Record<string, unknown>): boolean {
   switch (value.type) {
+    case 'previewCircuit':
+      return integer(value.rideId, 0, MAX_TRACK_RIDES - 1);
     case 'previewPaths':
       return pathRun(value.placements);
     case 'previewWalls':

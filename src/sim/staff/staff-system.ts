@@ -65,18 +65,22 @@ function moveStaff(
   walkableCount: number,
   navOptions: NavOptions,
   navPatrol: PatrolMask | null = patrol,
+  sweepNode = -1,
 ): void {
   const staff = world.staff.cols;
   const map = world.map;
   const x = (staff.x[slot] / TILE_UNITS) | 0;
   const y = (staff.y[slot] / TILE_UNITS) | 0;
-  const from = map.index(x, y);
-  const tx = staff.targetX[slot];
-  const ty = staff.targetY[slot];
-  const target = map.index(tx, ty);
+  const tile = map.index(x, y);
+  const from = map.walkNode(tile, staff.z[slot]);
+  const upperPath = from !== tile;
+  const targetTile = map.index(staff.targetX[slot], staff.targetY[slot]);
+  const target =
+    sweepNode >= 0 ? sweepNode : upperPath ? map.walkNode(targetTile, staff.z[slot]) : targetTile;
   navOptions.patrol = navPatrol;
   const dir = nextDirection(world, from, target, world.rng, navOptions);
   if (dir < 0) {
+    if (upperPath) return;
     // A worker off the paths is put on the network guests enter by when it can be, never on a
     // cut-off stretch of path; one already on a path stays on its own network.
     const graph = resolveGraph(map);
@@ -127,7 +131,10 @@ function moveStaff(
   const dy = dir === 1 ? step : dir === 3 ? -step : 0;
   staff.x[slot] += dx;
   staff.y[slot] += dy;
-  staff.z[slot] = map.heightAt(staff.x[slot], staff.y[slot]);
+  staff.z[slot] =
+    sweepNode >= 0 || upperPath
+      ? map.heightNear(staff.x[slot], staff.y[slot], staff.z[slot])
+      : map.heightAt(staff.x[slot], staff.y[slot]);
   if (((staff.x[slot] / TILE_UNITS) | 0) !== x || ((staff.y[slot] / TILE_UNITS) | 0) !== y)
     staff.mowTimeout[slot] = Math.min(0xff, staff.mowTimeout[slot] + 1);
 }
@@ -299,12 +306,24 @@ export function createStaffSystem(): System {
                 )
               : -1;
           if (nearest >= 0 && !shouldIgnoreLitter(world, map.isQueue(staffTile))) {
-            staff.targetX[slot] = (world.litter.cols.x[nearest] / TILE_UNITS) | 0;
-            staff.targetY[slot] = (world.litter.cols.y[nearest] / TILE_UNITS) | 0;
-            moveStaff(world, slot, activePatrol, walkableTiles, walkableCount, navOptions);
-            const nx = (staff.x[slot] / TILE_UNITS) | 0;
-            const ny = (staff.y[slot] / TILE_UNITS) | 0;
-            if (nx === staff.targetX[slot] && ny === staff.targetY[slot]) {
+            const litter = world.litter.cols;
+            const tx = litter.x[nearest] >> 8;
+            const ty = litter.y[nearest] >> 8;
+            const target = map.walkNode(map.index(tx, ty), litter.z[nearest]);
+            staff.targetX[slot] = tx;
+            staff.targetY[slot] = ty;
+            moveStaff(
+              world,
+              slot,
+              activePatrol,
+              walkableTiles,
+              walkableCount,
+              navOptions,
+              activePatrol,
+              target,
+            );
+            const nextTile = map.index(staff.x[slot] >> 8, staff.y[slot] >> 8);
+            if (map.walkNode(nextTile, staff.z[slot]) === target) {
               world.litter.despawnSlot(nearest);
               staff.sweeps[slot] = Math.min(0xffff, staff.sweeps[slot] + 1);
               staff.mowTimeout[slot] = 0;
@@ -680,7 +699,7 @@ function nearestLitterSlot(
   nextById: Int32Array,
 ): number {
   const map = world.map;
-  const from = map.index(x, y);
+  const from = map.walkNode(map.index(x, y), z);
   let best = -1;
   let bestDistance = HANDYMAN_SWEEP_RADIUS_TILES + 1;
   for (let dy = -HANDYMAN_SWEEP_RADIUS_TILES; dy <= HANDYMAN_SWEEP_RADIUS_TILES; dy++) {
@@ -690,7 +709,6 @@ function nearestLitterSlot(
       if (!map.inBounds(tileX, tileY)) continue;
       const tile = map.index(tileX, tileY);
       if (!map.isWalkable(tile) || (patrol !== null && !patrolAllows(patrol, tile))) continue;
-      if (tile !== from && !isReachable(world, from, tile, patrol)) continue;
       for (
         let id = stampByTile[tile] === indexVersion ? headByTile[tile] : -1;
         id >= 0;
@@ -701,10 +719,11 @@ function nearestLitterSlot(
         const horizontal = Math.max(Math.abs(dx), Math.abs(dy));
         const vertical = (Math.abs(world.litter.cols.z[slot] - z) / Z_STEP) * 4;
         const distance = horizontal + vertical;
-        if (distance <= HANDYMAN_SWEEP_RADIUS_TILES && distance < bestDistance) {
-          best = slot;
-          bestDistance = distance;
-        }
+        if (distance > HANDYMAN_SWEEP_RADIUS_TILES || distance >= bestDistance) continue;
+        const target = map.walkNode(tile, world.litter.cols.z[slot]);
+        if (target !== from && !isReachable(world, from, target, patrol)) continue;
+        best = slot;
+        bestDistance = distance;
       }
     }
   }

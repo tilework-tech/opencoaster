@@ -1,3 +1,4 @@
+import type { ShopItem } from '../sim/rides/shop-items';
 import { projectZoo, type ZooView } from './zoo-snapshot';
 import { appendWasteDecals } from './keeper-snapshot';
 import { packTrackMetadata } from './track-metadata';
@@ -93,6 +94,13 @@ export const enum CarriedItem {
   CuddlyToy = 64,
   OnRidePhoto = 128,
   DeluxeRidePhoto = 256,
+}
+
+const HELD_CONSUMABLE_SHIFT = 16;
+
+/** The food or drink carried by the guest, packed above the souvenir flags. */
+export function carriedConsumable(word: number): ShopItem {
+  return (word >>> HELD_CONSUMABLE_SHIFT) as ShopItem;
 }
 
 const GUEST_HEADING_SHIFT = 16;
@@ -765,7 +773,9 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     }
     out.guestDetails[o + 17] = guests.voucherKind[i];
     out.guestDetails[o + 18] = guests.voucherTarget[i];
-    out.guestDetails[o + 19] = carriedItems(world, i);
+    out.guestDetails[o + 19] =
+      carriedItems(world, i) |
+      ((guests.consumableTicks[i] > 0 ? guests.consumableItem[i] : 0) << HELD_CONSUMABLE_SHIFT);
     out.guestDetails[o + GUEST_TARGET_RIDE_OFFSET] = guests.targetRide[i];
   }
   writePeopleLayer(

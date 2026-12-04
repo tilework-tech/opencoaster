@@ -101,6 +101,7 @@ export const enum TrackWarning {
 export const enum TrackNotice {
   /** A piece was demolished. */
   Removed = 101,
+  CircuitCompleted = 102,
 }
 
 /** The horizontal shape of a piece in the vocabulary of the build controls. */
