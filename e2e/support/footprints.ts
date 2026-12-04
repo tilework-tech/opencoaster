@@ -10,15 +10,14 @@ import { parseScenarioFile } from '../../src/sim/scenario/scenario-file';
 import { prepareScenario } from '../../src/sim/scenario/scenario-layout';
 import { serialize } from '../../src/save/save';
 import { rideFootprintTiles } from '../../src/sim/rides/ride-footprint';
+import { tilePickPoint } from './shots';
+
+export { tilePickPoint as tileScreenPoint };
 
 export type Tile = readonly [x: number, y: number];
 
 /** Starter Park tile the minimap click centres the camera on for the build helpers. */
 export const MAP_CENTER: Tile = [28, 43];
-
-/** On-screen size of one tile at the default zoom, in CSS pixels. */
-const TILE_HALF_WIDTH = 32;
-const TILE_HALF_HEIGHT = 16;
 
 /**
  * Starter Park footpath network every ride-building spec shares: a spur along y = 43 and a
@@ -182,20 +181,6 @@ export async function centerMapOnTile(page: Page, [x, y]: Tile, mobile = false):
   await page.getByRole('button', { name: 'Close Map' }).click();
 }
 
-/** Screen position of a tile, in page CSS pixels, with the camera on {@link MAP_CENTER}. */
-export async function tileScreenPoint(page: Page, [x, y]: Tile): Promise<{ x: number; y: number }> {
-  const bounds = await page.locator('#game').boundingBox();
-  if (!bounds) throw new Error('Game viewport is missing');
-  // The click point is offset one tile along x and two tile-rows up so it lands on the tile's
-  // top face rather than the neighbour the projection of its corner falls on.
-  const dx = x - 1 - MAP_CENTER[0];
-  const dy = y - MAP_CENTER[1];
-  return {
-    x: bounds.x + bounds.width / 2 + (dx - dy) * TILE_HALF_WIDTH,
-    y: bounds.y + bounds.height / 2 + (dx + dy) * TILE_HALF_HEIGHT - 2 * TILE_HALF_HEIGHT,
-  };
-}
-
 /**
  * Clicks a tile and checks the tool status names the tile that was hit. Re-centres the camera on
  * {@link MAP_CENTER} first unless `recenter` is false.
@@ -207,7 +192,7 @@ export async function clickTile(
   recenter = true,
 ): Promise<void> {
   if (recenter) await centerMapOnTile(page, MAP_CENTER, mobile);
-  const point = await tileScreenPoint(page, tile);
+  const point = await tilePickPoint(page, tile);
   await page.mouse.click(point.x, point.y);
   // Footpath laying answers after the sim previews it, so wait for the status to name this tile.
   await expect

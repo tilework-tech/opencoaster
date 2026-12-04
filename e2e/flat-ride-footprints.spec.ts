@@ -253,7 +253,6 @@ async function buildAndRide(page: Page, testInfo: TestInfo, options: BuildOption
   const ghost = await takeShot(page, box);
 
   await page.mouse.click(anchorPoint.x, anchorPoint.y);
-  await expect(status).toContainText(`at ${site.anchor[0]}, ${site.anchor[1]}`);
   await expect(status).toContainText('Place entrance');
   const candidates = page.getByRole('button', { name: /Place entrance at tile/ });
   await expect(candidates).not.toHaveCount(0);

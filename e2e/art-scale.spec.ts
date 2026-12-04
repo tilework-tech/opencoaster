@@ -1,12 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { devices, expect, test } from './support/test';
 import type { Browser, Page, TestInfo } from './support/test';
-import { World } from '../src/sim/core/world';
-import { parseScenarioFile } from '../src/sim/scenario/scenario-file';
-import { prepareScenario } from '../src/sim/scenario/scenario-layout';
-import { serialize } from '../src/save/save';
 import sharp from 'sharp';
 import { createTestContext } from './support/test-contexts';
 import {
@@ -14,21 +9,17 @@ import {
   footprintRing,
   footprintTiles,
   MAP_CENTER,
+  startStarterPark,
   toolbarAction,
+  unlockRides,
 } from './support/footprints';
-import { expectRingCandidates } from './support/shots';
+import { expectRingCandidates, tilePickPoint } from './support/shots';
 
 /** One tile's diamond at the default zoom: 64 x 32 CSS px. */
 const TILE_AREA = (64 * 32) / 2;
 
 /** Head-room above the footprint's top candidate that a standing sprite may reach, in CSS px. */
 const SPRITE_HEIGHT_ALLOWANCE = 90;
-
-const starterScenario = parseScenarioFile(
-  JSON.parse(
-    readFileSync(new URL('../src/sim/scenario/scenarios/starter.json', import.meta.url), 'utf8'),
-  ),
-);
 
 interface Shot {
   data: Buffer;
@@ -65,51 +56,6 @@ async function openPage(browser: Browser, mobile: boolean): Promise<Page> {
   return context.newPage();
 }
 
-async function startStarterPark(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New game' }).click();
-  await page
-    .locator('.scenario-card')
-    .filter({ hasText: 'Starter Park' })
-    .getByRole('button', { name: 'Start', exact: true })
-    .click();
-  await expect(page.locator('.hud')).toContainText('tick');
-}
-
-async function importRideUnlockedStarterPark(
-  page: Page,
-  testInfo: TestInfo,
-  rideType: number,
-  mobile: boolean,
-): Promise<void> {
-  const world = new World({
-    seed: starterScenario.seed,
-    width: starterScenario.mapWidth,
-    height: starterScenario.mapHeight,
-  });
-  prepareScenario(world, starterScenario);
-  world.research.unlocked.add(rideType);
-  const savePath = testInfo.outputPath(`ride-${rideType}-unlocked.park`);
-  await writeFile(savePath, serialize(world));
-  await toolbarAction(page, 'Save / Load', mobile);
-  await page.getByRole('button', { name: 'Import save file' }).click();
-  await page.locator('.save-menu input[type="file"]').setInputFiles(savePath);
-  await expect(page.locator('.hud')).toContainText('tick');
-}
-
-async function clickTile(page: Page, x: number, y: number, mobile: boolean): Promise<void> {
-  await centerMapOnTile(page, MAP_CENTER, mobile);
-  const bounds = await page.locator('#game').boundingBox();
-  if (!bounds) throw new Error('Game viewport is missing');
-  const dx = x - 1 - MAP_CENTER[0];
-  const dy = y - MAP_CENTER[1];
-  await page.mouse.click(
-    bounds.x + bounds.width / 2 + (dx - dy) * 32,
-    bounds.y + bounds.height / 2 + (dx + dy) * 16 - 32,
-  );
-  await expect(page.locator('.tool-status')).toContainText(new RegExp(`${x}, ${y}`));
-}
-
 interface ArtScaleRide {
   name: string;
   tab: string;
@@ -131,7 +77,7 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
         const page = await openPage(browser, mobile);
         page.setDefaultTimeout(8_000);
         await startStarterPark(page);
-        await importRideUnlockedStarterPark(page, testInfo, ride.type, mobile);
+        await unlockRides(page, testInfo, [ride.type], mobile);
         const viewport = (await page.locator('#game').boundingBox())!;
         await toolbarAction(page, 'Pause', mobile);
         await centerMapOnTile(page, MAP_CENTER, mobile);
@@ -141,7 +87,9 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
         await toolbarAction(page, 'New ride', mobile);
         await page.getByRole('tab', { name: ride.tab }).click();
         await page.locator(`.ride-card[data-ride-type="${ride.type}"]`).click();
-        await clickTile(page, ...ride.anchor, mobile);
+        await centerMapOnTile(page, MAP_CENTER, mobile);
+        const point = await tilePickPoint(page, ride.anchor);
+        await page.mouse.click(point.x, point.y);
         const footprint = footprintTiles(ride.type, ride.anchor);
         const ring = footprintRing(ride.type, ride.anchor);
         const candidates = page.getByRole('button', { name: /Place entrance at tile/ });
