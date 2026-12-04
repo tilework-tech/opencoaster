@@ -2,6 +2,7 @@ import { button, element, iconButton } from './dom';
 import type { IconName } from './icons';
 import {
   MOBILE_QUERY,
+  MIN_WINDOW_HEIGHT,
   cascadePosition,
   clampPosition,
   overlaps,
@@ -97,7 +98,7 @@ export class UiWindow {
         );
         this.root.style.setProperty(
           '--h',
-          `${Math.min(manager.bottom - rect.top - 4, Math.max(160, rect.height + next.clientY - event.clientY))}px`,
+          `${Math.min(manager.bottom - rect.top - 4, Math.max(MIN_WINDOW_HEIGHT, rect.height + next.clientY - event.clientY))}px`,
         );
       };
       const end = (): void => {
@@ -263,7 +264,14 @@ export class WindowManager {
       this.measureDesktopArea();
       win.root.style.removeProperty('--open-height');
       const bounds = win.root.getBoundingClientRect();
-      const size = { width: bounds.width || spec.width || 340, height: bounds.height || 260 };
+      const minimumSpace =
+        Number.parseFloat(getComputedStyle(win.root).getPropertyValue('--window-min-space')) ||
+        MIN_WINDOW_HEIGHT;
+      const size = {
+        width: bounds.width || spec.width || 340,
+        // The vertical CSS clamp reserves space for each pane to grow after opening.
+        height: Math.max(bounds.height || 260, minimumSpace),
+      };
       const occupied: WindowBounds[] = [];
       const titles: WindowBounds[] = [];
       for (const other of this.windows.values()) {

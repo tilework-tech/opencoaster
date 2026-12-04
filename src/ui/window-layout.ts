@@ -6,6 +6,7 @@ export const MOBILE_QUERY = `(max-width: ${MOBILE_MAX_WIDTH}px)`;
 export const COMPACT_QUERY = `${MOBILE_QUERY}, (max-height: 500px) and (pointer: coarse)`;
 
 const GRAB = 40;
+export const MIN_WINDOW_HEIGHT = 160;
 
 export function isMobileWidth(width: number): boolean {
   return width <= MOBILE_MAX_WIDTH;
@@ -100,7 +101,8 @@ export function positionAwayFromPoint(
       scanForFreeSlot(size, area, occupied) ??
       (titles.length ? scanForFreeSlot(size, area, titles) : null);
     if (scanned) return scanned;
-    for (let height = size.height - 24; height >= 160; height -= 24) {
+    for (let height = size.height; height > MIN_WINDOW_HEIGHT;) {
+      height = Math.max(MIN_WINDOW_HEIGHT, height - 24);
       const compact = scanForFreeSlot({ width: size.width, height }, area, occupied);
       if (compact) return { ...compact, height };
     }

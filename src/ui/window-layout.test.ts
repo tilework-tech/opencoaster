@@ -129,6 +129,28 @@ describe('window layout', () => {
     expect(occupied.some((bounds) => overlaps(bounds, window))).toBe(false);
   });
 
+  it('fits a wide window when the only clear slot is exactly the minimum height', () => {
+    const compactArea = { width: 960, height: 720, top: 172, bottom: 68 };
+    const size = { width: 600, height: 340 };
+    const occupied = [
+      { x: 16, y: 342, width: 430, height: 134 },
+      { x: 604, y: 476, width: 340, height: 172 },
+    ];
+    const titles = occupied.map((bounds) => ({ ...bounds, height: 34 }));
+    const at = positionAwayFromPoint(
+      { x: 256, y: 278 },
+      size,
+      { x: 680, y: 80 },
+      compactArea,
+      occupied,
+      titles,
+    );
+
+    const window = { ...size, ...at };
+    expect(window.height).toBe(160);
+    expect(occupied.some((bounds) => overlaps(bounds, window))).toBe(false);
+  });
+
   it('limits four-times speed to two-times while construction is active', () => {
     expect(effectiveGameSpeed(4, true)).toBe(2);
     expect(effectiveGameSpeed(4, false)).toBe(4);

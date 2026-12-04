@@ -305,7 +305,10 @@
   --window-top: clamp(
     var(--desktop-window-top, env(safe-area-inset-top) + var(--toolbar-h)),
     var(--y, 60px),
-    calc(100dvh - var(--window-bottom-inset) - var(--window-min-space, 160px))
+    calc(
+      100dvh - var(--window-bottom-inset) -
+        min(var(--window-min-space, 160px), var(--open-height, 100dvh))
+    )
   );
   position: absolute;
   left: var(--x, 40px);
