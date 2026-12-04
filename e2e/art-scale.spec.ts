@@ -9,7 +9,13 @@ import { prepareScenario } from '../src/sim/scenario/scenario-layout';
 import { serialize } from '../src/save/save';
 import sharp from 'sharp';
 import { createTestContext } from './support/test-contexts';
-import { footprintRing, footprintTiles } from './support/footprints';
+import {
+  centerMapOnTile,
+  footprintRing,
+  footprintTiles,
+  MAP_CENTER,
+  toolbarAction,
+} from './support/footprints';
 import { expectRingCandidates } from './support/shots';
 
 /** One tile's diamond at the default zoom: 64 x 32 CSS px. */
@@ -18,7 +24,6 @@ const TILE_AREA = (64 * 32) / 2;
 /** Head-room above the footprint's top candidate that a standing sprite may reach, in CSS px. */
 const SPRITE_HEIGHT_ALLOWANCE = 90;
 
-const MAP_CENTER: readonly [number, number] = [28, 43];
 const starterScenario = parseScenarioFile(
   JSON.parse(
     readFileSync(new URL('../src/sim/scenario/scenarios/starter.json', import.meta.url), 'utf8'),
@@ -92,33 +97,8 @@ async function importRideUnlockedStarterPark(
   await expect(page.locator('.hud')).toContainText('tick');
 }
 
-async function toolbarAction(page: Page, name: string, mobile: boolean): Promise<void> {
-  const toolbar = page.locator('.game-toolbar');
-  if (mobile) {
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
-    await toolbar.getByRole('button', { name, exact: true }).tap();
-  } else await toolbar.getByRole('button', { name, exact: true }).click();
-}
-
-async function centerMapOnTile(page: Page, x: number, y: number, mobile: boolean): Promise<void> {
-  await toolbarAction(page, 'Map', mobile);
-  const minimap = page.locator('.minimap');
-  await expect.poll(() => minimap.evaluate((canvas) => canvas.width)).toBe(128);
-  const bounds = await minimap.boundingBox();
-  if (!bounds) throw new Error('Park map is missing');
-  const size = await minimap.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
-  const mapHeight = size.height - 1;
-  await minimap.click({
-    position: {
-      x: ((x - y + mapHeight + 0.5) / size.width) * bounds.width,
-      y: (((x + y) / 2 + 0.25) / size.height) * bounds.height,
-    },
-  });
-  await page.getByRole('button', { name: 'Close Map' }).click();
-}
-
 async function clickTile(page: Page, x: number, y: number, mobile: boolean): Promise<void> {
-  await centerMapOnTile(page, ...MAP_CENTER, mobile);
+  await centerMapOnTile(page, MAP_CENTER, mobile);
   const bounds = await page.locator('#game').boundingBox();
   if (!bounds) throw new Error('Game viewport is missing');
   const dx = x - 1 - MAP_CENTER[0];
@@ -154,7 +134,7 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
         await importRideUnlockedStarterPark(page, testInfo, ride.type, mobile);
         const viewport = (await page.locator('#game').boundingBox())!;
         await toolbarAction(page, 'Pause', mobile);
-        await centerMapOnTile(page, ...MAP_CENTER, mobile);
+        await centerMapOnTile(page, MAP_CENTER, mobile);
         const before = await capture(page, testInfo, `${profile}-${ride.type}-before`);
 
         await toolbarAction(page, 'Resume', mobile);

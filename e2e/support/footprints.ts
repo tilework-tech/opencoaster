@@ -166,8 +166,9 @@ export async function toolbarAction(page: Page, name: string, mobile = false): P
 /** Centres the camera on a tile through the minimap. */
 export async function centerMapOnTile(page: Page, [x, y]: Tile, mobile = false): Promise<void> {
   await toolbarAction(page, 'Map', mobile);
-  const minimap = page.locator('.minimap');
-  await expect.poll(() => minimap.evaluate((canvas) => canvas.width)).toBe(128);
+  const minimap = page.getByLabel('Park map', { exact: true });
+  await expect(minimap).toHaveAttribute('width', '128');
+  await expect(minimap).toHaveAttribute('height', '65');
   const bounds = await minimap.boundingBox();
   if (!bounds) throw new Error('Park map is missing');
   const size = await minimap.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));

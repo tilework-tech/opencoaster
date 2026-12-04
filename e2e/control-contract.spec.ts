@@ -238,15 +238,13 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       await expect(menu).toBeVisible();
       await menu.getByRole('button', { name: 'Close', exact: true }).click();
     } else if (item.label === 'Guests +1,000') {
+      const guestCount = async () =>
+        Number((await page.locator('.hud').innerText()).match(/guests (\d+)/)?.[1]);
+      const before = await guestCount();
       await setSimulationPaused(page, mobile, false);
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
-      await expect
-        .poll(async () => {
-          const hud = await page.locator('.hud').innerText();
-          return Number(hud.match(/guests (\d+)/)?.[1] ?? 0);
-        })
-        .toBeGreaterThan(1_000);
+      await expect.poll(guestCount).toBeGreaterThanOrEqual(before + 1_000);
       await setSimulationPaused(page, mobile, true);
     } else if (item.label.includes('/wk for') || item.funding !== undefined) {
       await setSimulationPaused(page, mobile, false);
@@ -503,7 +501,7 @@ async function startSandbox(page: Page, mobile = false): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sandbox' }).click();
   await expect(page.locator('.hud')).toContainText('WebGL2');
-  await expect(page.locator('.hud')).toContainText(/guests 1000/);
+  await expect(page.locator('.hud')).toContainText(/\btick \d+/);
   const toolbar = page.locator('.game-toolbar');
   if (mobile)
     await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap({ timeout: 5_000 });
