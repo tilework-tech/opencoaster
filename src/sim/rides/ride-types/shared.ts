@@ -199,6 +199,7 @@ export function addedRide(
     breakdowns?: readonly BreakdownWeight[];
     trackRules?: Partial<TrackRules>;
     ratingRequirements?: RatingProfile['requirements'];
+    guestGenerationBonus?: number;
   } = {},
 ): RideTypeDef {
   const usesTrack = opts.usesTrack ?? false;
@@ -225,6 +226,7 @@ export function addedRide(
     defaultPriceCents: category === 'stall' ? 120 : 0,
     inspectionIntervalTicks: INSPECTION_INTERVAL_TICKS,
     runningCostPerFortnightCents,
+    guestGenerationBonus: opts.guestGenerationBonus,
     researchCategory,
     researchOrder,
     researchWorkUnits: 180 + researchOrder * 45,

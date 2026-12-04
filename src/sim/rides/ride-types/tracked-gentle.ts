@@ -12,6 +12,7 @@ export const TRACKED_GENTLE_RIDES = {
     4,
     [310, 75, 35],
     { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 670 },
+    35,
   ),
   [RideType.LanternGhostTrain]: districtTrackRide(
     RideType.LanternGhostTrain,
@@ -21,6 +22,7 @@ export const TRACKED_GENTLE_RIDES = {
     6,
     [430, 140, 80],
     { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 720 },
+    45,
   ),
   [RideType.PocketPutt]: districtTrackRide(
     RideType.PocketPutt,
@@ -30,6 +32,7 @@ export const TRACKED_GENTLE_RIDES = {
     1,
     [290, 45, 20],
     { allowedPieces: [...LEVEL_GUIDEWAY, PieceId.puttingGreen], driveSpeedQ8: 620, course: 'golf' },
+    30,
   ),
   [RideType.BumblebeeHelicopters]: districtTrackRide(
     RideType.BumblebeeHelicopters,
@@ -39,6 +42,7 @@ export const TRACKED_GENTLE_RIDES = {
     4,
     [350, 95, 55],
     { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 790 },
+    35,
   ),
   [RideType.QuarryTrucks]: districtTrackRide(
     RideType.QuarryTrucks,
@@ -48,5 +52,6 @@ export const TRACKED_GENTLE_RIDES = {
     4,
     [385, 145, 100],
     { allowedPieces: GRADED_GUIDEWAY, driveSpeedQ8: 850 },
+    38,
   ),
 } satisfies Partial<Record<RideType, RideTypeDef>>;

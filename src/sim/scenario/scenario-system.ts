@@ -6,7 +6,7 @@ import { ScenarioStatus, ObjectiveKind } from './scenario';
 import type { ScenarioObjective } from './scenario';
 import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
 import { RideState } from '../rides/ride-store';
-import { isShopCategory } from '../rides/ride-operations';
+import { getRideExcitement, isShopCategory } from '../rides/ride-operations';
 
 /** Objectives are judged once, on the first tick at or after their deadline. */
 export const scenarioSystem: System = {
@@ -47,7 +47,7 @@ export function objectiveMetric(world: World, o: ScenarioObjective): number {
         const type = world.rides.cols.typeId[slot] as RideType;
         const definition = RIDE_CATALOG[type];
         if (!definition?.usesTrack || world.rides.cols.state[slot] !== RideState.Open) continue;
-        if (world.rides.cols.excitement[slot] < (o.minimumExcitement ?? 0)) continue;
+        if (getRideExcitement(world, slot) < (o.minimumExcitement ?? 0)) continue;
         if (world.track.length[world.rides.slotToId[slot]] < (o.minimumLength ?? 0)) continue;
         types.add(type);
       }
@@ -61,7 +61,7 @@ export function objectiveMetric(world: World, o: ScenarioObjective): number {
         if (
           RIDE_CATALOG[type]?.usesTrack &&
           world.track.closed[id] !== 0 &&
-          world.rides.cols.excitement[slot] >= (o.minimumExcitement ?? 0)
+          getRideExcitement(world, slot) >= (o.minimumExcitement ?? 0)
         )
           count++;
       }
@@ -71,7 +71,7 @@ export function objectiveMetric(world: World, o: ScenarioObjective): number {
       let best = 0;
       for (let slot = 0; slot < world.rides.count; slot++) {
         if (world.rides.cols.state[slot] === RideState.Open)
-          best = Math.max(best, world.rides.cols.excitement[slot]);
+          best = Math.max(best, getRideExcitement(world, slot));
       }
       return best;
     }

@@ -38,10 +38,7 @@ import {
   triggerRideBreakdown,
   rideSystem,
 } from './index';
-import {
-  statsVersionColumns,
-  vehicleAttachmentVersionColumns,
-} from '../../save/legacy-save-fixtures';
+import { statsVersionColumns, vehicleColumnsAbsent } from '../../save/legacy-save-fixtures';
 
 function world(): World {
   return new World({ seed: 17, width: 16, height: 16 });
@@ -78,6 +75,7 @@ function preRidesSave(w: World): Uint8Array {
   header.version = 3;
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
   const [slotToId, idToSlot, freeIds] = w.rides.arrays();
+  const absentVehicleColumns = vehicleColumnsAbsent(w, 3);
   const oldArrays = [
     ...w.map.arrays().slice(0, -1),
     ...legacyGuestArrays(w),
@@ -90,7 +88,7 @@ function preRidesSave(w: World): Uint8Array {
           array !== w.staff.cols.vandalsStopped &&
           !statsVersionColumns(w).includes(array),
       ),
-    ...w.vehicles.arrays().filter((array) => !vehicleAttachmentVersionColumns(w).includes(array)),
+    ...w.vehicles.arrays().filter((array) => !absentVehicleColumns.includes(array)),
     ...w.litter.arrays().filter((array) => array !== w.litter.cols.birthOrder),
     slotToId,
     idToSlot,

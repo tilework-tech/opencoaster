@@ -72,6 +72,8 @@ export interface VehicleTrackInput {
   crestCrashSpeedQ8?: number;
   dropCrashSpeedQ8?: number;
   sourceVersion?: number;
+  /** Segments whose traversal photographs the train. */
+  photoSegments?: readonly number[];
   /** Limit for driven rides. A zero preserves gravity and existing control flags. */
   driveSpeedQ8?: number;
   /** A generated dock or lift loop uses one vehicle. */
@@ -192,6 +194,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
   const invertedSegments = new Uint8Array(segmentCount);
   const pieceCols = world.track.pieces.cols;
   let currentPiece = -1;
+  const photoSegments: number[] = [];
   const rideType = world.rides.cols.typeId[world.rides.idToSlot[path.rideId]];
   const blockSectioned = rideIsBlockSectioned(world, path.rideId);
   const rules = RIDE_CATALOG[rideType as RideType]?.trackRules;
@@ -216,6 +219,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     if (pieceDef.flags & PieceFlag.Station)
       segmentFlags[segment] |= VehicleSegmentFlag.StationDrive;
     if (firstPieceSegment) {
+      if (pieceDef.flags & PieceFlag.OnRidePhoto) photoSegments.push(segment);
       if (pieceDef.flags & PieceFlag.Station && !followsStationPiece(world, pieceSlot))
         segmentFlags[segment] |= VehicleSegmentFlag.Station;
       if (pieceDef.flags & PieceFlag.Crest) segmentFlags[segment] |= VehicleSegmentFlag.Crest;
@@ -273,6 +277,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     elements: measureTrackElements(world, path),
     driveSpeedQ8: rules?.driveSpeedQ8,
     sourceVersion: path.version,
+    photoSegments,
   };
   return createVehicleTrack(
     !path.closed && rideIsShuttle(world, path.rideId) ? unfoldShuttle(input) : input,
@@ -316,9 +321,12 @@ function unfoldShuttle(input: VehicleTrackInput): VehicleTrackInput {
   const cos = new Int16Array(total);
   const inverted = new Uint8Array(total);
   const reversed = new Uint8Array(total);
+  const photoSegments: number[] = [];
+  const sourcePhotos = new Set(input.photoSegments);
   for (let k = 0; k < total; k++) {
     const { segment, back } = source(k);
     const flags = input.segmentFlags[segment];
+    if (sourcePhotos.has(segment)) photoSegments.push(k);
     const sign = back ? -1 : 1;
     segmentFlags[k] = back ? flags & ~FORWARD_EVENTS : flags;
     lateral[k] = sign * (input.lateralCurvatureQ8?.[segment] ?? 0);
@@ -350,6 +358,7 @@ function unfoldShuttle(input: VehicleTrackInput): VehicleTrackInput {
     reversedSegments: reversed,
     loop: true,
     blockSectioned: false,
+    photoSegments,
     shuttle: true,
     shuttleOffsetQ8: offset,
   };
@@ -498,6 +507,7 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
     crestCrashSpeedQ8: input.crestCrashSpeedQ8 ?? CREST_CRASH_SPEED_Q8,
     dropCrashSpeedQ8: input.dropCrashSpeedQ8 ?? DROP_CRASH_SPEED_Q8,
     sourceVersion: input.sourceVersion ?? -1,
+    photoSegments: input.photoSegments ?? [],
     driveSpeedQ8: input.driveSpeedQ8 ?? 0,
     serviceLoop: input.serviceLoop ?? null,
     vehicle: input.vehicle ?? VehicleKind.Standard,
