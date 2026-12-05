@@ -1,6 +1,6 @@
 import { beam, box, cylinder, loft, polygon, quad, translateMesh } from '../../mesh';
 import type { Mesh, Vec3 } from '../../mesh';
-import { edge, ellipsoid, glow, line, paint, square, turn } from './landmark-mesh';
+import { edge, ellipsoid, glow, line, paint, turn } from './landmark-mesh';
 
 const granite = { ...paint('stone'), finish: 'masonry' } as const;
 const mortar = paint('stone', -2);
