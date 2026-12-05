@@ -16,8 +16,9 @@ import {
   variableHeightRideCost,
   variableHeightSpec,
 } from '../../sim/rides/observation-tower';
-import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../../worker/snapshot';
+import { RideFlag, RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
+import { decodeCarPose } from '../../worker/car-poses';
 import { button, element, gauge, iconButton, setText, statRow } from '../dom';
 import { icon } from '../icons';
 import { SampleSeries, drawChart, formatMoney } from '../format';
@@ -139,6 +140,15 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   const testLight = makeLight('test', 'Test', 'Test ride');
   const openLight = makeLight('open', 'Open', 'Open ride');
   statusButtons.append(closeLight, testLight, openLight);
+  const ridePovBtn = button(
+    'Ride POV',
+    () => ctx.actions.openCoasterPov?.(rideId),
+    'ui-button ride-pov-btn',
+  );
+  ridePovBtn.prepend(icon('view', 16));
+  ridePovBtn.title = 'Climb into the front seat (3D Coaster Cam)';
+  ridePovBtn.setAttribute('aria-label', 'Ride POV');
+  ridePovBtn.hidden = true;
   const demolish = iconButton(
     'demolish',
     'Demolish ride',
@@ -150,7 +160,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     undefined,
     16,
   );
-  statusBar.append(statusButtons, status, demolish);
+  statusBar.append(statusButtons, status, ridePovBtn, demolish);
   const turnStall = element('div', 'button-row');
   const turnStallBtn = button(
     'Turn stall',
@@ -735,6 +745,21 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       }
       const missing = blockers.map((blocker) => blocker.label);
       setText(mainFacts.setup.value, missing.length ? missing.join(' · ') : 'Ride setup complete');
+      let hasTrainOnTrack = false;
+      if (def?.usesTrack) {
+        const cars = snapshot.cars;
+        for (let ci = 0; ci < cars.count; ci++) {
+          if (decodeCarPose(cars.data[ci * SNAPSHOT_STRIDE + 3]!).rideId === rideId) {
+            hasTrainOnTrack = true;
+            break;
+          }
+        }
+      }
+      ridePovBtn.hidden = !(
+        def?.usesTrack &&
+        ctx.actions.openCoasterPov &&
+        (state === RideState.Open || state === RideState.Testing || hasTrainOnTrack)
+      );
       buildTrack.hidden = !def?.usesTrack;
       editMaze.hidden = def?.id !== RideType.Maze;
       saveDesignButton.hidden = !def?.usesTrack;
