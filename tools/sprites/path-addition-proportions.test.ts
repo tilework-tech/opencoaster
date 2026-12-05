@@ -7,7 +7,10 @@ import {
   brokenBinMesh,
   brokenLampMesh,
   lampMesh,
+  queueTvMesh,
+  shelterMesh,
 } from './models/path-additions';
+import { pathSupportCapMesh, pathSupportColumnMesh } from './models/path-supports';
 import { physicalToLevels, rotateMesh } from './mesh';
 import type { Mesh } from './mesh';
 import { LEVEL_PX, TRANSPARENT, renderMesh } from './raster';
@@ -73,6 +76,28 @@ describe('path addition proportions against the guest sprite', () => {
       expect(bin.width).toBeLessThanOrEqual(10);
       const lamp = opaqueSize(rotateMesh(physicalToLevels(lampMesh()), view));
       expect(lamp.width).toBeLessThanOrEqual(8);
+      expect(lamp.width).toBeGreaterThanOrEqual(5);
     }
+  });
+
+  it('keeps the queue-line TV and park shelter richly proportioned across views', () => {
+    const tvRatio = screenHeight(physicalToLevels(queueTvMesh())) / GUEST_HEIGHT;
+    expect(tvRatio).toBeGreaterThanOrEqual(1.35);
+    expect(tvRatio).toBeLessThanOrEqual(1.7);
+    const shelterRatio = screenHeight(physicalToLevels(shelterMesh())) / GUEST_HEIGHT;
+    expect(shelterRatio).toBeGreaterThanOrEqual(3.2);
+    expect(shelterRatio).toBeLessThanOrEqual(4.2);
+  });
+
+  it('builds distinct architectural path supports for timber, masonry, and steel styles', () => {
+    const families = ['boardwalk', 'brick', 'tarmac'] as const;
+    const columnSigs = families.map((style) =>
+      Buffer.from(renderMesh(pathSupportColumnMesh(style)).pixels).toString('base64'),
+    );
+    const capSigs = families.map((style) =>
+      Buffer.from(renderMesh(pathSupportCapMesh(style)).pixels).toString('base64'),
+    );
+    expect(new Set(columnSigs).size).toBe(3);
+    expect(new Set(capSigs).size).toBe(3);
   });
 });
