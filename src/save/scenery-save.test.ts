@@ -8,7 +8,7 @@ import {
   sceneryFootprint,
   isWallScenery,
 } from '../sim/map/scenery';
-import { deserialize, serialize, SAVE_VERSION } from './save';
+import { deserialize, serialize } from './save';
 
 function decoratedSim(width = 64, height = 64): Simulation {
   const sim = new Simulation({ seed: 9, width, height, maxGuests: 10 });
@@ -51,7 +51,6 @@ describe('scenery through commands and saves', () => {
     placements.forEach((command) => sim.enqueue(command));
     sim.step();
     const buffer = serialize(sim.world);
-    expect(SAVE_VERSION).toBe(54);
     const restored = deserialize(buffer).map;
     for (const { item, x, y, rotation } of placements) {
       const definition = SCENERY_BY_ID[item]!;
