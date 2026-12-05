@@ -21,7 +21,9 @@ export interface DesignAnchor {
 
 type DesignCommand = Extract<
   Command,
-  { type: 'placeTrack' | 'placeRideEntrance' | 'placeRideExit' | 'setRideStatus' }
+  {
+    type: 'setRideMode' | 'placeTrack' | 'placeRideEntrance' | 'placeRideExit' | 'setRideStatus';
+  }
 >;
 
 export interface DesignPlan {
@@ -50,6 +52,12 @@ export function designRefusal(
 ): string | null {
   const ride = RIDE_CATALOG[rideType];
   if (!ride?.usesTrack) return `${ride?.name ?? 'This ride'} does not run on track.`;
+  if (
+    design.rideMode !== undefined &&
+    !ride.modes.some((entry) => entry.mode === design.rideMode)
+  ) {
+    return `${ride.name} does not support this design's operating mode.`;
+  }
   for (const { piece, mode } of design.pieces) {
     const def = pieceOf(piece);
     const refused = ride.trackRules
@@ -79,11 +87,40 @@ export function designCost(design: TrackDesign): number {
  */
 export function planDesign(design: TrackDesign, rideId: number, anchor: DesignAnchor): DesignPlan {
   const commands: DesignCommand[] = [];
+  if (design.rideMode !== undefined) {
+    commands.push({ type: 'setRideMode', rideId, mode: design.rideMode });
+  }
   const tiles: [number, number][] = [];
   const occupied = new Set<string>();
   const stations: { x: number; y: number; dir: number }[] = [];
-  let at = { x: anchor.x, y: anchor.y, z: anchor.level * TRACK_STEPS_PER_LEVEL, dir: anchor.dir };
-  let leadingStations = true;
+
+  // When a shuttle design includes a rear spike before its station, offset the starting piece so
+  // the first station tile still lands directly on `anchor` at `anchor.level`.
+  let offsetX = 0;
+  let offsetY = 0;
+  let offsetZ = 0;
+  let walk = { x: 0, y: 0, z: 0, dir: 0 };
+  for (const { piece } of design.pieces) {
+    const def = pieceOf(piece);
+    if (def.flags & PieceFlag.Station) {
+      offsetX = walk.x;
+      offsetY = walk.y;
+      offsetZ = walk.z;
+      break;
+    }
+    const next = pieceExit(def.id, walk.x, walk.y, walk.z, walk.dir);
+    walk = { x: next.x, y: next.y, z: next.z, dir: next.dir };
+  }
+  const [rotX, rotY] = rotateTile(offsetX, offsetY, anchor.dir);
+
+  let at = {
+    x: anchor.x - rotX,
+    y: anchor.y - rotY,
+    z: anchor.level * TRACK_STEPS_PER_LEVEL - offsetZ,
+    dir: anchor.dir,
+  };
+  let seenStation = false;
+  let inFirstStationRun = true;
   for (const { piece, mode } of design.pieces) {
     const def = pieceOf(piece);
     commands.push({ type: 'placeTrack', rideId, pieceType: def.id, ...at, mode });
@@ -93,8 +130,13 @@ export function planDesign(design: TrackDesign, rideId: number, anchor: DesignAn
       if (!occupied.has(`${tile[0]},${tile[1]}`)) tiles.push(tile);
       occupied.add(`${tile[0]},${tile[1]}`);
     }
-    leadingStations &&= (def.flags & PieceFlag.Station) !== 0;
-    if (leadingStations) stations.push({ x: at.x, y: at.y, dir: at.dir });
+    const isStation = (def.flags & PieceFlag.Station) !== 0;
+    if (isStation && inFirstStationRun) {
+      seenStation = true;
+      stations.push({ x: at.x, y: at.y, dir: at.dir });
+    } else if (seenStation) {
+      inFirstStationRun = false;
+    }
     const next = pieceExit(def.id, at.x, at.y, at.z, at.dir);
     at = { x: next.x, y: next.y, z: next.z, dir: next.dir };
   }

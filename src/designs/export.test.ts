@@ -26,17 +26,18 @@ describe('saving a built coaster as a design', () => {
       expect(exportDesign(snapshotOf(sim), rideId, 'My Copy')).toEqual({
         name: 'My Copy',
         rideType: design.rideType,
+        ...(design.rideMode !== undefined ? { rideMode: design.rideMode } : {}),
         pieces: design.pieces,
       });
     },
   );
 
   it('keeps a completed test run’s ratings with the exported route', () => {
-    const design = BUILTIN_DESIGNS.find(({ name }) => name === 'Garden Loop')!;
+    const design = BUILTIN_DESIGNS.find(({ name }) => name === 'Acorn Figure-8')!;
     const sim = flatOwnedSim();
     const rideId = placeBuiltInDesign(sim, design);
     const ride = sim.world.rides.cols;
-    for (let tick = 0; tick < 2_500 && !ride.tested[rideId]; tick++) sim.step();
+    for (let tick = 0; tick < 6_000 && !ride.tested[rideId]; tick++) sim.step();
     expect(ride.tested[rideId]).toBe(1);
     expect(exportDesign(snapshotOf(sim), rideId, 'Tested copy')).toMatchObject({
       ratings: {

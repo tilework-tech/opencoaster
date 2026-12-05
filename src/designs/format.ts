@@ -1,3 +1,4 @@
+import { RideMode } from '../sim/rides/ride-modes';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType } from '../sim/rides/ride-types';
 import { pieceByName } from '../sim/track/catalog';
@@ -22,12 +23,14 @@ export interface DesignPiece {
 }
 
 /**
- * A complete circuit that starts at a station. Positions are not stored: every piece follows from
- * the one before it, so a design can be placed anywhere and facing any way.
+ * A complete circuit (or open shuttle layout when `rideMode` is `RideMode.Shuttle`) anchored at
+ * its station. Positions are not stored: every piece follows from the one before it, so a design
+ * can be placed anywhere and facing any way.
  */
 export interface TrackDesign {
   readonly name: string;
   readonly rideType: RideType;
+  readonly rideMode?: RideMode;
   readonly pieces: readonly DesignPiece[];
   readonly ratings?: Readonly<TrackedRideRatings>;
 }
@@ -65,6 +68,17 @@ export function parseDesign(input: unknown): TrackDesign {
     refuse(`name must be 1 to ${MAX_NAME_LENGTH} characters`);
   const ride = RIDE_CATALOG[doc.rideType as RideType];
   if (!ride || !ride.usesTrack) refuse(`ride type ${String(doc.rideType)} does not build track`);
+  let rideMode: RideMode | undefined;
+  if (doc.rideMode !== undefined) {
+    if (
+      typeof doc.rideMode !== 'number' ||
+      !Number.isInteger(doc.rideMode) ||
+      !ride.modes.some((entry) => entry.mode === doc.rideMode)
+    ) {
+      refuse(`ride mode ${String(doc.rideMode)} is not supported by ${ride.name}`);
+    }
+    rideMode = doc.rideMode as RideMode;
+  }
   if (!Array.isArray(doc.pieces) || doc.pieces.length === 0) refuse('it has no pieces');
   if (doc.pieces.length > MAX_PIECES_PER_RIDE)
     refuse(`a ride holds at most ${MAX_PIECES_PER_RIDE} pieces`);
@@ -79,10 +93,20 @@ export function parseDesign(input: unknown): TrackDesign {
       refuse(`piece ${index} (${def.name}) cannot run in mode ${String(mode)}`);
     return { piece: def.name, mode: mode as PieceMode };
   });
-  if (!(pieceByName(pieces[0]!.piece)!.flags & PieceFlag.Station))
+  if (rideMode === RideMode.Shuttle) {
+    if (!pieces.some((p) => (pieceByName(p.piece)!.flags & PieceFlag.Station) !== 0))
+      refuse('a shuttle layout must include a station piece');
+  } else if (!(pieceByName(pieces[0]!.piece)!.flags & PieceFlag.Station)) {
     refuse('the circuit must start with a station piece');
+  }
   const ratings = readRatings(doc.ratings);
-  return { name, rideType: ride.id as RideType, pieces, ...(ratings ? { ratings } : {}) };
+  return {
+    name,
+    rideType: ride.id as RideType,
+    ...(rideMode !== undefined ? { rideMode } : {}),
+    pieces,
+    ...(ratings ? { ratings } : {}),
+  };
 }
 
 /** `.ocdesign` text for a design. */
@@ -92,6 +116,7 @@ export function serializeDesign(design: TrackDesign): string {
     version: VERSION,
     name: design.name,
     rideType: design.rideType,
+    ...(design.rideMode !== undefined ? { rideMode: design.rideMode } : {}),
     pieces: design.pieces.map((p) => [p.piece, p.mode]),
     ratings: design.ratings,
   });

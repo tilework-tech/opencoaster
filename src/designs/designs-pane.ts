@@ -46,9 +46,13 @@ export function designsPane(
   const noSaved = element(
     'p',
     'ui-help',
-    'Save a finished coaster from its ride window to keep it here.',
+    'Save a finished coaster or tracked ride from its ride window to keep it here.',
   );
-  const unavailable = element('p', 'ui-help', 'Research a coaster type to unlock its designs.');
+  const unavailable = element(
+    'p',
+    'ui-help',
+    'Research a coaster or water ride to unlock its designs.',
+  );
   const savedLocked = element(
     'p',
     'ui-help',

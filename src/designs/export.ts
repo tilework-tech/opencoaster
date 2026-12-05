@@ -1,3 +1,4 @@
+import { RideMode } from '../sim/rides/ride-modes';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType } from '../sim/rides/ride-types';
 import { PIECES_BY_ID } from '../sim/track/catalog';
@@ -14,8 +15,9 @@ const isStation = (piece: SnapshotPiece) =>
   (PIECES_BY_ID[piece.pieceType]!.flags & PieceFlag.Station) !== 0;
 
 /**
- * Reads a built coaster from a snapshot as a design that starts at the front of a station run.
- * Throws when the ride is missing or its track is not one complete circuit.
+ * Reads a built coaster or tracked ride from a snapshot as a design. Closed circuits start at the
+ * front of a station run; open shuttle layouts start at their open head and record `RideMode.Shuttle`.
+ * Throws when the ride is missing or its track is not one complete layout.
  */
 export function exportDesign(snapshot: Snapshot, rideId: number, name: string): TrackDesign {
   let info = -1;
@@ -27,6 +29,8 @@ export function exportDesign(snapshot: Snapshot, rideId: number, name: string): 
   if (!ride?.usesTrack) throw new Error('Only a coaster or other tracked ride can be saved.');
   const flags = snapshot.rideInfo[info + RideInfo.Flags];
   const closed = (flags & RideFlag.CircuitClosed) !== 0;
+  const mode = snapshot.rideInfo[info + RideInfo.Mode] as RideMode;
+  const shuttle = !closed && mode === RideMode.Shuttle;
   const count = snapshot.rideInfo[info + RideInfo.TrackPieces];
   const pieces: SnapshotPiece[] = [];
   for (let row = 0; row < snapshot.tracks.count; row++) {
@@ -34,10 +38,10 @@ export function exportDesign(snapshot: Snapshot, rideId: number, name: string): 
     if (piece?.rideId === rideId) pieces.push(piece);
   }
   const byId = new Map(pieces.map((p) => [p.id, p]));
-  const start = pieces.find(
-    (p) => isStation(p) && !(byId.has(p.prev) && isStation(byId.get(p.prev)!)),
-  );
-  if (!closed || !start || pieces.length !== count)
+  const start = shuttle
+    ? pieces.find((p) => !byId.has(p.prev))
+    : pieces.find((p) => isStation(p) && !(byId.has(p.prev) && isStation(byId.get(p.prev)!)));
+  if ((!closed && !shuttle) || !start || pieces.length !== count || !pieces.some(isStation))
     throw new Error('Only a complete circuit with a station can be saved as a design.');
   const ordered: SnapshotPiece[] = [];
   let piece: SnapshotPiece | undefined = start;
@@ -52,6 +56,7 @@ export function exportDesign(snapshot: Snapshot, rideId: number, name: string): 
       serializeDesign({
         name,
         rideType: ride.id as RideType,
+        ...(shuttle ? { rideMode: RideMode.Shuttle } : {}),
         ratings:
           flags & RideFlag.Tested
             ? {

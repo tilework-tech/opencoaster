@@ -20,7 +20,7 @@ import type { SimClient } from '../src/worker/sim-client';
 function showcasePark() {
   const sim = flatLargeDesignPark();
   const { world } = sim;
-  const design = BUILTIN_DESIGNS.find((d) => d.name === 'Silverline')!;
+  const design = BUILTIN_DESIGNS.find((d) => d.name === 'Cobalt Twin-Loop')!;
   const runningRide = placeBuiltInDesign(sim, design);
   const rideSlot = world.rides.idToSlot[runningRide];
   for (let tick = 0; tick < 6000 && world.rides.cols.state[rideSlot] === RideState.Testing; tick++)

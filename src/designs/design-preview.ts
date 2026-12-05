@@ -1,4 +1,5 @@
 import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, Z_STEP } from '../sim/core/constants';
+import { RideMode } from '../sim/rides/ride-modes';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { PIECES_BY_ID } from '../sim/track/catalog';
 import { samplePoint } from '../sim/track/clearance';
@@ -303,9 +304,14 @@ export function designPreviewScene(design: TrackDesign, rotation: number = 0): D
     const path = buildTrackPath(trackPieces);
     const totalArc = path.arc[path.arc.length - 1] ?? 0;
     if (totalArc > 1) {
-      let bestIndex = Math.floor(path.samples.length * 0.25);
+      const closed = design.rideMode !== RideMode.Shuttle;
+      const carSpacing = CAR_LENGTH_Q8 / 256 / TILE_UNITS;
+      const carCount = Math.min(6, Math.max(3, Math.floor(totalArc / (carSpacing * 3))));
+      const minHeadArc = closed ? 0 : Math.min(totalArc, (carCount - 1) * carSpacing);
+      let bestIndex = Math.floor(path.samples.length * 0.5);
       let bestScore = -Infinity;
       for (let i = 0; i < path.samples.length; i++) {
+        if (!closed && (path.arc[i] ?? 0) < minHeadArc) continue;
         const s = path.samples[i]!;
         // Prefer high elevation on the first drop or crest so the train stands out above the station.
         const score = s.z * 2 + (s.pitch < 0 ? 1.5 : 0);
@@ -314,12 +320,10 @@ export function designPreviewScene(design: TrackDesign, rotation: number = 0): D
           bestIndex = i;
         }
       }
-      const headArc = path.arc[bestIndex] ?? totalArc * 0.25;
-      const carSpacing = CAR_LENGTH_Q8 / 256 / TILE_UNITS;
-      const carCount = Math.min(6, Math.max(3, Math.floor(totalArc / (carSpacing * 3))));
+      const headArc = Math.max(minHeadArc, path.arc[bestIndex] ?? totalArc * 0.5);
       const passengers = art.carFrames === 'passengers' ? 3 : 0;
       for (let car = 0; car < carCount; car++) {
-        const at = sampleTrackAt(path, headArc - car * carSpacing, true);
+        const at = sampleTrackAt(path, headArc - car * carSpacing, closed);
         const [cx, cy] = worldToScreen(at.x, at.y, at.z, rot, map);
         items.push({
           key: rideCarKey(art, at.heading, at.pitch, at.bank, rot, passengers, 0, car > 0),

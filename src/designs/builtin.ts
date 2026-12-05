@@ -1,345 +1,277 @@
+import { RideMode } from '../sim/rides/ride-modes';
 import { RideType } from '../sim/rides/ride-types';
 import type { TrackedRideRatings } from '../sim/vehicles/vehicle-ratings';
-import type { DesignPiece, TrackDesign } from './format';
+import type { TrackDesign } from './format';
 import { circuit } from './builtin-circuit';
-import { MEGA_COASTER_DESIGNS } from './mega-coasters';
 
-const mirror = (pieces: DesignPiece[]): DesignPiece[] =>
-  pieces.map(({ piece, mode }) => ({
-    piece: piece.replace(/Left|Right/g, (side) => (side === 'Left' ? 'Right' : 'Left')),
-    mode,
-  }));
+export type BuiltInDesign = TrackDesign & { readonly description: string };
 
-const GARDEN_LOOP = circuit(`
-  station flatToUp25:lift up25:lift up25ToFlat:lift smallRight flat smallRight
-  flatToDown25 down25 down25ToFlat flat smallRight flat smallRight
-`);
-
-/** The previous flagship pack follows the mega-coasters in the picker. */
-export const FLAGSHIP_DESIGNS: readonly TrackDesign[] = [
+/**
+ * Curated library of dense, park-usable coaster and water ride blueprints offered in the
+ * New attraction window's Designs tab. Every layout fits inside Starter Park's buildable area.
+ */
+export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
   {
-    // A steep dive into opposite-handed loops and a corkscrew, then a helix into the lower return.
-    name: 'Faultline Foundry',
-    rideType: RideType.IronVortex,
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25:lift up25:lift up25ToFlat:lift flat:block flatToDown25 down25ToDown60 down60ToDown25
-      down25ToFlat verticalLoopRight verticalLoopLeft flat corkscrewRight onRidePhoto
-      flatToRightBank largeRightBanked rightBankToFlat flat mediumRight flatToLeftBank
-      largeHelixLeftDown leftBankToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat
-      flatToDown25 down25 down25 down25 down25ToFlat flat flat flat flat flat flat flat flat
-      flat flat:block flatToRightBank largeRightBanked rightBankToFlat flat mediumRight
-    `),
-  },
-  {
-    // A long wooden out-and-back with two descending helices and a return over camelbacks.
-    name: 'Timber Thunderhead',
-    rideType: RideType.TimberTurnabout,
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift
-      up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift
-      up25ToFlat:lift flat:block flatToDown25 down25 down25 down25 down25 down25 down25 down25
-      down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat flat smallRight flat
-      mediumRight flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat flatToLeftBank
-      smallHelixLeftDown leftBankToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat
-      flatToLeftBank smallHelixLeftDown leftBankToFlat flatToUp25 up25ToFlat flatToDown25
-      down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flatToUp25 up25ToFlat
-      flatToDown25 down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat flat flat
-      flat smallRight flat mediumRight flat:block flatToDown25 down25 down25ToFlat
-    `),
-  },
-  {
-    // A 13-level first drop into a steep camelback, followed by a wide banked turnaround and two helices.
-    name: 'Stratos Wake',
-    rideType: RideType.HorizonGiant,
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25ToUp60:lift up60:lift up60:lift
-      up60:lift up60ToUp25:lift up25ToFlat:lift flat:block flatToDown25 down25ToDown60 down60
-      down60 down60ToDown25 down25ToFlat flatToUp25 up25 up25ToUp60 up60ToUp25 up25ToFlat
-      flatToDown25 down25ToDown60 down60ToDown25 down25 down25ToFlat onRidePhoto
-      flatToRightBank largeRightBanked largeHelixRightDown largeRightBanked rightBankToFlat
-      flatToUp25 up25ToFlat flatToDown25 down25ToFlat flatToLeftBank largeHelixLeftDown
-      leftBankToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat flat flat flat flat
-      flat flat flat flat flat flat flat flat flat flat:block flatToRightBank largeRightBanked
-      rightBank rightBank rightBank rightBank largeRightBanked rightBankToFlat
-    `),
-  },
-  {
-    // A suspended loop and corkscrew above a stepped return through two descending helices.
-    name: 'Rook After Dark',
-    rideType: RideType.NightTalon,
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25ToFlat:lift flat flat flat flat flat flat flat:block flat flatToDown25 down25ToDown60
-      down60ToDown25 down25ToFlat verticalLoopLeft flatToLeftBank largeLeftBanked
-      leftBankToFlat mediumLeft corkscrewRight flatToLeftBank largeHelixLeftDown leftBankToFlat
-      flatToUp25 up25ToFlat flatToDown25 down25ToFlat onRidePhoto flat flat flatToLeftBank
-      largeHelixLeftDown leftBankToFlat flatToLeftBank mediumLeftBanked leftBankToFlat
-      flat:block largeLeft
-    `),
-  },
-  {
-    // A stand-up corkscrew and a low switchback that passes beneath the lift crest.
-    name: 'Switchyard Spark',
-    rideType: RideType.Highstep,
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25ToFlat:lift flat:block flat flat flatToDown25 down25ToDown60 down60ToDown25
-      down25ToFlat corkscrewLeft flatToLeftBank largeLeftBanked leftBankToFlat flat mediumLeft
-      flatToDown25 down25 down25 down25 down25ToFlat onRidePhoto flat flat flat flat flat flat
-      flat flat flat flat flat flat flat flat flat flat flat flat flat flat flat flat
-      flatToLeftBank largeLeftBanked leftBankToFlat flat flat flat flat flat flat mediumLeft
-      flat flat flat flat flatToUp25:lift up25:lift up25:lift up25ToFlat:lift flatToUp25
-      up25ToFlat flatToDown25 down25ToFlat flatToLeftBank largeLeftBanked leftBankToFlat flat
-      flat mediumLeft flat flat flat flat flatToDown25 down25 down25 down25ToFlat smallLeft
-      flat smallLeft flat:block
-    `),
-  },
-  {
-    // An elevated barrel-roll sequence into a banked horseshoe, then a low corkscrew and a photo finish.
-    name: 'Keelhaul Signal',
-    rideType: RideType.StarboardGlide,
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25ToFlat:lift flat flat flat:block flatToDown25 down25ToDown60 down60ToDown25
-      down25ToFlat barrelRollRightToInverted invertedFlat invertedFlat invertedFlat
-      invertedFlat barrelRollRightFromInverted flatToRightBank largeRightBanked
-      largeRightBanked rightBankToFlat corkscrewLeft flatToDown25 down25 down25 down25
-      down25ToFlat onRidePhoto flatToUp25 up25ToFlat flatToDown25 down25ToFlat sBendRight
-      sBendLeft flat:block flatToRightBank largeRightBanked largeRightBanked rightBankToFlat
-    `),
-  },
-  {
-    // A mouse tower with three high hairpins and a lower deck weaving underneath them.
-    name: 'Needle Stack',
-    rideType: RideType.WildMouseCoaster,
-    pieces: circuit(`
-      station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25:lift up25:lift up25ToFlat:lift flat smallRight flat smallRight flatToUp25 up25ToFlat
-      flatToDown25 down25ToFlat smallLeft flatToDown25 smallLeftDown25 down25ToFlat flatToUp25
-      up25ToFlat flatToDown25 down25ToFlat flat flat smallRight flat:block smallRight flat flat
-      flatToDown25 down25ToDown60 down60ToDown25 down25ToFlat flatToUp25 up25ToFlat
-      flatToDown25 down25ToFlat smallRight smallRight flat flat flat flat flat flat
-      flatToDown25 down25 down25 down25ToFlat mediumLeft mediumLeft flatToUp25 up25ToFlat
-      flatToDown25 down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat flat
-      flatToUp25 up25ToFlat flatToDown25 down25ToFlat smallRight flat:block smallRight
-    `),
-  },
-  {
-    // A mine train with a pair of downhill helices, a rolling lower leg and a short second lift.
-    name: 'Ore Vein Express',
-    rideType: RideType.QuarryRunner,
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift
-      up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift up25:lift
-      up25:lift up25ToFlat:lift flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat
-      flatToRightBank mediumRightBanked smallHelixRightDown rightBank smallHelixRightDown
-      mediumRightBanked rightBankToFlat flatToDown25 down25 down25 down25ToFlat flatToDown25
-      down25 down25 down25 down25ToFlat flatToUp25 up25ToFlat flat:block flatToDown25 down25
-      down25 down25ToFlat flatToLeftBank smallHelixLeftDown leftBankToFlat flatToUp25:lift
-      up25ToFlat:lift flatToDown25 down25ToFlat flat flat flatToRightBank largeRightBanked
-      rightBankToFlat flat flat flatToUp25 up25ToFlat flatToDown25 down25ToFlat smallRight
-      flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat:block
-    `),
-  },
-];
-
-/** Original coaster blueprints offered in the New Ride window's Designs tab. */
-export const BUILTIN_DESIGNS: readonly (TrackDesign & { readonly description?: string })[] = [
-  ...MEGA_COASTER_DESIGNS,
-  ...FLAGSHIP_DESIGNS,
-  {
-    name: 'Silverline',
-    rideType: RideType.SteelLoopingCoaster,
-    description: 'An angled first drop and four sweeping turns wrap around an open infield.',
-    pieces: circuit(`
-      station station station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift
-      up25:lift up25:lift up25:lift up25ToFlat:lift eighthRight
-      diagonalFlatToDown25 diagonalDown25 diagonalDown25 diagonalDown25 diagonalDown25
-      diagonalDown25ToFlat diagonalEighthRight flat flat
-      eighthRight diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
-      diagonalEighthRight flat flat flat flat flat flat flat flat flat flat flat flat flat
-      eighthRight diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
-      diagonalEighthRight flat flat
-      eighthRight diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
-      diagonalEighthRight
-    `),
-  },
-  {
-    name: 'Timber Meridian',
+    name: 'Briar Cyclone',
     rideType: RideType.WoodenCoaster,
     description:
-      'A timber coaster with a diagonal chain lift, a banked crest and a corner-to-corner drop.',
+      'A tightly woven wooden twister with diving spiral drops, a second climb, a descending helix and a photo finish.',
     pieces: circuit(`
-      station station station flat:lift flatToRightBank eighthRightBanked diagonalRightBankToFlat
-      diagonalFlatToUp25:lift diagonalUp25:lift diagonalUp25:lift diagonalUp25:lift
-      diagonalUp25ToFlat:lift diagonalFlatToRightBank diagonalEighthRightBanked rightBankToFlat
-      flat flat flat eighthRight diagonalFlatToDown25 diagonalDown25 diagonalDown25 diagonalDown25
-      diagonalDown25ToFlat diagonalFlat diagonalFlat diagonalEighthRight
-      flat flat flat flat flat eighthRight
-      diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
-      diagonalEighthRight flat flat flat flat eighthRight
-      diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat:lift diagonalFlat
-      diagonalEighthRight
+      station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift up25:lift
+      up25:lift up25:lift up25:lift up25ToFlat:lift flat:block flatToDown25 mediumRightDown25
+      smallRightDown25 down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flatToUp25
+      up25ToFlat flatToDown25 down25ToFlat smallLeft smallLeft flatToUp25 up25ToFlat
+      flatToDown25 down25ToFlat flatToUp25:lift up25:lift up25:lift up25:lift up25:lift
+      up25ToFlat:lift flatToDown25 smallRightDown25 smallRightDown25 down25ToFlat flatToUp25
+      up25ToFlat flatToDown25 down25ToFlat flatToLeftBank smallHelixLeftDown leftBankToFlat
+      flatToUp25 up25ToFlat flatToDown25 down25ToFlat onRidePhoto flat flat flat smallRight
+      flat flat flat flat flat flat flat smallRight flat:block
     `),
   },
-
-  { name: 'Garden Loop', rideType: RideType.WoodenCoaster, pieces: GARDEN_LOOP },
   {
-    name: 'River Bend Run',
+    name: 'Sawmill Figure-8',
     rideType: RideType.WoodenCoaster,
+    description:
+      'A compact out-and-back woodie with a diagonal first drop, rolling camelbacks and an inner descending helix.',
     pieces: circuit(`
-      station flatToUp25:lift up25:lift up25ToFlat:lift flat smallRight mediumRight mediumLeft
-      smallRight flatToDown25 down25 down25ToFlat mediumRight mediumRight smallLeft smallRight
+      station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift up25:lift
+      up25:lift up25:lift up25ToFlat:lift eighthRight diagonalFlatToDown25 diagonalDown25
+      diagonalDown25 diagonalDown25ToFlat diagonalEighthRight smallRight flatToDown25
+      down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flatToUp25 up25ToFlat
+      flatToDown25 down25ToFlat flatToRightBank smallHelixRightDown rightBankToFlat flatToUp25
+      up25ToFlat flatToDown25 down25ToFlat onRidePhoto smallRight flat flat flat flat flat
+      flat flat flat smallRight flat:block
     `),
   },
   {
-    name: 'Switchback Hollow',
-    rideType: RideType.WoodenCoaster,
-    pieces: circuit(`
-      station smallRight flatToUp25:lift up25:lift up25:lift up25ToFlat:lift mediumRight sBendLeft
-      flatToDown25 down25 down25ToFlat smallRight mediumRight mediumLeft mediumRight
-      flatToDown25 down25ToFlat
-    `),
-  },
-  {
-    name: 'Meadow Hopper',
-    rideType: RideType.JuniorRollerCoaster,
-    pieces: circuit(`
-      station station flatToUp25:lift up25:lift up25ToFlat:lift mediumRight flat flat mediumRight
-      flatToDown25 down25 down25ToFlat flat flat mediumRight flat flat mediumRight
-    `),
-  },
-  { name: 'Pocket Coil', rideType: RideType.JuniorRollerCoaster, pieces: mirror(GARDEN_LOOP) },
-  {
-    name: 'Mill Race Mouse',
-    rideType: RideType.WildMouseCoaster,
-    pieces: circuit(`
-      station flatToUp25:lift up25:lift up25:lift up25ToFlat:lift smallRight flat flat smallRight
-      flat flatToDown25 down25 down25ToFlat flat smallRight flatToDown25 down25ToFlat smallRight
-    `),
-  },
-  {
-    name: 'Corkscrew Cove',
+    name: 'Cobalt Twin-Loop',
     rideType: RideType.SteelLoopingCoaster,
+    description:
+      'An angled first drop and banked diving turn feed twin interlocking vertical loops and bunny hops.',
     pieces: circuit(`
-      station station flatToUp25:lift up25:lift up25:lift up25ToFlat:lift flat flat flat
-      smallRight flat flat smallRight
-      flatToDown25 down25 down25 down25ToFlat corkscrewRight smallRight flat flat smallRight
+      station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift up25:lift
+      up25ToFlat:lift eighthRight diagonalFlatToDown25 diagonalDown25 diagonalDown25
+      diagonalDown25ToFlat diagonalEighthRight flatToDown25 down25FlatToRightBank
+      smallRightRightBankedDown25 down25RightBankToFlat down25ToFlat verticalLoopRight
+      verticalLoopLeft onRidePhoto flatToUp25 up25ToFlat flatToDown25 down25ToFlat flatToUp25
+      up25ToFlat flatToDown25 down25ToFlat flat flat flat flat flatToRightBank
+      smallRightBanked rightBankToFlat flat flat flat flat flat flat flat flat flatToRightBank
+      smallRightBanked rightBankToFlat flat:block
     `),
   },
   {
-    name: 'Twin Loop Lagoon',
+    name: 'Flashpoint Shuttle',
     rideType: RideType.SteelLoopingCoaster,
+    rideMode: RideMode.Shuttle,
+    description:
+      'A razor-slim launched shuttle loop that rockets forwards and backwards through a vertical loop and steep spikes.',
     pieces: circuit(`
-      station station flatToUp25:lift up25ToUp60:lift up60ToUp25:lift up25:lift up25ToFlat:lift flat
-      mediumRight flat flat mediumRight
-      flatToDown25 down25ToDown60 down60ToDown25 down25 down25ToFlat
-      verticalLoopRight verticalLoopLeft flat
-      mediumRight flat flat mediumRight
+      down25 down25 down25 down25ToDown60 down60ToDown25 down25ToFlat station station station
+      flat:launch flat:brake verticalLoopRight onRidePhoto flatToUp25 up25ToUp60 up60 up60
+      up60
     `),
   },
   {
-    name: 'Sky Sprint',
-    rideType: RideType.SteelLoopingCoaster,
-    pieces: circuit(`
-      station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift up25ToFlat:lift flat
-      mediumRight flat flat mediumRight
-      flatToDown25 down25ToDown60 down60 down60ToDown25 down25ToFlat flat flat flat
-      mediumRight flat flat mediumRight
-    `),
-  },
-  {
-    name: 'Alder Run',
-    rideType: RideType.WoodenCoaster,
-    pieces: circuit(`
-      station station flatToUp25:lift up25:lift up25:lift up25ToFlat:lift flat mediumRight
-      flatToDown25 down25 down25 down25ToFlat flat smallRight flat flatToUp25 up25ToFlat
-      flatToDown25 down25ToFlat flat flat mediumRight flat flat flat flat flat smallRight
-    `),
-  },
-  {
-    name: 'Fernbrook Flyer',
-    rideType: RideType.JuniorRollerCoaster,
-    pieces: circuit(`
-      station station flatToUp25:lift up25:lift up25:lift up25ToFlat:lift
-      flatToDown25 down25 down25 down25ToFlat mediumLeft flat smallLeft
-      sBendRight sBendLeft mediumLeft flat smallLeft
-    `),
-  },
-  {
-    name: 'Bramble Whisker',
-    rideType: RideType.WildMouseCoaster,
-    pieces: circuit(`
-      station station flatToUp25:lift up25ToUp60:lift up60ToUp25:lift up25ToFlat:lift
-      flat smallLeft flat flat flat flat smallLeft
-      flatToDown25 down25ToDown60 down60ToDown25 down25ToFlat flat flat flat
-      smallLeft flat flat flat flat smallLeft
-    `),
-  },
-  {
-    name: 'Moonstone Serpent',
+    name: 'Shadowbraid',
     rideType: RideType.NightTalon,
+    description:
+      'A tightly braided inverted coaster packing two loops, a zero-G roll and twin corkscrews into a compact footprint.',
     pieces: circuit(`
-      station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift up25ToFlat:lift
-      flat flat flat flat flat flat flat flatToLeftBank mediumLeftBanked leftBankToFlat
-      flat flat flat flat flatToLeftBank mediumLeftBanked leftBankToFlat
-      flatToDown25 down25ToDown60 down60 down60ToDown25 down25ToFlat verticalLoopRight verticalLoopLeft
-      flat flat flat flat flat flat flat flatToLeftBank mediumLeftBanked leftBankToFlat
-      flat flat flat flat flatToLeftBank mediumLeftBanked leftBankToFlat
+      station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
+      up25:lift up25:lift up25ToFlat:lift flat:block flatToLeftBank mediumLeftBanked
+      mediumLeftBanked leftBankToFlat flatToDown25 down25ToDown60 down60ToDown25 down25 down25
+      down25ToFlat verticalLoopRight twistLeftToInverted twistLeftFromInverted
+      verticalLoopLeft flatToRightBank mediumRightBanked mediumRightBanked rightBankToFlat
+      flatToDown25 down25 down25ToFlat corkscrewRight corkscrewLeft onRidePhoto
+      flatToRightBank smallRightBanked smallRightBanked rightBankToFlat flatToDown25 down25
+      down25ToFlat flat flat flat flat flat flat flat flat flat flatToLeftBank smallLeftBanked
+      leftBankToFlat flat flat flatToLeftBank smallLeftBanked leftBankToFlat flat:block
     `),
   },
   {
-    name: 'Suncrest Reach',
-    rideType: RideType.SkylineFlyer,
+    name: 'Talon Knot',
+    rideType: RideType.NightTalon,
+    description:
+      'A knotted inverted twister pairing back-to-back vertical loops with a sweeping banked turnaround and double corkscrew.',
     pieces: circuit(`
-      station station flatToUp25:lift up25ToUp60:lift up60:lift up60:lift up60ToUp25:lift up25ToFlat:lift
-      flat flat flat flat flat flatToRightBank largeRightBanked rightBankToFlat
-      flat flat flat flat flat flat flat flatToRightBank mediumRightBanked rightBankToFlat
-      flatToDown25 down25ToDown60 down60 down60 down60ToDown25 down25ToFlat
-      flatToUp25 up25 up25ToFlat flatToDown25 down25 down25ToFlat flat
-      flatToRightBank largeRightBanked rightBankToFlat
-      flat flat flat flat flat flat flat flatToRightBank mediumRightBanked rightBankToFlat
+      station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
+      up25:lift up25:lift up25ToFlat:lift flat:block flatToRightBank mediumRightBanked
+      mediumRightBanked rightBankToFlat flatToDown25 down25 down25 down25 down25 down25 down25
+      down25ToFlat verticalLoopRight verticalLoopLeft flatToLeftBank largeLeftBanked
+      largeLeftBanked leftBankToFlat corkscrewRight corkscrewLeft onRidePhoto flatToLeftBank
+      smallLeftBanked smallLeftBanked leftBankToFlat flatToDown25 down25 down25 down25
+      down25ToFlat flat flat flat flat flat flat flat flat flatToRightBank smallRightBanked
+      rightBankToFlat flat flat flat flat flatToRightBank smallRightBanked rightBankToFlat
+      flat:block
     `),
   },
   {
-    name: 'Ochre Cut',
+    name: 'Ratchet Tower',
+    rideType: RideType.WildMouseCoaster,
+    description:
+      'A dense stacked switchback tower with sharp upper hairpins, a steep plunge and rapid-fire bunny hops.',
+    pieces: circuit(`
+      station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift up25:lift
+      up25ToFlat:lift smallRight smallRight flat flat flat smallLeft smallLeft flatToDown25
+      down25 down25ToFlat smallRight smallRight flatToDown25 down25ToDown60 down60ToDown25
+      down25ToFlat smallRight flat flatToDown25 smallRightDown25 down25ToFlat flatToUp25
+      up25ToFlat flatToDown25 down25ToFlat smallRight smallRight flatToUp25 up25ToFlat
+      flatToDown25 down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat
+      smallRight flat flat flat flat smallRight
+    `),
+  },
+  {
+    name: 'Canyon Bore',
     rideType: RideType.QuarryRunner,
+    description:
+      'A winding two-lift canyon mine train with twin descending helices and snappy unbanked switchbacks.',
     pieces: circuit(`
-      station station flatToUp25:lift up25:lift up25:lift up25:lift up25ToFlat:lift
-      flat flat largeLeft flat flat flat mediumLeft flatToRightBank smallHelixRightDown rightBankToFlat
-      flatToDown25 down25 down25ToFlat flat largeLeft flat flat flat mediumLeft
+      station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift up25:lift
+      up25:lift up25:lift up25:lift up25ToFlat:lift smallRight smallRight flatToDown25 down25
+      down25 down25 down25 down25 down25ToFlat smallLeft smallLeft flatToUp25 up25ToFlat
+      flatToDown25 down25ToFlat flatToRightBank smallHelixRightDown rightBankToFlat
+      flatToUp25:lift up25:lift up25:lift up25ToFlat:lift mediumRight mediumRight flatToDown25
+      down25 down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flatToUp25
+      up25ToFlat flatToDown25 down25ToFlat flatToLeftBank smallHelixLeftDown leftBankToFlat
+      flat flat smallRight flat flat flat flat flat flat flat flat smallRight
     `),
   },
   {
-    name: 'Cinder Standard',
-    rideType: RideType.Highstep,
+    name: 'Acorn Figure-8',
+    rideType: RideType.JuniorRollerCoaster,
+    description:
+      'A charming family figure-8 with gentle dips and smooth turns — an ideal early-park crowd pleaser.',
     pieces: circuit(`
-      station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift up25ToFlat:lift
-      flat flat flat flat flat flat flat flat flat mediumRight
-      flat flat flat flat flatToRightBank mediumRightBanked rightBankToFlat
-      flatToDown25 down25ToDown60 down60 down60ToDown25 down25ToFlat corkscrewLeft
-      flat flat flat flat flat flat mediumRight flat flat flat flat flatToRightBank mediumRightBanked rightBankToFlat
+      station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift up25ToFlat:lift
+      smallRight smallRight flatToDown25 down25 down25ToFlat flatToUp25 up25ToFlat
+      flatToDown25 down25ToFlat smallLeft smallLeft flatToDown25 down25 down25 down25ToFlat
+      smallRight smallRight flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat smallRight
+      flat flat flat flat flat flat smallRight
     `),
   },
   {
-    name: 'Willow Current',
+    name: 'Copper Twist',
+    rideType: RideType.CopperCoil,
+    description:
+      'A classic compact corkscrew coaster with a steep first plunge, opposite-handed corkscrews and banked turnarounds.',
+    pieces: circuit(`
+      station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
+      up25:lift up25ToFlat:lift flat:block flatToRightBank mediumRightBanked mediumRightBanked
+      rightBankToFlat flatToDown25 down25ToDown60 down60 down60ToDown25 down25ToFlat
+      corkscrewRight flatToLeftBank smallLeftBanked smallLeftBanked leftBankToFlat
+      corkscrewLeft flatToDown25 down25ToFlat flatToRightBank smallRightBanked
+      smallRightBanked rightBankToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat
+      flat flat flat flatToRightBank smallRightBanked rightBankToFlat flat flat flat flat flat
+      flat flatToRightBank smallRightBanked rightBankToFlat flat:block
+    `),
+  },
+  {
+    name: 'Anvil Braid',
+    rideType: RideType.IronVortex,
+    description:
+      'A dense multi-looper weaving twin vertical loops, a high-speed corkscrew and an on-ride photo into a tight parcel.',
+    pieces: circuit(`
+      station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
+      up25:lift up25ToFlat:lift flat:block flat flat flatToRightBank mediumRightBanked
+      mediumRightBanked rightBankToFlat flatToDown25 down25 down25 down25 down25 down25
+      down25ToFlat verticalLoopRight verticalLoopLeft flatToLeftBank largeLeftBanked
+      largeLeftBanked leftBankToFlat corkscrewRight onRidePhoto flatToLeftBank smallLeftBanked
+      smallLeftBanked leftBankToFlat flatToDown25 down25 down25 down25 down25ToFlat flat flat
+      flat flat flat flatToRightBank mediumRightBanked rightBankToFlat flat flat
+      flatToRightBank mediumRightBanked rightBankToFlat flat:block
+    `),
+  },
+  {
+    name: 'Apex Crest',
+    rideType: RideType.HorizonGiant,
+    description:
+      'A park-sized hypercoaster delivering a towering 60-degree plunge, soaring camelbacks and a sweeping helix.',
+    pieces: circuit(`
+      station station station station flatToUp25:lift up25ToUp60:lift up60:lift up60:lift
+      up60:lift up60ToUp25:lift up25ToFlat:lift flat:block flat flat flat flat flatToRightBank
+      smallRightBanked smallRightBanked rightBankToFlat flatToDown25 down25ToDown60 down60
+      down60 down60ToDown25 down25 down25ToFlat flatToUp25 up25 up25 up25ToFlat flatToDown25
+      down25 down25 down25ToFlat flatToLeftBank smallLeftBanked smallLeftBanked leftBankToFlat
+      flatToUp25 up25 up25ToFlat flatToDown25 down25 down25ToFlat onRidePhoto flat flat flat
+      flat flat flat flatToRightBank smallRightBanked smallRightBanked rightBankToFlat
+      flatToLeftBank largeHelixLeftDown leftBankToFlat flatToDown25 down25ToFlat flatToUp25
+      up25 up25ToFlat flatToDown25 down25 down25ToFlat flat flatToRightBank smallRightBanked
+      rightBankToFlat flat flat flat flat flatToRightBank smallRightBanked rightBankToFlat
+      flat:block
+    `),
+  },
+  {
+    name: 'Pendulum Glade',
     rideType: RideType.CanopySwing,
+    description:
+      'A swooping suspended coaster built for wide lateral swings through a steep drop, S-bend and tight switchbacks.',
     pieces: circuit(`
-      station station flatToUp25:lift up25ToUp60:lift up60ToUp25:lift up25ToFlat:lift
-      flat flat flat flat flat flat flat flat flat largeLeft flat flat flat flat flat mediumLeft
-      flatToDown25 down25ToDown60 down60ToDown25 down25ToFlat sBendRight sBendLeft flat
-      largeLeft flat flat flat flat flat mediumLeft
+      station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
+      up25ToFlat:lift flat:block flat flat flat mediumLeft mediumLeft flatToDown25
+      down25ToDown60 down60ToDown25 down25 down25 down25ToFlat sBendRight smallRight
+      smallRight flatToDown25 down25 down25ToFlat flatToUp25 up25ToFlat flatToDown25
+      down25ToFlat smallLeft smallLeft flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat
+      flat flat flat flat smallLeft flat flat flat flat flat flat flat flat flat smallLeft
+      flat:block
     `),
   },
   {
-    name: 'Rime Run',
-    rideType: RideType.AlpineSled,
+    name: 'Piston Standup',
+    rideType: RideType.Highstep,
+    description:
+      'A punchy stand-up looper combining a vertical loop, sweeping banked horseshoe and corkscrew photo run.',
     pieces: circuit(`
-      station station flatToUp25:lift up25:lift up25:lift up25ToFlat:lift
-      mediumRight flat flatToRightBank mediumRightBanked rightBankToFlat
-      flatToDown25 down25 down25 down25ToFlat flat flat
-      mediumRight flat flatToRightBank mediumRightBanked rightBankToFlat
+      station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
+      up25:lift up25ToFlat:lift flat:block flatToRightBank mediumRightBanked mediumRightBanked
+      rightBankToFlat flatToDown25 down25 down25 down25 down25 down25 down25ToFlat
+      verticalLoopRight flatToLeftBank largeLeftBanked largeLeftBanked leftBankToFlat
+      corkscrewLeft onRidePhoto flatToLeftBank smallLeftBanked smallLeftBanked leftBankToFlat
+      flatToDown25 down25 down25 down25 down25ToFlat flat flat flat flat flatToRightBank
+      mediumRightBanked rightBankToFlat flat flatToRightBank mediumRightBanked rightBankToFlat
+      flat:block
+    `),
+  },
+  {
+    name: 'Glacier Chute',
+    rideType: RideType.AlpineSled,
+    description:
+      'A two-lift winding bobsled trough with smooth banked slalom turns and lively drops.',
+    pieces: circuit(`
+      station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift up25:lift
+      up25ToFlat:lift flatToDown25 down25 down25ToFlat flatToRightBank mediumRightBanked
+      mediumRightBanked rightBankToFlat flatToDown25 down25 down25 down25ToFlat flatToUp25
+      up25ToFlat flatToDown25 down25ToFlat flatToLeftBank mediumLeftBanked mediumLeftBanked
+      leftBankToFlat flatToUp25:lift up25:lift up25:lift up25:lift up25ToFlat:lift
+      flatToDown25 down25 down25ToFlat flatToRightBank mediumRightBanked mediumRightBanked
+      rightBankToFlat flatToDown25 down25 down25 down25ToFlat flatToUp25 up25ToFlat
+      flatToDown25 down25ToFlat flat flat flat flat flatToRightBank mediumRightBanked
+      rightBankToFlat flat flat flat flat flat flat flat flat flatToRightBank
+      mediumRightBanked rightBankToFlat
+    `),
+  },
+  {
+    name: 'Timber Chute Flume',
+    rideType: RideType.LogFlume,
+    description:
+      'A compact double-drop log flume with two water lifts, a winding elevated trough and twin splashdowns.',
+    pieces: circuit(`
+      station station station flatToUp25:waterLift up25:waterLift up25ToFlat:waterLift
+      smallRight flat smallRight waterSplashDrop down25ToFlat smallLeft smallLeft
+      flatToUp25:waterLift up25:waterLift up25ToFlat:waterLift smallRight smallRight
+      waterSplashDrop down25 down25 down25ToFlat flat flat flat smallRight flat flat flat flat
+      flat flat flat smallRight
+    `),
+  },
+  {
+    name: 'Whitewater Basin',
+    rideType: RideType.RiverRapids,
+    description:
+      'A compact whitewater rapids course with winding canyon bends and dual splashing chutes.',
+    pieces: circuit(`
+      station station station flatToUp25:waterLift up25:waterLift up25:waterLift
+      up25ToFlat:waterLift mediumRight smallRight waterSplashDrop down25ToFlat smallLeft
+      smallLeft flat smallRight smallRight waterSplashDrop down25 down25ToFlat flat flat flat
+      flat mediumRight flat flat flat flat flat mediumRight
     `),
   },
   {
@@ -398,40 +330,23 @@ export const BUILTIN_DESIGNS: readonly (TrackDesign & { readonly description?: s
 
 /** Completed test runs on flat ground with the default train and no scenery. */
 export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings>>> = {
-  'Granite Undertow': { excitement: 844, intensity: 919, nausea: 335 },
-  'Foundry Seven': { excitement: 965, intensity: 937, nausea: 611 },
-  'Hickory Hollow': { excitement: 658, intensity: 817, nausea: 428 },
-  Nightglass: { excitement: 961, intensity: 872, nausea: 557 },
-  'Meridian Break': { excitement: 913, intensity: 985, nausea: 410 },
-  'Blackwater Knot': { excitement: 824, intensity: 986, nausea: 413 },
-  Silverline: { excitement: 563, intensity: 493, nausea: 190 },
-  'Timber Meridian': { excitement: 469, intensity: 412, nausea: 167 },
-  'Faultline Foundry': { excitement: 825, intensity: 974, nausea: 382 },
-  'Timber Thunderhead': { excitement: 654, intensity: 742, nausea: 324 },
-  'Stratos Wake': { excitement: 859, intensity: 972, nausea: 326 },
-  'Rook After Dark': { excitement: 770, intensity: 988, nausea: 383 },
-  'Switchyard Spark': { excitement: 650, intensity: 760, nausea: 319 },
-  'Keelhaul Signal': { excitement: 743, intensity: 823, nausea: 369 },
-  'Needle Stack': { excitement: 601, intensity: 611, nausea: 292 },
-  'Ore Vein Express': { excitement: 601, intensity: 502, nausea: 217 },
-  'Garden Loop': { excitement: 433, intensity: 340, nausea: 122 },
-  'River Bend Run': { excitement: 215, intensity: 154, nausea: 62 },
-  'Switchback Hollow': { excitement: 224, intensity: 173, nausea: 70 },
-  'Meadow Hopper': { excitement: 420, intensity: 287, nausea: 115 },
-  'Pocket Coil': { excitement: 429, intensity: 330, nausea: 120 },
-  'Mill Race Mouse': { excitement: 483, intensity: 402, nausea: 172 },
-  'Corkscrew Cove': { excitement: 309, intensity: 282, nausea: 103 },
-  'Twin Loop Lagoon': { excitement: 653, intensity: 781, nausea: 285 },
-  'Sky Sprint': { excitement: 601, intensity: 657, nausea: 233 },
-  'Alder Run': { excitement: 462, intensity: 395, nausea: 150 },
-  'Fernbrook Flyer': { excitement: 449, intensity: 380, nausea: 140 },
-  'Bramble Whisker': { excitement: 514, intensity: 519, nausea: 209 },
-  'Moonstone Serpent': { excitement: 756, intensity: 1130, nausea: 406 },
-  'Suncrest Reach': { excitement: 710, intensity: 792, nausea: 244 },
-  'Ochre Cut': { excitement: 506, intensity: 329, nausea: 135 },
-  'Cinder Standard': { excitement: 610, intensity: 846, nausea: 312 },
-  'Willow Current': { excitement: 548, intensity: 408, nausea: 188 },
-  'Rime Run': { excitement: 529, intensity: 418, nausea: 165 },
+  'Briar Cyclone': { excitement: 567, intensity: 668, nausea: 260 },
+  'Sawmill Figure-8': { excitement: 527, intensity: 576, nausea: 226 },
+  'Cobalt Twin-Loop': { excitement: 691, intensity: 914, nausea: 331 },
+  'Flashpoint Shuttle': { excitement: 618, intensity: 790, nausea: 259 },
+  Shadowbraid: { excitement: 908, intensity: 846, nausea: 512 },
+  'Talon Knot': { excitement: 828, intensity: 913, nausea: 439 },
+  'Ratchet Tower': { excitement: 589, intensity: 695, nausea: 298 },
+  'Canyon Bore': { excitement: 608, intensity: 605, nausea: 239 },
+  'Acorn Figure-8': { excitement: 487, intensity: 432, nausea: 172 },
+  'Copper Twist': { excitement: 708, intensity: 851, nausea: 340 },
+  'Anvil Braid': { excitement: 805, intensity: 929, nausea: 361 },
+  'Apex Crest': { excitement: 799, intensity: 821, nausea: 275 },
+  'Pendulum Glade': { excitement: 634, intensity: 605, nausea: 267 },
+  'Piston Standup': { excitement: 693, intensity: 937, nausea: 366 },
+  'Glacier Chute': { excitement: 613, intensity: 516, nausea: 236 },
+  'Timber Chute Flume': { excitement: 969, intensity: 775, nausea: 445 },
+  'Whitewater Basin': { excitement: 1068, intensity: 860, nausea: 621 },
   'Cloverleaf 5-Hole': { excitement: 677, intensity: 252, nausea: 73 },
   'Meadowview 9-Hole': { excitement: 748, intensity: 264, nausea: 73 },
   'Clubhouse Oval': { excitement: 709, intensity: 474, nausea: 207 },

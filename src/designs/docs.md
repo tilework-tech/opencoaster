@@ -4,8 +4,8 @@ Path: @/src/designs
 
 ### Overview
 
-- Saved and built-in coaster blueprints in an original `.ocdesign` JSON format (not TD6). A design stores a name, the ride type, an ordered list of `[pieceName, mode]` pairs that starts at a station, and optional observed ride ratings.
-- [builtin.ts](builtin.ts) ships original designs across coaster families, written as space-separated piece names (`:lift` marks a chain lift) with a helper that mirrors a circuit left-for-right.
+- Saved and built-in coaster and water ride blueprints in an original `.ocdesign` JSON format (not TD6). A design stores a name, the ride type, an optional operating mode (`rideMode`, used for open `RideMode.Shuttle` layouts), an ordered list of `[pieceName, mode]` pairs, and optional observed ride ratings.
+- [builtin.ts](builtin.ts) ships curated, park-usable compact designs across coaster families plus Log Flume and River Rapids, written as space-separated piece names (`:lift`, `:waterLift`, `:launch`, `:brake`, `:block`, `:cable`, `:hold`). All built-in designs fit inside Starter Park's buildable area.
 - Players place a design from the New attraction window's **Designs** tab, save a finished coaster from its ride window with **Save design** (under a fresh name such as "Wooden Roller Coaster 1 (2)" when the name is taken; it also downloads an `.ocdesign` file), and add a file to their designs with **Import design file**.
 
 ### How it fits into the larger codebase

@@ -11,7 +11,7 @@ import { designGhostSprites } from './design-ghost';
 import { designTrackSiteProblem } from '../app/ride-setup/design-site';
 import type { MapData } from './renderer';
 
-const design = BUILTIN_DESIGNS.find(({ name }) => name === 'Garden Loop')!;
+const design = BUILTIN_DESIGNS.find(({ name }) => name === 'Acorn Figure-8')!;
 const anchor = { x: 20, y: 20, dir: 0, level: 4 };
 const plan = planDesign(design, -1, anchor);
 const size = 48;
@@ -51,16 +51,16 @@ describe('track design placement ghost', () => {
           sprite: expect.stringContaining('/station/'),
         }),
         expect.objectContaining({
-          x: 22,
+          x: 23,
           y: 20,
           level: 4.5,
           sprite: expect.stringContaining('+chain/'),
         }),
         expect.objectContaining({
-          x: 25,
-          y: 22,
-          level: 6,
-          sprite: expect.stringContaining('/flat/'),
+          x: 29,
+          y: 21,
+          level: 9,
+          sprite: expect.stringContaining('/smallRight/'),
         }),
       ]),
     );
@@ -79,10 +79,10 @@ describe('track design placement ghost', () => {
     expect(sprites).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          x: 18,
-          y: 25,
-          level: 7,
-          sprite: expect.stringContaining('/flat/view-2/'),
+          x: 19,
+          y: 29,
+          level: 10,
+          sprite: expect.stringContaining('/smallRight/view-1/'),
         }),
         expect.objectContaining({ level: 4, sprite: expect.stringContaining('-base/view-') }),
         expect.objectContaining({
@@ -99,7 +99,7 @@ describe('track design placement ghost', () => {
         }),
       ]),
     );
-    expect(sprites.some(({ x, y }) => x === 25 && y === 22)).toBe(false);
+    expect(sprites.some(({ x, y }) => x === 29 && y === 21)).toBe(false);
   });
 
   it('keeps rails past the map edge visible in the refused layout', () => {
@@ -112,10 +112,10 @@ describe('track design placement ghost', () => {
 
   it('checks clearance on distant track and on the entrance tile at their own heights', () => {
     const blocker = {
-      tileX: 25,
-      tileY: 22,
-      base: 6 * Z_STEP,
-      clearance: 7 * Z_STEP,
+      tileX: 29,
+      tileY: 21,
+      base: 9 * Z_STEP,
+      clearance: 10 * Z_STEP,
       kind: 'scenery',
       name: 'Tree',
     } as const;

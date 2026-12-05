@@ -116,10 +116,10 @@ afterEach(() => {
 });
 
 describe('isometric design preview scene', () => {
-  const gardenLoop = BUILTIN_DESIGNS.find((d) => d.name === 'Garden Loop')!;
+  const sampleDesign = BUILTIN_DESIGNS.find((d) => d.name === 'Briar Cyclone')!;
 
   it('includes baked track, supports, station entrance/exit huts, and train cars', () => {
-    const scene = designPreviewScene(gardenLoop, 0);
+    const scene = designPreviewScene(sampleDesign, 0);
     const keys = scene.items.map((i) => i.key);
     expect(keys.some((k) => k.includes('/track/station/'))).toBe(true);
     expect(keys.some((k) => k.includes('/support-column/'))).toBe(true);
@@ -129,10 +129,33 @@ describe('isometric design preview scene', () => {
     expect(scene.lawnCorners).toHaveLength(4);
   });
 
+  it('builds a complete isometric sprite scene for every curated built-in design', () => {
+    for (const design of BUILTIN_DESIGNS) {
+      const scene = designPreviewScene(design, 0);
+      const keys = scene.items.map((i) => i.key);
+      expect(
+        keys.some((k) => k.includes('/station/')),
+        `${design.name} station`,
+      ).toBe(true);
+      expect(
+        keys.some((k) => /\/stations\/(?:[^/]+\/)?entrance\//.test(k)),
+        `${design.name} entrance`,
+      ).toBe(true);
+      expect(
+        keys.some((k) => /\/stations\/(?:[^/]+\/)?exit\//.test(k)),
+        `${design.name} exit`,
+      ).toBe(true);
+      expect(
+        keys.some((k) => k.includes('vehicles/')),
+        `${design.name} vehicles`,
+      ).toBe(true);
+    }
+  });
+
   it('produces distinct projected scenes for all four isometric rotations', () => {
     const signatures = new Set(
       [0, 1, 2, 3].map((rot) => {
-        const scene = designPreviewScene(gardenLoop, rot);
+        const scene = designPreviewScene(sampleDesign, rot);
         return scene.items
           .slice(0, 6)
           .map((i) => `${i.key}@${Math.round(i.x)},${Math.round(i.y)}`)
@@ -143,7 +166,7 @@ describe('isometric design preview scene', () => {
   });
 
   it('sorts supports before track and cars at the same tile and elevation', () => {
-    const scene = designPreviewScene(gardenLoop, 0);
+    const scene = designPreviewScene(sampleDesign, 0);
     // Find an elevated support and track piece sharing a depth band and verify ordering invariants.
     for (let i = 1; i < scene.items.length; i++) {
       const prev = scene.items[i - 1]!;
@@ -164,11 +187,11 @@ describe('isometric design preview scene', () => {
 });
 
 describe('drawDesignPreview caching and lazy atlas re-render', () => {
-  const gardenLoop = BUILTIN_DESIGNS.find((d) => d.name === 'Garden Loop')!;
+  const sampleDesign = BUILTIN_DESIGNS.find((d) => d.name === 'Briar Cyclone')!;
 
   it('renders a lawn fallback while lazy pages load, then re-renders and caches once loaded', () => {
     const created = stubDocumentCreateCanvas();
-    const scene = designPreviewScene(gardenLoop, 0);
+    const scene = designPreviewScene(sampleDesign, 0);
     const { pages, requestSpy } = manifestForItems(
       scene.items.map((i) => i.key),
       false,
@@ -176,7 +199,7 @@ describe('drawDesignPreview caching and lazy atlas re-render', () => {
     const target = makeMockCanvas(160, 120);
 
     // First call while category is unloaded: returns pending, triggers load, does not cache.
-    expect(drawDesignPreview(target.canvas, pages, gardenLoop, 0, 1)).toBe('pending');
+    expect(drawDesignPreview(target.canvas, pages, sampleDesign, 0, 1)).toBe('pending');
     expect(requestSpy).toHaveBeenCalledWith('coaster-test');
     expect(target.fillRect).toHaveBeenCalled();
     expect(target.stroke).toHaveBeenCalled();
@@ -187,7 +210,7 @@ describe('drawDesignPreview caching and lazy atlas re-render', () => {
       scene.items.map((i) => i.key),
       true,
     );
-    expect(drawDesignPreview(target.canvas, loaded.pages, gardenLoop, 0, 1)).toBe('drawn');
+    expect(drawDesignPreview(target.canvas, loaded.pages, sampleDesign, 0, 1)).toBe('drawn');
     expect(designPreviewCacheSize()).toBe(1);
     expect(created).toHaveLength(1);
     expect(created[0]!.drawImage).toHaveBeenCalledTimes(scene.items.length);
@@ -195,31 +218,31 @@ describe('drawDesignPreview caching and lazy atlas re-render', () => {
 
     // Subsequent draw with same design/rotation/size hits cache with a single blit.
     target.drawImage.mockClear();
-    expect(drawDesignPreview(target.canvas, loaded.pages, gardenLoop, 0, 1)).toBe('drawn');
+    expect(drawDesignPreview(target.canvas, loaded.pages, sampleDesign, 0, 1)).toBe('drawn');
     expect(created).toHaveLength(1);
     expect(target.drawImage).toHaveBeenCalledTimes(1);
 
     // Rotating caches a separate entry for rotation 1.
-    const sceneRot1 = designPreviewScene(gardenLoop, 1);
+    const sceneRot1 = designPreviewScene(sampleDesign, 1);
     const loadedRot1 = manifestForItems(
       sceneRot1.items.map((i) => i.key),
       true,
     );
-    expect(drawDesignPreview(target.canvas, loadedRot1.pages, gardenLoop, 1, 1)).toBe('drawn');
+    expect(drawDesignPreview(target.canvas, loadedRot1.pages, sampleDesign, 1, 1)).toBe('drawn');
     expect(designPreviewCacheSize()).toBe(2);
     expect(created).toHaveLength(2);
   });
 
   it('respects 2x Retina sprite pixelScale when computing destination rects', () => {
     const created = stubDocumentCreateCanvas();
-    const scene = designPreviewScene(gardenLoop, 0);
+    const scene = designPreviewScene(sampleDesign, 0);
     const loaded1x = manifestForItems(
       scene.items.map((i) => i.key),
       true,
       1,
     );
     const target1x = makeMockCanvas(160, 120);
-    expect(drawDesignPreview(target1x.canvas, loaded1x.pages, gardenLoop, 0, 1)).toBe('drawn');
+    expect(drawDesignPreview(target1x.canvas, loaded1x.pages, sampleDesign, 0, 1)).toBe('drawn');
     const firstCall1x = created[0]!.drawImage.mock.calls[0]!;
 
     clearDesignPreviewCache();
@@ -229,7 +252,7 @@ describe('drawDesignPreview caching and lazy atlas re-render', () => {
       2,
     );
     const target2x = makeMockCanvas(160, 120);
-    expect(drawDesignPreview(target2x.canvas, loaded2x.pages, gardenLoop, 0, 1)).toBe('drawn');
+    expect(drawDesignPreview(target2x.canvas, loaded2x.pages, sampleDesign, 0, 1)).toBe('drawn');
     const firstCall2x = created[1]!.drawImage.mock.calls[0]!;
 
     // Source rect doubles at 2x pixelScale, while destination rect on the 160x120 canvas stays identical.
@@ -242,13 +265,13 @@ describe('drawDesignPreview caching and lazy atlas re-render', () => {
   });
 
   it('returns hidden when the canvas has no layout dimensions', () => {
-    const scene = designPreviewScene(gardenLoop, 0);
+    const scene = designPreviewScene(sampleDesign, 0);
     const { pages } = manifestForItems(
       scene.items.map((i) => i.key),
       true,
     );
     const hidden = makeMockCanvas(0, 0);
-    expect(drawDesignPreview(hidden.canvas, pages, gardenLoop, 0, 1)).toBe('hidden');
+    expect(drawDesignPreview(hidden.canvas, pages, sampleDesign, 0, 1)).toBe('hidden');
   });
 
   it('generates stable distinct cache keys for different designs', () => {
