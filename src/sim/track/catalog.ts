@@ -309,7 +309,15 @@ const CURVE_SIZE: Record<number, string> = { 1.5: 'small', 2.5: 'medium', 3.5: '
 
 function shapeOf(spec: PieceSpec): PieceShape {
   if (spec.name === 'waterSplashDrop') return 'waterSplashDrop';
-  if (spec.name === 'puttingGreen') return 'puttingGreen';
+  if (
+    spec.name === 'puttingGreen' ||
+    spec.name === 'golfHoleB' ||
+    spec.name === 'golfHoleC' ||
+    spec.name === 'golfHoleD' ||
+    spec.name === 'golfHoleE'
+  ) {
+    return spec.name;
+  }
   const h = spec.horizontal;
   const side = ('side' in h && h.side === 1 ? 'Right' : 'Left') as 'Left' | 'Right';
   const flags = spec.flags ?? 0;

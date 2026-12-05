@@ -342,6 +342,25 @@ export const BUILTIN_DESIGNS: readonly (TrackDesign & { readonly description?: s
       mediumRight flat flatToRightBank mediumRightBanked rightBankToFlat
     `),
   },
+  {
+    name: 'Cloverleaf 5-Hole',
+    rideType: RideType.PocketPutt,
+    description:
+      'A compact 5-hole mini golf circuit featuring every hole style: straight green, windmill arch, banked dogleg, water bridge, and turf hill.',
+    pieces: circuit(`
+      station puttingGreen golfHoleD golfHoleB smallRight golfHoleE golfHoleC smallRight smallRight
+    `),
+  },
+  {
+    name: 'Meadowview 9-Hole',
+    rideType: RideType.PocketPutt,
+    description:
+      'A full 9-hole championship mini golf course weaving through mounds, windmills, double doglegs, and water hazards.',
+    pieces: circuit(`
+      station puttingGreen golfHoleC golfHoleD golfHoleB golfHoleE golfHoleB
+      golfHoleD golfHoleC golfHoleE smallRight flat flat smallRight
+    `),
+  },
 ];
 
 /** Completed test runs on flat ground with the default train and no scenery. */
@@ -380,4 +399,6 @@ export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings
   'Cinder Standard': { excitement: 610, intensity: 846, nausea: 312 },
   'Willow Current': { excitement: 548, intensity: 408, nausea: 188 },
   'Rime Run': { excitement: 529, intensity: 418, nausea: 165 },
+  'Cloverleaf 5-Hole': { excitement: 677, intensity: 252, nausea: 73 },
+  'Meadowview 9-Hole': { excitement: 748, intensity: 264, nausea: 73 },
 };

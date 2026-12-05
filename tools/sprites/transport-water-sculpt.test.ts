@@ -7,6 +7,7 @@ import { MINIATURE_RAILWAY_STYLE } from './models/miniature-railway';
 import { MONORAIL_STYLE } from './models/monorail';
 import { CHAIRLIFT_STYLE } from './models/chairlift';
 import { DISTRICT_STYLES } from './models/district-attractions';
+import { miniGolfBall, miniGolfTrack } from './models/mini-golf';
 import { waterCarMesh, waterTrackMesh } from './models/water-track';
 import { renderWorldMesh, TRANSPARENT } from './raster';
 
@@ -97,5 +98,24 @@ describe('sculpted transport, water, go-karts, and district tracked rides', () =
       }
       expect(seen.size, `${style.style} distinct variants`).toBe(variants);
     }
+  });
+
+  it('sculpts all 5 distinct Pocket Putt golf holes (A–E) and the visible white golf ball', () => {
+    const holeNames = ['puttingGreen', 'golfHoleB', 'golfHoleC', 'golfHoleD', 'golfHoleE'] as const;
+    const seen = new Set<string>();
+    for (const name of holeNames) {
+      const piece = pieceByName(name)!;
+      const mesh = miniGolfTrack(piece);
+      expect(mesh.length, `${name} triangles`).toBeGreaterThan(80);
+      const sprite = renderWorldMesh(mesh);
+      expect(opaqueCount(sprite.pixels), `${name} opaque pixels`).toBeGreaterThan(220);
+      seen.add(Buffer.from(sprite.pixels).toString('base64'));
+    }
+    expect(seen.size).toBe(5);
+
+    const ballMesh = miniGolfBall();
+    expect(ballMesh.length).toBeGreaterThan(40);
+    const ballSprite = renderWorldMesh(ballMesh);
+    expect(opaqueCount(ballSprite.pixels)).toBeGreaterThan(15);
   });
 });

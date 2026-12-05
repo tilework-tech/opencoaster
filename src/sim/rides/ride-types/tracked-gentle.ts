@@ -1,4 +1,4 @@
-import { PieceId } from '../../track/catalog';
+import { GOLF_HOLE_PIECE_IDS } from '../../track/pieces/water-transport';
 import { GRADED_GUIDEWAY, LEVEL_GUIDEWAY, districtTrackRide } from './district-track';
 import { RideType } from './ids';
 import type { RideTypeDef } from './shared';
@@ -30,8 +30,12 @@ export const TRACKED_GENTLE_RIDES = {
     'gentle',
     36_000,
     1,
-    [290, 45, 20],
-    { allowedPieces: [...LEVEL_GUIDEWAY, PieceId.puttingGreen], driveSpeedQ8: 620, course: 'golf' },
+    [180, 45, 20],
+    {
+      allowedPieces: [...LEVEL_GUIDEWAY, ...GOLF_HOLE_PIECE_IDS],
+      driveSpeedQ8: 620,
+      course: 'golf',
+    },
     30,
   ),
   [RideType.BumblebeeHelicopters]: districtTrackRide(

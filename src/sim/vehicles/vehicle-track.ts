@@ -1,5 +1,6 @@
 import type { World } from '../core/world';
-import { PieceId, PIECES_BY_ID, TANGENT_ONE } from '../track/catalog';
+import { PIECES_BY_ID, TANGENT_ONE } from '../track/catalog';
+import { isGolfHolePiece } from '../track/pieces/water-transport';
 import { getTrackPath } from '../track/track-path';
 import { MAX_TRACK_RIDES } from '../track/track-store';
 import { PieceFlag, PieceMode } from '../track/track-types';
@@ -9,6 +10,8 @@ import { RIDE_CATALOG } from '../rides/ride-types';
 import { RideType } from '../rides/ride-types';
 import { getHireRoute, hireBoatSpeed } from '../rides/boat-hire';
 import { liftRoute, rideCourse } from '../rides/special-courses';
+import { golfHoleBallPath } from './golf-putting';
+import type { GolfHoleStop } from './golf-putting';
 import { CREST_CRASH_SPEED_Q8, DROP_CRASH_SPEED_Q8 } from './speed-units';
 import { measureTrackElements, NO_TRACK_ELEMENTS } from './track-elements';
 import { VehicleKind } from './vehicle-kind';
@@ -92,6 +95,12 @@ export interface VehicleTrackInput {
   shuttle?: boolean;
   /** Where the shuttle loop starts on the unfolded out-and-back path, in Q8 arclength. */
   shuttleOffsetQ8?: number;
+  /** Precomputed Mini Golf hole tee stops and ball paths along the course. */
+  golfHoleSpecs?: readonly {
+    startSegment: number;
+    pieceType: number;
+    ballPath: Int32Array;
+  }[];
 }
 
 export interface VehicleTrack extends Required<VehicleTrackInput> {
@@ -111,6 +120,8 @@ export interface VehicleTrack extends Required<VehicleTrackInput> {
   stationEndSegment: number;
   /** Ascending ends of the holding-brake runs, in Q8 arclength. */
   holdEndsQ8: Int32Array;
+  /** Ascending tee-off stops for Mini Golf holes along the course. */
+  golfHoles: readonly GolfHoleStop[];
   /**
    * Block-section boundaries of a loop, ascending Q8 arclength: the end of the station and of each
    * block-brake run. Zone k spans (boundary k-1, boundary k]; a zone holds one train at a time.
@@ -208,6 +219,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     rideType === RideType.BreakwaterSplashBoats;
   const markedSplash = new Set<number>();
   const reversedSegments = new Uint8Array(segmentCount);
+  const golfHoleSpecs: { startSegment: number; pieceType: number; ballPath: Int32Array }[] = [];
   let facing = 0;
   for (let segment = 0; segment < segmentCount; segment++) {
     const pieceId = path.piece[segment];
@@ -216,7 +228,22 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     const firstPieceSegment = pieceId !== currentPiece;
     if (waterRide) segmentFlags[segment] |= VehicleSegmentFlag.WaterCurrent;
     if (pieceDef.flags & PieceFlag.WaterSplash) markedSplash.add(segment);
-    if (pieceDef.id === PieceId.puttingGreen) segmentFlags[segment] |= VehicleSegmentFlag.Putting;
+    if (isGolfHolePiece(pieceDef.id)) {
+      segmentFlags[segment] |= VehicleSegmentFlag.Putting;
+      if (firstPieceSegment) {
+        golfHoleSpecs.push({
+          startSegment: segment,
+          pieceType: pieceDef.id,
+          ballPath: golfHoleBallPath(
+            pieceDef.id,
+            pieceCols.x[pieceSlot],
+            pieceCols.y[pieceSlot],
+            pieceCols.z[pieceSlot],
+            pieceCols.dir[pieceSlot],
+          ),
+        });
+      }
+    }
     const mode = pieceCols.mode[pieceSlot];
     if (firstPieceSegment) currentPiece = pieceId;
     if (mode === PieceMode.ChainLift) segmentFlags[segment] |= VehicleSegmentFlag.ChainLift;
@@ -287,6 +314,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     driveSpeedQ8: rules?.driveSpeedQ8,
     sourceVersion: path.version,
     photoSegments,
+    golfHoleSpecs,
   };
   const route = !path.closed && rideIsShuttle(world, path.rideId) ? unfoldShuttle(input) : input;
   // Splash pieces belong to water circuits. Open dry shuttles have no marked water track.
@@ -504,6 +532,16 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
       input.segmentFlags[segment + 1] & VehicleSegmentFlag.HoldingBrake;
     if (holding && !nextHolding) holdEnds.push(cumulativeLengthsQ8[segment + 1]);
   }
+  const totalLengthQ8 = cumulativeLengthsQ8[segmentCount];
+  const golfHoles: GolfHoleStop[] = (input.golfHoleSpecs ?? [])
+    .filter((spec) => spec.startSegment >= 0 && spec.startSegment < segmentCount)
+    .map((spec, holeIndex) => ({
+      teePosQ8: Math.min(totalLengthQ8 - 1, cumulativeLengthsQ8[spec.startSegment] + (72 << 8)),
+      pieceType: spec.pieceType,
+      holeIndex,
+      ballPath: spec.ballPath,
+    }))
+    .sort((a, b) => a.teePosQ8 - b.teePosQ8);
   return {
     rideId: input.rideId,
     points: input.points,
@@ -530,10 +568,12 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
     reversedSegments: normalize(input.reversedSegments, Uint8Array),
     shuttle: input.shuttle ?? false,
     shuttleOffsetQ8: input.shuttleOffsetQ8 ?? 0,
+    golfHoleSpecs: input.golfHoleSpecs ?? [],
     holdEndsQ8: Int32Array.from(holdEnds),
+    golfHoles,
     segmentLengths,
     cumulativeLengthsQ8,
-    totalLengthQ8: cumulativeLengthsQ8[segmentCount],
+    totalLengthQ8,
     dropHeights,
     blockOccupiedBy: new Int32Array(segmentCount).fill(-1),
     blockSectionStart,

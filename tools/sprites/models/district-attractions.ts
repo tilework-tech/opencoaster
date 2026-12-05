@@ -1,5 +1,5 @@
 import type { TrackPieceDef } from '../../../src/sim/track/track-types';
-import { PieceId, PIECES } from '../../../src/sim/track/catalog';
+import { PIECES } from '../../../src/sim/track/catalog';
 import { RIDE_CATALOG } from '../../../src/sim/rides/ride-types';
 import { LIFT_RISE_LEVELS } from '../../../src/sim/track/pieces/water-transport';
 import { DISTRICT_RIDES } from '../../../src/render/ride-modules/district-tracks';
@@ -7,6 +7,7 @@ import { beam, box, cylinder, loft, mapMesh, material, polygon, quad } from '../
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
 import { offsetPoint, orientVehicle, pieceFrames, toLevels } from './coaster';
+import { miniGolfGolfer, miniGolfTrack } from './mini-golf';
 import {
   axleWheel,
   HEADLAMP_MAT,
@@ -34,7 +35,6 @@ const rubber = paint('gloom', { finish: 'masonry' });
 const stone = paint('stone', { finish: 'masonry' });
 const asphalt = paint('asphalt', { finish: 'masonry' });
 const paving = paint('paving', { finish: 'masonry' });
-const grass = paint('grass', { finish: 'masonry' });
 const greenPaint = paint('green', { finish: 'paint' });
 const water = paint('blue', { finish: 'glass' });
 const foam = paint('foam', { finish: 'paint' });
@@ -152,6 +152,7 @@ function liftTrack(accent: Material): Mesh {
 function routeTrack(style: Style, piece: TrackPieceDef, accent: Material): Mesh {
   if (style === 'dock') return dockTrack();
   if (style === 'lift') return liftTrack(accent);
+  if (style === 'golf') return miniGolfTrack(piece);
 
   const mesh: Mesh = [];
   const frames = pieceFrames(piece);
@@ -318,20 +319,6 @@ function routeTrack(style: Style, piece: TrackPieceDef, accent: Material): Mesh 
           ...beam(offsetPoint(a, -0.2, 0.052), offsetPoint(a, 0.2, 0.052), 0.022, wood, 0.01),
         );
       }
-    } else if (style === 'golf') {
-      // Raised manicured putting fairway with crisp white wooden bumper rails
-      mesh.push(...beam(offsetPoint(a, 0, 0.024), offsetPoint(b, 0, 0.024), 0.42, grass, 0.032));
-      for (const side of [-1, 1]) {
-        mesh.push(
-          ...beam(
-            offsetPoint(a, side * 0.215, 0.052),
-            offsetPoint(b, side * 0.215, 0.052),
-            0.032,
-            white,
-            0.032,
-          ),
-        );
-      }
     } else if (style === 'ghost') {
       // Spooky raised dark cobblestone & iron track bed with purple side rails
       mesh.push(
@@ -379,34 +366,6 @@ function routeTrack(style: Style, piece: TrackPieceDef, accent: Material): Mesh 
         );
       }
     }
-  }
-
-  // Sculpted putting green with white-rimmed cup, flagstick, fluttering pennant & mini-golf arch
-  if (piece.id === PieceId.puttingGreen) {
-    mesh.push(
-      ...box([-0.46, -0.28, 0.01], [0.46, 0.28, 0.042], grass),
-      // White painted perimeter bumper rails around green
-      ...box([-0.47, -0.29, 0.035], [0.47, -0.26, 0.072], white),
-      ...box([-0.47, 0.26, 0.035], [0.47, 0.29, 0.072], white),
-      ...box([0.44, -0.29, 0.035], [0.47, 0.29, 0.072], white),
-      // White-rimmed putting cup & dark hole
-      ...cylinder(0.26, 0.08, 0.042, 0.052, 0.042, 0.042, 10, white),
-      ...cylinder(0.26, 0.08, 0.046, 0.055, 0.03, 0.03, 10, rubber),
-      // Fiberglass pin flagstick & fluttering bright yellow pennant
-      ...beam([0.26, 0.08, 0.045], [0.26, 0.08, 0.34], 0.012, white),
-      ...polygon(
-        [
-          [0.26, 0.08, 0.25],
-          [0.26, 0.08, 0.338],
-          [0.39, 0.095, 0.295],
-        ],
-        amber,
-      ),
-      // Red-and-white mini-golf arch obstacle ahead of the cup
-      ...beam([-0.08, -0.18, 0.042], [-0.08, -0.18, 0.17], 0.024, red),
-      ...beam([-0.08, 0.18, 0.042], [-0.08, 0.18, 0.17], 0.024, red),
-      ...beam([-0.08, -0.19, 0.17], [-0.08, 0.19, 0.17], 0.028, white, 0.028),
-    );
   }
 
   return toLevels(mesh);
@@ -799,28 +758,6 @@ function helicopter(accent: Material): Mesh {
   ];
 }
 
-/** Sculpted miniature-golf player swinging a steel putter at a bright white golf ball. */
-function golfer(accent: Material): Mesh {
-  return [
-    // Two standing legs with shoes
-    ...cylinder(-0.015, -0.022, 0.042, 0.115, 0.016, 0.018, 7, iron),
-    ...cylinder(-0.015, 0.022, 0.042, 0.115, 0.016, 0.018, 7, iron),
-    ...box([-0.026, -0.034, 0.038], [0.015, -0.008, 0.056], white),
-    ...box([-0.026, 0.008, 0.038], [0.015, 0.034, 0.056], white),
-    // Crisp polo shirt torso + neck + sculpted head + sporty cap visor
-    ...cylinder(-0.01, 0, 0.112, 0.195, 0.028, 0.034, 8, accent),
-    ...cylinder(0.0, 0, 0.194, 0.244, 0.024, 0.026, 8, skin),
-    ...cylinder(-0.004, 0, 0.236, 0.258, 0.028, 0.02, 8, red),
-    ...box([0.01, -0.022, 0.236], [0.044, 0.022, 0.246], red),
-    // Arms gripping golf putter + steel putter shaft & clubhead + bright white golf ball
-    ...beam([0.0, -0.034, 0.175], [0.045, -0.015, 0.135], 0.015, skin),
-    ...beam([0.0, 0.034, 0.175], [0.045, 0.015, 0.135], 0.015, skin),
-    ...beam([0.045, 0, 0.14], [0.088, -0.052, 0.048], 0.01, steel),
-    ...box([0.078, -0.072, 0.044], [0.105, -0.032, 0.06], steel),
-    ...cylinder(0.118, -0.05, 0.042, 0.066, 0.014, 0.014, 6, white),
-  ];
-}
-
 /** Iconic vintage antique touring roadster with brass radiator grille, fenders, headlamps & spare tire. */
 function vintageCar(accent: Material): Mesh {
   const mesh: Mesh = [
@@ -982,7 +919,7 @@ function vehicle(style: Style, accent: Material, variant: number): Mesh {
   if (style === 'submarine') return submarine(accent);
   if (style === 'lift' || style === 'hanging') return cabinVehicle(style, accent);
   if (style === 'helicopter') return helicopter(accent);
-  if (style === 'golf') return golfer(accent);
+  if (style === 'golf') return miniGolfGolfer(variant);
   if (style === 'truck') return quarryTruck(accent);
   if (style === 'ghost') return ghostCar(accent);
   if (style === 'cycle') return pedalCycle(accent);
@@ -997,13 +934,13 @@ export const DISTRICT_STYLES: readonly TransportStyle[] = DISTRICT_RIDES.map(
       pieces: PIECES.filter((piece) =>
         RIDE_CATALOG[ride].trackRules?.allowedPieces?.includes(piece.id),
       ),
-      variants: style === 'dock' ? 6 : undefined,
+      variants: style === 'dock' ? 6 : style === 'golf' ? 4 : undefined,
       track: (piece) => routeTrack(style, piece, accent),
       car: (heading, pitch, variant = 0) =>
         orientVehicle(
           family === 'spiral-creek-dinghies' ? dinghy(accent) : vehicle(style, accent, variant),
           heading,
-          style === 'lift' ? 'flat' : pitch,
+          style === 'lift' || style === 'golf' ? 'flat' : pitch,
         ),
     };
   },

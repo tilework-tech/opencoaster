@@ -137,8 +137,19 @@ export function previewLoop(type: RideType): LoopPiece[] {
   }
   const names = ride.modes.every(({ mode }) => mode === RideMode.Shuttle)
     ? SHUTTLE_PREVIEW
-    : loopNames(canBuild(type, HILL_LEG));
-  if (course === 'golf') names[names.indexOf('flat')] = 'puttingGreen';
+    : course === 'golf'
+      ? [
+          'station',
+          'puttingGreen',
+          'golfHoleD',
+          'golfHoleB',
+          'smallRight',
+          'golfHoleE',
+          'golfHoleC',
+          'smallRight',
+          'smallRight',
+        ]
+      : loopNames(canBuild(type, HILL_LEG));
   for (const name of names) {
     const piece = pieceByName(name)!;
     pieces.push({ pieceType: piece.id, x: cursor.x, y: cursor.y, z: cursor.z, dir: cursor.dir });

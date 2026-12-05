@@ -3,7 +3,8 @@ import { RideMode } from '../rides/ride-modes';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { getHireRoute } from '../rides/boat-hire';
 import { rideCourse, submarineCourseIsWet } from '../rides/special-courses';
-import { PieceId, PIECES, PIECES_BY_ID } from './catalog';
+import { PIECES, PIECES_BY_ID } from './catalog';
+import { isGolfHolePiece } from './pieces/water-transport';
 import { MAX_PIECES_PER_RIDE, MAX_TRACK_LEVEL, MAX_TRACK_RIDES } from './track-store';
 import { PieceFlag, PieceMode, Slope, TrackResult } from './track-types';
 import { trackCornerVolumes } from './clearance';
@@ -549,7 +550,7 @@ export function circuitStatus(world: World, rideId: number): CircuitStatus {
     if (p.cols.rideId[slot] !== rideId) continue;
     const piece = p.cols.pieceType[slot];
     if (PIECES_BY_ID[piece].flags & PieceFlag.Station) stations++;
-    if (piece === PieceId.puttingGreen) greens++;
+    if (isGolfHolePiece(piece)) greens++;
   }
   const closed = t.closed[rideId] === 1;
   const course = rideCourse(world, rideId);

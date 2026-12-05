@@ -12,6 +12,7 @@ import { countSceneryNear } from './track-elements';
 import { calculateTrackedRideRatings } from './vehicle-ratings';
 import { TILE_SHIFT, Z_STEP } from '../core/constants';
 import { setRideRatings, VehicleState } from './vehicle-store';
+import { golfDwellTicks, golfPuttsForHole } from './golf-putting';
 import {
   shuttleMirrorQ8,
   syncVehicleTracks,
@@ -203,7 +204,7 @@ function driveSpeed(
   arriving: boolean,
 ): number {
   if (track.driveSpeedQ8 && !arriving) {
-    if (flags & VehicleSegmentFlag.Putting) return 128;
+    if (flags & VehicleSegmentFlag.Putting) return track.golfHoles.length > 0 ? 480 : 128;
     if (!(flags & (VehicleSegmentFlag.Brake | VehicleSegmentFlag.Block))) return track.driveSpeedQ8;
   }
   return controlSpeed(flags, speed, timeQ8, arriving);
@@ -651,6 +652,38 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       const end = track.holdEndsQ8[i];
       if (end < position || (end === position && released)) continue;
       if (stop < 0 || end < stop) stop = end;
+      break;
+    }
+  }
+  if (!arriving && track.golfHoles.length > 0 && (testing || cols.passengers[slot] > 0)) {
+    let atHole = -1;
+    for (let i = 0; i < track.golfHoles.length; i++) {
+      if (track.golfHoles[i]!.teePosQ8 === position) {
+        atHole = i;
+        break;
+      }
+    }
+    let released = false;
+    if (atHole < 0) {
+      cols.holdTicks[slot] = 0;
+    } else {
+      const hole = track.golfHoles[atHole]!;
+      const putts = golfPuttsForHole(
+        track.rideId,
+        world.vehicles.slotToId[slot],
+        cols.completedCircuits[slot],
+        hole.holeIndex,
+      );
+      const dwell = golfDwellTicks(putts);
+      if (speed === 0 && cols.holdTicks[slot] < dwell && ++cols.holdTicks[slot] === dwell) {
+        speed = track.driveSpeedQ8 || OPEN_BLOCK_SPEED_Q8;
+      }
+      released = cols.holdTicks[slot] >= dwell;
+    }
+    for (let i = 0; i < track.golfHoles.length; i++) {
+      const tee = track.golfHoles[i]!.teePosQ8;
+      if (tee < position || (tee === position && released)) continue;
+      if (stop < 0 || tee < stop) stop = tee;
       break;
     }
   }

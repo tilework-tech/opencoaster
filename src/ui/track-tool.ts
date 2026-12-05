@@ -87,6 +87,11 @@ const SELF_ENDING_TURNS: ReadonlySet<TurnKind> = new Set<TurnKind>([
   'heartlineRollRight',
   'onRidePhoto',
   'reverser',
+  'puttingGreen',
+  'golfHoleB',
+  'golfHoleC',
+  'golfHoleD',
+  'golfHoleE',
 ]);
 
 function exitMatches(piece: TrackPieceDef, choice: PieceChoice): boolean {
@@ -183,7 +188,11 @@ export const TURN_LABELS: ReadonlyArray<readonly [TurnKind, string]> = [
   ['station', 'Station'],
   ['straight', 'Straight'],
   ['waterSplashDrop', 'Water splash drop'],
-  ['puttingGreen', 'Putting green'],
+  ['puttingGreen', 'Hole A · Straight'],
+  ['golfHoleB', 'Hole B · Dogleg'],
+  ['golfHoleC', 'Hole C · Hill'],
+  ['golfHoleD', 'Hole D · Windmill'],
+  ['golfHoleE', 'Hole E · Bridge'],
   ['smallLeft', 'Left small'],
   ['mediumLeft', 'Left medium'],
   ['largeLeft', 'Left large'],

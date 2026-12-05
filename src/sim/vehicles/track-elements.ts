@@ -2,6 +2,7 @@ import type { World } from '../core/world';
 import { Z_STEP } from '../core/constants';
 import { ElementType } from '../map/tile-map';
 import { PIECES_BY_ID } from '../track/catalog';
+import { isGolfHolePiece } from '../track/pieces/water-transport';
 import type { TrackPath } from '../track/track-path';
 import { Bank, PieceFlag, Slope } from '../track/track-types';
 import { SCENERY_RADIUS_TILES, SHELTERED_UNIT_WORLD } from './vehicle-ratings';
@@ -38,6 +39,8 @@ export function measureTrackElements(world: World, path: TrackPath): TrackElemen
   let shelteredSections = 0;
   let shelteredRollingPieces = 0;
   let wasSheltered = false;
+  let golfHoles = 0;
+  const golfHoleKinds = new Set<number>();
   const map = world.map;
   const pieceCols = world.track.pieces.cols;
   const segmentCount = path.count - 1;
@@ -45,6 +48,10 @@ export function measureTrackElements(world: World, path: TrackPath): TrackElemen
   for (let piece = 0; piece < pieces; piece++) {
     const slot = world.track.pieces.idToSlot[path.piece[path.pieceStart[piece]]];
     const def = PIECES_BY_ID[pieceCols.pieceType[slot]];
+    if (isGolfHolePiece(def.id)) {
+      golfHoles++;
+      golfHoleKinds.add(def.id);
+    }
     const size = turnElements(def.shape);
     if (isTurn(def.shape)) {
       if (def.entrySlope !== Slope.Flat || def.exitSlope !== Slope.Flat) {
@@ -79,6 +86,8 @@ export function measureTrackElements(world: World, path: TrackPath): TrackElemen
     shelteredLength: Math.trunc(shelteredUnits / SHELTERED_UNIT_WORLD),
     shelteredSections,
     shelteredRollingPieces,
+    golfHoles,
+    golfHoleVariety: golfHoleKinds.size,
   };
 }
 
