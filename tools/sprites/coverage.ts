@@ -36,11 +36,15 @@ import {
   rideSpriteKey,
   rideSpriteName,
   scenerySpriteName,
+  terraceLiftPartSpriteKey,
   terrainCliffSpriteName,
   terrainSpriteName,
   terrainSurfaceSpriteName,
+  towerBaseCellSpriteKey,
+  towerPartSpriteKey,
   LITTER_SPRITE_NAMES,
 } from '../../src/render/world-art';
+import { isDropTowerRide } from '../../src/sim/rides/observation-tower';
 import { trackArtByFamily } from '../../src/render/ride-modules';
 import { transportTrackCells } from '../../src/render/coaster-art';
 import { BALLOON_RAMPS, HELD_PROP_STYLES } from '../../src/render/people-art';
@@ -183,6 +187,11 @@ export function buildArtCoverage(): ArtCoverageRow[] {
           keys.push(
             ...transportTrackCells(piece.id, 0, rotation, transport).map((cell) => cell.key),
           );
+      if (ride.id === RideType.TerraceLift) {
+        for (const part of ['shaft', 'top'] as const)
+          for (let rotation = 0; rotation < 4; rotation++)
+            keys.push(terraceLiftPartSpriteKey(part, 0, rotation));
+      }
       for (let heading = 0; heading < 8; heading++)
         for (let pitch = -2; pitch <= 2; pitch++)
           for (let rotation = 0; rotation < 4; rotation++)
@@ -192,6 +201,13 @@ export function buildArtCoverage(): ArtCoverageRow[] {
       for (const part of ['base', 'shaft', 'top', 'cabin'] as const)
         for (let rotation = 0; rotation < 4; rotation++)
           keys.push(observationTowerPartSpriteKey(part, rotation));
+    } else if (isDropTowerRide(ride.id as RideType)) {
+      for (let rotation = 0; rotation < 4; rotation++) {
+        for (let cell = 0; cell < ride.footprint.length; cell++)
+          keys.push(towerBaseCellSpriteKey(ride.id as RideType, cell, 0, rotation));
+        for (const part of ['shaft', 'top', 'cabin'] as const)
+          keys.push(towerPartSpriteKey(ride.id as RideType, part, rotation, 0));
+      }
     } else if (isSlicedRide(ride.id as RideType))
       keys.push(...flatRideSliceKeys(ride.id as RideType));
     else if (ride.category === 'gentle' || ride.category === 'thrill')

@@ -389,11 +389,13 @@ describe('generated sprite catalogue', () => {
     const targetRides = Object.values(RIDE_CATALOG).filter(
       (ride) =>
         ride.id !== RideType.ObservationTower &&
+        ride.id !== RideType.LaunchedFreefall &&
+        ride.id !== RideType.RotoDrop &&
         ride.id !== RideType.Maze &&
         !ride.usesTrack &&
         (ride.category === 'gentle' || ride.category === 'thrill'),
     );
-    expect(targetRides.length).toBe(19);
+    expect(targetRides.length).toBe(17);
 
     for (const ride of targetRides) {
       for (let view = 0; view < 4; view++) {
@@ -440,6 +442,34 @@ describe('generated sprite catalogue', () => {
       }
     expect(sprites.has('rides/flat/observation-tower/view-0/cell-0')).toBe(false);
     expect(sprites.has('rides/flat/observation-tower/preview/view-0')).toBe(false);
+  });
+
+  it('generates Launched Freefall and Roto-Drop from modular 3x3 base cells, shaft, crown top, and animated cabin', () => {
+    for (const [slug, cabinFrames] of [
+      ['launched-freefall', 2],
+      ['roto-drop', 9],
+    ] as const) {
+      for (let view = 0; view < 4; view++) {
+        for (let cell = 0; cell < 9; cell++) {
+          const baseKey = `rides/flat/${slug}/parts/base/view-${view}/cell-${cell}`;
+          const baseSprite = sprites.get(baseKey);
+          expect(baseSprite, baseKey).toBeDefined();
+          expect(baseSprite!.frames).toHaveLength(1);
+        }
+        expect(sprites.get(`rides/flat/${slug}/parts/shaft/view-${view}`)?.frames).toHaveLength(1);
+        expect(sprites.get(`rides/flat/${slug}/parts/top/view-${view}`)?.frames).toHaveLength(3);
+        expect(sprites.get(`rides/flat/${slug}/parts/cabin/view-${view}`)?.frames).toHaveLength(
+          cabinFrames,
+        );
+      }
+      expect(sprites.has(`rides/flat/${slug}/view-0/cell-0`)).toBe(false);
+      expect(sprites.has(`rides/flat/${slug}/preview/view-0`)).toBe(false);
+    }
+    for (let view = 0; view < 4; view++) {
+      expect(sprites.get(`track/terrace-lift/liftPlatform/view-${view}/cell-0`)).toBeDefined();
+      expect(sprites.get(`track/terrace-lift/liftShaft/view-${view}`)).toBeDefined();
+      expect(sprites.get(`track/terrace-lift/liftTop/view-${view}`)).toBeDefined();
+    }
   });
 
   it('draws flat rides across their whole footprint', () => {

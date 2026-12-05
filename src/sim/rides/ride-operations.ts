@@ -2,7 +2,12 @@ import { initMazeLayout, refreshMaze, syncMazePerimeter } from './maze';
 import type { World } from '../core/world';
 import { stationSyncExcitement } from './station-sync';
 import { Surface } from '../map/tile-map';
-import { maxCarsForRide, maxTrainsForRide, RIDERS_PER_CAR } from '../vehicles/ride-trains';
+import {
+  maxCarsForRide,
+  maxTrainsForRide,
+  removeRideTrains,
+  RIDERS_PER_CAR,
+} from '../vehicles/ride-trains';
 import { LOAD_TARGET_THRESHOLD, LoadTarget } from './ride-modes';
 import { RideMode } from './ride-modes';
 import { rideMusicEffect } from './ride-music';
@@ -24,20 +29,24 @@ import { shopItemDef } from './shop-items';
 import { RideResult } from './ride-results';
 import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
-import { Z_STEP } from '../core/constants';
+import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import {
   firstOccupancyBlocker,
   ridePlacementOccupancies,
   worldOccupancies,
 } from '../map/occupancy';
+import { exceedsHeightCap } from '../scenario/restrictions';
+import { liftExitPath } from './special-courses';
 import {
-  DEFAULT_TOWER_HEIGHT,
   TOWER_LOAD_TICKS,
-  TOWER_SECTION_COST,
-  TOWER_SECTION_REFUND_PERCENT,
   TOWER_UNLOAD_TICKS,
-  isValidObservationTowerHeight,
-  observationTowerRunTicks,
+  defaultRideHeight,
+  isModularTowerRide,
+  isValidRideHeight,
+  isVariableHeightRide,
+  towerHeightRatingDelta,
+  towerRunTicks,
+  variableHeightSpec,
 } from './observation-tower';
 import { RideType as RideTypeId } from './ride-types';
 import {
@@ -130,18 +139,20 @@ export function createRide(
   x: number,
   y: number,
   dir = 0,
-  towerHeight = DEFAULT_TOWER_HEIGHT,
+  towerHeight?: number,
   mazeSize = DEFAULT_MAZE_SIZE,
 ): number {
   const definition = RIDE_CATALOG[type];
   if (!definition || !world.map.inBounds(x, y)) return -1;
   if (type === RideTypeId.Maze && !isValidMazeSize(mazeSize)) return -1;
+  const resolvedHeight = towerHeight ?? defaultRideHeight(type);
+  if (isVariableHeightRide(type) && !isValidRideHeight(type, resolvedHeight)) return -1;
   const slot = world.rides.spawn();
   if (slot < 0) return -1;
 
   const ride = world.rides.cols;
   ride.typeId[slot] = type;
-  ride.towerHeight[slot] = type === RideTypeId.ObservationTower ? towerHeight : 0;
+  ride.towerHeight[slot] = isVariableHeightRide(type) ? resolvedHeight : 0;
   ride.raceLaps[slot] = isGoKartsType(type) ? DEFAULT_RACE_LAPS : 0;
   ride.state[slot] = RideState.Closed;
   ride.phase[slot] = RidePhase.Closed;
@@ -149,15 +160,17 @@ export function createRide(
   ride.rideY[slot] = y;
   ride.dir[slot] = dir & 3;
   ride.capacity[slot] = definition.capacity;
-  const tower = type === RideTypeId.ObservationTower;
-  const loadTicks = tower ? TOWER_LOAD_TICKS : definition.loadTicks;
+  const observation = type === RideTypeId.ObservationTower;
+  const loadTicks = observation ? TOWER_LOAD_TICKS : definition.loadTicks;
+  ride.mode[slot] = definition.modes[0].mode;
   ride.loadTicks[slot] = loadTicks;
-  ride.runTicks[slot] = tower ? observationTowerRunTicks(towerHeight) : definition.runTicks;
-  ride.unloadTicks[slot] = tower ? TOWER_UNLOAD_TICKS : definition.unloadTicks;
+  ride.runTicks[slot] = isModularTowerRide(type)
+    ? towerRunTicks(type, resolvedHeight, ride.mode[slot] as RideMode)
+    : definition.runTicks;
+  ride.unloadTicks[slot] = observation ? TOWER_UNLOAD_TICKS : definition.unloadTicks;
   ride.minWaitTicks[slot] = loadTicks;
   ride.maxWaitTicks[slot] = Math.max(loadTicks, loadTicks * 4);
   ride.loadThreshold[slot] = LOAD_TARGET_THRESHOLD[LoadTarget.Half];
-  ride.mode[slot] = definition.modes[0].mode;
   applyRideModeRatings(world, slot);
   ride.price[slot] = definition.defaultPriceCents;
   if (definition.items && definition.items.length > 1)
@@ -180,7 +193,10 @@ export function createRide(
   return world.rides.slotToId[slot];
 }
 
-/** Changes the real height of a closed Observation Tower, including travel time and clearance. */
+/**
+ * Changes the real height of a closed variable-height tower (Observation Tower, Launched Freefall,
+ * Roto-Drop) or Terrace Lift, including travel time, height-scaled ratings, cost/refund, and clearance.
+ */
 export function setObservationTowerHeight(
   world: World,
   rideId: number,
@@ -189,48 +205,91 @@ export function setObservationTowerHeight(
   if (!world.rides.isAlive(rideId)) return RideResult.NoSuchRide;
   const slot = slotForRide(world, rideId);
   const rides = world.rides.cols;
-  if (rides.typeId[slot] !== RideTypeId.ObservationTower) return RideResult.NotTrackRide;
-  if (!isValidObservationTowerHeight(height)) return RideResult.Blocked;
+  const type = rides.typeId[slot] as RideType;
+  const spec = variableHeightSpec(type);
+  if (!spec) return RideResult.NotTrackRide;
+  if (!isValidRideHeight(type, height)) return RideResult.Blocked;
   if (rides.state[slot] !== RideState.Closed || rides.phase[slot] !== RidePhase.Closed)
     return RideResult.Busy;
-  const x = rides.rideX[slot];
-  const y = rides.rideY[slot];
-  if (!world.map.inBounds(x, y)) return RideResult.OutOfBounds;
-  const tile = world.map.index(x, y);
-  if (!world.map.canBuild(tile)) return RideResult.NotOwned;
 
-  const base =
-    rideBaseLevel(world.map, RIDE_CATALOG[RideTypeId.ObservationTower], x, y, rides.dir[slot]) *
-    Z_STEP;
-  const candidates = ridePlacementOccupancies(
-    RideTypeId.ObservationTower,
-    x,
-    y,
-    rides.dir[slot],
-    base,
-    height,
-  );
-  if (height > rides.towerHeight[slot] && occupanciesAboveCap(world, candidates))
-    return RideResult.HeightLimit;
-  const currentRideName = `${RIDE_CATALOG[RideTypeId.ObservationTower].name} ${rideId + 1}`;
-  const existing = worldOccupancies(world).filter((volume) => volume.name !== currentRideName);
-  if (firstOccupancyBlocker(candidates, existing)) return RideResult.Blocked;
+  const def = RIDE_CATALOG[type];
+  const currentHeight = rides.towerHeight[slot] || spec.defaultHeight;
+  const currentRideName = `${def.name} ${rideId + 1}`;
 
-  const delta = height - rides.towerHeight[slot];
-  const amount = Math.abs(delta) * TOWER_SECTION_COST;
+  if (type === RideTypeId.TerraceLift) {
+    const head = world.track.head[rideId];
+    if (head >= 0) {
+      const pieceSlot = world.track.pieces.idToSlot[head];
+      const px = world.track.pieces.cols.x[pieceSlot];
+      const py = world.track.pieces.cols.y[pieceSlot];
+      const pz = world.track.pieces.cols.z[pieceSlot];
+      if (!world.map.inBounds(px, py)) return RideResult.OutOfBounds;
+      const tile = world.map.index(px, py);
+      if (!world.map.canBuild(tile)) return RideResult.NotOwned;
+      const base = pz * TRACK_Z_STEP;
+      const maxLevel = def.trackRules?.maxLevel ?? 64;
+      if (height > currentHeight) {
+        if (base + height * Z_STEP > maxLevel * Z_STEP) return RideResult.HeightLimit;
+        if (exceedsHeightCap(world, tile, base + height * Z_STEP)) return RideResult.HeightLimit;
+      }
+      const candidates = [
+        {
+          tileX: px,
+          tileY: py,
+          base,
+          clearance: base + (height + 1) * Z_STEP,
+          kind: 'station' as const,
+          name: currentRideName,
+        },
+      ];
+      const existing = worldOccupancies(world).filter((volume) => volume.name !== currentRideName);
+      if (firstOccupancyBlocker(candidates, existing)) return RideResult.Blocked;
+    } else {
+      const x = rides.rideX[slot];
+      const y = rides.rideY[slot];
+      if (!world.map.inBounds(x, y)) return RideResult.OutOfBounds;
+      if (!world.map.canBuild(world.map.index(x, y))) return RideResult.NotOwned;
+    }
+  } else {
+    const x = rides.rideX[slot];
+    const y = rides.rideY[slot];
+    if (!world.map.inBounds(x, y)) return RideResult.OutOfBounds;
+    const tile = world.map.index(x, y);
+    if (!world.map.canBuild(tile)) return RideResult.NotOwned;
+
+    const base = rideBaseLevel(world.map, def, x, y, rides.dir[slot]) * Z_STEP;
+    const candidates = ridePlacementOccupancies(type, x, y, rides.dir[slot], base, height);
+    if (height > currentHeight && occupanciesAboveCap(world, candidates))
+      return RideResult.HeightLimit;
+    const existing = worldOccupancies(world).filter((volume) => volume.name !== currentRideName);
+    if (firstOccupancyBlocker(candidates, existing)) return RideResult.Blocked;
+  }
+
+  const delta = height - currentHeight;
+  const amount = Math.abs(delta) * spec.sectionCost;
   if (delta > 0 && world.economy.cash < amount) return RideResult.InsufficientFunds;
   if (delta > 0) charge(world, LedgerCategory.RideConstruction, amount);
   else if (delta < 0)
-    earn(
-      world,
-      LedgerCategory.RideConstruction,
-      Math.floor((amount * TOWER_SECTION_REFUND_PERCENT) / 100),
-    );
+    earn(world, LedgerCategory.RideConstruction, Math.floor((amount * spec.refundPercent) / 100));
   rides.towerHeight[slot] = height;
-  rides.runTicks[slot] = observationTowerRunTicks(height);
-  rides.phaseTicks[slot] = 0;
+  if (type === RideTypeId.TerraceLift) {
+    if (delta !== 0) {
+      world.track.version[rideId]++;
+      rides.tested[slot] = 0;
+      removeRideTrains(world, rideId);
+      if (rides.exitPlaced[slot] && liftExitPath(world, rideId, slot) < 0) {
+        rides.exitPlaced[slot] = 0;
+      }
+    }
+  } else {
+    rides.runTicks[slot] = towerRunTicks(type, height, rides.mode[slot] as RideMode);
+    rides.phaseTicks[slot] = 0;
+    applyRideModeRatings(world, slot);
+  }
   return RideResult.Ok;
 }
+
+export const setTowerHeight = setObservationTowerHeight;
 
 export function placeRideEntranceExit(
   world: World,
@@ -719,15 +778,22 @@ export function updateRideAge(world: World): void {
   }
 }
 
-/** Recomputes a flat ride's stored ratings from its type's base ratings and its current mode. */
+/** Recomputes a flat ride's stored ratings from its type's base ratings, mode, and tower height. */
 export function applyRideModeRatings(world: World, slot: number): void {
   const ride = world.rides.cols;
   const definition = RIDE_CATALOG[ride.typeId[slot] as RideType];
   const mode =
     definition.modes.find((entry) => entry.mode === ride.mode[slot]) ?? definition.modes[0];
-  ride.excitement[slot] = Math.max(0, definition.baseExcitement + mode.excitement);
-  ride.intensity[slot] = Math.max(0, definition.baseIntensity + mode.intensity);
-  ride.nausea[slot] = Math.max(0, definition.baseNausea + mode.nausea);
+  const heightDelta = towerHeightRatingDelta(definition.id, ride.towerHeight[slot]);
+  ride.excitement[slot] = Math.max(
+    0,
+    definition.baseExcitement + mode.excitement + heightDelta.excitement,
+  );
+  ride.intensity[slot] = Math.max(
+    0,
+    definition.baseIntensity + mode.intensity + heightDelta.intensity,
+  );
+  ride.nausea[slot] = Math.max(0, definition.baseNausea + mode.nausea + heightDelta.nausea);
   if (definition.id === RideTypeId.Maze) refreshMaze(world, slot);
 }
 
@@ -779,7 +845,16 @@ export function setRideMode(world: World, rideId: number, mode: RideMode): boole
     return false;
   }
   ride.mode[slot] = mode;
-  if (!definition.usesTrack) applyRideModeRatings(world, slot);
+  if (!definition.usesTrack) {
+    if (isModularTowerRide(definition.id)) {
+      ride.runTicks[slot] = towerRunTicks(
+        definition.id,
+        ride.towerHeight[slot] || defaultRideHeight(definition.id),
+        mode,
+      );
+    }
+    applyRideModeRatings(world, slot);
+  }
   return true;
 }
 

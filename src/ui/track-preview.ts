@@ -15,13 +15,19 @@ import {
   rideHutSpriteKey,
   rideSpriteKey,
   observationTowerPartSpriteKey,
+  terraceLiftPartSpriteKey,
+  towerBaseCellSpriteKey,
+  towerPartSpriteKey,
 } from '../render/world-art';
 import {
-  DEFAULT_TOWER_HEIGHT,
-  TOWER_CABIN_REST_LEVEL,
-  observationTowerParts,
+  defaultRideHeight,
+  isModularTowerRide,
+  towerParts,
+  towerRestLevel,
 } from '../sim/rides/observation-tower';
 import type { ObservationTowerPart } from '../sim/rides/observation-tower';
+import { LIFT_RISE_LEVELS } from '../sim/track/pieces/water-transport';
+import { PieceId } from '../sim/track/catalog';
 import { isSlicedRide } from '../render/ride-scene';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { trackPreviewSprites } from './track-preview-art';
@@ -60,23 +66,60 @@ export function rideGhostSprites(
   const inside = (x: number, y: number): boolean =>
     x >= 0 && y >= 0 && x < map.width && y < map.height;
   if (isSlicedRide(ghost.type)) {
-    if (ghost.type === RideType.ObservationTower) {
-      const height = ghost.towerHeight ?? DEFAULT_TOWER_HEIGHT;
-      const parts: Array<[ObservationTowerPart, number]> = [
-        ...observationTowerParts(height).map(({ part, level }): [ObservationTowerPart, number] => [
-          part,
-          ghost.baseLevel + level,
-        ]),
-        ['cabin', ghost.baseLevel + TOWER_CABIN_REST_LEVEL],
-      ];
-      return parts.map(([part, level]) => ({
-        x: ghost.x,
-        y: ghost.y,
-        level,
-        sprite: observationTowerPartSpriteKey(part, rotation),
-        kind: 'ride',
-        tone,
-      }));
+    if (isModularTowerRide(ghost.type)) {
+      const height = ghost.towerHeight ?? defaultRideHeight(ghost.type);
+      const rest = towerRestLevel(ghost.type);
+      if (ghost.type === RideType.ObservationTower) {
+        const parts: Array<[ObservationTowerPart, number]> = [
+          ...towerParts(ghost.type, height).map(
+            ({ part, level }): [ObservationTowerPart, number] => [part, ghost.baseLevel + level],
+          ),
+          ['cabin', ghost.baseLevel + rest],
+        ];
+        return parts.map(([part, level]) => ({
+          x: ghost.x,
+          y: ghost.y,
+          level,
+          sprite: observationTowerPartSpriteKey(part, rotation),
+          kind: 'ride',
+          tone,
+        }));
+      }
+      const tiles = rideFootprintTiles(def, ghost.x, ghost.y, ghost.dir);
+      const ghosts: SpriteGhost[] = [];
+      tiles.forEach(([x, y], cell) => {
+        if (!inside(x, y)) return;
+        ghosts.push({
+          x,
+          y,
+          level: ghost.baseLevel,
+          sprite: towerBaseCellSpriteKey(ghost.type, cell, ghost.dir, rotation),
+          kind: 'ride',
+          tone,
+        });
+      });
+      if (inside(ghost.x, ghost.y)) {
+        for (const { part, level } of towerParts(ghost.type, height)) {
+          if (part === 'base') continue;
+          ghosts.push({
+            x: ghost.x,
+            y: ghost.y,
+            level: ghost.baseLevel + level,
+            sprite: towerPartSpriteKey(ghost.type, part, rotation, ghost.dir),
+            kind: 'ride',
+            tone,
+          });
+        }
+        ghosts.push({
+          x: ghost.x,
+          y: ghost.y,
+          level: ghost.baseLevel + rest,
+          sprite: towerPartSpriteKey(ghost.type, 'cabin', rotation, ghost.dir),
+          kind: 'ride',
+          tone,
+        });
+      }
+      return ghosts;
     }
     const tiles = rideFootprintTiles(def, ghost.x, ghost.y, ghost.dir, ghost.mazeSize);
     const ghosts: SpriteGhost[] = [];
@@ -236,6 +279,35 @@ export class TrackPreviewOverlay {
         ctx.scale(camera.zoom * 0.75, camera.zoom * 0.75);
         drawAnchoredSprite(ctx, this.atlas, cell.key, 0, 0);
         ctx.restore();
+      }
+      if (ghost.rideType === RideType.TerraceLift && ghost.piece.id === PieceId.liftPlatform) {
+        const rise = ghost.liftRise ?? LIFT_RISE_LEVELS;
+        const liftParts: Array<{ key: string; levelZ: number }> = [];
+        const shaftKey = terraceLiftPartSpriteKey('shaft', ghost.placement.dir, camera.rotation);
+        for (let l = 0; l < rise; l++) liftParts.push({ key: shaftKey, levelZ: z + l * Z_STEP });
+        liftParts.push({
+          key: terraceLiftPartSpriteKey('top', ghost.placement.dir, camera.rotation),
+          levelZ: z + rise * Z_STEP,
+        });
+        for (const part of liftParts) {
+          project(
+            ghost.placement.x * TILE_UNITS + TILE_UNITS / 2,
+            ghost.placement.y * TILE_UNITS + TILE_UNITS / 2,
+            part.levelZ,
+            map.width,
+            map.height,
+            camera.rotation,
+            this.corner,
+          );
+          ctx.save();
+          ctx.translate(
+            viewport.width / 2 + (this.corner[0] - camera.x) * camera.zoom,
+            viewport.height / 2 + (this.corner[1] - camera.y) * camera.zoom,
+          );
+          ctx.scale(camera.zoom * 0.75, camera.zoom * 0.75);
+          drawAnchoredSprite(ctx, this.atlas, part.key, 0, 0);
+          ctx.restore();
+        }
       }
       ctx.globalAlpha = 1;
     }

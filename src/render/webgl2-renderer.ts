@@ -7,7 +7,7 @@ import {
   HABITAT_HEATMAP_LOW,
 } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
-import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
+import { LIFT_RISE_LEVELS } from '../sim/track/pieces/water-transport';
 import { TERRAIN_MATERIALS, terrainMaterial } from '../sim/map/styles';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import {
@@ -3172,10 +3172,11 @@ export class WebGL2Renderer implements Renderer {
         const y = snapshot.rideInfo[o + yField];
         const index = y * map.width + x;
         const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
+        const liftRise = (snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS) * Z_STEP;
         const z =
           type === RideType.TerraceLift
             ? snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
-              (part === 'exit' ? LIFT_RISE_WORLD : 0) +
+              (part === 'exit' ? liftRise : 0) +
               1
             : map.heights[index] * Z_STEP + 1;
         const centerX = x * TILE_UNITS + 128;

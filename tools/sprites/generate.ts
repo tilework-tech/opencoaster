@@ -86,6 +86,7 @@ import {
 } from './models/litter';
 import { TRANSPORT_PIECES, TRANSPORT_STYLES } from './models/transport';
 import { miniGolfBall } from './models/mini-golf';
+import { liftShaftMesh, liftTopMesh } from './models/district-attractions';
 import { WATER_CAR_PITCHES } from './models/water-track';
 import { PIECES } from '../../src/sim/track/catalog';
 import { PieceFlag } from '../../src/sim/track/track-types';
@@ -748,6 +749,24 @@ export function transportSprites(): SpriteDef[] {
   for (const transport of TRANSPORT_STYLES) {
     for (const piece of transport.pieces ?? TRANSPORT_PIECES)
       out.push(...transportTrackCellSprites(transport.style, piece, transport.track(piece)));
+    if (transport.style === 'terrace-lift') {
+      const shaft = liftShaftMesh();
+      const top = liftTopMesh();
+      for (let view = 0; view < 4; view++) {
+        out.push(
+          {
+            key: `track/terrace-lift/liftShaft/view-${view}`,
+            frames: [renderMesh(rotateMesh(shaft, view))],
+            footprint: ONE_TILE,
+          },
+          {
+            key: `track/terrace-lift/liftTop/view-${view}`,
+            frames: [renderMesh(rotateMesh(top, view))],
+            footprint: ONE_TILE,
+          },
+        );
+      }
+    }
     for (const pitch of ['flat', 'up25', 'up60', 'down25', 'down60'] as const)
       for (let heading = 0; heading < 8; heading++)
         for (let variant = 0; variant < (transport.variants ?? 1); variant++)

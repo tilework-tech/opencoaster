@@ -8,7 +8,11 @@ import { project } from './projection';
 import type { Rotation } from './projection';
 import { isSlicedRide, RideCellScene } from './ride-scene';
 import { rideCellSpriteKey } from './world-art';
-import { observationTowerParts } from '../sim/rides/observation-tower';
+import {
+  isModularTowerRide,
+  observationTowerParts,
+  towerParts,
+} from '../sim/rides/observation-tower';
 import type { MapData } from './renderer';
 
 const SIZE = 30;
@@ -63,7 +67,7 @@ describe('RideCellScene', () => {
     const scene = new RideCellScene();
     const m = map();
     const flatRides = Object.values(RIDE_CATALOG).filter(
-      (definition) => isSlicedRide(definition.id) && definition.id !== RideType.ObservationTower,
+      (definition) => isSlicedRide(definition.id) && !isModularTowerRide(definition.id),
     );
 
     expect(flatRides.length).toBeGreaterThan(0);
@@ -183,4 +187,44 @@ describe('RideCellScene', () => {
       }
     }
   });
+
+  it.each([RideType.LaunchedFreefall, RideType.RotoDrop])(
+    'renders modular 3x3 base cells, repeatable shafts, crown top, and animated cabin for %i',
+    (type) => {
+      const scene = new RideCellScene();
+      const m = map();
+      for (const towerHeight of [8, 14, 28]) {
+        scene.build(
+          snapshotWith([
+            {
+              type,
+              x: 12,
+              y: 14,
+              dir: 1,
+              base: 3,
+              towerHeight,
+              phase: 2,
+              towerCabinMilli: 6_500,
+            },
+          ]),
+          m,
+          2,
+        );
+        const items = scene.items.slice(0, scene.length);
+        const baseCells = items.filter(({ key }) => key.includes('/parts/base/'));
+        const shafts = items.filter(({ key }) => key.includes('/parts/shaft/'));
+        const tops = items.filter(({ key }) => key.includes('/parts/top/'));
+        const cabins = items.filter(({ key }) => key.includes('/parts/cabin/'));
+        expect(baseCells).toHaveLength(9);
+        expect(shafts).toHaveLength(
+          towerParts(type, towerHeight).filter((p) => p.part === 'shaft').length,
+        );
+        expect(tops).toHaveLength(1);
+        expect(tops[0]!.z).toBe((3 + towerHeight - 2) * Z_STEP);
+        expect(cabins).toHaveLength(1);
+        expect(cabins[0]!.z).toBeCloseTo((3 + 6.5) * Z_STEP);
+        scene.reset();
+      }
+    },
+  );
 });

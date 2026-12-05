@@ -7,7 +7,7 @@ import { Surface } from '../map/tile-map';
 import { rotateTile } from '../track/construction';
 import { RideResult } from './ride-results';
 import { DEFAULT_SUPPORT_LEVELS, RIDE_CATALOG } from './ride-types';
-import { DEFAULT_TOWER_HEIGHT, isValidObservationTowerHeight } from './observation-tower';
+import { defaultRideHeight, isValidRideHeight, isVariableHeightRide } from './observation-tower';
 import { RideType } from './ride-types';
 import type { RideTypeDef } from './ride-types';
 import {
@@ -139,14 +139,15 @@ export function validateRidePlacement(
   x: number,
   y: number,
   dir: number,
-  towerHeight = DEFAULT_TOWER_HEIGHT,
+  towerHeight?: number,
   mazeSize = DEFAULT_MAZE_SIZE,
 ): RideResult {
   const def = RIDE_CATALOG[type];
   const map = world.map;
   if (!def || !Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(dir))
     return RideResult.OutOfBounds;
-  if (type === RideType.ObservationTower && !isValidObservationTowerHeight(towerHeight))
+  const resolvedHeight = towerHeight ?? defaultRideHeight(type);
+  if (isVariableHeightRide(type) && !isValidRideHeight(type, resolvedHeight))
     return RideResult.Blocked;
   if (
     type === RideType.Maze &&
@@ -180,7 +181,7 @@ export function validateRidePlacement(
     y,
     dir,
     high * Z_STEP,
-    towerHeight,
+    resolvedHeight,
     mazeSize,
   );
   if (def.category === 'stall' || def.category === 'facility') {

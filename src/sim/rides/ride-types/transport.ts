@@ -86,7 +86,7 @@ export const TRANSPORT_RIDES = {
     4,
     [270, 70, 30],
     { allowedPieces: [PieceId.liftPlatform], driveSpeedQ8: 580, course: 'lift' },
-    40,
+    64,
     {
       modes: [modeDef(RideMode.StationToStation, 'Vertical shuttle')],
       clearance: LIFT_RISE_WORLD + Z_STEP,

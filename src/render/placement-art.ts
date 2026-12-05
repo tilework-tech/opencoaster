@@ -3,9 +3,13 @@ import { PIECES_BY_ID } from '../sim/track/catalog';
 import { aboveHeightCap } from '../sim/scenario/restrictions';
 import { rotateTile } from '../sim/track/construction';
 import { Surface } from '../sim/map/tile-map';
-import { DEFAULT_SUPPORT_LEVELS, RIDE_CATALOG } from '../sim/rides/ride-types';
-import { RideType } from '../sim/rides/ride-types';
-import { DEFAULT_TOWER_HEIGHT, TOWER_SECTION_COST } from '../sim/rides/observation-tower';
+import { DEFAULT_SUPPORT_LEVELS, RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import {
+  defaultRideHeight,
+  isModularTowerRide,
+  isVariableHeightRide,
+  variableHeightRideCost,
+} from '../sim/rides/observation-tower';
 import { occupancyConflict, ridePlacementOccupancies } from '../sim/map/occupancy';
 import { rideFootprintContains, rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
@@ -43,15 +47,14 @@ export function ridePlacementValid(
   dir: number,
   map: MapData,
   snapshot: Snapshot,
-  towerHeight = DEFAULT_TOWER_HEIGHT,
+  towerHeight?: number,
   mazeSize = 0,
 ): boolean {
   const definition = RIDE_CATALOG[type];
-  const cost =
-    (definition?.cost ?? 0) +
-    (type === RideType.ObservationTower
-      ? (towerHeight - DEFAULT_TOWER_HEIGHT) * TOWER_SECTION_COST
-      : 0);
+  const resolvedHeight = towerHeight ?? defaultRideHeight(type);
+  const cost = isVariableHeightRide(type)
+    ? variableHeightRideCost(type, definition?.cost ?? 0, resolvedHeight)
+    : (definition?.cost ?? 0);
   if (!definition || snapshot.park.cash < cost) return false;
 
   const tiles = rideFootprintTiles(definition, x, y, dir, mazeSize);
@@ -74,11 +77,19 @@ export function ridePlacementValid(
   }
   if (high - low > (definition.supportLevels ?? DEFAULT_SUPPORT_LEVELS)) return false;
 
-  const occupied = ridePlacementOccupancies(type, x, y, dir, high * Z_STEP, towerHeight, mazeSize);
+  const occupied = ridePlacementOccupancies(
+    type,
+    x,
+    y,
+    dir,
+    high * Z_STEP,
+    resolvedHeight,
+    mazeSize,
+  );
   const cap = snapshot.scenario.restrictions.maxConstructionHeight;
   if (occupied.some((v) => aboveHeightCap(cap, map, v.tileY * map.width + v.tileX, v.clearance)))
     return false;
-  if (type === RideType.ObservationTower) {
+  if (isModularTowerRide(type)) {
     if (
       occupied.some((candidate) =>
         snapshot.occupancies.some((existing) => occupancyConflict(candidate, existing)),

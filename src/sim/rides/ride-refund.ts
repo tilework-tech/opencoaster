@@ -1,7 +1,11 @@
 import type { World } from '../core/world';
 import { PIECES_BY_ID } from '../track/catalog';
 import { RIDE_CATALOG, RideType } from './ride-types';
-import { observationTowerCost } from './observation-tower';
+import {
+  defaultRideHeight,
+  isVariableHeightRide,
+  variableHeightRideCost,
+} from './observation-tower';
 import { MAZE_TILE_COST_CENTS } from './maze-store';
 import { DEFAULT_MAZE_SIZE, isValidMazeSize } from './maze-size';
 
@@ -9,10 +13,13 @@ export function rideConstructionCost(world: World, rideId: number): number {
   if (!world.rides.isAlive(rideId)) return 0;
   const rideSlot = world.rides.idToSlot[rideId];
   const rideType = world.rides.cols.typeId[rideSlot] as RideType;
-  let cost =
-    rideType === RideType.ObservationTower
-      ? observationTowerCost(RIDE_CATALOG[rideType].cost, world.rides.cols.towerHeight[rideSlot])
-      : (RIDE_CATALOG[rideType]?.cost ?? 0);
+  let cost = isVariableHeightRide(rideType)
+    ? variableHeightRideCost(
+        rideType,
+        RIDE_CATALOG[rideType].cost,
+        world.rides.cols.towerHeight[rideSlot] || defaultRideHeight(rideType),
+      )
+    : (RIDE_CATALOG[rideType]?.cost ?? 0);
   if (rideType === RideType.Maze) {
     const layout = world.mazes.get(rideId);
     if (layout) {

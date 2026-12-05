@@ -24,13 +24,18 @@ import {
   rideSpriteFrame,
   rideSpriteKey,
   observationTowerPartSpriteKey,
+  terraceLiftPartSpriteKey,
+  towerBaseCellSpriteKey,
+  towerPartSpriteKey,
 } from '../render/world-art';
 import {
-  DEFAULT_TOWER_HEIGHT,
-  TOWER_CABIN_REST_LEVEL,
-  observationTowerParts,
+  defaultRideHeight,
+  isModularTowerRide,
+  towerParts,
+  towerRestLevel,
 } from '../sim/rides/observation-tower';
 import type { ObservationTowerPart } from '../sim/rides/observation-tower';
+import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 
 /** Largest magnification of a preview, in CSS pixels per sprite pixel. */
 export const PREVIEW_MAX_SCALE = 3;
@@ -285,8 +290,48 @@ function trackLoopItems(req: RidePreviewRequest): PreviewItem[] {
   }
   const course = RIDE_CATALOG[req.type].trackRules?.course;
   if (course === 'lift' || course === 'hire') {
-    const level = course === 'lift' ? LIFT_RISE_LEVELS / 2 : 0;
-    const [x, y] = projectPoint(LOOP_ORIGIN.x + 0.5, LOOP_ORIGIN.y + 0.5, level, req.rotation);
+    if (course === 'lift') {
+      const rise = req.towerHeight ?? LIFT_RISE_LEVELS;
+      const shaftKey = terraceLiftPartSpriteKey('shaft', 0, req.rotation);
+      const topKey = terraceLiftPartSpriteKey('top', 0, req.rotation);
+      for (let level = 0; level < rise; level++) {
+        const [sx, sy] = projectPoint(
+          LOOP_ORIGIN.x + 0.5,
+          LOOP_ORIGIN.y + 0.5,
+          level,
+          req.rotation,
+        );
+        items.push({
+          key: shaftKey,
+          x: sx,
+          y: sy,
+          order: 0,
+          depth: depthOf(LOOP_ORIGIN.x + 0.5, LOOP_ORIGIN.y + 0.5, req.rotation),
+        });
+      }
+      const [tx, ty] = projectPoint(LOOP_ORIGIN.x + 0.5, LOOP_ORIGIN.y + 0.5, rise, req.rotation);
+      items.push({
+        key: topKey,
+        x: tx,
+        y: ty,
+        order: 0,
+        depth: depthOf(LOOP_ORIGIN.x + 0.5, LOOP_ORIGIN.y + 0.5, req.rotation),
+      });
+      const [cx, cy] = projectPoint(
+        LOOP_ORIGIN.x + 0.5,
+        LOOP_ORIGIN.y + 0.5,
+        rise / 2,
+        req.rotation,
+      );
+      items.push({
+        key: transportCarSpriteKey(transport!, 0, 0, req.rotation),
+        x: cx,
+        y: cy,
+        order: 1,
+      });
+      return items;
+    }
+    const [x, y] = projectPoint(LOOP_ORIGIN.x + 0.5, LOOP_ORIGIN.y + 0.5, 0, req.rotation);
     items.push({ key: transportCarSpriteKey(transport!, 0, 0, req.rotation), x, y, order: 1 });
     return items;
   }
@@ -321,21 +366,60 @@ export function ridePreviewItems(req: RidePreviewRequest): PreviewItem[] {
       (a, b) => a.order - b.order || (a.depth ?? 0) - (b.depth ?? 0) || a.y - b.y || a.x - b.x,
     );
   }
-  if (req.type === RideType.ObservationTower) {
-    const height = req.towerHeight ?? DEFAULT_TOWER_HEIGHT;
-    const parts: Array<[ObservationTowerPart, number]> = [
-      ...observationTowerParts(height).map(({ part, level }): [ObservationTowerPart, number] => [
-        part,
-        level,
-      ]),
-      ['cabin', req.towerCabinLevel ?? TOWER_CABIN_REST_LEVEL],
+  if (isModularTowerRide(req.type)) {
+    const height = req.towerHeight ?? defaultRideHeight(req.type);
+    const cabinLevel = req.towerCabinLevel ?? towerRestLevel(req.type);
+    if (req.type === RideType.ObservationTower) {
+      const parts: Array<[ObservationTowerPart, number]> = [
+        ...towerParts(req.type, height).map(({ part, level }): [ObservationTowerPart, number] => [
+          part,
+          level,
+        ]),
+        ['cabin', cabinLevel],
+      ];
+      return parts.map(([part, level], order) => ({
+        key: observationTowerPartSpriteKey(part, req.rotation),
+        x: 0,
+        y: -level * Z_PIXELS,
+        order,
+      }));
+    }
+    const [originX, originY] = projectPoint(
+      LOOP_ORIGIN.x + 0.5,
+      LOOP_ORIGIN.y + 0.5,
+      0,
+      req.rotation,
+    );
+    const tiles = rideFootprintTiles(def, LOOP_ORIGIN.x, LOOP_ORIGIN.y, req.dir);
+    const baseItems: PreviewItem[] = tiles
+      .map(([tx, ty], cell) => {
+        const [px, py] = projectPoint(tx + 0.5, ty + 0.5, 0, req.rotation);
+        return {
+          key: towerBaseCellSpriteKey(req.type, cell, req.dir, req.rotation),
+          x: px - originX,
+          y: py - originY,
+          order: 0,
+          depth: depthOf(tx + 0.5, ty + 0.5, req.rotation),
+        };
+      })
+      .sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0) || a.y - b.y || a.x - b.x);
+    const towerItems: PreviewItem[] = [
+      ...towerParts(req.type, height)
+        .filter(({ part }) => part !== 'base')
+        .map(({ part, level }, index) => ({
+          key: towerPartSpriteKey(req.type, part, req.rotation, req.dir),
+          x: 0,
+          y: -level * Z_PIXELS,
+          order: index + 1,
+        })),
+      {
+        key: towerPartSpriteKey(req.type, 'cabin', req.rotation, req.dir),
+        x: 0,
+        y: -cabinLevel * Z_PIXELS,
+        order: height + 2,
+      },
     ];
-    return parts.map(([part, level], order) => ({
-      key: observationTowerPartSpriteKey(part, req.rotation),
-      x: 0,
-      y: -level * Z_PIXELS,
-      order,
-    }));
+    return [...baseItems, ...towerItems];
   }
   if (isSlicedRide(req.type))
     return [{ key: ridePreviewSpriteKey(req.type, req.dir, req.rotation), x: 0, y: 0, order: 0 }];
