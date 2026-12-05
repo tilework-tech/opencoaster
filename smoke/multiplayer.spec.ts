@@ -48,7 +48,15 @@ test('four players share paid construction and a returning player gets the lates
     const hostRoom = host.getByRole('dialog', { name: 'Multiplayer' });
     await hostRoom.getByRole('button', { name: 'Host game' }).click();
 
+    const expandManual = async (dialog: ReturnType<Page['getByRole']>) => {
+      const details = dialog.locator('details.mp-manual').filter({ visible: true });
+      if ((await details.getAttribute('open')) === null) {
+        await details.locator('summary').click();
+      }
+    };
+
     const connect = async (guest: Page) => {
+      await expandManual(hostRoom);
       await hostRoom.getByRole('button', { name: 'Generate invite' }).click();
       await expect(hostRoom.getByLabel('Invite code').filter({ visible: true })).toHaveValue(
         /.{100,}/,
@@ -61,6 +69,7 @@ test('four players share paid construction and a returning player gets the lates
       await guest.getByRole('button', { name: 'Multiplayer' }).click();
       const dialog = guest.getByRole('dialog', { name: 'Multiplayer' });
       await dialog.getByRole('button', { name: 'Join game' }).click();
+      await expandManual(dialog);
       await dialog.getByLabel('Invite code').filter({ visible: true }).fill(invite);
       await dialog.getByRole('button', { name: 'Generate answer' }).click();
       await expect(dialog.getByLabel('Answer code').filter({ visible: true })).not.toHaveValue('');

@@ -1,36 +1,93 @@
+/* Classic tycoon bevelled Multiplayer modal matching the PR #269 steel-blue window palette. */
 #app .multiplayer-dialog {
-  width: min(440px, calc(100% - 24px));
+  --mp-body: #c4bfa8;
+  --mp-title: #3b5268;
+  --mp-accent: #7da6c8;
+  --mp-rim-light: color-mix(in srgb, var(--mp-body) 42%, #fff9eb);
+  --mp-rim-dark: color-mix(in srgb, var(--mp-title) 70%, #15120e);
+  --mp-well: color-mix(in srgb, var(--mp-body) 56%, #f8f4e6);
+  --mp-well-deep: #24313d;
+  --mp-btn-top: color-mix(in srgb, var(--mp-body) 54%, #fff8e6);
+  --mp-btn-face: color-mix(in srgb, var(--mp-body) 80%, var(--mp-title));
+  --mp-btn-bottom: color-mix(in srgb, var(--mp-body) 66%, var(--mp-title));
+  --mp-btn-light: color-mix(in srgb, var(--mp-body) 34%, white);
+  --mp-btn-dark: color-mix(in srgb, var(--mp-title) 68%, #221c16);
+
+  width: min(400px, calc(100% - 20px));
   max-height: calc(100dvh - 24px);
   box-sizing: border-box;
   overflow: auto;
   padding: 0;
-  border: 2px solid;
-  border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
-  background: #c8c4b2;
+  border: 1px solid var(--mp-rim-dark);
+  background: var(--mp-body);
   color: var(--ink);
-  box-shadow: 3px 4px 0 #0008;
+  box-shadow:
+    inset 1px 1px var(--mp-rim-light),
+    inset -1px -1px var(--mp-btn-dark),
+    3px 4px 0 #14110c99;
   font:
-    14px/1.4 Arial,
+    12px/1.35 system-ui,
+    -apple-system,
     sans-serif;
 }
 
 #app .multiplayer-dialog::backdrop {
-  background: #171a15b8;
+  background: #14181cb0;
+}
+
+#app .multiplayer-dialog .mp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--mp-rim-dark);
+  background: linear-gradient(180deg, #5d7894 0%, #3b5268 58%, #2e4255 100%);
+  box-shadow: inset 0 1px #9ab6d166;
 }
 
 #app .multiplayer-dialog h2 {
   margin: 0;
-  padding: 8px 12px;
-  border-bottom: 2px solid var(--bevel-dark);
-  background: linear-gradient(#7489a2, #465a72);
-  color: white;
-  font-size: 18px;
-  text-shadow: 1px 1px #223;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fffaf0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 1px 1px #17202a;
+}
+
+#app .multiplayer-dialog .mp-header-badge {
+  padding: 1px 6px;
+  border: 1px solid #1c2833;
+  background: #233240;
+  color: #d7e2ec;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 1px 1px #0f161d80;
+}
+
+#app .multiplayer-dialog .mp-header-badge[data-state='ok'] {
+  background: #22442c;
+  color: #c8f7d2;
+}
+
+#app .multiplayer-dialog .mp-header-badge[data-state='warn'] {
+  background: #4e3b18;
+  color: #ffe4a3;
+}
+
+#app .multiplayer-dialog .mp-header-badge[data-state='bad'] {
+  background: #552323;
+  color: #ffd0d0;
 }
 
 #app .multiplayer-dialog .mp-body,
 #app .multiplayer-dialog .mp-section,
-#app .multiplayer-dialog .mp-code-field {
+#app .multiplayer-dialog .mp-code-field,
+#app .multiplayer-dialog .mp-manual-body {
   display: grid;
   gap: 8px;
 }
@@ -40,55 +97,302 @@
   display: none;
 }
 
-#app .multiplayer-dialog .mp-body,
+#app .multiplayer-dialog .mp-body {
+  padding: 10px;
+}
+
 #app .multiplayer-dialog footer {
-  padding: 12px;
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 10px;
+  border-top: 1px solid var(--mp-btn-dark);
+  box-shadow: inset 0 1px var(--mp-rim-light);
 }
 
 #app .multiplayer-dialog p {
   margin: 0;
 }
 
+#app .multiplayer-dialog .mp-lead {
+  color: #2c2820;
+  font-size: 12px;
+}
+
+#app .multiplayer-dialog .mp-action-row,
+#app .multiplayer-dialog .mp-button-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+#app .multiplayer-dialog .mp-room-card {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid;
+  border-color: var(--mp-btn-dark) var(--mp-rim-light) var(--mp-rim-light) var(--mp-btn-dark);
+  background: color-mix(in srgb, var(--mp-body) 75%, #ece6d3);
+  box-shadow: inset 1px 1px #00000018;
+}
+
+#app .multiplayer-dialog .mp-room-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#app .multiplayer-dialog .mp-field-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #3a3428;
+}
+
+#app .multiplayer-dialog .mp-relay-status {
+  font-size: 11px;
+  font-weight: 600;
+  color: #4b4435;
+}
+
+#app .multiplayer-dialog .mp-relay-status[data-state='ok'] {
+  color: #1f5c2d;
+}
+
+#app .multiplayer-dialog .mp-relay-status[data-state='warn'] {
+  color: #7c5112;
+}
+
+#app .multiplayer-dialog .mp-room-code {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid #151e26;
+  background: var(--mp-well-deep);
+  color: #fff2b8;
+  font:
+    700 24px/1.1 ui-monospace,
+    'Cascadia Mono',
+    'SFMono-Regular',
+    monospace;
+  letter-spacing: 0.22em;
+  text-align: center;
+  user-select: all;
+  box-shadow:
+    inset 1px 1px 3px #00000080,
+    inset -1px -1px #6a87a338;
+}
+
+#app .multiplayer-dialog .mp-join-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 6px;
+}
+
+#app .multiplayer-dialog .mp-join-label {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #3a3428;
+}
+
+#app .multiplayer-dialog .mp-room-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-color: var(--mp-btn-dark) var(--mp-rim-light) var(--mp-rim-light) var(--mp-btn-dark);
+  background: var(--mp-well);
+  color: #1c1914;
+  font:
+    700 16px/1 ui-monospace,
+    monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: inset 1px 1px #00000022;
+}
+
+#app .multiplayer-dialog .mp-room-input::placeholder {
+  color: #8f8772;
+  font-weight: 500;
+}
+
+#app .multiplayer-dialog .mp-room-input:focus {
+  outline: 2px solid #3b5268;
+  outline-offset: -2px;
+}
+
+#app .multiplayer-dialog .mp-hint {
+  font-size: 11px;
+  color: #4f493b;
+}
+
+#app .multiplayer-dialog .mp-telemetry {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+#app .multiplayer-dialog .mp-metric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 3px 6px;
+  border: 1px solid;
+  border-color: var(--mp-btn-dark) var(--mp-rim-light) var(--mp-rim-light) var(--mp-btn-dark);
+  background: var(--mp-well);
+  font-variant-numeric: tabular-nums;
+}
+
+#app .multiplayer-dialog .mp-metric-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #544d3e;
+}
+
+#app .multiplayer-dialog .mp-metric-val {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1c242c;
+}
+
 #app .multiplayer-dialog .mp-players {
   margin: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--bevel-dark);
-  background: #dedac9;
+  padding: 4px 8px;
+  border: 1px solid;
+  border-color: var(--mp-btn-dark) var(--mp-rim-light) var(--mp-rim-light) var(--mp-btn-dark);
+  background: var(--mp-well);
   list-style: none;
+  font-variant-numeric: tabular-nums;
 }
 
 #app .multiplayer-dialog .mp-players li + li {
-  border-top: 1px solid #aba691;
+  border-top: 1px solid #cbc5b0;
 }
 
-#app .multiplayer-dialog .mp-players li {
-  padding: 4px 0;
+#app .multiplayer-dialog .mp-player-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+
+#app .multiplayer-dialog .mp-led {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid #26231c;
+  box-shadow: inset 1px 1px #ffffff70;
+}
+
+#app .multiplayer-dialog .mp-led-ok {
+  background: #3bc452;
+}
+
+#app .multiplayer-dialog .mp-led-warn {
+  background: #e4a926;
+}
+
+#app .multiplayer-dialog .mp-led-bad {
+  background: #d44242;
+}
+
+#app .multiplayer-dialog .mp-manual {
+  border: 1px solid;
+  border-color: var(--mp-btn-dark) var(--mp-rim-light) var(--mp-rim-light) var(--mp-btn-dark);
+  background: color-mix(in srgb, var(--mp-body) 88%, #1e1b15);
+  padding: 4px 8px;
+}
+
+#app .multiplayer-dialog .mp-manual summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  color: #363026;
+  user-select: none;
+}
+
+#app .multiplayer-dialog .mp-manual-body {
+  padding-top: 8px;
+}
+
+#app .multiplayer-dialog .mp-code-field {
+  font-size: 11px;
+  font-weight: 700;
+  color: #3a3428;
 }
 
 #app .multiplayer-dialog .mp-code-field textarea {
   box-sizing: border-box;
   width: 100%;
-  padding: 6px;
+  padding: 5px;
   resize: vertical;
-  border: 1px solid var(--bevel-dark);
+  border: 1px solid var(--mp-btn-dark);
   background: #f7f4e6;
   color: #221f19;
-  font: 14px/1.3 monospace;
+  font:
+    11px/1.3 ui-monospace,
+    monospace;
   overflow-wrap: anywhere;
 }
 
-#app .multiplayer-dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  border-top: 1px solid var(--bevel-dark);
+#app .multiplayer-dialog .mp-status {
+  padding: 5px 8px;
+  border: 1px solid #594b34;
+  background: #f4edd4;
+  color: #2d2415;
+  font-size: 11px;
+  font-weight: 600;
 }
 
-#app .multiplayer-dialog button {
-  min-height: 32px;
+#app .multiplayer-dialog .ui-button {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid;
+  border-color: var(--mp-btn-light) var(--mp-btn-dark) var(--mp-btn-dark) var(--mp-btn-light);
+  background: linear-gradient(
+    180deg,
+    var(--mp-btn-top) 0%,
+    var(--mp-btn-face) 55%,
+    var(--mp-btn-bottom) 100%
+  );
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: inset 1px 1px #ffffff45;
+}
+
+#app .multiplayer-dialog .ui-button:active:enabled {
+  border-color: var(--mp-btn-dark) var(--mp-btn-light) var(--mp-btn-light) var(--mp-btn-dark);
+  background: linear-gradient(180deg, var(--mp-btn-bottom), var(--mp-btn-top));
+}
+
+#app .multiplayer-dialog .ui-button.mp-primary {
+  border-color: #9ec0df #223548 #223548 #9ec0df;
+  background: linear-gradient(180deg, #6284a6 0%, #456585 55%, #37536e 100%);
+  color: #fffdf5;
+  text-shadow: 0 1px #1a2736;
+}
+
+#app .multiplayer-dialog .ui-button.mp-danger {
+  border-color: #dfada8 #572724 #572724 #dfada8;
+  background: linear-gradient(180deg, #b8665f 0%, #964943 55%, #7e3a35 100%);
+  color: #fff8f6;
+  text-shadow: 0 1px #3d1815;
 }
 
 @media (pointer: coarse) {
-  #app .multiplayer-dialog button {
+  #app .multiplayer-dialog .ui-button {
     min-height: 44px;
+  }
+  #app .multiplayer-dialog .mp-room-input {
+    height: 44px;
   }
 }

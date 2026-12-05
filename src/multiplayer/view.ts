@@ -233,11 +233,31 @@ function isNumberColumn(
   );
 }
 
+function isSnapshotLayer(value: unknown): value is SnapshotLayer {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'count' in value &&
+    'data' in value &&
+    typeof (value as SnapshotLayer).count === 'number' &&
+    (value as SnapshotLayer).data instanceof Int32Array
+  );
+}
+
 function unchanged(before: unknown, after: unknown): boolean {
   if (before === after) return true;
   if (isNumberColumn(before) && isNumberColumn(after)) {
     if (before.length !== after.length) return false;
     for (let i = 0; i < before.length; i++) if (before[i] !== after[i]) return false;
+    return true;
+  }
+  if (isSnapshotLayer(before) && isSnapshotLayer(after)) {
+    if (before.count !== after.count) return false;
+    const len = before.count * SNAPSHOT_STRIDE;
+    const a = before.data;
+    const b = after.data;
+    if (a.length < len || b.length < len) return a.length === b.length;
+    for (let i = 0; i < len; i++) if (a[i] !== b[i]) return false;
     return true;
   }
   return encode(before) === encode(after);
