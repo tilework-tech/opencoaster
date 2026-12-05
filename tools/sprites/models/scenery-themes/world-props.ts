@@ -1,4 +1,4 @@
-import { beam, box, cylinder, quad, rotateY, translateMesh } from '../../mesh';
+import { beam, box, cylinder, rotateY, translateMesh } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 
 export interface ThemeMaterials {
@@ -78,27 +78,6 @@ export const smallProps: Readonly<Record<string, Prop>> = {
     ...box([-0.14, -0.14, 0.42], [0.14, 0.14, 0.75], accent),
     ...cylinder(0, 0, 0.75, 0.96, 0.29, 0.015, 4, primary, { phase: Math.PI / 4 }),
   ],
-  'copper-garden': ({ primary, accent, frame }) => [
-    ...cylinder(0, 0, 0, 0.12, 0.2, 0.16, 6, primary),
-    ...beam([0, 0, 0.1], [0, 0, 0.63], 0.08, frame),
-    ...[
-      [0, 0.37],
-      [0.35, 0.11],
-      [0, -0.37],
-      [-0.35, -0.11],
-    ].flatMap(([y, z]): Mesh =>
-      quad(
-        [
-          [0, 0, 0.62],
-          [0.03, y * 0.66 - 0.08, 0.62 + z],
-          [0.1, y, 0.62 + z],
-          [0.08, y + 0.07, 0.64 + z * 0.4],
-        ],
-        primary,
-      ),
-    ),
-    ...box([-0.08, -0.086, 0.54], [0.12, 0.086, 0.7], accent),
-  ],
   'winter-weir': ({ primary, accent, frame }) => [
     ...box([-0.27, -0.21, 0], [0.26, 0.21, 0.13], frame),
     ...box([-0.068, -0.25, 0.15], [0.068, -0.17, 0.93], frame),
@@ -114,13 +93,6 @@ export const smallProps: Readonly<Record<string, Prop>> = {
     ...cylinder(0.16, 0, 0.69, 0.96, 0.13, 0.1, 8, primary),
     ...beam([-0.03, 0, 0.55], [-0.37, 0, 0.75], 0.15, primary),
     ...box([0.23, -0.047, 0.78], [0.35, 0.047, 0.85], accent),
-  ],
-  'dune-archive': ({ primary, accent, frame }) => [
-    ...box([-0.34, -0.28, 0], [0.34, 0.28, 0.13], frame),
-    ...cylinder(0, 0, 0.13, 0.9, 0.39, 0.25, 4, primary, { phase: Math.PI / 4 }),
-    ...box([0.19, -0.14, 0.33], [0.28, 0.14, 0.72], accent),
-    ...box([0.244, -0.053, 0.39], [0.292, 0.053, 0.655], frame),
-    ...box([-0.19, -0.19, 0.9], [0.19, 0.19, 0.98], accent),
   ],
   'orchard-fair': ({ primary, accent, frame }) => [
     ...box([-0.35, -0.28, 0], [0.35, 0.28, 0.24], frame),
@@ -141,16 +113,6 @@ export const smallProps: Readonly<Record<string, Prop>> = {
         ...cylinder(x, y, z - 0.04, z + 0.07, 0.105, 0.06, 7, accent),
       ];
     }),
-  ],
-  'moonseed-station': ({ primary, accent, frame }) => [
-    ...cylinder(0, 0, 0, 0.22, 0.32, 0.25, 6, primary),
-    ...cylinder(0, 0, 0.22, 0.7, 0.13, 0.18, 6, frame),
-    ...cylinder(0, 0, 0.7, 1, 0.18, 0.055, 6, accent),
-    ...[
-      [0.31, 0],
-      [-0.15, 0.26],
-      [-0.15, -0.26],
-    ].flatMap(([x, y]) => beam([x, y, 0.13], [0, 0, 0.72], 0.065, primary)),
   ],
 };
 

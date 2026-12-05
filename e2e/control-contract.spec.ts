@@ -401,7 +401,7 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       }
       await setSimulationPaused(page, mobile, true);
     } else if (item.label === 'Rotate scenery piece') {
-      await pane.getByRole('combobox', { name: 'Scenery theme' }).selectOption('');
+      await pane.getByRole('button', { name: 'General', exact: true }).click();
       await pane.getByRole('button', { name: 'Fences and walls', exact: true }).click();
       await pane.getByRole('button', { name: 'Wooden fence, $0.60', exact: true }).click();
       // The phone sheet can cover the park. Hide it only while inspecting the preview.

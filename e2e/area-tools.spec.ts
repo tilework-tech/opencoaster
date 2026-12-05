@@ -203,7 +203,7 @@ test('builds an original scenery sign with player text from the theme picker', a
     const cal = await openAreaTool(page, false, 'Clear scenery', 'clear', CLEAR_CENTRE);
     await toolbarAction(page, 'Scenery');
     const scenery = page.getByRole('group', { name: 'Scenery', exact: true });
-    await scenery.getByLabel('Scenery theme').selectOption({ label: 'Sundial Court' });
+    await scenery.getByRole('button', { name: 'Classical', exact: true }).click();
     const wayfinder = scenery.getByRole('button', { name: /Sunstone wayfinder/ });
     await wayfinder.click();
     await expect

@@ -19,7 +19,7 @@ interface ThemePack {
 const packs: readonly ThemePack[] = [
   {
     id: 'fern-observatory',
-    label: 'Fern Observatory',
+    label: 'Jungle',
     firstItem: 1000,
     footprint: [2, 1],
     small: ['Fiddlehead urn', 2, 'Young fronds uncurl from a dark glazed urn.'],
@@ -29,7 +29,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'sundial-court',
-    label: 'Sundial Court',
+    label: 'Classical',
     firstItem: 1100,
     footprint: [2, 2],
     small: ['Hourglass plinth', 2, 'A brass hourglass stands on a rose-coloured column.'],
@@ -39,7 +39,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'amber-quarry',
-    label: 'Amber Quarry',
+    label: 'Prehistoric',
     firstItem: 1200,
     footprint: [2, 1],
     small: ['Amber outcrop', 2, 'Honey-coloured crystals jut from a slab of shale.'],
@@ -49,7 +49,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'glasshouse-row',
-    label: 'Glasshouse Row',
+    label: 'Botanical',
     firstItem: 1300,
     footprint: [2, 2],
     small: ['Propagation bell', 2, 'A blue glass cloche protects a cluster of seedlings.'],
@@ -59,7 +59,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'saltwind-harbor',
-    label: 'Saltwind Harbor',
+    label: 'Pirate',
     firstItem: 1400,
     footprint: [2, 1],
     small: ['Saltwind signal buoy', 2, 'A red cap and white band mark a heavy mooring buoy.'],
@@ -70,7 +70,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'cinderworks',
-    label: 'Cinderworks',
+    label: 'Wild West',
     firstItem: 1500,
     footprint: [2, 2],
     small: ['Slag kettle', 2, 'Warm orange slag glows in the mouth of a cast-iron kettle.'],
@@ -80,7 +80,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'starling-aerodrome',
-    label: 'Starling Aerodrome',
+    label: 'Aviation',
     firstItem: 1600,
     footprint: [2, 1],
     small: ['Starling windsock', 3, 'A striped sock streams from a tall airfield mast.'],
@@ -90,7 +90,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'moss-lanterns',
-    label: 'Moss Lanterns',
+    label: 'Pagoda',
     firstItem: 1700,
     footprint: [2, 2],
     small: ['Foxglow lantern', 2, 'A violet housing shades a glowing honey glass pane.'],
@@ -102,18 +102,22 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'copper-garden',
-    label: 'Copper Garden',
+    label: 'Spooky',
     firstItem: 1800,
     footprint: [2, 2],
-    small: ['Copper pinwheel', 2, 'Four copper petals turn around a bright brass stud.'],
-    large: ['Weatherwheel platform', 4, 'A broad weather wheel stands over a patinated ring.'],
-    wall: ['Patina panel wall', 2, 'Thin green copper sheets sit between orange ribs.'],
-    roof: ['Patina dome roof', 2, 'A rounded crown catches the light across copper seams.'],
+    small: ['Ghost lantern', 2, 'A green spirit glows behind the ribs of an iron lantern.'],
+    large: [
+      'Haunted clock court',
+      4,
+      'A crooked clock and two hooded sentinels guard a cracked court.',
+    ],
+    wall: ['Gothic tracery wall', 2, 'Pointed violet windows break up dark dressed stone.'],
+    roof: ['Gothic spired roof', 2, 'Purple slate climbs to an iron needle and four finials.'],
     roofSymmetric: true,
   },
   {
     id: 'winter-weir',
-    label: 'Winter Weir',
+    label: 'Winter',
     firstItem: 1900,
     footprint: [2, 1],
     small: ['Ice gauge', 2, 'Blue graduations mark the depth on a snow-capped gauge.'],
@@ -123,7 +127,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'juniper-ridge',
-    label: 'Juniper Ridge',
+    label: 'Medieval',
     firstItem: 2000,
     footprint: [2, 2],
     small: ['Juniper rook', 2, 'A bark pedestal carries a carved green hill bird.'],
@@ -134,17 +138,21 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'dune-archive',
-    label: 'Dune Archive',
+    label: 'Egyptian',
     firstItem: 2100,
     footprint: [2, 1],
     small: ['Dune seal', 2, 'A blue inset marks a tapered block of sandstone.'],
-    large: ['Dune archive gate', 4, 'Two battered sandstone towers flank a blue lintel.'],
-    wall: ['Archive relief wall', 3, 'Carved geometric panels alternate with sandy piers.'],
-    roof: ['Archive stepped roof', 2, 'Low terraces stack under a narrow blue crest.'],
+    large: ['Sun Temple Gateway', 4, 'Battered pylons carry a winged sun over an open passage.'],
+    wall: [
+      'Hieroglyphic Wall',
+      3,
+      'Incised birds and reed motifs sit below a blue-and-gold frieze.',
+    ],
+    roof: ['Sandstone Cornice Roof', 2, 'Stepped sandstone trim protects a lapis crest.'],
   },
   {
     id: 'orchard-fair',
-    label: 'Orchard Fair',
+    label: 'Wonderland',
     firstItem: 2200,
     footprint: [2, 1],
     small: ['Orchard fruit crate', 1, 'A slatted crate displays piles of ruby and gold fruit.'],
@@ -158,7 +166,7 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'tideglass-reef',
-    label: 'Tideglass Reef',
+    label: 'Ocean',
     firstItem: 2300,
     footprint: [2, 2],
     small: ['Tideglass anemone', 2, 'Short pink branches rise from a bed of pale shells.'],
@@ -168,13 +176,17 @@ const packs: readonly ThemePack[] = [
   },
   {
     id: 'moonseed-station',
-    label: 'Moonseed Station',
+    label: 'Space',
     firstItem: 2400,
     footprint: [2, 2],
-    small: ['Moonseed beacon', 3, 'A lavender lens glows at the tip of three silver fins.'],
-    large: ['Moonseed outpost', 4, 'A hexagonal habitat sits below a tilted signal dish.'],
-    wall: ['Moonseed bulkhead', 3, 'Broad silver plates meet at violet breathing slots.'],
-    roof: ['Moonseed hex roof', 2, 'Faceted panels meet around a bright central port.'],
+    small: ['Neon Beacon Pillar', 3, 'Three silver fins protect a bright turquoise energy core.'],
+    large: ['Geodesic Biodome', 4, 'A triangulated glass canopy shelters a pocket of greenery.'],
+    wall: ['Alloy Bulkhead', 3, 'Segmented armor plates frame a cyan service conduit.'],
+    roof: [
+      'Moonseed hex roof',
+      2,
+      'Faceted panels and cooling vanes surround a bright central port.',
+    ],
   },
 ];
 
@@ -186,7 +198,7 @@ export const WORLD_THEMES = packs.map(({ id, label, firstItem }) => ({
 
 type ThemedPlacement = Pick<
   SceneryDefinition,
-  'animated' | 'directional' | 'edgeWall' | 'footprint' | 'roof' | 'sign'
+  'animated' | 'directional' | 'edgeWall' | 'footprint' | 'roof' | 'sign' | 'tree'
 >;
 
 function scenery(
@@ -214,6 +226,264 @@ function scenery(
     ...placement,
   };
 }
+
+// Each slot is permanent. Leave the released pieces and their placement data at their original slots.
+type ExtraPiece = readonly [
+  slot: number,
+  sprite: string,
+  piece: Piece,
+  priceCents: number,
+  width: number,
+  placement?: ThemedPlacement,
+];
+
+const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
+  'dune-archive': [
+    [
+      4,
+      'pyramid',
+      [
+        'Pyramid of the Dawn',
+        8,
+        'Limestone courses climb to a gilded cap above a blue burial portal.',
+      ],
+      9800,
+      186,
+      { footprint: [3, 3] },
+    ],
+    [
+      5,
+      'sphinx',
+      [
+        'Sunward Sphinx',
+        5,
+        'A sandstone guardian rests on colossal paws beneath a striped headdress.',
+      ],
+      7600,
+      150,
+      { footprint: [3, 2] },
+    ],
+    [
+      6,
+      'anubis',
+      ['Anubis Guardian', 7, 'A jackal-headed basalt guardian holds a gold staff.'],
+      4800,
+      62,
+    ],
+    [
+      7,
+      'obelisk',
+      ['Carved Sun Obelisk', 6, 'A gold tip crowns a tall square shaft of inscribed sandstone.'],
+      3100,
+      56,
+    ],
+    [
+      8,
+      'columns',
+      ['Lotus Columns', 4, 'Painted lotus capitals crown a pair of fluted columns.'],
+      2000,
+      58,
+    ],
+    [
+      9,
+      'oasis',
+      ['Palm Oasis', 5, 'Fanned date palms shade a clear pool ringed with reeds.'],
+      3500,
+      112,
+      { footprint: [2, 2] },
+    ],
+    [
+      10,
+      'bust',
+      ['Pharaoh Bust', 3, 'A gold cobra rises from the striped crown of a royal bust.'],
+      1800,
+      57,
+    ],
+    [
+      11,
+      'brazier',
+      ['Desert Brazier', 2, 'Flames rise from a bronze bowl on a sandstone pedestal.'],
+      1000,
+      48,
+    ],
+    [
+      12,
+      'scarab',
+      ['Scarab Fountain', 2, 'A turquoise scarab crowns a basin with four gilded water spouts.'],
+      2700,
+      62,
+    ],
+  ],
+  'moonseed-station': [
+    [
+      5,
+      'rocket',
+      [
+        'Vanguard Launchpad',
+        10,
+        'A red-finned white rocket stands beside its steel service gantry.',
+      ],
+      11900,
+      126,
+      { footprint: [2, 2] },
+    ],
+    [
+      6,
+      'saucer',
+      ['Landed Saucer', 4, 'A violet canopy crowns a silver disc balanced on three landing legs.'],
+      6800,
+      112,
+      { footprint: [2, 2] },
+    ],
+    [
+      7,
+      'radar',
+      ['Deep Signal Dish', 5, 'A tilted ribbed reflector listens from a trussed mast.'],
+      3700,
+      65,
+    ],
+    [
+      8,
+      'rover',
+      ['Pathfinder Rover', 2, 'Six rugged wheels carry a gold instrument deck and a camera mast.'],
+      2500,
+      62,
+    ],
+    [
+      9,
+      'crystal',
+      ['Ion Crystal Cluster', 3, 'Jagged cyan spires grow from a ring of dark lunar stone.'],
+      1800,
+      62,
+    ],
+    [
+      10,
+      'monolith',
+      ['Alien Monolith', 5, 'A magenta seam splits a black off-world slab.'],
+      2300,
+      52,
+    ],
+    [
+      11,
+      'airlock',
+      ['Airlock Gate', 3, 'Hazard markings flank a sealed circular pressure hatch.'],
+      2200,
+      44,
+      { edgeWall: true },
+    ],
+    [
+      12,
+      'crate',
+      ['Cryo Cargo Pod', 2, 'A banded orange shell shields a frosted capsule.'],
+      1100,
+      53,
+    ],
+    [
+      13,
+      'arch',
+      ['Transit Portal', 5, 'Two blue energy rails outline a wide octagonal arch.'],
+      4900,
+      108,
+      { footprint: [2, 1] },
+    ],
+    [
+      14,
+      'crater',
+      ['Lunar Impact Crater', 1, 'A fractured meteor lies inside a raised rim of ejected rock.'],
+      900,
+      62,
+    ],
+  ],
+  'copper-garden': [
+    [
+      4,
+      'crypt',
+      ['Blackthorn Crypt', 7, 'Three slate spires and amber windows loom over a broken stair.'],
+      8300,
+      146,
+      { footprint: [3, 2] },
+    ],
+    [
+      5,
+      'pumpkin',
+      ['Grinning Harvest Pumpkin', 4, 'A lopsided orange giant bares a jagged candlelit grin.'],
+      2900,
+      63,
+    ],
+    [
+      6,
+      'dead-tree',
+      ['Gnarled Dead Tree', 5, 'A split trunk stretches crooked branches over exposed roots.'],
+      1800,
+      62,
+      { tree: true },
+    ],
+    [
+      7,
+      'gargoyle',
+      ['Gargoyle Pillar', 4, 'A horned stone watcher crouches with its wings spread.'],
+      2100,
+      59,
+    ],
+    [
+      8,
+      'gate',
+      ['Graveyard Gate', 3, 'A pair of arched iron leaves meets below a skull crest.'],
+      1650,
+      44,
+      { edgeWall: true },
+    ],
+    [
+      9,
+      'fence',
+      ['Graveyard Fence', 2, 'Spear tips and iron scrolls run between stone posts.'],
+      750,
+      43,
+      { edgeWall: true },
+    ],
+    [
+      10,
+      'graves',
+      [
+        'Weathered Tombstones',
+        2,
+        'Leaning stones and a chipped cross crowd a patch of dead grass.',
+      ],
+      950,
+      62,
+    ],
+    [
+      11,
+      'skulls',
+      ['Skull Cairn', 3, 'A stack of bone-white skulls balances on a dark plinth.'],
+      1450,
+      54,
+    ],
+    [
+      12,
+      'cauldron',
+      ['Witchfire Cauldron', 2, 'Acid-green bubbles rise from an iron pot over purple embers.'],
+      1600,
+      56,
+    ],
+    [
+      13,
+      'web-arch',
+      ['Cobweb Arch', 4, 'A pale web stretches across the corner of an open stone arch.'],
+      3300,
+      110,
+      { footprint: [2, 1] },
+    ],
+    [
+      14,
+      'cage',
+      ['Hanging Raven Cage', 3, 'A small iron cage and sign sway beneath a crooked pole.'],
+      1250,
+      58,
+      { sign: true },
+    ],
+  ],
+};
 
 export const WORLD_SCENERY: readonly SceneryDefinition[] = packs.flatMap((pack, index) => {
   const priceStep = index * 45;
@@ -267,5 +537,7 @@ export const WORLD_SCENERY: readonly SceneryDefinition[] = packs.flatMap((pack, 
       ),
     );
   }
+  for (const [slot, sprite, piece, price, width, placement] of flagshipPieces[pack.id] ?? [])
+    pieces.push(scenery(pack, slot, sprite, piece, price, width, placement));
   return pieces;
 });

@@ -11,13 +11,10 @@ export type WallPattern =
   | 'rivets'
   | 'guardrail'
   | 'lanterns'
-  | 'ribs'
   | 'snow'
   | 'logs'
-  | 'relief'
   | 'pennants'
-  | 'coral'
-  | 'bulkhead';
+  | 'coral';
 
 const edge = 0.43;
 
@@ -115,13 +112,6 @@ export function wall(pattern: WallPattern, { primary, accent, frame }: ThemeMate
           ...box([0.471, y - 0.075, 0.37], [0.485, y + 0.075, 0.65], accent),
         ]),
       ];
-    case 'ribs':
-      return [
-        ...panel(-0.46, 0.46, 0, 0.79, primary),
-        ...uprights([-0.3, 0, 0.3], 0.93, accent),
-        ...panel(-0.48, 0.48, 0.86, 0.98, frame),
-        ...panel(-0.48, 0.48, 0.03, 0.21, frame),
-      ];
     case 'snow':
       return [
         ...panel(-0.44, 0.44, 0, 0.95, primary),
@@ -135,15 +125,6 @@ export function wall(pattern: WallPattern, { primary, accent, frame }: ThemeMate
         ...[-0.43, 0.43].flatMap((y) => cylinder(edge, y, 0, 0.91, 0.065, 0.04, 5, frame)),
         ...beam([edge, -0.48, 0.25], [edge, 0.48, 0.34], 0.086, accent),
         ...beam([edge, -0.48, 0.63], [edge, 0.48, 0.54], 0.093, accent),
-      ];
-    case 'relief':
-      return [
-        ...panel(-0.465, 0.465, 0, 0.93, primary),
-        ...panel(-0.48, 0.48, 0.88, 0.97, frame),
-        ...[-0.28, 0, 0.28].flatMap((y) => [
-          ...box([0.463, y - 0.11, 0.31], [0.486, y + 0.11, 0.69], accent),
-          ...box([0.485, y - 0.078, 0.45], [0.491, y + 0.078, 0.55], frame),
-        ]),
       ];
     case 'pennants':
       return [
@@ -171,15 +152,6 @@ export function wall(pattern: WallPattern, { primary, accent, frame }: ThemeMate
           ...cylinder(edge - 0.02, y, 0.14, 0.81 + (i % 2) * 0.15, 0.077, 0.035, 5, primary),
           ...cylinder(edge - 0.02, y - 0.028, 0.42, 0.56, 0.091, 0.065, 6, accent),
         ]),
-      ];
-    case 'bulkhead':
-      return [
-        ...panel(-0.47, 0.47, 0, 0.97, primary),
-        ...[-0.26, 0, 0.26].flatMap((y) => [
-          ...box([0.469, y - 0.097, 0.25], [0.486, y + 0.097, 0.68], frame),
-          ...box([0.483, y - 0.06, 0.48], [0.493, y + 0.06, 0.55], accent),
-        ]),
-        ...panel(-0.47, 0.47, 0.84, 1, frame),
       ];
   }
 }
@@ -211,21 +183,8 @@ export function ribbedRoof(
 
 export function crownRoof(
   { primary, accent, frame }: ThemeMaterials,
-  shape: 'pagoda' | 'dome' | 'ridge' | 'hex',
+  shape: 'pagoda' | 'ridge',
 ): Mesh {
-  if (shape === 'dome')
-    return [
-      ...cylinder(0, 0, 0, 0.19, 0.445, 0.445, 12, frame),
-      ...cylinder(0, 0, 0.19, 0.51, 0.445, 0.37, 12, primary),
-      ...cylinder(0, 0, 0.51, 0.77, 0.37, 0.22, 12, accent),
-      ...cylinder(0, 0, 0.77, 0.98, 0.22, 0.035, 12, primary),
-    ];
-  if (shape === 'hex')
-    return [
-      ...cylinder(0, 0, 0, 0.13, 0.45, 0.45, 6, frame),
-      ...cylinder(0, 0, 0.13, 0.75, 0.45, 0.21, 6, primary),
-      ...cylinder(0, 0, 0.75, 1, 0.21, 0.16, 6, accent),
-    ];
   const phase = { phase: Math.PI / 4 };
   return [
     ...cylinder(0, 0, 0, 0.22, 0.66, 0.66, 4, frame, phase),

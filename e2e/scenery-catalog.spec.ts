@@ -2,7 +2,12 @@ import { devices, expect, test } from './support/test';
 import type { Page } from './support/test';
 import { OWNED } from '../src/sim/map/tile-map';
 import type { World } from '../src/sim/core/world';
-import { SCENERY_CATALOG, SCENERY_GROUPS, SceneryItem } from '../src/sim/map/scenery';
+import {
+  SCENERY_BY_ID,
+  SCENERY_CATALOG,
+  SCENERY_GROUPS,
+  SceneryItem,
+} from '../src/sim/map/scenery';
 import {
   clickGameTile,
   createStarterWorld,
@@ -60,15 +65,19 @@ async function browseAndPlace(page: Page): Promise<void> {
 
   for (const group of SCENERY_GROUPS) {
     await page.getByRole('button', { name: group.label, exact: true }).click();
-    const expected = SCENERY_CATALOG.filter((item) => item.category === group.category);
+    const expected = SCENERY_CATALOG.filter(
+      (item) => item.category === group.category && !item.theme && !item.rideOnly,
+    );
     await expect(page.locator('.scenery-card')).toHaveCount(expected.length);
-    for (const item of expected)
-      await expect(
-        page.getByRole('button', {
-          name: `${item.name}, $${(item.priceCents / 100).toFixed(2)}`,
-          exact: true,
-        }),
-      ).toHaveAttribute('title', new RegExp(item.blurb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    for (const item of expected) {
+      const card = page.getByRole('button', {
+        name: `${item.name}, $${(item.priceCents / 100).toFixed(2)}`,
+        exact: true,
+      });
+      if (await card.isEnabled())
+        await expect(card).toHaveAttribute('title', expect.stringContaining(item.blurb));
+      else await expect(card).toHaveAttribute('title', 'Research this item before placing it.');
+    }
   }
 
   const picks = [
@@ -78,7 +87,7 @@ async function browseAndPlace(page: Page): Promise<void> {
     SceneryItem.Flagpole,
   ];
   for (const item of picks) {
-    const definition = SCENERY_CATALOG[item]!;
+    const definition = SCENERY_BY_ID[item]!;
     const group = SCENERY_GROUPS.find((entry) => entry.category === definition.category)!;
     await choose(page, group.label, definition.name, definition.priceCents);
     await expect(page.locator('.scenery-detail')).toContainText(definition.name);
@@ -122,7 +131,9 @@ test.describe('on a phone', () => {
     if (!(await scenery.isVisible()))
       await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
     await scenery.tap();
-    for (const item of SCENERY_CATALOG.slice(FIRST_NEW)) {
+    for (const item of SCENERY_CATALOG.filter(
+      ({ id }) => id >= FIRST_NEW && id <= SceneryItem.WishingWell,
+    )) {
       const group = SCENERY_GROUPS.find((entry) => entry.category === item.category)!;
       await page.getByRole('button', { name: group.label, exact: true }).tap();
       const card = page.getByRole('button', {
