@@ -6,6 +6,8 @@ type Horizontal =
       /** Length in tiles; one when absent. */
       lengthTiles?: number;
     }
+  | { kind: 'diagonalStraight'; rise: number }
+  | { kind: 'eighthTurn'; side: 1 | -1; diagonalEntry: boolean }
   | { kind: 'arc'; radiusTiles: number; side: 1 | -1 }
   | { kind: 'loop'; side: 1 | -1 }
   | { kind: 'sBend'; side: 1 | -1 }

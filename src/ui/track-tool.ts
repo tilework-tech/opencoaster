@@ -15,6 +15,7 @@ import { PIECES } from '../sim/track/catalog';
 import { badTunnelEntry } from '../sim/track/clearance';
 import { rulesAllowPiece, trackRulesRefusal } from '../sim/track/piece-rules';
 import type { TerrainTiles } from '../sim/track/clearance';
+import { acceptsHeading, turnHeading } from '../sim/track/track-headings';
 import { rotateTile } from '../sim/track/construction';
 import {
   Bank,
@@ -43,6 +44,7 @@ export interface PieceChoice {
 /** The part of the construction cursor a piece must connect to. */
 export interface CursorShape {
   hasTrack: boolean;
+  dir?: number;
   slope: Slope;
   bank: Bank;
 }
@@ -102,6 +104,7 @@ export function resolvePiece(
     (piece, index) =>
       rideTypeAllows(piece, rideType) &&
       PIECE_TURNS[index] === choice.turn &&
+      acceptsHeading(piece, cursor.hasTrack ? (cursor.dir ?? 0) : 0) &&
       exitMatches(piece, choice) &&
       (!cursor.hasTrack || (piece.entrySlope === cursor.slope && piece.entryBank === cursor.bank)),
   );
@@ -121,6 +124,10 @@ export function resolvePieceBefore(
     (piece, index) =>
       rideTypeAllows(piece, rideType) &&
       PIECE_TURNS[index] === choice.turn &&
+      acceptsHeading(
+        piece,
+        turnHeading(start.dir ?? 0, -2 * piece.headingDelta - piece.eighthTurn),
+      ) &&
       (SELF_ENDING_TURNS.has(choice.turn) ||
         (piece.entrySlope === choice.slope && piece.entryBank === choice.bank)) &&
       piece.exitSlope === start.slope &&
@@ -183,6 +190,8 @@ export const TURN_LABELS: ReadonlyArray<readonly [TurnKind, string]> = [
   ['smallRight', 'Right small'],
   ['mediumRight', 'Right medium'],
   ['largeRight', 'Right large'],
+  ['eighthLeft', '45° left'],
+  ['eighthRight', '45° right'],
   ['loopLeft', 'Loop left'],
   ['loopRight', 'Loop right'],
   ['sBendLeft', 'S-bend left'],
@@ -309,7 +318,7 @@ export function previewStatus(
             clearance: level * Z_STEP + cell.zMax + trackClearance,
             kind: piece.shape === 'station' ? 'station' : 'track',
             name: 'Track',
-            levelCrossing: piece.shape === 'straight' && cell.zMin === 0,
+            levelCrossing: piece.shape === 'straight' && !piece.diagonalEntry && cell.zMin === 0,
           },
           item,
         )

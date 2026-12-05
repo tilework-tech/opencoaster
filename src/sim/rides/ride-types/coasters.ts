@@ -112,6 +112,18 @@ const BANKED = [
 ];
 const BANKED_CIRCUIT = [...COMPACT_CIRCUIT, ...MEDIUM_TURNS, ...LARGE_TURNS, ...BANKED];
 
+const DIAGONAL_COASTERS = new Set([
+  RideType.CopperCoil,
+  RideType.IronVortex,
+  RideType.SkylineFlyer,
+  RideType.Cloudbreaker,
+  RideType.HorizonGiant,
+  RideType.NightTalon,
+  RideType.TimberSwitchback,
+  RideType.TimberTurnabout,
+  RideType.MaglineLoop,
+]);
+
 function batchCoaster(
   id: RideType,
   name: string,
@@ -163,6 +175,7 @@ function batchCoaster(
       launch: false,
       crashable: true,
       unattachedCars: false,
+      diagonal: DIAGONAL_COASTERS.has(id),
       ...tuning.rules,
     },
     ratingProfile: { base, multiplierPercent, requirements, limitedAirTime },
@@ -279,6 +292,7 @@ export const COASTER_RIDES = {
     inspectionIntervalTicks: INSPECTION_INTERVAL_TICKS,
     trackRules: {
       maxLevel: 40,
+      diagonal: true,
       steepSlopes: false,
       inversions: false,
       launch: false,
@@ -320,6 +334,7 @@ export const COASTER_RIDES = {
     inspectionIntervalTicks: INSPECTION_INTERVAL_TICKS,
     trackRules: {
       maxLevel: 80,
+      diagonal: true,
       steepSlopes: true,
       inversions: true,
       launch: true,

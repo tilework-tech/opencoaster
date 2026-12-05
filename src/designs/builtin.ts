@@ -148,6 +148,42 @@ export const FLAGSHIP_DESIGNS: readonly TrackDesign[] = [
 export const BUILTIN_DESIGNS: readonly (TrackDesign & { readonly description?: string })[] = [
   ...MEGA_COASTER_DESIGNS,
   ...FLAGSHIP_DESIGNS,
+  {
+    name: 'Silverline',
+    rideType: RideType.SteelLoopingCoaster,
+    description: 'An angled first drop and four sweeping turns wrap around an open infield.',
+    pieces: circuit(`
+      station station station station flatToUp25:lift up25:lift up25:lift up25:lift up25:lift
+      up25:lift up25:lift up25:lift up25ToFlat:lift eighthRight
+      diagonalFlatToDown25 diagonalDown25 diagonalDown25 diagonalDown25 diagonalDown25
+      diagonalDown25ToFlat diagonalEighthRight flat flat
+      eighthRight diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
+      diagonalEighthRight flat flat flat flat flat flat flat flat flat flat flat flat flat
+      eighthRight diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
+      diagonalEighthRight flat flat
+      eighthRight diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
+      diagonalEighthRight
+    `),
+  },
+  {
+    name: 'Timber Meridian',
+    rideType: RideType.WoodenCoaster,
+    description:
+      'A timber coaster with a diagonal chain lift, a banked crest and a corner-to-corner drop.',
+    pieces: circuit(`
+      station station station flat:lift flatToRightBank eighthRightBanked diagonalRightBankToFlat
+      diagonalFlatToUp25:lift diagonalUp25:lift diagonalUp25:lift diagonalUp25:lift
+      diagonalUp25ToFlat:lift diagonalFlatToRightBank diagonalEighthRightBanked rightBankToFlat
+      flat flat flat eighthRight diagonalFlatToDown25 diagonalDown25 diagonalDown25 diagonalDown25
+      diagonalDown25ToFlat diagonalFlat diagonalFlat diagonalEighthRight
+      flat flat flat flat flat eighthRight
+      diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat
+      diagonalEighthRight flat flat flat flat eighthRight
+      diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat diagonalFlat:lift diagonalFlat
+      diagonalEighthRight
+    `),
+  },
+
   { name: 'Garden Loop', rideType: RideType.WoodenCoaster, pieces: GARDEN_LOOP },
   {
     name: 'River Bend Run',
@@ -311,11 +347,13 @@ export const BUILTIN_DESIGNS: readonly (TrackDesign & { readonly description?: s
 /** Completed test runs on flat ground with the default train and no scenery. */
 export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings>>> = {
   'Granite Undertow': { excitement: 844, intensity: 919, nausea: 335 },
-  'Foundry Seven': { excitement: 322, intensity: 1519, nausea: 611 },
+  'Foundry Seven': { excitement: 965, intensity: 937, nausea: 611 },
   'Hickory Hollow': { excitement: 658, intensity: 817, nausea: 428 },
-  Nightglass: { excitement: 550, intensity: 1329, nausea: 557 },
+  Nightglass: { excitement: 961, intensity: 872, nausea: 557 },
   'Meridian Break': { excitement: 913, intensity: 985, nausea: 410 },
   'Blackwater Knot': { excitement: 824, intensity: 986, nausea: 413 },
+  Silverline: { excitement: 563, intensity: 493, nausea: 190 },
+  'Timber Meridian': { excitement: 469, intensity: 412, nausea: 167 },
   'Faultline Foundry': { excitement: 825, intensity: 974, nausea: 382 },
   'Timber Thunderhead': { excitement: 654, intensity: 742, nausea: 324 },
   'Stratos Wake': { excitement: 859, intensity: 972, nausea: 326 },

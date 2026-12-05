@@ -245,8 +245,14 @@ describe('built-in coaster designs', () => {
         expect(maxTrainsForRide(sim.world, rideId)).toBe(megaTrainCount);
         const metrics = getRideTestMeasurements(sim.world, rideId)!;
         const signature = MEGA_COASTER_SIGNATURES[design.name];
-        if (signature?.inversions !== undefined)
+        if (signature?.inversions !== undefined) {
           expect(metrics.inversionCount).toBe(signature.inversions);
+          if (signature.inversions >= 5) {
+            expect(measured.intensity).toBeGreaterThanOrEqual(750);
+            expect(measured.intensity).toBeLessThan(950);
+            expect(measured.excitement).toBeGreaterThanOrEqual(700);
+          }
+        }
         if (signature?.minDrops !== undefined)
           expect(metrics.dropCount).toBeGreaterThanOrEqual(signature.minDrops);
         expect(sim.world.track.count[rideId]).toBe(design.pieces.length);

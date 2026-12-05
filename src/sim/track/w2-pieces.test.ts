@@ -226,7 +226,10 @@ describe('W2 piece geometry', () => {
       expect([SAMPLES.x[last], SAMPLES.y[last]]).toEqual(edge[heading]);
       expect(SAMPLES.z[last]).toBe(piece.dz * TRACK_Z_STEP);
       const followers = PIECES.filter(
-        (next) => next.entrySlope === piece.exitSlope && next.entryBank === piece.exitBank,
+        (next) =>
+          !next.diagonalEntry &&
+          next.entrySlope === piece.exitSlope &&
+          next.entryBank === piece.exitBank,
       );
       expect(followers.length).toBeGreaterThan(0);
       for (const next of followers) {

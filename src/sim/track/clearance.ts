@@ -1,5 +1,7 @@
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { PIECES_BY_ID, SAMPLES } from './catalog';
+import type { OccupancyVolume } from '../map/occupancy';
+import type { TrackPieceDef } from './track-types';
 
 /** The per-tile terrain arrays of `TileMap` and of the renderer's `MapData`. */
 export interface TerrainTiles {
@@ -62,6 +64,37 @@ export function samplePoint(
     y * TILE_UNITS + half + ry,
     z * TRACK_Z_STEP + SAMPLES.z[sample]!,
   ];
+}
+
+/**
+ * A diagonal connection also occupies its exact corner. Two tracks can cross at that point
+ * without sharing any of the four adjacent centre-line tiles.
+ */
+export function trackCornerVolumes(
+  piece: TrackPieceDef,
+  x: number,
+  y: number,
+  z: number,
+  dir: number,
+  clearance: number,
+): OccupancyVolume[] {
+  const diagonalExit = piece.diagonalEntry !== (piece.eighthTurn !== 0);
+  const corners: OccupancyVolume[] = [];
+  const add = (sample: number) => {
+    const [xu, yu, base] = samplePoint(sample, x, y, z, dir);
+    corners.push({
+      tileX: xu / TILE_UNITS,
+      tileY: yu / TILE_UNITS,
+      base,
+      clearance: base + clearance,
+      kind: 'track',
+      name: 'Track',
+      trackCorner: true,
+    });
+  };
+  if (piece.diagonalEntry) add(piece.sampleStart);
+  if (diagonalExit) add(piece.sampleStart + piece.sampleCount - 1);
+  return corners;
 }
 
 function tileOf(terrain: TerrainTiles, xu: number, yu: number): number {

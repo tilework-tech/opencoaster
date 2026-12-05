@@ -6,6 +6,7 @@ import { barrierDefinition } from '../zoo/barriers';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { DEFAULT_TOWER_HEIGHT } from '../rides/observation-tower';
 import { PIECES_BY_ID } from '../track/catalog';
+import { trackCornerVolumes } from '../track/clearance';
 import { ElementType, isWallElement, PathFlag } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
 import { SCENERY_BY_ID, sceneryFollowsTerrain, sceneryTileSupportLevel } from './scenery';
@@ -46,11 +47,13 @@ export interface OccupancyVolume {
   levelCrossing?: boolean;
   /** Stable id of the track piece that fills this volume. */
   trackPiece?: number;
+  /** A grid vertex reserved by a diagonal track connector, compared only with other connectors. */
+  trackCorner?: true;
 }
 
 /** RCT-style half-open vertical interval and tile-edge overlap test. */
 export function occupancyConflict(a: OccupancyVolume, b: OccupancyVolume): boolean {
-  if (a.tileX !== b.tileX || a.tileY !== b.tileY) return false;
+  if (a.tileX !== b.tileX || a.tileY !== b.tileY || a.trackCorner !== b.trackCorner) return false;
   if (a.edgeMask !== undefined && b.edgeMask !== undefined && !(a.edgeMask & b.edgeMask))
     return false;
   if (!(a.base < b.clearance && a.clearance > b.base)) return false;
@@ -106,7 +109,7 @@ export function trackClearanceForRide(world: World, id: number): number {
 }
 
 /** Builds the live placed-element index from authoritative sim state. */
-export function worldOccupancies(world: World): OccupancyVolume[] {
+export function worldOccupancies(world: World, includeTrackCorners = false): OccupancyVolume[] {
   const out: OccupancyVolume[] = [];
   const map = world.map;
   for (let tile = 0; tile < map.width * map.height; tile++) {
@@ -159,11 +162,14 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
     }
   }
 
-  return out.concat(rideAndEntranceOccupancies(world));
+  return out.concat(rideAndEntranceOccupancies(world, includeTrackCorners));
 }
 
 /** Footprints stored outside the tile-element arrays. */
-export function rideAndEntranceOccupancies(world: World): OccupancyVolume[] {
+export function rideAndEntranceOccupancies(
+  world: World,
+  includeTrackCorners = false,
+): OccupancyVolume[] {
   const out: OccupancyVolume[] = [];
   const map = world.map;
   const track = world.track.pieces;
@@ -180,9 +186,25 @@ export function rideAndEntranceOccupancies(world: World): OccupancyVolume[] {
         clearance: tc.z[slot] * TRACK_Z_STEP + cell.zMax + trackClearance,
         kind: def.shape === 'station' ? 'station' : 'track',
         name: rideName(world, tc.rideId[slot]),
-        levelCrossing: def.shape === 'straight' && cell.zMin === 0 && cell.zMax === 0,
+        levelCrossing:
+          def.shape === 'straight' && !def.diagonalEntry && cell.zMin === 0 && cell.zMax === 0,
         trackPiece: track.slotToId[slot],
       });
+    }
+    if (includeTrackCorners) {
+      for (const corner of trackCornerVolumes(
+        def,
+        tc.x[slot],
+        tc.y[slot],
+        tc.z[slot],
+        tc.dir[slot],
+        trackClearance,
+      ))
+        out.push({
+          ...corner,
+          name: rideName(world, tc.rideId[slot]),
+          trackPiece: track.slotToId[slot],
+        });
     }
   }
 

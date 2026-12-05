@@ -1,6 +1,6 @@
 import { hireBoatVariant } from '../sim/rides/boat-hire';
 import { rideColourRgb } from '../sim/rides/ride-colours';
-import { trackPieceType } from '../worker/track-metadata';
+import { trackDirection, trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { decodeCarPose } from '../worker/car-poses';
 import type { CarPose } from '../worker/car-poses';
@@ -169,7 +169,7 @@ export class CoasterScene {
       if (!art) continue;
       const pieceId = snapshot.trackLinks[i * TRACK_LINK_STRIDE];
       const pieceType = trackPieceType(word);
-      const dir = (word >> 8) & 3;
+      const dir = trackDirection(word);
       const mode = (word >> 10) & 7;
       const originX = Math.floor(tracks.data[o] / TILE_UNITS);
       const originY = Math.floor(tracks.data[o + 1] / TILE_UNITS);

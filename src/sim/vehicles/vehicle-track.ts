@@ -128,8 +128,8 @@ export function rideIsShuttle(world: World, rideId: number): boolean {
 }
 
 /** Unit heading of each piece direction on the tile grid. */
-const DIRECTION_X = [1, 0, -1, 0];
-const DIRECTION_Y = [0, 1, 0, -1];
+const DIRECTION_X = [1, 0, -1, 0, 1, -1, -1, 1];
+const DIRECTION_Y = [0, 1, 0, -1, 1, 1, -1, -1];
 
 const PATH_CURVATURE_SHIFT = 6;
 const CURVATURE_SCALE = 256 << PATH_CURVATURE_SHIFT;

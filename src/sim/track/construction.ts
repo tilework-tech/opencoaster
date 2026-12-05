@@ -6,6 +6,8 @@ import { rideCourse, submarineCourseIsWet } from '../rides/special-courses';
 import { PieceId, PIECES, PIECES_BY_ID } from './catalog';
 import { MAX_PIECES_PER_RIDE, MAX_TRACK_LEVEL, MAX_TRACK_RIDES } from './track-store';
 import { PieceFlag, PieceMode, Slope, TrackResult } from './track-types';
+import { trackCornerVolumes } from './clearance';
+import { acceptsHeading, turnHeading } from './track-headings';
 import type { Bank, Direction } from './track-types';
 import { occupancyConflict, trackClearanceForRide, worldOccupancies } from '../map/occupancy';
 import type { OccupancyVolume } from '../map/occupancy';
@@ -69,7 +71,12 @@ export function pieceExit(
 ): TrackPoint {
   const p = PIECES_BY_ID[pieceType];
   const [rx, ry] = rotateTile(p.dx, p.dy, dir);
-  return { x: x + rx, y: y + ry, z: z + p.dz, dir: ((dir + p.headingDelta) & 3) as Direction };
+  return {
+    x: x + rx,
+    y: y + ry,
+    z: z + p.dz,
+    dir: turnHeading(dir, 2 * p.headingDelta + p.eighthTurn),
+  };
 }
 
 function validRide(world: World, rideId: number): boolean {
@@ -131,7 +138,10 @@ export function getConstructionCursor(world: World, rideId: number): Constructio
 export function connectablePieces(cursor: ConstructionCursor): number[] {
   const out: number[] = [];
   for (const p of PIECES) {
-    if (!cursor.hasTrack || (p.entrySlope === cursor.slope && p.entryBank === cursor.bank)) {
+    if (
+      acceptsHeading(p, cursor.dir) &&
+      (!cursor.hasTrack || (p.entrySlope === cursor.slope && p.entryBank === cursor.bank))
+    ) {
       out.push(p.id);
     }
   }
@@ -203,7 +213,7 @@ export function attachPoint(world: World, req: PlaceRequest): Attach | TrackResu
 export function trackPlacementVolumes(req: PlaceRequest, clearance: number): OccupancyVolume[] {
   const def = PIECES_BY_ID[req.pieceType];
   const baseZ = req.z * TRACK_Z_STEP;
-  return def.footprint.map((cell) => {
+  const volumes = def.footprint.map<OccupancyVolume>((cell) => {
     const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
     return {
       tileX: req.x + rx,
@@ -212,9 +222,10 @@ export function trackPlacementVolumes(req: PlaceRequest, clearance: number): Occ
       clearance: baseZ + cell.zMax + clearance,
       kind: def.shape === 'station' ? 'station' : 'track',
       name: 'Track',
-      levelCrossing: def.shape === 'straight' && cell.zMin === 0,
+      levelCrossing: def.shape === 'straight' && !def.diagonalEntry && cell.zMin === 0,
     };
   });
+  return volumes.concat(trackCornerVolumes(def, req.x, req.y, req.z, req.dir, clearance));
 }
 
 export interface ClearanceJoin {
@@ -236,7 +247,8 @@ export function checkTrackSpace(
   const map = world.map;
   const tunnelOk = (def.flags & PieceFlag.TunnelOk) !== 0;
   const clearance = trackClearanceForRide(world, req.rideId);
-  for (const { tileX, tileY, base, clearance: top } of candidates) {
+  for (const { tileX, tileY, base, clearance: top, trackCorner } of candidates) {
+    if (trackCorner) continue;
     if (!map.inBounds(tileX, tileY)) return TrackResult.OutOfBounds;
     if (base < 0 || (!tunnelOk && base < map.heights[map.index(tileX, tileY)] * Z_STEP))
       return TrackResult.BelowGround;
@@ -257,6 +269,13 @@ export function checkTrackSpace(
       if (
         blocker.trackPiece !== undefined &&
         (blocker.trackPiece === afterExempt || blocker.trackPiece === beforeExempt)
+      )
+        continue;
+      if (
+        candidate.trackCorner &&
+        blocker.trackCorner &&
+        blocker.trackPiece !== undefined &&
+        (blocker.trackPiece === after?.id || blocker.trackPiece === before?.id)
       )
         continue;
       if (occupancyConflict(candidate, blocker)) {
@@ -281,7 +300,7 @@ function checkSpace(world: World, req: PlaceRequest, attach: Attach): TrackResul
     trackPlacementVolumes(req, trackClearanceForRide(world, req.rideId)),
     join(attach.after),
     join(attach.before),
-    () => (existing ??= worldOccupancies(world)),
+    () => (existing ??= worldOccupancies(world, true)),
     (name) => (world.track.lastBlockerName = name),
   );
 }
@@ -322,8 +341,7 @@ export function validatePlacement(world: World, req: PlaceRequest): TrackResult 
   if (!Number.isInteger(req.x) || !Number.isInteger(req.y) || !Number.isInteger(req.z)) {
     return TrackResult.OutOfBounds;
   }
-  if (!(req.dir >= 0 && req.dir <= 3) || !Number.isInteger(req.dir))
-    return TrackResult.NotConnected;
+  if (!acceptsHeading(def, req.dir)) return TrackResult.NotConnected;
   if (!modeAllowed(def.flags, req.mode)) return TrackResult.BadMode;
   const t = world.track;
   if (t.closed[req.rideId] === 1) return TrackResult.CircuitClosed;

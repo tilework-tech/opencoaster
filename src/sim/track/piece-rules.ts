@@ -33,8 +33,12 @@ export function rulesAllowPiece(rules: TrackRules | undefined, piece: TrackPiece
   // W5 guideway pieces belong only to the rides that list them.
   if (catalogIdOwner('track', piece.id) === 'W5' && !rules?.allowedPieces?.includes(piece.id))
     return false;
+  if (piece.diagonalEntry || piece.eighthTurn) {
+    if (!rules?.diagonal) return false;
+  } else if (rules?.allowedPieces && !rules.allowedPieces.includes(piece.id)) {
+    return false;
+  }
   if (!rules) return true;
-  if (rules.allowedPieces && !rules.allowedPieces.includes(piece.id)) return false;
   if (isSteepPiece(piece) && !rules.steepSlopes) return false;
   if (isVerticalPiece(piece) && !rules.verticalSlopes) return false;
   if (isInvertingPiece(piece) && !rules.inversions) return false;

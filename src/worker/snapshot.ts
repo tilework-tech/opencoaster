@@ -260,14 +260,14 @@ const CURSOR_DOWN_90 = 7;
 
 export function encodeCursor(hasTrack: boolean, dir: number, slope: number, bank: number): number {
   const packedSlope = slope === Slope.Down90 ? CURSOR_DOWN_90 : slope + 2;
-  return (hasTrack ? 1 << 7 : 0) | (bank << 5) | (packedSlope << 2) | dir;
+  return (hasTrack ? 1 << 7 : 0) | (bank << 5) | (packedSlope << 2) | (dir & 3) | ((dir & 4) << 6);
 }
 
 export function decodeCursor(packed: number): DecodedCursor {
   const packedSlope = (packed >> 2) & 7;
   return {
     hasTrack: (packed & (1 << 7)) !== 0,
-    dir: packed & 3,
+    dir: (packed & 3) | ((packed >>> 6) & 4),
     slope: packedSlope === CURSOR_DOWN_90 ? Slope.Down90 : packedSlope - 2,
     bank: (packed >> 5) & 3,
   };

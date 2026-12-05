@@ -2,7 +2,8 @@ import { RideMode } from '../rides/ride-modes';
 import type { RideTypeDef } from '../rides/ride-types';
 import { pieceExit, rotateTile } from './construction';
 import type { TrackPoint } from './construction';
-import type { Bank, Direction, Slope, TrackPieceDef } from './track-types';
+import { acceptsHeading, turnHeading } from './track-headings';
+import type { Bank, Slope, TrackPieceDef } from './track-types';
 
 export const MAX_CIRCUIT_PIECES = 6;
 const MAX_CIRCUIT_CHECKS = 2_500;
@@ -71,7 +72,8 @@ function nearGoal(target: Connector, catalog: readonly TrackPieceDef[]): Set<str
     for (const end of previous.values()) {
       for (const piece of catalog) {
         if (piece.exitSlope !== end.slope || piece.exitBank !== end.bank) continue;
-        const dir = ((end.dir - piece.headingDelta) & 3) as Direction;
+        const dir = turnHeading(end.dir, -2 * piece.headingDelta - piece.eighthTurn);
+        if (!acceptsHeading(piece, dir)) continue;
         const [dx, dy] = rotateTile(piece.dx, piece.dy, dir);
         const start = {
           x: end.x - dx,
@@ -103,7 +105,12 @@ export function findCircuit<T>(
   function search(end: Connector, path: readonly T[], remaining: number): T[] | null {
     if (remaining < reachable.length && !reachable[remaining].has(key(end))) return null;
     for (const def of catalog) {
-      if (def.entrySlope !== end.slope || def.entryBank !== end.bank) continue;
+      if (
+        !acceptsHeading(def, end.dir) ||
+        def.entrySlope !== end.slope ||
+        def.entryBank !== end.bank
+      )
+        continue;
       const piece = { x: end.x, y: end.y, z: end.z, dir: end.dir, pieceType: def.id };
       const next = exitConnector(piece, def);
       const nextKey = key(next);

@@ -1,3 +1,5 @@
+import { pieceExit } from './construction';
+import { trackPointHeading } from './track-headings';
 import { describe, expect, it } from 'vitest';
 import {
   BANK_DEG,
@@ -80,19 +82,19 @@ describe('track catalog', () => {
     expect(splash?.exitSlope).toBe(Slope.Down25);
   });
 
-  it('starts every piece at the entry point heading +x at its entry slope and bank', () => {
+  it('starts every piece at its entry point and follows its heading, slope and bank', () => {
     for (const p of PIECES) {
       const [a] = sampleRange(p.id);
       expect(SAMPLES.x[a], p.name).toBe(0);
-      expect(SAMPLES.y[a], p.name).toBe(TILE_UNITS / 2);
+      expect(SAMPLES.y[a], p.name).toBe(p.diagonalEntry ? 0 : TILE_UNITS / 2);
       expect(SAMPLES.z[a], p.name).toBe(0);
-      expect(SAMPLES.ty[a], p.name).toBe(0);
+      expect(SAMPLES.ty[a], p.name).toBe(p.diagonalEntry ? SAMPLES.tx[a] : 0);
       if (Math.abs(p.entrySlope) === Slope.Up90) {
         expect(SAMPLES.tx[a], p.name).toBe(0);
         expect(Math.sign(SAMPLES.tz[a]), p.name).toBe(Math.sign(p.entrySlope));
       } else {
         const g = entryGrad(p.entrySlope);
-        const horiz = SAMPLES.tx[a];
+        const horiz = Math.hypot(SAMPLES.tx[a], SAMPLES.ty[a]);
         expect(horiz, p.name).toBeGreaterThan(0);
         expect(Math.abs(SAMPLES.tz[a] / horiz - g), p.name).toBeLessThan(0.05);
       }
@@ -105,30 +107,20 @@ describe('track catalog', () => {
     for (const p of PIECES) {
       const [, b] = sampleRange(p.id);
       expect(SAMPLES.z[b], p.name).toBe(p.dz * TRACK_Z_STEP);
-      const hd = p.headingDelta;
-      const ex = SAMPLES.x[b];
-      const ey = SAMPLES.y[b];
-      const exitTile =
-        hd === 0
-          ? [ex / TILE_UNITS, Math.floor(ey / TILE_UNITS)]
-          : hd === 1
-            ? [Math.floor(ex / TILE_UNITS), ey / TILE_UNITS]
-            : hd === 3
-              ? [Math.floor(ex / TILE_UNITS), ey / TILE_UNITS - 1]
-              : [ex / TILE_UNITS - 1, Math.floor(ey / TILE_UNITS)];
-      expect([p.dx, p.dy], p.name).toEqual(exitTile);
+      const end = pieceExit(p.id, 0, 0, 0, p.diagonalEntry ? 4 : 0);
+      const entryX = [0, 0.5, 1, 0.5, 0, 1, 1, 0];
+      const entryY = [0.5, 0, 0.5, 1, 0, 0, 1, 1];
+      expect(SAMPLES.x[b], p.name).toBe((end.x + entryX[end.dir]) * TILE_UNITS);
+      expect(SAMPLES.y[b], p.name).toBe((end.y + entryY[end.dir]) * TILE_UNITS);
     }
   });
 
   it('exit tangent heading agrees with headingDelta', () => {
     for (const p of PIECES) {
       const [, b] = sampleRange(p.id);
-      const want = [
-        [1, 0],
-        [0, 1],
-        [-1, 0],
-        [0, -1],
-      ][p.headingDelta];
+      const exit = pieceExit(p.id, 0, 0, 0, p.diagonalEntry ? 4 : 0);
+      const heading = trackPointHeading(exit.dir) * (Math.PI / 4);
+      const want = [Math.cos(heading), Math.sin(heading)];
       const tx = SAMPLES.tx[b];
       const ty = SAMPLES.ty[b];
       const h = Math.hypot(tx, ty);
@@ -145,7 +137,13 @@ describe('track catalog', () => {
     let connections = 0;
     for (const a of PIECES) {
       for (const b of PIECES) {
-        if (a.exitSlope !== b.entrySlope || a.exitBank !== b.entryBank) continue;
+        const exit = pieceExit(a.id, 0, 0, 0, a.diagonalEntry ? 4 : 0);
+        if (
+          Boolean(exit.dir & 4) !== b.diagonalEntry ||
+          a.exitSlope !== b.entrySlope ||
+          a.exitBank !== b.entryBank
+        )
+          continue;
         connections++;
         const [, ea] = sampleRange(a.id);
         const [sb] = sampleRange(b.id);

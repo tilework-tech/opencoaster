@@ -14,6 +14,7 @@ import { validRideColours } from '../sim/rides/ride-colours';
 import { MAX_CIRCUIT_PIECES } from '../sim/track/circuit-search';
 import { MAX_TRACK_RIDES } from '../sim/track/track-store';
 import { PIECES_BY_ID } from '../sim/track/catalog';
+import { acceptsHeading } from '../sim/track/track-headings';
 import { PieceMode } from '../sim/track/track-types';
 import { isRideMusicStyle } from '../sim/rides/ride-music';
 import { isEntertainerCostume, isStaffKind, isStaffOrderId } from '../sim/staff/staff-store';
@@ -32,9 +33,10 @@ function trackPlacement(value: Record<string, unknown>): boolean {
   return (
     position(value) &&
     integer(value.z, 0, 255) &&
-    dir(value.dir) &&
+    integer(value.dir, 0, 7) &&
     integer(value.pieceType) &&
-    Object.hasOwn(PIECES_BY_ID, value.pieceType)
+    Object.hasOwn(PIECES_BY_ID, value.pieceType) &&
+    acceptsHeading(PIECES_BY_ID[value.pieceType], value.dir)
   );
 }
 

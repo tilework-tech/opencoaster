@@ -75,3 +75,5 @@ Path: @/src/save
 - Player settings such as speed and pause are kept in browser `localStorage`; they are not part of save files. Import and load validate the save header before replacing the active simulation.
 
 Created and maintained by Nori.
+
+- Version 55 reserves track direction values 4–7 for diagonal connectors. The track store keeps the existing direction byte, and versions 54 and earlier retain their cardinal direction values without a conversion.

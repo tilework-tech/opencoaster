@@ -318,3 +318,38 @@ export function rollCurve(
     bank: angle,
   };
 }
+
+/** One tile corner to the opposite corner in the canonical diagonal frame. */
+export function diagonalStraightCurve(tile: number): Curve {
+  return {
+    pos: (u) => ({ x: tile * u, y: tile * u, z: 0 }),
+    vel: () => ({ x: tile, y: tile, z: 0 }),
+  };
+}
+
+/**
+ * Sweeps from a cardinal edge midpoint into a diagonal tile corner. Running this curve in reverse
+ * and turning it around produces the diagonal exit with the same end tangents and radius.
+ */
+export function eighthTurnCurve(tile: number, side: 1 | -1, diagonalEntry: boolean): Curve {
+  const control = 1.48;
+  const diagonal = control / Math.sqrt(2);
+  const x = [0, control, 4 - diagonal, 4];
+  const y = [0, 0, 1.5 - diagonal, 1.5];
+  const transform = (a: number, b: number, position: boolean): Vec3 => {
+    if (!diagonalEntry) return { x: a * tile, y: (side * b + (position ? 0.5 : 0)) * tile, z: 0 };
+    const forward = (position ? 4 - a : a) * tile;
+    const across = (position ? 1.5 - b : b) * tile;
+    return side === 1 ? { x: across, y: forward, z: 0 } : { x: forward, y: across, z: 0 };
+  };
+  return {
+    pos: (u) => {
+      const t = diagonalEntry ? 1 - u : u;
+      return transform(bez(x[0], x[1], x[2], x[3], t), bez(y[0], y[1], y[2], y[3], t), true);
+    },
+    vel: (u) => {
+      const t = diagonalEntry ? 1 - u : u;
+      return transform(bezD(x[0], x[1], x[2], x[3], t), bezD(y[0], y[1], y[2], y[3], t), false);
+    },
+  };
+}

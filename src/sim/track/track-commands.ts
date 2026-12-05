@@ -278,7 +278,7 @@ interface CircuitStep {
 function circuitValidator(world: World, rideId: number, ends: CircuitEnds) {
   const tileKey = (volume: OccupancyVolume) => volume.tileY * world.map.width + volume.tileX;
   const occupied = new Map<number, OccupancyVolume[]>();
-  for (const volume of worldOccupancies(world)) {
+  for (const volume of worldOccupancies(world, true)) {
     const key = tileKey(volume);
     const tile = occupied.get(key);
     if (tile) tile.push(volume);

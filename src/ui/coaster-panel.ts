@@ -1,3 +1,4 @@
+import { isDiagonal } from '../sim/track/track-headings';
 import type { Command } from '../sim/core/commands';
 import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
 import { MAX_TRACK_LEVEL } from '../sim/track/track-store';
@@ -164,7 +165,9 @@ const MAIN_TURNS: readonly TurnKind[] = [
   'smallLeft',
   'mediumLeft',
   'largeLeft',
+  'eighthLeft',
   'straight',
+  'eighthRight',
   'smallRight',
   'mediumRight',
   'largeRight',
@@ -262,7 +265,11 @@ export class CoasterPanel {
     const turns = el('div', 'build-grid turn-grid');
     for (const turn of MAIN_TURNS) {
       const label = TURN_LABELS.find(([t]) => t === turn)?.[1] ?? turn;
-      const b = this.glyphButton(TURN_ICONS[turn], label, () => (this.choice.turn = turn));
+      const choose = () => (this.choice.turn = turn);
+      const b = TURN_ICONS[turn]
+        ? this.glyphButton(TURN_ICONS[turn], label, choose)
+        : this.button(label, choose);
+      if (turn === 'eighthLeft' || turn === 'eighthRight') b.hidden = true;
       this.turnButtons.set(turn, b);
       turns.append(b);
     }
@@ -1056,6 +1063,22 @@ export class CoasterPanel {
     this.startHeightLabel.textContent =
       this.startRaise === 0 ? 'Start on the ground' : `Start ${this.startRaise} above ground`;
     const point = this.selection ? this.selectionBuildPoint() : null;
+    const heading = point?.dir ?? cursor.dir;
+    const diagonal = isDiagonal(heading);
+    for (const [turn, button] of this.turnButtons) {
+      const eighth = turn === 'eighthLeft' || turn === 'eighthRight';
+      button.hidden = eighth ? !ride.def.trackRules?.diagonal : diagonal && turn !== 'straight';
+      if (eighth) button.disabled = !(point || cursor.hasTrack);
+    }
+    this.specialSelect.disabled = diagonal;
+    const canChoose = (choice: PieceChoice): boolean =>
+      point
+        ? Boolean(resolveBuild(point, choice, ride.type))
+        : Boolean(resolvePiece(cursor, choice, ride.type));
+    for (const [slope, button] of this.slopeButtons)
+      button.disabled = diagonal && !canChoose({ ...this.choice, slope });
+    for (const [bank, button] of this.bankButtons)
+      button.disabled = diagonal && !canChoose({ ...this.choice, bank });
     const build = point ? resolveBuild(point, this.choice, ride.type) : undefined;
     this.heightLine.textContent = point
       ? `Building ${point.end} the selected piece at height ${point.z / TRACK_STEPS_PER_LEVEL}`
