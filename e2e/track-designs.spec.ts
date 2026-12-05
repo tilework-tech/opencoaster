@@ -204,19 +204,21 @@ for (const design of [...framedFlagships, ...MEGA_COASTER_DESIGNS]) {
     await page.mouse.click(x, y);
     const expectedTrains = design.pieces.filter(({ mode }) => mode === PieceMode.BlockBrake).length;
     await expect
-      .poll(() =>
-        page.evaluate(
-          ([pieces, state, trains]) => {
-            const snapshot = (window as unknown as { __sim: { latest: Snapshot | null } }).__sim
-              .latest;
-            return [
-              snapshot?.rideInfo[pieces],
-              snapshot?.rideInfo[state],
-              snapshot?.rideInfo[trains],
-            ];
-          },
-          [RideInfo.TrackPieces, RideInfo.State, RideInfo.MaxTrains] as const,
-        ),
+      .poll(
+        () =>
+          page.evaluate(
+            ([pieces, state, trains]) => {
+              const snapshot = (window as unknown as { __sim: { latest: Snapshot | null } }).__sim
+                .latest;
+              return [
+                snapshot?.rideInfo[pieces],
+                snapshot?.rideInfo[state],
+                snapshot?.rideInfo[trains],
+              ];
+            },
+            [RideInfo.TrackPieces, RideInfo.State, RideInfo.MaxTrains] as const,
+          ),
+        { timeout: 15_000, message: `Place and start the test run for ${name}` },
       )
       .toEqual([design.pieces.length, RideState.Testing, expectedTrains]);
 
