@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import type { Camera } from '../src/render/renderer';
 
 async function measureRendererFrames(
   page: Page,
@@ -58,6 +59,10 @@ test('guest view follows its target and two pinned viewports coexist', async ({
       ),
     )
     .toBeGreaterThanOrEqual(1000);
+  const cameraPose = await page.evaluate(() => {
+    const { x, y } = (window as unknown as { __camera: Camera }).__camera;
+    return { x, y };
+  });
   const baseline = await measureRendererFrames(page, 60);
   await page
     .getByRole('navigation', { name: 'Park controls' })
@@ -147,6 +152,12 @@ test('guest view follows its target and two pinned viewports coexist', async ({
       ),
     )
     .toBe(3); // The inspector paints through the UI camera renderer.
+  // Locate pans the main view to different terrain. Compare frame costs at the original pose.
+  await page.evaluate(
+    (pose) => Object.assign((window as unknown as { __camera: Camera }).__camera, pose),
+    cameraPose,
+  );
+  await measureRendererFrames(page, 12);
   const fourViewports = await measureRendererFrames(page, 60);
   expect(baseline.rendererTimes).toHaveLength(60);
   expect(fourViewports.rendererTimes).toHaveLength(60);

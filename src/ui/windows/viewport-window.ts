@@ -177,7 +177,9 @@ export function entityViewport(
 ): InspectionViewport {
   return new InspectionViewport(ctx.actions, label, (snapshot) => {
     const position = resolveFollowTarget(snapshot, target);
-    return position ? [{ label, position, zoom: 1.35 }] : [];
+    return position
+      ? [{ label, position, zoom: 1.35, guestId: target.kind === 'guest' ? target.id : undefined }]
+      : [];
   });
 }
 

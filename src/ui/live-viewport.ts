@@ -8,6 +8,7 @@ import type { Snapshot } from '../worker/snapshot';
 import { element, iconButton, setText } from './dom';
 import type { IconName } from './icons';
 import type { GameUIActions } from './ui-types';
+import { ViewportGuests } from './viewport-guests';
 
 export function liveViewport(target: string, label = 'Live view'): HTMLDivElement {
   const surface = element('div', 'live-viewport');
@@ -51,6 +52,7 @@ export interface ViewportTarget {
   label: string;
   position: FollowPosition;
   zoom: number;
+  guestId?: number;
 }
 
 type Targets = (snapshot: Snapshot, map: MapData) => readonly ViewportTarget[];
@@ -188,7 +190,7 @@ export class InspectionViewport {
     snapshot: Snapshot,
     map: MapData,
     mainCamera: Camera,
-    draw: (camera: Camera, width: number, height: number) => HTMLCanvasElement,
+    draw: (camera: Camera, width: number, height: number, guestId?: number) => HTMLCanvasElement,
   ): boolean {
     const center = this.aim.center;
     if (!center || !isViewportVisible(this.surface)) return false;
@@ -218,7 +220,7 @@ export class InspectionViewport {
       dayNight: mainCamera.dayNight,
       lampLights: mainCamera.lampLights,
     };
-    const frame = draw(camera, width, height);
+    const frame = draw(camera, width, height, this.targets[this.selection].guestId);
     if (this.output.width !== width) this.output.width = width;
     if (this.output.height !== height) this.output.height = height;
     this.output.getContext('2d', { alpha: false })?.drawImage(frame, 0, 0);
@@ -235,6 +237,8 @@ export class InspectionViewportRenderer {
   private renderer: Canvas2DRenderer | null = null;
   private buffer: HTMLCanvasElement | null = null;
   private map: MapData | null = null;
+  private readonly guests = new ViewportGuests();
+  private skipPaint = false;
   private nextView = 0;
   private nextPaint = 0;
 
@@ -251,22 +255,37 @@ export class InspectionViewportRenderer {
     const camera = actions.camera();
     const map = actions.map();
     for (const view of views) view.update(snapshot, map, camera.rotation);
+    if (this.skipPaint) {
+      this.skipPaint = false;
+      return;
+    }
     if (!snapshot || !map || document.hidden || now < this.nextPaint) return;
     for (let offset = 0; offset < views.length; offset++) {
       const index = (this.nextView + offset) % views.length;
-      const painted = views[index].paint(snapshot, map, camera, (aim, width, height) =>
-        this.draw(snapshot, map, aim, width, height),
+      const started = performance.now();
+      const painted = views[index].paint(snapshot, map, camera, (aim, width, height, guestId) =>
+        this.draw(snapshot, map, aim, width, height, guestId),
       );
       if (painted) {
         this.nextView = (index + 1) % views.length;
-        // Yield to the main view between refreshes, including when several windows are open.
-        this.nextPaint = now + 125;
+        // Keep a main-view frame between paints even when the browser runs below the panel rate.
+        this.skipPaint = true;
+        // Allocate about 4% of elapsed time to camera drawing, with a limit on visual lag.
+        const paintMs = performance.now() - started;
+        this.nextPaint = now + Math.min(750, Math.max(125, paintMs * 25));
         break;
       }
     }
   }
 
-  private draw(snapshot: Snapshot, map: MapData, camera: Camera, width: number, height: number) {
+  private draw(
+    snapshot: Snapshot,
+    map: MapData,
+    camera: Camera,
+    width: number,
+    height: number,
+    guestId: number | undefined,
+  ) {
     if (!this.renderer || !this.buffer) {
       this.buffer = element('canvas');
       this.renderer = new Canvas2DRenderer();
@@ -278,7 +297,10 @@ export class InspectionViewportRenderer {
     }
     if (this.buffer.width !== width || this.buffer.height !== height)
       this.renderer.resize(width, height, 1);
-    this.renderer.draw(snapshot, camera);
+    this.renderer.draw(
+      this.guests.forCamera(snapshot, map, camera, width, height, guestId),
+      camera,
+    );
     return this.buffer;
   }
 
@@ -288,6 +310,7 @@ export class InspectionViewportRenderer {
     this.renderer = null;
     this.buffer = null;
     this.map = null;
+    this.skipPaint = false;
     this.nextView = 0;
     this.nextPaint = 0;
   }
