@@ -131,6 +131,8 @@ export interface GameUIActions {
   buildRideQueue(rideId: number): void;
   /** Reopens a track ride in the construction window, with `pieceId` selected when given. */
   editTrack(rideId: number, pieceId?: number): void;
+  /** Opens the First-Person 3D Coaster Cam ("Ride POV") for a tracked ride. */
+  openCoasterPov?(rideId: number): void;
   /** Arms the Maze tool and opens Maze Construction for a Hedge Maze. */
   editMaze(rideId: number): void;
   /** Active Maze Construction mode ('build' | 'fill' | 'bulldoze'). */

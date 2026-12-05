@@ -25,6 +25,8 @@ import type { GameSpeed } from '../../ui/settings';
 import { DEFAULT_MAP_SIZE, TRACK_STEPS_PER_LEVEL } from '../../sim/core/constants';
 import { SceneryItem } from '../../sim/map/scenery';
 import { CoasterPanel } from '../../ui/coaster-panel';
+import { CoasterPovOverlay } from '../../ui/coaster-pov-overlay';
+import { project } from '../../render/projection';
 import { TrackPreviewOverlay } from '../../ui/track-preview';
 import { SelectionReveal } from '../tools/selection-reveal';
 import { TrackSelectionOutline } from '../tools/track-selection-outline';
@@ -198,6 +200,12 @@ export async function bootstrap(): Promise<void> {
   const rideSetupState: { current: ReturnType<typeof createRideSetup> } = {
     current: undefined!,
   };
+  const coasterPov = new CoasterPovOverlay(root, {
+    snapshot: () => sim.latest,
+    map: () => sim.map,
+    playUi: (cue) => audio.playUi(cue),
+  });
+  const povAudioProjected = new Float64Array(2);
   const gameUi = new GameUI(root, windows, {
     setPaused(value) {
       userPaused = value;
@@ -305,6 +313,9 @@ export async function bootstrap(): Promise<void> {
       coasterPanel.setActiveRide(rideId);
       gameUi.selectTool('track');
       if (pieceId !== undefined) gameUi.setToolStatus(coasterPanel.selectPiece(rideId, pieceId));
+    },
+    openCoasterPov(rideId) {
+      coasterPov.open(rideId);
     },
     editMaze(rideId) {
       armMazeTool(rideId);
@@ -466,6 +477,7 @@ export async function bootstrap(): Promise<void> {
     outcomeDialog,
     syncPause: () => syncPause(),
     beforeReplacingGame: () => {
+      coasterPov.close();
       if (room.role !== 'idle') room.leave();
     },
   });
@@ -510,7 +522,13 @@ export async function bootstrap(): Promise<void> {
   if (import.meta.env.DEV) (window as unknown as { __room?: MultiplayerRoom }).__room = room;
 
   function overlayOpen(): boolean {
-    return multiplayer.visible || titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
+    return (
+      coasterPov.active ||
+      multiplayer.visible ||
+      titleScreen.visible ||
+      saveMenu.isOpen ||
+      outcomeDialog.visible
+    );
   }
 
   /** The worker pauses while the player has paused or a menu/outcome dialog is open. */
@@ -755,20 +773,28 @@ export async function bootstrap(): Promise<void> {
     camera.dayNight = displayOptionEnabled('day-night-cycle');
     camera.lampLights = displayOptionEnabled('lamp-lighting');
     const renderStart = performance.now();
-    if (now - lastViewportLayout >= 100) {
-      lastViewportLayout = now;
-      liveViewports = collectLiveViewports(root, canvas, sim.latest, sim.map, camera);
+    if (coasterPov.active) {
+      coasterPov.draw(now);
+    } else {
+      if (now - lastViewportLayout >= 100) {
+        lastViewportLayout = now;
+        liveViewports = collectLiveViewports(root, canvas, sim.latest, sim.map, camera);
+      }
+      const refreshViewportIds = viewportRefreshScheduler.next(
+        liveViewports,
+        renderer.backend,
+        now,
+      );
+      renderer.drawViewports(sim.latest, liveViewports, refreshViewportIds);
+      renderer.draw(sim.latest, camera);
+      weather.draw(
+        session ? (latest?.weather.kind ?? 0) : 0,
+        now,
+        viewport.width,
+        viewport.height,
+        capDevicePixelRatio(window.devicePixelRatio || 1),
+      );
     }
-    const refreshViewportIds = viewportRefreshScheduler.next(liveViewports, renderer.backend, now);
-    renderer.drawViewports(sim.latest, liveViewports, refreshViewportIds);
-    renderer.draw(sim.latest, camera);
-    weather.draw(
-      session ? (latest?.weather.kind ?? 0) : 0,
-      now,
-      viewport.width,
-      viewport.height,
-      capDevicePixelRatio(window.devicePixelRatio || 1),
-    );
     renderMs = performance.now() - renderStart;
     parkIncidents.draw(latest, sim.map, viewport);
     if (import.meta.env.DEV)
@@ -794,6 +820,25 @@ export async function bootstrap(): Promise<void> {
     const rideNotice = rideSetupState.current.notice();
     if (rideNotice) gameUi.setToolStatus(rideNotice);
     if (sim.latest && sim.map && !titleScreen.visible) {
+      const povPos = coasterPov.audioFocusPosition();
+      let audioCamera = camera;
+      if (povPos) {
+        project(
+          povPos.x,
+          povPos.y,
+          povPos.z,
+          sim.map.width,
+          sim.map.height,
+          camera.rotation,
+          povAudioProjected,
+        );
+        audioCamera = {
+          ...camera,
+          x: povAudioProjected[0]!,
+          y: povAudioProjected[1]!,
+          zoom: Math.max(camera.zoom, 1.4),
+        };
+      }
       audio.update(
         sim.latest,
         {
@@ -802,7 +847,7 @@ export async function bootstrap(): Promise<void> {
           mapWidth: sim.map.width,
           mapHeight: sim.map.height,
         },
-        camera,
+        audioCamera,
         {
           guestTotal: sim.isRemote ? sim.stats?.guests : undefined,
           paused: sim.isRemote ? remotePaused : !!lastSentPause,
@@ -1006,6 +1051,7 @@ export async function bootstrap(): Promise<void> {
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    coasterPov.dispose();
     parkIncidents.dispose();
     gameUi.dispose();
     weather.dispose();
