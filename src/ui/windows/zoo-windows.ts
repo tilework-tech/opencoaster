@@ -20,7 +20,7 @@ import type { Snapshot } from '../../worker/snapshot';
 import { button, element, gauge, setText, statRow } from '../dom';
 import { formatMoney } from '../format';
 import { icon } from '../icons';
-import { liveViewport } from '../live-viewport';
+import { entityViewport, exhibitViewport } from './viewport-window';
 import type { UiContext, WindowController } from '../ui-types';
 import { animalDetail, animalName, animalSlot, animalSpecies, zooView } from '../zoo-data';
 import type { ZooExhibitView, ZooSpecies } from '../zoo-data';
@@ -130,7 +130,7 @@ export function openZooTools(
   const { window: win } = ctx.windows.open({
     id: 'zoo',
     title: 'Zoo tools',
-    kind: 'tool',
+    kind: 'zoo',
     width: 310,
     onClose: () => {
       const tool = ctx.currentTool();
@@ -446,7 +446,7 @@ export function openBuyAnimal(
   id: string,
   initialExhibit?: number,
 ): WindowController {
-  const { window: win } = ctx.windows.open({ id, title: 'Buy animal', kind: 'park', width: 360 });
+  const { window: win } = ctx.windows.open({ id, title: 'Buy animal', kind: 'zoo', width: 360 });
   const pane = win.pane();
   const species = picker(pane, 'Species');
   species.size = 6;
@@ -605,10 +605,11 @@ export function openExhibit(
   const { window: win } = ctx.windows.open({
     id: `exhibit-${exhibitId}`,
     title: initial?.name ?? `Exhibit ${exhibitId}`,
-    kind: 'park',
+    kind: 'zoo',
     width: 372,
   });
   const pane = win.pane();
+  const viewport = exhibitViewport(ctx, exhibitId);
   const summary = element('div');
   const barrierWarning = element('p', 'purchase-note purchase-warning');
   barrierWarning.setAttribute('role', 'status');
@@ -640,6 +641,7 @@ export function openExhibit(
   keepers.addEventListener('change', updateAssignment);
   const buy = actionButton('Buy animal', () => ctx.openWindow(`buy-animal-${exhibitId}`));
   pane.prepend(
+    viewport.root,
     barrierWarning,
     summary,
     element('h3', 'zoo-heading', 'Animals'),
@@ -650,6 +652,7 @@ export function openExhibit(
   );
   pane.append(assign);
   return {
+    viewport,
     update(snapshot) {
       const data = zooView(snapshot);
       current = data?.exhibits.find(({ id }) => id === exhibitId);
@@ -758,24 +761,18 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
   const { window: win } = ctx.windows.open({
     id: `animal-${animalId}`,
     title: 'Animal',
-    kind: 'guest',
+    kind: 'zoo',
     width: 320,
   });
   const pane = win.pane();
   const name = element('h3', 'zoo-heading');
   const info = element('div');
-  const view = liveViewport(`animal:${animalId}`, 'Live animal view');
-  view.hidden = true;
+  const viewport = entityViewport(ctx, 'Live animal view', { kind: 'animal', id: animalId });
   const meters = ANIMAL_METERS.map(([label, column]) => ({ ...gauge(label), column }));
-  const follow = actionButton('Follow', () => {
-    view.hidden = !view.hidden;
-    follow.setAttribute('aria-pressed', String(!view.hidden));
-  });
-  follow.setAttribute('aria-pressed', 'false');
   const sell = actionButton('Sell animal', () => submit(ctx, { type: 'adoptOutAnimal', animalId }));
   const actions = element('div', 'zoo-actions');
-  actions.append(follow, sell);
-  pane.append(name, view, actions, info, ...meters.map(({ row }) => row));
+  actions.append(sell);
+  pane.append(name, viewport.root, actions, info, ...meters.map(({ row }) => row));
   const recovery = element('p', 'purchase-note purchase-warning');
   recovery.hidden = true;
   const recapture = actionButton('Recapture', () =>
@@ -797,12 +794,11 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
   pane.append(fallback);
   let showingHome = false;
   return {
+    viewport,
     update(snapshot) {
       const slot = snapshot ? animalSlot(snapshot, animalId) : -1;
       if (!snapshot || slot < 0) {
         setText(name, 'Animal unavailable');
-        view.hidden = true;
-        follow.setAttribute('aria-pressed', 'false');
         actions.hidden = info.hidden = fallback.hidden = recovery.hidden = recapture.hidden = true;
         for (const { row } of meters) row.hidden = true;
         return;

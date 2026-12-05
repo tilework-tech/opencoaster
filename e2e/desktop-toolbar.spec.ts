@@ -1,4 +1,4 @@
-import { startStarterPark } from './support/park';
+import { forceCanvas2D, startStarterPark } from './support/park';
 import { expect, test } from './support/test';
 import type { Locator, Page } from './support/test';
 
@@ -25,6 +25,7 @@ for (const width of [1280, 960]) {
     page,
   }) => {
     await page.setViewportSize(size(width));
+    if (width === 960) await forceCanvas2D(page);
     await startStarterPark(page);
     const toolbar = page.getByRole('navigation', { name: 'Park controls' });
     const action = (name: string) => toolbar.getByRole('button', { name, exact: true });
@@ -61,11 +62,23 @@ for (const width of [1280, 960]) {
     expect(zoo.x - (rides.x + rides.width)).toBeLessThan(5);
     expect(zoo.x).toBeGreaterThanOrEqual(rides.x + rides.width);
 
+    const headers: string[] = [];
     for (const name of ['Park', 'Staff', 'Rides and attractions', 'Zoo tools']) {
       const group = page.getByRole('group', { name, exact: true });
       const top = await bounds(toolbar);
       expect((await bounds(group)).y).toBeGreaterThanOrEqual(top.y + top.height);
       const title = group.getByText(name, { exact: true });
+      headers.push(
+        await title.evaluate(
+          (element) => getComputedStyle(element.closest('header')!).backgroundImage,
+        ),
+      );
+      const frame = await group.evaluate((element) => {
+        const styles = getComputedStyle(element);
+        return { border: styles.borderTopWidth, shadow: styles.boxShadow };
+      });
+      expect(frame.border).toBe('1px');
+      expect(frame.shadow).toContain('inset');
       await expect
         .poll(
           () =>
@@ -73,7 +86,16 @@ for (const width of [1280, 960]) {
               const text = document.createRange();
               text.selectNodeContents(element);
               const { x, y, width, height } = text.getBoundingClientRect();
-              return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+              const header = element.closest('header')!;
+              const rect = header.getBoundingClientRect();
+              return (
+                [x + 1, x + width / 2, x + width - 1].every((sample) =>
+                  element.contains(document.elementFromPoint(sample, y + height / 2)),
+                ) &&
+                [rect.left + 1, rect.left + rect.width / 2, rect.right - 1].every((sample) =>
+                  header.contains(document.elementFromPoint(sample, rect.top + rect.height / 2)),
+                )
+              );
             }),
           { message: `${name} title text stays uncovered` },
         )
@@ -82,6 +104,8 @@ for (const width of [1280, 960]) {
         .getByRole('button', { name: `Close ${name}`, exact: true })
         .click({ trial: true });
     }
+    expect(headers.every((header) => header.startsWith('linear-gradient('))).toBe(true);
+    expect(new Set(headers).size).toBe(4);
   });
 }
 

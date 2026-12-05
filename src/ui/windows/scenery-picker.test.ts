@@ -47,6 +47,25 @@ describe('scenery picker', () => {
     expect(items.filter(({ footprint }) => footprint).length).toBeGreaterThanOrEqual(2);
   });
 
+  it.each([
+    ['saltwind-harbor', 'Pirate', 1400, 14],
+    ['juniper-ridge', 'Medieval', 2000, 14],
+    ['amber-quarry', 'Prehistoric', 1200, 14],
+    ['cinderworks', 'Wild West', 1500, 14],
+    ['moss-lanterns', 'Pagoda', 1700, 12],
+  ])('offers the complete %s set under its existing picker tab', (id, label, first, count) => {
+    expect(WORLD_THEMES.find((theme) => theme.id === id)).toEqual({
+      id,
+      label,
+      researchItem: first,
+    });
+    const items = sceneryInTheme(id).map(({ definition }) => definition);
+    expect(items.map(({ id }) => id)).toEqual(Array.from({ length: count }, (_, i) => first + i));
+    expect(items.filter(({ footprint }) => footprint).length).toBeGreaterThanOrEqual(3);
+    expect(items.some(({ edgeWall }) => edgeWall)).toBe(true);
+    expect(items.some(({ roof }) => roof)).toBe(true);
+  });
+
   it('shows name, price and description in the tooltip', () => {
     expect(sceneryTooltip(SCENERY_CATALOG[SceneryItem.Boulder]!)).toBe(
       'Boulder, $1.00. One large weathered boulder.',

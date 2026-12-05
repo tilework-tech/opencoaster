@@ -323,8 +323,15 @@
   pointer-events: none;
 }
 .ui-window {
-  --body: #c8c4b2;
-  --title: #5a6f8c;
+  --body: #cec9b5;
+  --title: #4a5d70;
+  --rim-light: color-mix(in srgb, var(--body) 61%, white);
+  --rim-dark: color-mix(in srgb, var(--title) 55%, #302c26);
+  --ledge: color-mix(in srgb, var(--body) 84%, var(--title));
+  --well: color-mix(in srgb, var(--body) 70%, white);
+  --button-face: color-mix(in srgb, var(--body) 88%, var(--title));
+  --button-light: color-mix(in srgb, var(--body) 57%, white);
+  --button-dark: color-mix(in srgb, var(--title) 61%, #4e4639);
   --window-bottom-inset: calc(
     var(--desktop-window-bottom, var(--status-h) + env(safe-area-inset-bottom)) + 4px
   );
@@ -347,18 +354,24 @@
   flex-direction: column;
   max-height: calc(100dvh - var(--window-top) - var(--window-bottom-inset));
   pointer-events: auto;
-  border: 2px solid;
-  border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+  padding: 1px;
+  border: 1px solid var(--rim-dark);
   background: var(--body);
   color: var(--ink);
   font-size: 13px;
-  box-shadow: 3px 4px 0 #0007;
+  box-shadow:
+    inset 1px 1px var(--rim-light),
+    inset -1px -1px var(--button-dark),
+    2px 3px #15130e72;
 }
 .ui-window:has(.scenery-pane.active > .scenery-themes) {
   --window-min-space: 500px;
 }
 .ui-window[data-panel='staff'] {
   --window-min-space: 300px;
+}
+.ui-window[data-panel='zoo'] {
+  --window-min-space: 540px;
 }
 .ui-window:has(.ui-pane.active :is(.monthly-chart, .thought-summary-list)) {
   --window-min-space: 340px;
@@ -392,40 +405,44 @@
   outline-offset: -3px;
 }
 .kind-ride {
-  --title: #4b6f9e;
-  --body: #bfcce0;
+  --title: #3c536e;
+  --body: #c5d0d9;
 }
 .kind-park {
-  --title: #3f8570;
-  --body: #bcd8c9;
+  --title: #6b4d35;
+  --body: #ded0ae;
 }
 .kind-finance {
-  --title: #7a5aa0;
-  --body: #d2c5e0;
+  --title: #765231;
+  --body: #e4d5a8;
 }
 .kind-guest {
-  --title: #a2653d;
-  --body: #e0cdb8;
+  --title: #765347;
+  --body: #e2ccbb;
 }
 .kind-staff {
-  --title: #a0873a;
-  --body: #e2d8b0;
+  --title: #626035;
+  --body: #d9d5b2;
 }
 .kind-research {
-  --title: #3c8aa0;
-  --body: #bfdde6;
+  --title: #35636a;
+  --body: #c2d9d8;
 }
 .kind-map {
-  --title: #5e7a38;
-  --body: #cdd9b3;
+  --title: #53633a;
+  --body: #d2dbb8;
 }
 .kind-build {
-  --title: #a0453d;
-  --body: #e2c4bf;
+  --title: #853f32;
+  --body: #e5c6b5;
 }
 .kind-tool {
-  --title: #5d5d68;
-  --body: #cfcfd6;
+  --title: #565769;
+  --body: #d1cfd9;
+}
+.kind-zoo {
+  --title: #315843;
+  --body: #c8d7b8;
 }
 .ui-titlebar {
   display: flex;
@@ -433,8 +450,15 @@
   gap: 3px;
   min-height: 26px;
   padding: 2px 3px 2px 8px;
-  background: linear-gradient(color-mix(in srgb, var(--title) 80%, white), var(--title));
-  color: #fff;
+  background: linear-gradient(
+    color-mix(in srgb, var(--title) 84%, #c8bc9b),
+    var(--title) 55%,
+    color-mix(in srgb, var(--title) 78%, #211d18)
+  );
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--title) 46%, #f5e8c7),
+    inset 0 -1px var(--rim-dark);
+  color: #fffbed;
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -461,7 +485,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  padding: 4px 4px 0;
+  padding: 4px 5px 3px;
+  background: var(--ledge);
+  box-shadow:
+    inset 0 1px var(--rim-light),
+    inset 0 -1px var(--button-dark);
 }
 .ui-tab {
   width: 34px;
@@ -478,19 +506,96 @@
   min-height: 0;
   overflow: auto;
   padding: 8px;
+  box-shadow: inset 0 1px var(--rim-light);
+}
+.ui-body::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.ui-body::-webkit-scrollbar-track {
+  background: var(--ledge);
+  box-shadow: inset 1px 1px var(--button-dark);
+}
+.ui-body::-webkit-scrollbar-thumb {
+  background: var(--button-face);
+  border: 1px solid;
+  border-color: var(--rim-light) var(--rim-dark) var(--rim-dark) var(--rim-light);
+  box-shadow: inset 1px 1px var(--button-light);
+}
+.ui-body::-webkit-scrollbar-corner {
+  background: var(--ledge);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .ui-body {
+    scrollbar-color: var(--button-dark) var(--ledge);
+    scrollbar-width: thin;
+  }
 }
 .live-viewport {
   position: relative;
   min-height: 112px;
-  border: 2px solid #3e4138;
-  box-shadow: inset 0 0 0 1px #e9e1c8;
-  background: #10151b;
+  border: 2px solid;
+  border-color: var(--rim-dark) var(--rim-light) var(--rim-light) var(--rim-dark);
+  background: #1c2829;
 }
 .live-viewport canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  image-rendering: pixelated;
+}
+.inspection-camera {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 5px;
+  padding: 4px;
+  background: var(--ledge);
+  border: 1px solid;
+  border-color: var(--rim-light) var(--button-dark) var(--button-dark) var(--rim-light);
+}
+.inspection-camera .live-viewport {
+  min-height: 116px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.camera-empty {
+  padding: 4px;
+  text-align: center;
+  color: #e9e4d3;
+  font-size: 12px;
+}
+.camera-controls {
+  display: grid;
+  grid-template-columns: repeat(2, 32px);
+  align-content: center;
+  gap: 3px;
+}
+.camera-controls .camera-button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+}
+.camera-controls .camera-target {
+  grid-column: span 2;
+  width: 100%;
+  min-height: 24px;
+  padding-inline: 2px;
+  font-size: 11px;
+}
+@media (max-width: 699px) {
+  .camera-controls {
+    grid-template-columns: repeat(2, 44px);
+  }
+  .camera-controls .camera-button,
+  .camera-controls .camera-target {
+    min-height: 44px;
+  }
 }
 .viewport-target-search {
   width: 100%;
@@ -608,6 +713,39 @@
 .ui-button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.ui-window :is(.ui-button, .ui-tab, .ui-titlebtn, .glyph-button, select) {
+  border: 1px solid;
+  border-color: var(--button-light) var(--button-dark) var(--button-dark) var(--button-light);
+  background: linear-gradient(var(--button-light), var(--button-face) 46%);
+  box-shadow: inset -1px -1px var(--ledge);
+}
+.ui-window :is(.ui-button, .ui-tab, .ui-titlebtn, .glyph-button, select):hover:enabled {
+  background: linear-gradient(var(--rim-light), var(--body) 52%);
+  filter: none;
+}
+.ui-window
+  :is(.ui-button, .ui-tab, .ui-titlebtn, .glyph-button):is(
+    :active:enabled,
+    [aria-pressed='true'],
+    [aria-selected='true']
+  ) {
+  border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+  background: var(--well);
+  box-shadow: inset 1px 1px var(--ledge);
+}
+.ui-window :is(.ui-button, .ui-tab, .ui-titlebtn, .glyph-button, select):focus-visible {
+  outline: 2px solid var(--rim-dark);
+  outline-offset: -3px;
+}
+.ui-window :is(.stat-value, .ride-list-scroll, .thought-list, .ride-preview, .chart, .minimap) {
+  box-sizing: border-box;
+  border: 1px solid;
+  border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+}
+.ui-window :is(.stat-value, .ride-list-scroll, .thought-list) {
+  background: var(--well);
+  padding: 2px 5px;
 }
 .button-row {
   display: flex;

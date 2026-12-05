@@ -3,11 +3,18 @@ import { RIDE_CATALOG } from '../../sim/rides/ride-types';
 import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element } from '../dom';
-import { liveViewport } from '../live-viewport';
+import { InspectionViewport, liveViewport } from '../live-viewport';
+import type { ViewportTarget } from '../live-viewport';
 import type { UiContext, WindowController } from '../ui-types';
 import type { WindowKind } from '../window-manager';
 import { parseFollowTarget, resolveFollowTarget } from '../../render/follow-target';
-import type { FollowPosition } from '../../render/follow-target';
+import type { FollowPosition, FollowTarget } from '../../render/follow-target';
+import type { MapData } from '../../render/renderer';
+import { PIECES_BY_ID } from '../../sim/track/catalog';
+import { PieceFlag } from '../../sim/track/track-types';
+import { trackPieceType } from '../../worker/track-metadata';
+import { carsForCapacity } from '../../sim/vehicles/ride-trains';
+import { zooView } from '../zoo-data';
 
 interface ViewOption {
   value: string;
@@ -160,4 +167,127 @@ export function openViewportWindow(ctx: UiContext, id: string): WindowController
       }
     },
   };
+}
+
+/** Stable entity IDs remain the camera targets even when snapshot slots are compacted. */
+export function entityViewport(
+  ctx: UiContext,
+  label: string,
+  target: FollowTarget,
+): InspectionViewport {
+  return new InspectionViewport(ctx.actions, label, (snapshot) => {
+    const position = resolveFollowTarget(snapshot, target);
+    return position
+      ? [{ label, position, zoom: 1.35, guestId: target.kind === 'guest' ? target.id : undefined }]
+      : [];
+  });
+}
+
+function layerPosition(data: Int32Array, offset: number): FollowPosition {
+  return { x: data[offset], y: data[offset + 1], z: data[offset + 2] };
+}
+
+export function rideViewportTargets(snapshot: Snapshot, rideId: number): ViewportTarget[] {
+  const { rides, rideInfo, tracks, cars } = snapshot;
+  let rideOffset = -1;
+  for (let row = 0; row < rides.count; row++) {
+    const offset = row * RIDE_INFO_STRIDE;
+    if (rideInfo[offset + RideInfo.Id] === rideId) {
+      rideOffset = offset;
+      break;
+    }
+  }
+  if (rideOffset < 0) return [];
+  const definition =
+    RIDE_CATALOG[rideInfo[rideOffset + RideInfo.Type] as keyof typeof RIDE_CATALOG];
+  const station: ViewportTarget = {
+    label: 'Ride overview',
+    position: {
+      x: (rideInfo[rideOffset + RideInfo.RideX] + 0.5) * TILE_UNITS,
+      y: (rideInfo[rideOffset + RideInfo.RideY] + 0.5) * TILE_UNITS,
+      z: rideInfo[rideOffset + RideInfo.BaseLevel] * Z_STEP,
+    },
+    zoom: 0.85,
+  };
+  if (!definition?.usesTrack) return [station];
+  for (let i = 0; i < tracks.count; i++) {
+    const offset = i * SNAPSHOT_STRIDE;
+    const word = tracks.data[offset + 3];
+    if (word >>> 16 !== rideId) continue;
+    if (!(PIECES_BY_ID[trackPieceType(word)]?.flags & PieceFlag.Station)) continue;
+    station.label = 'Station';
+    station.position = layerPosition(tracks.data, offset);
+    break;
+  }
+
+  const targets = [station];
+  // Snapshot cars are grouped by train in simulation order. Each train on this ride uses the
+  // same consist, so its first published car is a representative position even on banked track.
+  const carsPerTrain = carsForCapacity(rideInfo[rideOffset + RideInfo.Capacity] || 16);
+  let car = 0;
+  for (let i = 0; i < cars.count; i++) {
+    const offset = i * SNAPSHOT_STRIDE;
+    if (cars.data[offset + 3] >>> 16 !== rideId) continue;
+    if (car++ % carsPerTrain === 0) {
+      targets.push({
+        label: `Train ${targets.length}`,
+        position: layerPosition(cars.data, offset),
+        zoom: 1.25,
+      });
+    }
+  }
+  return targets;
+}
+
+/** Finds a tight world-space frame for the enclosure, including irregular footprints. */
+export function exhibitViewportTarget(
+  membership: Uint16Array,
+  map: MapData,
+  exhibitId: number,
+): ViewportTarget | null {
+  let left = map.width;
+  let right = -1;
+  let top = map.height;
+  let bottom = -1;
+  let ground = 0;
+  let count = 0;
+  for (let index = 0; index < membership.length; index++) {
+    if (membership[index] !== exhibitId) continue;
+    const x = index % map.width;
+    const y = Math.floor(index / map.width);
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+    ground += map.heights[index] ?? 0;
+    count++;
+  }
+  if (!count) return null;
+  return {
+    label: 'Exhibit',
+    position: {
+      x: ((left + right + 1) * TILE_UNITS) / 2,
+      y: ((top + bottom + 1) * TILE_UNITS) / 2,
+      z: (ground * Z_STEP) / count,
+    },
+    zoom: Math.max(0.25, Math.min(1, 5 / (right - left + bottom - top + 2))),
+  };
+}
+
+export function exhibitViewport(ctx: UiContext, exhibitId: number): InspectionViewport {
+  let lastMap: MapData | null = null;
+  let lastGeometry: number | Uint16Array | undefined;
+  let targets: ViewportTarget[] = [];
+  return new InspectionViewport(ctx.actions, 'Live exhibit view', (snapshot, map) => {
+    const zoo = zooView(snapshot);
+    if (!zoo?.exhibits.some(({ id }) => id === exhibitId)) return [];
+    const geometry = zoo.geometryRevision ?? zoo.exhibitOf;
+    if (map !== lastMap || geometry !== lastGeometry) {
+      const target = exhibitViewportTarget(zoo.exhibitOf, map, exhibitId);
+      targets = target ? [target] : [];
+      lastMap = map;
+      lastGeometry = geometry;
+    }
+    return targets;
+  });
 }

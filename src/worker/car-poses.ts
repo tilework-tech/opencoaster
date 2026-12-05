@@ -25,6 +25,8 @@ export interface CarPose {
   bank: CarBank;
   /** Number of riders assigned to this car, capped at seven for the packed pose. */
   passengers?: number;
+  /** True for cars behind the lead car, even when the train runs backwards. */
+  trailing?: boolean;
 }
 
 /** Word 3 of a car row: ride id in the high half, then bank, pitch and heading bit fields. */
@@ -34,6 +36,7 @@ export function encodeCarPose(pose: CarPose): number {
     (pose.bank << 7) |
     ((pose.pitch + CAR_PITCH_MAX) << 3) |
     ((Math.min(7, pose.passengers ?? 0) & 7) << 9) |
+    (pose.trailing ? 1 << 12 : 0) |
     pose.heading
   );
 }
@@ -44,6 +47,7 @@ export function decodeCarPose(word: number): CarPose {
     bank: ((word >> 7) & 3) as CarBank,
     pitch: ((word >> 3) & 15) - CAR_PITCH_MAX,
     passengers: (word >> 9) & 7,
+    trailing: (word & (1 << 12)) !== 0,
     heading: word & 7,
   };
 }
@@ -166,6 +170,7 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
         pitch: backwards ? -pitchOf(track, segment) : pitchOf(track, segment),
         bank: backwards && (bank === CarBank.Left || bank === CarBank.Right) ? 3 - bank : bank,
         passengers: Math.min(7, passengersPerCar + Number(car < extraPassengers)),
+        trailing: car > 0,
       });
       count++;
     }

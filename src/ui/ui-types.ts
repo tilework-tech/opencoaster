@@ -7,6 +7,7 @@ import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
 import type { AudioSettings } from './settings';
 import type { WindowManager } from './window-manager';
+import type { InspectionViewport } from './live-viewport';
 import type { PathMode, PathToolState } from '../app/tools/path/state';
 import type { PieceSlope } from '../app/tools/path/run';
 import type { PathRailing, PathStyle } from '../sim/map/styles';
@@ -176,5 +177,6 @@ export interface UiContext {
 }
 
 export interface WindowController {
+  viewport?: InspectionViewport;
   update(snapshot: Snapshot | null, stats: Stats | null): void;
 }

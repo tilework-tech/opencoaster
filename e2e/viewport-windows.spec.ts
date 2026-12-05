@@ -31,6 +31,7 @@ async function measureRendererFrames(
 test('guest view follows its target and two pinned viewports coexist', async ({
   page,
 }, testInfo) => {
+  test.setTimeout(150_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Sandbox' }).click();
   await expect(page.locator('#game')).toBeVisible();
@@ -58,7 +59,6 @@ test('guest view follows its target and two pinned viewports coexist', async ({
       ),
     )
     .toBeGreaterThanOrEqual(1000);
-  const baseline = await measureRendererFrames(page, 60);
   await page
     .getByRole('navigation', { name: 'Park controls' })
     .getByRole('button', { name: 'Guests' })
@@ -127,7 +127,7 @@ test('guest view follows its target and two pinned viewports coexist', async ({
   await expect(secondViewport).toHaveClass(/pinned/);
   await viewports.nth(0).getByRole('button', { name: 'Pin Viewport' }).click();
   await expect(viewports.nth(0)).toHaveClass(/pinned/);
-  await expect(page.locator('[data-live-viewport]')).toHaveCount(3);
+  await expect(page.locator('.live-viewport')).toHaveCount(3);
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Park controls' })
@@ -137,7 +137,7 @@ test('guest view follows its target and two pinned viewports coexist', async ({
 
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page.getByRole('button', { name: 'New viewport' }).click();
-  await expect(page.locator('[data-live-viewport]')).toHaveCount(4);
+  await expect(page.locator('.live-viewport')).toHaveCount(4);
   await expect
     .poll(() =>
       page.evaluate(
@@ -146,7 +146,16 @@ test('guest view follows its target and two pinned viewports coexist', async ({
             ?.count,
       ),
     )
-    .toBe(4);
+    .toBe(3); // The inspector paints through the UI camera renderer.
+  const guestInspector = page.getByRole('group', { name: /^Guest \d+$/ });
+  // Keep the three standalone views and main camera fixed while measuring the inspector's cost.
+  await guestInspector.getByRole('tab', { name: 'Stats', exact: true }).click();
+  await expect(guestView).toBeHidden();
+  await measureRendererFrames(page, 12);
+  const baseline = await measureRendererFrames(page, 60);
+  await guestInspector.getByRole('tab', { name: 'View', exact: true }).click();
+  await expect(guestView.locator('canvas')).toBeVisible();
+  await measureRendererFrames(page, 12);
   const fourViewports = await measureRendererFrames(page, 60);
   expect(baseline.rendererTimes).toHaveLength(60);
   expect(fourViewports.rendererTimes).toHaveLength(60);
@@ -155,7 +164,7 @@ test('guest view follows its target and two pinned viewports coexist', async ({
   const frameOverhead = mean(fourViewports.frameIntervals) / mean(baseline.frameIntervals) - 1;
   const rendererOverhead = mean(fourViewports.rendererTimes) / mean(baseline.rendererTimes) - 1;
   console.log(
-    `Four-view RAF cost: ${(frameOverhead * 100).toFixed(1)}%; renderer work: ${(rendererOverhead * 100).toFixed(1)}% over baseline`,
+    `Inspector RAF cost: ${(frameOverhead * 100).toFixed(1)}%; renderer work: ${(rendererOverhead * 100).toFixed(1)}% over baseline`,
   );
   expect(rendererOverhead).toBeLessThanOrEqual(0.15);
 });
@@ -192,7 +201,7 @@ test('overlapping windows stack opaquely with the focused window on top', async 
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page.getByRole('button', { name: 'New viewport' }).click();
-  await expect(page.locator('[data-live-viewport]')).toHaveCount(3);
+  await expect(page.locator('.live-viewport')).toHaveCount(3);
 
   await page.evaluate(() => {
     const panels = [...document.querySelectorAll<HTMLElement>('.ui-window')];

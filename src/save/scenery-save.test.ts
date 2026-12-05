@@ -5,8 +5,8 @@ import { OWNED } from '../sim/map/tile-map';
 import { SCENERY_CATALOG, isWallScenery } from '../sim/map/scenery';
 import { deserialize, serialize } from './save';
 
-function decoratedSim(): Simulation {
-  const sim = new Simulation({ seed: 9, width: 64, height: 64, maxGuests: 10 });
+function decoratedSim(width = 64, height = 64): Simulation {
+  const sim = new Simulation({ seed: 9, width, height, maxGuests: 10 });
   sim.world.map.ownership.fill(OWNED);
   sim.world.map.waterLevel.fill(0);
   sim.world.map.fillFlat(4);
@@ -33,16 +33,15 @@ describe('scenery through commands and saves', () => {
   });
 
   it('restores every placed decoration, with its facing, from a save', () => {
-    const sim = decoratedSim();
-    const placements = SCENERY_CATALOG.filter(({ rideOnly }) => !rideOnly).map(
-      ({ id: item }, index) => ({
-        type: 'placeScenery' as const,
-        x: 3 + (index % 12) * 5,
-        y: 3 + Math.floor(index / 12) * 5,
-        item,
-        rotation: item % 4,
-      }),
-    );
+    const items = SCENERY_CATALOG.filter(({ rideOnly }) => !rideOnly);
+    const sim = decoratedSim(64, Math.ceil(items.length / 12) * 5 + 3);
+    const placements = items.map(({ id: item }, index) => ({
+      type: 'placeScenery' as const,
+      x: 3 + (index % 12) * 5,
+      y: 3 + Math.floor(index / 12) * 5,
+      item,
+      rotation: item % 4,
+    }));
     for (const placement of placements) sim.enqueue(placement);
     sim.step();
     for (const { x, y, item } of placements) {

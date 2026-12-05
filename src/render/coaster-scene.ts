@@ -6,7 +6,15 @@ import { decodeCarPose } from '../worker/car-poses';
 import type { CarPose } from '../worker/car-poses';
 import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE, TRACK_LINK_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
-import { rideCarKey, rideTrackCells, supportOffset, supportStack } from './coaster-art';
+import {
+  rideCarKey,
+  rideTrackCells,
+  SUSPENDED_CABINS,
+  suspendedRiderKey,
+  suspendedSeatOffset,
+  supportOffset,
+  supportStack,
+} from './coaster-art';
 import { trackArtByRide } from './ride-modules';
 import type { TrackRideArt } from './ride-modules/types';
 import { undergroundTiles } from '../sim/track/clearance';
@@ -288,6 +296,7 @@ export class CoasterScene {
           rotation,
           pose.passengers,
           this.variants.get(pose.rideId),
+          pose.trailing,
         ),
 
         pose.rideId,
@@ -299,12 +308,13 @@ export class CoasterScene {
         tileDepth(x, y, map, rotation) + CAR_OFFSET,
         art.submerged && submergedAt(map, x >> 8, y >> 8, cars.data[o + 2]),
       );
-      if (art.seatedRiders) this.addRiders(pose, x, y, cars.data[o + 2], i, map, rotation);
+      if (art.seatedRiders) this.addRiders(art, pose, x, y, cars.data[o + 2], i, map, rotation);
     }
   }
 
   /** Seats the car's passengers as small figures along its heading; boats and chairs bake theirs in. */
   private addRiders(
+    art: TrackRideArt,
     pose: CarPose,
     x: number,
     y: number,
@@ -313,11 +323,24 @@ export class CoasterScene {
     map: MapData,
     rotation: Rotation,
   ): void {
-    const riders = Math.min(pose.passengers ?? 0, MAX_SEATED_RIDERS);
+    const cabin = SUSPENDED_CABINS.get(art.family);
+    const riders = Math.min(pose.passengers ?? 0, cabin ? cabin.rows * 2 : MAX_SEATED_RIDERS);
+    if (!riders) return;
+    const depth = tileDepth(x, y, map, rotation) + CAR_OFFSET + RIDER_OFFSET;
+    if (cabin) {
+      const view = rotateDirection(pose.heading >>> 1, rotation) * 2 + (pose.heading & 1);
+      const sprite = suspendedRiderKey(view, pose.pitch, pose.bank, Boolean(cabin.swinging));
+      for (let seat = 0; seat < riders; seat++) {
+        const [dx, dy, dz] = suspendedSeatOffset(cabin, pose, seat);
+        this.push(sprite, pose.rideId, 'rider', -1, x + dx, y + dy, z + dz, depth);
+      }
+      return;
+    }
     const angle = (pose.heading * Math.PI) / 4;
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const facing = rotateDirection((pose.heading + 1) >> 1, rotation);
+    const seatHeight = art.family === 'spiral-creek-dinghies' ? TILE_UNITS * 0.04 : SEAT_HEIGHT;
     for (let k = 0; k < riders; k++) {
       const along = (k - (riders - 1) / 2) * SEAT_SPACING;
       const riderX = x + dx * along;
@@ -329,8 +352,8 @@ export class CoasterScene {
         -1,
         riderX,
         riderY,
-        z + SEAT_HEIGHT,
-        tileDepth(x, y, map, rotation) + CAR_OFFSET + RIDER_OFFSET,
+        z + seatHeight,
+        depth,
       );
     }
   }

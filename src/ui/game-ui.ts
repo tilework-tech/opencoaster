@@ -1,3 +1,4 @@
+import { InspectionViewportRenderer, type InspectionViewport } from './live-viewport';
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
 import { FeedbackDomain } from '../sim/core/feedback';
@@ -160,6 +161,7 @@ export class GameUI {
   private readonly speedButtons = new Map<number, HTMLButtonElement>();
   private readonly speedNote: HTMLElement;
   private nextViewportId = 1;
+  private readonly inspectionViews = new InspectionViewportRenderer();
   private zooSnapshot: Snapshot | null = null;
   private zooFeedbackSeq = 0;
   readonly zooOverlay = { enabled: false };
@@ -309,10 +311,16 @@ export class GameUI {
     this.statusBar.setMessage(this.messages.current(now));
     this.statusBar.update(snapshot, stats);
 
+    const viewports: InspectionViewport[] = [];
     for (const [id, controller] of this.controllers) {
-      if (!this.windows.get(id)) this.controllers.delete(id);
-      else controller.update(snapshot, stats);
+      if (!this.windows.get(id)) {
+        this.controllers.delete(id);
+        continue;
+      }
+      controller.update(snapshot, stats);
+      if (controller.viewport?.root.isConnected) viewports.push(controller.viewport);
     }
+    this.inspectionViews.update(viewports, snapshot, this.actions, now);
     for (const button of this.toolbarWindowIds())
       this.toolbar.setPressed(button, !!this.windows.get(button));
   }
@@ -568,6 +576,7 @@ export class GameUI {
     this.toolbar.dispose();
     this.statusBar.dispose();
     this.hints.dispose();
+    this.inspectionViews.dispose();
     this.status.remove();
     this.parkNotices.remove();
     this.windows.dispose();

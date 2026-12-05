@@ -112,42 +112,42 @@ describe('decoration models', () => {
   });
 
   it('looks meaningfully different from every other decoration', () => {
-    const silhouettes = native.map((item) => {
-      const sprite = view(item.sprite, 0);
-      return { name: item.name, sprite };
-    });
-    for (let a = 0; a < silhouettes.length; a++)
-      for (let b = a + 1; b < silhouettes.length; b++) {
-        const first = silhouettes[a]!.sprite;
-        const second = silhouettes[b]!.sprite;
-        const width = Math.max(first.width, second.width);
-        const height = Math.max(first.anchor.y, second.anchor.y);
-        let differing = 0;
-        let union = 0;
-        for (let y = -height; y < 20; y++)
-          for (let x = -width / 2; x < width / 2; x++) {
-            const at = (s: Sprite): boolean => {
-              const px = Math.round(x + s.anchor.x);
-              const py = Math.round(y + s.anchor.y);
-              return (
-                px >= 0 &&
-                py >= 0 &&
-                px < s.width &&
-                py < s.height &&
-                s.pixels[py * s.width + px] !== TRANSPARENT
-              );
-            };
-            const colour = (s: Sprite, cx: number, cy: number): number =>
-              s.pixels[Math.round(cy + s.anchor.y) * s.width + Math.round(cx + s.anchor.x)]!;
-            const one = at(first);
-            const two = at(second);
-            if (one || two) union++;
-            if (one !== two || (one && colour(first, x, y) !== colour(second, x, y))) differing++;
-          }
-        expect(
-          differing / union,
-          `${silhouettes[a]!.name} vs ${silhouettes[b]!.name}`,
-        ).toBeGreaterThan(0.2);
+    const sprites = native.map(({ name, sprite }) => ({ name, frame: view(sprite, 0) }));
+    const originX = Math.max(...sprites.map(({ frame }) => frame.anchor.x));
+    const originY = Math.max(...sprites.map(({ frame }) => frame.anchor.y));
+    const width = originX + Math.max(...sprites.map(({ frame }) => frame.width - frame.anchor.x));
+    const height = originY + Math.max(...sprites.map(({ frame }) => frame.height - frame.anchor.y));
+    // Align once at the common ground pivot, then inspect only the smaller image's opaque pixels.
+    const silhouettes = sprites.map(({ name, frame }) => {
+      const pixels = new Uint8Array(width * height).fill(TRANSPARENT);
+      const occupied: number[] = [];
+      const left = originX - frame.anchor.x;
+      const top = originY - frame.anchor.y;
+      for (let y = 0; y < frame.height; y++) {
+        for (let x = 0; x < frame.width; x++) {
+          const color = frame.pixels[y * frame.width + x];
+          if (color === TRANSPARENT) continue;
+          const index = (top + y) * width + left + x;
+          pixels[index] = color;
+          occupied.push(index);
+        }
       }
+      return { name, pixels, occupied };
+    });
+    for (const [index, first] of silhouettes.entries()) {
+      for (const second of silhouettes.slice(index + 1)) {
+        const [smaller, larger] =
+          first.occupied.length <= second.occupied.length ? [first, second] : [second, first];
+        let overlap = 0;
+        let sameColor = 0;
+        for (const pixel of smaller.occupied) {
+          if (larger.pixels[pixel] === TRANSPARENT) continue;
+          overlap++;
+          if (smaller.pixels[pixel] === larger.pixels[pixel]) sameColor++;
+        }
+        const union = first.occupied.length + second.occupied.length - overlap;
+        expect(1 - sameColor / union, `${first.name} vs ${second.name}`).toBeGreaterThan(0.2);
+      }
+    }
   });
 });

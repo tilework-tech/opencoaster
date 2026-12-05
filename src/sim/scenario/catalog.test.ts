@@ -2,8 +2,9 @@ import {
   SCENERY_RESEARCH_CATEGORY,
   sceneryResearchAvailable,
   sceneryResearchName,
+  sceneryThemeResearchId,
 } from '../research/scenery-research';
-import { WORLD_THEMES } from '../map/scenery/themes/world';
+import { WORLD_SCENERY, WORLD_THEMES } from '../map/scenery/themes/world';
 import { prepareSandbox } from './sandbox';
 import { catalogIdOwner } from '../core/catalog-ids';
 import { describe, expect, it } from 'vitest';
@@ -220,6 +221,30 @@ it('starts Starter Park with the flagship themes and keeps Aviation in research'
   for (const theme of flagships) {
     expect(sceneryResearchAvailable(world.research, theme.researchItem), theme.label).toBe(true);
   }
+});
+
+it.each([
+  ['amber-quarry', 'ember-canyon'],
+  ['saltwind-harbor', 'puffin-point'],
+  ['cinderworks', 'cinderworks-yard'],
+  ['moss-lanterns', 'quillwater-basin'],
+  ['juniper-ridge', 'frostfall-summit'],
+])('unlocks every %s piece with the existing theme research item', (themeId, scenarioId) => {
+  const theme = WORLD_THEMES.find(({ id }) => id === themeId)!;
+  const starter = findScenario('starter')!;
+  const scenario = findScenario(scenarioId)!;
+  const starterWorld = new World({ seed: starter.seed, width: 8, height: 8 });
+  const researchWorld = new World({ seed: scenario.seed, width: 8, height: 8 });
+  applyScenario(starterWorld, starter);
+  applyScenario(researchWorld, scenario);
+  const pieces = WORLD_SCENERY.filter(({ theme }) => theme === themeId);
+  for (const piece of pieces) {
+    expect(sceneryResearchAvailable(starterWorld.research, piece.id), piece.name).toBe(true);
+    expect(sceneryResearchAvailable(researchWorld.research, piece.id), piece.name).toBe(false);
+  }
+  researchWorld.research.unlocked.add(sceneryThemeResearchId(theme));
+  for (const piece of pieces)
+    expect(sceneryResearchAvailable(researchWorld.research, piece.id), piece.name).toBe(true);
 });
 
 it('gives each built-in scenario at least eight day-one themes and Sandbox all fifteen', () => {

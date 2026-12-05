@@ -125,6 +125,28 @@ function boat(style: Style, accent: Material, variant: number): Mesh {
   return body;
 }
 
+/** Two-seat inflatable hull with rounded tubes, a splash rail and a bow grab line. */
+function dinghy(accent: Material): Mesh {
+  const ring = (z0: number, z1: number, rad0: number, rad1: number, mat: Material) =>
+    mapMesh(cylinder(0, 0, z0, z1, rad0, rad1, 14, mat, { capTop: false }), ([x, y, z]) => [
+      x * 1.65,
+      y * 0.86 * (x > 0 ? 1 - x * 1.2 : 1),
+      z,
+    ]);
+  return [
+    ...ring(-0.041, 0.004, 0.096, 0.15, rubber),
+    ...ring(0.004, 0.031, 0.15, 0.159, accent),
+    ...ring(0.031, 0.068, 0.159, 0.137, accent),
+    ...ring(0.068, 0.072, 0.137, 0.117, white),
+    ...ring(0.072, 0.023, 0.117, 0.102, accent),
+    ...box([-0.16, -0.075, 0.008], [0.147, 0.075, 0.026], rubber),
+    ...box([-0.091, -0.073, 0.028], [-0.04, 0.073, 0.047], steel),
+    ...box([0.025, -0.07, 0.028], [0.069, 0.07, 0.047], steel),
+    ...beam([0.171, -0.059, 0.079], [0.226, 0, 0.085], 0.014, white),
+    ...beam([0.226, 0, 0.085], [0.171, 0.059, 0.079], 0.014, white),
+  ];
+}
+
 function vehicle(style: Style, accent: Material, variant: number): Mesh {
   if (style === 'dock' || style === 'channel') return boat(style, accent, variant);
   if (style === 'submarine') {
@@ -200,7 +222,11 @@ export const DISTRICT_STYLES: readonly TransportStyle[] = DISTRICT_RIDES.map(
       variants: style === 'dock' ? 6 : undefined,
       track: (piece) => routeTrack(style, piece, accent),
       car: (heading, pitch, variant = 0) =>
-        orientVehicle(vehicle(style, accent, variant), heading, style === 'lift' ? 'flat' : pitch),
+        orientVehicle(
+          family === 'spiral-creek-dinghies' ? dinghy(accent) : vehicle(style, accent, variant),
+          heading,
+          style === 'lift' ? 'flat' : pitch,
+        ),
     };
   },
 );

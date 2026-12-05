@@ -43,6 +43,7 @@ import {
 } from '../../src/render/world-art';
 import { trackArtByFamily } from '../../src/render/ride-modules';
 import { transportTrackCells } from '../../src/render/coaster-art';
+import { BALLOON_RAMPS, HELD_PROP_STYLES } from '../../src/render/people-art';
 import { isSlicedRide } from '../../src/render/ride-scene';
 import { buildSprites } from './generate';
 import { TRANSPORT_PIECES, TRANSPORT_STYLES } from './models/transport';
@@ -60,7 +61,7 @@ export interface ArtCoverageRow {
 }
 
 const PATHS = [...PATH_STYLES.map(({ key }) => key), 'queue'];
-const STAFF_ROLES = ['handyman', 'mechanic', 'security', 'entertainer'];
+const STAFF_ROLES = ['handyman', 'mechanic', 'security', 'entertainer', 'zookeeper'];
 let cachedRows: ArtCoverageRow[] | undefined;
 let cachedAvailable: Set<string> | undefined;
 
@@ -167,7 +168,11 @@ export function buildArtCoverage(): ArtCoverageRow[] {
               if (water) {
                 for (let passengers = 0; passengers <= 7; passengers++)
                   keys.push(carSpriteKey(family, heading, pitch, bank, rotation, passengers));
-              } else keys.push(carSpriteKey(family, heading, pitch, bank, rotation));
+              } else {
+                keys.push(carSpriteKey(family, heading, pitch, bank, rotation));
+                if (family === 'quarry')
+                  keys.push(carSpriteKey(family, heading, pitch, bank, rotation, 0, true));
+              }
             }
     }
     const transport = transportFamily(ride.id as RideType);
@@ -428,8 +433,8 @@ export function buildArtCoverage(): ArtCoverageRow[] {
   add(
     'Guests',
     'walking sheet and palette variants',
-    ['people/guest-walk'],
-    'Prepared original character sheet.',
+    ['people/guest-walk', 'people/guest-shirt'],
+    'Generated walking figures and the souvenir shirt variant.',
   );
   add(
     'Guests',
@@ -439,9 +444,15 @@ export function buildArtCoverage(): ArtCoverageRow[] {
   );
   add(
     'Guests',
-    'carried balloon, hat and umbrella',
-    ['people/carried'],
-    'Generated overlay drawn over the walking guest.',
+    'carried balloons, hats, umbrellas, food and drinks',
+    [
+      'people/carried',
+      'people/carried/hat',
+      'people/carried/umbrella',
+      ...BALLOON_RAMPS.map((_, tint) => `people/carried/balloon-${tint}`),
+      ...HELD_PROP_STYLES.map((prop) => `people/carried/${prop}`),
+    ],
+    'Generated overlays follow the walking guest’s hands and head.',
   );
   add(
     'Guests',
@@ -456,7 +467,7 @@ export function buildArtCoverage(): ArtCoverageRow[] {
       [0, 1, 2, 3].map(
         (direction) => `people/staff/${STAFF_ROLES.indexOf(role)}/direction-${direction}`,
       ),
-      'Generated four-direction role sprite with two walking frames.',
+      'Generated four-direction role sprite with four walking frames.',
     );
   for (const name of ICON_NAMES) {
     add(
