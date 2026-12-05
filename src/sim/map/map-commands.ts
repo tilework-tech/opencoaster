@@ -515,7 +515,7 @@ export function previewScenery(
   const candidates: OccupancyVolume[] = plan.tiles.map((tile) => ({
     tileX: tile % w.map.width,
     tileY: Math.floor(tile / w.map.width),
-    base: plan.base * Z_STEP,
+    base: (plan.foundation ? w.map.heights[tile] : plan.base) * Z_STEP,
     clearance: top,
     kind: item.edgeWall ? 'wall' : 'scenery',
     name: item.name,

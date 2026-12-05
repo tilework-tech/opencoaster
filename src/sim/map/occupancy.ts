@@ -8,7 +8,8 @@ import { DEFAULT_TOWER_HEIGHT } from '../rides/observation-tower';
 import { PIECES_BY_ID } from '../track/catalog';
 import { ElementType, isWallElement, PathFlag } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
-import { SCENERY_BY_ID } from './scenery/catalog';
+import { SCENERY_BY_ID, sceneryFollowsTerrain, sceneryTileSupportLevel } from './scenery';
+import { stallFloorLevel } from '../rides/stall-front';
 import {
   BOARDING_CLEARANCE_WORLD,
   PARK_ENTRANCE_CLEARANCE_WORLD,
@@ -117,12 +118,19 @@ export function worldOccupancies(world: World): OccupancyVolume[] {
       const isScenery = type === ElementType.SmallScenery || type === ElementType.LargeScenery;
       const item = isScenery ? SCENERY_BY_ID[map.elData[e]] : undefined;
       const wall = isWallElement(type, map.elData[e]);
+      const base = map.elBase[e];
+      const ground = map.heights[tile];
+      const hasPlinth =
+        item &&
+        !wall &&
+        !sceneryFollowsTerrain(item) &&
+        (!item.roof || base <= sceneryTileSupportLevel(item, ground, map.slope[tile], 0));
       const markedEntrance = isPath && (map.elData[e] & PATH_ENTRANCE_MARK) !== 0;
       const markedExit = isPath && (map.elData[e] & PATH_EXIT_MARK) !== 0;
       out.push({
         tileX,
         tileY,
-        base: map.elBase[e] * Z_STEP,
+        base: (hasPlinth ? Math.min(ground, base) : base) * Z_STEP,
         clearance: map.elClear[e] * Z_STEP,
         kind: markedEntrance
           ? 'rideEntrance'
@@ -186,9 +194,12 @@ export function rideAndEntranceOccupancies(world: World): OccupancyVolume[] {
     const def = RIDE_CATALOG[type];
     if (!def) continue;
     if (!def.usesTrack) {
-      const base = map.inBounds(rc.rideX[slot], rc.rideY[slot])
-        ? map.heights[map.index(rc.rideX[slot], rc.rideY[slot])] * Z_STEP
-        : 0;
+      const tile = map.inBounds(rc.rideX[slot], rc.rideY[slot])
+        ? map.index(rc.rideX[slot], rc.rideY[slot])
+        : -1;
+      const ground = map.heights[tile] ?? 0;
+      const facility = def.category === 'stall' || def.category === 'facility';
+      const floor = facility ? stallFloorLevel(ground, map.slope[tile] ?? 0) : ground;
       const height =
         type === RideType.ObservationTower
           ? (rc.towerHeight[slot] || DEFAULT_TOWER_HEIGHT) * Z_STEP
@@ -198,9 +209,9 @@ export function rideAndEntranceOccupancies(world: World): OccupancyVolume[] {
         out.push({
           tileX: rc.rideX[slot] + rx,
           tileY: rc.rideY[slot] + ry,
-          base,
-          clearance: base + height,
-          kind: def.category === 'stall' || def.category === 'facility' ? 'facility' : 'flatRide',
+          base: ground * Z_STEP,
+          clearance: floor * Z_STEP + height,
+          kind: facility ? 'facility' : 'flatRide',
           name: rideName(world, id),
         });
       }

@@ -5,7 +5,7 @@ import { previewScenery } from './map-commands';
 import type { ScenerySpot } from './map-commands';
 import { worldOccupancies } from './occupancy';
 import type { OccupancyVolume } from './occupancy';
-import { SCENERY_BY_ID, SceneryResult } from './scenery';
+import { SCENERY_BY_ID, SceneryResult, sceneryTileSupportLevel } from './scenery';
 
 export type WallPlacement =
   | ({ type: 'placeScenery' } & ScenerySpot)
@@ -37,7 +37,8 @@ export function previewWallRun(world: World, placements: readonly WallPlacement[
       const definition = SCENERY_BY_ID[item];
       if (!definition?.edgeWall) continue;
       const tile = map.index(x, y);
-      const base = z ?? map.heights[tile] + Number(map.slope[tile] !== 0);
+      const base =
+        z ?? sceneryTileSupportLevel(definition, map.heights[tile], map.slope[tile], edge);
       const valid =
         freeElements > 0 && previewScenery(world, placement, cash, occupancy) === SceneryResult.Ok;
       if (valid) {

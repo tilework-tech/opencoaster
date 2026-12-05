@@ -1,3 +1,4 @@
+import type { FoundationSource } from './scenery-foundation';
 import type { HabitatHeatmap } from './habitat-heatmap';
 import type { Snapshot } from '../worker/snapshot';
 import type { Rotation } from './projection';
@@ -61,6 +62,7 @@ export interface SpriteGhost {
   tone: 'ok' | 'refused';
   /** Edge previews stay visible over the wall they would replace or that blocks them. */
   edgeWall?: true;
+  foundation?: FoundationSource;
 }
 
 export interface Camera {

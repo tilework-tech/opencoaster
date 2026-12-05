@@ -2,8 +2,13 @@ import { renderedScenery } from '../../render/barrier-art';
 import { sceneryBox } from '../../render/ground-anchor';
 import type { Rotation } from '../../render/projection';
 import type { MapData, SpriteGhost } from '../../render/renderer';
-import { placedSceneryKey, sceneryDrawZ } from '../../render/world-art';
+import { placedSceneryKey, sceneryDrawZ, scenerySpriteSlope } from '../../render/world-art';
 import { Z_STEP } from '../../sim/core/constants';
+import {
+  sceneryFollowsTerrain,
+  sceneryTileSupportLevel,
+  SCENERY_BY_ID,
+} from '../../sim/map/scenery';
 import { DIR_DX, DIR_DY, OWNED, RIGHTS_OWNED } from '../../sim/map/tile-map';
 import { BarrierId, newBarrierData, withGateState } from '../../sim/zoo/barriers';
 import type { WallPlacement, WallPreview } from '../../sim/map/wall-preview';
@@ -21,7 +26,7 @@ export function wallGhosts(
     const tile = y * map.width + x;
     const ground = map.heights[tile];
     const slope = map.slope[tile];
-    const spriteSlope = base > ground + Number(slope !== 0) ? 0 : slope;
+    const spriteSlope = scenerySpriteSlope(definition, ground, slope, base);
     ghosts.push({
       x,
       y,
@@ -29,6 +34,9 @@ export function wallGhosts(
       ...sceneryBox(definition),
       sprite: placedSceneryKey(definition, x, y, edge, spriteSlope, view),
       kind: 'scenery',
+      ...(!sceneryFollowsTerrain(definition) && {
+        foundation: { item: definition.id, facing: edge },
+      }),
       edgeWall: true,
       tone: valid ? 'ok' : 'refused',
     });
@@ -63,11 +71,13 @@ function draftWalls(map: MapData, placements: readonly WallPlacement[]): WallPre
     let wall: Omit<WallPreview, 'valid'>;
     let canApply = true;
     if (piece.type === 'placeScenery') {
+      const item = SCENERY_BY_ID[piece.item];
+      if (!item) return { x, y, edge: piece.rotation, base, item: piece.item, valid: false };
       wall = {
         x,
         y,
         edge: piece.rotation,
-        base: piece.z ?? base + Number(map.slope[tile] !== 0),
+        base: piece.z ?? sceneryTileSupportLevel(item, base, map.slope[tile], piece.rotation),
         item: piece.item,
       };
     } else if (piece.type === 'placeBarrier') {

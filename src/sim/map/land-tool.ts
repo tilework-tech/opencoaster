@@ -19,7 +19,7 @@ import {
 } from './land';
 import type { TerrainEdit, VertexMover } from './land';
 import { recomputePathEdges, PATH_CLEARANCE } from './paths';
-import { isTreeScenery, SCENERY_BY_ID } from './scenery';
+import { isTreeScenery, SCENERY_BY_ID, sceneryTileSupportLevel } from './scenery';
 import type { SceneryItem } from './scenery';
 import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
 
@@ -296,7 +296,7 @@ function elementEffects(
   w: World,
   tiles: Int32Array,
   oldBase: Map<number, number>,
-  oldTop: Map<number, number>,
+  oldSlopes: Map<number, number>,
 ): {
   block: LandPlan | null;
   scenery: Array<[number, number]>;
@@ -310,7 +310,6 @@ function elementEffects(
   let sceneryCents = 0;
   for (const tile of tiles) {
     const base = m.heights[tile];
-    const top = base + (m.slope[tile] !== 0 ? 1 : 0);
     let dir = -1;
     let rampOk = m.slope[tile] === 0;
     for (let d = 0; d < 4 && !rampOk; d++)
@@ -323,7 +322,16 @@ function elementEffects(
       if (type === ElementType.SmallScenery) {
         const item = m.elData[e] as SceneryItem;
         const definition = SCENERY_BY_ID[item];
-        if ((definition?.edgeWall || definition?.roof) && m.elBase[e] > (oldTop.get(tile) ?? top)) {
+        if (
+          (definition?.edgeWall || definition?.roof) &&
+          m.elBase[e] >
+            sceneryTileSupportLevel(
+              definition,
+              oldBase.get(tile) ?? base,
+              oldSlopes.get(tile) ?? m.slope[tile],
+              m.elFlags[e],
+            )
+        ) {
           if (exceedsHeightCap(w, tile, m.elClear[e] * Z_STEP))
             return { block: refuse(LandResult.HeightLimit, tile), scenery, paths, sceneryCents };
           continue;
@@ -437,6 +445,7 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   const beforeVertex = new Map<number, number>();
   edited.changed.forEach((v, k) => beforeVertex.set(v, edited.before[k]));
   const oldBase = new Map<number, number>();
+  const oldSlopes = new Map<number, number>();
   const oldTop = new Map<number, number>();
   for (const t of tiles) {
     const o = ((t / m.width) | 0) * w1 + (t % m.width);
@@ -445,7 +454,9 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
     );
     const low = Math.min(...corners);
     oldBase.set(t, low);
-    oldTop.set(t, Math.max(...corners) > low ? low + 1 : low);
+    const slope = corners.reduce((mask, z, corner) => (z > low ? mask | (1 << corner) : mask), 0);
+    oldSlopes.set(t, slope);
+    oldTop.set(t, low + Number(slope !== 0));
   }
   const blocked = structureConflict(w, tiles, oldTop);
   if (blocked) return fail(blocked);
@@ -484,7 +495,7 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
       return fail(refuse(result, tile));
     }
   }
-  const effects = elementEffects(w, tiles, oldBase, oldTop);
+  const effects = elementEffects(w, tiles, oldBase, oldSlopes);
   if (effects.block) return fail(effects.block);
   const reseated = new Set(effects.paths.map((fix) => fix.element));
   const breach = capBreachTile(

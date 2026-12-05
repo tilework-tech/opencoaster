@@ -1,3 +1,4 @@
+import { terrainLocalHeight, terrainTileCorners } from './terrain-geometry';
 import {
   PATH_RAILINGS,
   PathRailing,
@@ -21,7 +22,7 @@ import {
   PATH_QUEUE_TV,
   SLOPE_DIR_SHIFT,
 } from '../sim/map/tile-map';
-import { sceneryFootprint } from '../sim/map/scenery';
+import { SceneryCategory, sceneryFollowsTerrain, sceneryFootprint } from '../sim/map/scenery';
 import type { SceneryDefinition } from '../sim/map/scenery';
 import type { MapData } from './renderer';
 import { coasterFamily } from './coaster-art';
@@ -370,8 +371,37 @@ export function sceneryDrawZ(
   view: number,
 ): number {
   if (base > ground + Number(slope !== 0)) return base * Z_STEP;
+  if (!sceneryFollowsTerrain(definition)) return base * Z_STEP;
   if (definition.edgeWall) return ground * Z_STEP;
-  return definition.theme ? base * Z_STEP : sceneryGroundZ(ground, slope, view);
+  if (
+    slope !== 0 &&
+    (definition.category === SceneryCategory.Rocks ||
+      definition.habitat === 'rock' ||
+      (definition.category === SceneryCategory.Gardens && definition.sprite !== 'flower-bed'))
+  ) {
+    // Broad rocks and planting patches seat slightly into the ground so their downhill edge is
+    // supported. Individual trunks and the terrain-shaped flowerbed sprite use the centre.
+    const corners = terrainTileCorners(0, 0, ground, slope);
+    return (
+      Math.min(
+        terrainLocalHeight(corners, 0.32, 0.32, view),
+        terrainLocalHeight(corners, 0.68, 0.32, view),
+        terrainLocalHeight(corners, 0.32, 0.68, view),
+        terrainLocalHeight(corners, 0.68, 0.68, view),
+      ) * Z_STEP
+    );
+  }
+  return sceneryGroundZ(ground, slope, view);
+}
+
+/** Structured walls use their flat art, while living hedges and zoo walls still follow the edge. */
+export function scenerySpriteSlope(
+  definition: SceneryDefinition,
+  ground: number,
+  slope: number,
+  level: number,
+): number {
+  return sceneryFollowsTerrain(definition) && level <= ground + Number(slope !== 0) ? slope : 0;
 }
 
 /** Draw a multi-tile model at its anchor, sorted with its nearest occupied tile. */
