@@ -107,6 +107,19 @@ const CONTINUITY_ROUTES = [
     name: 'slopes',
     pieces: ['flatToUp25', 'up25', 'up25ToFlat', 'flatToDown25', 'down25', 'down25ToFlat'],
   },
+  {
+    name: 'diagonal sweep and drop',
+    pieces: [
+      'flatToRightBank',
+      'eighthRightBanked',
+      'diagonalRightBankToFlat',
+      'diagonalFlatToDown25',
+      'diagonalDown25',
+      'diagonalDown25ToFlat',
+      'diagonalEighthRight',
+      'flat',
+    ],
+  },
   { name: 'vertical loop', pieces: ['flat', 'verticalLoopRight', 'flat'] },
 ];
 
@@ -141,7 +154,7 @@ describe('placeable track sprite coverage', () => {
       for (const piece of kind.pieces)
         for (let dir = 0; dir < 4; dir++)
           for (let rotation = 0; rotation < 4; rotation++) {
-            const cells = kind.cells(piece, dir, rotation);
+            const cells = kind.cells(piece, dir + (piece.diagonalEntry ? 4 : 0), rotation);
             expect(
               cells,
               `${kind.name} ${piece.name} direction ${dir} view ${rotation}`,
@@ -181,8 +194,11 @@ describe('track piece models', () => {
     for (const a of PIECES)
       for (const b of PIECES) {
         if (a.exitSlope !== b.entrySlope || a.exitBank !== b.entryBank) continue;
+        const entry = a.diagonalEntry ? 4 : 0;
+        const exit = pieceExit(a.id, 0, 0, 0, entry);
+        if (Boolean(exit.dir & 4) !== b.diagonalEntry) continue;
         pairs++;
-        for (let direction = 0; direction < 4; direction++) {
+        for (let direction = entry; direction < entry + 4; direction++) {
           const next = pieceExit(a.id, 10, 10, 8, direction);
           const end = pieceFrames(a).at(-1)!;
           const start = pieceFrames(b)[0];
@@ -228,7 +244,7 @@ describe('track piece models', () => {
       const mid = frames[Math.floor(frames.length / 2)];
       const right = offsetPoint(mid, 0.1, 0);
       const left = offsetPoint(mid, -0.1, 0);
-      const turnsRight = piece.headingDelta === 1;
+      const turnsRight = piece.headingDelta === 1 || piece.eighthTurn === 1;
       expect(turnsRight ? right[2] : left[2], piece.name).toBeLessThan(
         turnsRight ? left[2] : right[2],
       );
@@ -267,7 +283,12 @@ describe('track cell sprites', () => {
         const names = [before?.name, piece.name, after?.name].filter((n): n is string => !!n);
         for (const dir of [0, 1, 2, 3])
           for (const rotation of [0, 1, 2, 3] as Rotation[]) {
-            const placed = chain(names, { x: 20, y: 20, z: 10, dir });
+            const placed = chain(names, {
+              x: 20,
+              y: 20,
+              z: 10,
+              dir: dir + (piece.diagonalEntry ? 4 : 0),
+            });
             const cells = composeCells(kind, placed, rotation, lookup);
             const whole = composeModels(kind, placed, rotation, cells);
             const { bad, covered } = unmatched(cells, whole);

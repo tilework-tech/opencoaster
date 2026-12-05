@@ -1,8 +1,8 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Page } from './support/test';
-import { expect, test } from './support/test';
-import { forceCanvas2D, toolbarAction } from './support/park';
+import { test } from './support/test';
+import { expect, forceCanvas2D, toolbarAction } from './support/park';
 import { BUILTIN_DESIGNS } from '../src/designs/builtin';
 import { flatLargeDesignPark, placeBuiltInDesign } from '../src/designs/design-fixtures';
 import { project } from '../src/render/projection';
@@ -110,7 +110,7 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     await toolbarAction(page, 'Rides');
     await page
       .getByRole('group', { name: 'Rides and attractions' })
-      .getByRole('button', { name: /Steel Looping Coaster 2/ })
+      .getByRole('button', { name: 'Steel Looping Coaster 2', exact: true })
       .click();
     await page.getByRole('button', { name: 'Edit track', exact: true }).click();
 
@@ -118,10 +118,11 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     await expect(builder.getByRole('button', { name: '45° left' })).toBeVisible();
     await builder.getByRole('button', { name: '45° right' }).click();
     await builder.getByRole('button', { name: 'Build piece' }).click();
+    await expect(builder.getByRole('status')).toContainText('Track piece placed.');
     await expect(builder.locator('.coaster-info')).toContainText('Track 2 pieces');
     await expect(builder.getByRole('button', { name: 'Left small' })).toBeHidden();
     await builder.getByRole('button', { name: 'Straight', exact: true }).click();
-    await builder.getByRole('button', { name: 'Down' }).click();
+    await builder.getByRole('button', { name: 'Down', exact: true }).click();
     await expect(builder.getByRole('button', { name: 'Build piece' })).toBeEnabled();
 
     await page.evaluate((camera) => {

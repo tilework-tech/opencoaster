@@ -113,7 +113,12 @@ async function piecesSheet(kind: TrackKind, lookup: Map<string, never>): Promise
     for (const rotation of ROTATIONS as readonly Rotation[])
       tiles.push(
         toImage(
-          composeCells(kind, chain(names, { x: 20, y: 20, z: 10, dir: 0 }), rotation, lookup),
+          composeCells(
+            kind,
+            chain(names, { x: 20, y: 20, z: 10, dir: piece.diagonalEntry ? 4 : 0 }),
+            rotation,
+            lookup,
+          ),
           2,
         ),
       );
