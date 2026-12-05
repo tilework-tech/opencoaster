@@ -66,7 +66,8 @@ test('shows a simulation-born baby and an unwell animal in Zoo windows', async (
   const tools = page.getByRole('group', { name: 'Zoo tools' });
   await tools.getByRole('button', { name: `Exhibit ${exhibit}`, exact: true }).click();
   const panel = page.getByRole('group', { name: `Exhibit ${exhibit}`, exact: true });
-  await expect(panel.getByText(/Area \d+ tiles/)).toBeVisible({ timeout: 20_000 });
+  await expect(panel.getByText('Area', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(panel.getByText(/^\d+ tiles$/)).toBeVisible();
   await expect(panel.getByText('Sick', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: /Plains zebra .*Baby/ }).click();
   const animal = page.getByRole('group', { name: 'Animal', exact: true });
