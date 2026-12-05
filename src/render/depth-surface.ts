@@ -1,7 +1,7 @@
 import { DepthComposite, compositeFrame } from './depth-composite';
 import type { CompositeFrame, PaintTexture } from './depth-composite';
 import type { PaintTriangle } from './trench-paint';
-import { FIRST_INSTANCE_OBJECT_ID, objectKind } from './object-kinds';
+import { FIRST_INSTANCE_OBJECT_ID, GROUND_OBJECT_ID, objectKind } from './object-kinds';
 import type { OracleSprite, OracleTriangle } from './occlusion-oracle';
 import type { PageImage, SpritePages } from './sprite-pages';
 
@@ -117,6 +117,26 @@ export class DepthSurface {
     this.sprites = [];
     this.kinds = new Map();
     this.composing = true;
+  }
+
+  /** Composites a solid world quad using the same height test as ground and atlas sprites. */
+  solidQuad(points: readonly OracleTriangle['a'][], rgb: number, alpha: number): void {
+    const { scale, x, y } = this.transform;
+    const [a, b, c, d] = points.map((p) => ({
+      x: p.x * scale + x,
+      y: p.y * scale + y,
+      height: p.height,
+    }));
+    const id = GROUND_OBJECT_ID;
+    const rgba = (255 << 24) | ((rgb & 255) << 16) | (rgb & 0xff00) | (rgb >> 16);
+    this.target.ground(
+      [
+        { a, b, c: d, id },
+        { a: b, b: c, c: d, id },
+      ],
+      rgba,
+      alpha,
+    );
   }
 
   /** Writes the composite back to the canvas, then replays the drawing that could not join it. */

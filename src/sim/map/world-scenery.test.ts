@@ -213,3 +213,73 @@ describe('scenery signs', () => {
     expect(extractMapData(restored.map).scenerySignText?.[0]).toBeUndefined();
   });
 });
+
+describe('scenery terrain support', () => {
+  it.each([1, 6, 7, 5, 10])(
+    'keeps a statue level on slope mask %i through save and load',
+    (mask) => {
+      const world = ownedWorld();
+      const { map } = world;
+      const corners = [
+        [5, 5],
+        [6, 5],
+        [6, 6],
+        [5, 6],
+      ];
+      corners.forEach(([x, y], corner) => {
+        map.vertexHeights[map.vertexIndex(x, y)] = 4 + ((mask >> corner) & 1);
+      });
+      map.refreshTile(map.index(5, 5));
+      expect(placeScenery(world.map, 5, 5, SceneryItem.GardenStatue)).toBe(true);
+      const restored = deserialize(serialize(world));
+      expect(extractMapData(restored.map).sceneryElements[2]).toBe(5);
+    },
+  );
+
+  it('sets the base from the two wall edge corners', () => {
+    const { map } = ownedWorld();
+    map.vertexHeights[map.vertexIndex(5, 5)] = 5;
+    map.refreshTile(map.index(5, 5));
+    expect(placeScenery(map, 5, 5, SceneryItem.StoneFence, 0)).toBe(true);
+    expect(placeScenery(map, 5, 5, SceneryItem.StoneFence, 2)).toBe(true);
+    expect(map.wallOnEdge(map.index(5, 5), 0, 4, 5)).toBe(true);
+    expect(map.wallOnEdge(map.index(5, 5), 2, 4, 5)).toBe(false);
+  });
+
+  it('refuses a landmark spanning a tall cliff and elevated land pieces over water', () => {
+    const world = ownedWorld();
+    const { map } = world;
+    const placement = { x: 5, y: 5, item: bridge, rotation: 1 };
+    map.heights[map.index(5, 6)] = 8;
+    expect(previewScenery(world, placement)).toBe(SceneryResult.TooSteep);
+    map.waterLevel[map.index(5, 5)] = 6;
+    expect(previewScenery(world, { ...placement, item: trellis, z: 9 })).toBe(
+      SceneryResult.Underwater,
+    );
+    expect(previewScenery(world, { ...placement, item: roof, z: 9 })).toBe(
+      SceneryResult.Underwater,
+    );
+  });
+});
+
+it('treats the low end of a landmark plinth as occupied in both placement orders', () => {
+  const world = ownedWorld();
+  const { map } = world;
+  const lowTile = map.index(7, 5);
+  const placement = { x: 5, y: 5, item: 2104 as SceneryItem, rotation: 0 };
+  for (let y = 5; y <= 8; y++)
+    for (let x = 5; x <= 6; x++) map.vertexHeights[map.vertexIndex(x, y)] = 5;
+  for (let tile = 0; tile < map.width * map.height; tile++) map.refreshTile(tile);
+
+  map.waterLevel[lowTile] = 6;
+  expect(previewScenery(world, placement)).toBe(SceneryResult.Underwater);
+  map.waterLevel[lowTile] = 0;
+  expect(placePath(map, { x: 7, y: 5 })).toBe(true);
+  expect(previewScenery(world, placement)).toBe(SceneryResult.Blocked);
+  map.removeElement(lowTile, map.pathElement(lowTile, -1));
+  expect(previewScenery(world, placement)).toBe(SceneryResult.Ok);
+  expect(placeScenery(map, 5, 5, placement.item)).toBe(true);
+  expect(extractMapData(map).sceneryElements[2]).toBe(5);
+  applyMapCommand(world, { type: 'placePath', x: 7, y: 5 });
+  expect(map.pathElement(lowTile, -1)).toBe(-1);
+});

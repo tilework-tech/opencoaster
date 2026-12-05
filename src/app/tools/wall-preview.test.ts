@@ -8,7 +8,7 @@ import { previewWallRun } from '../../sim/map/wall-preview';
 import { wallGhosts } from './wall-preview';
 
 describe('wall placement ghosts', () => {
-  it('uses the sloped fence sprite at ground height and the flat sprite when lifted', () => {
+  it('levels a fence and supplies its foundation to the ghost on a slope and when lifted', () => {
     const world = flatWorld();
     world.map.slope[world.map.index(5, 5)] = 3;
     const fence = {
@@ -22,7 +22,14 @@ describe('wall placement ghosts', () => {
     const raised = previewWallRun(world, [{ ...fence, z: 7 }]);
     const map = extractMapData(world.map);
     expect(wallGhosts(map, ground, 3)).toMatchObject([
-      { x: 5, y: 5, level: 4, sprite: 'scenery/wooden-fence/edge-2/slope-3/view-3', tone: 'ok' },
+      {
+        x: 5,
+        y: 5,
+        level: 5,
+        sprite: 'scenery/wooden-fence/edge-2/slope-0/view-3',
+        foundation: { item: SceneryItem.WoodenFence, facing: 2 },
+        tone: 'ok',
+      },
     ]);
     expect(wallGhosts(map, raised, 1)).toMatchObject([
       { x: 5, y: 5, level: 7, sprite: 'scenery/wooden-fence/edge-2/slope-0/view-1', tone: 'ok' },

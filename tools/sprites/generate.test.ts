@@ -10,6 +10,7 @@ import {
   placedSceneryKey,
   rideSpriteName,
   sceneryDrawZ,
+  scenerySpriteSlope,
 } from '../../src/render/world-art';
 import { COASTER_FAMILIES, TRACK_ARTS, artPieces } from '../../src/render/coaster-art';
 import { buildSprites, rideFitScale } from './generate';
@@ -27,7 +28,7 @@ import { Z_STEP } from '../../src/sim/core/constants';
 const sprites = new Map(buildSprites().map((s) => [s.key, s]));
 
 describe('generated sprite catalogue', () => {
-  it('grounds every themed wall on its own edge across camera rotations', () => {
+  it('bakes every themed wall profile and selects the flat profile at its placed height', () => {
     const walls = SCENERY_CATALOG.filter((item) => item.edgeWall && item.native);
     expect(walls.length).toBeGreaterThan(0);
     for (const wall of walls)
@@ -41,7 +42,8 @@ describe('generated sprite catalogue', () => {
           expect(pose(first | second)?.anchor.y).toBe(flat.anchor.y + 16);
           expect(pose(first)?.pixels).not.toEqual(pose(second)?.pixels);
           expect(pose(15 ^ (first | second))).toBe(flat);
-          expect(sceneryDrawZ(wall, 3, first, 4, camera)).toBe(3 * Z_STEP);
+          expect(pose(scenerySpriteSlope(wall, 3, first, 4))).toBe(flat);
+          expect(sceneryDrawZ(wall, 3, first, 4, camera)).toBe(4 * Z_STEP);
           expect(sceneryDrawZ(wall, 3, first, 5, camera)).toBe(5 * Z_STEP);
         }
       }

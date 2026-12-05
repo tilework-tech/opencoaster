@@ -95,12 +95,23 @@ export function rideGhostSprites(
   }
   const { x, y } = ghost;
   if (!inside(x, y)) return [];
+  const facility = ['shop', 'stall', 'facility'].includes(def.category);
   const sprite = def.usesTrack
     ? rideHutSpriteKey(ghost.type, 'entrance', ghost.facing, rotation)
-    : ['shop', 'stall', 'facility'].includes(def.category)
+    : facility
       ? facilitySpriteKey(ghost.type, ghost.facing, rotation)
       : rideSpriteKey(ghost.type, rotation);
-  return [{ x, y, level: map.heights?.[y * map.width + x] ?? 0, sprite, kind: 'ride', tone }];
+  return [
+    {
+      x,
+      y,
+      level: facility ? ghost.baseLevel : (map.heights?.[y * map.width + x] ?? 0),
+      sprite,
+      kind: 'ride',
+      tone,
+      ...(facility && { foundation: { facing: ghost.facing } }),
+    },
+  ];
 }
 
 /** A tile a refused placement points at; drawn red. */

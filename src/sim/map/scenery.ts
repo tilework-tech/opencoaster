@@ -1,7 +1,7 @@
-import { SceneryCategory } from './scenery/definitions';
-import type { SceneryDefinition, SceneryItem } from './scenery/definitions';
+import { SceneryCategory, SceneryItem } from './scenery/definitions';
+import type { SceneryDefinition } from './scenery/definitions';
 import { SCENERY_BY_ID, isRideOnlyScenery } from './scenery/catalog';
-import { ElementType, isWallElement, MAX_ELEMENT_BASE } from './tile-map';
+import { ElementType, isWallElement, MAX_ELEMENT_BASE, Surface } from './tile-map';
 import type { TileMap } from './tile-map';
 
 export {
@@ -48,6 +48,7 @@ export const enum SceneryResult {
   /** The item would rise above the scenario's construction height cap. */
   HeightLimit = 6,
   ResearchRequired = 7,
+  TooSteep = 8,
 }
 
 const ROTATION_MASK = 3;
@@ -94,9 +95,48 @@ export function sceneryFootprint(
   return cells;
 }
 
+/** Living scenery follows the ground. Zoo barriers and maze walls have their own placement rules. */
+export function sceneryFollowsTerrain(definition: SceneryDefinition): boolean {
+  if (definition.tree || definition.habitat === 'foliage' || definition.habitat === 'rock')
+    return true;
+  switch (definition.category) {
+    case SceneryCategory.Trees:
+    case SceneryCategory.Shrubs:
+    case SceneryCategory.Rocks:
+      return true;
+    case SceneryCategory.Gardens:
+      return (
+        definition.id !== SceneryItem.FlowerUrn &&
+        definition.id !== SceneryItem.PlanterBox &&
+        definition.id !== SceneryItem.RoseArch
+      );
+    default:
+      return definition.id < 0 || definition.rideOnly === true;
+  }
+}
+
+/** Walls sit level on the higher end of their own edge. Other objects use the tile peak. */
+export function sceneryTileSupportLevel(
+  definition: SceneryDefinition,
+  height: number,
+  slope: number,
+  facing: number,
+): number {
+  if (definition.edgeWall && !sceneryFollowsTerrain(definition)) {
+    const first = (facing + 1) & 3;
+    const second = (facing + 2) & 3;
+    slope &= (1 << first) | (1 << second);
+  }
+  return height + Number(slope !== 0);
+}
+
+/** A continuous plinth can bridge a two-level step across a large scenery footprint. */
+const MAX_SCENERY_FOUNDATION_LEVELS = 2;
+
 interface SceneryPlacementPlan {
   tiles: number[];
   base: number;
+  foundation: boolean;
   clear: number;
 }
 
@@ -124,6 +164,7 @@ export function planSceneryPlacement(
 
   const tiles: number[] = [];
   let ground = 0;
+  let low = Infinity;
   for (const [dx, dy] of sceneryFootprint(definition, rotation)) {
     const tileX = x + dx;
     const tileY = y + dy;
@@ -131,22 +172,28 @@ export function planSceneryPlacement(
     const tile = map.index(tileX, tileY);
     if (!map.canBuild(tile)) return SceneryResult.NotOwned;
     tiles.push(tile);
-    ground = Math.max(ground, map.heights[tile] + Number(map.slope[tile] !== 0));
+    const height = map.heights[tile];
+    if (map.waterLevel[tile] > height || map.surface[tile] === Surface.Water)
+      return SceneryResult.Underwater;
+    low = Math.min(low, height);
+    ground = Math.max(
+      ground,
+      sceneryTileSupportLevel(definition, height, map.slope[tile], rotation),
+    );
   }
 
+  if (tiles.length > 1 && ground - low > MAX_SCENERY_FOUNDATION_LEVELS)
+    return SceneryResult.TooSteep;
   const base = z ?? ground;
+  const foundation = !definition.edgeWall && !sceneryFollowsTerrain(definition) && base === ground;
   const clear = base + Math.max(1, definition.height);
   if (base < ground || base > MAX_ELEMENT_BASE) return SceneryResult.Invalid;
   if (map.elementCount + tiles.length > map.elementCapacity) return SceneryResult.Blocked;
 
   for (const tile of tiles) {
-    if (
-      map.waterLevel[tile] > map.heights[tile] &&
-      (z === undefined || map.waterLevel[tile] > base)
-    )
-      return SceneryResult.Underwater;
+    const occupiedBase = foundation ? map.heights[tile] : base;
     for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
-      if (map.elBase[element] >= clear || base >= map.elClear[element]) continue;
+      if (map.elBase[element] >= clear || occupiedBase >= map.elClear[element]) continue;
       if (definition.edgeWall) {
         if (
           isWallElement(map.elType[element], map.elData[element]) &&
@@ -163,7 +210,7 @@ export function planSceneryPlacement(
         return SceneryResult.Blocked;
     }
   }
-  return { tiles, base, clear };
+  return { tiles, base, foundation, clear };
 }
 
 export function sceneryPlacementResult(

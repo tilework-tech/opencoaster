@@ -817,7 +817,7 @@ export async function bootstrap(): Promise<void> {
           level: sim.map.heights[y * sim.map.width + x] ?? 0,
           slopeMask: sim.map.slope[y * sim.map.width + x] ?? 0,
           item: sceneryItem,
-          z: elevatedSceneryBase(sim.map, x, y, sceneryItem, sceneryHeight),
+          z: elevatedSceneryBase(sim.map, x, y, sceneryItem, sceneryHeight, edge),
           footprintLevel: sceneryFootprintBase(sim.map, x, y, sceneryItem, edge),
           rotation: edge,
           viewRotation: camera.rotation,

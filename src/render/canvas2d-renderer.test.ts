@@ -10,7 +10,7 @@ import type { CanvasAtlas } from './canvas-atlas';
 import { RideInfo, createSnapshot } from '../worker/snapshot';
 import { TILE_UNITS } from '../sim/core/constants';
 import { RideType } from '../sim/rides/ride-types';
-import { placedSceneryKey, rideCellSpriteKey } from './world-art';
+import { placedSceneryKey, rideCellSpriteKey, scenerySpriteSlope } from './world-art';
 import type { Snapshot } from '../worker/snapshot';
 import type { MapData } from './renderer';
 import { SpritePages } from './sprite-pages';
@@ -477,7 +477,7 @@ describe('Canvas2D fallback map art', () => {
             tileX,
             tileY,
             facing,
-            map.slope[tile]!,
+            scenerySpriteSlope(definition, 2, map.slope[tile]!, 3),
             rotation,
           );
           const placed = await renderWithAtlas(map, [key], null, {

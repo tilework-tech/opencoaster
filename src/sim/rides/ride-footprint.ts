@@ -150,6 +150,11 @@ export function validateRidePlacement(
     towerHeight,
     mazeSize,
   );
+  if (def.category === 'stall' || def.category === 'facility') {
+    // The stand and its masonry occupy the tile all the way down to the slope.
+    for (const volume of candidates)
+      volume.base = map.heights[map.index(volume.tileX, volume.tileY)] * Z_STEP;
+  }
   if (occupanciesAboveCap(world, candidates)) return RideResult.HeightLimit;
   return firstOccupancyBlocker(candidates, worldOccupancies(world))
     ? RideResult.Blocked

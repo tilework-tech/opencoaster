@@ -2,7 +2,8 @@ import { box, cylinder, material, quad } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { ramp } from '../../palette';
 
-const mat = (name: string): Material => material(ramp(name));
+const mat = (name: string, finish?: Material['finish']): Material =>
+  material(ramp(name), { finish });
 
 /** Shared materials for the flat-ride models in this folder. */
 export const M = {
@@ -14,12 +15,12 @@ export const M = {
   orange: mat('orange'),
   pink: mat('pink'),
   purple: mat('purple'),
-  steel: mat('steel'),
-  wood: mat('wood'),
-  timber: mat('timber'),
-  glass: mat('glass'),
-  stone: mat('stone'),
-  brick: mat('brick'),
+  steel: mat('steel', 'metal'),
+  wood: mat('wood', 'wood'),
+  timber: mat('timber', 'wood'),
+  glass: mat('glass', 'glass'),
+  stone: mat('stone', 'masonry'),
+  brick: mat('brick', 'masonry'),
   paving: mat('paving'),
   asphalt: mat('asphalt'),
   gloom: mat('gloom'),
