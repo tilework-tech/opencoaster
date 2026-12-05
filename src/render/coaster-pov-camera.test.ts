@@ -14,9 +14,12 @@ import {
   MAX_LOOK_PITCH_RAD,
   MAX_LOOK_YAW_RAD,
   MIN_LOOK_PITCH_RAD,
+  povTrackBankLift,
+  povTrackDeckOffset,
   projectPointOntoSpline,
   samplePovSpline,
 } from './coaster-pov-camera';
+import type { PovTrackStyle } from './coaster-pov-camera';
 
 /** Assembles a chain of catalog track pieces into RawTrackSamples for testing. */
 function chainPieces(pieceIds: readonly number[], closed = false) {
@@ -349,5 +352,59 @@ describe('coaster-pov-camera', () => {
     // Turning 90° right while diving straight down faces along right (z) and pitched up toward car up (x)
     expect(composed.camForward.z).toBeCloseTo(Math.SQRT1_2, 4);
     expect(composed.camForward.x).toBeCloseTo(Math.SQRT1_2, 4);
+  });
+
+  it('applies bounded ground clearance offsets and smooth bank lift while keeping telemetry and raw projection exact', () => {
+    const styles: PovTrackStyle[] = [
+      'steel',
+      'wood',
+      'junior',
+      'single-rail',
+      'suspended',
+      'trough',
+      'water',
+      'transport',
+      'road',
+    ];
+    for (const style of styles) {
+      const offset = povTrackDeckOffset(style);
+      // Strictly above ground datum and strictly below 1 land level (0.25) so tunnels stay underground
+      expect(offset).toBeGreaterThan(0.02);
+      expect(offset).toBeLessThan(0.25);
+      // Bank lift is 0 on flat upright track and 0 when inverted
+      expect(povTrackBankLift(style, 0, 1)).toBeCloseTo(0, 6);
+      expect(povTrackBankLift(style, 0.866, -0.5)).toBe(0);
+    }
+
+    // 60° banked upright turn receives positive smooth clearance for bankable coaster styles
+    expect(povTrackBankLift('steel', Math.sin(Math.PI / 3), Math.cos(Math.PI / 3))).toBeGreaterThan(
+      0.06,
+    );
+    expect(povTrackBankLift('wood', Math.sin(Math.PI / 3), Math.cos(Math.PI / 3))).toBeGreaterThan(
+      0.1,
+    );
+    expect(
+      povTrackBankLift('trough', Math.sin(Math.PI / 3), Math.cos(Math.PI / 3)),
+    ).toBeGreaterThan(0.14);
+
+    // Height telemetry reports the unshifted simulation altitude (z=12 track steps = 6 land levels = 9.0 m)
+    const flatSpline = chainPieces([LEGACY_PIECE_IDS.Flat, LEGACY_PIECE_IDS.Flat]);
+    const frame = samplePovSpline(flatSpline, flatSpline.totalLength * 0.5);
+    expect(frame.position.y).toBeCloseTo(1.5 + povTrackDeckOffset('steel'), 4);
+    expect(frame.heightM).toBeCloseTo(9.0, 2);
+
+    // Raw world point projection matches the lower vs upper deck of a stacked crossing accurately
+    const points = new Int32Array([0, 0, 256, 1024, 0, 256, 1024, 0, 320, 0, 0, 320]);
+    const stackedTrack = createVehicleTrack({
+      rideId: 7,
+      points,
+      segmentFlags: new Uint16Array(3),
+      loop: false,
+    });
+    const stackedSpline = buildPovSplineFromVehicleTrack(stackedTrack);
+    const lowerArc = projectPointOntoSpline(stackedSpline, { x: 2, y: 1.0, z: 0 });
+    const upperArc = projectPointOntoSpline(stackedSpline, { x: 2, y: 1.25, z: 0 });
+    expect(lowerArc).toBeCloseTo(2, 2);
+    expect(upperArc).toBeCloseTo(6.25, 2);
   });
 });

@@ -1202,15 +1202,15 @@ export function buildAllTracksMesh(
       };
 
       if (isRoad) {
-        // Asphalt raceway deck + alternating red/white racing curbs
-        sweep(0, -0.02, 0.34, 0.025, 0.22, 0.23, 0.26, PovMaterial.Path);
+        // Asphalt raceway deck sitting cleanly above terrain (+0.04) + alternating red/white racing curbs
+        sweep(0, -0.012, 0.34, 0.012, 0.22, 0.23, 0.26, PovMaterial.Path);
         const curbRed = (i & 1) === 0;
         for (const side of [-1, 1]) {
           sweep(
-            side * 0.35,
-            0.008,
+            side * 0.355,
+            0.004,
             0.032,
-            0.024,
+            0.018,
             curbRed ? 0.86 : 0.94,
             curbRed ? 0.18 : 0.94,
             curbRed ? 0.18 : 0.92,
@@ -1326,7 +1326,11 @@ export function buildAllTracksMesh(
       // Station boarding platforms flanking the station track
       if ((segFlags & PieceFlag.Station) !== 0 && !isSuspended) {
         for (const side of [-1, 1]) {
-          sweep(side * 0.35, -0.04, 0.14, 0.032, 0.66, 0.54, 0.4, PovMaterial.WoodTrack);
+          if (isRoad) {
+            sweep(side * 0.44, -0.004, 0.055, 0.018, 0.66, 0.54, 0.4, PovMaterial.WoodTrack);
+          } else {
+            sweep(side * 0.35, -0.04, 0.14, 0.032, 0.66, 0.54, 0.4, PovMaterial.WoodTrack);
+          }
         }
       }
 
@@ -1371,7 +1375,8 @@ export function buildAllTracksMesh(
           az <= map.height - 0.5
         ) {
           const groundY = terrainHeightAt3D(map, ax, az);
-          const topY = ay + (isSuspended ? 0.08 : -0.09);
+          const topY =
+            ay + (isSuspended ? 0.08 : isRoad ? -0.024 : isWater ? -0.075 : isWood ? -0.08 : -0.09);
           const drop = topY - groundY;
           if (drop > 0.22) {
             lastSupportArc = arc;
@@ -1598,19 +1603,10 @@ export function buildDynamicCarsAndCockpitMesh(
     if (!spline) continue;
 
     const pt = worldToPov3D(data[o]!, data[o + 1]!, data[o + 2]!);
+    const arc = projectPointOntoSpline(spline, pt);
 
     // Extra safety guard for the active ride: never draw any car overlapping the rider's cockpit
     // or trailing within 3.5 tiles behind the rider's smooth 60 FPS spline position.
-    if (activeFrame && activeSpline && pose.rideId === activeSpline.rideId) {
-      const distToEye = Math.hypot(
-        pt.x - activeFrame.eye.x,
-        pt.y - activeFrame.eye.y,
-        pt.z - activeFrame.eye.z,
-      );
-      if (distToEye < 0.72) continue;
-    }
-
-    const arc = projectPointOntoSpline(spline, pt);
     if (activeFrame && activeSpline && pose.rideId === activeSpline.rideId && pose.trailing) {
       let behind = activeFrame.arcLength - arc;
       if (activeSpline.closed && activeSpline.totalLength > 1e-4) {
@@ -1621,13 +1617,22 @@ export function buildDynamicCarsAndCockpitMesh(
     }
 
     const sample = samplePovSpline(spline, arc);
+    if (activeFrame && activeSpline && pose.rideId === activeSpline.rideId) {
+      const distToEye = Math.hypot(
+        sample.position.x - activeFrame.eye.x,
+        sample.position.y - activeFrame.eye.y,
+        sample.position.z - activeFrame.eye.z,
+      );
+      if (distToEye < 0.72) continue;
+    }
+
     const col = defaultVehicleColor(pose.rideId, spline.vehicleColourIndex);
 
-    // Main car body shell
+    // Main car body shell locked to the exact lifted track spline
     const carCenter: Vec3 = {
-      x: pt.x + sample.up.x * 0.095,
-      y: pt.y + sample.up.y * 0.095,
-      z: pt.z + sample.up.z * 0.095,
+      x: sample.position.x + sample.up.x * 0.095,
+      y: sample.position.y + sample.up.y * 0.095,
+      z: sample.position.z + sample.up.z * 0.095,
     };
     builder.pushOrientedBox(
       carCenter,

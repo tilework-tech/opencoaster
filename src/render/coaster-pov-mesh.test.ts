@@ -3,7 +3,11 @@ import { Simulation } from '../sim/core/simulation';
 import { OWNED, PathFlag } from '../sim/map/tile-map';
 import { RideType } from '../sim/rides/ride-types';
 import { BUILTIN_DESIGNS } from '../designs/builtin';
+import { circuit } from '../designs/builtin-circuit';
 import { planDesign } from '../designs/planner';
+import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
+import { LEGACY_PIECE_IDS } from '../sim/track/pieces/legacy';
+import { PieceMode } from '../sim/track/track-types';
 import { extractMapData } from '../worker/map-data';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
 import {
@@ -19,6 +23,7 @@ import {
   buildWaterMesh,
   collectPovLights,
   LIT_VERTEX_STRIDE,
+  terrainHeightAt3D,
 } from './coaster-pov-mesh';
 
 describe('coaster-pov-mesh', () => {
@@ -272,6 +277,384 @@ describe('coaster-pov-mesh', () => {
           }
         }
       }
+    }
+  });
+
+  it('keeps all ground-level track vertices, stations, troughs, roads, cars, cockpit, and rider eyes strictly above terrain', () => {
+    const LEVEL = 4;
+    const flatDesigns = [
+      {
+        name: 'Ground Steel Oval with Banked Turn',
+        rideType: RideType.SteelLoopingCoaster,
+        description: '',
+        pieces: circuit(`
+          station station station flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat flat flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat
+        `),
+      },
+      {
+        name: 'Ground Wood Oval with Banked Turn',
+        rideType: RideType.WoodenCoaster,
+        description: '',
+        pieces: circuit(`
+          station station station flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat flat flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat
+        `),
+      },
+      {
+        name: 'Ground Miniature Railway',
+        rideType: RideType.MiniatureRailway,
+        description: '',
+        pieces: circuit(`
+          station station station flat smallRight flat smallRight
+          flat flat flat flat smallRight flat smallRight
+        `),
+      },
+      {
+        name: 'Ground Single-Rail Oval',
+        rideType: RideType.SaddleSprint,
+        description: '',
+        pieces: circuit(`
+          station station station flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat flat flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat
+        `),
+      },
+      BUILTIN_DESIGNS.find((d) => d.name === 'Clubhouse Oval')!,
+      {
+        name: 'Ground Log Flume Oval',
+        rideType: RideType.LogFlume,
+        description: '',
+        pieces: circuit(`
+          station station station flat smallRight flat smallRight
+          flat flat flat flat smallRight flat smallRight
+        `),
+      },
+      {
+        name: 'Ground Alpine Trough with Banked Turn',
+        rideType: RideType.AlpineSled,
+        description: '',
+        pieces: circuit(`
+          station station station flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat flat flat flatToRightBank mediumRightBanked mediumRightBanked
+          rightBankToFlat flat
+        `),
+      },
+    ];
+
+    for (const design of flatDesigns) {
+      const sim = new Simulation({ seed: 31, width: 48, height: 48 });
+      const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+        sim.enqueue(cmd);
+        sim.applyPendingCommands();
+      };
+      sim.world.map.fillFlat(LEVEL);
+      sim.world.map.waterLevel.fill(0);
+      sim.world.map.ownership.fill(OWNED);
+      sim.world.economy.cash = 10_000_000;
+      sim.world.research.unlocked.add(design.rideType);
+
+      run({ type: 'createRide', rideType: design.rideType, x: 14, y: 14, dir: 0 });
+      const rideId = sim.world.rides.slotToId[0]!;
+      for (const cmd of planDesign(design, rideId, { x: 14, y: 14, level: LEVEL, dir: 0 })
+        .commands) {
+        run(cmd);
+      }
+      for (let t = 0; t < 40; t++) sim.step();
+
+      const map = extractMapData(sim.world.map);
+      const snapshot = createSnapshot({
+        guests: 16,
+        staff: 4,
+        vehicles: 32,
+        litter: 8,
+        mapTiles: map.width * map.height,
+      });
+      writeSnapshot(sim.world, snapshot);
+
+      const splines = buildAllPovTracksFromSnapshot(snapshot);
+      const spline = splines.get(rideId)!;
+      expect(spline, design.name).toBeDefined();
+
+      // Flat ground-level non-suspended rides emit zero support columns, so EVERY track vertex
+      // (rails, spine, ties, station platforms, road, curbs, water trough) must sit strictly > terrain!
+      const tracks = buildAllTracksMesh(splines, map);
+      expect(tracks.vertexCount, design.name).toBeGreaterThan(200);
+      for (let i = 0; i < tracks.vertexCount; i++) {
+        const o = i * LIT_VERTEX_STRIDE;
+        const x = tracks.vertices[o]!;
+        const y = tracks.vertices[o + 1]!;
+        const z = tracks.vertices[o + 2]!;
+        const groundY = terrainHeightAt3D(map, x, z);
+        expect(y, `${design.name} track vertex ${i} clipped ground`).toBeGreaterThan(groundY);
+      }
+
+      // Check rider eye, active cockpit, AND other cars stay strictly above terrain along the entire circuit
+      const leads = findRideLeadCars(snapshot, rideId);
+      for (let k = 0; k <= 24; k++) {
+        const frame = samplePovSpline(spline, (k / 24) * spline.totalLength, { speedKmh: 45 });
+        const eyeGround = terrainHeightAt3D(map, frame.eye.x, frame.eye.z);
+        expect(frame.eye.y, `${design.name} eye clipped ground`).toBeGreaterThan(eyeGround);
+
+        const dyn = buildDynamicCarsAndCockpitMesh(
+          snapshot,
+          splines,
+          frame,
+          spline,
+          leads[0]?.carRowIndex ?? -1,
+          true,
+        );
+        for (let i = 0; i < dyn.vertexCount; i++) {
+          const o = i * LIT_VERTEX_STRIDE;
+          const x = dyn.vertices[o]!;
+          const y = dyn.vertices[o + 1]!;
+          const z = dyn.vertices[o + 2]!;
+          const groundY = terrainHeightAt3D(map, x, z);
+          expect(y, `${design.name} car/cockpit vertex clipped ground`).toBeGreaterThan(groundY);
+        }
+      }
+    }
+  });
+
+  it('keeps ground-level suspended coaster rider eye, hanging cars, and cockpit strictly above terrain', () => {
+    const LEVEL = 4;
+    const sim = new Simulation({ seed: 37, width: 64, height: 64 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    sim.world.map.fillFlat(LEVEL);
+    sim.world.map.waterLevel.fill(0);
+    sim.world.map.ownership.fill(OWNED);
+    sim.world.economy.cash = 10_000_000;
+    sim.world.research.unlocked.add(RideType.NightTalon);
+
+    const shadowbraid = BUILTIN_DESIGNS.find((d) => d.name === 'Shadowbraid')!;
+    run({ type: 'createRide', rideType: shadowbraid.rideType, x: 16, y: 16, dir: 0 });
+    const rideId = sim.world.rides.slotToId[0]!;
+    for (const cmd of planDesign(shadowbraid, rideId, { x: 16, y: 16, level: LEVEL, dir: 0 })
+      .commands) {
+      run(cmd);
+    }
+    for (let t = 0; t < 50; t++) sim.step();
+
+    const map = extractMapData(sim.world.map);
+    const snapshot = createSnapshot({
+      guests: 16,
+      staff: 4,
+      vehicles: 32,
+      litter: 8,
+      mapTiles: map.width * map.height,
+    });
+    writeSnapshot(sim.world, snapshot);
+
+    const splines = buildAllPovTracksFromSnapshot(snapshot);
+    const spline = splines.get(rideId)!;
+    const leads = findRideLeadCars(snapshot, rideId);
+
+    for (let k = 0; k <= 40; k++) {
+      const frame = samplePovSpline(spline, (k / 40) * spline.totalLength, { speedKmh: 55 });
+      const eyeGround = terrainHeightAt3D(map, frame.eye.x, frame.eye.z);
+      expect(frame.eye.y).toBeGreaterThan(eyeGround + 0.1);
+
+      const dyn = buildDynamicCarsAndCockpitMesh(
+        snapshot,
+        splines,
+        frame,
+        spline,
+        leads[0]?.carRowIndex ?? -1,
+        true,
+      );
+      for (let i = 0; i < dyn.vertexCount; i++) {
+        const o = i * LIT_VERTEX_STRIDE;
+        const x = dyn.vertices[o]!;
+        const y = dyn.vertices[o + 1]!;
+        const z = dyn.vertices[o + 2]!;
+        expect(y).toBeGreaterThan(terrainHeightAt3D(map, x, z));
+      }
+    }
+  });
+
+  it('floats water troughs cleanly above the water surface over open lakes', () => {
+    const sim = new Simulation({ seed: 41, width: 32, height: 32 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    sim.world.map.fillFlat(2);
+    sim.world.map.waterLevel.fill(4);
+    sim.world.map.ownership.fill(OWNED);
+    sim.world.economy.cash = 10_000_000;
+    sim.world.research.unlocked.add(RideType.LogFlume);
+
+    run({ type: 'createRide', rideType: RideType.LogFlume, x: 10, y: 10, dir: 0 });
+    const rideId = sim.world.rides.slotToId[0]!;
+    // Place flat water trough right at the water surface (waterLevel 4 => surface at 3.5 levels = 7 track steps = 0.875)
+    for (let x = 10; x < 16; x++) {
+      run({
+        type: 'placeTrack',
+        rideId,
+        pieceType: x < 13 ? LEGACY_PIECE_IDS.Station : LEGACY_PIECE_IDS.Flat,
+        x,
+        y: 10,
+        z: 7,
+        dir: 0,
+        mode: PieceMode.Normal,
+      });
+    }
+
+    const map = extractMapData(sim.world.map);
+    const snapshot = createSnapshot({
+      guests: 8,
+      staff: 4,
+      vehicles: 8,
+      litter: 8,
+      mapTiles: map.width * map.height,
+    });
+    writeSnapshot(sim.world, snapshot);
+
+    const splines = buildAllPovTracksFromSnapshot(snapshot);
+    const tracks = buildAllTracksMesh(splines, map);
+    const waterSurfaceY = (4 - 0.5) * 0.25;
+    expect(tracks.vertexCount).toBeGreaterThan(0);
+
+    // Non-support trough vertices sit cleanly above waterSurfaceY (0.875) without Z-fighting
+    let troughVerticesChecked = 0;
+    for (let i = 0; i < tracks.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const y = tracks.vertices[o + 1]!;
+      // Support columns reach down to the lakebed at groundY = 0.50; trough geometry is near waterSurfaceY
+      if (y > 0.7) {
+        expect(y).toBeGreaterThan(waterSurfaceY);
+        troughVerticesChecked++;
+      }
+    }
+    expect(troughVerticesChecked).toBeGreaterThan(100);
+  });
+
+  it('preserves real underground tunnels without popping tunnel track above the hillside', () => {
+    const LEVEL = 5;
+    const sim = new Simulation({ seed: 43, width: 40, height: 40 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    const { map: tileMap } = sim.world;
+    tileMap.fillFlat(LEVEL);
+    tileMap.waterLevel.fill(0);
+    tileMap.ownership.fill(OWNED);
+    sim.world.economy.cash = 10_000_000;
+    sim.world.research.unlocked.add(RideType.WoodenCoaster);
+
+    // Build a 3-level hill ridge across x = 20..27 (same shape as tunnel-rules.test.ts)
+    const ridge = [0, 1, 2, 3, 3, 3, 3, 3, 2, 1, 0];
+    for (let vy = 0; vy <= tileMap.height; vy++) {
+      for (let vx = 0; vx <= tileMap.width; vx++) {
+        tileMap.vertexHeights[tileMap.vertexIndex(vx, vy)] = LEVEL + (ridge[vx - 19] ?? 0);
+      }
+    }
+    for (let i = 0; i < tileMap.width * tileMap.height; i++) tileMap.refreshTile(i);
+
+    run({ type: 'createRide', rideType: RideType.WoodenCoaster, x: 14, y: 20, dir: 0 });
+    const rideId = sim.world.rides.slotToId[0]!;
+    for (let x = 14; x <= 31; x++) {
+      run({
+        type: 'placeTrack',
+        rideId,
+        pieceType: x === 14 ? LEGACY_PIECE_IDS.Station : LEGACY_PIECE_IDS.Flat,
+        x,
+        y: 20,
+        z: LEVEL * TRACK_STEPS_PER_LEVEL,
+        dir: 0,
+        mode: PieceMode.Normal,
+      });
+    }
+
+    const map = extractMapData(tileMap);
+    const snapshot = createSnapshot({
+      guests: 8,
+      staff: 4,
+      vehicles: 8,
+      litter: 8,
+      mapTiles: map.width * map.height,
+    });
+    writeSnapshot(sim.world, snapshot);
+
+    const splines = buildAllPovTracksFromSnapshot(snapshot);
+    const spline = splines.get(rideId)!;
+    const tracks = buildAllTracksMesh(splines, map);
+    expect(tracks.vertexCount).toBeGreaterThan(200);
+
+    let outsideCount = 0;
+    let tunnelCount = 0;
+    const expectedCenterY = LEVEL * 0.25 + spline.deckOffsetTiles;
+    for (let i = 0; i < tracks.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const x = tracks.vertices[o]!;
+      const y = tracks.vertices[o + 1]!;
+      const z = tracks.vertices[o + 2]!;
+      const groundY = terrainHeightAt3D(map, x, z);
+      if (x >= 14.5 && x <= 18.5) {
+        // Above-ground approach: every vertex strictly above flat level-5 terrain
+        expect(y).toBeGreaterThan(groundY);
+        outsideCount++;
+      } else if (x >= 22.5 && x <= 25.5) {
+        // Deep inside the 3-level hill: stays strictly underground (never popped above the ridge!)
+        expect(y).toBeLessThan(groundY - 0.4);
+        // Remains smoothly level with the outside track (zero vertical bump at tunnel entry)
+        expect(Math.abs(y - expectedCenterY)).toBeLessThan(0.15);
+        tunnelCount++;
+      }
+    }
+    expect(outsideCount).toBeGreaterThan(50);
+    expect(tunnelCount).toBeGreaterThan(50);
+  });
+
+  it('keeps other trains locked to the exact lifted track spline alongside the active cockpit', () => {
+    const LEVEL = 4;
+    const sim = new Simulation({ seed: 47, width: 48, height: 48 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    sim.world.map.fillFlat(LEVEL);
+    sim.world.map.waterLevel.fill(0);
+    sim.world.map.ownership.fill(OWNED);
+    sim.world.economy.cash = 10_000_000;
+    sim.world.research.unlocked.add(RideType.GoKarts);
+
+    const oval = BUILTIN_DESIGNS.find((d) => d.name === 'Clubhouse Oval')!;
+    run({ type: 'createRide', rideType: oval.rideType, x: 16, y: 16, dir: 0 });
+    const rideId = sim.world.rides.slotToId[0]!;
+    for (const cmd of planDesign(oval, rideId, { x: 16, y: 16, level: LEVEL, dir: 0 }).commands) {
+      run(cmd);
+    }
+    for (let t = 0; t < 60; t++) sim.step();
+
+    const map = extractMapData(sim.world.map);
+    const snapshot = createSnapshot({
+      guests: 16,
+      staff: 4,
+      vehicles: 32,
+      litter: 8,
+      mapTiles: map.width * map.height,
+    });
+    writeSnapshot(sim.world, snapshot);
+
+    const splines = buildAllPovTracksFromSnapshot(snapshot);
+    const spline = splines.get(rideId)!;
+    // Pass activeLeadCarRowIndex = -1 and showCarOverlay = false so we inspect ONLY other cars!
+    const otherCars = buildDynamicCarsAndCockpitMesh(snapshot, splines, null, null, -1, false);
+    expect(otherCars.vertexCount).toBeGreaterThan(0);
+
+    const expectedDeckTop = LEVEL * 0.25 + spline.deckOffsetTiles;
+    for (let i = 0; i < otherCars.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const y = otherCars.vertices[o + 1]!;
+      // Every car vertex sits strictly above the lifted asphalt deck (never sunk to raw level 4.0)
+      expect(y).toBeGreaterThan(expectedDeckTop);
     }
   });
 });
