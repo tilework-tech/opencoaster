@@ -1,0 +1,258 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SpritePages } from '../render/sprite-pages';
+import type { PageImage, SpriteEntry, SpritePageManifest } from '../render/sprite-pages';
+import { BUILTIN_DESIGNS } from './builtin';
+import {
+  clearDesignPreviewCache,
+  designCacheKey,
+  designPreviewScene,
+  designPreviewCacheSize,
+  drawDesignPreview,
+} from './design-preview';
+
+interface MockCanvasState {
+  drawImage: ReturnType<typeof vi.fn>;
+  fillRect: ReturnType<typeof vi.fn>;
+  stroke: ReturnType<typeof vi.fn>;
+  canvas: HTMLCanvasElement;
+}
+
+function makeMockCanvas(cssWidth: number, cssHeight: number): MockCanvasState {
+  const drawImage = vi.fn();
+  const fillRect = vi.fn();
+  const stroke = vi.fn();
+  const gradient = { addColorStop: vi.fn() };
+  const ctx = {
+    clearRect: vi.fn(),
+    fillRect,
+    drawImage,
+    createLinearGradient: vi.fn(() => gradient),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    closePath: vi.fn(),
+    fill: vi.fn(),
+    stroke,
+    save: vi.fn(),
+    restore: vi.fn(),
+    clip: vi.fn(),
+    imageSmoothingEnabled: false,
+    imageSmoothingQuality: 'low',
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+  };
+  const canvas = {
+    width: 0,
+    height: 0,
+    clientWidth: cssWidth,
+    clientHeight: cssHeight,
+    getContext: vi.fn(() => ctx),
+  } as unknown as HTMLCanvasElement;
+  return { drawImage, fillRect, stroke, canvas };
+}
+
+function stubDocumentCreateCanvas() {
+  const created: MockCanvasState[] = [];
+  vi.stubGlobal('document', {
+    createElement: vi.fn(() => {
+      const mock = makeMockCanvas(0, 0);
+      created.push(mock);
+      return mock.canvas;
+    }),
+  });
+  return created;
+}
+
+function manifestForItems(
+  keys: readonly string[],
+  loaded: boolean,
+  pixelScale = 1,
+): { pages: SpritePages; requestSpy: ReturnType<typeof vi.spyOn> } {
+  const sprites: Record<string, SpriteEntry & { pixelScale?: number }> = {};
+  for (const raw of keys) {
+    const hash = raw.lastIndexOf('#');
+    const name = hash < 0 ? raw : raw.slice(0, hash);
+    if (sprites[name]) continue;
+    sprites[name] = {
+      category: 'coaster-test',
+      frames: [{ page: 0, x: 0, y: 0, width: 64 * pixelScale, height: 64 * pixelScale }],
+      anchor: { x: 32 * pixelScale, y: 48 * pixelScale },
+      footprint: { width: 1, height: 1 },
+      ...(pixelScale > 1 ? { pixelScale } : {}),
+    };
+  }
+  const manifest: SpritePageManifest = {
+    pages: [
+      {
+        file: 'page-0.png',
+        depthFile: 'page-0.depth.png',
+        width: 512,
+        height: 512,
+        category: 'coaster-test',
+      },
+    ],
+    categories: { 'coaster-test': { lazy: true, pages: [0] } },
+    sprites,
+  };
+  const pages = new SpritePages('/sprites/', {
+    manifest: vi.fn(async () => manifest),
+    image: vi.fn(async () => ({ width: 512, height: 512, close: vi.fn() }) as unknown as PageImage),
+  });
+  const requestSpy = vi.spyOn(pages, 'requestCategory').mockImplementation(() => {});
+  const images = loaded
+    ? new Map<number, PageImage>([
+        [0, { width: 512, height: 512, close: vi.fn() } as unknown as PageImage],
+      ])
+    : new Map<number, PageImage>();
+  pages.install(manifest, images);
+  return { pages, requestSpy };
+}
+
+afterEach(() => {
+  clearDesignPreviewCache();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('isometric design preview scene', () => {
+  const gardenLoop = BUILTIN_DESIGNS.find((d) => d.name === 'Garden Loop')!;
+
+  it('includes baked track, supports, station entrance/exit huts, and train cars', () => {
+    const scene = designPreviewScene(gardenLoop, 0);
+    const keys = scene.items.map((i) => i.key);
+    expect(keys.some((k) => k.includes('/track/station/'))).toBe(true);
+    expect(keys.some((k) => k.includes('/support-column/'))).toBe(true);
+    expect(keys.some((k) => k.includes('/stations/entrance/'))).toBe(true);
+    expect(keys.some((k) => k.includes('/stations/exit/'))).toBe(true);
+    expect(keys.some((k) => k.includes('/vehicles/car/'))).toBe(true);
+    expect(scene.lawnCorners).toHaveLength(4);
+  });
+
+  it('produces distinct projected scenes for all four isometric rotations', () => {
+    const signatures = new Set(
+      [0, 1, 2, 3].map((rot) => {
+        const scene = designPreviewScene(gardenLoop, rot);
+        return scene.items
+          .slice(0, 6)
+          .map((i) => `${i.key}@${Math.round(i.x)},${Math.round(i.y)}`)
+          .join('|');
+      }),
+    );
+    expect(signatures.size).toBe(4);
+  });
+
+  it('sorts supports before track and cars at the same tile and elevation', () => {
+    const scene = designPreviewScene(gardenLoop, 0);
+    // Find an elevated support and track piece sharing a depth band and verify ordering invariants.
+    for (let i = 1; i < scene.items.length; i++) {
+      const prev = scene.items[i - 1]!;
+      const curr = scene.items[i]!;
+      const prevDepth = Math.round((prev.depth ?? 0) * 2);
+      const currDepth = Math.round((curr.depth ?? 0) * 2);
+      expect(prevDepth).toBeLessThanOrEqual(currDepth);
+      if (prevDepth === currDepth) {
+        const prevZ = Math.round((prev.z ?? 0) * 4);
+        const currZ = Math.round((curr.z ?? 0) * 4);
+        expect(prevZ).toBeLessThanOrEqual(currZ);
+        if (prevZ === currZ) {
+          expect(prev.order).toBeLessThanOrEqual(curr.order);
+        }
+      }
+    }
+  });
+});
+
+describe('drawDesignPreview caching and lazy atlas re-render', () => {
+  const gardenLoop = BUILTIN_DESIGNS.find((d) => d.name === 'Garden Loop')!;
+
+  it('renders a lawn fallback while lazy pages load, then re-renders and caches once loaded', () => {
+    const created = stubDocumentCreateCanvas();
+    const scene = designPreviewScene(gardenLoop, 0);
+    const { pages, requestSpy } = manifestForItems(
+      scene.items.map((i) => i.key),
+      false,
+    );
+    const target = makeMockCanvas(160, 120);
+
+    // First call while category is unloaded: returns pending, triggers load, does not cache.
+    expect(drawDesignPreview(target.canvas, pages, gardenLoop, 0, 1)).toBe('pending');
+    expect(requestSpy).toHaveBeenCalledWith('coaster-test');
+    expect(target.fillRect).toHaveBeenCalled();
+    expect(target.stroke).toHaveBeenCalled();
+    expect(designPreviewCacheSize()).toBe(0);
+
+    // Now install loaded page image and redraw: renders full sprite scene into offscreen cache.
+    const loaded = manifestForItems(
+      scene.items.map((i) => i.key),
+      true,
+    );
+    expect(drawDesignPreview(target.canvas, loaded.pages, gardenLoop, 0, 1)).toBe('drawn');
+    expect(designPreviewCacheSize()).toBe(1);
+    expect(created).toHaveLength(1);
+    expect(created[0]!.drawImage).toHaveBeenCalledTimes(scene.items.length);
+    expect(target.drawImage).toHaveBeenCalledTimes(1);
+
+    // Subsequent draw with same design/rotation/size hits cache with a single blit.
+    target.drawImage.mockClear();
+    expect(drawDesignPreview(target.canvas, loaded.pages, gardenLoop, 0, 1)).toBe('drawn');
+    expect(created).toHaveLength(1);
+    expect(target.drawImage).toHaveBeenCalledTimes(1);
+
+    // Rotating caches a separate entry for rotation 1.
+    const sceneRot1 = designPreviewScene(gardenLoop, 1);
+    const loadedRot1 = manifestForItems(
+      sceneRot1.items.map((i) => i.key),
+      true,
+    );
+    expect(drawDesignPreview(target.canvas, loadedRot1.pages, gardenLoop, 1, 1)).toBe('drawn');
+    expect(designPreviewCacheSize()).toBe(2);
+    expect(created).toHaveLength(2);
+  });
+
+  it('respects 2x Retina sprite pixelScale when computing destination rects', () => {
+    const created = stubDocumentCreateCanvas();
+    const scene = designPreviewScene(gardenLoop, 0);
+    const loaded1x = manifestForItems(
+      scene.items.map((i) => i.key),
+      true,
+      1,
+    );
+    const target1x = makeMockCanvas(160, 120);
+    expect(drawDesignPreview(target1x.canvas, loaded1x.pages, gardenLoop, 0, 1)).toBe('drawn');
+    const firstCall1x = created[0]!.drawImage.mock.calls[0]!;
+
+    clearDesignPreviewCache();
+    const loaded2x = manifestForItems(
+      scene.items.map((i) => i.key),
+      true,
+      2,
+    );
+    const target2x = makeMockCanvas(160, 120);
+    expect(drawDesignPreview(target2x.canvas, loaded2x.pages, gardenLoop, 0, 1)).toBe('drawn');
+    const firstCall2x = created[1]!.drawImage.mock.calls[0]!;
+
+    // Source rect doubles at 2x pixelScale, while destination rect on the 160x120 canvas stays identical.
+    expect(firstCall2x[3]).toBe(firstCall1x[3] * 2);
+    expect(firstCall2x[4]).toBe(firstCall1x[4] * 2);
+    expect(firstCall2x[5]).toBe(firstCall1x[5]);
+    expect(firstCall2x[6]).toBe(firstCall1x[6]);
+    expect(firstCall2x[7]).toBe(firstCall1x[7]);
+    expect(firstCall2x[8]).toBe(firstCall1x[8]);
+  });
+
+  it('returns hidden when the canvas has no layout dimensions', () => {
+    const scene = designPreviewScene(gardenLoop, 0);
+    const { pages } = manifestForItems(
+      scene.items.map((i) => i.key),
+      true,
+    );
+    const hidden = makeMockCanvas(0, 0);
+    expect(drawDesignPreview(hidden.canvas, pages, gardenLoop, 0, 1)).toBe('hidden');
+  });
+
+  it('generates stable distinct cache keys for different designs', () => {
+    const keys = new Set(BUILTIN_DESIGNS.map((d) => designCacheKey(d)));
+    expect(keys.size).toBe(BUILTIN_DESIGNS.length);
+  });
+});

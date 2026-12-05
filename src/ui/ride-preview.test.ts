@@ -79,6 +79,28 @@ describe('ride preview items', () => {
     const cars = ridePreviewItems(request(9)).filter((i) => i.key.includes('vehicles/car'));
     expect(new Set(cars.map((c) => `${c.x},${c.y}`)).size).toBe(cars.length);
   });
+
+  it('includes supports beneath elevated coaster hills and vertical loops for looping coasters', () => {
+    const steelLoop = previewLoop(RideType.SteelLoopingCoaster);
+    expect(steelLoop.some((p) => PIECES[p.pieceType].name === 'verticalLoopRight')).toBe(true);
+    const last = steelLoop[steelLoop.length - 1]!;
+    const end = pieceExit(last.pieceType, last.x, last.y, last.z, last.dir);
+    expect({ x: end.x, y: end.y, z: end.z, dir: end.dir }).toEqual({
+      x: steelLoop[0]!.x,
+      y: steelLoop[0]!.y,
+      z: 0,
+      dir: steelLoop[0]!.dir,
+    });
+    const steelItems = ridePreviewItems(request(RideType.SteelLoopingCoaster));
+    expect(steelItems.some((i) => i.key.includes('/support-column/'))).toBe(true);
+    expect(steelItems.some((i) => i.key.includes('/verticalLoopRight/'))).toBe(true);
+  });
+
+  it('shows populated boats and water-lift chutes for water rides', () => {
+    const flumeItems = ridePreviewItems(request(RideType.LogFlume));
+    expect(flumeItems.some((i) => i.key.includes('+water-lift/'))).toBe(true);
+    expect(flumeItems.some((i) => i.key.includes('/passengers-3'))).toBe(true);
+  });
 });
 
 describe('preview loop', () => {
