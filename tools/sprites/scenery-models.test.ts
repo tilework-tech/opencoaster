@@ -120,30 +120,32 @@ describe('decoration models', () => {
       for (let b = a + 1; b < silhouettes.length; b++) {
         const first = silhouettes[a]!.sprite;
         const second = silhouettes[b]!.sprite;
-        const width = Math.max(first.width, second.width);
-        const height = Math.max(first.anchor.y, second.anchor.y);
+        const left = -Math.max(first.anchor.x, second.anchor.x);
+        const right = Math.max(first.width - first.anchor.x, second.width - second.anchor.x);
+        const top = -Math.max(first.anchor.y, second.anchor.y);
+        const bottom = Math.max(first.height - first.anchor.y, second.height - second.anchor.y);
         let differing = 0;
         let union = 0;
-        for (let y = -height; y < 20; y++)
-          for (let x = -width / 2; x < width / 2; x++) {
-            const at = (s: Sprite): boolean => {
-              const px = Math.round(x + s.anchor.x);
-              const py = Math.round(y + s.anchor.y);
-              return (
-                px >= 0 &&
-                py >= 0 &&
-                px < s.width &&
-                py < s.height &&
-                s.pixels[py * s.width + px] !== TRANSPARENT
-              );
-            };
-            const colour = (s: Sprite, cx: number, cy: number): number =>
-              s.pixels[Math.round(cy + s.anchor.y) * s.width + Math.round(cx + s.anchor.x)]!;
-            const one = at(first);
-            const two = at(second);
-            if (one || two) union++;
-            if (one !== two || (one && colour(first, x, y) !== colour(second, x, y))) differing++;
+        for (let y = top; y < bottom; y++) {
+          const firstY = y + first.anchor.y;
+          const secondY = y + second.anchor.y;
+          const firstRow = firstY >= 0 && firstY < first.height ? firstY * first.width : -1;
+          const secondRow = secondY >= 0 && secondY < second.height ? secondY * second.width : -1;
+          for (let x = left; x < right; x++) {
+            const firstX = x + first.anchor.x;
+            const secondX = x + second.anchor.x;
+            const one =
+              firstRow >= 0 && firstX >= 0 && firstX < first.width
+                ? first.pixels[firstRow + firstX]
+                : TRANSPARENT;
+            const two =
+              secondRow >= 0 && secondX >= 0 && secondX < second.width
+                ? second.pixels[secondRow + secondX]
+                : TRANSPARENT;
+            if (one !== TRANSPARENT || two !== TRANSPARENT) union++;
+            if (one !== two) differing++;
           }
+        }
         expect(
           differing / union,
           `${silhouettes[a]!.name} vs ${silhouettes[b]!.name}`,

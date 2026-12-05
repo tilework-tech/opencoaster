@@ -12,7 +12,22 @@ import { EGYPTIAN_MODELS } from './egyptian';
 import { SPACE_MODELS } from './space';
 import { SPOOKY_MODELS } from './spooky';
 
-const flagshipModels = { ...EGYPTIAN_MODELS, ...SPACE_MODELS, ...SPOOKY_MODELS };
+import { PIRATE_MODELS } from './pirate';
+import { MEDIEVAL_MODELS } from './medieval';
+import { PREHISTORIC_MODELS } from './prehistoric';
+import { WILD_WEST_MODELS } from './wild-west';
+import { PAGODA_MODELS } from './pagoda';
+
+const flagshipModels: Readonly<Record<string, () => Mesh>> = {
+  ...EGYPTIAN_MODELS,
+  ...SPACE_MODELS,
+  ...SPOOKY_MODELS,
+  ...PIRATE_MODELS,
+  ...MEDIEVAL_MODELS,
+  ...PREHISTORIC_MODELS,
+  ...WILD_WEST_MODELS,
+  ...PAGODA_MODELS,
+};
 
 interface ThemeArt {
   palette: readonly [primary: string, accent: string, frame: string];
@@ -47,16 +62,6 @@ const styles: Readonly<Record<string, ThemeArt>> = {
     ],
     strips: 5,
   },
-  'amber-quarry': {
-    palette: ['orange', 'yellow', 'stone'],
-    wall: 'blocks',
-    roof: [
-      [-0.44, 0.11],
-      [0.38, 0.88],
-      [0.44, 0.83],
-    ],
-    strips: 7,
-  },
   'glasshouse-row': {
     palette: ['glass', 'foam', 'steel'],
     wall: 'mullions',
@@ -72,32 +77,6 @@ const styles: Readonly<Record<string, ThemeArt>> = {
     strips: 4,
     alternating: true,
   },
-  'saltwind-harbor': {
-    palette: ['red', 'white', 'timber'],
-    wall: 'pilings',
-    roof: [
-      [-0.45, 0.12],
-      [-0.34, 0.22],
-      [0.07, 0.81],
-      [0.41, 0.29],
-      [0.46, 0.13],
-    ],
-    strips: 7,
-  },
-  cinderworks: {
-    palette: ['steel', 'orange', 'asphalt'],
-    wall: 'rivets',
-    roof: [
-      [-0.46, 0.11],
-      [-0.17, 0.79],
-      [-0.17, 0.22],
-      [0.12, 0.83],
-      [0.12, 0.28],
-      [0.44, 0.9],
-      [0.44, 0.1],
-    ],
-    strips: 3,
-  },
   'starling-aerodrome': {
     palette: ['white', 'blue', 'steel'],
     wall: 'guardrail',
@@ -112,11 +91,6 @@ const styles: Readonly<Record<string, ThemeArt>> = {
     strips: 5,
     alternating: true,
   },
-  'moss-lanterns': {
-    palette: ['purple', 'yellow', 'green'],
-    wall: 'lanterns',
-    roof: 'pagoda',
-  },
   'winter-weir': {
     palette: ['blue', 'white', 'glass'],
     wall: 'snow',
@@ -128,11 +102,6 @@ const styles: Readonly<Record<string, ThemeArt>> = {
     ],
     strips: 3,
     alternating: true,
-  },
-  'juniper-ridge': {
-    palette: ['grass', 'timber', 'wood'],
-    wall: 'logs',
-    roof: 'ridge',
   },
   'orchard-fair': {
     palette: ['pink', 'white', 'timber'],
