@@ -1,3 +1,6 @@
+import { stallFloorLevel } from '../sim/rides/stall-front';
+import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
+import type { FoundationSource } from './scenery-foundation';
 import {
   HABITAT_HEATMAP_ALPHA,
   HABITAT_HEATMAP_HIGH,
@@ -134,6 +137,7 @@ import {
   terrainTileCliffSprite,
   sceneryDepthTile,
   sceneryDrawZ,
+  scenerySpriteSlope,
   scenerySpriteFrame,
   scenerySpriteName,
   placedSceneryKey,
@@ -381,6 +385,8 @@ export function instanceOracleSprite(
 
 /** Extra per-instance mesh parameters: the tile strip a trench cuts, or the part of a texture shown. */
 interface MeshExtras {
+  /** Packed RGB for a solid foundation face. */
+  colour?: number;
   /** See `holeDiscard`. */
   hole?: number;
   /** Fractions of the sprite frame shown: left, right, top, bottom. */
@@ -464,7 +470,9 @@ flat out highp float vSpriteTint;
 out float vHeight;
 void main() {
   bool tileMesh = aMeshMode > 0.5 && aMeshMode < 3.5;
-  bool faceMesh = aMeshMode > 3.5;
+  bool faceMesh = aMeshMode > 3.5 && aMeshMode < 6.5;
+  bool foundationSide = aMeshMode > 5.5 && aMeshMode < 6.5;
+  bool foundationCap = aMeshMode > 6.5;
   float cornerHeight = aWorld.z;
   if ((aMeshMode > 0.5 && aMeshMode < 2.5) || aMeshMode > 2.5) {
     if (aCorner.x < 0.5 && aCorner.y < 0.5) cornerHeight = aCornerHeights.x;
@@ -476,7 +484,12 @@ void main() {
   if (faceMesh) {
     world += aSize * aCorner.x;
     float topHeight = mix(aCornerHeights.x, aCornerHeights.y, aCorner.x);
-    cornerHeight = mix(topHeight, aWorld.z, aCorner.y);
+    float bottomHeight = foundationSide
+      ? mix(aCornerHeights.w, aCornerHeights.z, aCorner.x)
+      : aWorld.z;
+    cornerHeight = mix(topHeight, bottomHeight, aCorner.y);
+  } else if (foundationCap) {
+    world += aSize * aCorner;
   }
   float z = tileMesh ? aWorld.z : cornerHeight;
   float rx = world.x / ${TILE_UNITS.toFixed(1)};
@@ -505,7 +518,7 @@ void main() {
     screen += tileOffset * uZoom;
     if (aMeshMode < 2.5)
       screen.y -= (cornerHeight - baseZ) * ${glslFloat(Z_PIXELS / Z_STEP)} * uZoom;
-  } else if (!faceMesh) {
+  } else if (!faceMesh && !foundationCap) {
     screen += (aCorner - 0.5) * aSize * uZoom;
     screen.x += aAnchorShift * uZoom;
   }
@@ -593,7 +606,7 @@ void main() {
   if (holeDiscard(vHole, vTileUv)) discard;
   if (vMeshMode > 2.5 && vMeshMode < 3.5 && vWaterDepth < 0.0) discard;
   outColor = sampleAtlas(vUv);
-  if (vSpriteTint > 0.0) outColor.rgb = tintSprite(outColor.rgb, uint(vSpriteTint));
+  if (vSpriteTint > 0.0 && vMeshMode < 0.5) outColor.rgb = tintSprite(outColor.rgb, uint(vSpriteTint));
   float height = vHeight;
   if (vMeshMode < 0.5) {
     if (outColor.a < 0.5) discard;
@@ -622,7 +635,11 @@ void main() {
     outColor.rgb = mix(outColor.rgb, border, line);
     outColor.a = max(outColor.a, line * 0.95);
   }
-  if (vMeshMode > 4.5) outColor = vec4(0.37, 0.29, 0.18, 1.0);
+  if (vMeshMode > 4.5 && vMeshMode < 5.5) outColor = vec4(0.37, 0.29, 0.18, 1.0);
+  if (vMeshMode > 5.5) {
+    uint rgb = uint(vSpriteTint);
+    outColor = vec4(vec3((rgb >> 16u) & 255u, (rgb >> 8u) & 255u, rgb & 255u) / 255.0, 1.0);
+  }
   if (vMeshMode > 2.5 && vMeshMode < 3.5) {
     float depth = vWaterDepth;
     float foam = 1.0 - step(${glslFloat(WATER_BANK.foamDepth)}, depth);
@@ -2653,6 +2670,36 @@ export class WebGL2Renderer implements Renderer {
     }
   }
 
+  private appendFoundation(
+    map: MapData,
+    camera: Camera,
+    x: number,
+    y: number,
+    level: number,
+    source: FoundationSource,
+    depth: number,
+  ): void {
+    const geometry = this.ghostMode === 0 ? placedSceneryFoundation : sceneryFoundation;
+    for (const { kind, points, colour } of geometry(map, x, y, level, camera.rotation, source)) {
+      const [a, b, c, d] = points;
+      const cap = kind === 'cap';
+      this.append(
+        a.x * TILE_UNITS,
+        a.y * TILE_UNITS,
+        a.height * Z_STEP,
+        ((cap ? c.x : b.x) - a.x) * TILE_UNITS,
+        ((cap ? c.y : b.y) - a.y) * TILE_UNITS,
+        0,
+        depth,
+        cap ? 7 : 6,
+        [a.height * Z_STEP, b.height * Z_STEP, c.height * Z_STEP, d.height * Z_STEP],
+        1,
+        0,
+        { colour },
+      );
+    }
+  }
+
   /** Ride and scenery previews, sorted with the built piece each one stands in for. */
   private appendSpriteGhosts(
     map: MapData,
@@ -2664,7 +2711,18 @@ export class WebGL2Renderer implements Renderer {
       const z = ghost.level * Z_STEP;
       const worldX = ghost.x * TILE_UNITS + TILE_UNITS / 2;
       const worldY = ghost.y * TILE_UNITS + TILE_UNITS / 2;
-      const depth = anchorKey(map, camera.rotation, worldX, worldY, z);
+      const item =
+        ghost.foundation?.item === undefined ? undefined : renderedScenery(ghost.foundation.item);
+      const [depthX, depthY] = item
+        ? sceneryDepthTile(item, ghost.x, ghost.y, ghost.foundation!.facing, camera.rotation, map)
+        : [ghost.x, ghost.y];
+      const depth = anchorKey(
+        map,
+        camera.rotation,
+        (depthX + 0.5) * TILE_UNITS,
+        (depthY + 0.5) * TILE_UNITS,
+        z,
+      );
       const [spriteName, frameSuffix] = ghost.sprite.split('#');
       const entry = spritePages.resolve(spriteName!);
       const frame = entry?.frames[Number(frameSuffix ?? 0)] ?? entry?.frames[0];
@@ -2683,6 +2741,10 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      if (ghost.foundation && ghost.tone === 'ok') {
+        this.ghostMode = 1;
+        this.appendFoundation(map, camera, ghost.x, ghost.y, ghost.level, ghost.foundation, depth);
+      }
       // Overlapping walls have their own per-pixel depth, which could hide the exact edge preview.
       this.ghostMode = (ghost.tone === 'refused' ? 2 : 1) + (ghost.edgeWall ? 2 : 0);
       this.append(
@@ -2837,7 +2899,7 @@ export class WebGL2Renderer implements Renderer {
       const ground = map.heights[tile]!;
       const base = items[offset + 2]!;
       const groundSlope = map.slope[tile]!;
-      const slope = base > ground + Number(groundSlope !== 0) ? 0 : groundSlope;
+      const slope = scenerySpriteSlope(item, ground, groundSlope, base);
       const z = sceneryDrawZ(item, ground, groundSlope, base, camera.rotation);
       const box = sceneryBox(item);
       const worldX = x * TILE_UNITS + TILE_UNITS / 2;
@@ -2866,6 +2928,8 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      if (item.id >= 0)
+        this.appendFoundation(map, camera, x, y, base, { item: item.id, facing: flags }, depth);
       this.append(
         worldX,
         worldY,
@@ -3243,8 +3307,12 @@ export class WebGL2Renderer implements Renderer {
 
       const worldX = tileX * TILE_UNITS + TILE_UNITS / 2;
       const worldY = tileY * TILE_UNITS + TILE_UNITS / 2;
-      const z = map.heights[tileY * map.width + tileX] * Z_STEP;
+      const tile = tileY * map.width + tileX;
       const isFacility = ['shop', 'stall', 'facility'].includes(definition.category);
+      const level = isFacility
+        ? stallFloorLevel(map.heights[tile], map.slope[tile])
+        : map.heights[tile];
+      const z = level * Z_STEP;
       const key = isFacility
         ? facilitySpriteKey(type, snapshot.rideInfo[offset + RideInfo.Dir], camera.rotation)
         : rideSpriteKey(type, camera.rotation);
@@ -3272,6 +3340,7 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      if (isFacility) this.appendFoundation(map, camera, tileX, tileY, level, { facing: 0 }, depth);
       this.spriteTint = isFacility
         ? 0
         : rideColourRgb(snapshot.rideInfo[offset + RideInfo.VehicleColour]);
@@ -3566,7 +3635,7 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + ANCHOR_Z_FLOAT] = anchorZ;
     this.instanceData[offset + HEIGHT_SCALE_FLOAT] = frame && !meshMode ? height / frame.height : 1;
     this.instanceData[offset + HOLE_FLOAT] = mesh.hole ?? 0;
-    this.instanceData[offset + TINT_FLOAT] = this.spriteTint;
+    this.instanceData[offset + TINT_FLOAT] = mesh.colour ?? this.spriteTint;
     this.translucent[this.count] = groundOverlay
       ? PASS_GROUND_OVERLAY
       : this.ghostMode !== 0 || meshMode === 3 || (meshMode > 1.4 && meshMode < 2.5)
@@ -3631,7 +3700,7 @@ export class WebGL2Renderer implements Renderer {
    * placement previews have none; every other instance gets its own.
    */
   private objectIdFor(meshMode: number): number {
-    if (meshMode === 1 || meshMode === 4 || meshMode === 5) return GROUND_OBJECT_ID;
+    if (meshMode === 1 || meshMode >= 4) return GROUND_OBJECT_ID;
     if (meshMode === 3) return WATER_OBJECT_ID;
     if (meshMode === LAND_OVERLAY_MODE) return LAND_OVERLAY_OBJECT_ID;
     if (meshMode !== 0 || this.ghostMode !== 0) return 0;

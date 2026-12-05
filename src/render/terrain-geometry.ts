@@ -140,6 +140,23 @@ export function terrainMeshTriangles(
   ];
 }
 
+/** Samples the view's two terrain triangles at local tile coordinates in [0, 1]. */
+export function terrainLocalHeight(
+  corners: readonly TerrainCorner[],
+  x: number,
+  y: number,
+  rotation: number,
+): number {
+  const a = corners[0].height;
+  const b = corners[1].height;
+  const c = corners[2].height;
+  const d = corners[3].height;
+  if (rotation & 1) {
+    return y <= x ? a + (b - a) * x + (c - b) * y : a + (c - d) * x + (d - a) * y;
+  }
+  return x + y <= 1 ? a + (b - a) * x + (d - a) * y : c + (d - c) * (1 - x) + (b - c) * (1 - y);
+}
+
 export function terrainTileCorners(
   x: number,
   y: number,

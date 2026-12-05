@@ -48,6 +48,9 @@ export function handleSceneryTool(
   const item = deps.sceneryItem();
   const definition = SCENERY_BY_ID[item];
   if (!remove && !definition) return;
+  const rotation = isWallScenery(item)
+    ? (wallEdge ?? deps.sceneryRotation())
+    : deps.sceneryRotation();
   deps.sim.command(
     remove
       ? { type: 'removeScenery', x, y }
@@ -56,11 +59,9 @@ export function handleSceneryTool(
           x,
           y,
           item,
-          z: elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight()),
+          z: elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight(), rotation),
           text: definition?.sign ? deps.sceneryText() : undefined,
-          rotation: isWallScenery(item)
-            ? (wallEdge ?? deps.sceneryRotation())
-            : deps.sceneryRotation(),
+          rotation,
         },
   );
   deps.gameUi.setToolStatus(

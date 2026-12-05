@@ -1,3 +1,6 @@
+import { stallFloorLevel } from '../sim/rides/stall-front';
+import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
+import type { FoundationSource } from './scenery-foundation';
 import { renderedScenery } from './barrier-art';
 import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
@@ -57,6 +60,7 @@ import {
   placedSceneryKey,
   sceneryDepthTile,
   sceneryDrawZ,
+  scenerySpriteSlope,
   scenerySpriteFrame,
   wallSpriteName,
   rideSpriteFrame,
@@ -948,11 +952,23 @@ export class Canvas2DRenderer implements Renderer {
             );
           }
         for (const ghost of this.spriteGhostsAt(map, i)) {
-          if (ghost.kind === 'scenery')
-            this.enqueue(map, cam, centerX, centerY, ghost.level * Z_STEP, () =>
-              this.drawSpriteGhost(ctx, map, cam, ghost),
+          if (ghost.kind === 'scenery') {
+            const item =
+              ghost.foundation?.item === undefined
+                ? undefined
+                : SCENERY_BY_ID[ghost.foundation.item];
+            const [depthX, depthY] = item
+              ? sceneryDepthTile(item, x, y, ghost.foundation!.facing, cam.rotation, map)
+              : [x, y];
+            this.enqueue(
+              map,
+              cam,
+              (depthX + 0.5) * TILE_UNITS,
+              (depthY + 0.5) * TILE_UNITS,
+              ghost.level * Z_STEP,
+              () => this.drawSpriteGhost(ctx, map, cam, ghost),
             );
-          else if (ghost.kind === 'path-addition')
+          } else if (ghost.kind === 'path-addition')
             this.enqueue(
               map,
               cam,
@@ -1526,6 +1542,48 @@ export class Canvas2DRenderer implements Renderer {
     return this.spriteGhostsByTile.get(tile) ?? [];
   }
 
+  private drawFoundation(
+    ctx: CanvasRenderingContext2D,
+    map: MapData,
+    cam: Camera,
+    x: number,
+    y: number,
+    level: number,
+    source: FoundationSource,
+    alpha = 1,
+  ): void {
+    const geometry = alpha === 1 ? placedSceneryFoundation : sceneryFoundation;
+    const faces = geometry(map, x, y, level, cam.rotation, source);
+    if (faces.length === 0) return;
+    const projected = new Float64Array(2);
+    for (const { points, colour } of faces) {
+      const quad = points.map((p) => {
+        project(
+          p.x * TILE_UNITS,
+          p.y * TILE_UNITS,
+          p.height * Z_STEP,
+          map.width,
+          map.height,
+          cam.rotation,
+          projected,
+        );
+        return { x: projected[0], y: projected[1], height: p.height };
+      });
+      if (this.surface) this.surface.solidQuad(quad, colour, alpha);
+      else {
+        ctx.save();
+        ctx.fillStyle = `#${colour.toString(16).padStart(6, '0')}`;
+        ctx.globalAlpha *= alpha;
+        ctx.beginPath();
+        ctx.moveTo(quad[0].x, quad[0].y);
+        for (const point of quad.slice(1)) ctx.lineTo(point.x, point.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
   /** Draws a sprite preview at the built piece's projected ground pivot and box. */
   private drawSpriteGhost(
     ctx: CanvasRenderingContext2D,
@@ -1552,6 +1610,25 @@ export class Canvas2DRenderer implements Renderer {
       ghost.height ?? frame?.height ?? 0,
     );
     if (!this.isVisible(this.pathLow[0]!, this.pathLow[1]!, cam, radius)) return;
+    if (ghost.foundation && ghost.tone === 'ok' && frame && this.atlas.pageImage(frame.page)) {
+      this.drawFoundation(ctx, map, cam, ghost.x, ghost.y, ghost.level, ghost.foundation, 0.55);
+      ctx.save();
+      ctx.globalAlpha *= 0.55;
+      if (entry?.native || ghost.edgeWall)
+        drawAnchoredSprite(ctx, this.atlas, ghost.sprite, this.pathLow[0], this.pathLow[1]);
+      else
+        drawBoxedSprite(
+          ctx,
+          this.atlas,
+          ghost.sprite,
+          this.pathLow[0],
+          this.pathLow[1],
+          ghost.width ?? frame.width,
+          ghost.height ?? frame.height,
+        );
+      ctx.restore();
+      return;
+    }
     if (
       ghost.sprite.startsWith('scenery/flower-bed/') ||
       ghost.sprite.includes('/edge-') ||
@@ -1684,10 +1761,10 @@ export class Canvas2DRenderer implements Renderer {
       this.tmp,
     );
     if (!this.isVisible(this.tmp[0], this.tmp[1], cam, Math.max(box.width, box.height))) return;
-    const slope =
-      scenery[offset + 2] > map.heights[tile] + Number(map.slope[tile] !== 0)
-        ? 0
-        : map.slope[tile]!;
+    const base = scenery[offset + 2];
+    if (definition.id >= 0)
+      this.drawFoundation(ctx, map, cam, x, y, base, { item: definition.id, facing: flags });
+    const slope = scenerySpriteSlope(definition, map.heights[tile], map.slope[tile], base);
     const sprite = placedSceneryKey(definition, x, y, flags, slope, cam.rotation);
     const frame = scenerySpriteFrame(this.tick, this.atlas?.resolve(sprite)?.frames.length ?? 0);
     const drewSprite =
@@ -1855,12 +1932,16 @@ export class Canvas2DRenderer implements Renderer {
       )
         continue;
 
-      const z = map.heights[tileY * map.width + tileX] * Z_STEP;
+      const tile = tileY * map.width + tileX;
+      const isFacility = ['shop', 'stall', 'facility'].includes(definition.category);
+      const level = isFacility
+        ? stallFloorLevel(map.heights[tile], map.slope[tile])
+        : map.heights[tile];
+      const z = level * Z_STEP;
       const worldX = tileX * TILE_UNITS + TILE_UNITS / 2;
       const worldY = tileY * TILE_UNITS + TILE_UNITS / 2;
       this.enqueue(map, cam, worldX, worldY, z, () => {
         this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);
-        const isFacility = ['shop', 'stall', 'facility'].includes(definition.category);
         const colour = isFacility
           ? 0
           : rideColourRgb(snapshot.rideInfo[offset + RideInfo.VehicleColour]);
@@ -1878,6 +1959,7 @@ export class Canvas2DRenderer implements Renderer {
         if (frame && this.atlas) {
           const margin = Math.max(frame.width - entry!.anchor.x, entry!.anchor.x, frame.height);
           if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, margin)) return;
+          if (isFacility) this.drawFoundation(ctx, map, cam, tileX, tileY, level, { facing: 0 });
           if (this.surface) this.surface.spriteTint = colour;
           drawAnchoredSprite(ctx, this.atlas, key, this.tmp[0]!, this.tmp[1]!, frameIndex);
           if (this.surface) this.surface.spriteTint = 0;

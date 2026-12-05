@@ -471,7 +471,7 @@ export function createToolController(deps: ToolControllerDependencies) {
       ...tile,
       item,
       rotation: edge,
-      z: elevatedSceneryBase(deps.sim.map, tile.x, tile.y, item, deps.sceneryHeight()),
+      z: elevatedSceneryBase(deps.sim.map, tile.x, tile.y, item, deps.sceneryHeight(), edge),
     };
   }
 

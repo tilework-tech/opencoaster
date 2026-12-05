@@ -1,19 +1,20 @@
 import type { MapData } from '../../render/renderer';
-import { SCENERY_BY_ID, sceneryFootprint } from '../../sim/map/scenery';
+import { SCENERY_BY_ID, sceneryFootprint, sceneryTileSupportLevel } from '../../sim/map/scenery';
 import type { SceneryItem } from '../../sim/map/scenery';
 
-/** Converts the picker height above a tile's highest ground corner to the command's base level. */
+/** Converts the picker height above the scenery support to an absolute base level. */
 export function elevatedSceneryBase(
   map: MapData | null,
   x: number,
   y: number,
   item: SceneryItem,
   levels: number,
+  facing = 0,
 ): number | undefined {
   const definition = SCENERY_BY_ID[item];
   if (!map || levels === 0 || (!definition?.edgeWall && !definition?.roof)) return;
   const tile = y * map.width + x;
-  return map.heights[tile] + Number(map.slope[tile] !== 0) + levels;
+  return sceneryTileSupportLevel(definition, map.heights[tile], map.slope[tile], facing) + levels;
 }
 
 /** Base of the whole footprint for the preview. The worker validates that each cell is buildable. */
@@ -32,7 +33,10 @@ export function sceneryFootprintBase(
     const row = y + dy;
     if (column < 0 || row < 0 || column >= map.width || row >= map.height) continue;
     const tile = row * map.width + column;
-    base = Math.max(base, map.heights[tile] + Number(map.slope[tile] !== 0));
+    base = Math.max(
+      base,
+      sceneryTileSupportLevel(definition, map.heights[tile], map.slope[tile], rotation),
+    );
   }
   return base;
 }

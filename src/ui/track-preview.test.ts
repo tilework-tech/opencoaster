@@ -51,10 +51,20 @@ describe('ride placement sprites', () => {
     expect(sprites.every((s) => s.x < 12)).toBe(true);
   });
 
-  it('keeps a single sprite for a stall on its own tile level', () => {
-    const sprites = rideGhostSprites(ghost({ type: RideType.FoodStall, x: 2, y: 3 }), map, 0);
+  it('puts a sloped stall preview on its service floor', () => {
+    const sprites = rideGhostSprites(
+      ghost({ type: RideType.FoodStall, x: 2, y: 3, baseLevel: 4 }),
+      map,
+      0,
+    );
     expect(sprites).toHaveLength(1);
-    expect(sprites[0]).toMatchObject({ x: 2, y: 3, level: 3, kind: 'ride' });
+    expect(sprites[0]).toMatchObject({
+      x: 2,
+      y: 3,
+      level: 4,
+      kind: 'ride',
+      foundation: { facing: 0 },
+    });
   });
 
   it('previews the selected tower height with one sprite per reusable section', () => {

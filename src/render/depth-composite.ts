@@ -111,7 +111,8 @@ export class DepthComposite {
    * Rasterises ground and water: each pixel keeps the highest triangle covering its centre. Height
    * is affine in screen space over a triangle, so each row is one span with a constant step.
    */
-  ground(triangles: readonly OracleTriangle[]): void {
+  ground(triangles: readonly OracleTriangle[], rgba?: number, alpha = 1): void {
+    const opaque = alpha >= 1;
     const { width, height, heights, ids } = this;
     for (const t of triangles) {
       const { a, b, c } = t;
@@ -143,8 +144,14 @@ export class DepthComposite {
           const at = line + px;
           // Stored heights are 32-bit floats: compare in that precision so ties stay ties.
           if (Math.fround(h) < heights[at]) continue;
-          heights[at] = h;
-          if (ids) ids[at] = t.id;
+          if (rgba !== undefined) {
+            if (opaque) this.colour[at] = rgba;
+            else this.blend(at, rgba, alpha);
+          }
+          if (opaque) {
+            heights[at] = h;
+            if (ids) ids[at] = t.id;
+          }
         }
       }
     }

@@ -1,8 +1,13 @@
 import { formatMoney } from '../../ui/format';
 import { heightLimitRefusal } from '../../sim/scenario/restrictions';
 import type { SpriteGhost } from '../../render/renderer';
-import { placedSceneryKey, sceneryDrawZ } from '../../render/world-art';
-import { SCENERY_BY_ID, SceneryResult } from '../../sim/map/scenery';
+import { placedSceneryKey, sceneryDrawZ, scenerySpriteSlope } from '../../render/world-art';
+import {
+  SCENERY_BY_ID,
+  SceneryResult,
+  sceneryFollowsTerrain,
+  sceneryTileSupportLevel,
+} from '../../sim/map/scenery';
 import type { SceneryItem } from '../../sim/map/scenery';
 import type { SimClient } from '../../worker/sim-client';
 import { sceneryBox } from '../../render/ground-anchor';
@@ -14,7 +19,8 @@ const REFRESH_MS = 500;
 const REFUSAL_TEXT: Readonly<Record<number, string>> = {
   [SceneryResult.Invalid]: 'Scenery cannot go here.',
   [SceneryResult.NotOwned]: 'Buy this land first.',
-  [SceneryResult.Underwater]: 'Under water.',
+  [SceneryResult.Underwater]: 'Scenery needs dry ground.',
+  [SceneryResult.TooSteep]: 'The ground drops too far beneath this footprint.',
   [SceneryResult.Blocked]: 'Something is in the way.',
   [SceneryResult.InsufficientFunds]: 'Not enough cash.',
   [SceneryResult.HeightLimit]: heightLimitRefusal(),
@@ -127,11 +133,11 @@ export function sceneryPreviewGhost(
 ): SpriteGhost {
   const definition = SCENERY_BY_ID[hover.item]!;
   const box = sceneryBox(definition);
-  const base = hover.z ?? hover.footprintLevel ?? hover.level + Number(hover.slopeMask !== 0);
-  const elevated = definition.edgeWall
-    ? base > hover.level + Number(hover.slopeMask !== 0)
-    : hover.z !== undefined;
-  const slope = elevated ? 0 : hover.slopeMask;
+  const base =
+    hover.z ??
+    hover.footprintLevel ??
+    sceneryTileSupportLevel(definition, hover.level, hover.slopeMask, hover.rotation);
+  const slope = scenerySpriteSlope(definition, hover.level, hover.slopeMask, base);
   return {
     x: hover.x,
     y: hover.y,
@@ -148,6 +154,9 @@ export function sceneryPreviewGhost(
       hover.viewRotation,
     ),
     kind: 'scenery',
+    ...(!sceneryFollowsTerrain(definition) && {
+      foundation: { item: hover.item, facing: hover.rotation },
+    }),
     edgeWall: definition.edgeWall,
     tone: result === SceneryResult.Ok ? 'ok' : 'refused',
   };

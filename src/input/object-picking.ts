@@ -1,3 +1,4 @@
+import { stallFloorLevel } from '../sim/rides/stall-front';
 import { rideFootprintContains } from '../sim/rides/ride-footprint';
 import { RIDE_CATALOG, type RideType } from '../sim/rides/ride-types';
 import {
@@ -35,6 +36,7 @@ import {
   placedSceneryKey,
   sceneryDepthTile,
   sceneryDrawZ,
+  scenerySpriteSlope,
   scenerySpriteFrame,
 } from '../render/world-art';
 import { project, rotateDirection, rotateTile } from '../render/projection';
@@ -210,19 +212,24 @@ export function buildObjectPickTargets(
       const y = snapshot.rideInfo[offset + RideInfo.RideY]!;
       if (!definition || x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
       if (!definition.usesTrack && !isSlicedRide(type)) {
-        const key = ['shop', 'stall', 'facility'].includes(definition.category)
+        const facility = ['shop', 'stall', 'facility'].includes(definition.category);
+        const key = facility
           ? facilitySpriteKey(type, snapshot.rideInfo[offset + RideInfo.Dir]!, camera.rotation)
           : rideSpriteKey(type, camera.rotation);
+        const tile = y * map.width + x;
+        const level = facility
+          ? stallFloorLevel(map.heights[tile], map.slope[tile])
+          : map.heights[tile];
         add(
           `${key}#${rideSpriteFrame(snapshot.rideInfo[offset + RideInfo.Phase]!, snapshot.tick, atlas.resolve(key)?.frames.length ?? 1, snapshot.rideInfo[offset + RideInfo.PhaseProgress]!)}`,
           x * TILE_UNITS + 128,
           y * TILE_UNITS + 128,
-          groundZ(x, y),
+          level * Z_STEP,
           'ride',
           definition.name,
           x,
           y,
-          depth(x, y, map.heights[y * map.width + x]!, 1),
+          depth(x, y, level, 1),
           { rideId: id },
         );
       }
@@ -422,7 +429,7 @@ export function buildObjectPickTargets(
       x,
       y,
       flags,
-      base > ground + Number(slope !== 0) ? 0 : slope,
+      scenerySpriteSlope(definition, ground, slope, base),
       camera.rotation,
     );
     const frame = scenerySpriteFrame(snapshot?.tick ?? 0, atlas.resolve(key)?.frames.length ?? 0);
