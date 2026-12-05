@@ -58,6 +58,17 @@ describe('scenery catalog', () => {
     expect(SceneryItem.CactusTree).toBe(12);
   });
 
+  it('assigns unique saved IDs and keeps Zoo viewing scenery before the Z2 range', () => {
+    const ids = SCENERY_CATALOG.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => id >= 9200)).toEqual([
+      9200,
+      9201,
+      ...ids.filter((id) => id >= 10000),
+    ]);
+    expect(ids).toContain(10000);
+  });
+
   it('adds at least twelve distinct decorations', () => {
     expect(baseDecorations.length).toBeGreaterThanOrEqual(12);
     const added = baseDecorations;
