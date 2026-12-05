@@ -337,6 +337,7 @@ function barrels(): Mesh {
 
 function pennant(): Mesh {
   return [
+    ...box([-0.448, -0.155, 0], [0.085, 0.214, 0.061], rock),
     ...cylinder(-0.32, 0.03, 0, 0.16, 0.13, 0.09, 8, chalk),
     ...beam([-0.32, 0.03, 0.12], [-0.32, 0.03, 1.56], 0.07, oak),
     ...ellipsoid([-0.32, 0.03, 1.56], [0.06, 0.06, 0.06], brass),
