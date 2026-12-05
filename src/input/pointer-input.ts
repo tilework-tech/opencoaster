@@ -166,7 +166,7 @@ export class PointerInput {
       else if (this.actions.tool() === 'path')
         active.pathDrag = this.actions.pathDragStart(active.startX, active.startY);
       else if (
-        ['scenery', 'flowerbed', 'zoo-barrier', 'zoo-gate', 'zoo-biome'].includes(
+        ['scenery', 'flowerbed', 'zoo-barrier', 'zoo-gate', 'zoo-biome', 'maze'].includes(
           this.actions.tool(),
         )
       )

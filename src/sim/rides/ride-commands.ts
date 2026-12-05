@@ -53,12 +53,16 @@ import { isRideMusicStyle } from './ride-music';
 import { firstOccupancyBlocker, worldOccupancies } from '../map/occupancy';
 import { demolitionRefund } from './ride-refund';
 import {
+  autoCarveMazeLayout,
+  buildMazeTile,
   clearMazeHedges,
   currentMazeRoute,
   isInteriorMazeEdge,
   isMaze,
   refreshMaze,
+  removeMazeTile,
   setMazeHedge,
+  setMazeWallStyle,
   syncMazePerimeter,
 } from './maze';
 
@@ -80,8 +84,23 @@ export type RideCommand =
   | { type: 'setRideStationSync'; rideId: number; enabled: boolean }
   | { type: 'callRideMechanic'; rideId: number }
   | { type: 'setObservationTowerHeight'; rideId: number; height: number }
-  /** Adds (`on`) or removes the hedge on edge `edge` (0 = +x .. 3 = -y) of a maze tile. */
+  /** Adds (`on`) or removes the wall on edge `edge` (0 = +x .. 3 = -y) of a maze tile. */
   | { type: 'setMazeWall'; rideId: number; x: number; y: number; edge: number; on: boolean }
+  /** Places a new tile into a maze (auto-carving a passage) or carves between adjacent tiles. */
+  | {
+      type: 'mazeBuildTile';
+      rideId: number;
+      x: number;
+      y: number;
+      carveFromX?: number;
+      carveFromY?: number;
+    }
+  /** Removes a tile from an editable maze, refunding its cost and cleaning orphaned gates. */
+  | { type: 'mazeRemoveTile'; rideId: number; x: number; y: number }
+  /** Switches the wall material style (Hedges, Brick, Ice, Wooden Fence) of a maze. */
+  | { type: 'setMazeStyle'; rideId: number; style: number }
+  /** Auto-carves a solvable winding labyrinth across all placed tiles of a closed maze. */
+  | { type: 'autoCarveMaze'; rideId: number; seed?: number }
   | { type: 'demolishRide'; rideId: number };
 
 function rideFootprintAt(world: World, x: number, y: number): boolean {
@@ -536,6 +555,45 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
     case 'setMazeWall':
       result = setMazeWall(world, c.rideId, c.x, c.y, c.edge, c.on);
       break;
+    case 'mazeBuildTile': {
+      if (!world.rides.isAlive(c.rideId)) result = RideResult.NoSuchRide;
+      else {
+        const slot = world.rides.idToSlot[c.rideId]!;
+        if (!isMaze(world, slot)) result = RideResult.Blocked;
+        else if (isBusy(world, slot)) result = RideResult.MazeOpen;
+        else result = buildMazeTile(world, slot, c.x, c.y, c.carveFromX, c.carveFromY);
+      }
+      break;
+    }
+    case 'mazeRemoveTile': {
+      if (!world.rides.isAlive(c.rideId)) result = RideResult.NoSuchRide;
+      else {
+        const slot = world.rides.idToSlot[c.rideId]!;
+        if (!isMaze(world, slot)) result = RideResult.Blocked;
+        else if (isBusy(world, slot)) result = RideResult.MazeOpen;
+        else result = removeMazeTile(world, slot, c.x, c.y);
+      }
+      break;
+    }
+    case 'setMazeStyle': {
+      if (!world.rides.isAlive(c.rideId)) result = RideResult.NoSuchRide;
+      else {
+        const slot = world.rides.idToSlot[c.rideId]!;
+        if (!isMaze(world, slot)) result = RideResult.Blocked;
+        else result = setMazeWallStyle(world, slot, c.style);
+      }
+      break;
+    }
+    case 'autoCarveMaze': {
+      if (!world.rides.isAlive(c.rideId)) result = RideResult.NoSuchRide;
+      else {
+        const slot = world.rides.idToSlot[c.rideId]!;
+        if (!isMaze(world, slot)) result = RideResult.Blocked;
+        else if (isBusy(world, slot)) result = RideResult.MazeOpen;
+        else result = autoCarveMazeLayout(world, slot, c.seed);
+      }
+      break;
+    }
     case 'demolishRide':
       result = demolishRide(world, c.rideId);
       break;

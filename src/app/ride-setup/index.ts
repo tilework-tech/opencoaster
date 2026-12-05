@@ -169,6 +169,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   const mazeSizeLabel = document.createElement('label');
   mazeSizeLabel.textContent = 'Maze size ';
   const mazeSizePicker = document.createElement('select');
+  mazeSizePicker.add(new Option('1 × 1 (Freeform)', '1'));
   for (let size = MIN_MAZE_SIZE; size <= MAX_MAZE_SIZE; size++)
     mazeSizePicker.add(new Option(`${size} × ${size}`, String(size)));
   mazeSizePicker.value = String(placementMazeSize);
@@ -559,6 +560,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
             ridePlacement = { rideId, part: 'entrance' };
             ridePlacementCommandPending = false;
             gameUi.selectTool('ride');
+            if (def.id === RideType.Maze) gameUi.openMazeConstruction(rideId);
             gameUi.setToolStatus(`Place entrance next to ${def.name}.`);
           }
         }
@@ -851,6 +853,15 @@ export function createRideSetup(deps: RideSetupDependencies) {
         const def =
           RIDE_CATALOG[snapshot.rideInfo[offset + RideInfo.Type] as keyof typeof RIDE_CATALOG];
         const boardingCells: [number, number][] = [];
+        if (def?.id === RideType.Maze) {
+          const rideId = snapshot.rideInfo[offset + RideInfo.Id];
+          const maze = snapshot.mazeLayouts?.find((m) => m.rideId === rideId);
+          if (maze && maze.tiles.length >= 3) {
+            for (let k = 0; k + 2 < maze.tiles.length; k += 3) {
+              boardingCells.push([maze.tiles[k]!, maze.tiles[k + 1]!]);
+            }
+          }
+        }
         if (def?.usesTrack) {
           const rideId = snapshot.rideInfo[offset + RideInfo.Id];
           for (let trackIndex = 0; trackIndex < snapshot.tracks.count; trackIndex++) {
@@ -906,6 +917,20 @@ export function createRideSetup(deps: RideSetupDependencies) {
       if (!def) continue;
       const rideX = snapshot.rideInfo[offset + RideInfo.RideX];
       const rideY = snapshot.rideInfo[offset + RideInfo.RideY];
+      if (def.id === RideType.Maze) {
+        const maze = snapshot.mazeLayouts?.find(
+          (m) => m.rideId === snapshot.rideInfo[offset + RideInfo.Id],
+        );
+        if (maze && maze.tiles.length >= 3) {
+          for (let k = 0; k + 2 < maze.tiles.length; k += 3) {
+            const tileX = maze.tiles[k]!;
+            const tileY = maze.tiles[k + 1]!;
+            if (tileX >= 0 && tileY >= 0 && tileX < map.width && tileY < map.height)
+              occupiedRideTiles.add(tileY * map.width + tileX);
+          }
+          continue;
+        }
+      }
       for (const [tileX, tileY] of rideFootprintTiles(
         def,
         rideX,

@@ -2,7 +2,7 @@ import { terrainAppearance } from './styles';
 import type { World } from '../core/world';
 import { exceedsHeightCap, landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
-import { rideFootprintTiles } from '../rides/ride-footprint';
+import { rideOccupiedTiles } from '../rides/ride-footprint';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
 import { PIECES_BY_ID } from '../track/catalog';
@@ -248,13 +248,7 @@ export function structureConflict(
   for (let slot = 0; slot < w.rides.count; slot++) {
     const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
     if (!def) continue;
-    for (const [x, y] of rideFootprintTiles(
-      def,
-      ride.rideX[slot],
-      ride.rideY[slot],
-      ride.dir[slot],
-      ride.mazeSize[slot],
-    )) {
+    for (const [x, y] of rideOccupiedTiles(w, slot)) {
       if (m.inBounds(x, y) && flagged[m.index(x, y)])
         return hit(LandResult.RideInTheWay, m.index(x, y));
     }

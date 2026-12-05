@@ -17,6 +17,8 @@ import type { GUEST_ITEM_COLUMNS } from '../sim/guests/guest-store';
 import { restoreLedger, saveLedger } from '../sim/economy/ledger';
 import { restoreCampaigns } from '../sim/economy/marketing';
 import { mazeAndVehicleMotionMigration } from './migrations/v49-maze-and-vehicle-motion';
+import { EDITABLE_MAZE_SAVE_VERSION } from './migrations/v56-editable-maze';
+import { restoreMazes, serializeMazes } from '../sim/rides/maze-store';
 import { readZooScenario } from '../sim/zoo/scenario';
 import { hasZooState } from '../sim/zoo/state';
 import { refreshExhibits } from '../sim/zoo/exhibits';
@@ -372,6 +374,7 @@ export function serialize(world: World): Uint8Array {
           },
         }
       : {}),
+    ...(world.mazes.size > 0 ? { mazes: serializeMazes(world.mazes) } : {}),
     track: {
       pieces: {
         capacity: world.track.pieces.capacity,
@@ -593,6 +596,9 @@ export function deserialize(bytes: Uint8Array): World {
   }
   if (header.version === PRE_RIDES_SAVE_VERSION) migrateLegacyRides(world, legacyViews);
   if (legacyGuests) migrateLegacyGuests(world, legacyGuests, header.stores.guests.count);
+  if (header.version >= EDITABLE_MAZE_SAVE_VERSION && Array.isArray(header.mazes)) {
+    restoreMazes(header.mazes, world.mazes);
+  }
   runSaveMigrations(header.version, 'stores', world);
   Object.assign(world.weather, header.weather);
   const research =

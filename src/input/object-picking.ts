@@ -1,6 +1,6 @@
 import { stallFloorLevel } from '../sim/rides/stall-front';
 import { rideFootprintContains } from '../sim/rides/ride-footprint';
-import { RIDE_CATALOG, type RideType } from '../sim/rides/ride-types';
+import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import {
   hasPathAddition,
   PathFlag,
@@ -557,6 +557,16 @@ export function findRideIdAtTile(snapshot: Snapshot, tileX: number, tileY: numbe
     const x = snapshot.rideInfo[offset + RideInfo.RideX];
     const y = snapshot.rideInfo[offset + RideInfo.RideY];
     const type = snapshot.rideInfo[offset + RideInfo.Type] as RideType;
+    const id = snapshot.rideInfo[offset + RideInfo.Id];
+    if (type === RideType.Maze) {
+      const maze = snapshot.mazeLayouts?.find((m) => m.rideId === id);
+      if (maze && maze.tiles.length >= 3) {
+        for (let k = 0; k + 2 < maze.tiles.length; k += 3) {
+          if (maze.tiles[k] === tileX && maze.tiles[k + 1] === tileY) return id;
+        }
+        continue;
+      }
+    }
     const definition = RIDE_CATALOG[type];
     const dir = snapshot.rideInfo[offset + RideInfo.Dir];
     if (

@@ -294,6 +294,20 @@ export function staffRowCostume(metadata: number): number {
   return (metadata >>> 16) & 0xff;
 }
 
+export interface SnapshotMazeLayout {
+  rideId: number;
+  style: number;
+  /** Flat `[x, y, wallMask, ...]` triples for every occupied tile of this maze. */
+  tiles: number[];
+}
+
+export function snapshotMazeLayout(
+  snapshot: Pick<Snapshot, 'mazeLayouts'> | null | undefined,
+  rideId: number,
+): SnapshotMazeLayout | undefined {
+  return snapshot?.mazeLayouts?.find((entry) => entry.rideId === rideId);
+}
+
 export interface Snapshot {
   tick: number;
   /** Increments for each published snapshot, including paused state changes. */
@@ -339,6 +353,8 @@ export interface Snapshot {
   occupancies: OccupancyVolume[];
   /** `RIDE_INFO_STRIDE` ints per ride, in the same order as `rides`. */
   rideInfo: Int32Array;
+  /** Editable Hedge Maze layouts (arbitrary tiles, edge wall masks, and wall style). */
+  mazeLayouts?: SnapshotMazeLayout[];
   /** Guest needs and thought history, aligned with the guest render layer. */
   guestDetails: Int32Array;
   /** Stable guest id per guest render row. */
@@ -473,6 +489,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     trackLinks: new Int32Array((caps.tracks ?? SNAPSHOT_TRACK_CAPACITY) * TRACK_LINK_STRIDE),
     occupancies: [],
     rideInfo: new Int32Array((caps.rides ?? SNAPSHOT_RIDE_CAPACITY) * RIDE_INFO_STRIDE),
+    mazeLayouts: [],
     guestDetails: new Int32Array(caps.guests * GUEST_DETAIL_STRIDE),
     guestIds: new Int32Array(caps.guests),
     weather: { kind: 0, temperature: 20 },
@@ -895,6 +912,19 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     writeRideInfo(world, out.rideInfo, i);
   }
   out.rides.count = rideCount;
+  const mazeLayouts: SnapshotMazeLayout[] = [];
+  if (world.mazes.size > 0) {
+    const mapWidth = world.map.width;
+    for (const [rideId, layout] of Array.from(world.mazes.entries()).sort(([a], [b]) => a - b)) {
+      if (!world.rides.isAlive(rideId)) continue;
+      const flat: number[] = [];
+      for (const [tile, mask] of Array.from(layout.tiles.entries()).sort(([a], [b]) => a - b)) {
+        flat.push(tile % mapWidth, (tile / mapWidth) | 0, mask & 0xf);
+      }
+      mazeLayouts.push({ rideId, style: layout.style, tiles: flat });
+    }
+  }
+  out.mazeLayouts = mazeLayouts;
   const trackPieces = world.track.pieces;
   const trackData = out.tracks.data;
   const trackCount = Math.min(trackPieces.count, trackData.length / SNAPSHOT_STRIDE);

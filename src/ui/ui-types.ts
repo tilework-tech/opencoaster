@@ -1,3 +1,4 @@
+import type { MazeToolMode } from '../app/tools/maze/controller';
 import type { SceneryBrushSize } from '../sim/map/scenery-brush';
 import type { MessageFilter } from './messages';
 import type { Command } from '../sim/core/commands';
@@ -130,8 +131,11 @@ export interface GameUIActions {
   buildRideQueue(rideId: number): void;
   /** Reopens a track ride in the construction window, with `pieceId` selected when given. */
   editTrack(rideId: number, pieceId?: number): void;
-  /** Arms the Maze tool for a Hedge Maze, so taps on its tile edges plant or clear hedges. */
+  /** Arms the Maze tool and opens Maze Construction for a Hedge Maze. */
   editMaze(rideId: number): void;
+  /** Active Maze Construction mode ('build' | 'fill' | 'bulldoze'). */
+  mazeMode?(): MazeToolMode;
+  setMazeMode?(mode: MazeToolMode): void;
   map(): MapData | null;
   camera(): Camera;
   audioSettings(): AudioSettings;

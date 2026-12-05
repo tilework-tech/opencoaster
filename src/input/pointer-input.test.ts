@@ -346,4 +346,37 @@ describe('PointerInput', () => {
       expect(taps).toEqual([[202, 201]]);
     },
   );
+
+  it('routes drag gestures in the maze tool through wallDrag without panning', () => {
+    const pans: Array<[number, number]> = [];
+    const moves: Array<[number, number]> = [];
+    let ended = 0;
+    const input = new PointerInput({
+      ...NO_PATH_DRAG,
+      tool: () => 'maze',
+      pan: (dx, dy) => pans.push([dx, dy]),
+      zoomStart: () => {},
+      zoom: () => {},
+      zoomEnd: () => {},
+      rotate: () => {},
+      tap: () => {},
+      hold: () => {},
+      paint: () => {},
+      wallDragStart: () => true,
+      wallDragMove: (x, y) => moves.push([x, y]),
+      wallDragEnd: () => ended++,
+    });
+
+    input.pointerDown(sample(1, 100, 100, 'mouse'));
+    input.pointerMove(sample(1, 140, 120, 'mouse'));
+    input.pointerMove(sample(1, 180, 140, 'mouse'));
+    input.pointerUp(sample(1, 180, 140, 'mouse'));
+
+    expect(pans).toEqual([]);
+    expect(moves).toEqual([
+      [140, 120],
+      [180, 140],
+    ]);
+    expect(ended).toBe(1);
+  });
 });

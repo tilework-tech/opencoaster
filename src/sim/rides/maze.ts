@@ -1,17 +1,35 @@
 import type { World } from '../core/world';
-import { ElementType, MAX_ELEMENT_BASE } from '../map/tile-map';
+import { Z_STEP } from '../core/constants';
+import { charge, earn } from '../economy/api';
+import { LedgerCategory } from '../economy/ledger';
+import { ElementType, MAX_ELEMENT_BASE, Surface } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
-import { SCENERY_BY_ID, SceneryItem } from '../map/scenery';
+import { SCENERY_BY_ID } from '../map/scenery';
+import { firstOccupancyBlocker, worldOccupancies } from '../map/occupancy';
 import { markPathsChanged } from '../pathfinding/graph';
+import { exceedsHeightCap } from '../scenario/restrictions';
+import { faceBoardingAwayFromRide, setBoardingFront } from './ride-boarding';
 import { rideFootprintTiles } from './ride-footprint';
+import { RideResult } from './ride-results';
 import { RIDE_CATALOG, RideType } from './ride-types';
+import {
+  DEFAULT_MAZE_WALL_STYLE,
+  isMazeWallScenery,
+  isValidMazeWallStyle,
+  MAZE_TILE_COST_CENTS,
+  MAX_MAZE_TILES,
+  mazeSceneryItemForStyle,
+  type MazeLayout,
+  type MazeWallStyle,
+} from './maze-store';
 
 /**
- * Hedge Maze. The ride occupies a square of tiles; its walls are `SceneryItem.MazeHedge` wall
- * elements on the tiles' edges (`elFlags` holds the edge: 0 = +x, 1 = +y, 2 = -x, 3 = -y). The
- * outer ring is hedged except where the entrance and exit meet it; the player toggles interior
- * edges with the maze tool. The layout sets the ride's run time and ratings from the shortest
- * walk between the entrance and the exit (see docs.md, "Hedge Maze").
+ * Interactive per-tile editable Hedge Maze.
+ *
+ * Each Maze ride owns an arbitrary set of map tiles stored in `world.mazes` with a 4-bit edge
+ * wall mask per tile (0 = +x, 1 = +y, 2 = -x, 3 = -y) and a selectable wall style (Hedges,
+ * Brick, Ice, Wood). Synchronized `rideOnly` wall scenery elements on `world.map` render each
+ * wall edge in both WebGL2 and Canvas2D with full isometric depth sorting.
  */
 
 const DX = [1, 0, -1, 0] as const;
@@ -41,7 +59,7 @@ export interface MazeRoute {
 
 /**
  * Shortest walk between two cells of a `width` x `height` grid, where `blocked(cell, dir)` says
- * whether the edge on side `dir` of `cell` has a hedge. Null when the goal cannot be reached.
+ * whether the edge on side `dir` of `cell` has a wall. Null when the goal cannot be reached.
  */
 export function mazeRoute(
   width: number,
@@ -49,8 +67,11 @@ export function mazeRoute(
   blocked: (cell: number, dir: number) => boolean,
   start: number,
   goal: number,
+  allowed?: (cell: number) => boolean,
 ): MazeRoute | null {
   const count = width * height;
+  if (start < 0 || goal < 0 || start >= count || goal >= count) return null;
+  if (allowed && (!allowed(start) || !allowed(goal))) return null;
   const previous = new Int32Array(count).fill(-1);
   const seen = new Uint8Array(count);
   const queue = new Int32Array(count);
@@ -59,10 +80,12 @@ export function mazeRoute(
     const y = (cell / width) | 0;
     const out: number[] = [];
     for (let dir = 0; dir < 4; dir++) {
-      const nx = x + DX[dir];
-      const ny = y + DY[dir];
+      const nx = x + DX[dir]!;
+      const ny = y + DY[dir]!;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height || blocked(cell, dir)) continue;
-      out.push(nx + ny * width);
+      const next = nx + ny * width;
+      if (allowed && !allowed(next)) continue;
+      out.push(next);
     }
     return out;
   };
@@ -71,7 +94,7 @@ export function mazeRoute(
   queue[tail++] = start;
   seen[start] = 1;
   while (head < tail) {
-    const cell = queue[head++];
+    const cell = queue[head++]!;
     for (const next of exits(cell)) {
       if (seen[next]) continue;
       seen[next] = 1;
@@ -81,91 +104,249 @@ export function mazeRoute(
   }
   if (!seen[goal]) return null;
   const cells: number[] = [];
-  for (let cell = goal; cell >= 0; cell = cell === start ? -1 : previous[cell]) cells.push(cell);
+  for (let cell = goal; cell >= 0; cell = cell === start ? -1 : previous[cell]!) cells.push(cell);
   cells.reverse();
   let deadEnds = 0;
   for (let i = 0; i < tail; i++) {
-    const cell = queue[i];
+    const cell = queue[i]!;
     if (cell !== start && cell !== goal && exits(cell).length === 1) deadEnds++;
   }
   return { cells, deadEnds };
 }
 
-function hedgeElement(map: TileMap, x: number, y: number, edge: number): number {
+/** Shortest walk across an arbitrary tile set (keyed by map `tileIndex = y * mapWidth + x`). */
+export function arbitraryMazeRoute(
+  mapWidth: number,
+  mapHeight: number,
+  tiles: ReadonlyMap<number, number>,
+  startTile: number,
+  goalTile: number,
+): MazeRoute | null {
+  if (!tiles.has(startTile) || !tiles.has(goalTile)) return null;
+  const previous = new Map<number, number>();
+  const queue: number[] = [startTile];
+  previous.set(startTile, -1);
+
+  const exits = (tile: number): number[] => {
+    const mask = tiles.get(tile) ?? 0xf;
+    const x = tile % mapWidth;
+    const y = (tile / mapWidth) | 0;
+    const out: number[] = [];
+    for (let dir = 0; dir < 4; dir++) {
+      if (mask & (1 << dir)) continue;
+      const nx = x + DX[dir]!;
+      const ny = y + DY[dir]!;
+      if (nx < 0 || ny < 0 || nx >= mapWidth || ny >= mapHeight) continue;
+      const next = ny * mapWidth + nx;
+      const nextMask = tiles.get(next);
+      if (nextMask === undefined || (nextMask & (1 << ((dir + 2) & 3))) !== 0) continue;
+      out.push(next);
+    }
+    return out;
+  };
+
+  for (let head = 0; head < queue.length; head++) {
+    const tile = queue[head]!;
+    for (const next of exits(tile)) {
+      if (previous.has(next)) continue;
+      previous.set(next, tile);
+      queue.push(next);
+    }
+  }
+  if (!previous.has(goalTile)) return null;
+  const cells: number[] = [];
+  for (let t = goalTile; t >= 0; t = previous.get(t) ?? -1) cells.push(t);
+  cells.reverse();
+  let deadEnds = 0;
+  for (const tile of queue) {
+    if (tile !== startTile && tile !== goalTile && exits(tile).length === 1) deadEnds++;
+  }
+  return { cells, deadEnds };
+}
+
+function mazeWallElement(map: TileMap, x: number, y: number, edge: number): number {
   if (!map.inBounds(x, y)) return -1;
   const tile = map.index(x, y);
   for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e))
     if (
       map.elType[e] === ElementType.SmallScenery &&
-      map.elData[e] === SceneryItem.MazeHedge &&
+      isMazeWallScenery(map.elData[e]!) &&
       map.elFlags[e] === edge
     )
       return e;
   return -1;
 }
 
-/** Whether a maze hedge stands on edge `edge` of tile (x, y), stored on either side of the edge. */
+/** Whether any maze wall stands on edge `edge` of tile (x, y), stored on either side of the edge. */
 export function hasMazeHedge(map: TileMap, x: number, y: number, edge: number): boolean {
   return (
-    hedgeElement(map, x, y, edge) >= 0 ||
-    hedgeElement(map, x + DX[edge], y + DY[edge], (edge + 2) & 3) >= 0
+    mazeWallElement(map, x, y, edge) >= 0 ||
+    mazeWallElement(map, x + DX[edge]!, y + DY[edge]!, (edge + 2) & 3) >= 0
   );
 }
 
-/** Sets a hedge edge, returning false if the map cannot store it. */
-function setHedge(map: TileMap, x: number, y: number, edge: number, on: boolean): boolean {
-  if (on === hasMazeHedge(map, x, y, edge)) return true;
-  if (on) {
-    const tile = map.index(x, y);
-    const base = map.heights[tile] + (map.slope[tile] ? 1 : 0);
-    const clear = Math.min(MAX_ELEMENT_BASE, base + SCENERY_BY_ID[SceneryItem.MazeHedge]!.height);
+/** Removes every maze wall element stored on this tile's edge `edge`. */
+function clearOwnWallElement(map: TileMap, x: number, y: number, edge: number): boolean {
+  if (!map.inBounds(x, y)) return false;
+  const tile = map.index(x, y);
+  let removed = false;
+  for (let e = map.firstElement(tile); e >= 0;) {
+    const next = map.nextElement(e);
     if (
-      map.addElement(tile, ElementType.SmallScenery, base, clear, edge, SceneryItem.MazeHedge) < 0
-    )
-      return false;
-  } else {
-    for (const [tx, ty, te] of [
-      [x, y, edge],
-      [x + DX[edge], y + DY[edge], (edge + 2) & 3],
-    ] as const) {
-      const element = hedgeElement(map, tx, ty, te);
-      if (element >= 0) map.removeElement(map.index(tx, ty), element);
+      map.elType[e] === ElementType.SmallScenery &&
+      isMazeWallScenery(map.elData[e]!) &&
+      map.elFlags[e] === edge
+    ) {
+      map.removeElement(tile, e);
+      removed = true;
     }
+    e = next;
   }
-  markPathsChanged(map);
-  return true;
+  return removed;
 }
 
-/** Adds or removes the hedge stored on this tile's own side of an edge, leaving a neighbour's alone. */
-function setOwnHedge(map: TileMap, x: number, y: number, edge: number, on: boolean): void {
-  const element = hedgeElement(map, x, y, edge);
-  if (on === element >= 0) return;
+/** Sets or clears a styled maze wall on this tile's own side of `edge`. */
+function setOwnWallElement(
+  map: TileMap,
+  x: number,
+  y: number,
+  edge: number,
+  on: boolean,
+  item: number,
+): boolean {
+  if (!map.inBounds(x, y)) return false;
   const tile = map.index(x, y);
-  if (on) {
-    const base = map.heights[tile] + (map.slope[tile] ? 1 : 0);
-    const clear = Math.min(MAX_ELEMENT_BASE, base + SCENERY_BY_ID[SceneryItem.MazeHedge]!.height);
-    map.addElement(tile, ElementType.SmallScenery, base, clear, edge, SceneryItem.MazeHedge);
-  } else map.removeElement(tile, element);
+  const existing = mazeWallElement(map, x, y, edge);
+  if (!on) {
+    if (existing < 0) return true;
+    clearOwnWallElement(map, x, y, edge);
+    markPathsChanged(map);
+    return true;
+  }
+  if (existing >= 0) {
+    if (map.elData[existing] === item) return true;
+    map.elData[existing] = item;
+    markPathsChanged(map);
+    return true;
+  }
+  const base = map.heights[tile]! + (map.slope[tile] ? 1 : 0);
+  const clear = Math.min(MAX_ELEMENT_BASE, base + (SCENERY_BY_ID[item]?.height ?? 2));
+  if (map.addElement(tile, ElementType.SmallScenery, base, clear, edge, item) < 0) return false;
   markPathsChanged(map);
+  return true;
 }
 
 export function isMaze(world: World, slot: number): boolean {
   return world.rides.cols.typeId[slot] === RideType.Maze;
 }
 
-/** The maze's tiles as a grid: its bounding box origin and size. */
+/** Returns the MazeLayout for a maze slot, initializing from legacy footprint if absent. */
+export function ensureMazeLayout(world: World, slot: number): MazeLayout {
+  const rideId = world.rides.slotToId[slot]!;
+  let layout = world.mazes.get(rideId);
+  if (layout && layout.tiles.size > 0) return layout;
+  const ride = world.rides.cols;
+  const tiles = new Map<number, number>();
+  const coords = rideFootprintTiles(
+    RIDE_CATALOG[RideType.Maze],
+    ride.rideX[slot]!,
+    ride.rideY[slot]!,
+    ride.dir[slot]!,
+    ride.mazeSize[slot]!,
+  );
+  const coordSet = new Set<number>();
+  for (const [x, y] of coords) {
+    if (world.map.inBounds(x, y)) coordSet.add(world.map.index(x, y));
+  }
+  for (const tile of coordSet) {
+    const x = tile % world.map.width;
+    const y = (tile / world.map.width) | 0;
+    let mask = 0;
+    for (let edge = 0; edge < 4; edge++) {
+      const nx = x + DX[edge]!;
+      const ny = y + DY[edge]!;
+      const inside = world.map.inBounds(nx, ny) && coordSet.has(world.map.index(nx, ny));
+      if (!inside || hasMazeHedge(world.map, x, y, edge)) mask |= 1 << edge;
+    }
+    tiles.set(tile, mask);
+  }
+  layout = { style: DEFAULT_MAZE_WALL_STYLE, tiles };
+  world.mazes.set(rideId, layout);
+  return layout;
+}
+
+/** Initializes a newly created Maze ride's editable layout from its starter footprint. */
+export function initMazeLayout(
+  world: World,
+  slot: number,
+  style: MazeWallStyle = DEFAULT_MAZE_WALL_STYLE,
+): MazeLayout {
+  const rideId = world.rides.slotToId[slot]!;
+  const ride = world.rides.cols;
+  const tiles = new Map<number, number>();
+  const coords = rideFootprintTiles(
+    RIDE_CATALOG[RideType.Maze],
+    ride.rideX[slot]!,
+    ride.rideY[slot]!,
+    ride.dir[slot]!,
+    ride.mazeSize[slot]!,
+  );
+  const coordSet = new Set<number>();
+  for (const [x, y] of coords) {
+    if (world.map.inBounds(x, y)) coordSet.add(world.map.index(x, y));
+  }
+  for (const tile of coordSet) {
+    const x = tile % world.map.width;
+    const y = (tile / world.map.width) | 0;
+    let mask = 0;
+    for (let edge = 0; edge < 4; edge++) {
+      const nx = x + DX[edge]!;
+      const ny = y + DY[edge]!;
+      const inside = world.map.inBounds(nx, ny) && coordSet.has(world.map.index(nx, ny));
+      if (!inside) mask |= 1 << edge;
+    }
+    tiles.set(tile, mask);
+  }
+  const layout: MazeLayout = { style, tiles };
+  world.mazes.set(rideId, layout);
+  return layout;
+}
+
+/** Occupied map tiles of a maze, sorted by tile index for determinism. */
+export function mazeOccupiedTiles(world: World, slot: number): Array<[number, number]> {
+  const rideId = world.rides.slotToId[slot]!;
+  const layout = world.mazes.get(rideId);
+  if (layout && layout.tiles.size > 0) {
+    const w = world.map.width;
+    return Array.from(layout.tiles.keys())
+      .sort((a, b) => a - b)
+      .map((t) => [t % w, (t / w) | 0]);
+  }
+  const ride = world.rides.cols;
+  return rideFootprintTiles(
+    RIDE_CATALOG[RideType.Maze],
+    ride.rideX[slot]!,
+    ride.rideY[slot]!,
+    ride.dir[slot]!,
+    ride.mazeSize[slot]!,
+  );
+}
+
+/** Whether `(x, y)` is occupied by the maze in `slot`. */
+export function mazeContainsTile(world: World, slot: number, x: number, y: number): boolean {
+  if (!world.map.inBounds(x, y)) return false;
+  const rideId = world.rides.slotToId[slot]!;
+  const layout = world.mazes.get(rideId);
+  if (layout && layout.tiles.size > 0) return layout.tiles.has(world.map.index(x, y));
+  return mazeOccupiedTiles(world, slot).some(([tx, ty]) => tx === x && ty === y);
+}
+
+/** Bounding box of the maze's occupied tiles. */
 export function mazeGrid(
   world: World,
   slot: number,
 ): { x0: number; y0: number; width: number; height: number } {
-  const ride = world.rides.cols;
-  const tiles = rideFootprintTiles(
-    RIDE_CATALOG[RideType.Maze],
-    ride.rideX[slot],
-    ride.rideY[slot],
-    ride.dir[slot],
-    ride.mazeSize[slot],
-  );
+  const tiles = mazeOccupiedTiles(world, slot);
   const xs = tiles.map(([x]) => x);
   const ys = tiles.map(([, y]) => y);
   const x0 = Math.min(...xs);
@@ -173,11 +354,7 @@ export function mazeGrid(
   return { x0, y0, width: Math.max(...xs) - x0 + 1, height: Math.max(...ys) - y0 + 1 };
 }
 
-function inGrid(grid: ReturnType<typeof mazeGrid>, x: number, y: number): boolean {
-  return x >= grid.x0 && y >= grid.y0 && x < grid.x0 + grid.width && y < grid.y0 + grid.height;
-}
-
-/** Whether edge `edge` of maze tile (x, y) lies inside the maze, between two of its tiles. */
+/** Whether edge `edge` of maze tile (x, y) lies inside the maze, between two of its own tiles. */
 export function isInteriorMazeEdge(
   world: World,
   slot: number,
@@ -185,60 +362,82 @@ export function isInteriorMazeEdge(
   y: number,
   edge: number,
 ): boolean {
-  const grid = mazeGrid(world, slot);
-  return inGrid(grid, x, y) && inGrid(grid, x + DX[edge], y + DY[edge]);
+  return (
+    mazeContainsTile(world, slot, x, y) &&
+    mazeContainsTile(world, slot, x + DX[edge]!, y + DY[edge]!)
+  );
 }
 
-function accessCell(grid: ReturnType<typeof mazeGrid>, x: number, y: number): number {
+function accessTile(world: World, layout: MazeLayout, x: number, y: number): number {
+  const map = world.map;
   for (let dir = 0; dir < 4; dir++) {
-    const mx = x + DX[dir];
-    const my = y + DY[dir];
-    if (inGrid(grid, mx, my)) return mx - grid.x0 + (my - grid.y0) * grid.width;
+    const mx = x + DX[dir]!;
+    const my = y + DY[dir]!;
+    if (!map.inBounds(mx, my)) continue;
+    const tile = map.index(mx, my);
+    if (layout.tiles.has(tile)) return tile;
   }
   return -1;
 }
 
-/** The shortest walk from the entrance to the exit, or null when either is missing or cut off. */
+/** The shortest walk from the entrance to the exit across the maze's tiles, or null if cut off. */
 export function currentMazeRoute(world: World, slot: number): MazeRoute | null {
   const ride = world.rides.cols;
   if (!ride.entrancePlaced[slot] || !ride.exitPlaced[slot]) return null;
-  const grid = mazeGrid(world, slot);
-  const start = accessCell(grid, ride.entranceX[slot], ride.entranceY[slot]);
-  const goal = accessCell(grid, ride.exitX[slot], ride.exitY[slot]);
+  const layout = ensureMazeLayout(world, slot);
+  const start = accessTile(world, layout, ride.entranceX[slot]!, ride.entranceY[slot]!);
+  const goal = accessTile(world, layout, ride.exitX[slot]!, ride.exitY[slot]!);
   if (start < 0 || goal < 0) return null;
-  return mazeRoute(
-    grid.width,
-    grid.height,
-    (cell, dir) =>
-      hasMazeHedge(
-        world.map,
-        grid.x0 + (cell % grid.width),
-        grid.y0 + ((cell / grid.width) | 0),
-        dir,
-      ),
-    start,
-    goal,
-  );
+  return arbitraryMazeRoute(world.map.width, world.map.height, layout.tiles, start, goal);
 }
 
-/** Hedges every outer edge except those facing the entrance or the exit. */
-export function syncMazePerimeter(world: World, slot: number): void {
+/**
+ * Synchronizes both outer perimeter walls (open at entrance/exit) and styled interior wall
+ * elements on `world.map` from `world.mazes`. Outer walls are stored on the maze's own tile;
+ * interior walls are stored on the canonical side (`edge === 0` or `edge === 1`) to avoid
+ * duplicate overlapping sprites.
+ */
+export function syncMazePerimeter(world: World, slot: number): boolean {
   const ride = world.rides.cols;
-  const grid = mazeGrid(world, slot);
+  const layout = ensureMazeLayout(world, slot);
+  const map = world.map;
+  const item = mazeSceneryItemForStyle(layout.style);
   const isGate = (x: number, y: number): boolean =>
     (ride.entrancePlaced[slot] === 1 && ride.entranceX[slot] === x && ride.entranceY[slot] === y) ||
     (ride.exitPlaced[slot] === 1 && ride.exitX[slot] === x && ride.exitY[slot] === y);
-  for (let y = grid.y0; y < grid.y0 + grid.height; y++)
-    for (let x = grid.x0; x < grid.x0 + grid.width; x++)
-      for (let edge = 0; edge < 4; edge++) {
-        const nx = x + DX[edge];
-        const ny = y + DY[edge];
-        if (inGrid(grid, nx, ny)) continue;
-        setOwnHedge(world.map, x, y, edge, !isGate(nx, ny));
+
+  let ok = true;
+  for (const [tile, rawMask] of layout.tiles) {
+    const x = tile % map.width;
+    const y = (tile / map.width) | 0;
+    let mask = rawMask & 0xf;
+    for (let edge = 0; edge < 4; edge++) {
+      const nx = x + DX[edge]!;
+      const ny = y + DY[edge]!;
+      const neighborTile = map.inBounds(nx, ny) ? map.index(nx, ny) : -1;
+      const interior = neighborTile >= 0 && layout.tiles.has(neighborTile);
+      if (!interior) {
+        const walled = !isGate(nx, ny);
+        if (walled) mask |= 1 << edge;
+        else mask &= ~(1 << edge);
+        if (!setOwnWallElement(map, x, y, edge, walled, item)) ok = false;
+      } else {
+        const walled = (mask & (1 << edge)) !== 0;
+        // Canonical interior side: edges 0 (+x) and 1 (+y) hold the rendered map wall element.
+        if (edge === 0 || edge === 1) {
+          if (!setOwnWallElement(map, x, y, edge, walled, item)) ok = false;
+        } else {
+          // Remove any redundant opposite-side element so shared walls draw once.
+          if (clearOwnWallElement(map, x, y, edge)) markPathsChanged(map);
+        }
       }
+    }
+    layout.tiles.set(tile, mask);
+  }
+  return ok;
 }
 
-/** Sets an interior hedge; the caller has checked the ride is a closed maze and the edge interior. */
+/** Sets an interior wall on both adjoining maze tiles and syncs the map. */
 export function setMazeHedge(
   world: World,
   slot: number,
@@ -247,17 +446,324 @@ export function setMazeHedge(
   edge: number,
   on: boolean,
 ): boolean {
-  if (!setHedge(world.map, x, y, edge, on)) return false;
+  const layout = ensureMazeLayout(world, slot);
+  const map = world.map;
+  const aTile = map.index(x, y);
+  const nx = x + DX[edge]!;
+  const ny = y + DY[edge]!;
+  if (!map.inBounds(nx, ny)) return false;
+  const bTile = map.index(nx, ny);
+  if (!layout.tiles.has(aTile) || !layout.tiles.has(bTile)) return false;
+  const opp = (edge + 2) & 3;
+  const prevA = layout.tiles.get(aTile)!;
+  const prevB = layout.tiles.get(bTile)!;
+  const nextA = on ? prevA | (1 << edge) : prevA & ~(1 << edge);
+  const nextB = on ? prevB | (1 << opp) : prevB & ~(1 << opp);
+  layout.tiles.set(aTile, nextA);
+  layout.tiles.set(bTile, nextB);
+  if (!syncMazePerimeter(world, slot)) {
+    layout.tiles.set(aTile, prevA);
+    layout.tiles.set(bTile, prevB);
+    syncMazePerimeter(world, slot);
+    return false;
+  }
   refreshMaze(world, slot);
   return true;
 }
 
-/** Removes every hedge stored on the maze's own tiles; a neighbouring maze keeps its outer hedge. */
+/** Checks whether tile `(x, y)` can be added to the maze in `slot`. */
+export function validateMazeTilePlacement(
+  world: World,
+  slot: number,
+  x: number,
+  y: number,
+): RideResult {
+  const map = world.map;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !map.inBounds(x, y))
+    return RideResult.OutOfBounds;
+  const layout = ensureMazeLayout(world, slot);
+  const tile = map.index(x, y);
+  if (layout.tiles.has(tile)) return RideResult.Ok;
+  if (layout.tiles.size >= MAX_MAZE_TILES) return RideResult.Blocked;
+  if (!map.canBuild(tile)) return RideResult.NotOwned;
+  const surface = map.surface[tile]!;
+  if (surface === Surface.Water || map.waterLevel[tile]! > map.heights[tile]!)
+    return RideResult.Underwater;
+  if ((surface === Surface.Path || surface === Surface.Queue) && map.pathElement(tile, -1) < 0)
+    return RideResult.Blocked;
+  if (map.slope[tile] !== 0) return RideResult.TooSteep;
+
+  // Must match the maze's existing floor elevation and be adjacent to an existing tile.
+  let hasAdjacent = layout.tiles.size === 0;
+  let mazeHeight = map.heights[tile]!;
+  if (layout.tiles.size > 0) {
+    const firstTile = layout.tiles.keys().next().value!;
+    mazeHeight = map.heights[firstTile]!;
+    if (map.heights[tile]! !== mazeHeight) return RideResult.TooSteep;
+    for (let dir = 0; dir < 4; dir++) {
+      const nx = x + DX[dir]!;
+      const ny = y + DY[dir]!;
+      if (map.inBounds(nx, ny) && layout.tiles.has(map.index(nx, ny))) {
+        hasAdjacent = true;
+        break;
+      }
+    }
+  }
+  if (!hasAdjacent) return RideResult.NotAdjacentToStation;
+  if (map.elementCount + 4 > map.elType.length) return RideResult.Blocked;
+
+  const def = RIDE_CATALOG[RideType.Maze];
+  const base = mazeHeight * Z_STEP;
+  const clearance = base + (def.clearanceWorld ?? 2 * Z_STEP);
+  if (exceedsHeightCap(world, tile, clearance)) return RideResult.HeightLimit;
+
+  const blocker = firstOccupancyBlocker(
+    [{ tileX: x, tileY: y, base, clearance, kind: 'flatRide', name: def.name }],
+    worldOccupancies(world),
+  );
+  if (blocker) return RideResult.Blocked;
+  return RideResult.Ok;
+}
+
+/**
+ * Adds a custom tile `(x, y)` to a closed maze (auto-carving an opening to `carveFrom` or an
+ * adjacent maze tile), OR if `(x, y)` is already part of the maze and `carveFrom` is adjacent,
+ * carves the interior wall between them.
+ */
+export function buildMazeTile(
+  world: World,
+  slot: number,
+  x: number,
+  y: number,
+  carveFromX?: number,
+  carveFromY?: number,
+): RideResult {
+  const map = world.map;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !map.inBounds(x, y))
+    return RideResult.OutOfBounds;
+  const layout = ensureMazeLayout(world, slot);
+  const tile = map.index(x, y);
+
+  // Determine optional adjacent carve-source direction (from tile -> carveFrom).
+  let carveDir = -1;
+  if (
+    carveFromX !== undefined &&
+    carveFromY !== undefined &&
+    Number.isInteger(carveFromX) &&
+    Number.isInteger(carveFromY) &&
+    map.inBounds(carveFromX, carveFromY)
+  ) {
+    const fromTile = map.index(carveFromX, carveFromY);
+    if (layout.tiles.has(fromTile)) {
+      for (let d = 0; d < 4; d++) {
+        if (x + DX[d]! === carveFromX && y + DY[d]! === carveFromY) {
+          carveDir = d;
+          break;
+        }
+      }
+    }
+  }
+
+  if (layout.tiles.has(tile)) {
+    if (carveDir >= 0) {
+      return setMazeHedge(world, slot, x, y, carveDir, false) ? RideResult.Ok : RideResult.Blocked;
+    }
+    return RideResult.Ok;
+  }
+
+  const check = validateMazeTilePlacement(world, slot, x, y);
+  if (check !== RideResult.Ok) return check;
+  if (world.economy.cash < MAZE_TILE_COST_CENTS) return RideResult.InsufficientFunds;
+
+  // Pick adjacent tile to auto-carve a passage into (preferring carveFrom if dragging).
+  if (carveDir < 0) {
+    for (let d = 0; d < 4; d++) {
+      const nx = x + DX[d]!;
+      const ny = y + DY[d]!;
+      if (map.inBounds(nx, ny) && layout.tiles.has(map.index(nx, ny))) {
+        carveDir = d;
+        break;
+      }
+    }
+  }
+
+  // Insert tile with all 4 walls initially closed, then carve the chosen connection open.
+  let newMask = 0xf;
+  if (carveDir >= 0) {
+    const nx = x + DX[carveDir]!;
+    const ny = y + DY[carveDir]!;
+    const neighborTile = map.index(nx, ny);
+    const opp = (carveDir + 2) & 3;
+    newMask &= ~(1 << carveDir);
+    layout.tiles.set(neighborTile, layout.tiles.get(neighborTile)! & ~(1 << opp));
+  }
+  layout.tiles.set(tile, newMask);
+  charge(world, LedgerCategory.RideConstruction, MAZE_TILE_COST_CENTS);
+  syncMazePerimeter(world, slot);
+  faceBoardingAwayFromRide(world, slot);
+  refreshMaze(world, slot);
+  return RideResult.Ok;
+}
+
+/** Removes a custom tile from a closed maze, refunding its cost and cleaning orphaned gates. */
+export function removeMazeTile(world: World, slot: number, x: number, y: number): RideResult {
+  const map = world.map;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !map.inBounds(x, y))
+    return RideResult.OutOfBounds;
+  const layout = ensureMazeLayout(world, slot);
+  const tile = map.index(x, y);
+  if (!layout.tiles.has(tile)) return RideResult.Blocked;
+  // Keep at least one tile so the ride remains anchored; use Demolish Ride to remove entirely.
+  if (layout.tiles.size <= 1) return RideResult.Blocked;
+
+  // Clear all maze walls stored on this tile and facing edges on neighbors.
+  for (let edge = 0; edge < 4; edge++) {
+    if (clearOwnWallElement(map, x, y, edge)) markPathsChanged(map);
+    const nx = x + DX[edge]!;
+    const ny = y + DY[edge]!;
+    if (map.inBounds(nx, ny) && layout.tiles.has(map.index(nx, ny))) {
+      const opp = (edge + 2) & 3;
+      if (clearOwnWallElement(map, nx, ny, opp)) markPathsChanged(map);
+    }
+  }
+  layout.tiles.delete(tile);
+
+  const ride = world.rides.cols;
+  const refund =
+    ride.guestsServed[slot] === 0
+      ? MAZE_TILE_COST_CENTS
+      : Math.floor((MAZE_TILE_COST_CENTS * 70) / 100);
+  earn(world, LedgerCategory.RideConstruction, refund);
+
+  // Move ride anchor if the anchor tile was removed.
+  if (ride.rideX[slot] === x && ride.rideY[slot] === y) {
+    const first = Math.min(...layout.tiles.keys());
+    ride.rideX[slot] = first % map.width;
+    ride.rideY[slot] = (first / map.width) | 0;
+  }
+
+  // Detach entrance or exit if it is no longer adjacent to any remaining maze tile.
+  const beside = (gx: number, gy: number): boolean => {
+    for (let d = 0; d < 4; d++) {
+      const mx = gx + DX[d]!;
+      const my = gy + DY[d]!;
+      if (map.inBounds(mx, my) && layout.tiles.has(map.index(mx, my))) return true;
+    }
+    return false;
+  };
+  if (ride.entrancePlaced[slot] && !beside(ride.entranceX[slot]!, ride.entranceY[slot]!)) {
+    setBoardingFront(world, ride.entranceX[slot]!, ride.entranceY[slot]!, -1);
+    ride.entrancePlaced[slot] = 0;
+    ride.queueConnected[slot] = 0;
+    ride.queueLineTiles[slot] = 0;
+  }
+  if (ride.exitPlaced[slot] && !beside(ride.exitX[slot]!, ride.exitY[slot]!)) {
+    setBoardingFront(world, ride.exitX[slot]!, ride.exitY[slot]!, -1);
+    ride.exitPlaced[slot] = 0;
+  }
+
+  faceBoardingAwayFromRide(world, slot);
+  syncMazePerimeter(world, slot);
+  refreshMaze(world, slot);
+  return RideResult.Ok;
+}
+
+/** Switches the wall material style of a maze (Hedges, Brick, Ice, or Wooden Fence). */
+export function setMazeWallStyle(world: World, slot: number, style: number): RideResult {
+  if (!isValidMazeWallStyle(style)) return RideResult.Blocked;
+  const layout = ensureMazeLayout(world, slot);
+  layout.style = style;
+  return syncMazePerimeter(world, slot) ? RideResult.Ok : RideResult.Blocked;
+}
+
+/** Deterministic local PRNG (mulberry32) so auto-carve never perturbs `world.rng`. */
+function localRng(seed: number): () => number {
+  let state = seed >>> 0 || 0x9e3779b9;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Auto-carves a solvable winding labyrinth across all currently placed tiles of a closed maze
+ * using randomized depth-first backtracking (deterministic, never touching `world.rng`).
+ */
+export function autoCarveMazeLayout(world: World, slot: number, seed?: number): RideResult {
+  const layout = ensureMazeLayout(world, slot);
+  if (layout.tiles.size === 0) return RideResult.Blocked;
+  const map = world.map;
+  const ride = world.rides.cols;
+  const rideId = world.rides.slotToId[slot]!;
+
+  // Seal every edge initially.
+  const allTiles = Array.from(layout.tiles.keys()).sort((a, b) => a - b);
+  for (const tile of allTiles) layout.tiles.set(tile, 0xf);
+
+  const nextRand = localRng(
+    (world.seed ^
+      Math.imul(rideId + 1, 2654435761) ^
+      (seed ?? world.tick) ^
+      (allTiles.length << 8)) >>>
+      0,
+  );
+  const visited = new Set<number>();
+
+  const carveFrom = (startTile: number): void => {
+    const stack: number[] = [startTile];
+    visited.add(startTile);
+    while (stack.length > 0) {
+      const current = stack[stack.length - 1]!;
+      const x = current % map.width;
+      const y = (current / map.width) | 0;
+      const candidates: Array<{ dir: number; next: number }> = [];
+      for (let dir = 0; dir < 4; dir++) {
+        const nx = x + DX[dir]!;
+        const ny = y + DY[dir]!;
+        if (!map.inBounds(nx, ny)) continue;
+        const next = map.index(nx, ny);
+        if (layout.tiles.has(next) && !visited.has(next)) candidates.push({ dir, next });
+      }
+      if (candidates.length === 0) {
+        stack.pop();
+        continue;
+      }
+      const pick = candidates[Math.floor(nextRand() * candidates.length)]!;
+      const opp = (pick.dir + 2) & 3;
+      layout.tiles.set(current, layout.tiles.get(current)! & ~(1 << pick.dir));
+      layout.tiles.set(pick.next, layout.tiles.get(pick.next)! & ~(1 << opp));
+      visited.add(pick.next);
+      stack.push(pick.next);
+    }
+  };
+
+  // Start at the entrance tile if placed, then cover any remaining tiles.
+  const entranceStart = ride.entrancePlaced[slot]
+    ? accessTile(world, layout, ride.entranceX[slot]!, ride.entranceY[slot]!)
+    : -1;
+  if (entranceStart >= 0) carveFrom(entranceStart);
+  for (const tile of allTiles) {
+    if (!visited.has(tile)) carveFrom(tile);
+  }
+
+  syncMazePerimeter(world, slot);
+  refreshMaze(world, slot);
+  return RideResult.Ok;
+}
+
+/** Removes every maze wall stored on the maze's own tiles; a neighbouring maze keeps its outer wall. */
 export function clearMazeHedges(world: World, slot: number): void {
-  const grid = mazeGrid(world, slot);
-  for (let y = grid.y0; y < grid.y0 + grid.height; y++)
-    for (let x = grid.x0; x < grid.x0 + grid.width; x++)
-      for (let edge = 0; edge < 4; edge++) setOwnHedge(world.map, x, y, edge, false);
+  const rideId = world.rides.slotToId[slot]!;
+  const tiles = mazeOccupiedTiles(world, slot);
+  for (const [x, y] of tiles) {
+    for (let edge = 0; edge < 4; edge++) {
+      if (clearOwnWallElement(world.map, x, y, edge)) markPathsChanged(world.map);
+    }
+  }
+  world.mazes.delete(rideId);
 }
 
 /** Recomputes the maze's run time and ratings from its layout. */

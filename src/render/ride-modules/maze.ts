@@ -1,83 +1,122 @@
 import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
-import { SceneryItem } from '../../sim/map/scenery';
-import { mazeRoute } from '../../sim/rides/maze';
+import { arbitraryMazeRoute, mazeRoute } from '../../sim/rides/maze';
+import { isMazeWallScenery } from '../../sim/rides/maze-store';
 import { RIDE_CATALOG, RideType } from '../../sim/rides/ride-types';
 import { rideFootprintTiles } from '../../sim/rides/ride-footprint';
 import { RidePhase, RideState } from '../../sim/rides/ride-store';
-import { RideInfo } from '../../worker/snapshot';
+import { RideInfo, snapshotMazeLayout } from '../../worker/snapshot';
+import type { Snapshot } from '../../worker/snapshot';
 import { rotateTile } from '../projection';
-import { mazeWalkerSpriteKey } from '../world-art';
-import { appendRideSlices } from './slices';
+import { mazeWalkerSpriteKey, rideCellSpriteKey } from '../world-art';
 import type { RendererMapDimensions, RideCellRenderer } from './types';
 
 const DX = [1, 0, -1, 0] as const;
 const DY = [0, 1, 0, -1] as const;
-/** Walkers drawn through an open maze, spread along the route behind the leader. */
-const WALKERS = 4;
+/** Base walkers drawn through an open maze, scaled gently for larger custom labyrinths. */
+const MIN_WALKERS = 4;
+const MAX_WALKERS = 8;
 /** Share of the route (in permille) between one walker and the next. */
-const WALKER_SPACING = 140;
+const WALKER_SPACING = 125;
 const PROGRESS_MAX = 1000;
 
 interface SolvedMaze {
-  x0: number;
-  y0: number;
-  width: number;
-  cells: number[];
+  /** World tile coordinates `[x, y]` of each step from entrance cell to exit cell. */
+  steps: Array<[number, number]>;
 }
 
 interface RouteCacheEntry {
   elements: Int32Array | undefined;
   count: number;
-  layout: string;
+  layoutKey: string;
   route: SolvedMaze | null;
 }
 
-/** Last solved route per maze; reused until the map's scenery or the maze's gates change. */
+/** Last solved route per maze; reused until the map's scenery, tiles, or gates change. */
 const routeCache = new Map<number, RouteCacheEntry>();
 
 function cachedRoute(
-  info: Int32Array,
+  snapshot: Snapshot,
   offset: number,
   map: RendererMapDimensions,
 ): SolvedMaze | null {
-  const rideId = info[offset + RideInfo.Id];
-  const layout = [
-    RideInfo.RideX,
-    RideInfo.RideY,
-    RideInfo.Dir,
-    RideInfo.MazeSize,
-    RideInfo.EntranceX,
-    RideInfo.EntranceY,
-    RideInfo.ExitX,
-    RideInfo.ExitY,
-  ]
-    .map((field) => info[offset + field])
-    .join(',');
+  const info = snapshot.rideInfo;
+  const rideId = info[offset + RideInfo.Id]!;
+  const custom = snapshotMazeLayout(snapshot, rideId);
+  const layoutKey = [
+    info[offset + RideInfo.RideX],
+    info[offset + RideInfo.RideY],
+    info[offset + RideInfo.Dir],
+    info[offset + RideInfo.MazeSize],
+    info[offset + RideInfo.EntranceX],
+    info[offset + RideInfo.EntranceY],
+    info[offset + RideInfo.ExitX],
+    info[offset + RideInfo.ExitY],
+    custom ? `${custom.style}:${custom.tiles.join(',')}` : 'legacy',
+  ].join('|');
   const cached = routeCache.get(rideId);
   if (
     cached &&
     cached.elements === map.sceneryElements &&
     cached.count === (map.sceneryCount ?? 0) &&
-    cached.layout === layout
+    cached.layoutKey === layoutKey
   )
     return cached.route;
-  const route = solve(info, offset, map);
+  const route = solve(snapshot, offset, map);
   routeCache.set(rideId, {
     elements: map.sceneryElements,
     count: map.sceneryCount ?? 0,
-    layout,
+    layoutKey,
     route,
   });
   return route;
 }
 
-function solve(info: Int32Array, offset: number, map: RendererMapDimensions): SolvedMaze | null {
+function solve(snapshot: Snapshot, offset: number, map: RendererMapDimensions): SolvedMaze | null {
+  const info = snapshot.rideInfo;
+  const rideId = info[offset + RideInfo.Id]!;
+  const custom = snapshotMazeLayout(snapshot, rideId);
+  const entX = info[offset + RideInfo.EntranceX]!;
+  const entY = info[offset + RideInfo.EntranceY]!;
+  const extX = info[offset + RideInfo.ExitX]!;
+  const extY = info[offset + RideInfo.ExitY]!;
+
+  if (custom && custom.tiles.length >= 3) {
+    const tileMap = new Map<number, number>();
+    for (let i = 0; i + 2 < custom.tiles.length; i += 3) {
+      const tx = custom.tiles[i]!;
+      const ty = custom.tiles[i + 1]!;
+      const mask = custom.tiles[i + 2]!;
+      if (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) {
+        tileMap.set(ty * map.width + tx, mask);
+      }
+    }
+    const access = (gx: number, gy: number): number => {
+      for (let d = 0; d < 4; d++) {
+        const mx = gx + DX[d]!;
+        const my = gy + DY[d]!;
+        if (mx < 0 || my < 0 || mx >= map.width || my >= map.height) continue;
+        const idx = my * map.width + mx;
+        if (tileMap.has(idx)) return idx;
+      }
+      return -1;
+    };
+    const start = access(entX, entY);
+    const goal = access(extX, extY);
+    if (start < 0 || goal < 0) return null;
+    const route = arbitraryMazeRoute(map.width, map.height, tileMap, start, goal);
+    if (!route) return null;
+    return {
+      steps: route.cells.map((tile) => [tile % map.width, (tile / map.width) | 0]),
+    };
+  }
+
+  // Legacy fallback for rectangular snapshots without `mazeLayouts` (e.g. unit test fixtures).
   const tiles = rideFootprintTiles(
     RIDE_CATALOG[RideType.Maze],
-    info[offset + RideInfo.RideX],
-    info[offset + RideInfo.RideY],
-    info[offset + RideInfo.Dir],
-    info[offset + RideInfo.MazeSize],
+    info[offset + RideInfo.RideX]!,
+    info[offset + RideInfo.RideY]!,
+    info[offset + RideInfo.Dir]!,
+    info[offset + RideInfo.MazeSize]!,
   );
   const x0 = Math.min(...tiles.map(([x]) => x));
   const y0 = Math.min(...tiles.map(([, y]) => y));
@@ -86,25 +125,26 @@ function solve(info: Int32Array, offset: number, map: RendererMapDimensions): So
   const inside = (x: number, y: number) => x >= x0 && y >= y0 && x < x0 + width && y < y0 + height;
   const access = (x: number, y: number): number => {
     for (let dir = 0; dir < 4; dir++)
-      if (inside(x + DX[dir], y + DY[dir])) return x + DX[dir] - x0 + (y + DY[dir] - y0) * width;
+      if (inside(x + DX[dir]!, y + DY[dir]!))
+        return x + DX[dir]! - x0 + (y + DY[dir]! - y0) * width;
     return -1;
   };
-  const start = access(info[offset + RideInfo.EntranceX], info[offset + RideInfo.EntranceY]);
-  const goal = access(info[offset + RideInfo.ExitX], info[offset + RideInfo.ExitY]);
+  const start = access(entX, entY);
+  const goal = access(extX, extY);
   if (start < 0 || goal < 0) return null;
 
   const hedges = new Set<number>();
   const elements = map.sceneryElements;
   for (let i = 0; elements && i < (map.sceneryCount ?? 0); i++) {
     const o = i * 5;
-    if (elements[o + 4] !== SceneryItem.MazeHedge) continue;
-    const x = elements[o];
-    const y = elements[o + 1];
-    const edge = elements[o + 3] & 3;
-    if (!inside(x, y) && !inside(x + DX[edge], y + DY[edge])) continue;
+    if (!isMazeWallScenery(elements[o + 4]!)) continue;
+    const x = elements[o]!;
+    const y = elements[o + 1]!;
+    const edge = elements[o + 3]! & 3;
+    if (!inside(x, y) && !inside(x + DX[edge]!, y + DY[edge]!)) continue;
     hedges.add((y * map.width + x) * 4 + edge);
-    const nx = x + DX[edge];
-    const ny = y + DY[edge];
+    const nx = x + DX[edge]!;
+    const ny = y + DY[edge]!;
     if (nx >= 0 && ny >= 0 && nx < map.width && ny < map.height)
       hedges.add((ny * map.width + nx) * 4 + ((edge + 2) & 3));
   }
@@ -116,39 +156,78 @@ function solve(info: Int32Array, offset: number, map: RendererMapDimensions): So
     start,
     goal,
   );
-  return route ? { x0, y0, width, cells: route.cells } : null;
+  return route
+    ? { steps: route.cells.map((cell) => [x0 + (cell % width), y0 + ((cell / width) | 0)]) }
+    : null;
 }
 
 /**
- * Draws a Hedge Maze: its floor slices, then guests walking the shortest route from the entrance
- * to the exit while the maze runs. The hedges themselves are wall scenery drawn with the map.
+ * Draws an editable Hedge Maze: clean stone-curbed garden paving tiles on every occupied tile
+ * of the custom footprint, then guests visibly walking the actual carved corridors from entrance
+ * to exit while the maze runs. Walls are styled `edgeWall` scenery drawn with the map.
  */
 export const renderMaze: RideCellRenderer = (snapshot, offset, map, rotation, append) => {
-  appendRideSlices(snapshot, offset, map, rotation, append);
   const info = snapshot.rideInfo;
+  const rideId = info[offset + RideInfo.Id]!;
+  const dir = info[offset + RideInfo.Dir]!;
+  const base = info[offset + RideInfo.BaseLevel]!;
+  const custom = snapshotMazeLayout(snapshot, rideId);
+
+  const anchorX = info[offset + RideInfo.RideX]!;
+  const anchorY = info[offset + RideInfo.RideY]!;
+
+  const drawFloorTile = (tx: number, ty: number, fixedCell?: number): void => {
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return;
+    const [rx, ry] = rotateTile(tx, ty, map.width, map.height, rotation);
+    // Cell 13 is clean stone-curbed garden paving; cell 12 puts a single sundial medallion at the anchor.
+    const cell = fixedCell ?? (tx === anchorX && ty === anchorY ? 12 : 13);
+    append(
+      rideCellSpriteKey(RideType.Maze, cell, dir, rotation, 0),
+      tx * TILE_UNITS + TILE_UNITS / 2,
+      ty * TILE_UNITS + TILE_UNITS / 2,
+      base * Z_STEP,
+      2 * (rx + ry + 1) - base,
+    );
+  };
+
+  if (custom && custom.tiles.length >= 3) {
+    for (let i = 0; i + 2 < custom.tiles.length; i += 3) {
+      drawFloorTile(custom.tiles[i]!, custom.tiles[i + 1]!);
+    }
+  } else {
+    const tiles = rideFootprintTiles(
+      RIDE_CATALOG[RideType.Maze],
+      info[offset + RideInfo.RideX]!,
+      info[offset + RideInfo.RideY]!,
+      dir,
+      info[offset + RideInfo.MazeSize]!,
+    );
+    const useLegacySlices = tiles.length === RIDE_CATALOG[RideType.Maze].footprint.length;
+    tiles.forEach(([tx, ty], i) => drawFloorTile(tx, ty, useLegacySlices ? i : undefined));
+  }
+
   if (info[offset + RideInfo.State] !== RideState.Open) return;
   if (info[offset + RideInfo.Phase] !== RidePhase.Running) return;
-  const route = cachedRoute(snapshot.rideInfo, offset, map);
-  if (!route) return;
-  const { x0, y0, width } = route;
+  const route = cachedRoute(snapshot, offset, map);
+  if (!route || route.steps.length === 0) return;
 
-  const cells = route.cells;
-  const base = info[offset + RideInfo.BaseLevel];
-  const progress = info[offset + RideInfo.PhaseProgress];
-  for (let walker = 0; walker < WALKERS; walker++) {
+  const steps = route.steps;
+  const progress = info[offset + RideInfo.PhaseProgress]!;
+  const walkerCount = Math.min(MAX_WALKERS, Math.max(MIN_WALKERS, Math.floor(steps.length / 2)));
+  for (let walker = 0; walker < walkerCount; walker++) {
     const share = progress - walker * WALKER_SPACING;
     if (share < 0) break;
-    const along = (Math.min(share, PROGRESS_MAX) / PROGRESS_MAX) * (cells.length - 1);
-    const step = Math.min(cells.length - 2, Math.floor(along));
-    const from = cells[Math.max(0, step)];
-    const to = cells[Math.min(cells.length - 1, step + 1)];
-    const t = cells.length < 2 ? 0 : along - step;
-    const fx = from % width;
-    const fy = (from / width) | 0;
-    const tx = to % width;
-    const ty = (to / width) | 0;
-    const cx = x0 + fx + (tx - fx) * t + 0.5;
-    const cy = y0 + fy + (ty - fy) * t + 0.5;
+    const along = (Math.min(share, PROGRESS_MAX) / PROGRESS_MAX) * Math.max(0, steps.length - 1);
+    const step = Math.min(Math.max(0, steps.length - 2), Math.floor(along));
+    const from = steps[Math.max(0, step)]!;
+    const to = steps[Math.min(steps.length - 1, step + 1)]!;
+    const t = steps.length < 2 ? 0 : along - step;
+    const fx = from[0];
+    const fy = from[1];
+    const tx = to[0];
+    const ty = to[1];
+    const cx = fx + (tx - fx) * t + 0.5;
+    const cy = fy + (ty - fy) * t + 0.5;
     const heading = tx > fx ? 0 : ty > fy ? 1 : tx < fx ? 2 : 3;
     const [rx, ry] = rotateTile(Math.floor(cx), Math.floor(cy), map.width, map.height, rotation);
     append(

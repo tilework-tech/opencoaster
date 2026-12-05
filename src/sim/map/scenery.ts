@@ -111,7 +111,7 @@ export function sceneryFollowsTerrain(definition: SceneryDefinition): boolean {
         definition.id !== SceneryItem.RoseArch
       );
     default:
-      return definition.id < 0 || definition.rideOnly === true;
+      return definition.id < 0 || (definition.rideOnly === true && !definition.native);
   }
 }
 

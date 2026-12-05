@@ -4,7 +4,7 @@ import { DIR_DX, DIR_DY } from '../pathfinding/directions';
 import { PIECES_BY_ID } from '../track/catalog';
 import { rotateTile } from '../track/construction';
 import { PieceFlag } from '../track/track-types';
-import { rideFootprintTiles } from './ride-footprint';
+import { rideOccupiedTiles } from './ride-footprint';
 import { RIDE_CATALOG } from './ride-types';
 import type { RideType } from './ride-types';
 
@@ -15,13 +15,7 @@ export function rideBoardingTiles(world: World, slot: number): Array<[number, nu
   const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
   if (!def) return out;
   if (!def.usesTrack) {
-    return rideFootprintTiles(
-      def,
-      ride.rideX[slot],
-      ride.rideY[slot],
-      ride.dir[slot],
-      ride.mazeSize[slot],
-    );
+    return rideOccupiedTiles(world, slot);
   }
   const rideId = world.rides.slotToId[slot];
   const pieces = world.track.pieces;

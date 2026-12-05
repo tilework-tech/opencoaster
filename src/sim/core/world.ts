@@ -29,6 +29,7 @@ import type { ResearchState } from '../research/research';
 import { createScenarioState } from '../scenario/scenario';
 import type { ScenarioState } from '../scenario/scenario';
 import { RIDE_SCHEMA } from '../rides/ride-store';
+import type { MazeLayout } from '../rides/maze-store';
 import { TrackState } from '../track/track-store';
 import type { VehicleTrackRegistry } from '../vehicles/vehicle-track';
 import { createFeedback } from './feedback';
@@ -78,6 +79,8 @@ export class World {
   vehicleTracks?: VehicleTrackRegistry;
   readonly litter: EntityStore<typeof LITTER_SCHEMA>;
   readonly rides: EntityStore<typeof RIDE_SCHEMA>;
+  /** Per-ride editable Hedge Maze footprints, wall masks, and wall styles keyed by stable rideId. */
+  readonly mazes = new Map<number, MazeLayout>();
   readonly economy: Ledger;
   readonly weather: WeatherState;
   readonly research: ResearchState;
