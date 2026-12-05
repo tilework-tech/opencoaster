@@ -52,7 +52,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
     id: 'paths',
     title: 'Footpaths',
     kind: 'tool',
-    width: 300,
+    width: 288,
     tabs: PATH_TABS,
     onTab: (id) => setMode(id as PathMode),
     onClose: () => {
@@ -122,8 +122,9 @@ export function openPathWindow(ctx: UiContext): WindowController {
         footpath.setQueue(on);
         refreshMaterials();
       },
-      'ui-button',
+      'ui-button build-action',
     );
+    queueToggle.prepend(icon('paths', 16));
     queueToggle.setAttribute('aria-pressed', String(state.queue));
     queueToggles.push(queueToggle);
     const removeToggle = button(
@@ -136,8 +137,9 @@ export function openPathWindow(ctx: UiContext): WindowController {
           on ? 'Remove footpath: tap a footpath tile to remove it.' : 'Remove footpath off.',
         );
       },
-      'ui-button',
+      'ui-button build-action',
     );
+    removeToggle.prepend(icon('demolish', 16));
     removeToggle.setAttribute('aria-pressed', 'false');
     removeToggles.push(removeToggle);
     const materials = element('div', 'path-material-options');
@@ -251,11 +253,17 @@ export function openPathWindow(ctx: UiContext): WindowController {
   piecePane.append(heightReadout);
 
   const actions = element('div', 'path-piece-actions');
-  actions.append(
-    button('Build', () => void footpath.build(), 'ui-button'),
-    button('Remove', () => footpath.remove(), 'ui-button'),
-    button('Demolish last', () => footpath.demolishLast(), 'ui-button'),
+  const buildBtn = button(
+    'Build',
+    () => void footpath.build(),
+    'ui-button build-action build-primary',
   );
+  buildBtn.prepend(icon('build', 16));
+  const removeBtn = button('Remove', () => footpath.remove(), 'ui-button build-action');
+  removeBtn.prepend(icon('demolish', 16));
+  const lastBtn = button('Demolish last', () => footpath.demolishLast(), 'ui-button build-action');
+  lastBtn.prepend(icon('prev', 16));
+  actions.append(buildBtn, removeBtn, lastBtn);
   piecePane.append(actions);
 
   ctx.chooseTool('path');

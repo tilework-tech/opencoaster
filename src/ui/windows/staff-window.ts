@@ -15,9 +15,15 @@ const STAFF_HELP = [
   'Perform near paths and queues to cheer up guests.',
   'Feed animals, clean exhibits and check animal health. Assign exhibits and edit patrol areas in a keeper’s Orders tab.',
 ] as const;
+const STAFF_TAB_ICONS = ['handyman', 'mechanic', 'security', 'entertainer', 'zookeeper'] as const;
+
 export const STAFF_TABS: readonly TabSpec[] = [
-  { id: 'all', label: 'All', textOnly: true },
-  ...PLURALS.map((label, kind) => ({ id: String(kind), label, textOnly: true })),
+  { id: 'all', label: 'All', icon: 'staff' },
+  ...PLURALS.map((label, kind) => ({
+    id: String(kind),
+    label,
+    icon: STAFF_TAB_ICONS[kind]!,
+  })),
 ];
 
 /** Staff window: an overall roster plus role-specific hiring and controls. */
@@ -33,7 +39,7 @@ export function openStaffWindow(ctx: UiContext): WindowController {
     id: 'staff',
     title: 'Staff',
     kind: 'staff',
-    width: 430,
+    width: 344,
     tabs: STAFF_TABS,
     onTab(tab) {
       if (!roster) return;
@@ -43,7 +49,7 @@ export function openStaffWindow(ctx: UiContext): WindowController {
   });
   const keeperTab = String(StaffKind.Zookeeper);
   win.setTabVisible(keeperTab, false);
-  const summary = element('p', 'ui-help');
+  const summary = element('p', 'ui-help staff-summary');
   if (created) {
     const actions: StaffRosterActions = {
       open: (staffId) => ctx.openWorker(staffId),
@@ -56,13 +62,13 @@ export function openStaffWindow(ctx: UiContext): WindowController {
     win.body.prepend(summary);
     STAFF_KIND_NAMES.forEach((name, kind) => {
       const pane = win.pane(String(kind));
-      const row = element('div', 'button-row');
+      const row = element('div', 'button-row staff-toolbar');
       const hire = button(
         `Hire ${name}`,
         () => ctx.actions.hireStaff(kind),
         'ui-button build-action build-primary',
       );
-      hire.prepend(icon('plus', 16));
+      hire.prepend(icon(STAFF_TAB_ICONS[kind]!, 16));
       hire.title = STAFF_HELP[kind]!;
       row.append(hire);
       const alternate = button(
@@ -72,16 +78,13 @@ export function openStaffWindow(ctx: UiContext): WindowController {
           alternate.setAttribute('aria-pressed', String(on));
           ctx.actions.setAlternate(on);
         },
-        'ui-button',
+        'ui-button build-action',
       );
+      alternate.prepend(icon('patrol', 16));
       alternate.setAttribute('aria-pressed', String(ctx.alternate()));
       alternate.title = 'While editing a patrol area, click tiles to remove them';
       row.append(alternate);
-      pane.append(
-        element('p', 'build-guide', STAFF_HELP[kind]),
-        row,
-        element('h3', 'build-heading', 'Roster'),
-      );
+      pane.append(row, element('p', 'build-guide staff-role-hint', STAFF_HELP[kind]));
     });
     roster = new StaffRoster(win.pane(win.activeTab), actions);
   }

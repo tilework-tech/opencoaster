@@ -3,8 +3,9 @@ import { RideState } from '../../sim/rides/ride-store';
 import { RIDE_CATALOG } from '../../sim/rides/ride-types';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
-import { button, element, setText } from '../dom';
+import { button, element, iconButton, setText } from '../dom';
 import { formatMoney } from '../format';
+import { icon } from '../icons';
 import { feedbackMessage } from '../track-tool';
 import type { UiContext, WindowController } from '../ui-types';
 
@@ -81,7 +82,7 @@ function makeAttractionRow(ctx: UiContext, id: number, onStatus: (id: number) =>
   const label = element('span', 'list-name');
   name.append(label);
   nameCell.append(name);
-  const status = element('td');
+  const status = element('td', 'ride-list-status');
   const profit = element('td', 'ride-list-number');
   const popularity = element('td', 'ride-list-number');
   const excitement = element('td', 'ride-list-number');
@@ -94,9 +95,16 @@ function makeAttractionRow(ctx: UiContext, id: number, onStatus: (id: number) =>
       onStatus(id);
       ctx.actions.setRideStatus(id, data.status === RideState.Closed ? 'open' : 'close');
     },
-    'ui-button',
+    'ui-button compact-icon-btn stoplight-toggle',
   );
-  const locate = button('Locate', () => ctx.actions.locate(data.x, data.y), 'ui-button');
+  const locate = iconButton(
+    'locate',
+    'Locate',
+    () => ctx.actions.locate(data.x, data.y),
+    'ui-button compact-icon-btn',
+    undefined,
+    16,
+  );
   actions.append(toggle, locate);
   row.append(nameCell, status, profit, popularity, excitement, queue, actions);
   return {
@@ -105,15 +113,27 @@ function makeAttractionRow(ctx: UiContext, id: number, onStatus: (id: number) =>
       data = next;
       setText(label, data.name);
       setText(status, RIDE_STATE_NAMES[data.status] ?? 'Unknown');
+      const stateKey =
+        data.status === RideState.Open
+          ? 'open'
+          : data.status === RideState.Testing
+            ? 'testing'
+            : data.status === RideState.Broken
+              ? 'broken'
+              : 'closed';
+      status.dataset.state = stateKey;
       setText(profit, formatMoney(data.profit));
       setText(popularity, String(data.popularity));
       setText(excitement, data.excitement === null ? '—' : (data.excitement / 100).toFixed(2));
       setText(queue, String(data.queue));
       const action = data.status === RideState.Closed ? 'Open' : 'Close';
-      setText(toggle, action);
+      toggle.dataset.state = stateKey;
       toggle.setAttribute('aria-label', action + ' ' + data.name);
+      toggle.title =
+        data.status === RideState.Broken ? `${data.name} is broken down` : `${action} ${data.name}`;
       toggle.disabled = data.status === RideState.Broken;
       locate.setAttribute('aria-label', 'Locate ' + data.name);
+      locate.title = 'Locate ' + data.name;
     },
   };
 }
@@ -223,10 +243,13 @@ export function openRideList(ctx: UiContext): WindowController {
   const build = button(
     'New attraction',
     () => ctx.openWindow('ride-select'),
-    'ui-button build-primary',
+    'ui-button build-action build-primary',
   );
+  build.prepend(icon('newRide', 16));
   build.title = 'Browse attractions to build';
-  win.body.append(build);
+  const footer = element('div', 'ride-list-footer');
+  footer.append(build);
+  win.body.append(footer);
   const tables = new Map<TabId, ReturnType<typeof attractionTable>>();
   let lastFeedbackSeq: number | undefined;
   let pendingStatus: { id: number; tab: TabId } | undefined;

@@ -2,7 +2,8 @@ import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
 import { STAFF_WAGE_CENTS_PER_WEEK, StaffKind, StaffOrder } from '../../sim/staff/staff-store';
 import { SNAPSHOT_STRIDE, STAFF_STAT_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
-import { button, element, setText, statRow } from '../dom';
+import { button, element, iconButton, setText, statRow } from '../dom';
+import { icon } from '../icons';
 import { liveViewport } from '../live-viewport';
 import { formatMoney } from '../format';
 import { gameDate } from '../../sim/economy/calendar';
@@ -155,14 +156,18 @@ export function openWorkerWindow(
   >();
   if (created) {
     const view = win.pane('view');
-    const locate = button(
+    const locate = iconButton(
+      'locate',
       'Locate',
       () => {
         ctx.actions.locateStaff(staffId);
       },
-      'ui-button',
+      'ui-button compact-icon-btn',
+      undefined,
+      16,
     );
-    const rename = button(
+    const rename = iconButton(
+      'rename',
       'Rename',
       () => {
         if (!currentWorker) return;
@@ -172,26 +177,38 @@ export function openWorkerWindow(
         );
         if (next !== null) ctx.actions.renameStaff(staffId, next);
       },
-      'ui-button',
+      'ui-button compact-icon-btn',
+      undefined,
+      16,
     );
-    const sack = button(
+    const sack = iconButton(
+      'demolish',
       'Sack',
       () => {
         ctx.actions.fireStaff(staffId);
         ctx.windows.close(`worker-${staffId}`);
       },
-      'ui-button',
+      'ui-button compact-icon-btn ui-danger',
+      undefined,
+      16,
     );
-    sack.classList.add('ui-danger');
-    const pickUp = button('Pick up', () => ctx.actions.pickUpPerson('staff', staffId), 'ui-button');
+    const pickUp = iconButton(
+      'pickup',
+      'Pick up',
+      () => ctx.actions.pickUpPerson('staff', staffId),
+      'ui-button compact-icon-btn',
+      undefined,
+      16,
+    );
+    const actionBar = element('div', 'button-row action-icon-bar');
+    actionBar.append(locate, pickUp, rename, sack);
     view.append(
       liveViewport(`staff:${staffId}`, `Staff ${staffId} live view`),
       name,
+      actionBar,
       role.row,
       location.row,
-      element('div', 'button-row'),
     );
-    view.lastElementChild?.append(locate, pickUp, rename, sack);
 
     const orders = win.pane('orders');
     const taskOrders = element('fieldset', 'worker-task-orders');
@@ -203,8 +220,9 @@ export function openWorkerWindow(
         ctx.actions.setPatrolStaff(staffId);
         ctx.chooseTool('patrol');
       },
-      'ui-button',
+      'ui-button build-action',
     );
+    patrol.prepend(icon('patrol', 16));
     patrol.setAttribute('aria-label', 'Edit this worker patrol area');
     orders.append(taskOrders, taskHint, assignments, patrol, patrolHint);
 
