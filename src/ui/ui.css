@@ -477,6 +477,120 @@
   --body: #9cb896;
   --accent: #69bc5d;
 }
+/* Classic RCT2 Maze Construction window: forest-green chrome + terracotta accent wells */
+.maze-construction-window {
+  --title: #26593b;
+  --body: #a8b798;
+  --accent: #b85636;
+}
+.maze-construction-window .ui-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.maze-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px;
+  background: var(--well);
+  border: 1px solid;
+  border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+  font-size: 11px;
+  font-weight: 700;
+}
+.maze-status-strip[data-open='true'] {
+  background: #d8b5a2;
+  color: #6b1d14;
+}
+.maze-status-strip[data-open='false'] {
+  color: #194526;
+}
+.maze-close-btn {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+.maze-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.maze-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #2f3b26;
+}
+.maze-mode-grid,
+.maze-action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+.maze-style-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+.maze-style-tile {
+  min-height: 40px;
+}
+.maze-style-swatch {
+  display: block;
+  width: 24px;
+  height: 14px;
+  background: var(--swatch, #3a7a34);
+  border: 1px solid;
+  border-color: #ffffff88 #00000088 #00000088 #ffffff88;
+  box-shadow:
+    inset 0 1px #ffffff44,
+    inset 0 -2px #00000044;
+}
+.maze-style-swatch[data-style='maze-brick'] {
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 4px, #59251b88 4px 5px),
+    linear-gradient(180deg, #bf5842, #963c2c);
+}
+.maze-style-swatch[data-style='maze-ice'] {
+  background-image: linear-gradient(135deg, #dff6ff 0%, #8cd6ec 48%, #5ab3d1 100%);
+}
+.maze-style-swatch[data-style='maze-wood'] {
+  background-image: repeating-linear-gradient(90deg, #9c6c3d 0 4px, #6a4321 4px 5px);
+}
+.maze-style-swatch[data-style='maze-hedge'] {
+  background-image: linear-gradient(180deg, #529d42 0%, #2f6e2a 75%, #8f8a7d 76% 100%);
+}
+.ui-window.maze-construction-window .ui-button.icon-tile[aria-pressed='true'] {
+  background: linear-gradient(#9b4d34, #7c3823);
+  color: #fff8e6;
+  border-color: var(--rim-dark) var(--rim-light) var(--rim-light) var(--rim-dark);
+  box-shadow: inset 1px 1px #00000044;
+}
+.maze-stats-well {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: var(--well);
+  border: 1px solid;
+  border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.maze-stat[data-state='ok'] {
+  color: #165921;
+}
+.maze-stat[data-state='warn'] {
+  color: #8f1d14;
+}
+.maze-help {
+  margin: 0;
+  font-size: 11px;
+}
 .ui-titlebar {
   display: flex;
   align-items: center;

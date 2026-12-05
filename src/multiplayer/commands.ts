@@ -1,4 +1,5 @@
 import { isValidMazeSize } from '../sim/rides/maze-size';
+import { isValidMazeWallStyle } from '../sim/rides/maze-store';
 import type { Command } from '../sim/core/commands';
 import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../sim/map/land';
 import { LandAction } from '../sim/map/land-tool';
@@ -222,6 +223,19 @@ function allowed(command: Record<string, unknown>): boolean {
       return integer(rideId) && position(command);
     case 'setMazeWall':
       return integer(rideId) && position(command) && dir(command.edge) && bool(command.on);
+    case 'mazeBuildTile':
+      return (
+        integer(rideId) &&
+        position(command) &&
+        optional(command.carveFromX, tile) &&
+        optional(command.carveFromY, tile)
+      );
+    case 'mazeRemoveTile':
+      return integer(rideId) && position(command);
+    case 'setMazeStyle':
+      return integer(rideId) && isValidMazeWallStyle(command.style);
+    case 'autoCarveMaze':
+      return integer(rideId) && optional(command.seed, integer);
     case 'setRideStatus':
       return (
         integer(rideId) &&

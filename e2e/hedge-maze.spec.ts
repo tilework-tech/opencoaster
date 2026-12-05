@@ -77,9 +77,12 @@ test('the Maze tool plants a hedge inside a Hedge Maze from its ride window', as
     .filter({ has: page.getByRole('button', { name: 'Edit maze' }) });
   await rideWindow.getByRole('button', { name: 'Locate' }).click();
   await rideWindow.getByRole('button', { name: 'Edit maze' }).click();
-  await expect(page.locator('.tool-status')).toContainText('Maze tool');
-  const closeButtons = page.locator('.ui-window button[aria-label^="Close"]');
-  while (await closeButtons.count()) await closeButtons.first().click();
+  const mazePanel = page.locator('[data-panel="maze-construction"]');
+  await expect(mazePanel).toBeVisible();
+  await expect(page.locator('.tool-status')).toContainText('Maze Construction');
+  await mazePanel.getByRole('button', { name: 'Fill Walls' }).click();
+  await page.locator('[data-panel="ride-list"] button[data-action="close-ride-list"]').click();
+  await rideWindow.locator('button[data-action^="close-ride-"]').click();
 
   // Locate centres the camera on the maze's anchor tile; tap just east of its centre.
   const game = await page.locator('#game').boundingBox();

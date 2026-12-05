@@ -48,6 +48,7 @@ import { capDevicePixelRatio, rotateCameraAtCenter } from '../../input/camera-co
 import { centreOnPosition, centreOnTile, connectCameraInput } from '../input';
 import { AudioEngine } from '../../audio/audio';
 import { createToolController } from '../tools';
+import type { MazeToolMode } from '../tools/maze/controller';
 import { BuildHoverFeedback, buildHoverGhost } from '../tools/build-hover-feedback';
 import { PathFeedback } from '../tools/path-feedback';
 import { PathTool } from '../tools/path/controller';
@@ -134,6 +135,7 @@ export async function bootstrap(): Promise<void> {
   const weather = new WeatherOverlay(root);
   let selectedTool: ToolMode = 'select';
   let mazeRideId: number | null = null;
+  let mazeMode: MazeToolMode = 'build';
   let selectedGuest: GuestSelection | null = null;
   let placementHover: PlacementHover | null = null;
   let buildHoverTile: [number, number] | null = null;
@@ -305,6 +307,12 @@ export async function bootstrap(): Promise<void> {
     editMaze(rideId) {
       armMazeTool(rideId);
     },
+    mazeMode() {
+      return mazeMode;
+    },
+    setMazeMode(mode) {
+      mazeMode = mode;
+    },
     map: () => sim.map,
     camera: () => camera,
     audioSettings: () => settings,
@@ -396,9 +404,10 @@ export async function bootstrap(): Promise<void> {
 
   function armMazeTool(rideId: number): void {
     mazeRideId = rideId;
+    gameUi.openMazeConstruction(rideId);
     gameUi.selectTool('maze');
     gameUi.setToolStatus(
-      'Maze tool: tap a tile edge inside the maze to plant or clear a hedge. Close the maze first.',
+      'Maze Construction: click or drag to expand & carve passages, fill walls, or bulldoze tiles.',
     );
   }
 
@@ -566,6 +575,7 @@ export async function bootstrap(): Promise<void> {
     rideTileClick: rideSetupState.current.rideTileClick,
     trackGhostAt: (x, y) => trackPreview.hits(x, y),
     mazeRideId: () => mazeRideId,
+    mazeMode: () => mazeMode,
   });
 
   const resolution = new AdaptiveResolution();
@@ -860,6 +870,9 @@ export async function bootstrap(): Promise<void> {
           camera.rotation,
         ),
       );
+    if (selectedTool === 'maze') {
+      spriteGhosts.push(...toolController.previewMazeGhosts(placementHover));
+    }
     renderer.setSpriteGhosts(rideGhosts ?? spriteGhosts);
     renderer.setPatrolStaff(selectedTool === 'patrol' ? patrolStaffId : null);
     renderer.setLandOverlay(showsLandOverlay(selectedTool));

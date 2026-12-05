@@ -1889,6 +1889,10 @@ export class Canvas2DRenderer implements Renderer {
             x,
             y,
             snapshot.rideInfo[o + RideInfo.MazeSize],
+            type === RideType.Maze
+              ? snapshot.mazeLayouts?.find((m) => m.rideId === snapshot.rideInfo[o + RideInfo.Id])
+                  ?.tiles
+              : undefined,
           );
           if (
             !this.atlas ||

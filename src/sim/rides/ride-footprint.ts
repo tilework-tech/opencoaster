@@ -48,10 +48,43 @@ export function rideFootprintContains(
   return false;
 }
 
+/** Occupied map tiles of a placed non-track ride, honoring editable Hedge Maze footprints. */
+export function rideOccupiedTiles(world: World, slot: number): Array<[number, number]> {
+  const ride = world.rides.cols;
+  const type = ride.typeId[slot] as RideType;
+  const def = RIDE_CATALOG[type];
+  if (!def) return [];
+  if (type === RideType.Maze) {
+    const rideId = world.rides.slotToId[slot]!;
+    const layout = world.mazes.get(rideId);
+    if (layout && layout.tiles.size > 0) {
+      const w = world.map.width;
+      return Array.from(layout.tiles.keys())
+        .sort((a, b) => a - b)
+        .map((tile) => [tile % w, (tile / w) | 0]);
+    }
+  }
+  return rideFootprintTiles(
+    def,
+    ride.rideX[slot]!,
+    ride.rideY[slot]!,
+    ride.dir[slot]!,
+    ride.mazeSize[slot]!,
+  );
+}
+
 /** True when (`tx`, `ty`) is covered by the ride in `slot`. */
 export function rideCoversTile(world: World, slot: number, tx: number, ty: number): boolean {
   const ride = world.rides.cols;
-  const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
+  const type = ride.typeId[slot] as RideType;
+  if (type === RideType.Maze) {
+    const rideId = world.rides.slotToId[slot]!;
+    const layout = world.mazes.get(rideId);
+    if (layout && layout.tiles.size > 0) {
+      return world.map.inBounds(tx, ty) && layout.tiles.has(world.map.index(tx, ty));
+    }
+  }
+  const def = RIDE_CATALOG[type];
   return (
     def !== undefined &&
     rideFootprintContains(

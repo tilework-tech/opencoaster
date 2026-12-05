@@ -8,7 +8,12 @@ import type { SceneryItem } from '../../sim/map/scenery';
 import { SCENERY_BY_ID, isWallScenery, sceneryFootprint } from '../../sim/map/scenery';
 import { elevatedSceneryBase } from './scenery-placement';
 import { nearestWallEdge } from '../../input/wall-edge';
-import { mazeWallCommand } from './maze/controller';
+import {
+  mazeHoverGhosts,
+  mazeToolClickCommand,
+  mazeToolDragStepCommand,
+  type MazeToolMode,
+} from './maze/controller';
 import {
   handleFlowerbedTool,
   handleLandPurchase,
@@ -100,6 +105,8 @@ export interface ToolControllerDependencies {
   trackGhostAt: (x: number, y: number) => boolean;
   /** The Hedge Maze the Maze tool edits, or null. */
   mazeRideId: () => number | null;
+  /** Active Maze Construction mode ('build' | 'fill' | 'bulldoze'). */
+  mazeMode: () => MazeToolMode;
 }
 
 export function createToolController(deps: ToolControllerDependencies) {
@@ -117,6 +124,7 @@ export function createToolController(deps: ToolControllerDependencies) {
   let sceneryStroke: SceneryStroke | null = null;
   let brushPreview: { key: string; map: MapData; brush: SceneryBrush } | null = null;
   let wallDragTool: ToolMode | null = null;
+  let mazeDragLast: Tile | null = null;
   let wallHover: PlacementHover | null = null;
   let wallHoverEdge = 0;
   let cachedWallPreview: { key: string; map: MapData; placements: WallPlacement[] } | null = null;
@@ -578,11 +586,64 @@ export function createToolController(deps: ToolControllerDependencies) {
     return brushPreview.brush;
   }
 
+  function orthogonalStepsBetween(start: Tile, end: Tile): Tile[] {
+    const out: Tile[] = [];
+    let x = start.x;
+    let y = start.y;
+    while (x !== end.x || y !== end.y) {
+      if (Math.abs(end.x - x) >= Math.abs(end.y - y)) x += x < end.x ? 1 : -1;
+      else y += y < end.y ? 1 : -1;
+      out.push({ x, y });
+    }
+    return out;
+  }
+
+  function previewMazeGhosts(hover: PlacementHover | null) {
+    if (!hover || deps.selectedTool() !== 'maze') return [];
+    const rideId = deps.mazeRideId();
+    const map = deps.sim.map;
+    if (rideId === null || !map) return [];
+    const [x, y] = hover.tile;
+    const edge = wallEdgeAt({ x, y }, hover.clientX, hover.clientY);
+    return mazeHoverGhosts(
+      deps.sim.latest,
+      map,
+      rideId,
+      deps.mazeMode(),
+      x,
+      y,
+      edge,
+      deps.camera.rotation,
+    );
+  }
+
   const wallDrag = {
     start(clientX: number, clientY: number, shiftKey: boolean): boolean {
       const tool = deps.selectedTool();
-      const settings = brushSettings(shiftKey);
       const map = deps.sim.map;
+      if (tool === 'maze' && map) {
+        const rideId = deps.mazeRideId();
+        const tile = tileAt(clientX, clientY);
+        if (rideId === null || !tile) return false;
+        mazeDragLast = tile;
+        wallDragTool = 'maze';
+        const mode = deps.mazeMode();
+        if (mode === 'build' || mode === 'bulldoze') {
+          const edge = wallEdgeAt(tile, clientX, clientY);
+          const cmd = mazeToolClickCommand(
+            deps.sim.latest,
+            map,
+            rideId,
+            mode,
+            tile.x,
+            tile.y,
+            edge,
+          );
+          if (cmd) deps.sim.command(cmd);
+        }
+        return true;
+      }
+      const settings = brushSettings(shiftKey);
       if (settings && map) {
         const tile = tileAt(clientX, clientY);
         if (!tile) return false;
@@ -613,6 +674,29 @@ export function createToolController(deps: ToolControllerDependencies) {
     move(clientX: number, clientY: number): void {
       const tile = tileAt(clientX, clientY);
       if (!tile) return;
+      if (wallDragTool === 'maze' && mazeDragLast) {
+        const rideId = deps.mazeRideId();
+        const map = deps.sim.map;
+        if (rideId === null || !map) return;
+        const mode = deps.mazeMode();
+        let prev = mazeDragLast;
+        for (const next of orthogonalStepsBetween(prev, tile)) {
+          const cmd = mazeToolDragStepCommand(
+            deps.sim.latest,
+            map,
+            rideId,
+            mode,
+            prev.x,
+            prev.y,
+            next.x,
+            next.y,
+          );
+          if (cmd) deps.sim.command(cmd);
+          prev = next;
+        }
+        mazeDragLast = tile;
+        return;
+      }
       if (sceneryStroke) {
         for (const point of tilesBetween(sceneryStroke.last, tile)) sceneryStroke.add(point);
         sceneryStroke.last = tile;
@@ -642,6 +726,10 @@ export function createToolController(deps: ToolControllerDependencies) {
       if (biomeDrag && deps.selectedTool() === 'zoo-biome')
         sendZoo(biomeAction(biomeDrag.start, biomeDrag.end, deps.gameUi.zooTools.material));
       const tool = deps.selectedTool();
+      if (wallDragTool === 'maze') {
+        wallDrag.cancel();
+        return;
+      }
       if (wallDragTool === tool && (tool !== 'scenery' || isWallScenery(deps.sceneryItem()))) {
         for (const tile of wallDragTiles.values()) {
           const action = wallAction(tool, tile, wallDragEdge, removeBarrierDrag);
@@ -661,6 +749,7 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDragTiles.clear();
       wallDragLast = null;
       wallDragTool = null;
+      mazeDragLast = null;
       cachedWallPreview = null;
       removeBarrierDrag = false;
     },
@@ -834,11 +923,18 @@ export function createToolController(deps: ToolControllerDependencies) {
           x,
           y,
         );
-        const command = mazeWallCommand(map, rideId, x, y, edge);
-        deps.sim.command(command);
-        deps.gameUi.setToolStatus(
-          `${command.on ? 'Planting' : 'Clearing'} a hedge at ${x}, ${y}. Shapes the route from entrance to exit.`,
-        );
+        const mode = deps.mazeMode();
+        const command = mazeToolClickCommand(deps.sim.latest, map, rideId, mode, x, y, edge);
+        if (command) {
+          deps.sim.command(command);
+          deps.gameUi.setToolStatus(
+            mode === 'bulldoze'
+              ? `Removing maze tile at ${x}, ${y}.`
+              : mode === 'fill'
+                ? `Filling maze wall at ${x}, ${y}.`
+                : `Building & carving maze at ${x}, ${y}.`,
+          );
+        }
       } else trackToolClick(localX, localY, x, y, rect);
       return;
     }
@@ -1041,6 +1137,7 @@ export function createToolController(deps: ToolControllerDependencies) {
     previewSceneryBrush,
     hasWallDrag: () => wallDragTool === deps.selectedTool(),
     previewWallPlacements,
+    previewMazeGhosts,
     beginPersonMove,
     personDragStart,
     personDragMove,

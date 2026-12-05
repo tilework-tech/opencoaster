@@ -94,7 +94,16 @@ export function rideHutFacingForFootprint(
   partX: number,
   partY: number,
   mazeSize = 0,
+  mazeTiles?: readonly number[],
 ): number {
+  if (type === RideType.Maze && mazeTiles && mazeTiles.length >= 3) {
+    for (let i = 0; i + 2 < mazeTiles.length; i += 3) {
+      const tx = mazeTiles[i]!;
+      const ty = mazeTiles[i + 1]!;
+      if (Math.abs(partX - tx) + Math.abs(partY - ty) === 1)
+        return rideHutFacing(tx, ty, partX, partY);
+    }
+  }
   const def = RIDE_CATALOG[type];
   if (!def || def.usesTrack || def.footprint.length <= 1)
     return rideHutFacing(rideX, rideY, partX, partY);

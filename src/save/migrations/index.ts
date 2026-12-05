@@ -33,6 +33,7 @@ import { zooRecaptureMigration } from './v51-zoo-recapture';
 import { marketingMigration } from './v52-marketing';
 import { rideOperationsMigration } from './v53-ride-operations';
 import { staffCostumeMigration } from './v54-staff-costumes';
+import { editableMazeMigration } from './v56-editable-maze';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -75,6 +76,7 @@ const migrations: readonly SaveMigration[] = [
   marketingMigration,
   rideOperationsMigration,
   staffCostumeMigration,
+  editableMazeMigration,
 ];
 
 // v55 uses values 4–7 in the existing track direction byte. Cardinal saves need no conversion.

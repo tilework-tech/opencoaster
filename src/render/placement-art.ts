@@ -96,8 +96,22 @@ export function ridePlacementValid(
 
   for (let existing = 0; existing < snapshot.rides.count; existing++) {
     const offset = existing * RIDE_INFO_STRIDE;
-    const existingDefinition = RIDE_CATALOG[snapshot.rideInfo[offset + RideInfo.Type] as RideType];
+    const existingType = snapshot.rideInfo[offset + RideInfo.Type] as RideType;
+    const existingDefinition = RIDE_CATALOG[existingType];
     if (!existingDefinition) continue;
+    if (existingType === RideType.Maze) {
+      const maze = snapshot.mazeLayouts?.find(
+        (m) => m.rideId === snapshot.rideInfo[offset + RideInfo.Id],
+      );
+      if (maze && maze.tiles.length >= 3) {
+        for (const [tx, ty] of tiles) {
+          for (let k = 0; k + 2 < maze.tiles.length; k += 3) {
+            if (maze.tiles[k] === tx && maze.tiles[k + 1] === ty) return false;
+          }
+        }
+        continue;
+      }
+    }
     const existingX = snapshot.rideInfo[offset + RideInfo.RideX];
     const existingY = snapshot.rideInfo[offset + RideInfo.RideY];
     const existingDir = snapshot.rideInfo[offset + RideInfo.Dir];

@@ -319,6 +319,10 @@ export class Simulation {
       case 'callRideMechanic':
       case 'setRideInspection':
       case 'setMazeWall':
+      case 'mazeBuildTile':
+      case 'mazeRemoveTile':
+      case 'setMazeStyle':
+      case 'autoCarveMaze':
       case 'demolishRide':
         applyRideCommand(w, c);
         break;

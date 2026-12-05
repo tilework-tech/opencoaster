@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { serialize, deserialize } from '../../save/save';
+import { hashWorld } from '../core/hash';
 import { flatOwnedSim } from './coaster-fixtures';
 import { flatWorld } from '../integration/fixtures';
 import { placePath } from '../map/paths';
 import { applyMapCommand } from '../map/map-commands';
+import { ElementType } from '../map/tile-map';
+import { SceneryItem } from '../map/scenery';
 import type { World } from '../core/world';
 import { applyRideCommand } from './ride-commands';
 import type { RideCommand } from './ride-commands';
@@ -11,7 +14,9 @@ import { createRide, getRideRatings, setRideMode } from './ride-operations';
 import { RideMode } from './ride-modes';
 import { RideResult } from './ride-results';
 import { RideType } from './ride-types';
-import { hasMazeHedge, mazeRoute } from './maze';
+import { hasMazeHedge, mazeOccupiedTiles, mazeRoute } from './maze';
+import { MAZE_TILE_COST_CENTS, MazeWallStyle } from './maze-store';
+import { readCommand } from '../../multiplayer/commands';
 
 /** A 5 x 5 maze covering tiles 8..12 on both axes, entrance below it and exit above it. */
 function mazeWithAccess(): { world: World; rideId: number; apply: (c: RideCommand) => RideResult } {
@@ -225,5 +230,229 @@ describe('maze route', () => {
   it('counts the dead ends a walker could wander into', () => {
     // A 3 x 1 corridor walked from the middle to the east end has a dead end in the west.
     expect(mazeRoute(3, 1, open, 1, 2)?.deadEnds).toBe(1);
+  });
+});
+
+describe('interactive per-tile editable hedge maze', () => {
+  it('builds an L-shaped maze tile by tile from a 1x1 start and auto-carves drag passages', () => {
+    const world = flatWorld(24);
+    world.economy.cash = 10_000_000;
+    const rideId = createRide(world, RideType.Maze, 10, 10, 0, undefined, 1);
+    const apply = (c: RideCommand) => applyRideCommand(world, c);
+    const slot = world.rides.idToSlot[rideId]!;
+
+    expect(mazeOccupiedTiles(world, slot)).toEqual([[10, 10]]);
+    // Non-adjacent tile refused
+    expect(apply({ type: 'mazeBuildTile', rideId, x: 12, y: 10 })).toBe(
+      RideResult.NotAdjacentToStation,
+    );
+
+    // Drag-carve an L-shape: (10,10) -> (11,10) -> (12,10) -> (12,11) -> (12,12)
+    const cashBefore = world.economy.cash;
+    const path: Array<[number, number, number, number]> = [
+      [11, 10, 10, 10],
+      [12, 10, 11, 10],
+      [12, 11, 12, 10],
+      [12, 12, 12, 11],
+    ];
+    for (const [x, y, fx, fy] of path) {
+      expect(apply({ type: 'mazeBuildTile', rideId, x, y, carveFromX: fx, carveFromY: fy })).toBe(
+        RideResult.Ok,
+      );
+    }
+    expect(world.economy.cash).toBe(cashBefore - 4 * MAZE_TILE_COST_CENTS);
+    expect(mazeOccupiedTiles(world, slot)).toHaveLength(5);
+
+    // Concave empty corner (10,11) is NOT occupied, so entrance can sit right inside the L nook!
+    expect(apply({ type: 'placeRideEntrance', rideId, x: 10, y: 11 })).toBe(RideResult.Ok);
+    expect(apply({ type: 'placeRideExit', rideId, x: 13, y: 12 })).toBe(RideResult.Ok);
+    // Queue extends south from entrance (10,11) -> (10,12) -> footpath (10,13)
+    expect(placePath(world.map, { x: 10, y: 12, queue: true })).toBe(true);
+    expect(placePath(world.map, { x: 10, y: 13 })).toBe(true);
+    expect(apply({ type: 'setRideStatus', rideId, status: 'open' })).toBe(RideResult.Ok);
+
+    // Interior edges along the carved L-corridor are open; outer edges are walled.
+    expect(hasMazeHedge(world.map, 10, 10, 0)).toBe(false);
+    expect(hasMazeHedge(world.map, 11, 10, 0)).toBe(false);
+    expect(hasMazeHedge(world.map, 12, 10, 1)).toBe(false);
+    expect(hasMazeHedge(world.map, 12, 11, 1)).toBe(false);
+    expect(hasMazeHedge(world.map, 11, 10, 1)).toBe(true); // outer wall facing empty (11,11)
+  });
+
+  it('fills walls and drag-carves back through existing maze tiles', () => {
+    const world = flatWorld(24);
+    world.economy.cash = 10_000_000;
+    const rideId = createRide(world, RideType.Maze, 10, 10, 0, undefined, 3);
+    const apply = (c: RideCommand) => applyRideCommand(world, c);
+
+    // Fill a wall between (10,10) and (11,10)
+    expect(apply({ type: 'setMazeWall', rideId, x: 10, y: 10, edge: 0, on: true })).toBe(
+      RideResult.Ok,
+    );
+    expect(hasMazeHedge(world.map, 10, 10, 0)).toBe(true);
+
+    // Drag-carve from (10,10) into existing tile (11,10) opens that wall cleanly without charging
+    const cash = world.economy.cash;
+    expect(
+      apply({ type: 'mazeBuildTile', rideId, x: 11, y: 10, carveFromX: 10, carveFromY: 10 }),
+    ).toBe(RideResult.Ok);
+    expect(world.economy.cash).toBe(cash);
+    expect(hasMazeHedge(world.map, 10, 10, 0)).toBe(false);
+  });
+
+  it('bulldozes tiles, refunds cost, moves anchor, and detaches orphaned entrance/exit', () => {
+    const world = flatWorld(24);
+    world.economy.cash = 10_000_000;
+    const rideId = createRide(world, RideType.Maze, 10, 10, 0, undefined, 1);
+    const apply = (c: RideCommand) => applyRideCommand(world, c);
+    const slot = world.rides.idToSlot[rideId]!;
+
+    expect(apply({ type: 'mazeBuildTile', rideId, x: 11, y: 10 })).toBe(RideResult.Ok);
+    expect(apply({ type: 'placeRideEntrance', rideId, x: 9, y: 10 })).toBe(RideResult.Ok);
+    expect(apply({ type: 'placeRideExit', rideId, x: 12, y: 10 })).toBe(RideResult.Ok);
+    expect(world.rides.cols.entrancePlaced[slot]).toBe(1);
+
+    // Bulldoze the anchor tile (10,10): refunds cost, relocates anchor to (11,10), detaches entrance at (9,10)
+    const cashBefore = world.economy.cash;
+    expect(apply({ type: 'mazeRemoveTile', rideId, x: 10, y: 10 })).toBe(RideResult.Ok);
+    expect(world.economy.cash).toBe(cashBefore + MAZE_TILE_COST_CENTS);
+    expect(world.rides.cols.rideX[slot]).toBe(11);
+    expect(world.rides.cols.rideY[slot]).toBe(10);
+    expect(world.rides.cols.entrancePlaced[slot]).toBe(0);
+    expect(world.rides.cols.exitPlaced[slot]).toBe(1);
+
+    // Refuses to bulldoze the last remaining tile
+    expect(apply({ type: 'mazeRemoveTile', rideId, x: 11, y: 10 })).toBe(RideResult.Blocked);
+  });
+
+  it('switches across all four classic wall styles and updates map scenery items cleanly', () => {
+    const world = flatWorld(24);
+    world.economy.cash = 10_000_000;
+    const rideId = createRide(world, RideType.Maze, 10, 10, 0, undefined, 3);
+    const apply = (c: RideCommand) => applyRideCommand(world, c);
+
+    const wallItemOn = (x: number, y: number, edge: number): number => {
+      const tile = world.map.index(x, y);
+      for (let e = world.map.firstElement(tile); e >= 0; e = world.map.nextElement(e)) {
+        if (world.map.elType[e] === ElementType.SmallScenery && world.map.elFlags[e] === edge)
+          return world.map.elData[e]!;
+      }
+      return -1;
+    };
+
+    expect(wallItemOn(9, 9, 3)).toBe(SceneryItem.MazeHedge);
+    for (const [style, expected] of [
+      [MazeWallStyle.Brick, SceneryItem.MazeBrick],
+      [MazeWallStyle.Ice, SceneryItem.MazeIce],
+      [MazeWallStyle.Wood, SceneryItem.MazeWood],
+      [MazeWallStyle.Hedges, SceneryItem.MazeHedge],
+    ] as const) {
+      expect(apply({ type: 'setMazeStyle', rideId, style })).toBe(RideResult.Ok);
+      expect(wallItemOn(9, 9, 3)).toBe(expected);
+      expect(world.mazes.get(rideId)?.style).toBe(style);
+    }
+    expect(apply({ type: 'setMazeStyle', rideId, style: 99 })).toBe(RideResult.Blocked);
+  });
+
+  it('auto-carves a solvable winding labyrinth on an irregular shape without perturbing world.rng', () => {
+    const world = flatWorld(24);
+    world.economy.cash = 10_000_000;
+    const rideId = createRide(world, RideType.Maze, 10, 10, 0, undefined, 3);
+    const apply = (c: RideCommand) => applyRideCommand(world, c);
+    // Extend into an L-wing
+    for (const [x, y] of [
+      [12, 9],
+      [12, 10],
+      [12, 11],
+      [13, 10],
+      [13, 11],
+    ] as const) {
+      expect(apply({ type: 'mazeBuildTile', rideId, x, y })).toBe(RideResult.Ok);
+    }
+    expect(apply({ type: 'placeRideEntrance', rideId, x: 9, y: 8 })).toBe(RideResult.Ok);
+    expect(apply({ type: 'placeRideExit', rideId, x: 14, y: 11 })).toBe(RideResult.Ok);
+    expect(placePath(world.map, { x: 9, y: 7, queue: true })).toBe(true);
+    expect(placePath(world.map, { x: 9, y: 6 })).toBe(true);
+
+    const rngBefore = Array.from(world.rng.state);
+    expect(apply({ type: 'autoCarveMaze', rideId, seed: 42 })).toBe(RideResult.Ok);
+    expect(Array.from(world.rng.state)).toEqual(rngBefore);
+    // Solvable: opening succeeds!
+    expect(apply({ type: 'setRideStatus', rideId, status: 'open' })).toBe(RideResult.Ok);
+  });
+
+  it('persists custom irregular mazes and wall styles across v56 save/load and migrates legacy v55 saves', () => {
+    const world = flatWorld(24);
+    world.economy.cash = 10_000_000;
+    const rideId = createRide(world, RideType.Maze, 10, 10, 0, undefined, 3);
+    applyRideCommand(world, { type: 'mazeBuildTile', rideId, x: 12, y: 10 });
+    applyRideCommand(world, { type: 'setMazeStyle', rideId, style: MazeWallStyle.Ice });
+    applyRideCommand(world, { type: 'autoCarveMaze', rideId, seed: 7 });
+
+    const beforeHash = hashWorld(world);
+    const restored = deserialize(serialize(world));
+    expect(hashWorld(restored)).toBe(beforeHash);
+    expect(restored.mazes.get(rideId)?.style).toBe(MazeWallStyle.Ice);
+    expect(restored.mazes.get(rideId)?.tiles.size).toBe(10);
+
+    // Simulate a legacy pre-v56 rectangular save (version 55, no `mazes` header field)
+    const legacyWorld = flatWorld(24);
+    legacyWorld.economy.cash = 10_000_000;
+    const legacyId = createRide(legacyWorld, RideType.Maze, 10, 10, 0, undefined, 4);
+    applyRideCommand(legacyWorld, {
+      type: 'setMazeWall',
+      rideId: legacyId,
+      x: 10,
+      y: 10,
+      edge: 0,
+      on: true,
+    });
+    const raw = serialize(legacyWorld);
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const headerLen = dv.getUint32(4, true);
+    const header = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + headerLen))) as Record<
+      string,
+      unknown
+    >;
+    header.version = 55;
+    delete header.mazes;
+    const newHeaderBytes = new TextEncoder().encode(JSON.stringify(header));
+    const body = raw.subarray(8 + headerLen);
+    const patched = new Uint8Array(8 + newHeaderBytes.length + body.length);
+    const pdv = new DataView(patched.buffer);
+    pdv.setUint32(0, dv.getUint32(0, true), true);
+    pdv.setUint32(4, newHeaderBytes.length, true);
+    patched.set(newHeaderBytes, 8);
+    patched.set(body, 8 + newHeaderBytes.length);
+
+    const migrated = deserialize(patched);
+    const migratedLayout = migrated.mazes.get(legacyId);
+    expect(migratedLayout).toBeDefined();
+    expect(migratedLayout?.tiles.size).toBe(16);
+    expect(hasMazeHedge(migrated.map, 10, 10, 0)).toBe(true);
+    // And the migrated legacy maze is now fully editable!
+    expect(
+      applyRideCommand(migrated, { type: 'mazeBuildTile', rideId: legacyId, x: 13, y: 10 }),
+    ).toBe(RideResult.Ok);
+    expect(migrated.mazes.get(legacyId)?.tiles.size).toBe(17);
+  });
+
+  it('validates all new maze commands through the multiplayer command parser', () => {
+    expect(
+      readCommand({
+        type: 'mazeBuildTile',
+        rideId: 0,
+        x: 10,
+        y: 10,
+        carveFromX: 9,
+        carveFromY: 10,
+      }),
+    ).not.toBeNull();
+    expect(readCommand({ type: 'mazeRemoveTile', rideId: 0, x: 10, y: 10 })).not.toBeNull();
+    expect(
+      readCommand({ type: 'setMazeStyle', rideId: 0, style: MazeWallStyle.Brick }),
+    ).not.toBeNull();
+    expect(readCommand({ type: 'setMazeStyle', rideId: 0, style: 9 })).toBeNull();
+    expect(readCommand({ type: 'autoCarveMaze', rideId: 0, seed: 123 })).not.toBeNull();
   });
 });

@@ -1,8 +1,7 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { SCENERY_BY_ID, SceneryCategory } from '../sim/map/scenery';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
-import { RIDE_CATALOG } from '../sim/rides/ride-types';
-import type { RideType } from '../sim/rides/ride-types';
+import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { WeatherKind } from '../sim/weather/weather';
 import { isRidingGuestRow, RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
@@ -267,6 +266,18 @@ export class GroundShadows {
       if (!ride || ride.usesTrack) continue;
       const x = snapshot.rideInfo[o + RideInfo.RideX]!;
       const y = snapshot.rideInfo[o + RideInfo.RideY]!;
+      if (type === RideType.Maze) {
+        const maze = snapshot.mazeLayouts?.find(
+          (m) => m.rideId === snapshot.rideInfo[o + RideInfo.Id],
+        );
+        if (maze && maze.tiles.length >= 3) {
+          const base = snapshot.rideInfo[o + RideInfo.BaseLevel]!;
+          for (let k = 0; k + 2 < maze.tiles.length; k += 3) {
+            caster(maze.tiles[k]! + 0.5, maze.tiles[k + 1]! + 0.5, base, 0.9, 0.55, 0.16, true);
+          }
+          continue;
+        }
+      }
       const cells = rideFootprintTiles(
         ride,
         x,

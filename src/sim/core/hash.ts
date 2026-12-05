@@ -256,5 +256,18 @@ export function hashWorld(world: World): number {
     mix(slot);
     mix(costume);
   }
+  if (world.mazes.size > 0) {
+    mix(0x4d415a32); // MAZ2
+    mix(world.mazes.size);
+    for (const [rideId, layout] of Array.from(world.mazes.entries()).sort(([a], [b]) => a - b)) {
+      mix(rideId);
+      mix(layout.style);
+      mix(layout.tiles.size);
+      for (const [tile, mask] of Array.from(layout.tiles.entries()).sort(([a], [b]) => a - b)) {
+        mix(tile);
+        mix(mask);
+      }
+    }
+  }
   return h >>> 0;
 }

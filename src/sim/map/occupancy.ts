@@ -226,16 +226,33 @@ export function rideAndEntranceOccupancies(
         type === RideType.ObservationTower
           ? (rc.towerHeight[slot] || DEFAULT_TOWER_HEIGHT) * Z_STEP
           : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD);
-      for (const [dx, dy] of rideFootprintOffsets(def, rc.mazeSize[slot])) {
-        const [rx, ry] = rotate(dx, dy, rc.dir[slot]);
-        out.push({
-          tileX: rc.rideX[slot] + rx,
-          tileY: rc.rideY[slot] + ry,
-          base: ground * Z_STEP,
-          clearance: floor * Z_STEP + height,
-          kind: facility ? 'facility' : 'flatRide',
-          name: rideName(world, id),
-        });
+      const mazeLayout = type === RideType.Maze ? world.mazes.get(id) : undefined;
+      if (mazeLayout && mazeLayout.tiles.size > 0) {
+        for (const mazeTile of mazeLayout.tiles.keys()) {
+          const tx = mazeTile % map.width;
+          const ty = (mazeTile / map.width) | 0;
+          const tGround = map.heights[mazeTile] ?? ground;
+          out.push({
+            tileX: tx,
+            tileY: ty,
+            base: tGround * Z_STEP,
+            clearance: tGround * Z_STEP + height,
+            kind: 'flatRide',
+            name: rideName(world, id),
+          });
+        }
+      } else {
+        for (const [dx, dy] of rideFootprintOffsets(def, rc.mazeSize[slot])) {
+          const [rx, ry] = rotate(dx, dy, rc.dir[slot]);
+          out.push({
+            tileX: rc.rideX[slot] + rx,
+            tileY: rc.rideY[slot] + ry,
+            base: ground * Z_STEP,
+            clearance: floor * Z_STEP + height,
+            kind: facility ? 'facility' : 'flatRide',
+            name: rideName(world, id),
+          });
+        }
       }
     }
     // A stall's service tile is the ordinary footpath in front of it; nothing is built there.

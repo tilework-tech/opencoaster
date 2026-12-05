@@ -47,6 +47,7 @@ import { openStaffWindow } from './windows/staff-window';
 import { openWorkerWindow } from './windows/worker-window';
 import { HABITAT_FEATURES_WINDOW, SCENERY_WINDOW, openToolWindow } from './windows/tool-windows';
 import { openLandWindow } from './windows/land-window';
+import { openMazeWindow } from './windows/maze-window';
 import { openClearWindow, openWaterWindow } from './windows/area-windows';
 import { openPathWindow } from './windows/path-window';
 import { openViewportWindow } from './windows/viewport-window';
@@ -530,6 +531,11 @@ export class GameUI {
       return;
     }
     this.controllers.set(id, openRideWindow(this.ctx, rideId));
+  }
+
+  /** Opens the compact classic-tycoon Maze Construction panel for `rideId`. */
+  openMazeConstruction(rideId: number): void {
+    this.controllers.set('maze-construction', openMazeWindow(this.ctx, rideId));
   }
 
   toggleWindow(id: string): void {

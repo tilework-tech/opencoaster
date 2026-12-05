@@ -2,7 +2,7 @@ import { LandMaterial, terrainMaterial } from '../map/styles';
 import type { World } from '../core/world';
 import { OWNED, RIGHTS_OWNED, SALE_LAND, SALE_RIGHTS } from '../map/tile-map';
 import { ElementType } from '../map/tile-map';
-import { rideFootprintTiles } from '../rides/ride-footprint';
+import { rideOccupiedTiles } from '../rides/ride-footprint';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
 
@@ -44,13 +44,7 @@ export function renderScenarioPreview(world: World): ScenarioPreviewPixels {
     const rideType = rides.typeId[slot] as RideType;
     const definition = RIDE_CATALOG[rideType];
     if (!definition) continue;
-    for (const [x, y] of rideFootprintTiles(
-      definition,
-      rides.rideX[slot],
-      rides.rideY[slot],
-      rides.dir[slot],
-      rides.mazeSize[slot],
-    )) {
+    for (const [x, y] of rideOccupiedTiles(world, slot)) {
       if (map.inBounds(x, y)) rideTiles[map.index(x, y)] = 1;
     }
   }

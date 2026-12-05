@@ -94,4 +94,48 @@ describe('Hedge Maze drawing', () => {
     scene.build(mazeSnapshot(RideState.Open, RidePhase.Running, 500), mapWith(hedges), 0);
     expect(walkers(scene).some((item) => item.x / TILE_UNITS > 11)).toBe(true);
   });
+
+  it('draws only occupied tiles of an L-shaped custom maze and keeps walkers inside its carved corridor', () => {
+    const snapshot = mazeSnapshot(RideState.Open, RidePhase.Running, 500);
+    snapshot.rideInfo[RideInfo.EntranceX] = 10;
+    snapshot.rideInfo[RideInfo.EntranceY] = 11;
+    snapshot.rideInfo[RideInfo.ExitX] = 13;
+    snapshot.rideInfo[RideInfo.ExitY] = 12;
+    // L-shape: (10,10)-(11,10)-(12,10)-(12,11)-(12,12)
+    snapshot.mazeLayouts = [
+      {
+        rideId: 7,
+        style: 1,
+        tiles: [
+          10,
+          10,
+          0b1100, // open +x (to 11,10) and +y (to entrance 10,11)
+          11,
+          10,
+          0b1010, // open +x and -x
+          12,
+          10,
+          0b1001, // open -x and +y
+          12,
+          11,
+          0b0101, // open -y and +y
+          12,
+          12,
+          0b0110, // open -y and +x (to exit 13,12)
+        ],
+      },
+    ];
+    const scene = new RideCellScene();
+    scene.build(snapshot, mapWith([]), 0);
+    const floor = scene.items.slice(0, scene.length).filter((item) => item.key.includes('/cell-'));
+    expect(floor).toHaveLength(5);
+    const drawnWalkers = walkers(scene);
+    expect(drawnWalkers.length).toBeGreaterThan(0);
+    // No walker ever steps into empty concave tiles (10,11) or (11,11)
+    for (const w of drawnWalkers) {
+      const tx = Math.floor(w.x / TILE_UNITS);
+      const ty = Math.floor(w.y / TILE_UNITS);
+      expect(tx === 11 && ty === 11).toBe(false);
+    }
+  });
 });
