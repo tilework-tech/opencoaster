@@ -155,6 +155,13 @@ describe('cars', () => {
     );
   });
 
+  it('uses the locomotive key for quarry leads and ore-car art for trailing cars', () => {
+    const lead = carSpriteKey('quarry', 0, -1, 0, 1);
+    expect(lead).toBe('rides/coaster/quarry/vehicles/car/down25/level/heading-2');
+    expect(carSpriteKey('quarry', 0, -1, 0, 1, 2, true)).toBe(`${lead}/trailing`);
+    expect(carSpriteKey('wood', 0, -1, 0, 1, 2, true)).toBe(carSpriteKey('wood', 0, -1, 0, 1));
+  });
+
   it('selects water boat sprites from each car passenger count', () => {
     expect(carSpriteKey('log-flume', 0, 0, 0, 0)).toBe(
       'rides/water/log-flume/vehicles/car/flat/heading-0/passengers-0',

@@ -532,6 +532,39 @@ describe('generated sprite catalogue', () => {
     }
   });
 
+  it('bakes the outfit, hand props and fifth staff uniform used in the park', () => {
+    expect(sprites.get('people/guest-shirt')?.frames).toHaveLength(128);
+    expect(sprites.get('people/carried/hat')?.frames).toHaveLength(32);
+    expect(sprites.get('people/carried/umbrella')?.frames).toHaveLength(16);
+    for (const style of ['food', 'fries', 'ice-cream', 'popcorn', 'bowl', 'drink']) {
+      const frames = sprites.get(`people/carried/${style}`)!.frames;
+      expect(frames).toHaveLength(32);
+      expect(frames.every(({ pixels }) => pixels.some((pixel) => pixel !== TRANSPARENT))).toBe(
+        true,
+      );
+    }
+    const balloonColors = Array.from({ length: 8 }, (_, tint) => {
+      const frames = sprites.get(`people/carried/balloon-${tint}`)!.frames;
+      expect(frames).toHaveLength(16);
+      return Buffer.from(frames[0].pixels).toString('base64');
+    });
+    expect(new Set(balloonColors).size).toBe(8);
+    for (let view = 0; view < 4; view++)
+      expect(sprites.get(`people/staff/4/direction-${view}`)?.frames).toHaveLength(4);
+  });
+
+  it('renders the quarry locomotive separately from the ore car and bakes suspended rider poses', () => {
+    const lead = 'rides/coaster/quarry/vehicles/car/flat/level/heading-0';
+    expect(sprites.get(lead)!.frames[0].pixels).not.toEqual(
+      sprites.get(`${lead}/trailing`)!.frames[0].pixels,
+    );
+    const hanging = sprites.get('people/rider-hanging/down60/left')!.frames;
+    const swinging = sprites.get('people/rider-hanging-swing/down60/left')!.frames;
+    expect(hanging).toHaveLength(8);
+    expect(swinging).toHaveLength(8);
+    expect(hanging[0].pixels).not.toEqual(swinging[0].pixels);
+  });
+
   it('keeps the baked riders in the original four coaster car sprites', () => {
     for (const family of ['wood', 'steel', 'junior', 'mouse']) {
       const car = sprites.get(`rides/coaster/${family}/vehicles/car/flat/level/heading-0`);

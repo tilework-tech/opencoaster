@@ -17,7 +17,12 @@ import type {
 import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
 import { CanvasNightPass } from './night-pass-canvas';
 import { TILE_H, TILE_W, Z_PIXELS, project, unrotateTile, viewSize } from './projection';
-import { SNAPSHOT_STRIDE, guestRowDrawnItems, isRidingGuestRow } from '../worker/snapshot';
+import {
+  GUEST_DETAIL_STRIDE,
+  GUEST_INVENTORY_OFFSET,
+  SNAPSHOT_STRIDE,
+  isRidingGuestRow,
+} from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import {
@@ -83,11 +88,13 @@ import type { ObjectIdCapture } from './webgl2-renderer';
 import type { TerrainSurface } from './world-art';
 import { buildObjectPickTargets, pickTopmostObject } from '../input/object-picking';
 import type { ObjectPickTarget } from '../input/object-picking';
-import { guestSpriteName, staffSpriteName } from './webgl2-renderer';
+import { staffSpriteName } from './webgl2-renderer';
 import { anchorKey } from './depth-key';
 import { animalSprite } from './animal-art';
 import {
-  CARRIED_SPRITES,
+  RELEASED_BALLOON_SPRITE,
+  guestOverlaySprites,
+  guestSpriteName,
   forEachReleasedBalloon,
   staffRowSpriteKey,
   walkingFrame,
@@ -400,7 +407,7 @@ export class Canvas2DRenderer implements Renderer {
         ]);
       this.drawRides(ctx, snapshot, map, cam);
       this.appendAnimals(ctx, snapshot, map, cam);
-      this.drawGuests(ctx, snapshot.guests, snapshot.tick, map, cam);
+      this.drawGuests(ctx, snapshot, map, cam);
       if (!this.recordIds && snapshot.releasedBalloons?.count)
         this.drawReleasedBalloons(ctx, snapshot.releasedBalloons, snapshot.tick, map, cam);
     }
@@ -2140,13 +2147,15 @@ export class Canvas2DRenderer implements Renderer {
     }
   }
 
+  private readonly guestOverlays: string[] = [];
+
   private drawGuests(
     ctx: CanvasRenderingContext2D,
-    layer: SnapshotLayer,
-    tick: number,
+    snapshot: Snapshot,
     map: MapData,
     cam: Camera,
   ): void {
+    const { guests: layer, tick, guestDetails } = snapshot;
     const d = layer.data;
     const t = this.tmp;
     for (let i = 0, o = 0; i < layer.count; i++, o += SNAPSHOT_STRIDE) {
@@ -2155,19 +2164,24 @@ export class Canvas2DRenderer implements Renderer {
       const z = d[o + 2]! + PATH_SURFACE_Z;
       const metadata = d[o + 3]!;
       if (isRidingGuestRow(metadata) || i === this.heldGuestSlot) continue;
+      const inventory = guestDetails[i * GUEST_DETAIL_STRIDE + GUEST_INVENTORY_OFFSET] ?? 0;
       this.enqueue(map, cam, x, y, z, () => {
         this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
         if (!this.isVisible(t[0]!, t[1]!, cam, GUEST_BOX.height)) return;
-        const sprite = guestSpriteName(metadata, tick, cam.rotation);
+        const sprite = guestSpriteName(metadata, tick, cam.rotation, inventory);
         if (!this.atlas || !drawAnchoredSprite(ctx, this.atlas, sprite, t[0]!, t[1]!)) {
           ctx.fillStyle = GUEST_TINTS[(metadata & 0xff) % GUEST_TINTS.length];
           ctx.fillRect(t[0]! - 1.5, t[1]! - 1.5, 3, 3);
         }
-        const drawn = guestRowDrawnItems(metadata);
         if (this.atlas)
-          for (let item = 0; item < CARRIED_SPRITES.length; item++)
-            if ((drawn & (1 << item)) !== 0)
-              drawAnchoredSprite(ctx, this.atlas, CARRIED_SPRITES[item], t[0]!, t[1]!);
+          for (const overlay of guestOverlaySprites(
+            metadata,
+            inventory,
+            tick,
+            cam.rotation,
+            this.guestOverlays,
+          ))
+            drawAnchoredSprite(ctx, this.atlas, overlay, t[0]!, t[1]!);
         this.visibleCount++;
       });
     }
@@ -2187,7 +2201,8 @@ export class Canvas2DRenderer implements Renderer {
       this.enqueue(map, cam, x, y, z, () => {
         this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
         if (!this.isVisible(t[0]!, t[1]!, cam, GUEST_BOX.height)) return;
-        if (drawAnchoredSprite(ctx, atlas, CARRIED_SPRITES[0], t[0]!, t[1]!)) this.visibleCount++;
+        if (drawAnchoredSprite(ctx, atlas, RELEASED_BALLOON_SPRITE, t[0]!, t[1]!))
+          this.visibleCount++;
       });
     });
   }

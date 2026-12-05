@@ -7,9 +7,12 @@ import {
   physicalToLevels,
   polygon,
   rotateZ,
+  translateMesh,
 } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
+import { BALLOON_RAMPS } from '../../../src/render/people-art';
+import type { HeldPropStyle } from '../../../src/render/people-art';
 import { EntertainerCostume, StaffKind } from '../../../src/sim/staff/staff-store';
 
 const SKIN = material(ramp('skin'));
@@ -136,11 +139,36 @@ function workTool(role: StaffKind, hand: Vec3): Mesh {
   return [];
 }
 
-function walker(kind: number, frame: number, role?: StaffKind, costume?: Outfit): Mesh {
+const STRIDE = [0.055, 0.021, -0.055, -0.021] as const;
+const souvenir = material(ramp('foam'));
+
+function walkingGrip(frame: number, side: number): Vec3 {
+  const travel = STRIDE[frame & 3] * side;
+  const lift = (frame & 1) !== 0 && travel < 0 ? 0.019 : 0;
+  return [-travel * 0.94 + 0.016, side * 0.058, 0.123 + lift];
+}
+
+function guestProportions(mesh: Mesh, kind: number): Mesh {
+  return mapMesh(mesh, ([x, y, z]) => [
+    x,
+    y * (0.91 + (kind % 3) * 0.085),
+    z * (0.94 + (kind % 4) * 0.032),
+  ]);
+}
+
+function walker(
+  kind: number,
+  frame: number,
+  role?: StaffKind,
+  costume?: Outfit,
+  wearsShirt = false,
+): Mesh {
   const outfit = costume ?? (role === undefined ? undefined : STAFF_OUTFITS[role]);
-  const stride = [0.055, 0.021, -0.055, -0.021][frame & 3]!;
+  const stride = STRIDE[frame & 3];
   const passing = (frame & 1) !== 0;
-  const garment = material(ramp(outfit?.clothes ?? GUEST_CLOTHES[kind % 8]));
+  const garment = wearsShirt
+    ? souvenir
+    : material(ramp(outfit?.clothes ?? GUEST_CLOTHES[kind % 8]));
   const leg = material(ramp(outfit?.leggings ?? GUEST_TROUSERS[kind % 8]));
   const skin =
     role === undefined && (kind === 2 || kind === 5) ? material(ramp('animal-chestnut')) : SKIN;
@@ -151,6 +179,12 @@ function walker(kind: number, frame: number, role?: StaffKind, costume?: Outfit)
       ? []
       : face(skin, material(ramp(GUEST_HAIR[kind % 8])), role === undefined && kind % 3 === 1)),
     ...(outfit?.details ?? []),
+    ...(wearsShirt
+      ? [
+          ...cylinder(0, 0, 0.167, 0.201, 0.042, 0.045, 8, DENIM, { capTop: false }),
+          ...box([0.04, -0.024, 0.215], [0.05, 0.024, 0.25], RED),
+        ]
+      : []),
   ];
   for (const side of [-1, 1]) {
     const y = side * 0.028;
@@ -169,11 +203,7 @@ function walker(kind: number, frame: number, role?: StaffKind, costume?: Outfit)
     );
     const carriesTool = side === -1 && (role === StaffKind.Handyman || role === StaffKind.Mechanic);
     const elbow: Vec3 = [-travel * 0.52, side * 0.055, 0.182];
-    const hand: Vec3 = [
-      carriesTool ? 0.044 : -travel * 0.94 + 0.016,
-      side * 0.058,
-      carriesTool ? 0.198 : 0.123 + lift,
-    ];
+    const hand: Vec3 = carriesTool ? [0.044, side * 0.058, 0.198] : walkingGrip(frame, side);
     mesh.push(
       ...beam([0, side * 0.037, 0.255], elbow, 0.033, garment),
       ...beam(elbow, hand, 0.023, costume ? garment : skin),
@@ -191,13 +221,7 @@ function walker(kind: number, frame: number, role?: StaffKind, costume?: Outfit)
     if (carriesTool) mesh.push(...workTool(role, hand));
   }
   // Shoulder, hair and trouser combinations distinguish similarly tinted guests in a crowd.
-  return role === undefined
-    ? mapMesh(mesh, ([x, y, z]) => [
-        x,
-        y * (0.91 + (kind % 3) * 0.085),
-        z * (0.94 + (kind % 4) * 0.032),
-      ])
-    : mesh;
+  return role === undefined ? guestProportions(mesh, kind) : mesh;
 }
 
 const OUTFITS: Record<Exclude<EntertainerCostume, EntertainerCostume.Classic>, Outfit> = {
@@ -266,9 +290,17 @@ const OUTFITS: Record<Exclude<EntertainerCostume, EntertainerCostume.Classic>, O
 };
 
 /** Compact low-poly people with four walking poses, oriented to a cardinal world direction. */
-export function personMesh(kind: number, direction: number, frame: number, staff = false): Mesh {
+export function personMesh(
+  kind: number,
+  direction: number,
+  frame: number,
+  staff = false,
+  wearsShirt = false,
+): Mesh {
   return rotateZ(
-    physicalToLevels(walker(kind, frame, staff ? (kind as StaffKind) : undefined)),
+    physicalToLevels(
+      walker(kind, frame, staff ? (kind as StaffKind) : undefined, undefined, wearsShirt),
+    ),
     ((direction & 3) * Math.PI) / 2,
   );
 }
@@ -357,34 +389,30 @@ export function benchSitterMesh(kind: number, direction: number): Mesh {
   );
 }
 
-/** Held or worn items drawn over a walking guest, in `Carried` order: balloon, hat, umbrella. */
-export function carriedItemMesh(item: number): Mesh {
-  if (item === 0) {
-    const x = 0.045;
-    const y = -0.077;
-    return physicalToLevels([
-      ...beam([0.024, y, 0.138], [0.04, y - 0.016, 0.33], 0.012, WHITE),
-      ...beam([0.04, y - 0.016, 0.33], [x, y, 0.483], 0.012, WHITE),
-      ...cylinder(x, y, 0.477, 0.496, 0.013, 0.013, 6, RED),
-      ...cylinder(x, y, 0.491, 0.543, 0.02, 0.063, 10, RED),
-      ...cylinder(x, y, 0.543, 0.605, 0.063, 0.063, 10, RED),
-      ...cylinder(x, y, 0.605, 0.643, 0.063, 0.031, 10, RED),
-      ...cylinder(x, y, 0.642, 0.65, 0.031, 0.009, 10, RED),
-    ]);
-  }
-  if (item === 1) {
-    const navy = material(ramp('blue'));
-    return physicalToLevels([
-      ...cap(navy, navy),
-      ...box([0.027, -0.015, 0.382], [0.04, 0.015, 0.399], GOLD),
-    ]);
-  }
+function balloon(color: Material): Mesh {
+  const x = 0.021;
+  const y = -0.004;
+  return [
+    ...beam([0, 0, 0], [0.016, -0.02, 0.192], 0.014, WHITE),
+    ...beam([0.016, -0.02, 0.192], [x, y, 0.345], 0.014, WHITE),
+    ...cylinder(x, y, 0.34, 0.36, 0.014, 0.014, 6, color),
+    ...cylinder(x, y, 0.353, 0.405, 0.02, 0.063, 10, color),
+    ...cylinder(x, y, 0.405, 0.467, 0.063, 0.063, 10, color),
+    ...cylinder(x, y, 0.467, 0.505, 0.063, 0.031, 10, color),
+    ...cylinder(x, y, 0.504, 0.512, 0.031, 0.009, 10, color),
+  ];
+}
 
-  const center: Vec3 = [0.028, 0.061, 0.515];
+function hat(): Mesh {
+  return [...cap(DENIM, DENIM), ...box([0.027, -0.015, 0.382], [0.04, 0.015, 0.399], GOLD)];
+}
+
+function openUmbrella(): Mesh {
+  const center: Vec3 = [0, 0.012, 0.38];
   const umbrella: Mesh = [
-    ...beam([0.029, 0.063, 0.135], center, 0.016, METAL),
-    ...beam([0.029, 0.063, 0.135], [0.003, 0.063, 0.151], 0.02, DARK),
-    ...cylinder(center[0], center[1], center[2], 0.528, 0.012, 0.009, 6, METAL),
+    ...beam([0, 0, 0], center, 0.016, METAL),
+    ...beam([0, 0, 0], [-0.026, 0, 0.016], 0.02, DARK),
+    ...cylinder(center[0], center[1], center[2], 0.393, 0.012, 0.009, 6, METAL),
   ];
   const purple = material(ramp('purple'));
   const panels = material(ramp('blue'), { levelBias: 1 });
@@ -396,14 +424,85 @@ export function carriedItemMesh(item: number): Mesh {
   ];
   ribs.forEach((angle, index) => {
     const next = angle + Math.PI / 4;
-    const shoulder = ring(angle, 0.083, 0.499);
-    const end = ring(angle, 0.146, 0.453);
+    const shoulder = ring(angle, 0.083, 0.364);
+    const end = ring(angle, 0.146, 0.318);
     const color = index % 2 === 0 ? purple : panels;
     umbrella.push(
-      ...polygon([center, shoulder, ring(next, 0.083, 0.499)], color),
-      ...polygon([shoulder, end, ring(next, 0.146, 0.453), ring(next, 0.083, 0.499)], color),
-      ...beam(end, ring(next, 0.146, 0.453), 0.013, purple),
+      ...polygon([center, shoulder, ring(next, 0.083, 0.364)], color),
+      ...polygon([shoulder, end, ring(next, 0.146, 0.318), ring(next, 0.083, 0.364)], color),
+      ...beam(end, ring(next, 0.146, 0.318), 0.013, purple),
     );
   });
-  return physicalToLevels(umbrella);
+  return umbrella;
+}
+
+function heldFood(style: HeldPropStyle): Mesh {
+  const x = 0.018;
+  switch (style) {
+    case 'drink':
+      return [
+        ...cylinder(x, 0, -0.022, 0.042, 0.023, 0.032, 8, RED),
+        ...cylinder(x, 0, 0.039, 0.052, 0.033, 0.033, 8, WHITE),
+        ...beam([x, 0, 0.049], [x + 0.016, 0, 0.089], 0.012, REFLECTION),
+      ];
+    case 'ice-cream':
+      return [
+        ...cylinder(x, 0, -0.03, 0.048, 0.007, 0.026, 7, KHAKI),
+        ...cylinder(x, 0, 0.045, 0.068, 0.032, 0.03, 8, WHITE),
+        ...cylinder(x, 0, 0.068, 0.087, 0.03, 0.014, 8, WHITE),
+      ];
+    case 'fries':
+    case 'popcorn':
+      return [
+        ...cylinder(x, 0, -0.03, 0.043, 0.024, 0.035, 4, RED),
+        ...box([x - 0.021, -0.018, 0.04], [x + 0.017, 0.022, 0.067], GOLD),
+        ...box(
+          [x - 0.016, -0.006, 0.042],
+          [x + 0.024, 0.009, 0.083],
+          style === 'fries' ? GOLD : WHITE,
+        ),
+      ];
+    case 'bowl':
+      return [
+        ...cylinder(x, 0, -0.012, 0.029, 0.022, 0.047, 8, REFLECTION),
+        ...cylinder(x, 0, 0.029, 0.035, 0.039, 0.038, 8, GOLD),
+      ];
+    case 'food':
+      return [
+        ...cylinder(x, 0, -0.009, 0.011, 0.036, 0.044, 8, ORANGE),
+        ...cylinder(x, 0, 0.01, 0.029, 0.043, 0.046, 8, HAIR),
+        ...cylinder(x, 0, 0.029, 0.048, 0.046, 0.036, 8, GOLD),
+      ];
+  }
+}
+
+/** Legacy three-frame sheet including the released balloon. */
+export function carriedItemMesh(item: number): Mesh {
+  if (item === 0) return physicalToLevels(translateMesh(balloon(RED), 0.024, -0.077, 0.138));
+  if (item === 1) return physicalToLevels(hat());
+  return physicalToLevels(translateMesh(openUmbrella(), 0.028, 0.061, 0.135));
+}
+
+/** The item sits at the same origin as its walker; its mesh follows the hand or head. */
+export function guestPropMesh(
+  prop: 'balloon' | 'hat' | 'umbrella' | HeldPropStyle,
+  direction: number,
+  frame: number,
+  tint = 0,
+  offHand = false,
+): Mesh {
+  let mesh: Mesh;
+  if (prop === 'hat') {
+    mesh = guestProportions(hat(), tint);
+  } else {
+    const side = prop === 'balloon' || offHand ? -1 : 1;
+    const shape =
+      prop === 'balloon'
+        ? balloon(material(ramp(BALLOON_RAMPS[tint])))
+        : prop === 'umbrella'
+          ? openUmbrella()
+          : heldFood(prop);
+    mesh = translateMesh(shape, ...walkingGrip(frame, side));
+  }
+  return rotateZ(physicalToLevels(mesh), (direction * Math.PI) / 2);
 }

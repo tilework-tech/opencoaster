@@ -6,17 +6,22 @@ import {
   mapMesh,
   material,
   polygon,
+  rotateX,
   rotateY,
   rotateZ,
 } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { ramp } from '../../palette';
 import { rolled, toLevels } from './frames';
+import {
+  CAR_PITCH_DEGREES,
+  SUSPENDED_CABINS,
+  SWING_PIVOT,
+  carBankDegrees,
+} from '../../../../src/render/coaster-art';
 import type { CoasterFamily } from '../../../../src/render/coaster-art';
 
 export const CAR_HEADINGS = 8;
-/** Pitch classes -3..3: 90, 63 and 27 degrees down, level, then the same up. */
-export const CAR_PITCH_DEGREES = [-90, -63.4, -26.6, 0, 26.6, 63.4, 90] as const;
 export const CAR_PITCH_NAMES = [
   'down90',
   'down60',
@@ -27,8 +32,6 @@ export const CAR_PITCH_NAMES = [
   'up90',
 ] as const;
 export const CAR_BANK_NAMES = ['level', 'left', 'right', 'inverted'] as const;
-/** Roll in track-bank degrees (positive lowers the right side) for each bank class. */
-const BANK_DEGREES = [0, -55, 55, 180] as const;
 
 const mat = (name: string): Material => material(ramp(name));
 const metal = (name: string): Material => material(ramp(name), { finish: 'metal' });
@@ -81,6 +84,11 @@ function carLook(
     seat: mat(colors[2]),
     hull,
   };
+}
+
+function suspendedLook(family: CoasterFamily, colors: readonly [string, string, string]): CarLook {
+  const { length, width, rows, swinging } = SUSPENDED_CABINS.get(family)!;
+  return carLook(length, width, rows, colors, swinging ? 'swinging' : 'hanging');
 }
 
 const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
@@ -210,12 +218,12 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
   'horizon-giant': carLook(0.25, 0.25, 2, ['orange', 'white', 'blue'], 'streamlined'),
   'cliff-plunge': carLook(0.17, 0.31, 1, ['blue', 'red', 'white'], 'wing'),
   highstep: carLook(0.19, 0.21, 2, ['green', 'yellow', 'white'], 'high-seat'),
-  'night-talon': carLook(0.2, 0.25, 2, ['purple', 'orange', 'steel'], 'hanging'),
-  'canopy-swing': carLook(0.22, 0.22, 2, ['green', 'yellow', 'wood'], 'swinging'),
-  'lantern-gliders': carLook(0.17, 0.18, 1, ['yellow', 'red', 'steel'], 'swinging'),
-  crosswind: carLook(0.18, 0.24, 2, ['red', 'white', 'blue'], 'hanging'),
-  'kite-switchback': carLook(0.16, 0.18, 1, ['blue', 'foam', 'orange'], 'hanging'),
-  'rail-pulse': carLook(0.2, 0.22, 2, ['steel', 'pink', 'purple'], 'hanging'),
+  'night-talon': suspendedLook('night-talon', ['purple', 'orange', 'steel']),
+  'canopy-swing': suspendedLook('canopy-swing', ['green', 'yellow', 'wood']),
+  'lantern-gliders': suspendedLook('lantern-gliders', ['yellow', 'red', 'steel']),
+  crosswind: suspendedLook('crosswind', ['red', 'white', 'blue']),
+  'kite-switchback': suspendedLook('kite-switchback', ['blue', 'foam', 'orange']),
+  'rail-pulse': suspendedLook('rail-pulse', ['steel', 'pink', 'purple']),
   'sunray-flight': carLook(0.23, 0.26, 1, ['yellow', 'orange', 'blue'], 'prone'),
   'starboard-glide': carLook(0.24, 0.21, 1, ['foam', 'blue', 'orange'], 'reclined'),
   'axis-shift': carLook(0.2, 0.36, 1, ['steel', 'yellow', 'pink'], 'wing'),
@@ -281,7 +289,7 @@ function shoulderRestraints(x: number, w: number, z: number, trim: Material): Me
   return mesh;
 }
 
-function rider(x: number, y: number, z: number, row: number, raised: boolean): Mesh {
+export function carRiderMesh(x: number, y: number, z: number, row: number, raised: boolean): Mesh {
   const shirt = mat(row % 2 === 0 ? 'foam' : 'yellow');
   const skin = mat(row % 2 === 0 ? 'skin' : 'animal-chestnut');
   const hair = mat(row % 2 === 0 ? 'wood' : 'gloom');
@@ -351,7 +359,7 @@ function cabinSuspension(l: number, w: number, look: CarLook): Mesh {
 }
 
 /** One car centred on the rail line, nose toward +x, standing on the rails (z = 0 is rail level). */
-function carShape(family: CoasterFamily, pitch: number): Mesh {
+function carShape(family: CoasterFamily, pitch: number, trailing: boolean): Mesh {
   const look = CAR_LOOKS[family];
   const l = look.length / 2;
   const w = look.width / 2;
@@ -436,19 +444,36 @@ function carShape(family: CoasterFamily, pitch: number): Mesh {
     }
   }
   if (look.hull === 'mine') {
-    // A compact mine motor with an open, riveted ore compartment behind the hood.
-    out.push(
-      ...box([l * 0.36, -w * 0.42, 0.08], [l * 0.89, w * 0.42, 0.132], steel),
-      ...cylinder(l * 0.62, 0, 0.127, 0.181, 0.018, 0.022, 8, chassis),
-      ...box([l * 0.89, -0.018, 0.098], [l * 1.045, 0.018, 0.127], lamp),
-    );
-    for (const side of [-1, 1]) {
-      const y = w * side;
+    if (trailing) {
+      // Open ore tub with outward-flared plank sides and exposed steel straps.
+      for (const side of [-1, 1]) {
+        const y = side * w;
+        out.push(
+          ...polygon(
+            [
+              [-l, y * 0.75, 0.055],
+              [-l, y, 0.11],
+              [l, y, 0.11],
+              [l, y * 0.75, 0.055],
+            ],
+            look.body,
+          ),
+          ...beam([-l, y, 0.11], [l, y, 0.11], 0.017, look.trim),
+        );
+        for (const x of [-l * 0.63, l * 0.58])
+          out.push(...beam([x, y * 0.78, 0.055], [x, y, 0.11], 0.018, steel));
+      }
+    } else {
+      // A brass-collared mine locomotive with a headlamp, chimney and front buffer.
       out.push(
-        ...beam([-l, y * 0.87, 0.108], [l * 0.33, y * 0.87, 0.108], 0.02, look.trim),
-        ...beam([-l * 0.63, y, 0.056], [-l * 0.63, y * 0.89, 0.103], 0.018, steel),
+        ...box([l * 0.18, -w * 0.48, 0.08], [l * 0.89, w * 0.48, 0.146], steel),
+        ...cylinder(l * 0.59, 0, 0.135, 0.191, 0.019, 0.021, 8, chassis),
+        ...cylinder(l * 0.59, 0, 0.184, 0.2, 0.027, 0.026, 8, look.trim),
+        ...box([l * 0.89, -0.02, 0.104], [l * 1.08, 0.02, 0.137], lamp),
+        ...box([l * 0.86, -w * 0.88, 0.046], [l * 1.16, w * 0.88, 0.069], chassis),
       );
     }
+    out.push(...box([-l - 0.028, -0.017, 0.042], [-l + 0.015, 0.017, 0.06], steel));
   }
   if (look.hull === 'saddle') {
     out.push(
@@ -480,6 +505,7 @@ function carShape(family: CoasterFamily, pitch: number): Mesh {
   const rowSpacing = (look.length - 0.05) / look.rows;
   for (let row = 0; row < look.rows; row++) {
     const x = -l + 0.035 + row * rowSpacing;
+    if (look.hull === 'mine' && !trailing && row > 0) break;
     out.push(
       ...box([x, -w + 0.025, 0.075], [x + 0.03, w - 0.025, 0.135], look.seat),
       ...box([x + 0.05, -w + 0.02, 0.075], [x + 0.058, w - 0.02, 0.125], look.trim),
@@ -495,7 +521,9 @@ function carShape(family: CoasterFamily, pitch: number): Mesh {
     if (look.bakedRiders) {
       const raised = pitch <= -2 && (look.hull === 'timber' || look.hull === 'mouse');
       for (const side of [-1, 1])
-        out.push(...rider(x + 0.023, side * w * 0.51, 0.114, row + Number(side > 0), raised));
+        out.push(
+          ...carRiderMesh(x + 0.023, side * w * 0.51, 0.114, row + Number(side > 0), raised),
+        );
     }
   }
 
@@ -510,19 +538,24 @@ function carShape(family: CoasterFamily, pitch: number): Mesh {
 }
 
 /** A car at one of 8 world headings, pitched and rolled to sit on track of the given class. */
-export function carMesh(family: CoasterFamily, heading: number, pitch: number, bank: number): Mesh {
+export function carMesh(
+  family: CoasterFamily,
+  heading: number,
+  pitch: number,
+  bank: number,
+  trailing = false,
+): Mesh {
   const look = CAR_LOOKS[family];
   const swinging = look.hull === 'swinging';
   const hangs = swinging || look.hull === 'hanging' || look.hull === 'prone';
-  const bankDegrees = BANK_DEGREES[bank];
-  const frame = rolled([0, 1, 0], [0, 0, 1], swinging ? (bankDegrees * 32) / 55 : bankDegrees);
-  const pivot = swinging ? 0.26 : 0;
+  const frame = rolled([0, 1, 0], [0, 0, 1], carBankDegrees(bank, swinging));
+  const pivot = swinging ? SWING_PIVOT : 0;
   const roll = (p: Vec3): Vec3 => [
     p[0],
     p[1] * frame.right[1] + (p[2] - pivot) * frame.up[1],
     p[1] * frame.right[2] + (p[2] - pivot) * frame.up[2] + pivot,
   ];
-  const rolledMesh = mapMesh(carShape(family, pitch), roll);
+  const rolledMesh = mapMesh(carShape(family, pitch, trailing), roll);
   if (hangs) {
     const length = look.length * 0.375;
     const bogie = mapMesh(bogies(length, 0.093), ([x, y, z]) => [x, y, z + 0.24]);
@@ -530,4 +563,27 @@ export function carMesh(family: CoasterFamily, heading: number, pitch: number, b
   }
   const pitched = rotateY(rolledMesh, (-CAR_PITCH_DEGREES[pitch + 3] * Math.PI) / 180, 0, 0);
   return toLevels(rotateZ(pitched, (heading / CAR_HEADINGS) * Math.PI * 2));
+}
+
+/** A single rider whose boots hang below the open seat, pivoting with the car. */
+export function suspendedRiderMesh(
+  heading: number,
+  pitch: number,
+  bank: number,
+  swinging: boolean,
+): Mesh {
+  const mesh = carRiderMesh(0, 0, 0, 0, false);
+  for (const side of [-1, 1]) {
+    const y = side * 0.017;
+    const knee: Vec3 = [0.049, y, -0.016];
+    const ankle: Vec3 = [0.065, y, -0.087];
+    mesh.push(
+      ...beam([0.004, y, 0.006], knee, 0.027, upholstery),
+      ...beam(knee, ankle, 0.023, steel),
+      ...box([0.051, y - 0.014, -0.099], [0.089, y + 0.014, -0.077], tyre),
+    );
+  }
+  const rolledRider = rotateX(mesh, (-carBankDegrees(bank, swinging) * Math.PI) / 180, 0, 0);
+  const pitched = rotateY(rolledRider, (-CAR_PITCH_DEGREES[pitch + 3] * Math.PI) / 180, 0, 0);
+  return toLevels(rotateZ(pitched, (heading * Math.PI) / 4));
 }
