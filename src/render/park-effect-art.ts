@@ -1,4 +1,6 @@
+import { BALLOON_COLOR_COUNT } from '../sim/guests/balloon-releases';
 import type { CompositeFrame } from './depth-composite';
+import { BALLOON_POP_COLORS } from './people-art';
 
 export const EFFECT_CELL = 64;
 export const EFFECT_FRAMES = 8;
@@ -16,7 +18,8 @@ export enum EffectArt {
   Sparkle = Fountain + EFFECT_FRAMES,
   Credit = Sparkle + EFFECT_FRAMES,
   Debit = Credit + CASH_GLYPHS.length,
-  Count = Debit + CASH_GLYPHS.length,
+  BalloonPop = Debit + CASH_GLYPHS.length,
+  Count = BalloonPop + BALLOON_COLOR_COUNT * EFFECT_FRAMES,
 }
 
 const FOAM = '#e9ffff';
@@ -177,6 +180,81 @@ function sparkle(ctx: CanvasRenderingContext2D, at: number): void {
   }
 }
 
+function balloonPop(ctx: CanvasRenderingContext2D, colorIndex: number, at: number): void {
+  const [primary, highlight, shade] = BALLOON_POP_COLORS[colorIndex % BALLOON_POP_COLORS.length]!;
+  // Crisp white flash ring + shockwave star during the opening pop snap
+  if (at < 0.42) {
+    const flash = 1 - at / 0.42;
+    const ringR = 6 + at * 34;
+    ctx.save();
+    ctx.globalAlpha = flash * 0.92;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1.2, 3.6 * flash);
+    ellipse(ctx, 32, 30, ringR, ringR * 0.88);
+    ctx.stroke();
+
+    ctx.globalAlpha = flash * 0.55;
+    ctx.fillStyle = '#ffffff';
+    ellipse(ctx, 32, 30, 9 * flash, 8 * flash);
+    ctx.fill();
+
+    // Subtle colored starburst spikes right at burst center
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 1.8;
+    ctx.globalAlpha = flash * 0.85;
+    for (let ray = 0; ray < 8; ray++) {
+      const a = (ray * Math.PI) / 4 + 0.2;
+      const inner = 4 + at * 10;
+      const outer = 11 + at * 22;
+      ctx.beginPath();
+      ctx.moveTo(32 + Math.cos(a) * inner, 30 + Math.sin(a) * inner);
+      ctx.lineTo(32 + Math.cos(a) * outer, 30 + Math.sin(a) * outer);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Snapping white string curling gently downward
+  if (at < 0.72) {
+    const strFade = 1 - at / 0.72;
+    ctx.save();
+    ctx.globalAlpha = strFade * 0.75;
+    ctx.strokeStyle = '#f8f9fa';
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(32, 34 + at * 10);
+    ctx.quadraticCurveTo(35 - at * 6, 42 + at * 12, 30 + at * 4, 50 + at * 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 12 radial curved latex confetti shards bursting outward & fluttering down
+  const shards = 12;
+  const gravity = at * at * 14;
+  for (let i = 0; i < shards; i++) {
+    const angle = (i * Math.PI * 2) / shards + ((i % 3) - 1) * 0.14;
+    const speed = 17 + ((i * 7) % 5) * 2.8;
+    const spread = Math.sin(Math.min(1, at * 1.15) * Math.PI * 0.5) * speed;
+    const sx = 32 + Math.cos(angle) * (4 + spread);
+    const sy = 30 + Math.sin(angle) * (3.5 + spread * 0.88) + gravity;
+    const size = (i % 3 === 0 ? 4.4 : i % 3 === 1 ? 3.4 : 2.6) * (1 - at * 0.42);
+    const rot = angle + at * (i % 2 ? 3.2 : -2.8);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(rot);
+    ctx.globalAlpha = Math.max(0, Math.min(1, (1 - at * 0.82) * 1.25));
+    ctx.fillStyle = i % 4 === 0 ? highlight : i % 4 === 3 ? shade : primary;
+    ctx.beginPath();
+    ctx.moveTo(-size, -size * 0.45);
+    ctx.quadraticCurveTo(0, -size * 0.95, size, -size * 0.25);
+    ctx.lineTo(size * 0.65, size * 0.55);
+    ctx.quadraticCurveTo(-size * 0.2, size * 0.3, -size * 0.85, size * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 /** Original procedural frames, baked once into the GPU fallback atlas or Canvas depth frames. */
 export function paintEffectCell(
   ctx: CanvasRenderingContext2D,
@@ -186,7 +264,12 @@ export function paintEffectCell(
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  if (frame >= EffectArt.Credit) {
+  if (frame >= EffectArt.BalloonPop) {
+    const local = frame - EffectArt.BalloonPop;
+    const colorIndex = Math.floor(local / EFFECT_FRAMES);
+    const step = local % EFFECT_FRAMES;
+    balloonPop(ctx, colorIndex, step / (EFFECT_FRAMES - 1));
+  } else if (frame >= EffectArt.Credit) {
     const debit = frame >= EffectArt.Debit;
     const glyph = CASH_GLYPHS[frame - (debit ? EffectArt.Debit : EffectArt.Credit)]!;
     ctx.font = '900 58px monospace';

@@ -7,6 +7,7 @@ import type { ScenarioObjective } from './scenario';
 import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
 import { RideState } from '../rides/ride-store';
 import { getRideExcitement, isShopCategory } from '../rides/ride-operations';
+import { releaseVictoryBalloons } from '../guests/guest-system';
 
 /** Objectives are judged once, on the first tick at or after their deadline. */
 export const scenarioSystem: System = {
@@ -16,7 +17,9 @@ export const scenarioSystem: System = {
     if (s.status !== ScenarioStatus.Active || !s.objective) return;
     if (s.objective.kind === ObjectiveKind.HaveFun) return;
     if (world.tick < s.objective.byTick) return;
-    s.status = meetsObjective(world, s.objective) ? ScenarioStatus.Won : ScenarioStatus.Lost;
+    const won = meetsObjective(world, s.objective);
+    s.status = won ? ScenarioStatus.Won : ScenarioStatus.Lost;
+    if (won) releaseVictoryBalloons(world);
   },
 };
 

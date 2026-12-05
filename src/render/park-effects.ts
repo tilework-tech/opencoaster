@@ -1,9 +1,11 @@
+import { BALLOON_COLOR_COUNT } from '../sim/guests/balloon-releases';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import type { VisualEvent } from '../sim/core/visual-events';
 import { DIR_DX, DIR_DY, MAX_HEIGHT } from '../sim/map/tile-map';
 import { SCENERY_BY_ID } from '../sim/map/scenery';
 import type { Snapshot } from '../worker/snapshot';
 import { CASH_GLYPHS, EFFECT_FRAMES, EffectArt } from './park-effect-art';
+import { BALLOON_BULB_OFFSET_Y } from './people-art';
 import { project, screenToWorld, Z_PIXELS } from './projection';
 import type { Camera, MapData } from './renderer';
 import { terrainEdgeFacesViewer, terrainNeighborEdgeHeights } from './terrain-geometry';
@@ -13,6 +15,8 @@ export const CASH_POPUP_CAPACITY = 20;
 export const CASH_POPUP_MS = 1100;
 const BURST_CAPACITY = 24;
 const BURST_MS = 760;
+const BALLOON_POP_CAPACITY = 24;
+export const BALLOON_POP_MS = 640;
 const CASH_MERGE_MS = 180;
 const CASH_FORMAT = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -268,9 +272,38 @@ function ambientAccents(map: MapData): AmbientChunks {
   return result;
 }
 
+interface BalloonPopBurst {
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  born: number;
+}
+
 export class ParkEffects {
   private readonly events = new ParkEffectEvents();
+  private readonly balloonPops: (BalloonPopBurst | undefined)[] = Array.from({
+    length: BALLOON_POP_CAPACITY,
+  });
+  private nextBalloonPop = 0;
+  private lastEpoch = 0;
   private readonly projected = new Float64Array(2);
+
+  addBalloonPop(x: number, y: number, z: number, color: number, now: number): void {
+    this.balloonPops[this.nextBalloonPop] = {
+      x,
+      y,
+      z,
+      color: ((color % BALLOON_COLOR_COUNT) + BALLOON_COLOR_COUNT) % BALLOON_COLOR_COUNT,
+      born: now,
+    };
+    this.nextBalloonPop = (this.nextBalloonPop + 1) % BALLOON_POP_CAPACITY;
+  }
+
+  clearBalloonPops(): void {
+    this.balloonPops.fill(undefined);
+    this.nextBalloonPop = 0;
+  }
 
   draw(
     snapshot: Snapshot | null,
@@ -284,7 +317,13 @@ export class ParkEffects {
   ): void {
     if (!snapshot) {
       this.events.clear();
+      this.clearBalloonPops();
       return;
+    }
+    const epoch = snapshot.visualEpoch ?? 0;
+    if (epoch !== this.lastEpoch) {
+      this.lastEpoch = epoch;
+      this.clearBalloonPops();
     }
     if (reducedMotion) this.events.clear();
     else
@@ -422,5 +461,30 @@ export class ParkEffects {
         }
       }
     });
+    for (let i = 0; i < BALLOON_POP_CAPACITY; i++) {
+      const pop = this.balloonPops[i];
+      if (!pop) continue;
+      const age = now - pop.born;
+      if (age < 0 || age >= BALLOON_POP_MS) continue;
+      const burstZ = pop.z + BALLOON_BULB_OFFSET_Y * UNITS_PER_PIXEL;
+      if (!inView(pop.x, pop.y, burstZ, 64)) continue;
+      const frame = reducedMotion
+        ? Math.min(2, Math.floor((age / BALLOON_POP_MS) * 3))
+        : Math.min(EFFECT_FRAMES - 1, Math.floor((age / BALLOON_POP_MS) * EFFECT_FRAMES));
+      const alpha = Math.min(1, (1 - age / BALLOON_POP_MS) * 2.4);
+      draw(
+        EffectArt.BalloonPop + pop.color * EFFECT_FRAMES + frame,
+        pop.x,
+        pop.y,
+        burstZ,
+        this.projected[0]!,
+        this.projected[1]!,
+        48,
+        48,
+        alpha,
+        false,
+        0,
+      );
+    }
   }
 }

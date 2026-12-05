@@ -10,11 +10,15 @@ import type { Camera } from '../render/renderer';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType, RideTypeDef } from '../sim/rides/ride-types';
 import {
+  CHEER_VARIATIONS,
   renderAnimalCall,
+  renderCheerVariation,
   renderMusicLoop,
   renderParkEffect,
+  renderScreamVariation,
   renderUiCue,
   rideMusicStyle,
+  SCREAM_VARIATIONS,
 } from './synth';
 import type { MusicStyle, ParkEffect, RideMusicStyle, UiCue } from './synth';
 import { AudioProjection, ParkSoundscape, sampleBuffer } from './park-soundscape';
@@ -117,12 +121,21 @@ export class AudioEngine {
   private lastRegisterTime = Number.NEGATIVE_INFINITY;
   private lastAnimalCallTime = Number.NEGATIVE_INFINITY;
   private lastRiderCueTime = Number.NEGATIVE_INFINITY;
+  private lastBrakeTime = Number.NEGATIVE_INFINITY;
+  private lastLaunchTime = Number.NEGATIVE_INFINITY;
+  private lastSplashTime = Number.NEGATIVE_INFINITY;
+  private lastPopTime = Number.NEGATIVE_INFINITY;
+  private screamVariantCursor = 0;
+  private cheerVariantCursor = 0;
+  private detuneCursor = 0;
   private lastRideCount = 0;
   private updateFrame = 0;
   private readonly rideStates = new Map<number, number>();
   private pendingUiCue: { name: PublicUiCue; time: number } | null = null;
   private readonly uiBuffers = new Map<UiCue, AudioBuffer>();
   private readonly effectBuffers = new Map<ParkEffect, AudioBuffer>();
+  private readonly screamBuffers: AudioBuffer[] = [];
+  private readonly cheerBuffers: AudioBuffer[] = [];
   private readonly animalCallBuffers = new Map<AnimalCallVoice, AudioBuffer>();
   private readonly musicBuffers = new Map<MusicStyle, AudioBuffer>();
   private readonly musicVoices = new Map<number, MusicVoice>();
@@ -180,6 +193,10 @@ export class AudioEngine {
     this.lastRegisterTime = Number.NEGATIVE_INFINITY;
     this.lastAnimalCallTime = Number.NEGATIVE_INFINITY;
     this.lastRiderCueTime = Number.NEGATIVE_INFINITY;
+    this.lastBrakeTime = Number.NEGATIVE_INFINITY;
+    this.lastLaunchTime = Number.NEGATIVE_INFINITY;
+    this.lastSplashTime = Number.NEGATIVE_INFINITY;
+    this.lastPopTime = Number.NEGATIVE_INFINITY;
     this.lastRideCount = 0;
     this.updateFrame = 0;
     this.syncParkTheme(false);
@@ -223,6 +240,20 @@ export class AudioEngine {
       return;
     }
     this.playUiCue(name);
+  }
+
+  /** Instantaneous crisp balloon pop SFX with subtle pitch variation and stereo pan. */
+  playBalloonPop(pan = 0): boolean {
+    const ctx = this.context;
+    if (!ctx || !this.buses || ctx.state !== 'running' || !this.visible) return false;
+    const levels = soundLevels(this.settings);
+    if (levels.master === 0 || levels.sfx === 0) return false;
+    const now = ctx.currentTime;
+    if (now - this.lastPopTime < 0.03) return false;
+    this.lastPopTime = now;
+    const clampedPan = Math.max(-1, Math.min(1, pan));
+    this.playEffect('pop', 0.42, this.buses.sfx, clampedPan, this.nextPlaybackRate(0.92, 1.1));
+    return true;
   }
 
   update(
@@ -274,11 +305,50 @@ export class AudioEngine {
         const proximity = this.cuePosition.proximity;
         if (proximity <= 0 || now - this.lastRiderCueTime < 0.22) continue;
         this.lastRiderCueTime = now;
-        this.playEffect(
+        const scale = Math.max(0.35, Math.min(1, (event.intensity ?? 100) / 100));
+        this.playRiderVocal(
           event.type,
-          ((proximity * (event.intensity ?? 100)) / 100) * 0.45,
+          proximity * scale * 0.48,
           this.buses!.sfx,
           this.cuePosition.pan,
+        );
+      } else if (
+        event.type === 'brake' ||
+        event.type === 'launch' ||
+        event.type === 'splash' ||
+        event.type === 'pop'
+      ) {
+        this.cuePosition.place(event.x, event.y, event.z, viewport, camera);
+        const proximity = this.cuePosition.proximity;
+        if (proximity <= 0) continue;
+        if (event.type === 'brake') {
+          if (now - this.lastBrakeTime < 0.18) continue;
+          this.lastBrakeTime = now;
+        } else if (event.type === 'launch') {
+          if (now - this.lastLaunchTime < 0.25) continue;
+          this.lastLaunchTime = now;
+        } else if (event.type === 'splash') {
+          if (now - this.lastSplashTime < 0.2) continue;
+          this.lastSplashTime = now;
+        } else if (event.type === 'pop') {
+          if (now - this.lastPopTime < 0.03) continue;
+          this.lastPopTime = now;
+        }
+        const scale = Math.max(0.4, Math.min(1, (event.intensity ?? 90) / 100));
+        const baseGain =
+          event.type === 'splash'
+            ? 0.5
+            : event.type === 'launch'
+              ? 0.44
+              : event.type === 'brake'
+                ? 0.38
+                : 0.42;
+        this.playEffect(
+          event.type,
+          proximity * scale * baseGain,
+          this.buses!.sfx,
+          this.cuePosition.pan,
+          this.nextPlaybackRate(0.95, 1.06),
         );
       } else {
         this.playEffect(event.type, 0.34, this.buses!.sfx);
@@ -399,6 +469,8 @@ export class AudioEngine {
     this.animalCallBuffers.clear();
     this.musicBuffers.clear();
     this.effectBuffers.clear();
+    this.screamBuffers.length = 0;
+    this.cheerBuffers.length = 0;
     void this.context?.close();
     this.context = null;
     this.buses = null;
@@ -573,14 +645,48 @@ export class AudioEngine {
     voice.source.stop(when);
   }
 
-  private playEffect(name: ParkEffect, level: number, route: AudioNode, pan?: number): void {
+  private nextPlaybackRate(min: number, max: number): number {
+    // Low-discrepancy golden-ratio sequence so consecutive sounds never repeat identically.
+    this.detuneCursor = (this.detuneCursor + 0.61803398875) % 1;
+    return min + this.detuneCursor * (max - min);
+  }
+
+  private playRiderVocal(
+    kind: 'scream' | 'cheer',
+    level: number,
+    route: AudioNode,
+    pan: number,
+  ): void {
+    const ctx = this.context!;
+    const pool = kind === 'scream' ? this.screamBuffers : this.cheerBuffers;
+    const count = kind === 'scream' ? SCREAM_VARIATIONS : CHEER_VARIATIONS;
+    const index =
+      kind === 'scream' ? this.screamVariantCursor++ % count : this.cheerVariantCursor++ % count;
+    let buffer = pool[index];
+    if (!buffer) {
+      const rate = Math.min(ctx.sampleRate, 24_000);
+      const samples =
+        kind === 'scream' ? renderScreamVariation(index, rate) : renderCheerVariation(index, rate);
+      buffer = sampleBuffer(ctx, samples, rate);
+      pool[index] = buffer;
+    }
+    this.playBuffer(buffer, level, route, pan, this.nextPlaybackRate(0.94, 1.07));
+  }
+
+  private playEffect(
+    name: ParkEffect,
+    level: number,
+    route: AudioNode,
+    pan?: number,
+    playbackRate = 1,
+  ): void {
     let buffer = this.effectBuffers.get(name);
     if (!buffer) {
       const ctx = this.context!;
       buffer = sampleBuffer(ctx, renderParkEffect(name, ctx.sampleRate));
       this.effectBuffers.set(name, buffer);
     }
-    this.playBuffer(buffer, level, route, pan);
+    this.playBuffer(buffer, level, route, pan, playbackRate);
   }
 
   private playUiCue(name: UiCue): void {
@@ -595,9 +701,16 @@ export class AudioEngine {
     this.playBuffer(buffer, UI_CUE_LEVELS[name], this.buses.sfx);
   }
 
-  private playBuffer(buffer: AudioBuffer, level: number, route: AudioNode, pan?: number): void {
+  private playBuffer(
+    buffer: AudioBuffer,
+    level: number,
+    route: AudioNode,
+    pan?: number,
+    playbackRate = 1,
+  ): void {
     const ctx = this.context!;
     const source = ctx.createBufferSource();
+    if (playbackRate !== 1 && source.playbackRate) source.playbackRate.value = playbackRate;
     const gain = ctx.createGain();
     const panner = pan === undefined ? undefined : ctx.createStereoPanner();
     if (panner) {

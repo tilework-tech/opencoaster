@@ -602,6 +602,11 @@ function steepDescent(track: VehicleTrack, segment: number): boolean {
   return 25 * fall * fall >= 9 * (dx * dx + dy * dy);
 }
 
+const BRAKE_HISS_SPEED = kmhToSpeedQ8(18);
+const STATION_BRAKE_HISS_SPEED = kmhToSpeedQ8(16);
+const BRAKE_AUDIO_FLAGS =
+  VehicleSegmentFlag.Brake | VehicleSegmentFlag.Block | VehicleSegmentFlag.HoldingBrake;
+
 function enterSegment(
   world: World,
   track: VehicleTrack,
@@ -611,6 +616,11 @@ function enterSegment(
 ): boolean {
   const cols = world.vehicles.cols;
   const flags = track.segmentFlags[segment];
+  const prevSegment = cols.lastSegment[slot];
+  const prevFlags =
+    prevSegment !== 0xffff && prevSegment < track.segmentFlags.length
+      ? track.segmentFlags[prevSegment]
+      : 0;
   if (
     track.crashable &&
     ((flags & VehicleSegmentFlag.Crest && speed > track.crestCrashSpeedQ8) ||
@@ -619,10 +629,11 @@ function enterSegment(
     cols.state[slot] = VehicleState.Crashed;
     return false;
   }
+  let enteredStationBraking = false;
   if (
     flags & VehicleSegmentFlag.Station &&
     track.loop &&
-    cols.lastSegment[slot] !== 0xffff &&
+    prevSegment !== 0xffff &&
     (cols.state[slot] === VehicleState.Running || cols.state[slot] === VehicleState.Testing)
   ) {
     if (cols.state[slot] === VehicleState.Testing) {
@@ -635,6 +646,7 @@ function enterSegment(
     } else {
       cols.completedCircuits[slot]++;
       cols.state[slot] = VehicleState.Arriving;
+      enteredStationBraking = speed >= STATION_BRAKE_HISS_SPEED;
     }
   }
   if (cols.state[slot] === VehicleState.Testing) {
@@ -646,14 +658,16 @@ function enterSegment(
       cols.inversionCount[slot] = Math.min(0xff, cols.inversionCount[slot] + 1);
     }
   }
+  const activeRun =
+    cols.state[slot] === VehicleState.Running || cols.state[slot] === VehicleState.Testing;
+  const point = segment * 3;
   if (cols.state[slot] === VehicleState.Running && cols.passengers[slot] > 0) {
     const inversion = (flags & VehicleSegmentFlag.Inversion) !== 0;
     const drop =
       speed >= DROP_SCREAM_SPEED &&
       steepDescent(track, segment) &&
-      !steepDescent(track, cols.lastSegment[slot]);
+      !steepDescent(track, prevSegment);
     if (inversion || drop) {
-      const point = segment * 3;
       world.audioEvents.push({
         id: ++world.audioEventSequence,
         type: inversion ? 'cheer' : 'scream',
@@ -665,14 +679,42 @@ function enterSegment(
     }
   }
   if (
-    cols.lastSegment[slot] !== 0xffff &&
+    activeRun &&
+    (flags & VehicleSegmentFlag.Launch) !== 0 &&
+    (prevFlags & VehicleSegmentFlag.Launch) === 0
+  ) {
+    world.audioEvents.push({
+      id: ++world.audioEventSequence,
+      type: 'launch',
+      x: track.points[point],
+      y: track.points[point + 1],
+      z: track.points[point + 2],
+      intensity: 95,
+    });
+  }
+  const enteredBrakeRun =
+    (activeRun || cols.state[slot] === VehicleState.Arriving) &&
+    (flags & BRAKE_AUDIO_FLAGS) !== 0 &&
+    (prevFlags & BRAKE_AUDIO_FLAGS) === 0 &&
+    speed >= BRAKE_HISS_SPEED;
+  if (enteredBrakeRun || enteredStationBraking) {
+    world.audioEvents.push({
+      id: ++world.audioEventSequence,
+      type: 'brake',
+      x: track.points[point],
+      y: track.points[point + 1],
+      z: track.points[point + 2],
+      intensity: Math.min(100, Math.max(55, Math.round((speed * 100) / kmhToSpeedQ8(65)))),
+    });
+  }
+  if (
+    prevSegment !== 0xffff &&
     speed > 0 &&
     (cols.state[slot] === VehicleState.Running ||
       cols.state[slot] === VehicleState.Testing ||
       cols.state[slot] === VehicleState.Arriving) &&
     track.splashSegments.includes(segment)
   ) {
-    const point = segment * 3;
     world.visualEvents.emit(
       world.tick,
       'splash',
@@ -680,6 +722,14 @@ function enterSegment(
       track.points[point + 1],
       track.points[point + 2],
     );
+    world.audioEvents.push({
+      id: ++world.audioEventSequence,
+      type: 'splash',
+      x: track.points[point],
+      y: track.points[point + 1],
+      z: track.points[point + 2],
+      intensity: Math.min(100, Math.max(60, Math.round((speed * 100) / kmhToSpeedQ8(50)))),
+    });
   }
   cols.lastSegment[slot] = segment;
   return true;

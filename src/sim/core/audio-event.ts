@@ -1,5 +1,11 @@
 /** Transient cues for presentation. They are emitted after successful actions or track crossings. */
 export type AudioEvent = { id: number } & (
   | { type: 'build' | 'place' | 'demolish' | 'register' }
-  | { type: 'scream' | 'cheer'; x: number; y: number; z: number; intensity?: number }
+  | {
+      type: 'scream' | 'cheer' | 'brake' | 'launch' | 'splash' | 'pop';
+      x: number;
+      y: number;
+      z: number;
+      intensity?: number;
+    }
 );

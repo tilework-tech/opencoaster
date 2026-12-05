@@ -4,7 +4,13 @@ import { kmhToSpeedQ8 } from '../sim/vehicles/speed-units';
 import { WeatherKind } from '../sim/weather/weather';
 import { isRidingGuestRow, SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
-import { renderChainLift, renderCrowdMurmur, renderRain, renderTrackRoar } from './synth';
+import {
+  renderChainLift,
+  renderCrowdMurmur,
+  renderRain,
+  renderSteelTrackRoar,
+  renderWoodTrackRoar,
+} from './synth';
 
 export interface AudioViewport {
   width: number;
@@ -51,18 +57,21 @@ export function crowdLevel(guests: number): number {
 interface TrainVoice {
   gain: AudioParam;
   pan: AudioParam;
+  playbackRate?: AudioParam;
 }
 
 const ROAR_START = kmhToSpeedQ8(28);
 const ROAR_FULL = kmhToSpeedQ8(95);
+const LIFT_BASE_SPEED = 1280;
 const CROWD_SAMPLES = 512;
 
-/** Four continuous voices, with the loudest train in each mode setting its level and pan. */
+/** Continuous park ambience and coaster track voices (chain lift, wooden roar, steel roar). */
 export class ParkSoundscape {
   private readonly crowd: AudioParam;
   private readonly rain: AudioParam;
   private readonly chain: TrainVoice;
-  private readonly roar: TrainVoice;
+  private readonly woodRoar: TrainVoice;
+  private readonly steelRoar: TrainVoice;
   private readonly position = new AudioProjection();
   private nextCrowdSample = 0;
   private nextThunder: number | null = null;
@@ -73,10 +82,11 @@ export class ParkSoundscape {
     sfx: AudioNode,
   ) {
     const rate = context.sampleRate;
-    this.crowd = this.loop(renderCrowdMurmur(rate), ambience);
-    this.rain = this.loop(renderRain(rate), ambience);
+    this.crowd = this.loop(renderCrowdMurmur(rate), ambience).gain;
+    this.rain = this.loop(renderRain(rate), ambience).gain;
     this.chain = this.trainVoice(renderChainLift(rate), sfx);
-    this.roar = this.trainVoice(renderTrackRoar(rate), sfx);
+    this.woodRoar = this.trainVoice(renderWoodTrackRoar(rate), sfx);
+    this.steelRoar = this.trainVoice(renderSteelTrackRoar(rate), sfx);
   }
 
   reset(): void {
@@ -86,7 +96,8 @@ export class ParkSoundscape {
     this.crowd.setTargetAtTime(0, now, 0.12);
     this.rain.setTargetAtTime(0, now, 0.12);
     this.chain.gain.setTargetAtTime(0, now, 0.08);
-    this.roar.gain.setTargetAtTime(0, now, 0.08);
+    this.woodRoar.gain.setTargetAtTime(0, now, 0.08);
+    this.steelRoar.gain.setTargetAtTime(0, now, 0.08);
   }
 
   update(
@@ -141,9 +152,13 @@ export class ParkSoundscape {
   ): void {
     let chain = 0;
     let chainPan = 0;
-    let roar = 0;
-    let roarPan = 0;
+    let chainSpeed = LIFT_BASE_SPEED;
+    let woodRoar = 0;
+    let woodPan = 0;
+    let steelRoar = 0;
+    let steelPan = 0;
     const { count, data } = snapshot.vehicles;
+    const styles = snapshot.vehicleAudioStyle;
     if (!paused) {
       for (let i = 0; i < count; i++) {
         const speed = snapshot.vehicleAudio?.[i] ?? 0;
@@ -155,29 +170,48 @@ export class ParkSoundscape {
           if (proximity > chain) {
             chain = proximity;
             chainPan = this.position.pan;
+            chainSpeed = -speed;
           }
         } else {
           const level = proximity * Math.min(1, (speed - ROAR_START) / (ROAR_FULL - ROAR_START));
-          if (level > roar) {
-            roar = level;
-            roarPan = this.position.pan;
+          const isWood = styles !== undefined && styles[i] === 1;
+          if (isWood) {
+            if (level > woodRoar) {
+              woodRoar = level;
+              woodPan = this.position.pan;
+            }
+          } else if (level > steelRoar) {
+            steelRoar = level;
+            steelPan = this.position.pan;
           }
         }
       }
     }
-    this.chain.gain.setTargetAtTime(0.3 * chain, now, 0.12);
-    this.roar.gain.setTargetAtTime(0.44 * roar, now, 0.15);
-    if (chain > 0) this.chain.pan.setTargetAtTime(chainPan, now, 0.1);
-    if (roar > 0) this.roar.pan.setTargetAtTime(roarPan, now, 0.1);
+    this.chain.gain.setTargetAtTime(0.32 * chain, now, chain > 0 ? 0.1 : 0.06);
+    this.woodRoar.gain.setTargetAtTime(0.46 * woodRoar, now, 0.14);
+    this.steelRoar.gain.setTargetAtTime(0.42 * steelRoar, now, 0.14);
+    if (chain > 0) {
+      this.chain.pan.setTargetAtTime(chainPan, now, 0.1);
+      if (this.chain.playbackRate) {
+        const rate = Math.max(0.82, Math.min(1.32, chainSpeed / LIFT_BASE_SPEED));
+        this.chain.playbackRate.setTargetAtTime(rate, now, 0.12);
+      }
+    }
+    if (woodRoar > 0) this.woodRoar.pan.setTargetAtTime(woodPan, now, 0.1);
+    if (steelRoar > 0) this.steelRoar.pan.setTargetAtTime(steelPan, now, 0.1);
   }
 
   private trainVoice(samples: Float32Array, route: AudioNode): TrainVoice {
     const panner = this.context.createStereoPanner();
     panner.connect(route);
-    return { gain: this.loop(samples, panner), pan: panner.pan };
+    const { gain, playbackRate } = this.loop(samples, panner);
+    return { gain, pan: panner.pan, playbackRate };
   }
 
-  private loop(samples: Float32Array, route: AudioNode): AudioParam {
+  private loop(
+    samples: Float32Array,
+    route: AudioNode,
+  ): { gain: AudioParam; playbackRate?: AudioParam } {
     const gain = this.context.createGain();
     gain.gain.value = 0;
     gain.connect(route);
@@ -186,6 +220,6 @@ export class ParkSoundscape {
     source.loop = true;
     source.connect(gain);
     source.start();
-    return gain.gain;
+    return { gain: gain.gain, playbackRate: source.playbackRate };
   }
 }

@@ -81,6 +81,7 @@ import {
   guestOverlaySprites,
   guestSpriteName,
   forEachReleasedBalloon,
+  releasedBalloonSprite,
   staffRowSpriteKey,
   walkingFrame,
 } from './people-art';
@@ -913,6 +914,9 @@ export class WebGL2Renderer implements Renderer {
   private dpr = 1;
   private nightPass: WebGLNightPass | null = null;
   private readonly parkEffects = new ParkEffects();
+  private readonly poppedBalloons = new Set<number>();
+  private lastBalloonEpoch = 0;
+  private lastBalloonTick = -1;
   private readonly lampLights = new ParkLightBuffer();
   private readonly groundShadows = new GroundShadows();
   private readonly shadowCorners = new Float32Array(4);
@@ -930,6 +934,15 @@ export class WebGL2Renderer implements Renderer {
 
   get visibleSpriteCount(): number {
     return this.visibleCount;
+  }
+
+  popBalloon(id: number, color: number, x: number, y: number, z: number): void {
+    this.poppedBalloons.add(id);
+    this.parkEffects.addBalloonPop(x, y, z, color, performance.now());
+  }
+
+  isBalloonPopped(id: number): boolean {
+    return this.poppedBalloons.has(id);
   }
 
   objectTargets(
@@ -1340,8 +1353,16 @@ export class WebGL2Renderer implements Renderer {
       this.appendStaff(snapshot.staff, snapshot.tick, map, camera, viewportWidth, viewportHeight);
       this.appendAnimals(snapshot, map, camera, viewportWidth, viewportHeight);
       this.appendGuests(snapshot, map, camera, viewportWidth, viewportHeight);
-      if (!idMode && snapshot.releasedBalloons?.count) {
-        this.appendReleasedBalloons(snapshot, map, camera, viewportWidth, viewportHeight);
+      if (!idMode) {
+        const epoch = snapshot.visualEpoch ?? 0;
+        if (epoch !== this.lastBalloonEpoch || snapshot.tick < this.lastBalloonTick) {
+          this.poppedBalloons.clear();
+        }
+        this.lastBalloonEpoch = epoch;
+        this.lastBalloonTick = snapshot.tick;
+        if (snapshot.releasedBalloons?.count) {
+          this.appendReleasedBalloons(snapshot, map, camera, viewportWidth, viewportHeight);
+        }
       }
     }
     if (!idMode)
@@ -3293,17 +3314,21 @@ export class WebGL2Renderer implements Renderer {
     viewportWidth: number,
     viewportHeight: number,
   ): void {
-    const entry = spritePages.resolve('people/carried');
-    const frame = entry?.frames[0];
-    if (!entry || !frame) return;
-    const pixelScale = entry.pixelScale ?? 1;
-    const logicalWidth = frame.width / pixelScale;
-    const logicalHeight = frame.height / pixelScale;
+    const fallbackEntry = spritePages.resolve('people/carried');
     forEachReleasedBalloon(
       snapshot.releasedBalloons,
       snapshot.tick,
       this.reducedMotion?.matches ?? false,
-      (x, y, z) => {
+      (x, y, z, _id, color) => {
+        const spriteKey = releasedBalloonSprite(color);
+        const sheetName = spriteKey.split('#')[0]!;
+        const resolved = spritePages.resolve(sheetName);
+        const entry = resolved ?? fallbackEntry;
+        const frame = entry?.frames[0];
+        if (!entry || !frame) return;
+        const pixelScale = entry.pixelScale ?? 1;
+        const logicalWidth = frame.width / pixelScale;
+        const logicalHeight = frame.height / pixelScale;
         project(x, y, z, map.width, map.height, camera.rotation, this.projected);
         if (
           !inViewport(
@@ -3323,10 +3348,11 @@ export class WebGL2Renderer implements Renderer {
           z,
           logicalWidth,
           logicalHeight,
-          RELEASED_BALLOON_SPRITE,
+          resolved ? spriteKey : RELEASED_BALLOON_SPRITE,
           anchorKey(map, camera.rotation, x, y, z),
         );
       },
+      this.poppedBalloons,
     );
   }
 

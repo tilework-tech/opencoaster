@@ -50,6 +50,7 @@ import type { SceneryBrush, SceneryBrushSize } from '../../sim/map/scenery-brush
 import { SceneryStroke } from './scenery-brush';
 import type { SceneryBrushSettings } from './scenery-brush';
 import { zooView } from '../../ui/zoo-data';
+import { pickReleasedBalloon } from '../../render/people-art';
 
 type MovingPerson = { person: 'guest' | 'staff'; id: number; sprite?: ObjectPickTarget };
 
@@ -107,6 +108,8 @@ export interface ToolControllerDependencies {
   mazeRideId: () => number | null;
   /** Active Maze Construction mode ('build' | 'fill' | 'bulldoze'). */
   mazeMode: () => MazeToolMode;
+  /** Fired immediately when the player clicks and pops a floating balloon. */
+  onBalloonPop?: (pan: number, info: { id: number; color: number; count: number }) => void;
 }
 
 export function createToolController(deps: ToolControllerDependencies) {
@@ -131,6 +134,9 @@ export function createToolController(deps: ToolControllerDependencies) {
   let removeBarrierDrag = false;
   let dropMarker: HTMLDivElement | null = null;
   let dropShadow: HTMLDivElement | null = null;
+  let balloonHovering = false;
+  let balloonsPopped = 0;
+  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const handlerDeps = {
     sim: deps.sim,
     gameUi: deps.gameUi,
@@ -255,6 +261,20 @@ export function createToolController(deps: ToolControllerDependencies) {
     deps.gameUi.setToolStatus(`Path removal requested at ${tile.x}, ${tile.y}.`);
   }
 
+  function pickBalloonAt(clientX: number, clientY: number) {
+    const rect = deps.canvas.getBoundingClientRect();
+    return pickReleasedBalloon(
+      deps.sim.latest,
+      deps.sim.map,
+      deps.camera,
+      { width: rect.width, height: rect.height },
+      clientX - rect.left,
+      clientY - rect.top,
+      reducedMotion?.matches ?? false,
+      (id) => deps.renderer.isBalloonPopped(id),
+    );
+  }
+
   function pickedObject(clientX: number, clientY: number): ObjectPickTarget | null {
     const rect = deps.canvas.getBoundingClientRect();
     return deps.renderer.pickObject(
@@ -282,6 +302,16 @@ export function createToolController(deps: ToolControllerDependencies) {
       }
       updatePersonMoveVisual(clientX, clientY);
       return;
+    }
+    if (pickBalloonAt(clientX, clientY)) {
+      clearObjectHover();
+      deps.canvas.style.cursor = 'pointer';
+      balloonHovering = true;
+      return;
+    }
+    if (balloonHovering) {
+      deps.canvas.style.cursor = '';
+      balloonHovering = false;
     }
     if (deps.selectedTool() !== 'select') {
       clearObjectHover();
@@ -329,6 +359,10 @@ export function createToolController(deps: ToolControllerDependencies) {
   function clearObjectHover(): void {
     if (hoverOutline) hoverOutline.style.display = 'none';
     hoveredTargetKey = '';
+    if (balloonHovering) {
+      deps.canvas.style.cursor = '';
+      balloonHovering = false;
+    }
     if (hoveredObjectName !== null) {
       deps.gameUi.setToolStatus('');
       hoveredObjectName = null;
@@ -812,6 +846,20 @@ export function createToolController(deps: ToolControllerDependencies) {
     const localY = clientY - rect.top;
     const map = deps.sim.map;
     if (!map) return;
+    if (!movingPerson && !forceSelect) {
+      const balloon = pickBalloonAt(clientX, clientY);
+      if (balloon) {
+        deps.renderer.popBalloon(balloon.id, balloon.color, balloon.x, balloon.y, balloon.z);
+        const pan = Math.max(
+          -1,
+          Math.min(1, (balloon.screenX - rect.width / 2) / Math.max(1, rect.width / 2)),
+        );
+        balloonsPopped++;
+        deps.onBalloonPop?.(pan, { id: balloon.id, color: balloon.color, count: balloonsPopped });
+        clearObjectHover();
+        return;
+      }
+    }
     const selectedTool = deps.selectedTool();
     const tile = pickTile(localX, localY, map, deps.camera, {
       width: rect.width,
@@ -1074,6 +1122,7 @@ export function createToolController(deps: ToolControllerDependencies) {
     if (deps.selectedTool() !== 'select' || !deps.sim.latest) return false;
     if (!deps.sim.map) return false;
     if (movingPerson) return true;
+    if (pickBalloonAt(clientX, clientY)) return false;
     const target = pickedObject(clientX, clientY);
     if (target?.kind === 'guest' && target.personId !== undefined) {
       const snapshot = deps.sim.latest;

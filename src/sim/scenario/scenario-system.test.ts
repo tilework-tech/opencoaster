@@ -8,7 +8,8 @@ import { RideState } from '../rides/ride-store';
 import { RideType } from '../rides/ride-types';
 import { meetsObjective } from './scenario-system';
 import { addSpawnAtCorner } from '../integration/fixtures';
-import { spawnGuest } from '../guests/guest-store';
+import { spawnGuest, Souvenir } from '../guests/guest-store';
+import { BALLOON_RELEASE_CAPACITY, BALLOON_RELEASE_STRIDE } from '../guests/balloon-releases';
 import { Climate, DEFAULT_CLIMATE } from '../weather/weather';
 
 function def(objective: ScenarioObjective): ScenarioDef {
@@ -237,5 +238,31 @@ describe('scenario objectives', () => {
     expect(s.world.scenario.status).toBe(ScenarioStatus.Active);
     s.step();
     expect(s.world.scenario.status).toBe(ScenarioStatus.Lost);
+  });
+
+  it('releases a colorful wave of balloons from happy balloon-carrying guests on victory', () => {
+    const s = new Simulation({ seed: 1, width: 16, height: 16 });
+    addSpawnAtCorner(s.world);
+    applyScenario(
+      s.world,
+      def({ kind: ObjectiveKind.Guests, target: 3, rating: 0, categoryMask: 0, byTick: 8 }),
+    );
+    const g = s.world.guests.cols;
+    for (let i = 0; i < 4; i++) {
+      expect(spawnGuest(s.world)).toBe(true);
+      const slot = s.world.guests.count - 1;
+      g.happiness[slot] = g.happinessTarget[slot] = i < 3 ? 230 : 90;
+      g.souvenirs[slot] = Souvenir.Balloon;
+      g.tint[slot] = i + 1;
+    }
+    for (let i = 0; i < 10; i++) s.step();
+    expect(s.world.scenario.status).toBe(ScenarioStatus.Won);
+    const out = new Int32Array(BALLOON_RELEASE_CAPACITY * BALLOON_RELEASE_STRIDE);
+    const count = s.world.balloonReleases.writeActive(s.world.tick, out);
+    expect(count).toBe(3);
+    const colors = Array.from({ length: count }, (_, idx) => out[idx * BALLOON_RELEASE_STRIDE + 5]);
+    expect(new Set(colors)).toEqual(new Set([1, 2, 3]));
+    // Unhappy guest keeps their balloon
+    expect(g.souvenirs[3] & Souvenir.Balloon).not.toBe(0);
   });
 });

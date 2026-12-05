@@ -8,6 +8,7 @@ import { createCoaster, buildCircuit, flatOwnedSim } from '../sim/rides/coaster-
 import { FeedbackDomain } from '../sim/core/feedback';
 import { RidePhase, RideState } from '../sim/rides/ride-store';
 import { GuestState, Souvenir } from '../sim/guests/guest-store';
+import { BALLOON_RELEASE_TICKS } from '../sim/guests/balloon-releases';
 import { WeatherKind } from '../sim/weather/weather';
 import { guestSystem } from '../sim/guests/guest-system';
 import { deserialize, serialize } from '../save/save';
@@ -77,6 +78,7 @@ describe('render snapshot', () => {
     g.state[slot] = GuestState.Leaving;
     g.happiness[slot] = g.happinessTarget[slot] = 240;
     g.souvenirs[slot] = Souvenir.Balloon;
+    g.tint[slot] = 5;
     const position = [g.x[slot], g.y[slot], g.z[slot]];
     const savedPark = serialize(world);
     const snapshot = createSnapshot({ guests: 1, staff: 0, vehicles: 0, litter: 0 });
@@ -89,16 +91,20 @@ describe('render snapshot', () => {
     writeSnapshot(world, snapshot);
     expect(snapshot.releasedBalloons?.count).toBe(1);
     expect(Array.from(snapshot.releasedBalloons.data.subarray(0, 3))).toEqual(position);
+    expect(snapshot.releasedBalloons.data[4]).toBeGreaterThan(0);
+    expect(snapshot.releasedBalloons.data[5]).toBe(5);
     expect(snapshotBuffers(snapshot)).toContain(snapshot.releasedBalloons.data.buffer);
 
-    world.tick += TICK_RATE;
+    // Still floating at 4 seconds (extended 11-second float window)
+    world.tick += TICK_RATE * 4;
     writeSnapshot(world, snapshot);
     expect(snapshot.releasedBalloons.count).toBe(1);
     const restored = deserialize(serialize(world));
     writeSnapshot(restored, snapshot);
     expect(snapshot.releasedBalloons.count).toBe(0);
 
-    world.tick += TICK_RATE * 4;
+    // Expires once BALLOON_RELEASE_TICKS elapses
+    world.tick += BALLOON_RELEASE_TICKS;
     writeSnapshot(world, snapshot);
     expect(snapshot.releasedBalloons.count).toBe(0);
     const loadedGuest = deserialize(savedPark);
@@ -106,6 +112,23 @@ describe('render snapshot', () => {
     expect(snapshot.guests.count).toBe(1);
     expect(snapshot.releasedBalloons.count).toBe(0);
     expect(loadedGuest.guests.cols.souvenirs[0]).toBe(Souvenir.Balloon);
+  });
+
+  it('omits popped balloons from active snapshots while keeping siblings alive', () => {
+    const world = flatWorld();
+    const id1 = world.balloonReleases.add(100, 100, 0, 10, 2);
+    const id2 = world.balloonReleases.add(200, 200, 0, 12, 6);
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0 });
+    world.tick = 20;
+    writeSnapshot(world, snapshot);
+    expect(snapshot.releasedBalloons.count).toBe(2);
+
+    expect(world.balloonReleases.pop(id2)).toBe(true);
+    expect(world.balloonReleases.pop(id2)).toBe(false);
+    writeSnapshot(world, snapshot);
+    expect(snapshot.releasedBalloons.count).toBe(1);
+    expect(snapshot.releasedBalloons.data[4]).toBe(id1);
+    expect(snapshot.releasedBalloons.data[5]).toBe(2);
   });
 
   it('keeps only a bounded set of recent releases when many guests reach the exit together', () => {
@@ -237,12 +260,15 @@ describe('render snapshot', () => {
     world.vehicles.cols.lastSegment[slot] = 0;
     writeSnapshot(world, snapshot);
     expect(snapshot.vehicleAudio[0]).toBe(-speed);
+    expect(snapshot.vehicleAudioStyle?.[0]).toBe(1);
     world.vehicles.cols.lastSegment[slot] = 1;
     writeSnapshot(world, snapshot);
     expect(snapshot.vehicleAudio[0]).toBe(speed);
+    expect(snapshot.vehicleAudioStyle?.[0]).toBe(1);
     world.vehicles.cols.state[slot] = VehicleState.Waiting;
     writeSnapshot(world, snapshot);
     expect(snapshot.vehicleAudio[0]).toBe(0);
+    expect(snapshot.vehicleAudioStyle?.[0]).toBe(0);
   });
 
   it('publishes each worker activity total and hire tick by staff slot', () => {

@@ -102,6 +102,7 @@ import {
   guestOverlaySprites,
   guestSpriteName,
   forEachReleasedBalloon,
+  releasedBalloonSprite,
   staffRowSpriteKey,
   walkingFrame,
 } from './people-art';
@@ -165,6 +166,9 @@ export class Canvas2DRenderer implements Renderer {
   private dpr = 1;
   private readonly nightPass = new CanvasNightPass();
   private readonly parkEffects = new ParkEffects();
+  private readonly poppedBalloons = new Set<number>();
+  private lastBalloonEpoch = 0;
+  private lastBalloonTick = -1;
   private readonly groundShadows = new GroundShadows();
   private readonly terrainBlend = new CanvasTerrainBlend();
   private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -409,8 +413,16 @@ export class Canvas2DRenderer implements Renderer {
       this.drawRides(ctx, snapshot, map, cam);
       this.appendAnimals(ctx, snapshot, map, cam);
       this.drawGuests(ctx, snapshot, map, cam);
-      if (!this.recordIds && snapshot.releasedBalloons?.count)
-        this.drawReleasedBalloons(ctx, snapshot.releasedBalloons, snapshot.tick, map, cam);
+      if (!this.recordIds) {
+        const epoch = snapshot.visualEpoch ?? 0;
+        if (epoch !== this.lastBalloonEpoch || snapshot.tick < this.lastBalloonTick) {
+          this.poppedBalloons.clear();
+        }
+        this.lastBalloonEpoch = epoch;
+        this.lastBalloonTick = snapshot.tick;
+        if (snapshot.releasedBalloons?.count)
+          this.drawReleasedBalloons(ctx, snapshot.releasedBalloons, snapshot.tick, map, cam);
+      }
     }
     this.drawOrder.sort((a, b) => a.depth - b.depth || a.order - b.order);
     for (const item of this.drawOrder) if (item.ground) item.draw();
@@ -2222,6 +2234,15 @@ export class Canvas2DRenderer implements Renderer {
     }
   }
 
+  popBalloon(id: number, color: number, x: number, y: number, z: number): void {
+    this.poppedBalloons.add(id);
+    this.parkEffects.addBalloonPop(x, y, z, color, performance.now());
+  }
+
+  isBalloonPopped(id: number): boolean {
+    return this.poppedBalloons.has(id);
+  }
+
   private drawReleasedBalloons(
     ctx: CanvasRenderingContext2D,
     layer: SnapshotLayer,
@@ -2232,14 +2253,24 @@ export class Canvas2DRenderer implements Renderer {
     const atlas = this.atlas;
     if (!atlas) return;
     const t = this.tmp;
-    forEachReleasedBalloon(layer, tick, this.reducedMotion?.matches ?? false, (x, y, z) => {
-      this.enqueue(map, cam, x, y, z, () => {
-        this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
-        if (!this.isVisible(t[0]!, t[1]!, cam, GUEST_BOX.height)) return;
-        if (drawAnchoredSprite(ctx, atlas, RELEASED_BALLOON_SPRITE, t[0]!, t[1]!))
-          this.visibleCount++;
-      });
-    });
+    forEachReleasedBalloon(
+      layer,
+      tick,
+      this.reducedMotion?.matches ?? false,
+      (x, y, z, _id, color) => {
+        this.enqueue(map, cam, x, y, z, () => {
+          this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
+          if (!this.isVisible(t[0]!, t[1]!, cam, GUEST_BOX.height)) return;
+          const spriteKey = releasedBalloonSprite(color);
+          if (
+            drawAnchoredSprite(ctx, atlas, spriteKey, t[0]!, t[1]!) ||
+            drawAnchoredSprite(ctx, atlas, RELEASED_BALLOON_SPRITE, t[0]!, t[1]!)
+          )
+            this.visibleCount++;
+        });
+      },
+      this.poppedBalloons,
+    );
   }
 
   private drawStaff(

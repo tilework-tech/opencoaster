@@ -95,6 +95,34 @@ describe('vehicle simulation', () => {
     expect(occupied.audioEvents.map(({ type }) => type)).toEqual(['scream', 'cheer']);
     expect(occupied.audioEvents.at(-1)).toMatchObject({ x: 256, y: 0, z: 32 });
   });
+
+  it('emits positioned launch, brake and water splash audio events on track crossings', () => {
+    const route = createVehicleTrack({
+      rideId: 0,
+      points: Int32Array.of(0, 0, 64, 256, 0, 64, 512, 0, 64, 768, 0, 64, 1024, 0, 64),
+      segmentFlags: Uint16Array.of(VehicleSegmentFlag.Launch, 0, VehicleSegmentFlag.Brake, 0),
+      splashSegments: [3],
+    });
+    const w = world();
+    const slot = spawnTrain(w, {
+      rideId: 0,
+      speed: kmhToSpeedQ8(45),
+      state: VehicleState.Running,
+    });
+    const routes = registry(route);
+    stepVehicles(w, routes);
+    expect(w.audioEvents.some((e) => e.type === 'launch')).toBe(true);
+
+    w.vehicles.cols.trackPos[slot] = route.cumulativeLengthsQ8[2];
+    w.vehicles.cols.speed[slot] = kmhToSpeedQ8(45);
+    stepVehicles(w, routes);
+    expect(w.audioEvents.some((e) => e.type === 'brake')).toBe(true);
+
+    w.vehicles.cols.trackPos[slot] = route.cumulativeLengthsQ8[3];
+    w.vehicles.cols.speed[slot] = kmhToSpeedQ8(35);
+    stepVehicles(w, routes);
+    expect(w.audioEvents.some((e) => e.type === 'splash')).toBe(true);
+  });
   it('accelerates downhill and loses speed while climbing', () => {
     const downhillWorld = world();
     const downhill = registry(track(0, [0, 0, 0, 256, 0, -128]));
