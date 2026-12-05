@@ -3,10 +3,15 @@ import { LandMaterial, PathRailing, PathStyle, TerrainEdgeStyle } from '../sim/m
 import { OWNED } from '../sim/map/tile-map';
 import { SceneryItem } from '../sim/map/scenery';
 import { Simulation } from '../sim/core/simulation';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBenchScenario } from '../../bench/scenario';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { PlayerRequests, readCommand, readInput } from './commands';
+import { MULTIPLAYER_BUILD, MULTIPLAYER_PROTOCOL } from './connection';
+import { BASE_VIEW_MS, MultiplayerRoom } from './room';
+import type { RoomSignalingLike } from './room';
+import type { SignalEnvelope, SignalingOptions } from './signaling';
+import type { SimClient } from '../worker/sim-client';
 import { captureView, diffView, Replica } from './view';
 import { FrameReceiver, frameUpdate } from './frames';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
@@ -268,5 +273,220 @@ describe('park replication', () => {
     );
     expect(baselineBytes).toBeLessThan(250_000);
     expect(bitsPerSecond).toBeLessThan(1_000_000);
+  });
+});
+
+describe('worker-driven host sync and room-code signaling state machine', () => {
+  class FakeDataChannel {
+    readyState: RTCDataChannelState = 'open';
+    binaryType: BinaryType = 'arraybuffer';
+    bufferedAmount = 0;
+    bufferedAmountLowThreshold = 0;
+    onopen: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    onbufferedamountlow: (() => void) | null = null;
+    sent: unknown[] = [];
+    constructor(public readonly label: string) {}
+    send(data: unknown): void {
+      this.sent.push(data);
+    }
+    close(): void {
+      this.readyState = 'closed';
+    }
+  }
+
+  class FakePeerConnection {
+    connectionState: RTCPeerConnectionState = 'connected';
+    sctp = { maxMessageSize: 16 * 1024 };
+    onconnectionstatechange: (() => void) | null = null;
+    ondatachannel: ((event: { channel: FakeDataChannel }) => void) | null = null;
+    remoteDesc: RTCSessionDescriptionInit | null = null;
+    channel: FakeDataChannel | null = null;
+    createDataChannel(label: string): FakeDataChannel {
+      this.channel = new FakeDataChannel(label);
+      return this.channel;
+    }
+    async setRemoteDescription(desc: RTCSessionDescriptionInit): Promise<void> {
+      this.remoteDesc = desc;
+    }
+    close(): void {
+      this.connectionState = 'closed';
+    }
+  }
+
+  it('drives 15-20 Hz host peer sync directly from worker snapshots and handles multi-guest room-code signaling', async () => {
+    const bus = new Map<string, (env: SignalEnvelope) => void>();
+    const sentSignals: SignalEnvelope[] = [];
+    const createSignaling = (opts: SignalingOptions): RoomSignalingLike => {
+      bus.set(`${opts.room}:${opts.localId}`, opts.onEnvelope);
+      return {
+        status: () => ({ onlineRelays: 3, totalRelays: 3, localReady: true }),
+        send(to, payload) {
+          const env: SignalEnvelope = {
+            v: 1,
+            id: crypto.randomUUID(),
+            room: opts.room,
+            from: opts.localId,
+            to,
+            ts: Date.now(),
+            payload,
+          };
+          sentSignals.push(env);
+          bus.get(`${opts.room}:${to}`)?.(env);
+          return env;
+        },
+        close() {
+          bus.delete(`${opts.room}:${opts.localId}`);
+        },
+      };
+    };
+
+    const sim = new Simulation({ seed: 1, width: 16, height: 16 });
+    sim.world.map.fillFlat(4);
+    const snap = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, mapTiles: 256 });
+    writeSnapshot(sim.world, snap);
+    snap.revision = 1;
+    const mapMsg: MapMessage = {
+      type: 'map',
+      ...extractMapData(sim.world.map),
+      entranceX: 0,
+      entranceY: 0,
+    };
+
+    const fakeSim = {
+      map: mapMsg,
+      latest: snap,
+      isRemote: false,
+      remoteUpdateHz: 0,
+      onSnapshot: null as ((s: typeof snap) => void) | null,
+      setSharedPark: vi.fn(),
+      enterRemote: vi.fn(),
+      leaveRemote: vi.fn(),
+      receiveRemoteView: vi.fn(),
+      receiveRemoteFeedback: vi.fn(),
+      receiveRemotePreview: vi.fn(),
+      commandFromPeer: vi.fn(),
+      previewFromPeer: vi.fn(),
+    } as unknown as SimClient;
+
+    const pcs: FakePeerConnection[] = [];
+    const room = new MultiplayerRoom({
+      sim: fakeSim,
+      game: () => ({ name: 'Test Park', paused: false }),
+      enter: () => undefined,
+      exit: () => undefined,
+      statusChanged: () => undefined,
+      setGuestPause: () => undefined,
+      notify: () => undefined,
+      createSignaling,
+      createConnection: () => {
+        const pc = new FakePeerConnection();
+        pcs.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+      gatherSdp: async (_pc, type) =>
+        `v=0\r\na=candidate:1 1 udp 1 127.0.0.1 9999 typ host\r\n(${type})`,
+    });
+
+    const nowSpy = vi.spyOn(performance, 'now');
+    let now = 1_000;
+    nowSpy.mockImplementation(() => now);
+
+    room.host();
+    const code = room.roomCode!;
+    expect(code).toHaveLength(6);
+    expect(fakeSim.onSnapshot).not.toBeNull();
+
+    // Build mismatch gets an immediate error reply without consuming a player slot.
+    const mismatchReplies: SignalEnvelope[] = [];
+    bus.set(`${code}:bad-guest`, (env) => mismatchReplies.push(env));
+    bus.get(`${code}:host`)?.({
+      v: 1,
+      id: 'hello-bad',
+      room: code,
+      from: 'bad-guest',
+      to: 'host',
+      ts: Date.now(),
+      payload: { kind: 'hello', protocol: MULTIPLAYER_PROTOCOL, build: 'wrong-build' },
+    });
+    expect(mismatchReplies[0]?.payload).toMatchObject({ kind: 'error', reason: 'build-mismatch' });
+    expect(room.players).toHaveLength(1);
+
+    // Three guests can join the SAME room code; a 4th gets room-full.
+    for (let g = 1; g <= 3; g++) {
+      const guestId = `guest-${g}`;
+      let offer: SignalEnvelope | undefined;
+      bus.set(`${code}:${guestId}`, (env) => {
+        offer = env;
+      });
+      bus.get(`${code}:host`)?.({
+        v: 1,
+        id: `hello-${g}`,
+        room: code,
+        from: guestId,
+        to: 'host',
+        ts: Date.now(),
+        payload: { kind: 'hello', protocol: MULTIPLAYER_PROTOCOL, build: MULTIPLAYER_BUILD },
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(offer?.payload.kind).toBe('offer');
+      if (offer?.payload.kind === 'offer') {
+        bus.get(`${code}:host`)?.({
+          v: 1,
+          id: `answer-${g}`,
+          room: code,
+          from: guestId,
+          to: 'host',
+          ts: Date.now(),
+          payload: {
+            kind: 'answer',
+            protocol: MULTIPLAYER_PROTOCOL,
+            build: MULTIPLAYER_BUILD,
+            ticket: offer.payload.ticket,
+            sdp: 'v=0\r\na=candidate:1 1 udp 1 127.0.0.1 8888 typ host\r\n',
+          },
+        });
+      }
+    }
+    expect(room.players).toHaveLength(4);
+    expect(room.canInvite).toBe(false);
+
+    const overflowReplies: SignalEnvelope[] = [];
+    bus.set(`${code}:guest-4`, (env) => overflowReplies.push(env));
+    bus.get(`${code}:host`)?.({
+      v: 1,
+      id: 'hello-4',
+      room: code,
+      from: 'guest-4',
+      to: 'host',
+      ts: Date.now(),
+      payload: { kind: 'hello', protocol: MULTIPLAYER_PROTOCOL, build: MULTIPLAYER_BUILD },
+    });
+    expect(overflowReplies[0]?.payload).toMatchObject({ kind: 'error', reason: 'room-full' });
+
+    // Simulate worker snapshots arriving every 20ms (without relying on setInterval!)
+    // and confirm peer 0 receives binary frames at ~18 Hz (BASE_VIEW_MS = 55ms).
+    const peerChannel = pcs[0]!.channel!;
+    peerChannel.onopen?.();
+    await new Promise((r) => setTimeout(r, 20));
+    const initialBinaryCount = peerChannel.sent.filter((m) => m instanceof ArrayBuffer).length;
+    expect(initialBinaryCount).toBeGreaterThan(0);
+
+    let binaryBatches = 0;
+    for (let step = 1; step <= 10; step++) {
+      now += BASE_VIEW_MS + 2;
+      snap.revision++;
+      snap.tick += 2;
+      const beforeCount = peerChannel.sent.filter((m) => m instanceof ArrayBuffer).length;
+      fakeSim.onSnapshot?.(snap);
+      await new Promise((r) => setTimeout(r, 15));
+      const afterCount = peerChannel.sent.filter((m) => m instanceof ArrayBuffer).length;
+      if (afterCount > beforeCount) binaryBatches++;
+    }
+    expect(binaryBatches).toBeGreaterThanOrEqual(8);
+
+    room.leave();
+    nowSpy.mockRestore();
   });
 });

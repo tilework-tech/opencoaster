@@ -1,12 +1,12 @@
 import { record } from './commands';
 
-const PROTOCOL = 1;
-const BUILD: string = import.meta.env.VITE_MULTIPLAYER_BUILD;
+export const MULTIPLAYER_PROTOCOL = 1;
+export const MULTIPLAYER_BUILD: string = import.meta.env.VITE_MULTIPLAYER_BUILD ?? 'dev';
 export const CHANNEL_LABEL = 'opencoaster-park-v1';
-const GATHER_MS = 5_000;
+const GATHER_MS = 4_000;
 const MAX_CODE = 65_536;
 
-interface Signal {
+export interface Signal {
   type: 'offer' | 'answer';
   sdp: string;
   ticket: string;
@@ -19,7 +19,9 @@ export function newConnection(): RTCPeerConnection {
 }
 
 export function signalCode(signal: Signal): string {
-  return btoa(JSON.stringify({ protocol: PROTOCOL, build: BUILD, ...signal }));
+  return btoa(
+    JSON.stringify({ protocol: MULTIPLAYER_PROTOCOL, build: MULTIPLAYER_BUILD, ...signal }),
+  );
 }
 
 export function readSignal(code: string, expected: Signal['type']): Signal {
@@ -40,7 +42,7 @@ export function readSignal(code: string, expected: Signal['type']): Signal {
   ) {
     throw new Error(`That is not an OpenCoaster ${expected} code.`);
   }
-  if (value.protocol !== PROTOCOL || value.build !== BUILD) {
+  if (value.protocol !== MULTIPLAYER_PROTOCOL || value.build !== MULTIPLAYER_BUILD) {
     throw new Error(
       'The two games use different builds. Reload both pages and generate a new invite.',
     );
@@ -48,11 +50,7 @@ export function readSignal(code: string, expected: Signal['type']): Signal {
   return { type: expected, sdp: value.sdp, ticket: value.ticket };
 }
 
-export async function localSignal(
-  pc: RTCPeerConnection,
-  type: Signal['type'],
-  ticket: string,
-): Promise<string> {
+export async function gatherLocalSdp(pc: RTCPeerConnection, type: Signal['type']): Promise<string> {
   await pc.setLocalDescription(type === 'offer' ? await pc.createOffer() : await pc.createAnswer());
   await new Promise<void>((resolve) => {
     const finish = () => {
@@ -73,6 +71,15 @@ export async function localSignal(
   if (!sdp?.includes('a=candidate:') || pc.signalingState === 'closed') {
     throw new Error('No network route was found. Generate a fresh code and try again.');
   }
+  return sdp;
+}
+
+export async function localSignal(
+  pc: RTCPeerConnection,
+  type: Signal['type'],
+  ticket: string,
+): Promise<string> {
+  const sdp = await gatherLocalSdp(pc, type);
   const code = signalCode({ type, ticket, sdp });
   if (code.length > MAX_CODE) throw new Error('The connection code exceeds the size limit.');
   return code;

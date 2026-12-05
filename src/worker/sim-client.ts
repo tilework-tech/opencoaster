@@ -22,6 +22,7 @@ import type { LandEdit, LandPlan } from '../sim/map/land-tool';
 import type { AreaEdit, AreaPlan } from '../sim/map/area-tools';
 import { snapshotBuffers } from './snapshot';
 import type { Snapshot } from './snapshot';
+import { SnapshotInterpolator } from '../multiplayer/interpolator';
 
 interface PendingRequest {
   kind: 'save' | 'load';
@@ -45,6 +46,8 @@ export class SimClient {
   private sharing = false;
   private remoteInput: ((message: GameInput) => void) | null = null;
   private remoteFeedback: Snapshot['feedback'] = createFeedback();
+  private readonly interpolator = new SnapshotInterpolator();
+  private readonly remoteUpdateTimes: number[] = [];
   private visualEpoch = 0;
   private recentAudio: { event: AudioEvent; receivedAt: number }[] = [];
   private lastAudioId = 0;
@@ -65,6 +68,8 @@ export class SimClient {
   private readonly areaEdits = new Map<number, AreaEdit>();
   /** Called for every published map; `newGame` is true only for the map of a started or loaded game. */
   onMap: ((m: MapMessage, newGame: boolean) => void) | null = null;
+  /** Called immediately when the local simulation worker publishes a snapshot (not throttled in background tabs). */
+  onSnapshot: ((snapshot: Snapshot) => void) | null = null;
   loadWarnings: string[] = [];
 
   constructor() {
@@ -140,6 +145,7 @@ export class SimClient {
         this.retainAudioEvents(msg.snapshot);
         msg.snapshot.visualEpoch = this.visualEpoch;
         this.latest = msg.snapshot;
+        this.onSnapshot?.(msg.snapshot);
         break;
       case 'landPreview': {
         const edit = this.previewEdits.get(msg.id);
@@ -233,6 +239,8 @@ export class SimClient {
     this.recycleLatest();
     this.resetPresentationEvents();
     this.resetPreviews();
+    this.interpolator.reset();
+    this.remoteUpdateTimes.length = 0;
     this.send({ type: 'setPaused', paused: true });
     this.remoteInput = input;
     this.rideCreation = null;
@@ -244,11 +252,36 @@ export class SimClient {
   leaveRemote(): void {
     this.resetPreviews();
     this.resetPresentationEvents();
+    this.interpolator.reset();
+    this.remoteUpdateTimes.length = 0;
     this.latest = null;
     this.map = null;
     this.stats = null;
     this.remoteInput = null;
     this.rideCreation = null;
+  }
+
+  /**
+   * Advances client-side entity interpolation in-place for the current animation frame.
+   * Zero allocations; no-op when running a local park.
+   */
+  advanceRemote(now = performance.now()): void {
+    if (!this.remoteInput) return;
+    const sampled = this.interpolator.sample(now);
+    if (sampled) this.latest = sampled;
+  }
+
+  /** Recent host snapshot delivery rate in Hz while connected as a remote guest. */
+  get remoteUpdateHz(): number {
+    if (!this.remoteInput || this.remoteUpdateTimes.length < 2) return 0;
+    const now = performance.now();
+    while (this.remoteUpdateTimes.length > 0 && now - this.remoteUpdateTimes[0]! > 1_500) {
+      this.remoteUpdateTimes.shift();
+    }
+    if (this.remoteUpdateTimes.length < 2) return 0;
+    const spanMs =
+      this.remoteUpdateTimes[this.remoteUpdateTimes.length - 1]! - this.remoteUpdateTimes[0]!;
+    return spanMs > 0 ? ((this.remoteUpdateTimes.length - 1) * 1_000) / spanMs : 0;
   }
 
   private resetPreviews(): void {
@@ -268,9 +301,17 @@ export class SimClient {
 
   receiveRemoteView(snapshot: Snapshot, map: MapMessage | null, guests: number): void {
     if (!this.remoteInput) return;
+    const now = performance.now();
+    this.remoteUpdateTimes.push(now);
+    while (this.remoteUpdateTimes.length > 48 && now - this.remoteUpdateTimes[0]! > 1_500) {
+      this.remoteUpdateTimes.shift();
+    }
     const first = this.map === null;
-    this.latest = { ...snapshot, feedback: this.remoteFeedback, visualEpoch: this.visualEpoch };
-    this.retainAudioEvents(this.latest);
+    this.retainAudioEvents(snapshot);
+    const out = this.interpolator.push(snapshot, now);
+    this.interpolator.setFeedback(this.remoteFeedback);
+    this.interpolator.setVisualEpoch(this.visualEpoch);
+    this.latest = out;
     this.stats = { tick: snapshot.tick, guests, msPerTick: 0, maxMsPerTick: 0, droppedTicks: 0 };
     if (map) {
       this.map = map;
@@ -282,7 +323,8 @@ export class SimClient {
     if (!this.remoteInput) return;
     if (command === 'createRide') this.recordRideCreation(feedback);
     this.remoteFeedback = { ...feedback, command, seq: this.remoteFeedback.seq + 1 };
-    if (this.latest) this.latest = { ...this.latest, feedback: this.remoteFeedback };
+    this.interpolator.setFeedback(this.remoteFeedback);
+    if (this.latest) this.latest.feedback = this.remoteFeedback;
   }
 
   receiveRemotePreview(reply: PreviewReply): void {

@@ -1,4 +1,5 @@
 import { MultiplayerRoom } from '../../multiplayer/room';
+import { readJoinCodeFromUrl } from '../../multiplayer/signaling';
 import { MultiplayerModal } from '../../ui/multiplayer-modal';
 import { undergroundTile } from '../../sim/track/clearance';
 import { SimClient } from '../../worker/sim-client';
@@ -127,6 +128,7 @@ export async function bootstrap(): Promise<void> {
   audio.setVisible(!hiddenPaused);
   let remotePaused = false;
   let lastSentPause: boolean | null = null;
+  let requestedSnapshotMs = 0;
   sim.setSpeed(speed);
 
   const camera: Camera = { x: 0, y: (DEFAULT_MAP_SIZE * 32) / 2, zoom: DEFAULT_ZOOM, rotation: 0 };
@@ -487,7 +489,11 @@ export async function bootstrap(): Promise<void> {
       lastSentPause = null;
       saveLoad.goToTitle();
     },
-    statusChanged: () => multiplayer.refresh(),
+    statusChanged: () => {
+      syncPause();
+      if (room.role === 'host') sim.setSnapshotInterval(Math.min(requestedSnapshotMs || 16, 33));
+      multiplayer.refresh();
+    },
     setGuestPause: (paused) => {
       if (remotePaused === paused) return;
       remotePaused = paused;
@@ -501,6 +507,7 @@ export async function bootstrap(): Promise<void> {
   const multiplayer = new MultiplayerModal(root, room, () => {
     if (!saveLoad.current()) saveLoad.startSandbox();
   });
+  if (import.meta.env.DEV) (window as unknown as { __room?: MultiplayerRoom }).__room = room;
 
   function overlayOpen(): boolean {
     return multiplayer.visible || titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
@@ -509,7 +516,7 @@ export async function bootstrap(): Promise<void> {
   /** The worker pauses while the player has paused or a menu/outcome dialog is open. */
   function syncPause(): void {
     const menuOpen = titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
-    const effective = userPaused || hiddenPaused || menuOpen;
+    const effective = userPaused || (hiddenPaused && room.role !== 'host') || menuOpen;
     if (effective === lastSentPause) return;
     lastSentPause = effective;
     sim.setPaused(effective);
@@ -533,7 +540,8 @@ export async function bootstrap(): Promise<void> {
     gameUi,
     viewport,
     active: () => selectedTool === 'land',
-    paused: () => (sim.isRemote ? remotePaused : userPaused || hiddenPaused),
+    paused: () =>
+      sim.isRemote ? remotePaused : userPaused || (hiddenPaused && room.role !== 'host'),
   });
   landHolder.controller = landController;
   const areaController = (tool: 'clear' | 'water'): AreaController =>
@@ -645,7 +653,6 @@ export async function bootstrap(): Promise<void> {
   let lastViewportLayout = -Infinity;
   const viewportRefreshScheduler = new ViewportRefreshScheduler();
   let liveViewports = collectLiveViewports(root, canvas, sim.latest, sim.map, camera);
-  let requestedSnapshotMs = 0;
   const syncHabitatOverlay = updateZooHeatmap(renderer);
 
   function refreshPanels(now: number): void {
@@ -658,7 +665,8 @@ export async function bootstrap(): Promise<void> {
 
   /** Asks the worker for snapshots no faster than frames are being drawn. */
   function syncSnapshotRate(): void {
-    const wanted = Math.max(0, Math.min(100, Math.round(frameEmaMs - 2)));
+    const raw = Math.max(0, Math.min(100, Math.round(frameEmaMs - 2)));
+    const wanted = room.role === 'host' ? Math.min(raw, 33) : raw;
     if (Math.abs(wanted - requestedSnapshotMs) < SNAPSHOT_INTERVAL_STEP_MS) return;
     requestedSnapshotMs = wanted;
     sim.setSnapshotInterval(wanted);
@@ -686,6 +694,7 @@ export async function bootstrap(): Promise<void> {
     if (keys.has('d') || keys.has('arrowright')) camera.x += pan;
     if (keys.has('w') || keys.has('arrowup')) camera.y -= pan;
     if (keys.has('s') || keys.has('arrowdown')) camera.y += pan;
+    sim.advanceRemote(now);
     const latest = sim.latest;
     if (import.meta.env.DEV)
       (window as unknown as { __snapshot?: typeof latest }).__snapshot = latest;
@@ -756,6 +765,7 @@ export async function bootstrap(): Promise<void> {
         renderer.backend,
         capDevicePixelRatio(window.devicePixelRatio || 1) * appliedScale,
       );
+      multiplayer.updateMetrics(fps);
     }
     refreshPanels(now);
     if (latest) rideSetupState.current.advance(latest);
@@ -969,6 +979,8 @@ export async function bootstrap(): Promise<void> {
     rideSetupState.current.drawPreview(viewport.width, viewport.height);
     requestAnimationFrame(frame);
   }
+  const initialJoinCode = readJoinCodeFromUrl(window.location.search);
+  if (initialJoinCode) multiplayer.openJoinCode(initialJoinCode, true);
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {

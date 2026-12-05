@@ -5,30 +5,53 @@ import type { CommandFeedback } from '../sim/core/feedback';
 import type { GameInput, PreviewReply } from '../worker/protocol';
 import type { SimClient } from '../worker/sim-client';
 import { PlayerRequests, readInput, record } from './commands';
-import { CHANNEL_LABEL, localSignal, newConnection, readSignal } from './connection';
+import {
+  CHANNEL_LABEL,
+  MULTIPLAYER_BUILD,
+  MULTIPLAYER_PROTOCOL,
+  gatherLocalSdp,
+  localSignal,
+  newConnection,
+  readSignal,
+} from './connection';
 import { FrameReceiver, frameUpdate, MAX_FRAME } from './frames';
 import { decode, encode } from './serialization';
+import {
+  CompositeSignaling,
+  buildJoinLink,
+  generateRoomCode,
+  normalizeRoomCode,
+} from './signaling';
+import type { SignalEnvelope, SignalingOptions, SignalingStatus } from './signaling';
 import { captureView, diffView, Replica } from './view';
 import type { ViewUpdate } from './view';
 
 const PEER_SLOTS = [2, 3, 4] as const;
-const PULSE_MS = 50;
-const VIEW_MS = 200;
-const HEARTBEAT_MS = 2_000;
+const FALLBACK_PULSE_MS = 100;
+export const BASE_VIEW_MS = 55;
+export const MAX_VIEW_MS = 250;
+const HEARTBEAT_MS = 1_500;
 const SLOW_MS = 8_000;
 const DEAD_MS = 30_000;
 const INVITE_MS = 300_000;
-const HIGH_WATER = 64 * 1024;
-const BURST = 24_000;
-const BYTES_PER_MS = 115;
+const AUTO_INVITE_MS = 45_000;
+const JOIN_HELLO_INTERVAL_MS = 1_200;
+const JOIN_TIMEOUT_MS = 20_000;
+const HIGH_WATER = 192 * 1024;
+const BACKPRESSURE_WATER = 48 * 1024;
+const LOW_WATER = 16 * 1024;
+const BURST = 96_000;
+const BYTES_PER_MS = 320;
 const SEND_QUEUE = 8;
 const COMMAND_TIMEOUT_MS = 5_000;
 
-type ConnectionStatus =
+export type ConnectionStatus =
   'Invited' | 'Connecting' | 'Syncing' | 'Connected' | 'Reconnecting' | 'Disconnected';
+
 export interface Player {
   slot: number;
   status: ConnectionStatus;
+  rttMs?: number;
 }
 
 interface Link {
@@ -37,6 +60,7 @@ interface Link {
   status: ConnectionStatus;
   lastHeard: number;
   heartbeat: number;
+  rttMs: number | null;
 }
 
 interface Batch {
@@ -48,10 +72,13 @@ interface Batch {
 interface HostPeer extends Link {
   slot: number;
   ticket: string;
+  remoteClientId: string | null;
+  cachedOfferSdp: string | null;
   requests: PlayerRequests;
   previous: ReturnType<typeof captureView> | null;
   revision: number;
   nextView: number;
+  viewMs: number;
   encoding: boolean;
   baseline: boolean;
   queue: Batch[];
@@ -71,7 +98,13 @@ interface GuestLink extends Link {
   pending: Map<number, { command: Command; expires: number }>;
 }
 
-interface RoomOptions {
+export interface RoomSignalingLike {
+  status(): SignalingStatus;
+  send(to: string, payload: SignalEnvelope['payload']): SignalEnvelope;
+  close(): void;
+}
+
+export interface RoomOptions {
   sim: SimClient;
   game: () => { name: string; paused: boolean } | null;
   enter: (name: string) => void;
@@ -79,6 +112,9 @@ interface RoomOptions {
   statusChanged: () => void;
   setGuestPause: (paused: boolean) => void;
   notify: (text: string) => void;
+  createSignaling?: (options: SignalingOptions) => RoomSignalingLike;
+  createConnection?: () => RTCPeerConnection;
+  gatherSdp?: (pc: RTCPeerConnection, type: 'offer' | 'answer') => Promise<string>;
 }
 
 function openChannel(link: Link): RTCDataChannel | null {
@@ -119,11 +155,35 @@ export class MultiplayerRoom {
   private timer: ReturnType<typeof setInterval> | undefined;
   private requestId = 0;
   private mode: 'idle' | 'host' | 'guest' = 'idle';
+  private roomCodeValue: string | null = null;
+  private signaling: RoomSignalingLike | null = null;
+  private signalingState: SignalingStatus | null = null;
+  private guestHelloTimer: ReturnType<typeof setInterval> | undefined;
+  private guestJoinTimeout: ReturnType<typeof setTimeout> | undefined;
+  private guestJoinSettle: {
+    resolve: () => void;
+    reject: (error: Error) => void;
+    clientId: string;
+    answered: boolean;
+  } | null = null;
+  private hostSendTimes: number[] = [];
 
   constructor(private readonly options: RoomOptions) {}
 
   get role() {
     return this.mode;
+  }
+
+  get roomCode(): string | null {
+    return this.roomCodeValue;
+  }
+
+  get joinLink(): string | null {
+    return this.roomCodeValue ? buildJoinLink(this.roomCodeValue) : null;
+  }
+
+  get signalingStatus(): SignalingStatus | null {
+    return this.signalingState;
   }
 
   get canInvite(): boolean {
@@ -134,12 +194,18 @@ export class MultiplayerRoom {
     if (this.mode === 'host') {
       return [
         { slot: 1, status: 'Connected' },
-        ...[...this.peers.values()].map(({ slot, status }) => ({ slot, status })),
+        ...[...this.peers.values()].map(({ slot, status, rttMs }) => ({
+          slot,
+          status,
+          rttMs: rttMs ?? undefined,
+        })),
       ];
     }
     if (!this.guest) return [];
     return this.roster.map((player) =>
-      player.slot === 1 ? { slot: 1, status: this.guest!.status } : player,
+      player.slot === 1
+        ? { slot: 1, status: this.guest!.status, rttMs: this.guest!.rttMs ?? undefined }
+        : player,
     );
   }
 
@@ -151,44 +217,64 @@ export class MultiplayerRoom {
     return this.mode === 'host' ? 1 : (this.guest?.slot ?? 0);
   }
 
+  get pingMs(): number | null {
+    if (this.mode === 'guest') return this.guest?.rttMs ?? null;
+    if (this.mode === 'host') {
+      let sum = 0;
+      let count = 0;
+      for (const peer of this.peers.values()) {
+        if (peer.status === 'Connected' && peer.rttMs !== null) {
+          sum += peer.rttMs;
+          count++;
+        }
+      }
+      return count > 0 ? Math.round(sum / count) : null;
+    }
+    return null;
+  }
+
+  get syncHz(): number {
+    if (this.mode === 'guest') return this.options.sim.remoteUpdateHz;
+    if (this.mode === 'host') {
+      const now = performance.now();
+      while (this.hostSendTimes.length > 0 && now - this.hostSendTimes[0]! > 1_500) {
+        this.hostSendTimes.shift();
+      }
+      if (this.hostSendTimes.length < 2) return 0;
+      const span = this.hostSendTimes[this.hostSendTimes.length - 1]! - this.hostSendTimes[0]!;
+      return span > 0 ? ((this.hostSendTimes.length - 1) * 1_000) / span : 0;
+    }
+    return 0;
+  }
+
   host(): void {
     if (this.mode !== 'idle' || !this.options.game())
       throw new Error('Start or load a park before hosting.');
     this.mode = 'host';
+    this.roomCodeValue = generateRoomCode();
+    this.hostSendTimes.length = 0;
     this.options.sim.setSharedPark(true);
+    this.options.sim.onSnapshot = () => this.onHostSnapshot();
+    this.openSignaling(this.roomCodeValue, 'host', (envelope) => this.onHostSignal(envelope));
     this.startTimer();
     this.options.statusChanged();
   }
 
+  /**
+   * Drives host peer sync immediately on incoming Web Worker snapshots so background browser
+   * tabs (where `setInterval` is throttled to 1 Hz) continue streaming at full 15-20 Hz.
+   */
+  onHostSnapshot(): void {
+    if (this.mode !== 'host' || this.peers.size === 0) return;
+    this.syncHostPeers(performance.now());
+  }
+
+  /** Manual SDP fallback: generates a one-time base64 invite code for offline/restricted networks. */
   async invite(): Promise<string> {
-    const slot = PEER_SLOTS.find((candidate) => !this.peers.has(candidate));
-    if (!slot || !this.canInvite) throw new Error('The room is full.');
-    const pc = newConnection();
-    const peer: HostPeer = {
-      pc,
-      slot,
-      ticket: crypto.randomUUID(),
-      channel: null,
-      status: 'Invited',
-      lastHeard: performance.now(),
-      heartbeat: -Infinity,
-      requests: new PlayerRequests(),
-      previous: null,
-      revision: 0,
-      nextView: 0,
-      encoding: false,
-      baseline: true,
-      queue: [],
-      budget: BURST,
-      refilled: performance.now(),
-    };
-    this.peers.set(slot, peer);
-    pc.onconnectionstatechange = () => this.changed(peer);
-    pc.ondatachannel = ({ channel }) => channel.close();
+    const peer = this.allocateHostPeer(null);
     try {
-      this.attach(peer, pc.createDataChannel(CHANNEL_LABEL), (data) => this.fromGuest(peer, data));
       this.options.statusChanged();
-      return await localSignal(pc, 'offer', peer.ticket);
+      return await localSignal(peer.pc, 'offer', peer.ticket);
     } catch (error) {
       this.dropHostPeer(peer);
       throw error;
@@ -212,31 +298,86 @@ export class MultiplayerRoom {
 
   cancelInvite(): void {
     for (const peer of this.peers.values()) {
-      if (peer.status === 'Invited') this.dropHostPeer(peer);
+      if (peer.status === 'Invited' && peer.remoteClientId === null) this.dropHostPeer(peer);
     }
   }
 
+  /**
+   * Automatic room-code join: exchanges WebRTC offer/answer over BroadcastChannel + public WSS
+   * relays (or `VITE_SIGNALING_URL`) with zero copy-paste.
+   */
+  async joinRoom(rawCode: string): Promise<void> {
+    if (this.mode === 'host' || (this.guest && this.guest.status !== 'Disconnected')) {
+      throw new Error('Leave the current connection before joining again.');
+    }
+    const code = normalizeRoomCode(rawCode);
+    if (!code) {
+      throw new Error('Enter a valid 6-character room code (e.g. XK7P2M).');
+    }
+    const pc = this.makeConnection();
+    const guest = this.createGuestLink(pc);
+    const clientId = crypto.randomUUID();
+    this.mode = 'guest';
+    this.roomCodeValue = code;
+    this.roster = [{ slot: 1, status: 'Connecting' }];
+    this.guest = guest;
+    this.requestId = 0;
+    pc.onconnectionstatechange = () => this.changed(guest);
+    pc.ondatachannel = ({ channel }) => {
+      if (channel.label !== CHANNEL_LABEL || guest.channel) channel.close();
+      else this.attach(guest, channel, (data) => this.fromHost(guest, data));
+    };
+    this.startTimer();
+    this.options.statusChanged();
+
+    return new Promise<void>((resolve, reject) => {
+      this.guestJoinSettle = { resolve, reject, clientId, answered: false };
+      const sendHello = () => {
+        if (!this.signaling || this.guest !== guest || this.guestJoinSettle?.answered) return;
+        this.signaling.send('host', {
+          kind: 'hello',
+          protocol: MULTIPLAYER_PROTOCOL,
+          build: MULTIPLAYER_BUILD,
+        });
+      };
+
+      this.openSignaling(
+        code,
+        clientId,
+        (envelope) => void this.onGuestSignal(guest, envelope),
+        () => {
+          // Whenever a new relay comes online, immediately nudge the host.
+          sendHello();
+        },
+      );
+
+      sendHello();
+      this.guestHelloTimer = setInterval(sendHello, JOIN_HELLO_INTERVAL_MS);
+      this.guestJoinTimeout = setTimeout(() => {
+        if (!this.guestJoinSettle || this.guest !== guest) return;
+        const err = new Error(
+          `Room ${code} did not respond. Check the code or make sure the host is still open.`,
+        );
+        this.clearGuestJoinTimers();
+        this.closeSignaling();
+        const settle = this.guestJoinSettle;
+        this.guestJoinSettle = null;
+        this.disconnectGuest(guest, err.message);
+        settle.reject(err);
+      }, JOIN_TIMEOUT_MS);
+    });
+  }
+
+  /** Manual SDP fallback: accepts a base64 offer code and returns a base64 answer code. */
   async join(code: string): Promise<string> {
     if (this.mode === 'host' || (this.guest && this.guest.status !== 'Disconnected')) {
       throw new Error('Leave the current connection before joining again.');
     }
     const invite = readSignal(code, 'offer');
-    const pc = newConnection();
-    const guest: GuestLink = {
-      pc,
-      channel: null,
-      status: 'Connecting',
-      lastHeard: performance.now(),
-      heartbeat: -Infinity,
-      replica: new Replica(),
-      frames: new FrameReceiver<Bulk>(),
-      slot: 0,
-      receivedBaseline: false,
-      queuedFrames: 0,
-      receiveChain: Promise.resolve(),
-      pending: new Map(),
-    };
+    const pc = this.makeConnection();
+    const guest = this.createGuestLink(pc);
     this.mode = 'guest';
+    this.roomCodeValue = null;
     this.roster = [{ slot: 1, status: 'Connecting' }];
     this.guest = guest;
     this.requestId = 0;
@@ -258,11 +399,22 @@ export class MultiplayerRoom {
 
   leave(): void {
     if (this.mode === 'idle') return;
-    if (this.mode === 'host') this.options.sim.setSharedPark(false);
+    if (this.mode === 'host') {
+      this.options.sim.setSharedPark(false);
+      this.options.sim.onSnapshot = null;
+    }
+    this.clearGuestJoinTimers();
+    if (this.guestJoinSettle) {
+      this.guestJoinSettle.reject(new Error('Connection cancelled.'));
+      this.guestJoinSettle = null;
+    }
+    this.closeSignaling();
     const guest = this.guest;
     this.guest = null;
     this.mode = 'idle';
+    this.roomCodeValue = null;
     this.roster = [];
+    this.hostSendTimes.length = 0;
     clearInterval(this.timer);
     this.timer = undefined;
     if (guest) {
@@ -283,8 +435,234 @@ export class MultiplayerRoom {
     this.options.statusChanged();
   }
 
+  private makeConnection(): RTCPeerConnection {
+    return this.options.createConnection ? this.options.createConnection() : newConnection();
+  }
+
+  private gatherSdp(pc: RTCPeerConnection, type: 'offer' | 'answer'): Promise<string> {
+    return this.options.gatherSdp ? this.options.gatherSdp(pc, type) : gatherLocalSdp(pc, type);
+  }
+
+  private createGuestLink(pc: RTCPeerConnection): GuestLink {
+    return {
+      pc,
+      channel: null,
+      status: 'Connecting',
+      lastHeard: performance.now(),
+      heartbeat: -Infinity,
+      rttMs: null,
+      replica: new Replica(),
+      frames: new FrameReceiver<Bulk>(),
+      slot: 0,
+      receivedBaseline: false,
+      queuedFrames: 0,
+      receiveChain: Promise.resolve(),
+      pending: new Map(),
+    };
+  }
+
+  private allocateHostPeer(remoteClientId: string | null): HostPeer {
+    const slot = PEER_SLOTS.find((candidate) => !this.peers.has(candidate));
+    if (!slot || !this.canInvite) throw new Error('The room is full.');
+    const pc = this.makeConnection();
+    const now = performance.now();
+    const peer: HostPeer = {
+      pc,
+      slot,
+      ticket: crypto.randomUUID(),
+      remoteClientId,
+      cachedOfferSdp: null,
+      channel: null,
+      status: 'Invited',
+      lastHeard: now,
+      heartbeat: -Infinity,
+      rttMs: null,
+      requests: new PlayerRequests(),
+      previous: null,
+      revision: 0,
+      nextView: 0,
+      viewMs: BASE_VIEW_MS,
+      encoding: false,
+      baseline: true,
+      queue: [],
+      budget: BURST,
+      refilled: now,
+    };
+    this.peers.set(slot, peer);
+    pc.onconnectionstatechange = () => this.changed(peer);
+    pc.ondatachannel = ({ channel }) => channel.close();
+    this.attach(peer, pc.createDataChannel(CHANNEL_LABEL), (data) => this.fromGuest(peer, data));
+    return peer;
+  }
+
+  private openSignaling(
+    room: string,
+    localId: string,
+    onEnvelope: (envelope: SignalEnvelope) => void,
+    onConnected?: () => void,
+  ): void {
+    this.closeSignaling();
+    const opts: SignalingOptions = {
+      room,
+      localId,
+      onEnvelope,
+      onStatusChange: (status) => {
+        this.signalingState = status;
+        if (status.onlineRelays > 0 || status.localReady) onConnected?.();
+        this.options.statusChanged();
+      },
+    };
+    this.signaling = this.options.createSignaling
+      ? this.options.createSignaling(opts)
+      : new CompositeSignaling(opts);
+    this.signalingState = this.signaling.status();
+  }
+
+  private closeSignaling(): void {
+    this.signaling?.close();
+    this.signaling = null;
+    this.signalingState = null;
+  }
+
+  private clearGuestJoinTimers(): void {
+    clearInterval(this.guestHelloTimer);
+    clearTimeout(this.guestJoinTimeout);
+    this.guestHelloTimer = undefined;
+    this.guestJoinTimeout = undefined;
+  }
+
+  private onHostSignal(envelope: SignalEnvelope): void {
+    if (this.mode !== 'host' || !this.signaling) return;
+    const { payload, from } = envelope;
+    if (payload.kind === 'hello') {
+      if (payload.protocol !== MULTIPLAYER_PROTOCOL || payload.build !== MULTIPLAYER_BUILD) {
+        this.signaling.send(from, {
+          kind: 'error',
+          reason: 'build-mismatch',
+          message: 'The two games use different builds. Reload both pages and try again.',
+        });
+        return;
+      }
+      const existing = [...this.peers.values()].find((p) => p.remoteClientId === from);
+      if (existing) {
+        existing.lastHeard = performance.now();
+        if (existing.status === 'Invited' && existing.cachedOfferSdp) {
+          this.signaling.send(from, {
+            kind: 'offer',
+            protocol: MULTIPLAYER_PROTOCOL,
+            build: MULTIPLAYER_BUILD,
+            ticket: existing.ticket,
+            sdp: existing.cachedOfferSdp,
+          });
+        }
+        return;
+      }
+      if (!this.canInvite) {
+        this.signaling.send(from, {
+          kind: 'error',
+          reason: 'room-full',
+          message: 'This room is full (up to 4 players).',
+        });
+        return;
+      }
+      let peer: HostPeer;
+      try {
+        peer = this.allocateHostPeer(from);
+      } catch {
+        return;
+      }
+      this.options.statusChanged();
+      void this.gatherSdp(peer.pc, 'offer')
+        .then((sdp) => {
+          if (!this.live(peer) || !this.signaling) return;
+          peer.cachedOfferSdp = sdp;
+          this.signaling.send(from, {
+            kind: 'offer',
+            protocol: MULTIPLAYER_PROTOCOL,
+            build: MULTIPLAYER_BUILD,
+            ticket: peer.ticket,
+            sdp,
+          });
+        })
+        .catch(() => {
+          this.dropHostPeer(peer);
+        });
+      return;
+    }
+
+    if (payload.kind === 'answer') {
+      if (payload.protocol !== MULTIPLAYER_PROTOCOL || payload.build !== MULTIPLAYER_BUILD) return;
+      const peer = [...this.peers.values()].find(
+        (slot) => slot.ticket === payload.ticket && slot.remoteClientId === from,
+      );
+      if (!peer || peer.status !== 'Invited') return;
+      this.setStatus(peer, 'Connecting');
+      peer.lastHeard = performance.now();
+      void peer.pc.setRemoteDescription({ type: 'answer', sdp: payload.sdp }).catch(() => {
+        this.dropHostPeer(peer);
+      });
+    }
+  }
+
+  private async onGuestSignal(guest: GuestLink, envelope: SignalEnvelope): Promise<void> {
+    if (this.guest !== guest || !this.live(guest)) return;
+    const { payload } = envelope;
+    if (payload.kind === 'error') {
+      this.clearGuestJoinTimers();
+      this.closeSignaling();
+      const settle = this.guestJoinSettle;
+      this.guestJoinSettle = null;
+      this.disconnectGuest(guest, payload.message);
+      settle?.reject(new Error(payload.message));
+      return;
+    }
+    if (payload.kind !== 'offer') return;
+    if (this.guestJoinSettle?.answered) return;
+    if (payload.protocol !== MULTIPLAYER_PROTOCOL || payload.build !== MULTIPLAYER_BUILD) {
+      const msg = 'The two games use different builds. Reload both pages and try again.';
+      this.clearGuestJoinTimers();
+      this.closeSignaling();
+      const settle = this.guestJoinSettle;
+      this.guestJoinSettle = null;
+      this.disconnectGuest(guest, msg);
+      settle?.reject(new Error(msg));
+      return;
+    }
+    if (this.guestJoinSettle) this.guestJoinSettle.answered = true;
+    clearInterval(this.guestHelloTimer);
+    this.guestHelloTimer = undefined;
+    guest.lastHeard = performance.now();
+    try {
+      await guest.pc.setRemoteDescription({ type: 'offer', sdp: payload.sdp });
+      const sdp = await this.gatherSdp(guest.pc, 'answer');
+      if (this.guest !== guest || !this.live(guest)) return;
+      this.signaling?.send('host', {
+        kind: 'answer',
+        protocol: MULTIPLAYER_PROTOCOL,
+        build: MULTIPLAYER_BUILD,
+        ticket: payload.ticket,
+        sdp,
+      });
+      this.clearGuestJoinTimers();
+      const settle = this.guestJoinSettle;
+      this.guestJoinSettle = null;
+      settle?.resolve();
+    } catch (error) {
+      const err =
+        error instanceof Error
+          ? error
+          : new Error('Could not complete the WebRTC handshake with the host.');
+      this.clearGuestJoinTimers();
+      this.closeSignaling();
+      const settle = this.guestJoinSettle;
+      this.guestJoinSettle = null;
+      this.disconnectGuest(guest, err.message);
+      settle?.reject(err);
+    }
+  }
+
   private startTimer(): void {
-    this.timer ??= setInterval(() => this.pulse(), PULSE_MS);
+    this.timer ??= setInterval(() => this.pulse(), FALLBACK_PULSE_MS);
   }
 
   private attach(
@@ -294,10 +672,21 @@ export class MultiplayerRoom {
   ) {
     link.channel = channel;
     channel.binaryType = 'arraybuffer';
+    channel.bufferedAmountLowThreshold = LOW_WATER;
     channel.onopen = () => {
       if (!this.live(link)) return;
       link.lastHeard = performance.now();
       this.setStatus(link, 'Syncing');
+      if ('ticket' in link) {
+        // Trigger immediate initial baseline send instead of waiting for setInterval.
+        this.syncHostPeers(performance.now());
+      }
+    };
+    channel.onbufferedamountlow = () => {
+      if ('ticket' in link && this.live(link)) {
+        const ch = openChannel(link);
+        if (ch) this.drain(link, ch, performance.now());
+      }
     };
     channel.onclose = () => {
       if ('ticket' in link) this.dropHostPeer(link);
@@ -338,9 +727,11 @@ export class MultiplayerRoom {
 
   private disconnectGuest(
     guest: GuestLink,
-    text = 'Disconnected. Ask the host for a fresh invite to rejoin.',
+    text = 'Disconnected. Re-enter the room code or ask the host for a fresh invite.',
   ): void {
     if (!this.live(guest)) return;
+    this.clearGuestJoinTimers();
+    this.closeSignaling();
     this.setStatus(guest, 'Disconnected');
     close(guest);
     for (const { command } of guest.pending.values()) this.rejectCommand(command);
@@ -358,17 +749,30 @@ export class MultiplayerRoom {
       return;
     }
     if (!record(message)) return;
-    peer.lastHeard = performance.now();
+    const now = performance.now();
+    peer.lastHeard = now;
     if (message.type === 'leave') {
       this.dropHostPeer(peer);
       return;
     }
     if (message.type === 'resync') {
       peer.baseline = true;
+      this.syncHostPeers(now);
       return;
     }
-    if (message.type === 'ready') {
-      this.setStatus(peer, 'Connected');
+    if (message.type === 'pong' && typeof message.t === 'number') {
+      const rtt = Math.max(0, Math.round(now - message.t));
+      if (rtt < 10_000) {
+        peer.rttMs = peer.rttMs === null ? rtt : Math.round(peer.rttMs * 0.7 + rtt * 0.3);
+        this.options.statusChanged();
+      }
+      return;
+    }
+    if (message.type === 'ping' || message.type === 'ready') {
+      if (message.type === 'ready') this.setStatus(peer, 'Connected');
+      if (typeof message.t === 'number') {
+        send(peer, { type: 'pong', t: message.t });
+      }
       return;
     }
     if (message.type !== 'input' || peer.status !== 'Connected') return;
@@ -392,8 +796,10 @@ export class MultiplayerRoom {
         if (!this.live(peer) || send(peer, { type: 'preview', reply })) return;
         void frameUpdate({ type: 'preview', reply }, frameLimit(peer))
           .then((frames) => {
-            if (this.live(peer) && peer.queue.length < SEND_QUEUE)
-              peer.queue.push({ kind: 'preview', frames, index: 0 });
+            if (!this.live(peer) || peer.queue.length >= SEND_QUEUE) return;
+            peer.queue.push({ kind: 'preview', frames, index: 0 });
+            const ch = openChannel(peer);
+            if (ch) this.drain(peer, ch, performance.now());
           })
           .catch(() => undefined);
       });
@@ -430,19 +836,33 @@ export class MultiplayerRoom {
         players: Player[];
         reply: PreviewReply;
         feedback?: CommandFeedback;
+        t?: number;
       }>(data);
-      guest.lastHeard = performance.now();
+      const now = performance.now();
+      guest.lastHeard = now;
       switch (message.type) {
         case 'state':
           guest.slot = message.slot;
           this.roster = message.players;
+          if (typeof message.t === 'number') {
+            send(guest, { type: 'pong', t: message.t });
+          }
           if (guest.receivedBaseline) this.setStatus(guest, 'Connected');
           this.options.statusChanged();
+          break;
+        case 'pong':
+          if (typeof message.t === 'number') {
+            const rtt = Math.max(0, Math.round(now - message.t));
+            if (rtt < 10_000) {
+              guest.rttMs = guest.rttMs === null ? rtt : Math.round(guest.rttMs * 0.7 + rtt * 0.3);
+              this.options.statusChanged();
+            }
+          }
           break;
         case 'leave':
           this.disconnectGuest(
             guest,
-            'The host closed the room. Ask for a fresh invite to rejoin.',
+            'The host closed the room. Ask for a fresh room code to rejoin.',
           );
           break;
         case 'preview':
@@ -472,6 +892,8 @@ export class MultiplayerRoom {
     }
     if (!guest.receivedBaseline) {
       guest.receivedBaseline = true;
+      // Close guest signaling transports once the direct WebRTC DataChannel has synced.
+      this.closeSignaling();
       this.options.sim.enterRemote((message: GameInput) => {
         const active = this.guest;
         const id = ++this.requestId;
@@ -493,7 +915,7 @@ export class MultiplayerRoom {
         }
       });
       this.options.enter(view.status.name);
-      send(guest, { type: 'ready' });
+      send(guest, { type: 'ready', t: Math.round(performance.now()) });
       this.setStatus(guest, 'Connected');
     }
     this.options.sim.receiveRemoteView(view.snapshot, view.map, view.guestCount);
@@ -537,18 +959,24 @@ export class MultiplayerRoom {
           now - guest.heartbeat >= HEARTBEAT_MS &&
           send(guest, {
             type: guest.receivedBaseline ? 'ready' : 'ping',
+            t: Math.round(now),
           })
         )
           guest.heartbeat = now;
       }
     }
     if (this.mode !== 'host') return;
+    this.syncHostPeers(now);
+  }
+
+  private syncHostPeers(now: number): void {
     const game = this.options.game();
     const { map, latest } = this.options.sim;
     let shared: ReturnType<typeof captureView> | undefined;
     for (const peer of this.peers.values()) {
       const age = now - peer.lastHeard;
-      if (age >= (peer.status === 'Invited' ? INVITE_MS : DEAD_MS)) {
+      const inviteLimit = peer.remoteClientId ? AUTO_INVITE_MS : INVITE_MS;
+      if (age >= (peer.status === 'Invited' ? inviteLimit : DEAD_MS)) {
         this.dropHostPeer(peer);
         continue;
       }
@@ -561,6 +989,7 @@ export class MultiplayerRoom {
           type: 'state',
           slot: peer.slot,
           players: this.players,
+          t: Math.round(now),
         })
       )
         peer.heartbeat = now;
@@ -582,7 +1011,7 @@ export class MultiplayerRoom {
       )
         continue;
       shared ??= captureView(map, latest, game);
-      this.queueView(peer, shared, now);
+      this.queueView(peer, channel, shared, now);
     }
   }
 
@@ -603,18 +1032,36 @@ export class MultiplayerRoom {
     }
   }
 
-  private queueView(peer: HostPeer, view: ReturnType<typeof captureView>, now: number): void {
+  private queueView(
+    peer: HostPeer,
+    channel: RTCDataChannel,
+    view: ReturnType<typeof captureView>,
+    now: number,
+  ): void {
     peer.encoding = true;
-    peer.nextView = now + VIEW_MS;
+    // Adaptive backpressure: step down only when the DataChannel buffer builds up on slow links.
+    if (channel.bufferedAmount >= BACKPRESSURE_WATER || peer.queue.length > 0) {
+      peer.viewMs = Math.min(MAX_VIEW_MS, Math.round(peer.viewMs * 1.35));
+    } else if (channel.bufferedAmount < LOW_WATER && peer.viewMs > BASE_VIEW_MS) {
+      peer.viewMs = Math.max(BASE_VIEW_MS, Math.round(peer.viewMs * 0.85));
+    }
+    peer.nextView = now + peer.viewMs;
     const previous = peer.baseline ? null : peer.previous;
     peer.baseline = false;
     const update = diffView(++peer.revision, previous, view);
+    this.hostSendTimes.push(now);
+    while (this.hostSendTimes.length > 48 && now - this.hostSendTimes[0]! > 1_500) {
+      this.hostSendTimes.shift();
+    }
     void frameUpdate(update, frameLimit(peer))
       .then((frames) => {
         if (!this.live(peer)) return;
         // Finish the current message, then deliver the park update ahead of queued previews.
         peer.queue.splice(peer.queue[0]?.index ? 1 : 0, 0, { kind: 'view', frames, index: 0 });
         peer.previous = view;
+        // Drain immediately without waiting for setInterval (crucial in backgrounded host tabs).
+        const ch = openChannel(peer);
+        if (ch) this.drain(peer, ch, performance.now());
       })
       .catch((err: unknown) => {
         this.options.notify(err instanceof Error ? err.message : 'Could not send the park.');
