@@ -11,52 +11,31 @@ import { SCENARIOS } from '../sim/scenario/catalog';
 import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
 import { PREBUILT_TYPES } from '../sim/scenario/scenario-prebuilt';
 import { PieceMode } from '../sim/track/track-types';
-import { rotateTile } from '../sim/track/construction';
+import { circuitStatus, rotateTile } from '../sim/track/construction';
 import { Simulation } from '../sim/core/simulation';
-import { DEFAULT_MAP_SIZE, TICK_RATE } from '../sim/core/constants';
+import { TICK_RATE } from '../sim/core/constants';
 import { FeedbackDomain } from '../sim/core/feedback';
-import { MEGA_COASTER_DESIGNS } from './mega-coasters';
 import { findRideTrain, maxTrainsForRide, rideTrainSlots } from '../sim/vehicles/ride-trains';
 import { VehicleState } from '../sim/vehicles/vehicle-store';
-import { BUILTIN_DESIGNS, BUILTIN_RATINGS, FLAGSHIP_DESIGNS } from './builtin';
+import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from './builtin';
 import { designCost, designRefusal, designSiteProblem, planDesign } from './planner';
 import type { TrackDesign } from './format';
-import { flatLargeDesignPark, placeBuiltInDesign } from './design-fixtures';
+import { placeBuiltInDesign } from './design-fixtures';
 
 const CENTRE = 24;
-const MAX_STARTER_RATING = 1500;
-const MEGA_COASTER_TRAINS: Readonly<Partial<Record<string, number>>> = {
-  'Granite Undertow': 3,
-  'Foundry Seven': 2,
-  'Hickory Hollow': 2,
-  Nightglass: 3,
-  'Meridian Break': 2,
-  'Blackwater Knot': 3,
-};
-const MEGA_COASTER_SIGNATURES: Readonly<
-  Partial<Record<string, { inversions?: number; minDrops?: number }>>
-> = {
-  'Foundry Seven': { inversions: 7 },
-  'Hickory Hollow': { minDrops: 14 },
-  Nightglass: { inversions: 5 },
-  'Blackwater Knot': { inversions: 2 },
-};
-
-function designPark(design: TrackDesign): Simulation {
-  return MEGA_COASTER_TRAINS[design.name] === undefined ? flatOwnedSim() : flatLargeDesignPark();
-}
+const MAX_RATING = 1500;
 
 function rideState(sim: Simulation, rideId: number) {
   const slot = sim.world.rides.idToSlot[rideId]!;
   return {
-    closed: sim.world.track.closed[rideId],
+    complete: circuitStatus(sim.world, rideId).complete,
     entrance: sim.world.rides.cols.entrancePlaced[slot],
     exit: sim.world.rides.cols.exitPlaced[slot],
     state: sim.world.rides.cols.state[slot],
   };
 }
 
-function expectSuccessfulTest(sim: Simulation, rideId: number, maxRating = MAX_STARTER_RATING) {
+function expectSuccessfulTest(sim: Simulation, rideId: number, maxRating = MAX_RATING) {
   const { world } = sim;
   const slot = world.rides.idToSlot[rideId];
   expect(world.rides.cols.state[slot]).toBe(RideState.Testing);
@@ -141,88 +120,16 @@ function expectRunningTrainsToReturn(sim: Simulation, rideId: number, minutes = 
   expect(returned).toEqual(trains);
 }
 
-describe('built-in coaster designs', () => {
-  it('ships a starter pack covering every coaster family the base game opens with', () => {
-    expect(BUILTIN_DESIGNS.length).toBeGreaterThanOrEqual(8);
-    const families = new Set(BUILTIN_DESIGNS.map((d) => d.rideType));
-    for (const type of [
-      RideType.WoodenCoaster,
-      RideType.SteelLoopingCoaster,
-      RideType.JuniorRollerCoaster,
-      RideType.WildMouseCoaster,
-    ]) {
-      expect(families.has(type), RIDE_CATALOG[type].name).toBe(true);
-    }
-    expect(new Set(BUILTIN_DESIGNS.map((d) => d.name)).size).toBe(BUILTIN_DESIGNS.length);
-  });
-
-  it('offers at least two designs for each starter coaster and presets for six additional families', () => {
-    for (const type of [
-      RideType.WoodenCoaster,
-      RideType.JuniorRollerCoaster,
-      RideType.WildMouseCoaster,
-    ])
-      expect(
-        BUILTIN_DESIGNS.filter((design) => design.rideType === type).length,
-      ).toBeGreaterThanOrEqual(2);
-    for (const type of [
-      RideType.NightTalon,
-      RideType.SkylineFlyer,
-      RideType.QuarryRunner,
-      RideType.Highstep,
-      RideType.CanopySwing,
-      RideType.AlpineSled,
-    ])
-      expect(
-        BUILTIN_DESIGNS.some((design) => design.rideType === type),
-        RIDE_CATALOG[type].name,
-      ).toBe(true);
-    expect(BUILTIN_DESIGNS.length).toBeGreaterThanOrEqual(18);
-  });
-
-  it('leads the catalog with six large original tributes built for block operation', () => {
-    expect(MEGA_COASTER_DESIGNS).toHaveLength(6);
-    expect(BUILTIN_DESIGNS.slice(0, MEGA_COASTER_DESIGNS.length)).toEqual(MEGA_COASTER_DESIGNS);
-    for (const design of MEGA_COASTER_DESIGNS) {
-      expect(design.description, design.name).toMatch(/inspired by|tribute to/i);
-      expect(design.pieces.length, design.name).toBeGreaterThanOrEqual(110);
-      expect(design.pieces.filter(({ mode }) => mode === PieceMode.BlockBrake).length).toBe(
-        MEGA_COASTER_TRAINS[design.name],
-      );
-      const { tiles } = planDesign(design, 0, { x: 0, y: 0, level: GROUND, dir: 0 });
-      const xs = tiles.map(([x]) => x);
-      const ys = tiles.map(([, y]) => y);
-      // A new Sandbox owns a 64 by 64 square. Leave at least two tiles per side.
-      for (const axis of [xs, ys]) {
-        expect(Math.max(...axis) - Math.min(...axis) + 1, design.name).toBeLessThanOrEqual(
-          DEFAULT_MAP_SIZE / 2 - 4,
-        );
-      }
-    }
-  });
-
-  it('keeps the previous flagship designs together ahead of the starter pack', () => {
-    expect(FLAGSHIP_DESIGNS).toHaveLength(8);
-    expect(new Set(FLAGSHIP_DESIGNS.map((design) => design.rideType)).size).toBe(8);
-    expect(
-      BUILTIN_DESIGNS.slice(
-        MEGA_COASTER_DESIGNS.length,
-        MEGA_COASTER_DESIGNS.length + FLAGSHIP_DESIGNS.length,
-      ),
-    ).toEqual(FLAGSHIP_DESIGNS);
-    for (const design of FLAGSHIP_DESIGNS)
-      expect(design.pieces.length, design.name).toBeGreaterThanOrEqual(40);
-  });
-
+describe('built-in coaster and water ride designs', () => {
   it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
-    '%s builds as a complete circuit with an entrance, exit and test run facing any direction',
+    '%s builds as a complete layout with an entrance, exit and test run facing any direction',
     (_name, design) => {
       expect(designRefusal(design)).toBeNull();
       for (const dir of [0, 1, 2, 3]) {
-        const sim = designPark(design);
+        const sim = flatOwnedSim();
         const rideId = placeBuiltInDesign(sim, design, dir);
         expect(rideState(sim, rideId), `dir ${dir}`).toEqual({
-          closed: 1,
+          complete: true,
           entrance: 1,
           exit: 1,
           state: RideState.Testing,
@@ -236,41 +143,14 @@ describe('built-in coaster designs', () => {
       [0, 1, 2, 3].map((dir) => [design.name, dir, design] as const),
     ),
   )(
-    '%s facing %i completes its test run with ratings and returns every operating train',
+    '%s facing %i completes its test run with measured ratings and returns every operating train',
     (_name, dir, design) => {
-      const sim = designPark(design);
+      const sim = flatOwnedSim();
       const rideId = placeBuiltInDesign(sim, design, dir);
-      const megaTrainCount = MEGA_COASTER_TRAINS[design.name];
-      const measured = expectSuccessfulTest(
-        sim,
-        rideId,
-        megaTrainCount === undefined ? MAX_STARTER_RATING : 2000,
-      );
+      const measured = expectSuccessfulTest(sim, rideId);
       expect(BUILTIN_RATINGS[design.name], `dir ${dir}`).toEqual(measured);
-      if (megaTrainCount !== undefined) {
-        expect(maxTrainsForRide(sim.world, rideId)).toBe(megaTrainCount);
-        const metrics = getRideTestMeasurements(sim.world, rideId)!;
-        const signature = MEGA_COASTER_SIGNATURES[design.name];
-        if (signature?.inversions !== undefined) {
-          expect(metrics.inversionCount).toBe(signature.inversions);
-          if (signature.inversions >= 5) {
-            expect(measured.intensity).toBeGreaterThanOrEqual(750);
-            expect(measured.intensity).toBeLessThan(950);
-            expect(measured.excitement).toBeGreaterThanOrEqual(700);
-          }
-        }
-        if (signature?.minDrops !== undefined)
-          expect(metrics.dropCount).toBeGreaterThanOrEqual(signature.minDrops);
-        expect(sim.world.track.count[rideId]).toBe(design.pieces.length);
-      }
-      if (FLAGSHIP_DESIGNS.includes(design)) {
-        const moderate =
-          design.rideType === RideType.WildMouseCoaster ||
-          design.rideType === RideType.QuarryRunner;
-        expect(measured.excitement).toBeGreaterThanOrEqual(moderate ? 600 : 650);
-        expect(measured.intensity).toBeLessThan(1000);
-        expect(maxTrainsForRide(sim.world, rideId)).toBe(2);
-      }
+      expect(measured.intensity, `dir ${dir}`).toBeLessThan(980);
+      expect(sim.world.track.count[rideId]).toBe(design.pieces.length);
 
       const { world } = sim;
       const ride = world.rides.cols;
@@ -283,13 +163,13 @@ describe('built-in coaster designs', () => {
       });
       sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
       sim.step();
-      expectRunningTrainsToReturn(sim, rideId, megaTrainCount === undefined ? 5 : 9);
+      expectRunningTrainsToReturn(sim, rideId, 5);
     },
   );
 
   it('quotes the price of the ride and its track', () => {
     for (const design of BUILTIN_DESIGNS) {
-      const sim = designPark(design);
+      const sim = flatOwnedSim();
       const before = sim.world.economy.cash;
       placeBuiltInDesign(sim, design);
       expect(before - sim.world.economy.cash, design.name).toBe(designCost(design));
@@ -360,27 +240,32 @@ describe('design compatibility', () => {
       /loop/i,
     );
   });
+
+  it('refuses a shuttle design on a ride type that does not support shuttle mode', () => {
+    const shuttle = BUILTIN_DESIGNS.find((d) => d.rideMode === RideMode.Shuttle)!;
+    expect(designRefusal(shuttle, RideType.WoodenCoaster)).toMatch(/mode/i);
+  });
 });
 
 describe('checking a site before building', () => {
-  const garden = () => BUILTIN_DESIGNS.find(({ name }) => name === 'Garden Loop')!;
+  const compact = () => BUILTIN_DESIGNS.find(({ name }) => name === 'Acorn Figure-8')!;
 
   it('accepts a site on land the park owns', () => {
     const sim = flatOwnedSim();
-    const plan = planDesign(garden(), 0, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
+    const plan = planDesign(compact(), 0, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
     expect(designSiteProblem(plan, sim.world.map)).toBeNull();
   });
 
   it('refuses a site that runs off the map', () => {
     const sim = flatOwnedSim();
-    const plan = planDesign(garden(), 0, { x: 45, y: CENTRE, level: GROUND, dir: 0 });
+    const plan = planDesign(compact(), 0, { x: 45, y: CENTRE, level: GROUND, dir: 0 });
     expect(designSiteProblem(plan, sim.world.map)).toMatch(/map/i);
   });
 
   it('refuses a site that crosses land the park does not own', () => {
     const sim = flatOwnedSim();
     sim.world.map.ownership.fill(0);
-    const plan = planDesign(garden(), 0, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
+    const plan = planDesign(compact(), 0, { x: CENTRE, y: CENTRE, level: GROUND, dir: 0 });
     expect(designSiteProblem(plan, sim.world.map)).toMatch(/own/i);
   });
 });

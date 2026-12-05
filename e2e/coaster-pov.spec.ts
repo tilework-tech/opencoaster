@@ -5,7 +5,7 @@ import { OWNED, PathFlag } from '../src/sim/map/tile-map';
 import { PathStyle, PathRailing } from '../src/sim/map/styles';
 import { SceneryItem } from '../src/sim/map/scenery';
 import { RideType } from '../src/sim/rides/ride-types';
-import { FLAGSHIP_DESIGNS } from '../src/designs/builtin';
+import { BUILTIN_DESIGNS } from '../src/designs/builtin';
 import { planDesign } from '../src/designs/planner';
 import { serialize } from '../src/save/save';
 import { startStarterPark, toolbarTool } from './footpath-helpers';
@@ -25,7 +25,7 @@ function buildShowcasePark(): Uint8Array {
 
   for (const id of [
     RideType.IronVortex,
-    RideType.TimberTurnabout,
+    RideType.WoodenCoaster,
     RideType.SteelLoopingCoaster,
     RideType.FerrisWheel,
     RideType.Carousel,
@@ -47,19 +47,19 @@ function buildShowcasePark(): Uint8Array {
     }
   }
 
-  // Place primary flagship looping coaster: Faultline Foundry (Iron Vortex)
-  const foundry = FLAGSHIP_DESIGNS.find((d) => d.name === 'Faultline Foundry')!;
-  run({ type: 'createRide', rideType: foundry.rideType, x: 24, y: 28, dir: 0 });
+  // Place primary flagship looping coaster: Anvil Braid (Iron Vortex)
+  const anvil = BUILTIN_DESIGNS.find((d) => d.name === 'Anvil Braid')!;
+  run({ type: 'createRide', rideType: anvil.rideType, x: 24, y: 28, dir: 0 });
   const foundryId = world.rides.slotToId[0]!;
   run({ type: 'setRideColours', rideId: foundryId, track: 1, vehicle: 3 }); // Crimson track, Gold train
-  const foundryPlan = planDesign(foundry, foundryId, { x: 24, y: 28, level: 4, dir: 0 });
+  const foundryPlan = planDesign(anvil, foundryId, { x: 24, y: 28, level: 4, dir: 0 });
   for (const cmd of foundryPlan.commands) run(cmd);
 
-  // Place neighboring towering wooden coaster: Timber Thunderhead (silhouetted against sunset!)
-  const timber = FLAGSHIP_DESIGNS.find((d) => d.name === 'Timber Thunderhead')!;
-  run({ type: 'createRide', rideType: timber.rideType, x: 26, y: 15, dir: 0 });
+  // Place neighboring compact wooden coaster: Briar Cyclone (silhouetted against sunset!)
+  const briar = BUILTIN_DESIGNS.find((d) => d.name === 'Briar Cyclone')!;
+  run({ type: 'createRide', rideType: briar.rideType, x: 26, y: 15, dir: 0 });
   const timberId = world.rides.slotToId[1]!;
-  const timberPlan = planDesign(timber, timberId, { x: 26, y: 15, level: 4, dir: 0 });
+  const timberPlan = planDesign(briar, timberId, { x: 26, y: 15, level: 4, dir: 0 });
   for (const cmd of timberPlan.commands) run(cmd);
 
   // Place iconic skyline flat rides (Ferris Wheel, Observation Tower & Carousel) right in the sightline!

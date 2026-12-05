@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../sim/core/simulation';
 import { OWNED, PathFlag } from '../sim/map/tile-map';
 import { RideType } from '../sim/rides/ride-types';
-import { FLAGSHIP_DESIGNS } from '../designs/builtin';
+import { BUILTIN_DESIGNS } from '../designs/builtin';
 import { planDesign } from '../designs/planner';
 import { extractMapData } from '../worker/map-data';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
@@ -33,7 +33,7 @@ describe('coaster-pov-mesh', () => {
     world.map.ownership.fill(OWNED);
     world.economy.cash = 10_000_000;
     world.research.unlocked.add(RideType.IronVortex);
-    world.research.unlocked.add(RideType.TimberTurnabout);
+    world.research.unlocked.add(RideType.WoodenCoaster);
 
     // Pond tiles
     for (let y = 5; y < 9; y++) {
@@ -52,17 +52,17 @@ describe('coaster-pov-mesh', () => {
     }
 
     // Place a steel looping coaster & a wooden coaster
-    const foundry = FLAGSHIP_DESIGNS.find((d) => d.name === 'Faultline Foundry')!;
-    run({ type: 'createRide', rideType: foundry.rideType, x: 16, y: 20, dir: 0 });
+    const anvil = BUILTIN_DESIGNS.find((d) => d.name === 'Anvil Braid')!;
+    run({ type: 'createRide', rideType: anvil.rideType, x: 16, y: 20, dir: 0 });
     const steelId = world.rides.slotToId[0]!;
-    for (const cmd of planDesign(foundry, steelId, { x: 16, y: 20, level: 4, dir: 0 }).commands) {
+    for (const cmd of planDesign(anvil, steelId, { x: 16, y: 20, level: 4, dir: 0 }).commands) {
       run(cmd);
     }
 
-    const timber = FLAGSHIP_DESIGNS.find((d) => d.name === 'Timber Thunderhead')!;
-    run({ type: 'createRide', rideType: timber.rideType, x: 12, y: 8, dir: 0 });
+    const briar = BUILTIN_DESIGNS.find((d) => d.name === 'Briar Cyclone')!;
+    run({ type: 'createRide', rideType: briar.rideType, x: 12, y: 8, dir: 0 });
     const woodId = world.rides.slotToId[1]!;
-    for (const cmd of planDesign(timber, woodId, { x: 12, y: 8, level: 4, dir: 0 }).commands) {
+    for (const cmd of planDesign(briar, woodId, { x: 12, y: 8, level: 4, dir: 0 }).commands) {
       run(cmd);
     }
 

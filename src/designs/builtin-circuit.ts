@@ -3,8 +3,12 @@ import type { DesignPiece } from './format';
 
 const DRIVE_MODES: Readonly<Partial<Record<string, PieceMode>>> = {
   lift: PieceMode.ChainLift,
-  cable: PieceMode.CableLift,
+  brake: PieceMode.Brake,
   block: PieceMode.BlockBrake,
+  launch: PieceMode.Launch,
+  waterLift: PieceMode.WaterLift,
+  cable: PieceMode.CableLift,
+  hold: PieceMode.HoldingBrake,
 };
 
 /** Reads space-separated native track piece names with optional drive modes. */

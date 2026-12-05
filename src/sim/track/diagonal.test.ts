@@ -83,7 +83,7 @@ describe('diagonal construction', () => {
 
   it('finds a diagonal-to-cardinal connector to finish the circuit', () => {
     const sim = flatLargeDesignPark();
-    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Silverline')!;
+    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Cobalt Twin-Loop')!;
     const rideId = createCoaster(sim, design.rideType);
     const commands = planDesign(design, rideId, { x: 20, y: 20, level: 2, dir: 0 }).commands;
     const track = commands.filter((command) => command.type === 'placeTrack');
@@ -101,7 +101,7 @@ describe('diagonal construction', () => {
 
   it('publishes the live car facing along a diagonal drop with downhill pitch', () => {
     const sim = flatLargeDesignPark();
-    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Silverline')!;
+    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Cobalt Twin-Loop')!;
     const rideId = placeBuiltInDesign(sim, design);
     const path = getTrackPath(sim.world, rideId)!;
     const world = sim.world;

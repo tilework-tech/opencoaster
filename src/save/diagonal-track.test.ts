@@ -9,7 +9,7 @@ import { deserialize, serialize } from './save';
 describe('saved track headings', () => {
   it('restores octants, geometry and bank in a diagonal circuit', () => {
     const sim = flatLargeDesignPark();
-    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Timber Meridian')!;
+    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Sawmill Figure-8')!;
     const rideId = placeBuiltInDesign(sim, design, 3);
     const { world } = sim;
     expect(world.track.closed[rideId]).toBe(1);

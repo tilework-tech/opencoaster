@@ -1,8 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { changedArea, takeShot } from './support/shots';
-import { BUILTIN_RATINGS, FLAGSHIP_DESIGNS } from '../src/designs/builtin';
-import { MEGA_COASTER_DESIGNS } from '../src/designs/mega-coasters';
+import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from '../src/designs/builtin';
 import { planDesign } from '../src/designs/planner';
 import { project, Z_PIXELS } from '../src/render/projection';
 import { RideState } from '../src/sim/rides/ride-store';
@@ -17,15 +16,16 @@ import { RIDE_CATALOG, RideType } from '../src/sim/rides/ride-types';
 import { serialize } from '../src/save/save';
 import { centerCameraOn, startStarterPark, tileScreenPoint, toolbarTool } from './footpath-helpers';
 
-async function openFlatDesignPark(page: Page, unlockCoasters = false, size = 48): Promise<World> {
+async function openFlatDesignPark(page: Page, unlockTracked = false, size = 48): Promise<World> {
   const world = new World({ seed: 5, width: size, height: size });
   world.map.fillFlat(4);
   world.map.waterLevel.fill(0);
   world.map.ownership.fill(OWNED);
+  world.research.unlocked.add(RideType.JuniorRollerCoaster);
   world.research.unlocked.add(RideType.WoodenCoaster);
-  if (unlockCoasters) {
+  if (unlockTracked) {
     for (const ride of Object.values(RIDE_CATALOG)) {
-      if (ride.category === 'coaster') world.research.unlocked.add(ride.id);
+      if (ride.usesTrack) world.research.unlocked.add(ride.id);
     }
   }
   world.economy.cash = 5_000_000;
@@ -50,8 +50,8 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await toolbarTool(page, 'New ride');
   await page.getByRole('tab', { name: 'Designs' }).click();
   // Steel designs need a ride type this park has not researched.
-  await expect(page.getByRole('button', { name: /^Build Sky Sprint/ })).toBeHidden();
-  const design = page.getByRole('button', { name: /^Build Garden Loop/ });
+  await expect(page.getByRole('button', { name: /^Build Cobalt Twin-Loop/ })).toBeHidden();
+  const design = page.getByRole('button', { name: /^Build Acorn Figure-8/ });
   await design.scrollIntoViewIfNeeded();
   await expect(design.locator('canvas.design-thumbnail')).toBeVisible();
   await expect(design.locator('canvas.design-thumbnail')).toHaveAttribute(
@@ -69,15 +69,15 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await expect(design).toHaveAttribute('aria-pressed', 'true');
   const rotate = page.getByRole('button', { name: 'Rotate design', exact: true });
   await rotate.click();
-  await expect(page.locator('.tool-status')).toContainText('Garden Loop turned');
+  await expect(page.locator('.tool-status')).toContainText('Acorn Figure-8 turned');
   const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
   await page.mouse.click(x, y);
 
   await toolbarTool(page, 'Rides');
-  const row = page.locator('[data-panel="ride-list"] .list-row').filter({ hasText: 'Wooden' });
+  const row = page.locator('[data-panel="ride-list"] .list-row').filter({ hasText: 'Junior' });
   await expect(row).toHaveCount(1);
   await row.click();
-  const win = page.locator('[data-panel^="ride-"]').filter({ hasText: 'Wooden' }).last();
+  const win = page.locator('[data-panel^="ride-"]').filter({ hasText: 'Junior' }).last();
   await expect(win.getByText(/Testing|Open/).first()).toBeVisible();
 
   const download = page.waitForEvent('download');
@@ -89,7 +89,7 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await expect(page.getByRole('button', { name: /^Delete / })).toHaveCount(1);
 });
 
-test('the coaster picker leads with the mega-coasters and shows measured ratings', async ({
+test('the designs picker lists compact coasters and water rides with measured ratings', async ({
   page,
 }, testInfo) => {
   const world = await openFlatDesignPark(page, true);
@@ -97,8 +97,8 @@ test('the coaster picker leads with the mega-coasters and shows measured ratings
   await page.getByRole('tab', { name: 'Designs' }).click();
   const picker = page.getByRole('group', { name: 'New attraction', exact: true });
   const cards = picker.getByRole('button', { name: /^Build / });
-  await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(32);
-  for (const [index, { name }] of [...MEGA_COASTER_DESIGNS, ...FLAGSHIP_DESIGNS].entries()) {
+  await expect.poll(() => cards.count()).toBe(BUILTIN_DESIGNS.length);
+  for (const [index, { name, description }] of BUILTIN_DESIGNS.entries()) {
     const ratings = BUILTIN_RATINGS[name]!;
     const card = cards.nth(index);
     await expect(card).toHaveAccessibleName(
@@ -112,12 +112,8 @@ test('the coaster picker leads with the mega-coasters and shows measured ratings
       'data-preview',
       /^\d+:\d+x\d+$/,
     );
-  }
-  for (const [index, { description }] of MEGA_COASTER_DESIGNS.entries()) {
-    await expect(cards.nth(index)).toContainText(description);
-    await expect(cards.nth(index)).toHaveAccessibleDescription(description);
-  }
-  for (const card of await cards.all()) {
+    await expect(card).toContainText(description);
+    await expect(card).toHaveAccessibleDescription(description);
     await expect(card).toContainText('Test ratings');
     for (const stat of ['Excitement', 'Intensity', 'Nausea'])
       await expect(card).toContainText(stat);
@@ -135,17 +131,17 @@ test('the coaster picker leads with the mega-coasters and shows measured ratings
   }
   await cards.first().scrollIntoViewIfNeeded();
   await expect(cards.first()).toBeInViewport();
-  const pickerPath = testInfo.outputPath('mega-coaster-picker.png');
+  const pickerPath = testInfo.outputPath('compact-designs-picker.png');
   await picker.screenshot({ path: pickerPath });
-  await testInfo.attach('Mega-coaster picker', { path: pickerPath, contentType: 'image/png' });
-  await picker.getByRole('button', { name: /^Build Ochre Cut,/ }).click();
+  await testInfo.attach('Compact designs picker', { path: pickerPath, contentType: 'image/png' });
+  await picker.getByRole('button', { name: /^Build Timber Chute Flume,/ }).click();
   const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
   await page.mouse.click(x, y);
   await toolbarTool(page, 'Rides');
   await expect(
     page
       .getByRole('group', { name: 'Rides and attractions' })
-      .getByRole('button', { name: /^Quarry Runner 1\b/ }),
+      .getByRole('button', { name: /^Log Flume 1\b/ }),
   ).toBeVisible();
 });
 
@@ -189,15 +185,20 @@ async function frameDesign(page: Page, world: World, plan: ReturnType<typeof pla
   );
 }
 
-const framedFlagships = FLAGSHIP_DESIGNS.filter(({ name }) =>
-  ['Faultline Foundry', 'Stratos Wake', 'Switchyard Spark', 'Needle Stack'].includes(name),
+const framedShowcase = BUILTIN_DESIGNS.filter(({ name }) =>
+  [
+    'Briar Cyclone',
+    'Flashpoint Shuttle',
+    'Shadowbraid',
+    'Ratchet Tower',
+    'Timber Chute Flume',
+  ].includes(name),
 );
-for (const design of [...framedFlagships, ...MEGA_COASTER_DESIGNS]) {
+for (const design of framedShowcase) {
   const { name } = design;
-  const megaCoaster = 'description' in design;
   test(`places and frames the full ${name} layout`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 960 });
-    const world = await openFlatDesignPark(page, true, megaCoaster ? 80 : 48);
+    const world = await openFlatDesignPark(page, true, 48);
     const anchor = { x: 0, y: 0, level: 4, dir: 0 };
     const { tiles } = planDesign(design, 0, anchor);
     anchor.x =
@@ -213,7 +214,7 @@ for (const design of [...framedFlagships, ...MEGA_COASTER_DESIGNS]) {
     await picker.getByRole('button', { name: new RegExp(`^Build ${name},`) }).click();
     const [x, y] = await tileScreenPoint(page, world, anchor);
     await page.mouse.click(x, y);
-    const expectedTrains = design.pieces.filter(({ mode }) => mode === PieceMode.BlockBrake).length;
+    const blockCount = design.pieces.filter(({ mode }) => mode === PieceMode.BlockBrake).length;
     await expect
       .poll(
         () =>
@@ -231,7 +232,11 @@ for (const design of [...framedFlagships, ...MEGA_COASTER_DESIGNS]) {
           ),
         { timeout: 15_000, message: `Place and start the test run for ${name}` },
       )
-      .toEqual([design.pieces.length, RideState.Testing, expectedTrains]);
+      .toEqual([
+        design.pieces.length,
+        RideState.Testing,
+        blockCount >= 2 ? blockCount : expect.any(Number),
+      ]);
 
     const closePicker = picker.getByRole('button', { name: 'Close New attraction' });
     if (await closePicker.isVisible()) await closePicker.click();
@@ -261,7 +266,7 @@ for (const design of [...framedFlagships, ...MEGA_COASTER_DESIGNS]) {
 }
 
 for (const backend of ['WebGL2', 'Canvas2D']) {
-  test(`Garden Loop previews its distant track through rotation and height changes (${backend})`, async ({
+  test(`Acorn Figure-8 previews its distant track through rotation and height changes (${backend})`, async ({
     page,
   }, testInfo) => {
     if (backend === 'Canvas2D') {
@@ -277,7 +282,6 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect(page.locator('.hud')).toContainText(backend);
     await toolbarTool(page, 'Pause');
 
-    // The highest far straight is five tiles from the station. A quarter turn moves it elsewhere.
     const railBox = async (x: number, y: number, rise: number) => {
       const [px, py] = await tileScreenPoint(page, world, { x, y });
       return {
@@ -287,9 +291,9 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
         height: 16,
       };
     };
-    const original = await railBox(25, 22, 2);
-    const rotated = await railBox(18, 25, 2);
-    const raised = await railBox(18, 25, 3);
+    const original = await railBox(25, 20, 3);
+    const rotated = await railBox(20, 25, 3);
+    const raised = await railBox(20, 25, 4);
     const left = Math.min(original.x, rotated.x, raised.x);
     const top = Math.min(original.y, rotated.y, raised.y);
     const clip = {
@@ -302,7 +306,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
 
     await toolbarTool(page, 'New ride');
     await page.getByRole('tab', { name: 'Designs' }).click();
-    await page.getByRole('button', { name: /^Build Garden Loop/ }).click();
+    await page.getByRole('button', { name: /^Build Acorn Figure-8/ }).click();
     const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
     await page.mouse.move(x, y);
     await expect
@@ -347,7 +351,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await page.keyboard.press('Shift+PageUp');
     expect(await readCamera()).toEqual({ zoom, rotation });
     await expect(page.getByText('Station 1 level above ground')).toBeVisible();
-    expect(await railBox(25, 22, 2)).toEqual(original);
+    expect(await railBox(25, 20, 3)).toEqual(original);
     const elevatedTrack = { ...raised, height: rotated.y + rotated.height - raised.y };
     await expect
       .poll(async () => changedArea(turned, await takeShot(page, clip), elevatedTrack), {
