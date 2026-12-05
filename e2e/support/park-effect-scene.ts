@@ -6,7 +6,7 @@ import { WebGL2Renderer } from '../../src/render/webgl2-renderer';
 import { TILE_UNITS, Z_STEP } from '../../src/sim/core/constants';
 import { spawnGuest } from '../../src/sim/guests/guest-store';
 import { completeSale } from '../../src/sim/guests/shopping';
-import { setTileHeight, setWaterLevel } from '../../src/sim/map/land';
+import { setWaterLevel } from '../../src/sim/map/land';
 import { PathAddition, placePath, setPathAddition } from '../../src/sim/map/paths';
 import { placeScenery, SCENERY_CATALOG, SceneryItem } from '../../src/sim/map/scenery';
 import {
@@ -40,8 +40,6 @@ export async function renderEffectScene(canvas: HTMLCanvasElement, backend: stri
   const ty = Math.floor(splash.y / TILE_UNITS);
   const { map } = world;
   // A higher pool pours toward the viewer, next to the flume's return channel.
-  for (let y = ty + 1; y <= ty + 2; y++)
-    for (let x = tx - 4; x <= tx - 3; x++) setTileHeight(map, x, y, 3);
   setWaterLevel(map, tx - 4, ty + 1, 4, 3, 4);
   setWaterLevel(map, tx - 4, ty + 1, 2, 2, 6);
   for (let y = ty - 2; y <= ty + 5; y++) {

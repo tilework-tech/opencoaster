@@ -115,6 +115,8 @@ for (const renderer of ['WebGL2', 'Canvas2D']) {
         },
         { x, y, barrierId: BarrierId.ChainLink },
       );
+      // Worker commands build the fixture. Open the result through the Zoo toolbar.
+      await zoo.getByRole('button', { name: 'Exhibit 1', exact: true }).click();
       const exhibit = page.getByRole('group', { name: 'Exhibit 1', exact: true });
       await expect(exhibit).toBeVisible();
       await exhibit.getByRole('button', { name: 'Close Exhibit 1' }).click();
