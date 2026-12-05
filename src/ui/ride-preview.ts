@@ -291,11 +291,18 @@ function trackLoopItems(req: RidePreviewRequest): PreviewItem[] {
     return items;
   }
   const track = loopTrack(loop);
+  const goKarts = req.type === RideType.GoKarts;
   for (let car = 0; car < TRAIN_CARS; car++) {
     const at = sampleAt(track, TRAIN_HEAD_TILES - (car * CAR_LENGTH_Q8) / 256 / TILE_UNITS);
     const key = family
       ? carSpriteKey(family, at.heading, at.pitch, 0, req.rotation)
-      : transportCarSpriteKey(transport!, at.heading, at.pitch, req.rotation);
+      : transportCarSpriteKey(
+          transport!,
+          at.heading,
+          at.pitch,
+          req.rotation,
+          goKarts ? car % 6 : 0,
+        );
     const [x, y] = projectPoint(at.x, at.y, at.z, req.rotation);
     items.push({ key, x, y, order: 1, depth: depthOf(at.x, at.y, req.rotation) });
   }

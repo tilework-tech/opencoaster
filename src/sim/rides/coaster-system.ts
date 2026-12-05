@@ -7,8 +7,10 @@ import {
   carsForCapacity,
   findRideTrain,
   maxTrainsForRide,
+  positionGoKartOnGrid,
   removeRideTrains,
   rideTrainSlots,
+  spawnGoKartGrid,
   spawnRideTrain,
 } from '../vehicles/ride-trains';
 import { MAX_TRACK_RIDES } from '../track/track-store';
@@ -22,6 +24,8 @@ import {
 } from '../vehicles/vehicle-system';
 import type { VehicleTrack } from '../vehicles/vehicle-track';
 import { abortCycle, breakDownRide, loadedTrips } from './coaster';
+import { goKartTargetCount, isGoKartsType } from './go-karts';
+import { RideMode } from './ride-modes';
 import { recordRideTestMeasurements } from './ride-operations';
 import { completeCycle } from './ride-system';
 import { seatQueuedGuests } from './queue-system';
@@ -233,7 +237,190 @@ function trainTarget(world: World, slot: number, track: VehicleTrack): number {
   return Math.min(requested === 0 ? automatic : requested, maxTrainsForRide(world, track.rideId));
 }
 
+/** Unloads a finished Go-Karts race together once every racing kart has returned to the station. */
+function finishGoKartRaceUnload(
+  world: World,
+  slot: number,
+  trains: readonly number[],
+  track: VehicleTrack | undefined,
+): boolean {
+  const ride = world.rides.cols;
+  const v = world.vehicles.cols;
+  let unloading = false;
+  let ready = true;
+  for (const train of trains) {
+    if (v.state[train] !== VehicleState.Unloading) continue;
+    unloading = true;
+    if (v.dispatchTicks[train] < 0xffff) v.dispatchTicks[train]++;
+    if (v.dispatchTicks[train] < ride.unloadTicks[slot]) ready = false;
+  }
+  if (!unloading) return false;
+  if (!ready) return true;
+  let totalRiders = 0;
+  for (const train of trains) {
+    if (v.state[train] === VehicleState.Unloading) {
+      totalRiders += v.passengers[train];
+      v.passengers[train] = 0;
+      v.state[train] = VehicleState.Waiting;
+    }
+    v.dispatchTicks[train] = 0;
+    v.completedCircuits[train] = 0;
+    v.distanceTravelled[train] = 0;
+    if (track) positionGoKartOnGrid(world, track, train, v.spin[train]);
+  }
+  if (totalRiders > 0) completeCycle(world, slot, totalRiders);
+  return false;
+}
+
+/** Operates a Go-Karts ride in either synchronized multi-lap Race Mode or Continuous Circuit Mode. */
+function operateGoKarts(world: World, slot: number, rideId: number): void {
+  const ride = world.rides.cols;
+  const v = world.vehicles.cols;
+  let trains = rideTrainSlots(world, rideId);
+  let track = world.vehicleTracks?.get(rideId);
+  const target = goKartTargetCount(world, slot, track);
+  ride.capacity[slot] = target;
+  if (trains.length === 0) {
+    trains = spawnGoKartGrid(world, rideId, target);
+    if (trains.length === 0) {
+      ride.state[slot] = RideState.Closed;
+      abortCycle(world, slot);
+      reportFeedback(world.feedback, FeedbackDomain.Ride, RideResult.TrackIncomplete, rideId);
+      return;
+    }
+    track = world.vehicleTracks?.get(rideId);
+    ride.phase[slot] = RidePhase.Waiting;
+    ride.waitTicks[slot] = 0;
+  }
+
+  const raceMode = ride.mode[slot] === RideMode.Race;
+  if (raceMode) {
+    let anyActive = false;
+    let anyUnloading = false;
+    let boardedCount = 0;
+    for (const train of trains) {
+      const state = v.state[train];
+      if (state === VehicleState.Running || state === VehicleState.Arriving) {
+        anyActive = true;
+        if (trainOverdue(world, train)) return breakDownRide(world, slot);
+      } else if (state === VehicleState.Unloading) {
+        anyUnloading = true;
+      } else if (state === VehicleState.Waiting) {
+        if (v.passengers[train] > 0) boardedCount++;
+      } else {
+        return breakDownRide(world, slot);
+      }
+    }
+
+    if (anyActive) {
+      showPhase(world, slot, trains);
+      return;
+    }
+    if (anyUnloading) {
+      finishGoKartRaceUnload(world, slot, trains, track);
+      showPhase(world, slot, trains);
+      return;
+    }
+
+    // All karts waiting on the 2-lane starting grid
+    if (boardedCount === 0) {
+      if (ride.queueLength[slot] === 0) {
+        ride.waitTicks[slot] = 0;
+        showPhase(world, slot, trains);
+        return;
+      }
+      if (ride.calledMechanic[slot] !== 0) {
+        showPhase(world, slot, trains);
+        return;
+      }
+      if (ride.waitTicks[slot] < 0xffff) ride.waitTicks[slot]++;
+      const waited = ride.waitTicks[slot];
+      if (waited < ride.minWaitTicks[slot]) {
+        showPhase(world, slot, trains);
+        return;
+      }
+      const loaded = ride.queueLength[slot] * 255 >= trains.length * ride.loadThreshold[slot];
+      if (!loaded && waited < ride.maxWaitTicks[slot]) {
+        showPhase(world, slot, trains);
+        return;
+      }
+      const wanted = Math.min(trains.length, ride.queueLength[slot]);
+      const tag = ride.cyclesCompleted[slot];
+      const seated = seatQueuedGuests(world, slot, wanted, tag);
+      ride.queueLength[slot] -= wanted;
+      ride.boarded[slot] += seated;
+      ride.waitTicks[slot] = 0;
+      for (let i = 0; i < trains.length; i++) {
+        v.passengers[trains[i]] = i < seated ? 1 : 0;
+        v.dispatchTicks[trains[i]] = 0;
+      }
+      showPhase(world, slot, trains);
+      return;
+    }
+
+    const lead = trains[0];
+    if (v.dispatchTicks[lead] < 0xffff) v.dispatchTicks[lead]++;
+    if (v.dispatchTicks[lead] >= ride.loadTicks[slot]) {
+      for (const train of trains) {
+        if (v.passengers[train] > 0) {
+          v.state[train] = VehicleState.Running;
+          v.completedCircuits[train] = 0;
+          v.distanceTravelled[train] = 0;
+          v.dispatchTicks[train] = 0;
+        }
+      }
+    }
+    showPhase(world, slot, trains);
+    return;
+  }
+
+  // Continuous Circuit Mode: independent rental karts load 1 rider each and circulate freely
+  const quickLoadTicks = Math.min(ride.loadTicks[slot], 40);
+  for (const train of trains) {
+    switch (v.state[train]) {
+      case VehicleState.Waiting:
+        if (v.passengers[train] === 0) {
+          if (ride.queueLength[slot] > 0 && ride.calledMechanic[slot] === 0) {
+            const tag = ride.cyclesCompleted[slot] + loadedTrips(world, rideId);
+            const seated = seatQueuedGuests(world, slot, 1, tag);
+            ride.queueLength[slot] -= 1;
+            ride.boarded[slot] += seated;
+            v.passengers[train] = seated;
+            v.dispatchTicks[train] = 0;
+          }
+        } else {
+          if (v.dispatchTicks[train] < 0xffff) v.dispatchTicks[train]++;
+          if (v.dispatchTicks[train] >= quickLoadTicks) {
+            v.state[train] = VehicleState.Running;
+            v.completedCircuits[train] = 0;
+            v.distanceTravelled[train] = 0;
+            v.dispatchTicks[train] = 0;
+          }
+        }
+        break;
+      case VehicleState.Running:
+      case VehicleState.Arriving:
+        if (trainOverdue(world, train)) return breakDownRide(world, slot);
+        break;
+      case VehicleState.Unloading:
+        unloadTrain(world, slot, train);
+        if ((v.state[train] as VehicleState) === VehicleState.Waiting && track) {
+          positionGoKartOnGrid(world, track, train, v.spin[train]);
+        }
+        break;
+      default:
+        return breakDownRide(world, slot);
+    }
+    if (ride.state[slot] !== RideState.Open) return;
+  }
+  showPhase(world, slot, trains);
+}
+
 function operate(world: World, slot: number, rideId: number): void {
+  if (isGoKartsType(world.rides.cols.typeId[slot])) {
+    operateGoKarts(world, slot, rideId);
+    return;
+  }
   const ride = world.rides.cols;
   const v = world.vehicles.cols;
   let trains = rideTrainSlots(world, rideId);
@@ -278,8 +465,11 @@ function operate(world: World, slot: number, rideId: number): void {
 /** A ride that is not open: trains finish their lap and unload, then are removed. */
 function standDown(world: World, slot: number, rideId: number): void {
   const v = world.vehicles.cols;
+  const ride = world.rides.cols;
   const trains = rideTrainSlots(world, rideId);
+  const goKartsRace = isGoKartsType(ride.typeId[slot]) && ride.mode[slot] === RideMode.Race;
   let out = false;
+  let anyUnloading = false;
   for (const train of trains) {
     switch (v.state[train]) {
       case VehicleState.Running:
@@ -289,12 +479,19 @@ function standDown(world: World, slot: number, rideId: number): void {
         if (trainOverdue(world, train)) return breakDownRide(world, slot);
         break;
       case VehicleState.Unloading:
-        unloadTrain(world, slot, train);
-        if (v.state[train] === VehicleState.Unloading) out = true;
+        if (goKartsRace) {
+          anyUnloading = true;
+        } else {
+          unloadTrain(world, slot, train);
+          if (v.state[train] === VehicleState.Unloading) out = true;
+        }
         break;
       default:
         break;
     }
+  }
+  if (!out && goKartsRace && anyUnloading) {
+    if (finishGoKartRaceUnload(world, slot, trains, world.vehicleTracks?.get(rideId))) out = true;
   }
   if (out) {
     showPhase(world, slot, trains);
@@ -314,8 +511,22 @@ function parkTrain(world: World, slot: number, rideId: number, trains: readonly 
     removeRideTrains(world, rideId);
     return;
   }
-  const cars = carsForCapacity(ride.capacity[slot] > 0 ? ride.capacity[slot] : 16);
   const v = world.vehicles.cols;
+  if (isGoKartsType(ride.typeId[slot])) {
+    const track = world.vehicleTracks?.get(rideId);
+    const target = goKartTargetCount(world, slot, track);
+    ride.capacity[slot] = target;
+    if (
+      trains.length === target &&
+      trains.every((t) => v.state[t] === VehicleState.Waiting && v.passengers[t] === 0)
+    ) {
+      return;
+    }
+    removeRideTrains(world, rideId);
+    spawnGoKartGrid(world, rideId, target);
+    return;
+  }
+  const cars = carsForCapacity(ride.capacity[slot] > 0 ? ride.capacity[slot] : 16);
   if (
     trains.length === 1 &&
     v.carCount[trains[0]] === cars &&

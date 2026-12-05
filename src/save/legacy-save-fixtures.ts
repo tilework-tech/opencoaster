@@ -14,6 +14,7 @@ import { guestWayfindingMigration } from './migrations/v41-guest-wayfinding';
 import { rideColoursMigration } from './migrations/v42-ride-colours';
 import { rideMusicMigration } from './migrations/v43-ride-music';
 import { rideOperationsMigration } from './migrations/v53-ride-operations';
+import { trackedGoKartsMigration } from './migrations/v57-tracked-go-karts';
 import { RIDE_COLUMNS_ADDED_IN_V43 } from '../sim/rides/ride-store';
 import { AnimalStore } from '../sim/zoo/animal-store';
 
@@ -169,6 +170,7 @@ export function withoutColumns(
           newWorld.rides.cols.lastBreakdownReason,
         ]
       : []),
+    ...(version < trackedGoKartsMigration.version ? [newWorld.rides.cols.raceLaps] : []),
     ...(version < rideMusicMigration.version
       ? RIDE_COLUMNS_ADDED_IN_V43.map((name) => newWorld.rides.cols[name])
       : []),

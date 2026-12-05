@@ -26,6 +26,7 @@ import { faceStallToward, syncAllStallFronts, syncStallFront } from './stall-fro
 import {
   isShopCategory,
   setRideInspectionInterval,
+  setRideLaps,
   setRideMode,
   setRideOpen,
   setRidePrice,
@@ -79,6 +80,7 @@ export type RideCommand =
   | { type: 'setRideMusic'; rideId: number; style: number }
   | { type: 'setRideTrains'; rideId: number; trains: number; cars: number }
   | { type: 'setRideMode'; rideId: number; mode: RideMode }
+  | { type: 'setRideLaps'; rideId: number; laps: number }
   /** `minutes` is one of `INSPECTION_INTERVAL_MINUTES`, or 0 for never. */
   | { type: 'setRideInspection'; rideId: number; minutes: number }
   | { type: 'setRideStationSync'; rideId: number; enabled: boolean }
@@ -524,6 +526,9 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
           : RideResult.Busy;
       if (result === RideResult.Ok && rideCourse(world, c.rideId) === 'hire')
         invalidateRideTest(world, c.rideId);
+      break;
+    case 'setRideLaps':
+      result = setRideLaps(world, c.rideId, c.laps);
       break;
     case 'callRideMechanic':
       result = callRideMechanic(world, c.rideId);

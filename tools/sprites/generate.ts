@@ -17,8 +17,9 @@ import {
 } from './models/path-supports';
 import { trenchArchTexture, trenchFloorTexture, trenchWallTexture } from './models/trench';
 import { WATER_FRAMES, waterTexture } from './models/water';
-import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
+import { RIDE_CATALOG } from '../../src/sim/rides/ride-types';
 import type { RideCategory, RideTypeDef } from '../../src/sim/rides/ride-types';
+import { goKartsSupportSprites } from './models/go-karts';
 import { rideSpriteName, themedWallSpriteName, wallSpriteName } from '../../src/render/world-art';
 import { RIDE_MODELS } from './models/ride-catalog';
 import { FLAT_SPRITE_MODULES } from './models/flat-ride-models';
@@ -225,11 +226,7 @@ function waterSprites(): SpriteDef[] {
 
 /** Flat rides are drawn as one slice per footprint tile; everything else is one sprite per view. */
 function isFlatRide(ride: RideTypeDef): boolean {
-  return (
-    ride.id !== RideType.GoKarts &&
-    !ride.usesTrack &&
-    (ride.category === 'gentle' || ride.category === 'thrill')
-  );
+  return !ride.usesTrack && (ride.category === 'gentle' || ride.category === 'thrill');
 }
 
 function sameFrames(frames: readonly Sprite[]): boolean {
@@ -747,7 +744,7 @@ function transportTrackCellSprites(style: string, piece: TrackPieceDef, local: M
 }
 
 export function transportSprites(): SpriteDef[] {
-  const out: SpriteDef[] = [];
+  const out: SpriteDef[] = [...goKartsSupportSprites()];
   for (const transport of TRANSPORT_STYLES) {
     for (const piece of transport.pieces ?? TRANSPORT_PIECES)
       out.push(...transportTrackCellSprites(transport.style, piece, transport.track(piece)));

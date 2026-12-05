@@ -12,3 +12,4 @@ export * from './ride-commands';
 export * from './coaster';
 export * from './coaster-system';
 export * from './ride-footprint';
+export * from './go-karts';

@@ -6,6 +6,10 @@ import {
   modeDef,
 } from '../ride-modes';
 import { Z_STEP } from '../../core/constants';
+import { RCT2_COORDINATE_WORLD } from '../../map/occupancy-constants';
+import { TRANSPORT_PIECES } from '../../track/catalog';
+import { VehicleKind } from '../../vehicles/vehicle-kind';
+import { GO_KART_BASE_SPEED_Q8 } from '../go-karts';
 import {
   INSPECTION_INTERVAL_TICKS,
   CUT_OUT_ONLY,
@@ -211,15 +215,30 @@ export const FLAT_RIDES = {
     RideType.GoKarts,
     'Go-Karts',
     'thrill',
-    760_000,
+    92_000,
     8,
-    [620, 580, 450],
-    [modeDef(RideMode.Race, 'Race')],
+    [420, 260, 140],
+    [modeDef(RideMode.Race, 'Race'), modeDef(RideMode.ContinuousCircuit, 'Continuous circuit')],
     15_200,
     3,
     15,
     16,
-    { breakdowns: VEHICLE_ONLY },
+    {
+      breakdowns: VEHICLE_ONLY,
+      usesTrack: true,
+      trackClearanceWorld: 24 * RCT2_COORDINATE_WORLD,
+      maxLevel: 24,
+      allowedPieces: TRANSPORT_PIECES.map(({ id }) => id),
+      trackRules: {
+        crashable: false,
+        unattachedCars: false,
+        driveSpeedQ8: GO_KART_BASE_SPEED_Q8,
+        vehicle: VehicleKind.GoKart,
+      },
+      ratingRequirements: {
+        minLength: 512,
+      },
+    },
   ),
   [RideType.ObservationTower]: addedRide(
     RideType.ObservationTower,

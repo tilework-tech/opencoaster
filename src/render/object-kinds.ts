@@ -101,7 +101,7 @@ export function objectKind(spriteKey: string): ObjectKind {
     case 'stalls':
       return 'stall';
     case 'track':
-      return 'track';
+      return parts.some((part) => part.startsWith('support-')) ? 'support' : 'track';
     case 'vehicles':
       return 'vehicle';
     case 'animals':

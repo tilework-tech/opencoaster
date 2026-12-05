@@ -70,7 +70,6 @@ describe('objectKind', () => {
   it('classifies flat rides, stalls and ride huts', () => {
     expect(objectKind(`${rideCellSpriteKey(RideType.MerryGoRound, 0, 1, 2)}#3`)).toBe('flat-ride');
     expect(objectKind(rideSpriteKey(RideType.TopSpin, 1))).toBe('flat-ride');
-    expect(objectKind(rideSpriteKey(RideType.GoKarts, 0))).toBe('flat-ride');
     expect(objectKind(facilitySpriteKey(RideType.FoodStall, 1, 2))).toBe('stall');
     expect(objectKind(facilitySpriteKey(RideType.Toilets, 0, 0))).toBe('stall');
     for (const type of [RideType.FerrisWheel, RideType.WoodenCoaster, RideType.Chairlift]) {
@@ -88,7 +87,12 @@ describe('objectKind', () => {
     }
     for (const cell of transportTrackCells(0, 0, 1, 'monorail'))
       expect(objectKind(cell.key)).toBe('track');
+    for (const cell of transportTrackCells(0, 0, 1, 'go-karts'))
+      expect(objectKind(cell.key)).toBe('track');
     expect(objectKind(transportCarSpriteKey('chairlift', 2, 0, 1))).toBe('vehicle');
+    expect(objectKind(transportCarSpriteKey('go-karts', 2, 0, 1, 3))).toBe('vehicle');
+    expect(objectKind('track/go-karts/support-column/view-0')).toBe('support');
+    expect(objectKind('track/go-karts/support-base/view-2')).toBe('support');
     expect(objectKind('rides/coaster/steel/support-column/view-1')).toBe('support');
     expect(objectKind('rides/coaster/wood/support-cap2/view-0')).toBe('support');
     expect(objectKind('rides/coaster/junior/support-base/view-3')).toBe('support');

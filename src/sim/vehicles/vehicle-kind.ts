@@ -14,4 +14,6 @@ export const enum VehicleKind {
   Tub = 6,
   Dinghy = 7,
   Raft = 8,
+  /** Free-racing go-karts with dual-lane lateral offsets and per-kart speed variation. */
+  GoKart = 9,
 }

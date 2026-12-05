@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { flatOwnedSim, GROUND, queueGuests } from '../sim/rides/coaster-fixtures';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import { goKartTargetCount } from '../sim/rides/go-karts';
 import { RideState } from '../sim/rides/ride-store';
 import { getRideRatings, getRideTestMeasurements } from '../sim/rides/ride-operations';
 import { RideResult } from '../sim/rides/ride-results';
@@ -98,7 +99,12 @@ function expectRunningTrainsToReturn(sim: Simulation, rideId: number, minutes = 
   const slot = world.rides.idToSlot[rideId];
   expect(ride.state[slot]).toBe(RideState.Open);
   const limit = maxTrainsForRide(world, rideId);
-  const defaultCount = ride.mode[slot] === RideMode.ContinuousCircuitBlockSectioned ? limit : 1;
+  const defaultCount =
+    ride.typeId[slot] === RideType.GoKarts
+      ? goKartTargetCount(world, slot, world.vehicleTracks?.get(rideId))
+      : ride.mode[slot] === RideMode.ContinuousCircuitBlockSectioned
+        ? limit
+        : 1;
   const expectedCount = Math.min(ride.trainCount[slot] || defaultCount, limit);
   const trains = new Set<number>();
   const returned = new Set<number>();

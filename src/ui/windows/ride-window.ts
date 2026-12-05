@@ -3,6 +3,7 @@ import { INSPECTION_INTERVAL_MINUTES, RIDE_CATALOG, RideType } from '../../sim/r
 import { FeedbackDomain } from '../../sim/core/feedback';
 import { feedbackMessage } from '../track-tool';
 import { BreakdownReason } from '../../sim/rides/breakdown-reasons';
+import { DEFAULT_RACE_LAPS, MAX_RACE_LAPS, MIN_RACE_LAPS } from '../../sim/rides/go-karts';
 import { RideMode } from '../../sim/rides/ride-modes';
 import { RideResult } from '../../sim/rides/ride-results';
 import { RIDE_COLOURS } from '../../sim/rides/ride-colours';
@@ -333,6 +334,22 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   const modeRow = element('div', 'button-row');
   modeRow.append(element('span', 'ui-help', 'Mode'), modeSelect);
   const modeReason = element('p', 'ui-help ride-mode-reason');
+  const lapsSelect = element('select', 'ride-mode-select');
+  lapsSelect.setAttribute('aria-label', 'Race laps');
+  for (let lap = MIN_RACE_LAPS; lap <= MAX_RACE_LAPS; lap++) {
+    const option = element('option', undefined, `${lap} ${lap === 1 ? 'lap' : 'laps'}`);
+    option.value = String(lap);
+    lapsSelect.append(option);
+  }
+  let pendingLaps: { value: number; at: number } | null = null;
+  lapsSelect.addEventListener('change', () => {
+    const value = Number(lapsSelect.value);
+    pendingLaps = { value, at: performance.now() };
+    ctx.actions.command({ type: 'setRideLaps', rideId, laps: value });
+  });
+  const lapsRow = element('div', 'stat-row ride-laps-row');
+  lapsRow.append(element('span', 'stat-label', 'Laps per race'), lapsSelect);
+  lapsRow.hidden = true;
   let modeSignature = '';
   let layoutEdited = false;
   for (const input of [trainsInput, carsInput])
@@ -483,6 +500,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       stationStyleRow,
       musicRow,
       modeRow,
+      lapsRow,
       modeReason,
       stationSyncLabel,
       operating.load.row,
@@ -745,20 +763,39 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       }
       modeSelect.value = String(mode);
       modeSelect.disabled = layoutLocked;
+      const isGoKarts = type === RideType.GoKarts;
+      lapsRow.hidden = !isGoKarts || mode !== RideMode.Race;
+      if (!lapsRow.hidden) {
+        const appliedLaps = info[o + RideInfo.RaceLaps] || DEFAULT_RACE_LAPS;
+        if (
+          pendingLaps &&
+          (appliedLaps === pendingLaps.value ||
+            performance.now() - pendingLaps.at >= PENDING_INTERVAL_MS)
+        ) {
+          pendingLaps = null;
+        }
+        lapsSelect.value = String(pendingLaps?.value ?? appliedLaps);
+        lapsSelect.disabled = layoutLocked;
+      }
       setText(
         modeReason,
         layoutLocked
           ? 'Close the ride to change its mode.'
-          : blockSectioned
-            ? 'Block brakes and the station split the track into sections; each holds one train.'
-            : 'Trains share the track and keep their distance; block brakes act as plain brakes.',
+          : isGoKarts
+            ? mode === RideMode.Race
+              ? 'Karts launch together from the 2-lane grid and race for the configured laps.'
+              : 'Guests rent karts continuously and drive freely around the circuit.'
+            : blockSectioned
+              ? 'Block brakes and the station split the track into sections; each holds one train.'
+              : 'Trains share the track and keep their distance; block brakes act as plain brakes.',
       );
       trainsInput.max = String(maxTrains);
       carsInput.max = String(maxCars);
       trainsInput.disabled = layoutLocked;
       carsInput.disabled = layoutLocked;
+      carsInput.hidden = isGoKarts;
       const trainsValue = Number(trainsInput.value);
-      const carsValue = Number(carsInput.value);
+      const carsValue = isGoKarts ? 0 : Number(carsInput.value);
       const outOfRange =
         !Number.isInteger(trainsValue) ||
         !Number.isInteger(carsValue) ||
@@ -774,8 +811,12 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       setText(
         trainsReason,
         layoutLocked
-          ? 'Close the ride to change trains and cars per train.'
-          : trainLimitText(blockSectioned, maxTrains, maxCars, outOfRange),
+          ? isGoKarts
+            ? 'Close the ride to change the number of karts.'
+            : 'Close the ride to change trains and cars per train.'
+          : isGoKarts
+            ? `Up to ${maxTrains} karts on the 2-lane grid (0 for automatic from station length).`
+            : trainLimitText(blockSectioned, maxTrains, maxCars, outOfRange),
       );
       setText(vehicle.cost.value, formatMoney(def?.cost ?? 0));
       setText(operating.load.value, seconds(def?.loadTicks ?? 0));
