@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070a0f" />
+    <title>OpenCoaster — Official Launch Trailer (1080p60)</title>
+    <meta
+      name="description"
+      content="Build any park. Ride every track in 3D First-Person Coaster Cam POV. Play OpenCoaster free in your browser — open source by Nori."
+    />
+    <meta property="og:title" content="OpenCoaster — Official Launch Trailer" />
+    <meta
+      property="og:description"
+      content="Build any park. Ride every track in 3D First-Person Coaster Cam POV. Open source in your browser."
+    />
+    <meta property="og:type" content="video.other" />
+    <meta property="og:url" content="https://opencoaster.noriagentic.com/trailer/" />
+    <meta property="og:image" content="https://opencoaster.noriagentic.com/trailer/poster.jpg" />
+    <meta
+      property="og:video"
+      content="https://github.com/tilework-tech/opencoaster/releases/download/trailer-v1-preview/opencoaster-launch-trailer.mp4"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070a0f;
+        --panel: rgba(16, 22, 31, 0.86);
+        --border: rgba(255, 255, 255, 0.12);
+        --ink: #f8fafc;
+        --muted: #94a3b8;
+        --amber: #f59e0b;
+        --amber-soft: #fde68a;
+        --green: #40c463;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background:
+          radial-gradient(
+            1100px 580px at 50% 10%,
+            rgba(245, 158, 11, 0.14),
+            rgba(249, 115, 22, 0.03) 45%,
+            transparent 72%
+          ),
+          var(--bg);
+        color: var(--ink);
+        font-family:
+          Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 20px 36px;
+        gap: 20px;
+      }
+
+      header {
+        width: min(1240px, 100%);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: clamp(22px, 3vw, 30px);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+
+      .brand h1 span {
+        background: linear-gradient(135deg, #fde68a 0%, #f59e0b 55%, #fb923c 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      .badge {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--amber-soft);
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.16);
+        border: 1px solid rgba(252, 211, 77, 0.35);
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        transition:
+          transform 0.15s ease,
+          filter 0.15s ease,
+          border-color 0.15s ease;
+      }
+
+      .btn:hover {
+        transform: translateY(-1px);
+        filter: brightness(1.08);
+      }
+
+      .btn-primary {
+        background: linear-gradient(135deg, #f59e0b, #ea580c);
+        color: #111827;
+        box-shadow: 0 6px 24px rgba(245, 158, 11, 0.28);
+      }
+
+      .btn-secondary {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--border);
+        color: var(--ink);
+      }
+
+      main {
+        width: min(1240px, 100%);
+      }
+
+      .player-shell {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border-radius: 16px;
+        overflow: hidden;
+        background: #000;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow:
+          0 24px 80px rgba(0, 0, 0, 0.72),
+          0 0 60px rgba(245, 158, 11, 0.09);
+      }
+
+      video {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: #000;
+      }
+
+      footer {
+        width: min(1240px, 100%);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      footer a {
+        color: var(--amber-soft);
+        text-decoration: none;
+      }
+
+      footer a:hover {
+        text-decoration: underline;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        margin-right: 6px;
+        vertical-align: middle;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <h1>Open<span>Coaster</span></h1>
+        <span class="badge">Launch Trailer · 1080p60</span>
+      </div>
+      <nav class="actions" aria-label="OpenCoaster links">
+        <a class="btn btn-primary" href="../">Play OpenCoaster</a>
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/tilework-tech/opencoaster"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/tilework-tech/opencoaster/releases/download/trailer-v1-preview/opencoaster-launch-trailer.mp4"
+          download="opencoaster-launch-trailer.mp4"
+          >Download MP4</a
+        >
+      </nav>
+    </header>
+
+    <main>
+      <div class="player-shell">
+        <video
+          id="trailer-video"
+          controls
+          playsinline
+          preload="auto"
+          poster="./poster.jpg"
+        >
+          <source
+            src="https://github.com/tilework-tech/opencoaster/releases/download/trailer-v1-preview/opencoaster-launch-trailer.mp4"
+            type="video/mp4"
+          />
+          Your browser does not support HTML5 video.
+          <a
+            href="https://github.com/tilework-tech/opencoaster/releases/download/trailer-v1-preview/opencoaster-launch-trailer.mp4"
+            >Download the 1080p60 MP4 directly</a
+          >.
+        </video>
+      </div>
+    </main>
+
+    <footer>
+      <div>
+        <span class="dot" aria-hidden="true"></span>Captured live in WebGL2 3D First-Person Coaster
+        Cam POV · Open source by Nori
+      </div>
+      <div>
+        <a href="../">opencoaster.noriagentic.com</a>
+        ·
+        <a
+          href="https://github.com/tilework-tech/opencoaster/releases/tag/trailer-v1-preview"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Release Asset</a
+        >
+      </div>
+    </footer>
+  </body>
+</html>
