@@ -52,7 +52,12 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   // Steel designs need a ride type this park has not researched.
   await expect(page.getByRole('button', { name: /^Build Sky Sprint/ })).toBeHidden();
   const design = page.getByRole('button', { name: /^Build Garden Loop/ });
-  await expect(design.locator('svg')).toBeVisible();
+  await design.scrollIntoViewIfNeeded();
+  await expect(design.locator('canvas.design-thumbnail')).toBeVisible();
+  await expect(design.locator('canvas.design-thumbnail')).toHaveAttribute(
+    'data-preview-state',
+    'drawn',
+  );
   for (const stat of ['Excitement', 'Intensity', 'Nausea']) {
     await expect(design.getByText(stat, { exact: true })).toBeVisible();
   }
@@ -101,7 +106,12 @@ test('the coaster picker leads with the mega-coasters and shows measured ratings
         `^Build ${name},.* tiles, Test ratings, excitement ${(ratings.excitement / 100).toFixed(2)}`,
       ),
     );
-    await expect(card.locator('svg polyline')).toHaveAttribute('points', /\d+\.\d+,\d+\.\d+ /);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.locator('canvas.design-thumbnail')).toBeVisible();
+    await expect(card.locator('canvas.design-thumbnail')).toHaveAttribute(
+      'data-preview',
+      /^\d+:\d+x\d+$/,
+    );
   }
   for (const [index, { description }] of MEGA_COASTER_DESIGNS.entries()) {
     await expect(cards.nth(index)).toContainText(description);
@@ -123,6 +133,7 @@ test('the coaster picker leads with the mega-coasters and shows measured ratings
     await page.mouse.move(x, y, { steps: 4 });
     await page.mouse.up();
   }
+  await cards.first().scrollIntoViewIfNeeded();
   await expect(cards.first()).toBeInViewport();
   const pickerPath = testInfo.outputPath('mega-coaster-picker.png');
   await picker.screenshot({ path: pickerPath });
