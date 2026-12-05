@@ -142,6 +142,13 @@ test('Starter Park exposes all theme names and explains a locked theme', async (
   await expect(aviation).toHaveAccessibleDescription('Research required');
   await aviation.click();
   await expect(aviation).toHaveAttribute('aria-pressed', 'true');
+  const brush = page.getByRole('combobox', { name: 'Scenery brush size' });
+  await expect(brush).toBeDisabled();
+  await expect(brush).toHaveAttribute('title', /Research Aviation/);
+  await themes.getByRole('button', { name: 'Egyptian', exact: true }).click();
+  await expect(brush).toBeDisabled();
+  await expect(brush).toHaveAttribute('title', /plant that supports the brush/);
+  await aviation.click();
   await expect(page.getByRole('status').filter({ hasText: 'Research Aviation' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Scenery item' }).getByRole('button')).toHaveCount(
     0,

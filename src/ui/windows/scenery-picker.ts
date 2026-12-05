@@ -186,12 +186,25 @@ export function buildSceneryPicker(
     heightRow.hidden = !definition.edgeWall && !definition.roof;
     textRow.hidden = !definition.sign;
     brush.select.disabled = !canBrushScenery(selected);
+    brush.select.title = brush.select.disabled ? 'Choose a plant that supports the brush.' : '';
     brush.select.value = brush.select.disabled
       ? '1'
       : String(ctx.actions.sceneryBrushSize('scenery'));
     const turns = sceneryRotates(selected);
     rotate.disabled = !turns;
     rotate.title = turns ? 'Turn the piece before placing it.' : 'Looks the same from every side.';
+  }
+
+  function showUnavailable(message: string): void {
+    detail.textContent = message;
+    heightRow.hidden = true;
+    textRow.hidden = true;
+    rotate.disabled = true;
+    rotate.title = message;
+    brush.select.disabled = true;
+    brush.select.title = message;
+    brush.select.value = '1';
+    ctx.actions.setSceneryItem(-1);
   }
 
   function showPieces(): void {
@@ -205,13 +218,7 @@ export function buildSceneryPicker(
     groups.hidden = themeId !== '';
     const theme = WORLD_THEMES.find(({ id }) => id === themeId);
     if (theme && lockedThemes.has(sceneryThemeResearchId(theme))) {
-      detail.textContent = `Research ${theme.label} to build these pieces.`;
-      heightRow.hidden = true;
-      textRow.hidden = true;
-      rotate.disabled = true;
-      brush.select.disabled = true;
-      brush.select.value = '1';
-      ctx.actions.setSceneryItem(-1);
+      showUnavailable(`Research ${theme.label} to build these pieces.`);
       return;
     }
     const entries = habitatOnly
@@ -252,15 +259,7 @@ export function buildSceneryPicker(
     const available = cards.filter(({ button }) => !button.disabled);
     const first = available.find((card) => card.entry.index === selected) ?? available[0];
     if (first) choose(first.entry);
-    else {
-      detail.textContent = 'Research is required for these pieces.';
-      heightRow.hidden = true;
-      textRow.hidden = true;
-      rotate.disabled = true;
-      brush.select.disabled = true;
-      brush.select.value = '1';
-      ctx.actions.setSceneryItem(-1);
-    }
+    else showUnavailable('Research is required for these pieces.');
   }
 
   const featured = ['dune-archive', 'moonseed-station', 'copper-garden'];
