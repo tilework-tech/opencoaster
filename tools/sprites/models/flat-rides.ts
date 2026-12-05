@@ -296,10 +296,20 @@ function shipHull(): Mesh {
     const a = section((i / stations) * 2 - 1);
     const b = section(((i + 1) / stations) * 2 - 1);
     mesh.push(...loft(a, b, i % 2 === 0 ? WOOD : TIMBER));
-    for (const edge of [0, 3]) {
-      mesh.push(...beam(a[edge], b[edge], 0.055, GOLD));
-      const stripe = ([x, y, z]: Vec3): Vec3 => [x * 0.971, y, z * 0.78];
-      mesh.push(...beam(stripe(a[edge]), stripe(b[edge]), 0.055, RED));
+    for (const [upper, lower, side] of [
+      [0, 1, -1],
+      [3, 2, 1],
+    ] as const) {
+      const gunwale = ([x, y, z]: Vec3): Vec3 => [x - side * 0.029, y, z + 0.015];
+      const stripe = (ring: Vec3[], t: number): Vec3 => {
+        const [x, y, z] = ring[upper];
+        const [insideX, , bottomZ] = ring[lower];
+        return [x + (insideX - x) * t + side * 0.004, y, z + (bottomZ - z) * t];
+      };
+      mesh.push(
+        ...beam(gunwale(a[upper]), gunwale(b[upper]), 0.055, GOLD),
+        ...quad([stripe(a, 0.22), stripe(b, 0.22), stripe(b, 0.35), stripe(a, 0.35)], RED),
+      );
     }
   }
   // deck, rails and prow ornaments
@@ -367,8 +377,8 @@ export function swingingShip(frame: number): Mesh {
       const shoulder: Vec3 = [x, side * 0.92, 1.96];
       const crown: Vec3 = [x, 0, SHIP_AXLE_Z];
       mesh.push(
-        ...beam(foot, shoulder, 0.115, NAVY),
-        ...beam(shoulder, crown, 0.115, NAVY),
+        ...beam(foot, shoulder, 0.07, NAVY, 0.115),
+        ...beam(shoulder, crown, 0.07, NAVY, 0.115),
         ...beam([x, side * 0.8, 0.13], shoulder, 0.049, IVORY),
         ...beam([x, 0, 1.96], shoulder, 0.052, STEEL),
       );
