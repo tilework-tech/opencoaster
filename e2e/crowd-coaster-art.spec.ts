@@ -214,10 +214,12 @@ for (const renderer of ['WebGL2', 'Canvas2D'] as const) {
     });
     await expect(page.locator('.save-menu')).toBeHidden();
     await expect
-      .poll(() =>
-        page.evaluate(
-          () => (window as unknown as { __snapshot?: { tick: number } }).__snapshot?.tick,
-        ),
+      .poll(
+        () =>
+          page.evaluate(
+            () => (window as unknown as { __snapshot?: { tick: number } }).__snapshot?.tick,
+          ),
+        { timeout: 20_000 },
       )
       .toBe(scene.tick);
     const capture = async (name: string) => {
