@@ -1,30 +1,107 @@
-import type { Vec3 } from '../../mesh';
-import { TAU } from './parts';
+import { beam, box, cylinder, rotateZ, translateMesh } from '../../mesh';
+import type { Material, Mesh, Vec3 } from '../../mesh';
+import { M, TAU, post, sculptedRider, torusRing } from './parts';
 
 /**
  * Positions of `count` cars on an arena `half` tiles from the centre to its fence. Idle cars wait in
- * a row along the -y side; operating cars weave on paths that never repeat within eight frames.
+ * two neat rows along the -y side; operating cars weave and gently bump on paths that never repeat
+ * within eight frames while staying comfortably inside the perimeter bumper rails.
  */
 export function bumperCarPositions(
   frame: number,
   count: number,
   half: number,
 ): Array<{ at: Vec3; heading: number }> {
+  const margin = 0.42;
+  const span = Math.max(0.5, half - margin);
   return Array.from({ length: count }, (_, k) => {
     if (frame < 0) {
-      const x = -half + 0.35 + (k % 6) * ((2 * half - 0.7) / 5);
-      const y = -half + 0.3 + Math.floor(k / 6) * 0.42;
+      const cols = Math.min(6, count);
+      const col = k % cols;
+      const row = Math.floor(k / cols);
+      const x = -span + (cols === 1 ? span : (col / (cols - 1)) * (2 * span));
+      const y = -span + 0.08 + row * 0.48;
       return { at: [x, y, 0] as Vec3, heading: Math.PI / 2 };
     }
-    const t = ((frame + k * 0.37) / 8) * TAU;
-    const ax = (half - 0.35) * (0.55 + (0.45 * ((k * 7) % 5)) / 4);
-    const ay = (half - 0.35) * (0.5 + (0.5 * ((k * 3) % 4)) / 3);
+    const t = ((frame + k * 0.41) / 8) * TAU;
+    const ax = span * (0.48 + (0.46 * ((k * 7 + 1) % 5)) / 4);
+    const ay = span * (0.46 + (0.48 * ((k * 3 + 2) % 4)) / 3);
     const p = 1 + (k % 3);
     const q = 1 + ((k + 1) % 2);
-    const x = ax * Math.sin(p * t + k);
-    const y = ay * Math.sin(q * t + k * 1.7);
-    const dx = ax * p * Math.cos(p * t + k);
-    const dy = ay * q * Math.cos(q * t + k * 1.7);
+    const phaseX = k * 1.15;
+    const phaseY = k * 1.85 + 0.4;
+    const x = ax * Math.sin(p * t + phaseX);
+    const y = ay * Math.sin(q * t + phaseY);
+    const dx = ax * p * Math.cos(p * t + phaseX);
+    const dy = ay * q * Math.cos(q * t + phaseY);
     return { at: [x, y, 0] as Vec3, heading: Math.atan2(dy, dx) };
   });
+}
+
+/**
+ * High-detail fairground dodgem car oriented along +x at local origin, rotated by `heading`:
+ * thick wrap-around rubber bumper ring, sculpted teardrop body, chrome grille & trim, headlights,
+ * taillights, steering wheel, seated rider, and tall contact pole reaching the spark mesh.
+ */
+export function sculptedBumperCar(
+  x: number,
+  y: number,
+  floorZ: number,
+  roofZ: number,
+  heading: number,
+  bodyColor: Material,
+  riderColor: Material,
+  withRider: boolean,
+  spark: boolean,
+): Mesh {
+  const local: Mesh = [
+    // Wrap-around thick black rubber bumper ring (oval silhouette)
+    ...box([-0.19, -0.135, 0.004], [0.19, 0.135, 0.056], M.gloom),
+    ...cylinder(0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, M.gloom, { capBottom: true }),
+    ...cylinder(-0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, M.gloom, { capBottom: true }),
+    // Chrome rub-rail beading hugging the bumper waist
+    ...box([-0.195, -0.14, 0.052], [0.195, 0.14, 0.064], M.chrome),
+    // Sculpted lower painted shell (nose tapers slightly forward)
+    ...box([-0.16, -0.11, 0.06], [0.14, 0.11, 0.14], bodyColor),
+    ...cylinder(0.125, 0, 0.06, 0.135, 0.108, 0.092, 8, bodyColor),
+    ...cylinder(-0.135, 0, 0.06, 0.155, 0.108, 0.098, 8, bodyColor),
+    // Chrome Art-Deco hood spear & side trim strips
+    ...box([0.04, -0.022, 0.138], [0.185, 0.022, 0.154], M.chrome),
+    ...box([-0.15, -0.118, 0.098], [0.12, -0.106, 0.116], M.chrome),
+    ...box([-0.15, 0.106, 0.098], [0.12, 0.118, 0.116], M.chrome),
+    // Front chrome grille & twin glowing headlights
+    ...box([0.19, -0.058, 0.068], [0.222, 0.058, 0.118], M.chrome),
+    ...box([0.175, -0.095, 0.088], [0.215, -0.056, 0.126], M.lit),
+    ...box([0.175, 0.056, 0.088], [0.215, 0.095, 0.126], M.lit),
+    // Rear chrome tailfin bumper & ruby taillights
+    ...box([-0.225, -0.082, 0.078], [-0.195, -0.048, 0.118], M.redGlow),
+    ...box([-0.225, 0.048, 0.078], [-0.195, 0.082, 0.118], M.redGlow),
+    // Recessed dark leather cockpit bench & padded backrest
+    ...box([-0.12, -0.085, 0.11], [0.05, 0.085, 0.142], M.darkWood),
+    ...box([-0.155, -0.09, 0.14], [-0.085, 0.09, 0.21], M.crimson),
+    // Tinted curved windscreen cowl & dashboard
+    ...box([0.05, -0.085, 0.138], [0.095, 0.085, 0.195], M.glass),
+    // Angled steering column & sculpted steering wheel ring
+    ...beam([0.08, 0, 0.13], [0.035, 0, 0.195], 0.018, M.darkSteel),
+    ...torusRing(0.032, 0, 0.198, 0.036, 0.014, 8, 'yz', M.gloom),
+    // Rear contact pole collar & spring base
+    ...cylinder(-0.16, 0, 0.14, 0.21, 0.028, 0.022, 6, M.chrome),
+    // Contact pole reaching cleanly up to the overhead electrical spark mesh
+    ...post(-0.16, 0, 0.2, roofZ - floorZ, 0.014, M.steel),
+  ];
+
+  // Animated electric contact spark where pole touches the overhead spark mesh!
+  if (spark) {
+    const sz = roofZ - floorZ - 0.01;
+    local.push(
+      ...box([-0.195, -0.035, sz - 0.025], [-0.125, 0.035, sz + 0.025], M.cyanGlow),
+      ...box([-0.18, -0.02, sz - 0.04], [-0.14, 0.02, sz + 0.04], M.lit),
+    );
+  }
+
+  if (withRider) {
+    local.push(...sculptedRider(-0.025, 0, 0.115, 0, riderColor, M.darkWood));
+  }
+
+  return translateMesh(rotateZ(local, heading), x, y, floorZ);
 }
