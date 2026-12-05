@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { AudioEngine, crowdLevel, rideMusicGain, soundLevels } from './audio';
+import {
+  AudioEngine,
+  crowdLevel,
+  MAX_RIDE_MUSIC_VOICES,
+  rideMusicCutoff,
+  rideMusicGain,
+  soundLevels,
+} from './audio';
 import { DEFAULT_SETTINGS } from '../ui/settings';
-import { createSnapshot, RideInfo } from '../worker/snapshot';
+import { createSnapshot, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import { RideType } from '../sim/rides/ride-types';
 import { WeatherKind } from '../sim/weather/weather';
 import { kmhToSpeedQ8 } from '../sim/vehicles/speed-units';
@@ -23,15 +30,19 @@ class RecordingParam {
 class RecordingNode {
   static stopped = 0;
   static sources: RecordingNode[] = [];
+  static filters: RecordingNode[] = [];
+  static oscillators = 0;
   gain = new RecordingParam();
   pan = new RecordingParam();
   frequency = new RecordingParam();
+  Q = new RecordingParam();
   type = 'sine';
   loop = false;
   buffer: unknown;
   output: RecordingNode | undefined;
   isGain = false;
   isDestination = false;
+  isStopped = false;
   onended: (() => void) | null = null;
   connect(output: RecordingNode): void {
     this.output = output;
@@ -46,6 +57,7 @@ class RecordingNode {
     RecordingContext.started++;
   }
   stop(): void {
+    this.isStopped = true;
     RecordingNode.stopped++;
   }
 }
@@ -64,10 +76,17 @@ class RecordingContext {
     node.gain.value = 1;
     return node as unknown as GainNode;
   }
+  createBiquadFilter(): BiquadFilterNode {
+    const node = new RecordingNode();
+    node.type = 'lowpass';
+    RecordingNode.filters.push(node);
+    return node as unknown as BiquadFilterNode;
+  }
   createStereoPanner(): StereoPannerNode {
     return new RecordingNode() as unknown as StereoPannerNode;
   }
   createOscillator(): OscillatorNode {
+    RecordingNode.oscillators++;
     return new RecordingNode() as unknown as OscillatorNode;
   }
   createBuffer(_channels: number, length: number): AudioBuffer {
@@ -95,9 +114,15 @@ describe('audio level controls', () => {
     expect(crowdLevel(10_000)).toBeLessThanOrEqual(1);
   });
 
-  it('attenuates positional ride music toward the edge of the view', () => {
+  it('attenuates positional ride music and warms its low-pass cutoff toward the edge of the view', () => {
+    expect(rideMusicGain(0.1)).toBe(1);
     expect(rideMusicGain(0.5)).toBeGreaterThan(rideMusicGain(1));
+    expect(rideMusicGain(1)).toBeGreaterThan(0);
     expect(rideMusicGain(1.5)).toBe(0);
+
+    expect(rideMusicCutoff(0.1)).toBeGreaterThan(rideMusicCutoff(0.6));
+    expect(rideMusicCutoff(0.6)).toBeGreaterThan(rideMusicCutoff(1.1));
+    expect(rideMusicCutoff(1.1)).toBeGreaterThanOrEqual(1400);
   });
 
   it('applies mute without changing the saved source levels', () => {
@@ -111,14 +136,109 @@ describe('audio level controls', () => {
     });
   });
 
-  it('silences music alone when the Music on setting is off', () => {
-    expect(soundLevels({ ...DEFAULT_SETTINGS, sfxVolume: 0.5, musicOn: false })).toMatchObject({
+  it('silences music alone when both Ride music and Park background music are off', () => {
+    expect(
+      soundLevels({ ...DEFAULT_SETTINGS, sfxVolume: 0.5, musicOn: false, parkMusicOn: false }),
+    ).toMatchObject({
       sfx: 0.5,
       music: 0,
     });
+    expect(
+      soundLevels({ ...DEFAULT_SETTINGS, sfxVolume: 0.5, musicOn: false, parkMusicOn: true }),
+    ).toMatchObject({
+      sfx: 0.5,
+      music: DEFAULT_SETTINGS.musicVolume,
+    });
   });
 
-  it('keeps ride music silent while Music is switched off', async () => {
+  it('plays the title theme on the title screen and fades it off by default in park gameplay', async () => {
+    RecordingNode.sources = [];
+    const context = new RecordingContext();
+    const engine = new AudioEngine(DEFAULT_SETTINGS, () => context as unknown as AudioContext);
+    await engine.unlock();
+
+    const parkLoop = renderMusicLoop('park', 16);
+    const parkThemeSource = () =>
+      RecordingNode.sources.find(
+        (s) =>
+          s.loop &&
+          (s.buffer as AudioBuffer | undefined)?.getChannelData(0).length === parkLoop.length,
+      );
+
+    // Title screen plays the main theme by default.
+    expect(parkThemeSource()).toBeDefined();
+    expect(parkThemeSource()!.outputGain).toBeGreaterThan(0);
+
+    // Entering the park fades global park background music off when parkMusicOn is false (default).
+    engine.setTitleScreen(false);
+    expect(parkThemeSource()!.outputGain).toBe(0);
+
+    // Updating gameplay snapshots keeps global park music silent by default.
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0 });
+    engine.update(
+      snapshot,
+      { width: 800, height: 600, mapWidth: 8, mapHeight: 8 },
+      { x: 0, y: 0, zoom: 1, rotation: 0 },
+    );
+    expect(parkThemeSource()!.outputGain).toBe(0);
+
+    // Returning to the title screen brings the title theme back.
+    engine.reset();
+    engine.setTitleScreen(true);
+    expect(parkThemeSource()!.outputGain).toBeGreaterThan(0);
+    engine.dispose();
+  });
+
+  it('plays optional in-park background music when enabled and ducks it near a ride', async () => {
+    RecordingNode.sources = [];
+    const context = new RecordingContext();
+    const engine = new AudioEngine(
+      { ...DEFAULT_SETTINGS, parkMusicOn: false },
+      () => context as unknown as AudioContext,
+    );
+    engine.setTitleScreen(false);
+    await engine.unlock();
+
+    const parkLoop = renderMusicLoop('park', 16);
+    const findParkTheme = () =>
+      RecordingNode.sources.find(
+        (s) =>
+          s.loop &&
+          (s.buffer as AudioBuffer | undefined)?.getChannelData(0).length === parkLoop.length,
+      );
+
+    // Not even started during gameplay while parkMusicOn is false.
+    expect(findParkTheme()).toBeUndefined();
+
+    // Toggling Park background music on starts it during gameplay.
+    engine.setSettings({ ...DEFAULT_SETTINGS, parkMusicOn: true });
+    const parkTheme = findParkTheme();
+    expect(parkTheme).toBeDefined();
+    const soloGain = parkTheme!.outputGain;
+    expect(soloGain).toBeGreaterThan(0);
+
+    // Panning near an open ride ducks the park theme cleanly.
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, rides: 1 });
+    snapshot.rides.count = 1;
+    snapshot.rideInfo[RideInfo.Id] = 7;
+    snapshot.rideInfo[RideInfo.State] = 1;
+    snapshot.rideInfo[RideInfo.RideX] = 4;
+    snapshot.rideInfo[RideInfo.RideY] = 4;
+    engine.update(
+      snapshot,
+      { width: 800, height: 600, mapWidth: 8, mapHeight: 8 },
+      { x: 0, y: 0, zoom: 1, rotation: 0 },
+    );
+    expect(parkTheme!.outputGain).toBeGreaterThan(0);
+    expect(parkTheme!.outputGain).toBeLessThan(soloGain);
+
+    // Toggling Park background music off fades it back to silence.
+    engine.setSettings({ ...DEFAULT_SETTINGS, parkMusicOn: false });
+    expect(parkTheme!.outputGain).toBe(0);
+    engine.dispose();
+  });
+
+  it('keeps ride music silent while Ride music is switched off', async () => {
     RecordingContext.started = 0;
     const engine = new AudioEngine(
       { ...DEFAULT_SETTINGS, musicOn: false },
@@ -138,6 +258,54 @@ describe('audio level controls', () => {
       { x: 0, y: 0, zoom: 1, rotation: 0 },
     );
     expect(RecordingContext.started).toBe(started);
+    engine.dispose();
+  });
+
+  it('caps simultaneous positional ride music to the closest rides and applies distance low-pass warmth', async () => {
+    RecordingNode.sources = [];
+    RecordingNode.filters = [];
+    const context = new RecordingContext();
+    const engine = new AudioEngine(DEFAULT_SETTINGS, () => context as unknown as AudioContext);
+    engine.setTitleScreen(false);
+    await engine.unlock();
+    const baselineSources = RecordingNode.sources.length;
+
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, rides: 4 });
+    snapshot.rides.count = 4;
+    const placements = [
+      { id: 1, x: 4, y: 4, style: 1 }, // center (closest)
+      { id: 2, x: 5, y: 4, style: 3 }, // near (2nd closest)
+      { id: 3, x: 6, y: 5, style: 4 }, // farther
+      { id: 4, x: 7, y: 6, style: 5 }, // farthest
+    ];
+    placements.forEach((ride, i) => {
+      const o = i * RIDE_INFO_STRIDE;
+      snapshot.rideInfo[o + RideInfo.Id] = ride.id;
+      snapshot.rideInfo[o + RideInfo.Type] = RideType.MerryGoRound;
+      snapshot.rideInfo[o + RideInfo.State] = 1;
+      snapshot.rideInfo[o + RideInfo.RideX] = ride.x;
+      snapshot.rideInfo[o + RideInfo.RideY] = ride.y;
+      snapshot.rideInfo[o + RideInfo.MusicStyle] = ride.style;
+    });
+
+    engine.update(
+      snapshot,
+      { width: 800, height: 600, mapWidth: 8, mapHeight: 8 },
+      { x: 0, y: 128, zoom: 1, rotation: 0 },
+    );
+
+    const activeRideSources = RecordingNode.sources
+      .slice(baselineSources)
+      .filter((s) => s.loop && !s.isStopped);
+    expect(activeRideSources).toHaveLength(MAX_RIDE_MUSIC_VOICES);
+
+    // Closest ride plays louder and brighter than the 2nd ride.
+    const [nearest, second] = activeRideSources;
+    expect(nearest!.outputGain).toBeGreaterThan(second!.outputGain);
+    expect(RecordingNode.filters).toHaveLength(MAX_RIDE_MUSIC_VOICES);
+    expect(RecordingNode.filters[0]!.frequency.value).toBeGreaterThanOrEqual(
+      RecordingNode.filters[1]!.frequency.value,
+    );
     engine.dispose();
   });
 
@@ -174,9 +342,10 @@ describe('audio level controls', () => {
     engine.dispose();
   });
 
-  it('plays a UI cue issued while the first gesture is resuming audio', async () => {
+  it('plays tactile buffered UI cues without raw sine oscillators', async () => {
     RecordingContext.started = 0;
     RecordingNode.sources = [];
+    RecordingNode.oscillators = 0;
     const engine = new AudioEngine(
       DEFAULT_SETTINGS,
       () => new RecordingContext() as unknown as AudioContext,
@@ -187,6 +356,10 @@ describe('audio level controls', () => {
     expect(RecordingContext.started).toBe(
       RecordingNode.sources.filter(({ loop }) => loop).length + 1,
     );
+    engine.playUi('click');
+    engine.playUi('close');
+    engine.playUi('news');
+    expect(RecordingNode.oscillators).toBe(0);
     engine.dispose();
   });
 

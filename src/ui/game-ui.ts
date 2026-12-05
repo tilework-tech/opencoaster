@@ -794,6 +794,7 @@ export class GameUI {
         this.audioRange('SFX volume', 'sfxVolume'),
         this.audioRange('Ambience volume', 'ambienceVolume'),
         this.audioMusicToggle(),
+        this.audioParkMusicToggle(),
         this.audioMute(),
       );
       const messagesPane = win.pane('messages');
@@ -939,11 +940,24 @@ export class GameUI {
     const input = element('input');
     input.type = 'checkbox';
     input.checked = this.actions.audioSettings().musicOn;
-    input.setAttribute('aria-label', 'Music on');
+    input.setAttribute('aria-label', 'Ride music');
     input.addEventListener('change', () =>
       this.actions.setAudioSettings({ musicOn: input.checked }),
     );
-    label.append(input, element('span', '', 'Music on'));
+    label.append(input, element('span', '', 'Ride music'));
+    return label;
+  }
+
+  private audioParkMusicToggle(): HTMLLabelElement {
+    const label = element('label', 'check-row');
+    const input = element('input');
+    input.type = 'checkbox';
+    input.checked = this.actions.audioSettings().parkMusicOn;
+    input.setAttribute('aria-label', 'Park background music');
+    input.addEventListener('change', () =>
+      this.actions.setAudioSettings({ parkMusicOn: input.checked }),
+    );
+    label.append(input, element('span', '', 'Park background music'));
     return label;
   }
 

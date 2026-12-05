@@ -38,7 +38,7 @@ export interface SaveLoadDependencies {
   getUserPaused: () => boolean;
   gameUi: GameUI;
   clearGuestSelection: () => void;
-  audio: { reset(): void };
+  audio: { reset(): void; setTitleScreen?(onTitle: boolean): void };
   titleScreen: TitleScreen;
   saveMenu: SaveMenu;
   outcomeDialog: ScenarioDialog;
@@ -72,6 +72,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
 
   function begin(game: GameInfo, resumed: boolean): void {
     deps.audio.reset();
+    deps.audio.setTitleScreen?.(false);
     session = { ...game, outcomeShown: false, winRecorded: false, resumed };
     deps.clearGuestSelection();
     deps.root.classList.remove('title-open');
@@ -167,6 +168,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
     deps.beforeReplacingGame?.();
     session = null;
     deps.audio.reset();
+    deps.audio.setTitleScreen?.(true);
     deps.saveMenu.close();
     deps.outcomeDialog.hide();
     deps.root.classList.add('title-open');

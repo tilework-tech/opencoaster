@@ -1,13 +1,15 @@
-import { renderAnimalCall } from './synth';
 import { describe, expect, it } from 'vitest';
 import {
   musicLoopLength,
+  musicLoopSpec,
+  renderAnimalCall,
   renderCrowdMurmur,
   renderMusicLoop,
   renderRain,
+  renderUiCue,
   rideMusicStyle,
 } from './synth';
-import type { MusicStyle } from './synth';
+import type { MusicStyle, UiCue } from './synth';
 import { RIDE_MUSIC_STYLES } from '../sim/rides/ride-music';
 
 const RATE = 16_000;
@@ -69,25 +71,79 @@ describe('crowd murmur and rain beds', () => {
 });
 
 describe('ride and park music loops', () => {
-  it('renders each loop for a whole number of bars', () => {
-    expect(renderMusicLoop('upbeat', RATE)).toHaveLength(musicLoopLength('upbeat', RATE));
-    expect(renderMusicLoop('organ', RATE)).toHaveLength(musicLoopLength('organ', RATE));
-    expect(renderMusicLoop('park', RATE)).toHaveLength(musicLoopLength('park', RATE));
-    expect(musicLoopLength('upbeat', 44_100)).toBe(Math.round(4 * 4 * (60 / 150) * 44_100));
-  });
+  const allStyles: MusicStyle[] = [
+    'park',
+    ...RIDE_MUSIC_STYLES.filter((style) => style.id > 0).map((style) => style.key as MusicStyle),
+  ];
+  const loops = new Map(allStyles.map((style) => [style, renderMusicLoop(style, RATE)]));
 
-  it('loops every style without a click at the seam', () => {
-    for (const style of ['organ', 'upbeat', 'park'] as const) {
-      const { seam, largestInside } = seamStep(renderMusicLoop(style, RATE));
-      expect(seam, style).toBeLessThanOrEqual(largestInside);
+  it('composes every style as a structured 16-32 bar loop rendered deterministically without clipping', () => {
+    for (const style of allStyles) {
+      const spec = musicLoopSpec(style);
+      const loop = loops.get(style)!;
+      expect(spec.bars, style).toBeGreaterThanOrEqual(16);
+      expect(spec.bars, style).toBeLessThanOrEqual(32);
+      expect(loop, style).toHaveLength(musicLoopLength(style, RATE));
+      expect(loop.length / RATE, style).toBeGreaterThanOrEqual(20);
+      expect(loop.length / RATE, style).toBeLessThanOrEqual(45);
+      expect(loop.every(Number.isFinite), style).toBe(true);
+      const peak = loop.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+      expect(peak, style).toBeLessThanOrEqual(0.5001);
+      expect(peak, style).toBeCloseTo(0.5, 4);
+    }
+    const upbeatSpec = musicLoopSpec('upbeat');
+    expect(musicLoopLength('upbeat', 44_100)).toBe(
+      Math.round(upbeatSpec.bars * upbeatSpec.beatsPerBar * (60 / upbeatSpec.tempo) * 44_100),
+    );
+    for (const style of ['park', 'organ', 'waltz', 'frost'] as const) {
+      const first = loops.get(style)!;
+      const second = renderMusicLoop(style, RATE);
+      expect(second.length, style).toBe(first.length);
+      let identical = true;
+      for (let i = 0; i < first.length; i++) {
+        if (second[i] !== first[i]) {
+          identical = false;
+          break;
+        }
+      }
+      expect(identical, style).toBe(true);
     }
   });
 
-  it('plays audible music rather than silence', () => {
-    for (const style of ['organ', 'upbeat', 'park'] as const) {
-      const loop = renderMusicLoop(style, RATE);
+  it('wraps every style seamlessly across the loop boundary without wrap clicks', () => {
+    for (const style of allStyles) {
+      const { seam, largestInside } = seamStep(loops.get(style)!);
+      expect(seam, style).toBeLessThanOrEqual(largestInside * 0.25);
+    }
+  });
+
+  it('plays warm, balanced music rather than silence or harsh treble buzz', () => {
+    for (const style of allStyles) {
+      const loop = loops.get(style)!;
       const rms = Math.sqrt(loop.reduce((sum, x) => sum + x * x, 0) / loop.length);
-      expect(rms, style).toBeGreaterThan(0.05);
+      expect(rms, style).toBeGreaterThan(0.06);
+      expect(rms, style).toBeLessThan(0.3);
+    }
+    for (const style of ['park', 'organ', 'upbeat', 'waltz'] as const) {
+      const loop = loops.get(style)!;
+      const warmBand = meanPower(loop, [260, 440, 660]);
+      const harshTreble = meanPower(loop, [6000, 7000, 7500]);
+      expect(10 * Math.log10((warmBand + 1e-12) / (harshTreble + 1e-12)), style).toBeGreaterThan(
+        30,
+      );
+    }
+  });
+
+  it('sounds different in every style', () => {
+    for (let a = 0; a < allStyles.length; a++) {
+      for (let b = a + 1; b < allStyles.length; b++) {
+        const first = loops.get(allStyles[a]!)!;
+        const second = loops.get(allStyles[b]!)!;
+        const n = Math.min(first.length, second.length);
+        let difference = 0;
+        for (let i = 0; i < n; i++) difference += Math.abs(first[i]! - second[i]!);
+        expect(difference / n, `${allStyles[a]} vs ${allStyles[b]}`).toBeGreaterThan(0.02);
+      }
     }
   });
 
@@ -108,53 +164,21 @@ describe('ride and park music loops', () => {
   });
 });
 
-describe('selectable ride music styles', () => {
-  const styles = RIDE_MUSIC_STYLES.filter((style) => style.id > 0).map(
-    (style) => style.key as MusicStyle,
-  );
-  const loops = new Map(styles.map((style) => [style, renderMusicLoop(style, RATE)]));
+describe('tactile UI cues', () => {
+  const cues: readonly UiCue[] = ['click', 'open', 'close', 'news', 'register', 'bell'];
 
-  it('renders every style as a peak-limited whole number of bars no longer than twelve seconds, deterministically', () => {
-    for (const style of styles) {
-      const loop = loops.get(style)!;
-      expect(loop, style).toHaveLength(musicLoopLength(style, RATE));
-      expect(loop.length / RATE, style).toBeLessThanOrEqual(12);
-      expect(loop.every(Number.isFinite), style).toBe(true);
-      expect(
-        loop.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0),
-        style,
-      ).toBeCloseTo(0.5, 5);
+  it('synthesizes repeatable, peak-limited, click-free UI sounds', () => {
+    const rendered = cues.map((cue) => [cue, renderUiCue(cue, RATE)] as const);
+    for (const [cue, samples] of rendered) {
+      expect(samples.every(Number.isFinite), cue).toBe(true);
+      expect(samples, cue).toEqual(renderUiCue(cue, RATE));
+      const peak = samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+      expect(peak, cue).toBeCloseTo(0.38, 4);
+      expect(Math.abs(samples[0]!), cue).toBeLessThan(0.05);
+      expect(Math.abs(samples.at(-1)!), cue).toBeLessThan(0.01);
     }
-    for (const style of [styles[2]!, styles[7]!, styles[13]!])
-      expect(renderMusicLoop(style, RATE), style).toEqual(loops.get(style));
-  });
-
-  it('loops every style without a click at the seam', () => {
-    for (const style of styles) {
-      const { seam, largestInside } = seamStep(loops.get(style)!);
-      expect(seam, style).toBeLessThanOrEqual(largestInside);
-    }
-  });
-
-  it('plays audible music in every style', () => {
-    for (const style of styles) {
-      const loop = loops.get(style)!;
-      const rms = Math.sqrt(loop.reduce((sum, x) => sum + x * x, 0) / loop.length);
-      expect(rms, style).toBeGreaterThan(0.05);
-    }
-  });
-
-  it('sounds different in every style', () => {
-    for (let a = 0; a < styles.length; a++) {
-      for (let b = a + 1; b < styles.length; b++) {
-        const first = loops.get(styles[a]!)!;
-        const second = loops.get(styles[b]!)!;
-        const n = Math.min(first.length, second.length);
-        let difference = 0;
-        for (let i = 0; i < n; i++) difference += Math.abs(first[i]! - second[i]!);
-        expect(difference / n, `${styles[a]} vs ${styles[b]}`).toBeGreaterThan(0.02);
-      }
-    }
+    expect(rendered[0]![1]).not.toEqual(rendered[1]![1]);
+    expect(rendered[1]![1]).not.toEqual(rendered[2]![1]);
   });
 });
 

@@ -10,6 +10,7 @@ export type AudioVolume = 'masterVolume' | 'musicVolume' | 'sfxVolume' | 'ambien
 
 export interface AudioSettings extends Record<AudioVolume, number> {
   musicOn: boolean;
+  parkMusicOn: boolean;
   muted: boolean;
 }
 
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   sfxVolume: 1,
   ambienceVolume: 1,
   musicOn: true,
+  parkMusicOn: false,
   muted: false,
   messageFilter: { ...DEFAULT_MESSAGE_FILTER },
 };
@@ -71,6 +73,8 @@ export function parseSettings(raw: string | null): PlayerSettings {
     sfxVolume: volume(record.sfxVolume, legacyVolume),
     ambienceVolume: volume(record.ambienceVolume, legacyVolume),
     musicOn: typeof record.musicOn === 'boolean' ? record.musicOn : DEFAULT_SETTINGS.musicOn,
+    parkMusicOn:
+      typeof record.parkMusicOn === 'boolean' ? record.parkMusicOn : DEFAULT_SETTINGS.parkMusicOn,
     muted: typeof record.muted === 'boolean' ? record.muted : DEFAULT_SETTINGS.muted,
     messageFilter: parseMessageFilter(record.messageFilter),
   };
