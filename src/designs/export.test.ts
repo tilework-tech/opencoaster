@@ -9,7 +9,7 @@ import { createSnapshot, writeSnapshot } from '../worker/snapshot';
 import type { Simulation } from '../sim/core/simulation';
 import { BUILTIN_DESIGNS } from './builtin';
 import { exportDesign } from './export';
-import { placeBuiltInDesign } from './design-fixtures';
+import { flatLargeDesignPark, placeBuiltInDesign } from './design-fixtures';
 
 function snapshotOf(sim: Simulation) {
   const snapshot = createSnapshot({ guests: 16, staff: 0, vehicles: 0, litter: 0 });
@@ -21,11 +21,12 @@ describe('saving a built coaster as a design', () => {
   it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
     'captures %s piece for piece, modes included, starting at its station',
     (_name, design) => {
-      const sim = flatOwnedSim();
+      const sim = flatLargeDesignPark();
       const rideId = placeBuiltInDesign(sim, design, 3);
       expect(exportDesign(snapshotOf(sim), rideId, 'My Copy')).toEqual({
-        ...design,
         name: 'My Copy',
+        rideType: design.rideType,
+        pieces: design.pieces,
       });
     },
   );

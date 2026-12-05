@@ -1,26 +1,8 @@
 import { RideType } from '../sim/rides/ride-types';
-import { PieceMode } from '../sim/track/track-types';
 import type { TrackedRideRatings } from '../sim/vehicles/vehicle-ratings';
 import type { DesignPiece, TrackDesign } from './format';
-
-const DRIVE_MODES: Partial<Record<string, PieceMode>> = {
-  lift: PieceMode.ChainLift,
-  block: PieceMode.BlockBrake,
-};
-
-/**
- * Reads a circuit written as space-separated piece names with optional `:lift` or `:block` drive modes.
- * Built-in circuits stay at or above station level so they can be placed on flat ground.
- */
-function circuit(text: string): DesignPiece[] {
-  return text
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((token) => {
-      const [piece, mode] = token.split(':');
-      return { piece: piece!, mode: DRIVE_MODES[mode ?? ''] ?? PieceMode.Normal };
-    });
-}
+import { circuit } from './builtin-circuit';
+import { MEGA_COASTER_DESIGNS } from './mega-coasters';
 
 const mirror = (pieces: DesignPiece[]): DesignPiece[] =>
   pieces.map(({ piece, mode }) => ({
@@ -33,7 +15,7 @@ const GARDEN_LOOP = circuit(`
   flatToDown25 down25 down25ToFlat flat smallRight flat smallRight
 `);
 
-/** Featured layouts appear ahead of the starter circuits in the picker. */
+/** The previous flagship pack follows the mega-coasters in the picker. */
 export const FLAGSHIP_DESIGNS: readonly TrackDesign[] = [
   {
     // A steep dive into opposite-handed loops and a corkscrew, then a helix into the lower return.
@@ -163,7 +145,8 @@ export const FLAGSHIP_DESIGNS: readonly TrackDesign[] = [
 ];
 
 /** Original coaster blueprints offered in the New Ride window's Designs tab. */
-export const BUILTIN_DESIGNS: readonly TrackDesign[] = [
+export const BUILTIN_DESIGNS: readonly (TrackDesign & { readonly description?: string })[] = [
+  ...MEGA_COASTER_DESIGNS,
   ...FLAGSHIP_DESIGNS,
   { name: 'Garden Loop', rideType: RideType.WoodenCoaster, pieces: GARDEN_LOOP },
   {
@@ -327,6 +310,12 @@ export const BUILTIN_DESIGNS: readonly TrackDesign[] = [
 
 /** Completed test runs on flat ground with the default train and no scenery. */
 export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings>>> = {
+  'Granite Undertow': { excitement: 844, intensity: 919, nausea: 335 },
+  'Foundry Seven': { excitement: 322, intensity: 1519, nausea: 611 },
+  'Hickory Hollow': { excitement: 658, intensity: 817, nausea: 428 },
+  Nightglass: { excitement: 550, intensity: 1329, nausea: 557 },
+  'Meridian Break': { excitement: 913, intensity: 985, nausea: 410 },
+  'Blackwater Knot': { excitement: 824, intensity: 986, nausea: 413 },
   'Faultline Foundry': { excitement: 825, intensity: 974, nausea: 382 },
   'Timber Thunderhead': { excitement: 654, intensity: 742, nausea: 324 },
   'Stratos Wake': { excitement: 859, intensity: 972, nausea: 326 },
