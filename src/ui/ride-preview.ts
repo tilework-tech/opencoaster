@@ -367,6 +367,7 @@ interface ResolvedItem {
   item: PreviewItem;
   frame: { page: number; x: number; y: number; width: number; height: number };
   anchor: { x: number; y: number };
+  pixelScale: number;
   image: ImageBitmap;
 }
 
@@ -389,7 +390,13 @@ function resolveItems(
       missing = true;
       continue;
     }
-    resolved.push({ item, frame: sprite, anchor: entry.anchor, image });
+    resolved.push({
+      item,
+      frame: sprite,
+      anchor: entry.anchor,
+      pixelScale: entry.pixelScale ?? 1,
+      image,
+    });
   }
   return missing ? null : resolved;
 }
@@ -425,11 +432,17 @@ export function drawRidePreview(
   const context = canvas.getContext('2d');
   if (!context) return 'hidden';
   const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-  for (const { item, frame: sprite, anchor } of resolved) {
-    bounds.left = Math.min(bounds.left, item.x - anchor.x);
-    bounds.top = Math.min(bounds.top, item.y - anchor.y);
-    bounds.right = Math.max(bounds.right, item.x - anchor.x + sprite.width);
-    bounds.bottom = Math.max(bounds.bottom, item.y - anchor.y + sprite.height);
+  for (const { item, frame: sprite, anchor, pixelScale } of resolved) {
+    bounds.left = Math.min(bounds.left, item.x - anchor.x / pixelScale);
+    bounds.top = Math.min(bounds.top, item.y - anchor.y / pixelScale);
+    bounds.right = Math.max(
+      bounds.right,
+      item.x - anchor.x / pixelScale + sprite.width / pixelScale,
+    );
+    bounds.bottom = Math.max(
+      bounds.bottom,
+      item.y - anchor.y / pixelScale + sprite.height / pixelScale,
+    );
   }
   const fit = fitPreview(
     bounds,
@@ -439,17 +452,17 @@ export function drawRidePreview(
   );
   context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = false;
-  for (const { item, frame: sprite, anchor, image } of resolved) {
+  for (const { item, frame: sprite, anchor, pixelScale, image } of resolved) {
     context.drawImage(
       image,
       sprite.x,
       sprite.y,
       sprite.width,
       sprite.height,
-      Math.round(fit.originX + (item.x - anchor.x) * fit.scale),
-      Math.round(fit.originY + (item.y - anchor.y) * fit.scale),
-      Math.round(sprite.width * fit.scale),
-      Math.round(sprite.height * fit.scale),
+      Math.round(fit.originX + (item.x - anchor.x / pixelScale) * fit.scale),
+      Math.round(fit.originY + (item.y - anchor.y / pixelScale) * fit.scale),
+      Math.round((sprite.width / pixelScale) * fit.scale),
+      Math.round((sprite.height / pixelScale) * fit.scale),
     );
   }
   return 'drawn';

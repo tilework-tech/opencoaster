@@ -2,13 +2,13 @@ import { ZOO_WALL_STYLES } from '../../src/render/barrier-art';
 import { COASTER_FAMILIES } from '../../src/render/coaster-art';
 import { PATH_RAILINGS } from '../../src/sim/map/styles';
 import type { PathRailing } from '../../src/sim/map/styles';
-import { alignFrames, writeSpriteDef } from './output';
+import { writeSpriteDef } from './output';
 import type { SpriteDef } from './output';
-import { TILE_W, renderWorldMesh as renderMesh } from './raster';
+import { SPRITE_PIXEL_SCALE, TILE_W, renderWorldMesh as renderMesh } from './raster';
 import { ramp } from './palette';
 import type { Sprite } from './raster';
 import { placeOnFootprint, rideCellContext, rideCellMesh } from './ride-cells';
-import { coasterSprites, suspendedRiderSprites } from './models/coaster/sprites';
+import { iterCoasterSprites, suspendedRiderSprites } from './models/coaster/sprites';
 import { PATH_STYLES, pathMesh, queueRailMesh } from './models/paths';
 import {
   pathSupportBaseMesh,
@@ -106,7 +106,8 @@ export function rideFitScale(poses: readonly Mesh[]): number {
   for (const mesh of poses) {
     for (const triangle of mesh)
       for (const [x, y] of triangle.v) extent = Math.max(extent, Math.abs(x), Math.abs(y));
-    width = Math.max(width, renderMesh(mesh).width);
+    const rendered = renderMesh(mesh);
+    width = Math.max(width, rendered.width / (rendered.pixelScale ?? 1));
   }
   if (extent === 0) return 1;
   const toEdge = TILE_HALF_EXTENT / extent;
@@ -130,7 +131,7 @@ function rockTexture(width: number, height: number, direction = 0): SpriteDef['f
 function rockSprites(): SpriteDef[] {
   return Array.from({ length: 4 }, (_, direction): SpriteDef => ({
     key: `terrain/rock/cliff-face-${direction}`,
-    frames: [rockTexture(64, 16, direction)],
+    frames: [rockTexture(64 * SPRITE_PIXEL_SCALE, 16 * SPRITE_PIXEL_SCALE, direction)],
     footprint: ONE_TILE,
     raw: true,
   }));
@@ -231,9 +232,74 @@ function isFlatRide(ride: RideTypeDef): boolean {
 }
 
 function sameFrames(frames: readonly Sprite[]): boolean {
-  const aligned = alignFrames(frames);
-  const first = Buffer.from(aligned[0].pixels);
-  return aligned.every((frame) => Buffer.from(frame.pixels).equals(first));
+  if (frames.length <= 1) return true;
+  const base = frames[0]!;
+  for (let index = 1; index < frames.length; index++) {
+    const other = frames[index]!;
+    if (
+      other.width === base.width &&
+      other.height === base.height &&
+      other.anchor.x === base.anchor.x &&
+      other.anchor.y === base.anchor.y
+    ) {
+      for (let i = 0; i < base.pixels.length; i++)
+        if (base.pixels[i] !== other.pixels[i]) return false;
+      continue;
+    }
+    // Different bounds: compare anchored pixel positions without copying Float32 height maps.
+    const left = Math.max(base.anchor.x, other.anchor.x);
+    const right = Math.max(base.width - base.anchor.x, other.width - other.anchor.x);
+    const up = Math.max(base.anchor.y, other.anchor.y);
+    const down = Math.max(base.height - base.anchor.y, other.height - other.anchor.y);
+    const w = left + right;
+    const h = up + down;
+    const bx0 = left - base.anchor.x;
+    const by0 = up - base.anchor.y;
+    const ox0 = left - other.anchor.x;
+    const oy0 = up - other.anchor.y;
+    for (let y = 0; y < h; y++) {
+      const by = y - by0;
+      const oy = y - oy0;
+      const bInY = by >= 0 && by < base.height;
+      const oInY = oy >= 0 && oy < other.height;
+      for (let x = 0; x < w; x++) {
+        const bx = x - bx0;
+        const ox = x - ox0;
+        const bp = bInY && bx >= 0 && bx < base.width ? base.pixels[by * base.width + bx] : 255;
+        const op = oInY && ox >= 0 && ox < other.width ? other.pixels[oy * other.width + ox] : 255;
+        if (bp !== op) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function* iterFlatRideCellSprites(
+  ride: RideTypeDef,
+  model: RideModel,
+  prebuiltPoses?: readonly Mesh[],
+): IterableIterator<SpriteDef> {
+  const poses =
+    prebuiltPoses ??
+    Array.from({ length: model.frames }, (_, frame) =>
+      placeOnFootprint(rideMesh(model, frame), ride.footprint),
+    );
+  const name = rideSpriteName(ride.id);
+  for (let view = 0; view < 4; view++)
+    for (let cell = 0; cell < ride.footprint.length; cell++) {
+      const slices = poses.map((pose) => rideCellMesh(pose, ride.footprint, cell, view));
+      if (slices.every((slice) => slice.length === 0)) continue;
+      const frames = slices.map((slice, frame) =>
+        renderMesh(slice, {
+          continuedBy: rideCellContext(poses[frame], ride.footprint, cell, view),
+        }),
+      );
+      yield {
+        key: `${name}/view-${view}/cell-${cell}`,
+        frames: sameFrames(frames) ? [frames[0]] : frames,
+        footprint: ONE_TILE,
+      };
+    }
 }
 
 /**
@@ -242,69 +308,73 @@ function sameFrames(frames: readonly Sprite[]): boolean {
  * combination of the two. Tiles without geometry get no slice; tiles whose art does not change
  * between poses keep a single frame.
  */
-export function flatRideCellSprites(ride: RideTypeDef, model: RideModel): SpriteDef[] {
-  const out: SpriteDef[] = [];
-  const poses = Array.from({ length: model.frames }, (_, frame) =>
-    placeOnFootprint(rideMesh(model, frame), ride.footprint),
-  );
-  const name = rideSpriteName(ride.id);
-  for (let view = 0; view < 4; view++)
-    ride.footprint.forEach((_, cell) => {
-      const slices = poses.map((pose) => rideCellMesh(pose, ride.footprint, cell, view));
-      if (slices.every((slice) => slice.length === 0)) return;
-      const frames = slices.map((slice, frame) =>
-        renderMesh(slice, {
-          continuedBy: rideCellContext(poses[frame], ride.footprint, cell, view),
-        }),
-      );
-      out.push({
-        key: `${name}/view-${view}/cell-${cell}`,
-        frames: sameFrames(frames) ? [frames[0]] : frames,
-        footprint: ONE_TILE,
-      });
-    });
-  return out;
+export function flatRideCellSprites(
+  ride: RideTypeDef,
+  model: RideModel,
+  prebuiltPoses?: readonly Mesh[],
+): SpriteDef[] {
+  return [...iterFlatRideCellSprites(ride, model, prebuiltPoses)];
 }
 
 /** Complete, animated flat-ride views for the ride window preview. */
-export function flatRidePreviewSprites(ride: RideTypeDef, model: RideModel): SpriteDef[] {
-  const poses = Array.from({ length: model.frames }, (_, frame) =>
-    placeOnFootprint(rideMesh(model, frame), ride.footprint),
-  );
+function* iterFlatRidePreviewSprites(
+  ride: RideTypeDef,
+  model: RideModel,
+  prebuiltPoses?: readonly Mesh[],
+): IterableIterator<SpriteDef> {
+  const poses =
+    prebuiltPoses ??
+    Array.from({ length: model.frames }, (_, frame) =>
+      placeOnFootprint(rideMesh(model, frame), ride.footprint),
+    );
   const name = rideSpriteName(ride.id);
-  return Array.from({ length: 4 }, (_, view): SpriteDef => {
+  for (let view = 0; view < 4; view++) {
     const frames = poses.map((pose) => renderMesh(rotateMesh(pose, view)));
-    return {
+    yield {
       key: `${name}/preview/view-${view}`,
       frames: sameFrames(frames) ? [frames[0]!] : frames,
       footprint: ONE_TILE,
     };
-  });
+  }
 }
 
-function rideSprites(): SpriteDef[] {
-  return [
-    ...RIDE_MODELS.flatMap((baseModel) => {
-      const module = FLAT_SPRITE_MODULES.get(baseModel.key);
-      if (module?.parts && !module.sliced) return [];
-      const model = module?.worldModel ?? baseModel;
-      const ride = Object.values(RIDE_CATALOG).find(
-        (definition) =>
-          `rides/${definition.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` === model.key,
+export function flatRidePreviewSprites(
+  ride: RideTypeDef,
+  model: RideModel,
+  prebuiltPoses?: readonly Mesh[],
+): SpriteDef[] {
+  return [...iterFlatRidePreviewSprites(ride, model, prebuiltPoses)];
+}
+
+function* iterRideSprites(): IterableIterator<SpriteDef> {
+  for (const baseModel of RIDE_MODELS) {
+    const module = FLAT_SPRITE_MODULES.get(baseModel.key);
+    if (module?.parts && !module.sliced) continue;
+    const model = module?.worldModel ?? baseModel;
+    const ride = Object.values(RIDE_CATALOG).find(
+      (definition) =>
+        `rides/${definition.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` === model.key,
+    );
+    if (
+      ride &&
+      (['shop', 'stall', 'facility', 'water'].includes(ride.category) ||
+        ride.category === 'coaster')
+    )
+      continue;
+    if (ride && isFlatRide(ride)) {
+      const poses = Array.from({ length: model.frames }, (_, frame) =>
+        placeOnFootprint(rideMesh(model, frame), ride.footprint),
       );
-      if (
-        ride &&
-        (['shop', 'stall', 'facility', 'water'].includes(ride.category) ||
-          ride.category === 'coaster')
-      )
-        return [];
-      if (ride && isFlatRide(ride))
-        return [...flatRideCellSprites(ride, model), ...flatRidePreviewSprites(ride, model)];
-      const spriteName = ride ? rideSpriteName(ride.id) : model.key;
-      const fit = rideFitScale(
-        Array.from({ length: model.frames }, (_, frame) => rideMesh(model, frame)),
-      );
-      return Array.from({ length: 4 }, (_, view): SpriteDef => ({
+      yield* iterFlatRideCellSprites(ride, model, poses);
+      yield* iterFlatRidePreviewSprites(ride, model, poses);
+      continue;
+    }
+    const spriteName = ride ? rideSpriteName(ride.id) : model.key;
+    const fit = rideFitScale(
+      Array.from({ length: model.frames }, (_, frame) => rideMesh(model, frame)),
+    );
+    for (let view = 0; view < 4; view++) {
+      yield {
         key: `${spriteName}/view-${view}`,
         frames: Array.from({ length: model.frames }, (_, frame) =>
           renderMesh(
@@ -315,10 +385,12 @@ function rideSprites(): SpriteDef[] {
           ),
         ),
         footprint: ONE_TILE,
-      }));
-    }),
-    ...[...FLAT_SPRITE_MODULES.values()].flatMap(({ parts }) => parts?.() ?? []),
-  ];
+      };
+    }
+  }
+  for (const { parts } of FLAT_SPRITE_MODULES.values()) {
+    if (parts) yield* parts();
+  }
 }
 
 function facilitySprites(): SpriteDef[] {
@@ -738,38 +810,67 @@ export function waterTrackSprites(): SpriteDef[] {
   return out;
 }
 
-export function buildSprites(): SpriteDef[] {
-  return [
-    ...rockSprites(),
-    ...trenchSprites(),
-    ...pathSprites(),
-    ...waterSprites(),
-    ...rideSprites(),
-    ...transportRideSprites(),
-    ...facilitySprites(),
-    ...stationSprites(),
-    ...parkEntranceSprites(),
-    ...pathAdditionSprites(),
-    ...litterSprites(),
-    ...treeSprites(),
-    ...wallSprites(),
-    ...shrubSprites(),
-    ...decorationSprites(),
-    ...flowerBedSprites(),
-    ...coasterSprites(),
-    ...waterTrackSprites(),
-    ...transportSprites(),
-    ...peopleSprites(),
-    ...animalSprites(),
-  ];
+const SPRITE_GROUPS: ReadonlyArray<() => Iterable<SpriteDef>> = [
+  rockSprites,
+  trenchSprites,
+  pathSprites,
+  waterSprites,
+  iterRideSprites,
+  transportRideSprites,
+  facilitySprites,
+  stationSprites,
+  parkEntranceSprites,
+  pathAdditionSprites,
+  litterSprites,
+  treeSprites,
+  wallSprites,
+  shrubSprites,
+  decorationSprites,
+  flowerBedSprites,
+  iterCoasterSprites,
+  waterTrackSprites,
+  transportSprites,
+  peopleSprites,
+  animalSprites,
+];
+
+export function forEachSpriteGroup(visit: (defs: Iterable<SpriteDef>) => void): void {
+  for (const group of SPRITE_GROUPS) visit(group());
 }
 
-export async function renderSprites(outputDir: string): Promise<SpriteDef[]> {
-  const defs = buildSprites();
-  const batchSize = 32;
-  for (let index = 0; index < defs.length; index += batchSize)
-    await Promise.all(
-      defs.slice(index, index + batchSize).map((def) => writeSpriteDef(outputDir, def)),
-    );
-  return defs;
+export function buildSpriteKeys(): Set<string> {
+  const keys = new Set<string>();
+  for (const group of SPRITE_GROUPS) for (const def of group()) keys.add(def.key);
+  return keys;
+}
+
+export function buildSprites(): SpriteDef[] {
+  const out: SpriteDef[] = [];
+  for (const group of SPRITE_GROUPS) for (const def of group()) out.push(def);
+  return out;
+}
+
+/** Generates and writes sprites in small streaming batches to bound peak memory at 2x density. */
+export async function renderSprites(outputDir: string): Promise<void> {
+  const batchSize = 16;
+  let batch: SpriteDef[] = [];
+  const flush = async () => {
+    if (batch.length === 0) return;
+    const current = batch;
+    batch = [];
+    await Promise.all(current.map((def) => writeSpriteDef(outputDir, def)));
+  };
+  for (const group of SPRITE_GROUPS) {
+    for (const def of group()) {
+      // Write long multi-frame strips (e.g. 105-frame Swinging Ship) individually to cap peak RAM.
+      if (def.frames.length > 16) {
+        await flush();
+        await writeSpriteDef(outputDir, def);
+        continue;
+      }
+      batch.push(def);
+      if (batch.length >= batchSize) await flush();
+    }
+    await flush();
+  }
 }

@@ -5,7 +5,7 @@ import { rotateTile } from '../../src/sim/track/construction';
 import { alignFrames, toRgba } from './output';
 import { flatRideCellSprites } from './generate';
 import { RIDE_MODELS } from './models/ride-catalog';
-import { TILE_H, TILE_W, TRANSPARENT } from './raster';
+import { SPRITE_PIXEL_SCALE, TILE_H, TILE_W, TRANSPARENT } from './raster';
 import { rotatePoint } from './mesh';
 
 /**
@@ -22,8 +22,8 @@ async function main(): Promise<void> {
   const rides = Object.values(RIDE_CATALOG).filter((def) =>
     names.some((name) => def.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') === name),
   );
-  const cellW = 400;
-  const cellH = 340;
+  const cellW = 400 * SPRITE_PIXEL_SCALE;
+  const cellH = 340 * SPRITE_PIXEL_SCALE;
   const sheetW = cellW * 4;
   const sheetH = cellH * dirs.length * rides.length;
   const sheet = Buffer.alloc(sheetW * sheetH * 4);
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
       for (let cam = 0; cam < 4; cam++) {
         const view = (cam + dir) & 3;
         const originX = cam * cellW + cellW / 2;
-        const originY = row * cellH + cellH - 90;
+        const originY = row * cellH + cellH - 90 * SPRITE_PIXEL_SCALE;
         const tiles = ride.footprint.map(([i, j], index) => {
           const [dx, dy] = rotateTile(i, j, dir);
           const [rx, ry] = rotatePoint([dx, dy, 0], cam);
@@ -64,10 +64,10 @@ async function main(): Promise<void> {
         });
         // ground diamonds under the footprint
         for (const { rx, ry } of tiles) {
-          const cx = originX + (rx - ry) * (TILE_W / 2);
-          const cy = originY + (rx + ry) * (TILE_H / 2);
-          const w = TILE_W;
-          const h = TILE_H;
+          const w = TILE_W * SPRITE_PIXEL_SCALE;
+          const h = TILE_H * SPRITE_PIXEL_SCALE;
+          const cx = originX + (rx - ry) * (w / 2);
+          const cy = originY + (rx + ry) * (h / 2);
           const ground = Buffer.alloc(w * h * 4);
           for (let y = 0; y < h; y++)
             for (let x = 0; x < w; x++) {
@@ -87,8 +87,9 @@ async function main(): Promise<void> {
           if (!def) continue;
           const aligned = alignFrames(def.frames);
           const f = aligned[Math.min(frame, aligned.length - 1)];
-          const cx = originX + (rx - ry) * (TILE_W / 2);
-          const cy = originY + (rx + ry) * (TILE_H / 2);
+          const s = f.pixelScale ?? 1;
+          const cx = originX + (rx - ry) * ((TILE_W * s) / 2);
+          const cy = originY + (rx + ry) * ((TILE_H * s) / 2);
           put(
             toRgba({ ...f, pixels: f.pixels.map((p) => p) }),
             f.width,

@@ -30,19 +30,14 @@ export function drawAnchoredSprite(
   const found = resolveFrame(atlas, key, frameIndex);
   if (!found) return false;
   const { entry, frame, image } = found;
+  const scale = entry.pixelScale ?? 1;
+  const width = frame.width / scale;
+  const height = frame.height / scale;
+  const dx = scale === 1 ? Math.round(x - entry.anchor.x) : x - entry.anchor.x / scale;
+  const dy = scale === 1 ? Math.round(y - entry.anchor.y) : y - entry.anchor.y / scale;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(
-    image,
-    frame.x,
-    frame.y,
-    frame.width,
-    frame.height,
-    Math.round(x - entry.anchor.x),
-    Math.round(y - entry.anchor.y),
-    frame.width,
-    frame.height,
-  );
+  ctx.drawImage(image, frame.x, frame.y, frame.width, frame.height, dx, dy, width, height);
   ctx.restore();
   return true;
 }
@@ -69,8 +64,9 @@ export function drawGhostSprite(
   const found = resolveFrame(atlas, key);
   if (!found) return false;
   const { entry, frame, image } = found;
-  const renderedWidth = width ?? frame.width;
-  const renderedHeight = height ?? frame.height;
+  const scale = entry.pixelScale ?? 1;
+  const renderedWidth = width ?? frame.width / scale;
+  const renderedHeight = height ?? frame.height / scale;
   let cached = ghostFrames.get(frame);
   if (!cached) ghostFrames.set(frame, (cached = {}));
   let pixels = cached[tone];

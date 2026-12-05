@@ -45,7 +45,7 @@ import { trackArtByFamily } from '../../src/render/ride-modules';
 import { transportTrackCells } from '../../src/render/coaster-art';
 import { BALLOON_RAMPS, HELD_PROP_STYLES } from '../../src/render/people-art';
 import { isSlicedRide } from '../../src/render/ride-scene';
-import { buildSprites } from './generate';
+import { buildSpriteKeys } from './generate';
 import { TRANSPORT_PIECES, TRANSPORT_STYLES } from './models/transport';
 import { ICON_NAMES } from '../../src/ui/icons';
 import { PREPARED_TERRAIN_MATERIALS, preparedSpriteKeys } from '../art/prepared-assets';
@@ -110,7 +110,7 @@ function trackKeys(family: NonNullable<ReturnType<typeof trackedRideFamily>>): s
 
 export function availableSpriteKeys(): ReadonlySet<string> {
   if (cachedAvailable) return cachedAvailable;
-  const keys = new Set([...buildSprites().map((sprite) => sprite.key), ...preparedSpriteKeys()]);
+  const keys = new Set([...buildSpriteKeys(), ...preparedSpriteKeys()]);
   for (const size of [16, 24]) for (const name of ICON_NAMES) keys.add(`ui-icons/${size}/${name}`);
   keys.add('people/guest-walk');
   keys.add('people/staff-costumes');

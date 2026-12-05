@@ -52,8 +52,9 @@ export function stratifyCliff(
   material: string,
   direction: number,
 ): RgbaImage {
-  const width = 48;
-  const height = 48;
+  const width = 96;
+  const height = 96;
+  const scale = width / 48;
   const data = new Uint8Array(width * height * 4);
   const turf = material === 'grass' || material === 'meadow' || material === 'savanna-grass';
   const rock =
@@ -65,13 +66,16 @@ export function stratifyCliff(
     material === 'checker';
   const top = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
   for (let x = 0; x < width; x++) {
-    const lip = 4 + Math.round(1.1 * Math.sin(x * 0.28) + Math.sin(x * 0.63));
+    const lx = x / scale;
+    const lip = (4 + Math.round(1.1 * Math.sin(lx * 0.28) + Math.sin(lx * 0.63))) * scale;
     for (let y = 0; y < height; y++) {
-      const layer = y + Math.sin(x * 0.21 + y * 0.08) * 1.4 + Math.sin(x * 0.07) * 2;
+      const ly = y / scale;
+      const layer = ly + Math.sin(lx * 0.21 + ly * 0.08) * 1.4 + Math.sin(lx * 0.07) * 2;
       const ledge = Math.floor(layer + 12) % 11;
       const stratum = ledge === 0 ? -23 : ledge === 1 ? 11 : ledge < 5 ? 3 : -5;
-      const fracture = (x + Math.floor(y / 5) + Math.floor(layer / 11) * 5) % 17 === 0;
-      const shade = stratum - (fracture ? 11 : 0) - y * 0.29 - (direction & 1 ? 10 : 0);
+      const fracture =
+        (Math.floor(lx) + Math.floor(ly / 5) + Math.floor(layer / 11) * 5) % 17 === 0;
+      const shade = stratum - (fracture ? 11 : 0) - ly * 0.29 - (direction & 1 ? 10 : 0);
       const from =
         (Math.floor((y * source.height) / height) * source.width +
           Math.floor((x * source.width) / width)) *
@@ -82,8 +86,8 @@ export function stratifyCliff(
         const wall = source.data[from + channel]! * 0.45 + mineral * 0.55;
         const rgb =
           turf && y < lip
-            ? top[channel]! * (y < 2 ? 1.04 : 0.81) + shade * 0.35
-            : wall + shade - (turf && y < lip + 2 ? 22 : 0);
+            ? top[channel]! * (ly < 2 ? 1.04 : 0.81) + shade * 0.35
+            : wall + shade - (turf && y < lip + 2 * scale ? 22 : 0);
         data[offset + channel] = Math.max(0, Math.min(255, Math.round(rgb)));
       }
       data[offset + 3] = 255;

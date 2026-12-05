@@ -13,6 +13,24 @@ export interface AtlasCategoryRule {
   perFirstSegment?: boolean;
 }
 
+const SCENERY_THEMES = [
+  'amber',
+  'cinderworks',
+  'copper',
+  'dune',
+  'fern',
+  'glasshouse',
+  'juniper',
+  'moonseed',
+  'moss',
+  'orchard',
+  'saltwind',
+  'starling',
+  'sundial',
+  'tideglass',
+  'winter',
+] as const;
+
 /** First matching rule wins. Sprites matching no rule belong to the eager `world` category. */
 export const ATLAS_CATEGORIES: readonly AtlasCategoryRule[] = [
   { category: 'animals', prefixes: ['animals/'], lazy: true },
@@ -21,7 +39,13 @@ export const ATLAS_CATEGORIES: readonly AtlasCategoryRule[] = [
     prefixes: ['scenery/barrier-', 'scenery/keeper-gate-', 'scenery/broken-barrier/'],
     lazy: true,
   },
+  ...SCENERY_THEMES.map((theme) => ({
+    category: `scenery-${theme}`,
+    prefixes: [`scenery/${theme}-`],
+    lazy: true,
+  })),
   { category: 'people', prefixes: ['people/', 'guests/', 'staff/'], lazy: false },
+  { category: 'stations', prefixes: ['rides/stations/'], lazy: true, perFirstSegment: true },
   {
     category: 'flat-rides-swinging-ship-preview',
     prefixes: ['rides/flat/swinging-ship/preview/'],

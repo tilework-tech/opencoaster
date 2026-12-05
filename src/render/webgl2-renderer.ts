@@ -220,7 +220,10 @@ interface ViewportTarget {
 }
 /** World pixels per side of a cached ground texture; one texel per world pixel. */
 const GROUND_CHUNK_SIZE = 512;
-const GROUND_CHUNK_CAPACITY = 48;
+/** Backing texture density for cached ground chunks (2x Retina matches baked world sprites). */
+const GROUND_CHUNK_SCALE = 2;
+const GROUND_CHUNK_PIXELS = GROUND_CHUNK_SIZE * GROUND_CHUNK_SCALE;
+const GROUND_CHUNK_CAPACITY = 24;
 const BACKGROUND = [0.06, 0.08, 0.1, 1] as const;
 
 function glslFloat(value: number): string {
@@ -356,7 +359,7 @@ export function instanceOracleSprite(
     frame: { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
     ...spriteScreenRect(quad, map, camera, viewportWidth, viewportHeight, devicePixelRatio),
     anchorHeight: instanceData[at + ANCHOR_Z_FLOAT] / Z_STEP,
-    heightScale: quad.height / frame.height,
+    heightScale: instanceData[at + HEIGHT_SCALE_FLOAT],
   };
 }
 
@@ -2031,7 +2034,7 @@ export class WebGL2Renderer implements Renderer {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.viewport(0, 0, GROUND_CHUNK_SIZE, GROUND_CHUNK_SIZE);
+    gl.viewport(0, 0, GROUND_CHUNK_PIXELS, GROUND_CHUNK_PIXELS);
     gl.clearColor(...BACKGROUND);
     gl.clear(gl.COLOR_BUFFER_BIT);
     // Ground tiles within a chunk are painted back to front; the chunk has no depth buffer.
@@ -2061,8 +2064,8 @@ export class WebGL2Renderer implements Renderer {
       gl.TEXTURE_2D,
       0,
       gl.RGBA8,
-      GROUND_CHUNK_SIZE,
-      GROUND_CHUNK_SIZE,
+      GROUND_CHUNK_PIXELS,
+      GROUND_CHUNK_PIXELS,
       0,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
@@ -2893,6 +2896,9 @@ export class WebGL2Renderer implements Renderer {
       const [spriteName, frameSuffix] = ghost.sprite.split('#');
       const entry = spritePages.resolve(spriteName!);
       const frame = entry?.frames[Number(frameSuffix ?? 0)] ?? entry?.frames[0];
+      const pixelScale = entry?.pixelScale ?? 1;
+      const ghostWidth = ghost.width ?? (frame ? frame.width / pixelScale : 12);
+      const ghostHeight = ghost.height ?? (frame ? frame.height / pixelScale : 14);
       // A lazy wall atlas can arrive after the placement check. Wait for the actual edge art.
       if (ghost.edgeWall && (!frame || !this.pageTextures.has(frame.page))) continue;
       project(worldX, worldY, z, map.width, map.height, camera.rotation, this.projected);
@@ -2903,8 +2909,8 @@ export class WebGL2Renderer implements Renderer {
           camera,
           viewportWidth,
           viewportHeight,
-          ghost.width ?? frame?.width ?? 12,
-          ghost.height ?? frame?.height ?? 14,
+          ghostWidth,
+          ghostHeight,
         )
       )
         continue;
@@ -2914,15 +2920,7 @@ export class WebGL2Renderer implements Renderer {
       }
       // Overlapping walls have their own per-pixel depth, which could hide the exact edge preview.
       this.ghostMode = (ghost.tone === 'refused' ? 2 : 1) + (ghost.edgeWall ? 2 : 0);
-      this.append(
-        worldX,
-        worldY,
-        z,
-        ghost.width ?? frame?.width ?? 12,
-        ghost.height ?? frame?.height ?? 14,
-        ghost.sprite,
-        depth,
-      );
+      this.append(worldX, worldY, z, ghostWidth, ghostHeight, ghost.sprite, depth);
       this.ghostMode = 0;
     }
   }
@@ -2951,7 +2949,10 @@ export class WebGL2Renderer implements Renderer {
       )) {
         const entry = spritePages.resolve(support.sprite);
         const frame = entry?.frames[0];
-        if (!frame) continue;
+        if (!entry || !frame) continue;
+        const pixelScale = entry.pixelScale ?? 1;
+        const logicalWidth = frame.width / pixelScale;
+        const logicalHeight = frame.height / pixelScale;
         const supportZ = support.level * Z_STEP;
         const supportX = x * TILE_UNITS + 128;
         const supportY = y * TILE_UNITS + 128;
@@ -2971,8 +2972,8 @@ export class WebGL2Renderer implements Renderer {
             camera,
             viewportWidth,
             viewportHeight,
-            frame.width,
-            frame.height,
+            logicalWidth,
+            logicalHeight,
           )
         )
           continue;
@@ -2980,8 +2981,8 @@ export class WebGL2Renderer implements Renderer {
           supportX,
           supportY,
           supportZ,
-          frame.width,
-          frame.height,
+          logicalWidth,
+          logicalHeight,
           support.sprite,
           anchorKey(map, camera.rotation, supportX, supportY, supportZ) - 0.01,
         );
@@ -3291,8 +3292,12 @@ export class WebGL2Renderer implements Renderer {
     viewportWidth: number,
     viewportHeight: number,
   ): void {
-    const frame = spritePages.resolve('people/carried')?.frames[0];
-    if (!frame) return;
+    const entry = spritePages.resolve('people/carried');
+    const frame = entry?.frames[0];
+    if (!entry || !frame) return;
+    const pixelScale = entry.pixelScale ?? 1;
+    const logicalWidth = frame.width / pixelScale;
+    const logicalHeight = frame.height / pixelScale;
     forEachReleasedBalloon(
       snapshot.releasedBalloons,
       snapshot.tick,
@@ -3306,8 +3311,8 @@ export class WebGL2Renderer implements Renderer {
             camera,
             viewportWidth,
             viewportHeight,
-            frame.width,
-            frame.height,
+            logicalWidth,
+            logicalHeight,
           )
         )
           return;
@@ -3315,8 +3320,8 @@ export class WebGL2Renderer implements Renderer {
           x,
           y,
           z,
-          frame.width,
-          frame.height,
+          logicalWidth,
+          logicalHeight,
           RELEASED_BALLOON_SPRITE,
           anchorKey(map, camera.rotation, x, y, z),
         );
@@ -3350,6 +3355,9 @@ export class WebGL2Renderer implements Renderer {
           this.append(item.x, item.y, item.z, 12, 12, 27, item.depth);
         continue;
       }
+      const pixelScale = entry!.pixelScale ?? 1;
+      const logicalWidth = frame.width / pixelScale;
+      const logicalHeight = frame.height / pixelScale;
       project(item.x, item.y, item.z, map.width, map.height, camera.rotation, this.projected);
       if (
         inViewport(
@@ -3358,13 +3366,13 @@ export class WebGL2Renderer implements Renderer {
           camera,
           viewportWidth,
           viewportHeight,
-          frame.width,
-          frame.height,
+          logicalWidth,
+          logicalHeight,
         )
       ) {
         this.ghostMode = item.xray ? 3 : 0;
         this.spriteTint = scene.colourOf(item);
-        this.append(item.x, item.y, item.z, frame.width, frame.height, item.key, item.depth);
+        this.append(item.x, item.y, item.z, logicalWidth, logicalHeight, item.key, item.depth);
         this.ghostMode = 0;
         this.spriteTint = 0;
       }
@@ -3431,6 +3439,9 @@ export class WebGL2Renderer implements Renderer {
         item.phaseProgress,
       );
       const frame = entry.frames[frameIndex] ?? entry.frames[0];
+      const pixelScale = entry.pixelScale ?? 1;
+      const logicalWidth = frame.width / pixelScale;
+      const logicalHeight = frame.height / pixelScale;
       project(item.x, item.y, item.z, map.width, map.height, camera.rotation, this.projected);
       if (
         !inViewport(
@@ -3439,8 +3450,8 @@ export class WebGL2Renderer implements Renderer {
           camera,
           viewportWidth,
           viewportHeight,
-          frame.width,
-          frame.height,
+          logicalWidth,
+          logicalHeight,
         )
       )
         continue;
@@ -3449,8 +3460,8 @@ export class WebGL2Renderer implements Renderer {
         item.x,
         item.y,
         item.z,
-        frame.width,
-        frame.height,
+        logicalWidth,
+        logicalHeight,
         `${item.key}#${frameIndex}`,
         item.depth,
       );
@@ -3619,8 +3630,10 @@ export class WebGL2Renderer implements Renderer {
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
       const sprite = animalSprite(layer.data[offset + 3], tick, camera.rotation, animalIds[i]);
       if (!sprite) continue;
-      const frame = spritePages.resolve(sprite.slice(0, sprite.lastIndexOf('#')))?.frames[0];
-      if (!frame) continue;
+      const entry = spritePages.resolve(sprite.slice(0, sprite.lastIndexOf('#')));
+      const frame = entry?.frames[0];
+      if (!entry || !frame) continue;
+      const pixelScale = entry.pixelScale ?? 1;
       const depth = anchorKey(
         map,
         camera.rotation,
@@ -3636,8 +3649,8 @@ export class WebGL2Renderer implements Renderer {
         camera,
         viewportWidth,
         viewportHeight,
-        frame.width,
-        frame.height,
+        frame.width / pixelScale,
+        frame.height / pixelScale,
         depth,
       );
     }
@@ -3723,9 +3736,10 @@ export class WebGL2Renderer implements Renderer {
       u1 = (frame.x + frame.width) / pageWidth;
       v1 = 1 - frame.y / pageHeight;
       if (!meshMode && entry?.native) {
-        width = frame.width;
-        height = frame.height;
-        z += nativeSpriteWorldOffset(frame.height, entry.anchor.y);
+        const pixelScale = entry.pixelScale ?? 1;
+        width = frame.width / pixelScale;
+        height = frame.height / pixelScale;
+        z += nativeSpriteWorldOffset(height, entry.anchor.y / pixelScale);
         anchorShift = spriteAnchorScreenShift(frame.width, entry.anchor.x, width);
       } else if (!meshMode && entry) {
         z += spriteAnchorWorldOffset(frame.height, entry.anchor.y, height);
@@ -3816,7 +3830,8 @@ export class WebGL2Renderer implements Renderer {
     const objectId = this.objectIdFor(meshMode);
     this.instanceData[offset + OBJECT_ID_FLOAT] = objectId;
     this.instanceData[offset + ANCHOR_Z_FLOAT] = anchorZ;
-    this.instanceData[offset + HEIGHT_SCALE_FLOAT] = frame && !meshMode ? height / frame.height : 1;
+    this.instanceData[offset + HEIGHT_SCALE_FLOAT] =
+      frame && !meshMode ? (height * (entry?.pixelScale ?? 1)) / frame.height : 1;
     this.instanceData[offset + HOLE_FLOAT] = mesh.hole ?? 0;
     this.instanceData[offset + TINT_FLOAT] = mesh.colour ?? this.spriteTint;
     this.translucent[this.count] = groundOverlay

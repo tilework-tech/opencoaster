@@ -29,8 +29,10 @@ export interface SpriteMetadata {
   frames: SpriteFrame[];
   anchor: { x: number; y: number };
   footprint: { width: number; height: number };
-  /** Drawn at its frame size with the anchor on the projected point, not stretched to a quad. */
+  /** Drawn at its frame size (divided by `pixelScale`) with the anchor on the projected point. */
   native?: boolean;
+  /** Baked pixel density relative to the 64x32 logical tile grid (omitted when 1). */
+  pixelScale?: number;
 }
 
 export interface AtlasPage {
@@ -71,6 +73,8 @@ interface SourceFrame {
   region: SpriteFrame;
   /** Frame-local anchor, used to give sprites without a height map an upright card. */
   anchor: { x: number; y: number };
+  /** Baked pixel density (1 for classic sprites, 2 for Retina sprites). */
+  pixelScale: number;
 }
 
 interface PackedFrame extends SourceFrame {
@@ -124,27 +128,27 @@ function validateRegion(region: SpriteFrame, width: number, height: number, file
  * Returns null when the frames differ in size (the shared box would not be meaningful), when the
  * box is the whole frame, or when every pixel is transparent.
  */
-async function opaqueBounds(
-  file: string,
+function opaqueBoundsFromRaw(
+  data: Buffer,
+  imageWidth: number,
   regions: readonly SpriteFrame[],
-): Promise<{ left: number; top: number; width: number; height: number } | null> {
+): { left: number; top: number; width: number; height: number } | null {
   const { width: frameWidth, height: frameHeight } = regions[0];
   if (regions.some((region) => region.width !== frameWidth || region.height !== frameHeight))
     return null;
-  const image = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let left = frameWidth;
   let top = frameHeight;
   let right = -1;
   let bottom = -1;
   for (const region of regions) {
     for (let y = 0; y < frameHeight; y++) {
+      const rowStart = (region.y + y) * imageWidth + region.x;
       for (let x = 0; x < frameWidth; x++) {
-        const offset = ((region.y + y) * image.info.width + region.x + x) * 4;
-        if (image.data[offset + 3] === 0) continue;
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x);
-        bottom = Math.max(bottom, y);
+        if (data[(rowStart + x) * 4 + 3] === 0) continue;
+        if (x < left) left = x;
+        if (y < top) top = y;
+        if (x > right) right = x;
+        if (y > bottom) bottom = y;
       }
     }
   }
@@ -152,6 +156,100 @@ async function opaqueBounds(
   if (left === 0 && top === 0 && right === frameWidth - 1 && bottom === frameHeight - 1)
     return null;
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+async function loadSpriteFile(
+  inputDir: string,
+  file: string,
+): Promise<{
+  spriteKey: string;
+  meta: Omit<SpriteMetadata, 'frames'>;
+  frames: SourceFrame[];
+}> {
+  const pngRelative = relative(inputDir, file);
+  const spriteKey = normalizeKey(pngRelative.slice(0, -4));
+  const metadataPath = join(dirname(file), `${basename(file, '.png')}.json`);
+
+  let authored: SpriteMetadata | null = null;
+  try {
+    authored = JSON.parse(await readFile(metadataPath, 'utf8')) as SpriteMetadata;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+
+  let width: number;
+  let height: number;
+  let rawData: Buffer | null = null;
+  if (authored?.native) {
+    const decoded = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    width = decoded.info.width;
+    height = decoded.info.height;
+    rawData = decoded.data;
+  } else {
+    const info = await sharp(file).metadata();
+    if (!info.width || !info.height) throw new Error(`Could not read image dimensions for ${file}`);
+    width = info.width;
+    height = info.height;
+  }
+
+  if (!authored) {
+    authored = {
+      frames: [{ x: 0, y: 0, width, height }],
+      anchor: { x: Math.floor(width / 2), y: height },
+      footprint: { width: 1, height: 1 },
+    };
+  }
+
+  if (
+    !Array.isArray(authored.frames) ||
+    authored.frames.length === 0 ||
+    !Number.isFinite(authored.anchor?.x) ||
+    !Number.isFinite(authored.anchor?.y) ||
+    !Number.isFinite(authored.footprint?.width) ||
+    !Number.isFinite(authored.footprint?.height) ||
+    authored.footprint.width <= 0 ||
+    authored.footprint.height <= 0 ||
+    (authored.pixelScale !== undefined &&
+      (!Number.isFinite(authored.pixelScale) || authored.pixelScale <= 0))
+  ) {
+    throw new Error(`Invalid sprite metadata in ${metadataPath}`);
+  }
+
+  authored.frames.forEach((region) => validateRegion(region, width, height, metadataPath));
+  const trim = rawData ? opaqueBoundsFromRaw(rawData, width, authored.frames) : null;
+  const regions = trim
+    ? authored.frames.map((region) => ({
+        x: region.x + trim.left,
+        y: region.y + trim.top,
+        width: trim.width,
+        height: trim.height,
+      }))
+    : authored.frames;
+  const depthPath = await access(depthFileFor(file)).then(
+    () => depthFileFor(file),
+    () => null,
+  );
+  const anchor = trim
+    ? { x: authored.anchor.x - trim.left, y: authored.anchor.y - trim.top }
+    : authored.anchor;
+  const pixelScale = authored.pixelScale ?? 1;
+  const meta: Omit<SpriteMetadata, 'frames'> = {
+    anchor,
+    footprint: authored.footprint,
+    ...(authored.native ? { native: true } : {}),
+    ...(pixelScale !== 1 ? { pixelScale } : {}),
+  };
+  const frames: SourceFrame[] = regions.map((region, frameIndex) => ({
+    key: `${spriteKey}\u0000${String(frameIndex).padStart(6, '0')}`,
+    spriteKey,
+    frameIndex,
+    sourcePath: file,
+    depthPath,
+    region,
+    anchor,
+    pixelScale,
+  }));
+  return { spriteKey, meta, frames };
 }
 
 async function loadSprites(inputDir: string): Promise<{
@@ -164,110 +262,122 @@ async function loadSprites(inputDir: string): Promise<{
   );
   const frames: SourceFrame[] = [];
   const metadata = new Map<string, Omit<SpriteMetadata, 'frames'>>();
-
-  for (const file of files) {
-    const pngRelative = relative(inputDir, file);
-    const spriteKey = normalizeKey(pngRelative.slice(0, -4));
-    const metadataPath = join(dirname(file), `${basename(file, '.png')}.json`);
-    const { width, height } = await sharp(file).metadata();
-    if (!width || !height) throw new Error(`Could not read image dimensions for ${file}`);
-
-    let authored: SpriteMetadata;
-    try {
-      authored = JSON.parse(await readFile(metadataPath, 'utf8')) as SpriteMetadata;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      authored = {
-        frames: [{ x: 0, y: 0, width, height }],
-        anchor: { x: Math.floor(width / 2), y: height },
-        footprint: { width: 1, height: 1 },
-      };
-    }
-
-    if (
-      !Array.isArray(authored.frames) ||
-      authored.frames.length === 0 ||
-      !Number.isFinite(authored.anchor?.x) ||
-      !Number.isFinite(authored.anchor?.y) ||
-      !Number.isFinite(authored.footprint?.width) ||
-      !Number.isFinite(authored.footprint?.height) ||
-      authored.footprint.width <= 0 ||
-      authored.footprint.height <= 0
-    ) {
-      throw new Error(`Invalid sprite metadata in ${metadataPath}`);
-    }
-
-    authored.frames.forEach((region) => validateRegion(region, width, height, metadataPath));
-    const trim = authored.native ? await opaqueBounds(file, authored.frames) : null;
-    const regions = trim
-      ? authored.frames.map((region) => ({
-          x: region.x + trim.left,
-          y: region.y + trim.top,
-          width: trim.width,
-          height: trim.height,
-        }))
-      : authored.frames;
-    const depthPath = await access(depthFileFor(file)).then(
-      () => depthFileFor(file),
-      () => null,
+  const batchSize = 32;
+  for (let i = 0; i < files.length; i += batchSize) {
+    const loaded = await Promise.all(
+      files.slice(i, i + batchSize).map((file) => loadSpriteFile(inputDir, file)),
     );
-    const anchor = trim
-      ? { x: authored.anchor.x - trim.left, y: authored.anchor.y - trim.top }
-      : authored.anchor;
-    metadata.set(spriteKey, {
-      anchor: trim
-        ? { x: authored.anchor.x - trim.left, y: authored.anchor.y - trim.top }
-        : authored.anchor,
-      footprint: authored.footprint,
-      ...(authored.native ? { native: true } : {}),
-    });
-    regions.forEach((region, frameIndex) => {
-      frames.push({
-        key: `${spriteKey}\u0000${String(frameIndex).padStart(6, '0')}`,
-        spriteKey,
-        frameIndex,
-        sourcePath: file,
-        depthPath,
-        region,
-        anchor,
-      });
-    });
+    for (const item of loaded) {
+      metadata.set(item.spriteKey, item.meta);
+      for (const frame of item.frames) frames.push(frame);
+    }
   }
-
   return { frames, metadata };
 }
 
-/**
- * PNG of a frame's heights: the baked height map when the sprite has one, otherwise an upright
- * card through the anchor (each opaque pixel stands `(anchor.y - row centre) / 16` levels high).
- */
-async function frameDepth(frame: SourceFrame): Promise<Buffer> {
-  const { x, y, width, height } = frame.region;
-  if (frame.depthPath)
-    return sharp(frame.depthPath)
-      .extract({ left: x, top: y, width, height })
-      .ensureAlpha()
-      .png()
-      .toBuffer();
-  const colour = await sharp(frame.sourcePath)
-    .extract({ left: x, top: y, width, height })
-    .ensureAlpha()
-    .raw()
-    .toBuffer();
-  const depth = Buffer.alloc(width * height * 4);
+/** Copies a rectangular RGBA region from `src` into `dst` at `(dstX, dstY)`. */
+function blitRgba(
+  src: Buffer,
+  srcWidth: number,
+  region: SpriteFrame,
+  dst: Buffer,
+  dstWidth: number,
+  dstX: number,
+  dstY: number,
+): void {
+  const rowBytes = region.width * 4;
+  for (let row = 0; row < region.height; row++) {
+    const srcStart = ((region.y + row) * srcWidth + region.x) * 4;
+    const dstStart = ((dstY + row) * dstWidth + dstX) * 4;
+    src.copy(dst, dstStart, srcStart, srcStart + rowBytes);
+  }
+}
+
+/** Writes upright-card heights for a frame without a baked height map directly into `dst`. */
+function blitFallbackDepth(
+  colour: Buffer,
+  srcWidth: number,
+  frame: PackedFrame,
+  dst: Buffer,
+  dstWidth: number,
+): void {
+  const { x: sx, y: sy, width, height } = frame.region;
+  const levelsPerPixel = 16 * frame.pixelScale;
   for (let row = 0; row < height; row++) {
-    const [hi, lo] = encodeHeight((frame.anchor.y - row - 0.5) / 16);
-    for (let column = 0; column < width; column++) {
-      const at = (row * width + column) * 4;
-      if (colour[at + 3] === 0) continue;
-      depth[at] = hi;
-      depth[at + 1] = lo;
-      depth[at + 3] = 255;
+    const [hi, lo] = encodeHeight((frame.anchor.y - row - 0.5) / levelsPerPixel);
+    const srcRow = (sy + row) * srcWidth + sx;
+    const dstRow = (frame.y + row) * dstWidth + frame.x;
+    for (let col = 0; col < width; col++) {
+      if (colour[(srcRow + col) * 4 + 3] === 0) continue;
+      const at = (dstRow + col) * 4;
+      dst[at] = hi;
+      dst[at + 1] = lo;
+      dst[at + 3] = 255;
     }
   }
-  return sharp(depth, { raw: { width, height, channels: 4 } })
-    .png()
-    .toBuffer();
+}
+
+async function writeAtlasPage(
+  outputDir: string,
+  page: AtlasPage,
+  frames: readonly PackedFrame[],
+): Promise<void> {
+  const colourPage = Buffer.alloc(page.width * page.height * 4);
+  const depthPage = Buffer.alloc(page.width * page.height * 4);
+  const bySource = new Map<string, PackedFrame[]>();
+  for (const frame of frames) {
+    let group = bySource.get(frame.sourcePath);
+    if (!group) bySource.set(frame.sourcePath, (group = []));
+    group.push(frame);
+  }
+  const sources = [...bySource.values()];
+  const batchSize = 16;
+  for (let i = 0; i < sources.length; i += batchSize) {
+    await Promise.all(
+      sources.slice(i, i + batchSize).map(async (group) => {
+        const first = group[0]!;
+        const colour = await sharp(first.sourcePath)
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const depth = first.depthPath
+          ? await sharp(first.depthPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+          : null;
+        for (const frame of group) {
+          blitRgba(
+            colour.data,
+            colour.info.width,
+            frame.region,
+            colourPage,
+            page.width,
+            frame.x,
+            frame.y,
+          );
+          if (depth) {
+            blitRgba(
+              depth.data,
+              depth.info.width,
+              frame.region,
+              depthPage,
+              page.width,
+              frame.x,
+              frame.y,
+            );
+          } else {
+            blitFallbackDepth(colour.data, colour.info.width, frame, depthPage, page.width);
+          }
+        }
+      }),
+    );
+  }
+  await Promise.all([
+    sharp(colourPage, { raw: { width: page.width, height: page.height, channels: 4 } })
+      .png({ compressionLevel: 9, adaptiveFiltering: false })
+      .toFile(join(outputDir, page.file)),
+    sharp(depthPage, { raw: { width: page.width, height: page.height, channels: 4 } })
+      .png({ compressionLevel: 9, adaptiveFiltering: false })
+      .toFile(join(outputDir, page.depthFile)),
+  ]);
 }
 
 /** Pack PNG sprites and their authored JSON frame metadata into deterministic per-category pages. */
@@ -351,55 +461,14 @@ export async function packSprites(inputDir: string, outputDir: string): Promise<
 
   await rm(join(outputDir, ATLAS_PAGE_DIRECTORY), { recursive: true, force: true });
   await mkdir(join(outputDir, ATLAS_PAGE_DIRECTORY), { recursive: true });
-  await Promise.all(
-    pages.map(async (page, index) => {
-      const composites = await Promise.all(
-        pageFrames[index].map(async (frame) => ({
-          input: await sharp(frame.sourcePath)
-            .extract({
-              left: frame.region.x,
-              top: frame.region.y,
-              width: frame.region.width,
-              height: frame.region.height,
-            })
-            .ensureAlpha()
-            .png({ compressionLevel: 9, adaptiveFiltering: false })
-            .toBuffer(),
-          left: frame.x,
-          top: frame.y,
-        })),
-      );
-      await sharp({
-        create: {
-          width: page.width,
-          height: page.height,
-          channels: 4,
-          background: { r: 0, g: 0, b: 0, alpha: 0 },
-        },
-      })
-        .composite(composites)
-        .png({ compressionLevel: 9, adaptiveFiltering: false })
-        .toFile(join(outputDir, page.file));
-      const depthComposites = await Promise.all(
-        pageFrames[index].map(async (frame) => ({
-          input: await frameDepth(frame),
-          left: frame.x,
-          top: frame.y,
-        })),
-      );
-      await sharp({
-        create: {
-          width: page.width,
-          height: page.height,
-          channels: 4,
-          background: { r: 0, g: 0, b: 0, alpha: 0 },
-        },
-      })
-        .composite(depthComposites)
-        .png({ compressionLevel: 9, adaptiveFiltering: false })
-        .toFile(join(outputDir, page.depthFile));
-    }),
-  );
+  const pageBatchSize = 2;
+  for (let index = 0; index < pages.length; index += pageBatchSize) {
+    await Promise.all(
+      pages
+        .slice(index, index + pageBatchSize)
+        .map((page, offset) => writeAtlasPage(outputDir, page, pageFrames[index + offset]!)),
+    );
+  }
 
   const atlasFrames = new Map<string, PackedSpriteFrame>();
   for (const frame of pageFrames.flat()) {
@@ -412,6 +481,13 @@ export async function packSprites(inputDir: string, outputDir: string): Promise<
     });
   }
 
+  const framesBySprite = new Map<string, SourceFrame[]>();
+  for (const frame of sourceFrames) {
+    let list = framesBySprite.get(frame.spriteKey);
+    if (!list) framesBySprite.set(frame.spriteKey, (list = []));
+    list.push(frame);
+  }
+
   const sprites = Object.fromEntries(
     [...sourceMetadata.keys()]
       .sort((left, right) => left.localeCompare(right))
@@ -419,8 +495,7 @@ export async function packSprites(inputDir: string, outputDir: string): Promise<
         spriteKey,
         {
           category: spriteCategory.get(spriteKey)!,
-          frames: sourceFrames
-            .filter((frame) => frame.spriteKey === spriteKey)
+          frames: (framesBySprite.get(spriteKey) ?? [])
             .sort((left, right) => left.frameIndex - right.frameIndex)
             .map((frame) => atlasFrames.get(frame.key)!),
           ...sourceMetadata.get(spriteKey)!,
@@ -428,6 +503,6 @@ export async function packSprites(inputDir: string, outputDir: string): Promise<
       ]),
   );
   const manifest: AtlasManifest = { pages, categories: manifestCategories, sprites };
-  await writeFile(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  await writeFile(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest)}\n`);
   return manifest;
 }

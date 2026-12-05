@@ -3,7 +3,7 @@ import { ramp, waterColor, worldRamp } from '../palette';
 import type { Sprite } from '../raster';
 
 export const WATER_FRAMES = 8;
-export const WATER_TEXTURE_SIZE = 32;
+export const WATER_TEXTURE_SIZE = 64;
 
 const GLINT = worldRamp(ramp('foam'));
 const TAU = Math.PI * 2;

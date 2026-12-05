@@ -143,6 +143,68 @@ describe('occlusion oracle', () => {
       result.ids[(ORIGIN.y + Math.floor(feet[1])) * VIEW + ORIGIN.x + Math.floor(feet[0])],
     ).toBe(2);
   });
+
+  it('composites 2x Retina sprites drawn at 1x logical size identically to a 2x joint z-buffer', () => {
+    const parts: { mesh: Mesh; at: [number, number, number] }[] = [
+      {
+        mesh: box([-0.3, -0.3, 0], [0.3, 0.3, 2.2], material(ramp('asphalt'))),
+        at: [-0.25, -0.25, 0],
+      },
+      {
+        mesh: box([-0.25, -0.25, 0], [0.25, 0.25, 1.0], material(ramp('asphalt'))),
+        at: [0.25, 0.25, 0.25],
+      },
+      {
+        mesh: box([-0.2, -0.2, 0], [0.2, 0.2, 1.6], material(ramp('asphalt'))),
+        at: [0.0, 0.5, 0.5],
+      },
+    ];
+    const joint = renderMesh(
+      parts.flatMap(({ mesh, at }, index) =>
+        translateMesh(mesh, ...at).map((t) => ({
+          ...t,
+          material: { ...t.material, shader: () => index },
+        })),
+      ),
+      { outline: false, pixelScale: 2 },
+    );
+    const sprites: OracleSprite[] = [];
+    const pages: OraclePage[] = [];
+    parts.forEach(({ mesh, at }, index) => {
+      const sprite = renderMesh(mesh, { outline: false, pixelScale: 2 });
+      pages.push(pageOf(sprite));
+      const [sx, sy] = projectModel(at[0], at[1], at[2], 2);
+      sprites.push({
+        id: index + 1,
+        page: index,
+        frame: { x: 0, y: 0, width: sprite.width, height: sprite.height },
+        left: ORIGIN.x + sx - sprite.anchor.x,
+        top: ORIGIN.y + sy - sprite.anchor.y,
+        width: sprite.width,
+        height: sprite.height,
+        anchorHeight: at[2],
+        heightScale: 1,
+      });
+    });
+    const result = compositeScene({ width: VIEW, height: VIEW, pages, sprites, triangles: [] });
+    let compared = 0;
+    let wrong = 0;
+    for (let y = 0; y < joint.height; y++)
+      for (let x = 0; x < joint.width; x++) {
+        const truth = joint.pixels[y * joint.width + x];
+        const px = ORIGIN.x + x - joint.anchor.x;
+        const py = ORIGIN.y + y - joint.anchor.y;
+        const got = result.ids[py * VIEW + px];
+        if (truth === TRANSPARENT) {
+          expect(got).toBe(NO_OBJECT);
+          continue;
+        }
+        compared++;
+        if (got !== truth + 1) wrong++;
+      }
+    expect(compared).toBeGreaterThan(2000);
+    expect(wrong / compared).toBeLessThan(0.002);
+  });
 });
 
 describe('sprite coverage at pixel centres', () => {

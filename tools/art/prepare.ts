@@ -112,7 +112,8 @@ async function saveSprite(spriteId: string, image: Buffer, info: SpriteInfo): Pr
 }
 
 async function proceduralTerrainTexture(color: string, pattern: string): Promise<Buffer> {
-  const size = 48;
+  const size = TERRAIN_TEXTURE_SIZE;
+  const scale = size / 48;
   const channels = 4;
   const rgba = Buffer.alloc(size * size * channels);
   const rgb = color
@@ -121,12 +122,20 @@ async function proceduralTerrainTexture(color: string, pattern: string): Promise
     .map((part) => Number.parseInt(part, 16));
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
+      const lx = Math.floor(x / scale);
+      const ly = Math.floor(y / scale);
       const grain = Math.round((hash2(x, y, 21) - 0.5) * 14);
-      const variation = Math.round((hash2(x >> 2, y >> 2, 7) - 0.5) * 18);
+      const variation = Math.round((hash2(lx >> 2, ly >> 2, 7) - 0.5) * 18);
       let shade = grain + variation;
-      if (pattern === 'masonry') shade += y % 8 === 0 || (x + (y >> 3) * 6) % 12 === 0 ? -26 : 5;
-      else if (pattern === 'timber') shade += y % 8 === 0 ? -30 : Math.sin(x * 0.3 + y * 1.2) * 9;
-      else if (pattern === 'ice') shade += (x + 2 * y) % 17 === 0 ? 21 : 0;
+      if (pattern === 'masonry')
+        shade +=
+          y % Math.round(8 * scale) < scale ||
+          (x + Math.floor(y / (8 * scale)) * Math.round(6 * scale)) % Math.round(12 * scale) < scale
+            ? -26
+            : 5;
+      else if (pattern === 'timber')
+        shade += y % Math.round(8 * scale) < scale ? -30 : Math.sin(lx * 0.3 + ly * 1.2) * 9;
+      else if (pattern === 'ice') shade += (lx + 2 * ly) % 17 === 0 ? 21 : 0;
       const offset = (y * size + x) * channels;
       for (let c = 0; c < 3; c++) rgba[offset + c] = Math.max(0, Math.min(255, rgb[c]! + shade));
       rgba[offset + 3] = 255;
@@ -232,7 +241,7 @@ async function prepareTerrain(): Promise<void> {
       const color = TERRAIN_MATERIALS.find((material) => material.key === key)!.color;
       const wall = await cliffPng(stratifyCliff(patch, color, key, direction));
       await saveSprite(`terrain/${materials[row]}/cliff-face-${direction}`, wall, {
-        anchor: { x: 24, y: 48 },
+        anchor: { x: 48, y: 96 },
         footprint: { width: 1, height: 1 },
       });
     }

@@ -40,6 +40,7 @@ export function alignFrames(frames: readonly Sprite[]): Sprite[] {
       anchor: { x: half, y: height - down },
       pixels,
       ...(heights ? { heights } : {}),
+      ...(f.pixelScale && f.pixelScale !== 1 ? { pixelScale: f.pixelScale } : {}),
     };
   });
 }
@@ -85,20 +86,22 @@ export async function writeSpriteDef(outputDir: string, def: SpriteDef): Promise
   const target = join(outputDir, `${def.key}.png`);
   await mkdir(dirname(target), { recursive: true });
   await sharp(strip, { raw: { width, height: height * frames.length, channels: 4 } })
-    .png({ compressionLevel: 9, adaptiveFiltering: false })
+    .png({ compressionLevel: 1, adaptiveFiltering: false })
     .toFile(target);
   if (frames.every((f) => f.heights)) {
     const depth = Buffer.alloc(width * height * frames.length * 4);
     frames.forEach((f, i) => toDepthRgba(f).copy(depth, i * width * height * 4));
     await sharp(depth, { raw: { width, height: height * frames.length, channels: 4 } })
-      .png({ compressionLevel: 9, adaptiveFiltering: false })
+      .png({ compressionLevel: 1, adaptiveFiltering: false })
       .toFile(depthFileFor(target));
   }
+  const pixelScale = frames[0].pixelScale;
   const metadata = {
     frames: frames.map((_, i) => ({ x: 0, y: i * height, width, height })),
     anchor,
     footprint: def.footprint,
     ...(def.raw ? {} : { native: true }),
+    ...(pixelScale && pixelScale !== 1 ? { pixelScale } : {}),
   };
   await writeFile(target.replace(/\.png$/, '.json'), `${JSON.stringify(metadata, null, 2)}\n`);
 }

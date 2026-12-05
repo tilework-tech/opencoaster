@@ -2,7 +2,7 @@ import { mazeWalkerSpriteKey } from '../../../../src/render/world-art';
 import { beam, box, cylinder, rotateMesh } from '../../mesh';
 import type { Mesh } from '../../mesh';
 import type { SpriteDef } from '../../output';
-import { renderMesh } from '../../raster';
+import { renderWorldMesh as renderMesh } from '../../raster';
 import { personMesh } from '../people';
 import type { RideModel } from '../rides';
 import { M, archCurve, dome, foliageMaterial, post } from './parts';

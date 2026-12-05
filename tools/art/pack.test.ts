@@ -390,4 +390,25 @@ describe('world art depth pages', () => {
     for (let y = 0; y < probe.frames[0].height; y++)
       expect(depthAt(1, y)).toBeCloseTo((probe.anchor.y - y - 0.5) / 16, 2);
   });
+
+  it('preserves pixelScale and depth levels for 2x Retina sprites', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'opencoaster-retina-'));
+    temporaryDirectories.push(root);
+    const source = join(root, 'source');
+    const output = join(root, 'out');
+    const sprite = renderMesh(box([-0.25, -0.25, 0], [0.25, 0.25, 2], material(ramp('asphalt'))), {
+      pixelScale: 2,
+    });
+    await writeSpriteDef(source, {
+      key: 'scenery/column-hd',
+      frames: [sprite],
+      footprint: { width: 1, height: 1 },
+    });
+    const manifest = await packSprites(source, output);
+    const packed = manifest.sprites['scenery/column-hd'];
+    expect(packed.pixelScale).toBe(2);
+    const depthAt = await readDepthAt(output, manifest, 'scenery/column-hd', 0);
+    // At 2x density, height 2 sits 64 baked pixels above the anchor while still encoding level 2.
+    expect(depthAt(packed.anchor.x, packed.anchor.y - 64)).toBeCloseTo(2, 1);
+  });
 });

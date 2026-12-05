@@ -1635,11 +1635,10 @@ export class Canvas2DRenderer implements Renderer {
     const [name, frameIndex] = ghost.sprite.split('#');
     const entry = this.atlas.resolve(name);
     const frame = entry?.frames[Number(frameIndex ?? 0)] ?? entry?.frames[0];
-    const radius = Math.max(
-      40,
-      ghost.width ?? frame?.width ?? 0,
-      ghost.height ?? frame?.height ?? 0,
-    );
+    const pixelScale = entry?.pixelScale ?? 1;
+    const logicalWidth = frame ? frame.width / pixelScale : 0;
+    const logicalHeight = frame ? frame.height / pixelScale : 0;
+    const radius = Math.max(40, ghost.width ?? logicalWidth, ghost.height ?? logicalHeight);
     if (!this.isVisible(this.pathLow[0]!, this.pathLow[1]!, cam, radius)) return;
     if (ghost.foundation && ghost.tone === 'ok' && frame && this.atlas.pageImage(frame.page)) {
       this.drawFoundation(ctx, map, cam, ghost.x, ghost.y, ghost.level, ghost.foundation, 0.55);
@@ -1654,8 +1653,8 @@ export class Canvas2DRenderer implements Renderer {
           ghost.sprite,
           this.pathLow[0],
           this.pathLow[1],
-          ghost.width ?? frame.width,
-          ghost.height ?? frame.height,
+          ghost.width ?? logicalWidth,
+          ghost.height ?? logicalHeight,
         );
       ctx.restore();
       return;
@@ -1992,7 +1991,9 @@ export class Canvas2DRenderer implements Renderer {
         );
         const frame = entry?.frames[frameIndex] ?? entry?.frames[0];
         if (frame && this.atlas) {
-          const margin = Math.max(frame.width - entry!.anchor.x, entry!.anchor.x, frame.height);
+          const pixelScale = entry!.pixelScale ?? 1;
+          const margin =
+            Math.max(frame.width - entry!.anchor.x, entry!.anchor.x, frame.height) / pixelScale;
           if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, margin)) return;
           if (isFacility) this.drawFoundation(ctx, map, cam, tileX, tileY, level, { facing: 0 });
           if (this.surface) this.surface.spriteTint = colour;
@@ -2035,7 +2036,9 @@ export class Canvas2DRenderer implements Renderer {
       item.phaseProgress,
     );
     const frame = entry.frames[frameIndex] ?? entry.frames[0]!;
-    const margin = Math.max(frame.width - entry.anchor.x, entry.anchor.x, frame.height);
+    const pixelScale = entry.pixelScale ?? 1;
+    const margin =
+      Math.max(frame.width - entry.anchor.x, entry.anchor.x, frame.height) / pixelScale;
     if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, margin)) return;
     if (this.surface) this.surface.spriteTint = item.colour;
     drawAnchoredSprite(ctx, atlas, item.key, this.tmp[0]!, this.tmp[1]!, frameIndex);
@@ -2162,14 +2165,17 @@ export class Canvas2DRenderer implements Renderer {
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
       const sprite = animalSprite(layer.data[offset + 3]!, tick, cam.rotation, animalIds[i]);
       if (!sprite) continue;
-      const frame = atlas.resolve(sprite.slice(0, sprite.lastIndexOf('#')))?.frames[0];
-      if (!frame) continue;
+      const entry = atlas.resolve(sprite.slice(0, sprite.lastIndexOf('#')));
+      const frame = entry?.frames[0];
+      if (!entry || !frame) continue;
+      const pixelScale = entry.pixelScale ?? 1;
       const x = layer.data[offset]!;
       const y = layer.data[offset + 1]!;
       const z = layer.data[offset + 2]!;
       this.enqueue(map, cam, x, y, z, () => {
         this.anchor(x, y, z, map.width, map.height, cam.rotation, t);
-        if (!this.isVisible(t[0]!, t[1]!, cam, Math.max(frame.width, frame.height))) return;
+        if (!this.isVisible(t[0]!, t[1]!, cam, Math.max(frame.width, frame.height) / pixelScale))
+          return;
         if (drawAnchoredSprite(ctx, atlas, sprite, t[0]!, t[1]!)) this.visibleCount++;
       });
     }
