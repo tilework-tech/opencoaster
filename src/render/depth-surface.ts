@@ -139,6 +139,33 @@ export class DepthSurface {
     );
   }
 
+  /** Depth-tests a procedural translucent effect without adding a pickable object. */
+  effectSprite(
+    frame: CompositeFrame,
+    sx: number,
+    sy: number,
+    width: number,
+    height: number,
+    anchorHeight: number,
+    heightScale: number,
+    alpha: number,
+  ): void {
+    const { scale, x, y } = this.transform;
+    this.target.sprite(
+      frame,
+      {
+        id: 0,
+        left: (sx - width / 2) * scale + x,
+        top: (sy - height / 2) * scale + y,
+        width: width * scale,
+        height: height * scale,
+        anchorHeight,
+        heightScale,
+      },
+      alpha,
+    );
+  }
+
   /** Writes the composite back to the canvas, then replays the drawing that could not join it. */
   finish(shadow?: (image: ImageData, heights: Float32Array) => void): void {
     if (!this.composing || !this.image) return;

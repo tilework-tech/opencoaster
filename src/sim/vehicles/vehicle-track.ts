@@ -6,12 +6,13 @@ import { PieceFlag, PieceMode } from '../track/track-types';
 import type { TrackPath } from '../track/track-path';
 import { RideMode } from '../rides/ride-modes';
 import { RIDE_CATALOG } from '../rides/ride-types';
-import type { RideType } from '../rides/ride-types';
+import { RideType } from '../rides/ride-types';
 import { getHireRoute, hireBoatSpeed } from '../rides/boat-hire';
 import { liftRoute, rideCourse } from '../rides/special-courses';
 import { CREST_CRASH_SPEED_Q8, DROP_CRASH_SPEED_Q8 } from './speed-units';
 import { measureTrackElements, NO_TRACK_ELEMENTS } from './track-elements';
 import { VehicleKind } from './vehicle-kind';
+import { waterSplashSegments } from './water-splash';
 import type { TrackElementStats } from './vehicle-ratings';
 
 export const enum VehicleSegmentFlag {
@@ -74,6 +75,8 @@ export interface VehicleTrackInput {
   sourceVersion?: number;
   /** Segments whose traversal photographs the train. */
   photoSegments?: readonly number[];
+  /** World-space trough crossings for splash presentation, derived from the track path. */
+  splashSegments?: readonly number[];
   /** Limit for driven rides. A zero preserves gravity and existing control flags. */
   driveSpeedQ8?: number;
   /** A generated dock or lift loop uses one vehicle. */
@@ -199,6 +202,11 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
   const blockSectioned = rideIsBlockSectioned(world, path.rideId);
   const rules = RIDE_CATALOG[rideType as RideType]?.trackRules;
   const waterRide = rules?.waterCurrent;
+  const splashChannel =
+    rideType === RideType.LogFlume ||
+    rideType === RideType.RiverRapids ||
+    rideType === RideType.BreakwaterSplashBoats;
+  const markedSplash = new Set<number>();
   const reversedSegments = new Uint8Array(segmentCount);
   let facing = 0;
   for (let segment = 0; segment < segmentCount; segment++) {
@@ -207,6 +215,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     const pieceDef = PIECES_BY_ID[pieceCols.pieceType[pieceSlot]];
     const firstPieceSegment = pieceId !== currentPiece;
     if (waterRide) segmentFlags[segment] |= VehicleSegmentFlag.WaterCurrent;
+    if (pieceDef.flags & PieceFlag.WaterSplash) markedSplash.add(segment);
     if (pieceDef.id === PieceId.puttingGreen) segmentFlags[segment] |= VehicleSegmentFlag.Putting;
     const mode = pieceCols.mode[pieceSlot];
     if (firstPieceSegment) currentPiece = pieceId;
@@ -279,9 +288,15 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     sourceVersion: path.version,
     photoSegments,
   };
-  return createVehicleTrack(
-    !path.closed && rideIsShuttle(world, path.rideId) ? unfoldShuttle(input) : input,
+  const route = !path.closed && rideIsShuttle(world, path.rideId) ? unfoldShuttle(input) : input;
+  // Splash pieces belong to water circuits. Open dry shuttles have no marked water track.
+  route.splashSegments = waterSplashSegments(
+    route.points,
+    route.loop ?? false,
+    splashChannel,
+    markedSplash,
   );
+  return createVehicleTrack(route);
 }
 
 /** Segment events that belong to riding the layout forwards only. */
@@ -508,6 +523,7 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
     dropCrashSpeedQ8: input.dropCrashSpeedQ8 ?? DROP_CRASH_SPEED_Q8,
     sourceVersion: input.sourceVersion ?? -1,
     photoSegments: input.photoSegments ?? [],
+    splashSegments: input.splashSegments ?? [],
     driveSpeedQ8: input.driveSpeedQ8 ?? 0,
     serviceLoop: input.serviceLoop ?? null,
     vehicle: input.vehicle ?? VehicleKind.Standard,

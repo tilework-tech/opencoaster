@@ -59,6 +59,7 @@ Path: @/src/worker
 - The snapshot publishes `wageBillPerWeek` directly from the economy ledger. Staff salary constants retain the manual's monthly amounts, converted to rounded weekly cents when staff are hired. On load, pre-v16 saves rebuild the weekly input from the current staff roster; v16 saves retain the serialized weekly ledger input.
 - `rideInfo` is transferred and recycled like the other buffers; `feedback` is a plain object that travels with the snapshot message.
 - `vehicleAudio` is a pooled transferable column aligned with the vehicle position rows. A moving coaster has its speed in Q8 units, signed negative on a chain lift. Zero means the row has no moving-coaster sound. The column and the plain `audioEvents` list are transient presentation data, outside the save and simulation hash.
+- `visualEvents` carries bounded recent world-space receipts, splashdowns and celebrations across skipped frames. These worker cues have stable IDs within one park and stay outside game hashes and saves. The client advances the presentation stream when it switches parks.
 - The `cars` layer is a pooled transferable buffer like the others, sized by default at the vehicle capacity times the maximum cars per train.
 - Ride and track layer counts are capped by their output-buffer capacities, while the park summary's ride count reflects the full simulation count. The track layer and `buildable` array follow the same pooled transfer and recycle lifecycle as the other snapshot buffers.
 

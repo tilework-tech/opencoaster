@@ -501,6 +501,23 @@ function enterSegment(
       });
     }
   }
+  if (
+    cols.lastSegment[slot] !== 0xffff &&
+    speed > 0 &&
+    (cols.state[slot] === VehicleState.Running ||
+      cols.state[slot] === VehicleState.Testing ||
+      cols.state[slot] === VehicleState.Arriving) &&
+    track.splashSegments.includes(segment)
+  ) {
+    const point = segment * 3;
+    world.visualEvents.emit(
+      world.tick,
+      'splash',
+      track.points[point],
+      track.points[point + 1],
+      track.points[point + 2],
+    );
+  }
   cols.lastSegment[slot] = segment;
   return true;
 }

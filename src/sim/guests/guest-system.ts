@@ -3,6 +3,7 @@ import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { TILE_UNITS } from '../core/constants';
 import { PATH_QUEUE_TV, PathFlag } from '../map/tile-map';
+import { cashAtTile } from '../core/visual-events';
 import { earn, gateAdmissionCents } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { CAMPAIGNS, ZOO_CAMPAIGN_ID } from '../economy/marketing';
@@ -329,6 +330,7 @@ function releaseBalloon(world: World, slot: number): void {
   const g = world.guests.cols;
   g.souvenirs[slot] &= ~Souvenir.Balloon;
   world.balloonReleases.add(g.x[slot], g.y[slot], g.z[slot], world.tick);
+  world.visualEvents.emit(world.tick, 'celebrate', g.x[slot], g.y[slot], g.z[slot]);
 }
 
 /** One chance per completed ride, keyed by stable guest id and tick like souvenir tastes. */
@@ -799,6 +801,7 @@ function finishShopping(world: World, slot: number, ride: number): void {
   useFacility(world, slot, ride);
   if (price > 0) {
     earn(world, LedgerCategory.ShopSales, price);
+    world.visualEvents.emit(world.tick, 'cash', g.x[slot], g.y[slot], g.z[slot], price);
     addRideIncome(world, ride, price);
   }
   r.guestsServed[ride]++;
@@ -1553,6 +1556,7 @@ function spawnArrival(
   if (fee > 0) {
     guest.cash[slot] -= fee;
     earn(world, LedgerCategory.Admission, fee);
+    cashAtTile(world, world.park.entranceX, world.park.entranceY, fee);
   }
   if (voucher.kind !== VoucherKind.None && !isEntryVoucher(voucher.kind) && voucher.target >= 0) {
     guest.voucherKind[slot] = voucher.kind;

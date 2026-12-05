@@ -34,6 +34,7 @@ import type { VehicleTrackRegistry } from '../vehicles/vehicle-track';
 import { createFeedback } from './feedback';
 import type { CommandFeedback } from './feedback';
 import type { AudioEvent } from './audio-event';
+import { VisualEvents } from './visual-events';
 
 export interface WorldOptions {
   seed: number;
@@ -90,6 +91,7 @@ export class World {
   /** Outcome of the latest command, for UI display; not hashed or saved. */
   readonly feedback: CommandFeedback = createFeedback();
   readonly audioEvents: AudioEvent[] = [];
+  readonly visualEvents = new VisualEvents();
   audioEventSequence = 0;
   audioRegisterTick = -1;
 

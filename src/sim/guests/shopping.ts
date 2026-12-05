@@ -185,6 +185,15 @@ function bookItemSale(
     def.costCents,
   );
   addRideIncome(world, ride, price, def.costCents);
+  const guests = world.guests.cols;
+  world.visualEvents.emit(
+    world.tick,
+    'cash',
+    guests.x[slot],
+    guests.y[slot],
+    guests.z[slot],
+    price,
+  );
 }
 
 const PHOTO_HAPPINESS_FLOOR = 112;

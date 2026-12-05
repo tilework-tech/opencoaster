@@ -117,6 +117,8 @@ import type { GroundShadowTile } from './ground-shadows';
 import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
 import type { Rgb } from './night-lighting';
 import { WebGLNightPass } from './night-pass-webgl';
+import { ParkEffects } from './park-effects';
+import { EffectArt, paintEffectCell } from './park-effect-art';
 import {
   pathElementSprite,
   lowestPathBases,
@@ -158,7 +160,10 @@ const CELL = 64;
 const ATLAS_COLUMNS = 8;
 const QUEUE_TV_FALLBACK = 38;
 const FIRST_TERRAIN_TEXTURE = 52;
-const ATLAS_ROWS = Math.ceil((FIRST_TERRAIN_TEXTURE + TERRAIN_MATERIALS.length) / ATLAS_COLUMNS);
+const FIRST_EFFECT_CELL = FIRST_TERRAIN_TEXTURE + TERRAIN_MATERIALS.length;
+const ATLAS_ROWS = Math.ceil((FIRST_EFFECT_CELL + EffectArt.Count) / ATLAS_COLUMNS);
+const UPRIGHT_EFFECT_MODE = -1;
+const FLAT_EFFECT_MODE = -2;
 const fallbackTerrainTextures = new Map(
   TERRAIN_MATERIALS.map(({ key }, i) => [terrainSurfaceSpriteName(key), FIRST_TERRAIN_TEXTURE + i]),
 );
@@ -511,6 +516,8 @@ void main() {
   // upright card whose height rises with its rows.
   if (aMeshMode > 2.5 && aMeshMode < 3.5) vHeight = aWorld.z / ${glslFloat(Z_STEP)};
   else if (aMeshMode > 0.5) vHeight = cornerHeight / ${glslFloat(Z_STEP)};
+  else if (aMeshMode < -1.5) vHeight = vAnchorZ;
+  else if (aMeshMode < -0.5) vHeight = vAnchorZ + (0.5 - aCorner.y) * aSize.y / ${glslFloat(Z_PIXELS)};
   else vHeight = vAnchorZ + (1.0 - aCorner.y) * aSize.y / ${glslFloat(Z_PIXELS)};
   // Meshes are planar per triangle, so their depth interpolates exactly from the vertices; sprite
   // fragments replace it with their baked per-pixel height.
@@ -579,7 +586,10 @@ void main() {
   outColor = sampleAtlas(vUv);
   if (vSpriteTint > 0.0 && vMeshMode < 0.5) outColor.rgb = tintSprite(outColor.rgb, uint(vSpriteTint));
   float height = vHeight;
-  if (vMeshMode < 0.5) {
+  if (vMeshMode < -0.5) {
+    outColor.a *= vTerrainShade;
+    if (outColor.a <= 0.0) discard;
+  } else if (vMeshMode < 0.5) {
     if (outColor.a < 0.5) discard;
     vec4 baked = sampleHeights(vUv);
     if (baked.a > 0.5) height = vAnchorZ + decodeHeight(baked) * vHeightScale;
@@ -899,6 +909,7 @@ export class WebGL2Renderer implements Renderer {
   private gridlinesActive = false;
   private dpr = 1;
   private nightPass: WebGLNightPass | null = null;
+  private readonly parkEffects = new ParkEffects();
   private readonly lampLights = new ParkLightBuffer();
   private readonly groundShadows = new GroundShadows();
   private readonly shadowCorners = new Float32Array(4);
@@ -1262,7 +1273,13 @@ export class WebGL2Renderer implements Renderer {
     if (snapshot) this.rideCells.build(snapshot, map, camera.rotation);
     else this.rideCells.reset();
     if (snapshot) this.appendPatrolAreas(snapshot, map, camera, viewportWidth, viewportHeight);
-    this.appendWater(map, camera, viewportWidth, viewportHeight, snapshot?.tick ?? 0);
+    this.appendWater(
+      map,
+      camera,
+      viewportWidth,
+      viewportHeight,
+      this.reducedMotion?.matches ? 0 : (snapshot?.tick ?? 0),
+    );
     if (!idMode) this.appendHabitatHeatmap(map, camera, viewportWidth, viewportHeight);
     if (snapshot) {
       this.appendGrounds(snapshot, map, camera, viewportWidth, viewportHeight);
@@ -1324,6 +1341,33 @@ export class WebGL2Renderer implements Renderer {
         this.appendReleasedBalloons(snapshot, map, camera, viewportWidth, viewportHeight);
       }
     }
+    if (!idMode)
+      this.parkEffects.draw(
+        snapshot,
+        map,
+        camera,
+        viewportWidth,
+        viewportHeight,
+        this.reducedMotion?.matches ?? false,
+        performance.now(),
+        (art, x, y, z, _sx, _sy, w, h, alpha, flat, shift) => {
+          this.append(
+            x,
+            y,
+            z,
+            w,
+            h,
+            FIRST_EFFECT_CELL + art,
+            anchorKey(map, camera.rotation, x, y, z),
+            flat ? FLAT_EFFECT_MODE : UPRIGHT_EFFECT_MODE,
+            undefined,
+            alpha,
+            0,
+            NO_MESH_EXTRAS,
+            shift,
+          );
+        },
+      );
     if (snapshot && !idMode && !this.habitatHeatmap)
       this.groundShadows.draw(
         snapshot,
@@ -1562,6 +1606,15 @@ export class WebGL2Renderer implements Renderer {
     const fallbackContext = fallbackAtlas.getContext('2d');
     if (!fallbackContext) throw new Error('Could not generate fallback sprite atlas');
     drawAtlas(fallbackContext);
+    for (let art = 0; art < EffectArt.Count; art++) {
+      const cell = FIRST_EFFECT_CELL + art;
+      paintEffectCell(
+        fallbackContext,
+        art,
+        (cell % ATLAS_COLUMNS) * CELL,
+        Math.floor(cell / ATLAS_COLUMNS) * CELL,
+      );
+    }
     this.deleteTextures();
     this.fallbackTexture = this.createAtlasTexture(fallbackAtlas);
     this.fallbackHeightTexture = this.createHeightTexture(null);
@@ -3631,6 +3684,7 @@ export class WebGL2Renderer implements Renderer {
     terrainShade = 1,
     contourEdges = 0,
     mesh: MeshExtras = NO_MESH_EXTRAS,
+    screenShift = 0,
   ): void {
     if (this.count === this.depths.length) this.grow();
     const anchorZ = z;
@@ -3753,7 +3807,7 @@ export class WebGL2Renderer implements Renderer {
         ? 1 + contourEdges
         : 0;
     this.instanceData[offset + 15] = terrainShade;
-    this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = anchorShift;
+    this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = anchorShift + screenShift;
     this.instanceData[offset + GHOST_FLOAT] = this.ghostMode;
     const objectId = this.objectIdFor(meshMode);
     this.instanceData[offset + OBJECT_ID_FLOAT] = objectId;
@@ -3763,7 +3817,7 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + TINT_FLOAT] = mesh.colour ?? this.spriteTint;
     this.translucent[this.count] = groundOverlay
       ? PASS_GROUND_OVERLAY
-      : this.ghostMode !== 0 || meshMode === 3 || (meshMode > 1.4 && meshMode < 2.5)
+      : this.ghostMode !== 0 || meshMode < 0 || meshMode === 3 || (meshMode > 1.4 && meshMode < 2.5)
         ? PASS_TRANSLUCENT
         : PASS_OPAQUE;
     if (this.captureRecords)

@@ -1,4 +1,6 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
+import { SCENERY_BY_ID } from '../sim/map/scenery';
+import { SCENERY_LANTERNS } from './park-effects';
 import { TICKS_PER_MONTH } from '../sim/economy/calendar';
 import { DIR_DX, DIR_DY, PATH_ADDITION_BROKEN, PathFlag } from '../sim/map/tile-map';
 import { RideState } from '../sim/rides/ride-store';
@@ -95,14 +97,14 @@ export const LAMP_HEAD_HEIGHT = 22;
 export const LAMP_HEAD_HALO = 11;
 export const LAMP_LIGHT_COLOUR = [255, 176, 86] as const;
 export const LAMP_HEAD_COLOUR = [255, 227, 153] as const;
-export const LIGHT_STRIDE = 3;
+export const LIGHT_STRIDE = 4;
 
 /** Viewport position in CSS pixels and glow height in world pixels, reused across frames. */
 export class ParkLightBuffer {
   data = new Float32Array(256 * LIGHT_STRIDE);
   readonly openTrackRides = new Set<number>();
 
-  push(count: number, x: number, y: number, headHeight = LAMP_HEAD_HEIGHT): void {
+  push(count: number, x: number, y: number, headHeight: number, strength: number): void {
     const at = count * LIGHT_STRIDE;
     if (at + LIGHT_STRIDE > this.data.length) {
       const grown = new Float32Array(this.data.length * 2);
@@ -112,6 +114,7 @@ export class ParkLightBuffer {
     this.data[at] = x;
     this.data[at + 1] = y;
     this.data[at + 2] = headHeight;
+    this.data[at + 3] = strength;
   }
 }
 
@@ -123,6 +126,7 @@ function lightProjector(
   width: number,
   height: number,
   lights: ParkLightBuffer,
+  tick: number,
   count = 0,
 ) {
   const marginX = POOL_RADIUS_X * camera.zoom;
@@ -132,8 +136,18 @@ function lightProjector(
       project(x, y, z, map.width, map.height, camera.rotation, projected);
       const px = (projected[0]! - camera.x) * camera.zoom + width / 2;
       const py = (projected[1]! - camera.y) * camera.zoom + height / 2;
-      if (px < -marginX || px > width + marginX || py < -marginY || py > height + marginY) return;
-      lights.push(count++, px, py, headHeight);
+      if (
+        px < -marginX ||
+        px > width + marginX ||
+        py < -marginY ||
+        py > height + marginY + headHeight * camera.zoom
+      )
+        return;
+      // Phase is tied to the light's world position, so panning and rotation don't restart it.
+      const phase = (x * 0.013 + y * 0.029 + z * 0.037) % (2 * Math.PI);
+      const strength =
+        0.92 + 0.055 * Math.sin(tick * 0.19 + phase) + 0.025 * Math.sin(tick * 0.31 - phase);
+      lights.push(count++, px, py, headHeight, strength);
     },
     get count() {
       return count;
@@ -148,11 +162,12 @@ export function collectLitLamps(
   viewportWidth: number,
   viewportHeight: number,
   lights: ParkLightBuffer,
+  tick = 0,
 ): number {
   const paths = map.pathElements;
   if (!paths) return 0;
   const count = Math.min(map.pathCount ?? 0, paths.length / 6);
-  const draw = lightProjector(map, camera, viewportWidth, viewportHeight, lights);
+  const draw = lightProjector(map, camera, viewportWidth, viewportHeight, lights, tick);
   for (let i = 0; i < count; i++) {
     const o = i * 6;
     const flags = paths[o + 3]!;
@@ -164,6 +179,36 @@ export function collectLitLamps(
       draw.add(worldX + placement.x, worldY + placement.y, placement.groundZ, LAMP_HEAD_HEIGHT);
   }
   return draw.count;
+}
+
+interface ThemedLight {
+  x: number;
+  y: number;
+  z: number;
+  height: number;
+}
+
+const lightsByMap = new WeakMap<MapData, readonly ThemedLight[]>();
+
+function themedLights(map: MapData): readonly ThemedLight[] {
+  const cached = lightsByMap.get(map);
+  if (cached) return cached;
+  const lights: ThemedLight[] = [];
+  const data = map.sceneryElements;
+  if (data)
+    for (let i = 0; i < (map.sceneryCount ?? 0) * 5; i += 5) {
+      const definition = SCENERY_BY_ID[data[i + 4]!];
+      const height = definition && SCENERY_LANTERNS.get(definition.sprite);
+      if (!height) continue;
+      lights.push({
+        x: (data[i]! + 0.5) * TILE_UNITS,
+        y: (data[i + 1]! + 0.5) * TILE_UNITS,
+        z: data[i + 2]! * Z_STEP,
+        height,
+      });
+    }
+  lightsByMap.set(map, lights);
+  return lights;
 }
 
 /** Adds open stalls, boarding huts and track station pieces to the intact path lamps. */
@@ -181,8 +226,10 @@ export function collectParkLights(
     width,
     height,
     lights,
-    collectLitLamps(map, camera, width, height, lights),
+    snapshot.tick,
+    collectLitLamps(map, camera, width, height, lights, snapshot.tick),
   );
+  for (const light of themedLights(map)) draw.add(light.x, light.y, light.z, light.height);
   const trackRides = lights.openTrackRides;
   trackRides.clear();
   const info = snapshot.rideInfo;

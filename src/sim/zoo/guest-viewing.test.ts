@@ -172,6 +172,10 @@ describe('zoo guest visits', () => {
       const donation = educated.economy.monthlyTotals[LedgerCategory.Donations];
       expect(10_000 - educated.guests.cols.cash[0]).toBe(donation);
       expect(educated.exhibitMetadata.get(1)?.donationTotal ?? 0).toBe(donation);
+      const receipts = educated.visualEvents.recent(educated.tick);
+      if (donation > 0)
+        expect(receipts).toEqual([expect.objectContaining({ kind: 'cash', value: donation })]);
+      else expect(receipts).toEqual([]);
       educatedDonations += donation;
       ordinaryDonations += unsigned.economy.monthlyTotals[LedgerCategory.Donations];
     }

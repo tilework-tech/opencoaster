@@ -17,13 +17,15 @@ const glslVec3 = (c: readonly [number, number, number]): string =>
 
 const vertexSource = `#version 300 es
 precision highp float;
-layout(location = 0) in vec3 aLight;
+layout(location = 0) in vec4 aLight;
 uniform vec2 uViewport;
 uniform float uScale;
 uniform float uDpr;
 uniform int uMode;
 out vec2 vCorner;
+flat out float vTwinkle;
 void main() {
+  vTwinkle = aLight.w;
   if (uMode == ${MODE_TINT}) {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
     vCorner = vec2(0.0);
@@ -51,6 +53,7 @@ uniform int uMode;
 uniform vec3 uTint;
 uniform float uLightStrength;
 in vec2 vCorner;
+flat in float vTwinkle;
 out vec4 outColor;
 void main() {
   if (uMode == ${MODE_TINT}) {
@@ -63,7 +66,7 @@ void main() {
   vec3 colour = uMode == ${MODE_POOL}
     ? warm * 0.55
     : mix(${glslVec3(LAMP_HEAD_COLOUR)}, warm, smoothstep(0.0, 0.25, radius));
-  outColor = vec4(colour * falloff * falloff * uLightStrength, 1.0);
+  outColor = vec4(colour * falloff * falloff * uLightStrength * vTwinkle, 1.0);
 }`;
 
 /** WebGL2 night pass: multiplies the finished frame by the ambient tint, then adds warm ground pools and glows. */

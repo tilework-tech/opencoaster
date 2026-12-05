@@ -22,6 +22,10 @@ Path: @/src/render
 - [tools/sprites](../../tools/sprites/docs.md) creates generated animal, ride, facility, transport, coaster, path, water, and rock assets and bakes a per-pixel height map for every mesh-rendered sprite; [tools/art](../../tools/art/README.md) packs colour and height pages before development and production builds. [height-encoding.ts](height-encoding.ts) is the encoding contract shared by the packer, both renderers and the oracle.
 - [src/dev](../dev/docs.md) hosts the fuzzed-park occlusion fixture, and [e2e/occlusion-oracle.spec.ts](../../e2e/occlusion-oracle.spec.ts) scores both renderers against the oracle in a browser.
 
+### Park effects
+
+[Park effects](park-effects.ts) projects transient receipts, splashdowns and celebrations from worker snapshots into the same world coordinates as park sprites. Cash rises and fades over 1.1 seconds of browser time. Both renderers depth-test the same original procedural art. Nearby receipts from the same source coalesce within 180 ms, and dedicated pools cap visible cash and bursts independently. Animated scenery and banks are cached by map and culled in tile chunks. Lamp and station twinkle uses a world-position phase. Reduced motion uses still ambient frames and suppresses new one-shots.
+
 ### Occlusion model
 
 The projection maps a world point to `sy = 16 * (rx + ry) - 16 * z` (tiles, levels). Along one screen pixel's view ray the height therefore rises 2 levels per tile travelled toward the camera, so every point on that ray has a distinct world height. Per-pixel occlusion reduces to one rule shared by both renderers and the oracle: **at each pixel the highest surface point wins** (larger height = nearer the camera).

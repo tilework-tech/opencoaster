@@ -29,6 +29,23 @@ export const SMALL_CIRCUIT: ReadonlyArray<readonly [string, PieceMode]> = [
   ['smallRight', PieceMode.Normal],
 ];
 
+export const WATER_CIRCUIT: ReadonlyArray<readonly [string, PieceMode]> = [
+  ['station', PieceMode.Normal],
+  ['flatToUp25', PieceMode.WaterLift],
+  ['up25', PieceMode.WaterLift],
+  ['up25ToFlat', PieceMode.WaterLift],
+  ['smallRight', PieceMode.Normal],
+  ['flat', PieceMode.Normal],
+  ['smallRight', PieceMode.Normal],
+  ['waterSplashDrop', PieceMode.Normal],
+  ['down25', PieceMode.Normal],
+  ['down25ToFlat', PieceMode.Normal],
+  ['flat', PieceMode.Normal],
+  ['smallRight', PieceMode.Normal],
+  ['flat', PieceMode.Normal],
+  ['smallRight', PieceMode.Normal],
+];
+
 export const STATION_X = 20;
 export const STATION_Y = 20;
 export const GROUND = 2;

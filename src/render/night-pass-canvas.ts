@@ -77,12 +77,12 @@ export class CanvasNightPass {
     const halo = LAMP_HEAD_HALO * zoom;
     ctx.imageSmoothingEnabled = true;
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = strength;
     for (let i = 0; i < count; i++) {
       const at = i * LIGHT_STRIDE;
       const x = lights.data[at]!;
       const y = lights.data[at + 1]!;
       const lift = lights.data[at + 2]! * zoom;
+      ctx.globalAlpha = strength * lights.data[at + 3]!;
       ctx.drawImage(this.pool, x - rx, y - ry, rx * 2, ry * 2);
       ctx.drawImage(this.halo, x - halo, y - lift - halo, halo * 2, halo * 2);
     }
