@@ -2,9 +2,11 @@ import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { changedArea, takeShot } from './support/shots';
 import { BUILTIN_RATINGS, FLAGSHIP_DESIGNS } from '../src/designs/builtin';
+import { MEGA_COASTER_DESIGNS } from '../src/designs/mega-coasters';
 import { planDesign } from '../src/designs/planner';
 import { project, Z_PIXELS } from '../src/render/projection';
 import { RideState } from '../src/sim/rides/ride-store';
+import { PieceMode } from '../src/sim/track/track-types';
 import { PIECES_BY_ID } from '../src/sim/track/catalog';
 import { samplePoint } from '../src/sim/track/clearance';
 import { RideInfo } from '../src/worker/snapshot';
@@ -15,8 +17,8 @@ import { RIDE_CATALOG, RideType } from '../src/sim/rides/ride-types';
 import { serialize } from '../src/save/save';
 import { centerCameraOn, startStarterPark, tileScreenPoint, toolbarTool } from './footpath-helpers';
 
-async function openFlatDesignPark(page: Page, unlockCoasters = false): Promise<World> {
-  const world = new World({ seed: 5, width: 48, height: 48 });
+async function openFlatDesignPark(page: Page, unlockCoasters = false, size = 48): Promise<World> {
+  const world = new World({ seed: 5, width: size, height: size });
   world.map.fillFlat(4);
   world.map.waterLevel.fill(0);
   world.map.ownership.fill(OWNED);
@@ -82,7 +84,7 @@ test('a built-in design is placed from the Designs tab and can be saved back as 
   await expect(page.getByRole('button', { name: /^Delete / })).toHaveCount(1);
 });
 
-test('the coaster picker leads with flagship designs and shows measured ratings', async ({
+test('the coaster picker leads with the mega-coasters and shows measured ratings', async ({
   page,
 }, testInfo) => {
   const world = await openFlatDesignPark(page, true);
@@ -90,8 +92,8 @@ test('the coaster picker leads with flagship designs and shows measured ratings'
   await page.getByRole('tab', { name: 'Designs' }).click();
   const picker = page.getByRole('group', { name: 'New attraction', exact: true });
   const cards = picker.getByRole('button', { name: /^Build / });
-  await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(26);
-  for (const [index, { name }] of FLAGSHIP_DESIGNS.entries()) {
+  await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(32);
+  for (const [index, { name }] of [...MEGA_COASTER_DESIGNS, ...FLAGSHIP_DESIGNS].entries()) {
     const ratings = BUILTIN_RATINGS[name]!;
     const card = cards.nth(index);
     await expect(card).toHaveAccessibleName(
@@ -100,6 +102,10 @@ test('the coaster picker leads with flagship designs and shows measured ratings'
       ),
     );
     await expect(card.locator('svg polyline')).toHaveAttribute('points', /\d+\.\d+,\d+\.\d+ /);
+  }
+  for (const [index, { description }] of MEGA_COASTER_DESIGNS.entries()) {
+    await expect(cards.nth(index)).toContainText(description);
+    await expect(cards.nth(index)).toHaveAccessibleDescription(description);
   }
   for (const card of await cards.all()) {
     await expect(card).toContainText('Test ratings');
@@ -118,9 +124,9 @@ test('the coaster picker leads with flagship designs and shows measured ratings'
     await page.mouse.up();
   }
   await expect(cards.first()).toBeInViewport();
-  const pickerPath = testInfo.outputPath('flagship-design-picker.png');
+  const pickerPath = testInfo.outputPath('mega-coaster-picker.png');
   await picker.screenshot({ path: pickerPath });
-  await testInfo.attach('Flagship design picker', { path: pickerPath, contentType: 'image/png' });
+  await testInfo.attach('Mega-coaster picker', { path: pickerPath, contentType: 'image/png' });
   await picker.getByRole('button', { name: /^Build Ochre Cut,/ }).click();
   const [x, y] = await tileScreenPoint(page, world, { x: 20, y: 20 });
   await page.mouse.click(x, y);
@@ -172,18 +178,22 @@ async function frameDesign(page: Page, world: World, plan: ReturnType<typeof pla
   );
 }
 
-for (const name of ['Faultline Foundry', 'Stratos Wake', 'Switchyard Spark', 'Needle Stack']) {
+const framedFlagships = FLAGSHIP_DESIGNS.filter(({ name }) =>
+  ['Faultline Foundry', 'Stratos Wake', 'Switchyard Spark', 'Needle Stack'].includes(name),
+);
+for (const design of [...framedFlagships, ...MEGA_COASTER_DESIGNS]) {
+  const { name } = design;
+  const megaCoaster = 'description' in design;
   test(`places and frames the full ${name} layout`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 960 });
-    const world = await openFlatDesignPark(page, true);
-    const design = FLAGSHIP_DESIGNS.find((entry) => entry.name === name)!;
+    const world = await openFlatDesignPark(page, true, megaCoaster ? 80 : 48);
     const anchor = { x: 0, y: 0, level: 4, dir: 0 };
     const { tiles } = planDesign(design, 0, anchor);
     anchor.x =
-      24 -
+      world.map.width / 2 -
       Math.floor((Math.min(...tiles.map(([x]) => x)) + Math.max(...tiles.map(([x]) => x))) / 2);
     anchor.y =
-      24 -
+      world.map.height / 2 -
       Math.floor((Math.min(...tiles.map(([, y]) => y)) + Math.max(...tiles.map(([, y]) => y))) / 2);
     await centerCameraOn(page, world, anchor, 0.85);
     await toolbarTool(page, 'New ride');
@@ -192,6 +202,7 @@ for (const name of ['Faultline Foundry', 'Stratos Wake', 'Switchyard Spark', 'Ne
     await picker.getByRole('button', { name: new RegExp(`^Build ${name},`) }).click();
     const [x, y] = await tileScreenPoint(page, world, anchor);
     await page.mouse.click(x, y);
+    const expectedTrains = design.pieces.filter(({ mode }) => mode === PieceMode.BlockBrake).length;
     await expect
       .poll(() =>
         page.evaluate(
@@ -207,7 +218,7 @@ for (const name of ['Faultline Foundry', 'Stratos Wake', 'Switchyard Spark', 'Ne
           [RideInfo.TrackPieces, RideInfo.State, RideInfo.MaxTrains] as const,
         ),
       )
-      .toEqual([design.pieces.length, RideState.Testing, 2]);
+      .toEqual([design.pieces.length, RideState.Testing, expectedTrains]);
 
     const closePicker = picker.getByRole('button', { name: 'Close New attraction' });
     if (await closePicker.isVisible()) await closePicker.click();
@@ -215,6 +226,20 @@ for (const name of ['Faultline Foundry', 'Stratos Wake', 'Switchyard Spark', 'Ne
     if (await closeConstruction.isVisible()) await closeConstruction.click();
     await page.mouse.move(10, 100);
     await frameDesign(page, world, planDesign(design, 0, anchor));
+    const trainPosition = () =>
+      page.evaluate(() => {
+        const { __sim } = window as unknown as { __sim: { latest: Snapshot | null } };
+        const layer = __sim.latest?.vehicles;
+        return layer?.count ? layer.data.slice(0, 3).join(',') : null;
+      });
+    const startingPosition = await trainPosition();
+    expect(startingPosition).toBeTruthy();
+    await expect
+      .poll(async () => {
+        const current = await trainPosition();
+        return current !== null && current !== startingPosition;
+      })
+      .toBe(true);
     await page.waitForLoadState('networkidle');
     const path = testInfo.outputPath(`${name.toLowerCase().replaceAll(' ', '-')}.png`);
     await page.screenshot({ path });

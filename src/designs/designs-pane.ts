@@ -89,7 +89,7 @@ export function designsPane(
   );
   ctx.actions.attachDesignControls(controls);
 
-  function row(design: TrackDesign, removable: boolean): HTMLElement {
+  function row(design: TrackDesign, removable: boolean, description?: string): HTMLElement {
     const ride = RIDE_CATALOG[design.rideType];
     const item = element('div', 'design-row');
     item.dataset.designRide = String(design.rideType);
@@ -133,6 +133,10 @@ export function designsPane(
       stats,
       site,
     );
+    if (description) {
+      build.setAttribute('aria-description', description);
+      info.append(element('span', 'design-type', description));
+    }
     build.append(thumbnail, info);
     entries.set(build, design);
     item.append(build);
@@ -151,7 +155,7 @@ export function designsPane(
     return item;
   }
 
-  builtIn.append(...BUILTIN_DESIGNS.map((design) => row(design, false)));
+  builtIn.append(...BUILTIN_DESIGNS.map((design) => row(design, false, design.description)));
   let shownRevision = -1;
 
   return {
