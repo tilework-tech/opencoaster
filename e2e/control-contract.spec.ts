@@ -246,7 +246,12 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       if (!next) continue;
       await control.selectOption(next);
       await expect(control).toHaveValue(next);
-    } else if (['text', 'search', 'number'].includes(item.type) || item.tagName === 'TEXTAREA') {
+    } else if (item.type === 'number') {
+      const old = Number(item.value);
+      const max = Number((await control.getAttribute('max')) ?? Infinity);
+      await control.press(old >= max ? 'ArrowDown' : 'ArrowUp');
+      await expect.poll(async () => Number(await control.inputValue())).not.toBe(old);
+    } else if (['text', 'search'].includes(item.type) || item.tagName === 'TEXTAREA') {
       const next = `Audit ${item.label}`;
       await control.fill(next);
       await expect(control).toHaveValue(next);
