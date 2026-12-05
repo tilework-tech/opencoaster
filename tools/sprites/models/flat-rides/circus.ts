@@ -57,7 +57,10 @@ export function circus(frame: number): Mesh {
     mesh.push(...beam([side * 0.32, 1.434, 0.1], [side * 0.32, 1.434, 0.485], 0.052, M.yellow));
   }
   mesh.push(...box([-0.16, 1.43, 0.08], [0.16, 1.45, 0.4], M.gloom));
-  mesh.push(...bulbs([-0.28, 1.46, 0.46], [0.28, 1.46, 0.46], 8, frame));
+  mesh.push(
+    ...beam([-0.305, 1.395, 0.913], [0.305, 1.395, 0.913], 0.05, M.blue),
+    ...bulbs([-0.28, 1.395, 0.963], [0.28, 1.395, 0.963], 8, frame),
+  );
   mesh.push(...cylinder(0, 0, 0.08, 0.1, 0.4, 0.4, 8, M.timber));
   return mesh;
 }
