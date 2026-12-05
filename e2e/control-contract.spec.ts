@@ -373,6 +373,20 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       else await control.click({ timeout: 5_000 });
       await expect(page.locator('.tool-status')).toContainText(/Queue line (on|off)\b/);
       await setSimulationPaused(page, mobile, true);
+    } else if (item.label === 'Follow') {
+      const pressed = await control.getAttribute('aria-pressed');
+      if (mobile) await control.tap({ timeout: 10_000 });
+      else await control.click({ timeout: 10_000 });
+      await expect(control).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
+    } else if (/^(Rotate|Zoom) mini-view/.test(item.label)) {
+      const canvas = pane.getByRole('img', { name: /\blive\b.*\bview\b/i }).locator('canvas');
+      await canvas.scrollIntoViewIfNeeded();
+      await expect(canvas).toBeVisible({ timeout: 20_000 });
+      const pixels = () => canvas.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
+      const before = await pixels();
+      if (mobile) await control.tap({ timeout: 10_000 });
+      else await control.click({ timeout: 10_000 });
+      await expect.poll(pixels, { timeout: 15_000 }).not.toBe(before);
     } else if (item.ariaPressed !== null) {
       await setSimulationPaused(page, mobile, false);
       const group = control.locator('xpath=..');
