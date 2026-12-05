@@ -19,7 +19,6 @@ const SCENARIO_CATEGORIES: ReadonlyArray<{ id: ScenarioCategory; label: string }
   { id: 'beginner', label: 'Beginner Parks' },
   { id: 'challenging', label: 'Challenging Parks' },
   { id: 'expert', label: 'Expert Parks' },
-  { id: 'real', label: 'Real Parks' },
   { id: 'other', label: 'Other Parks' },
 ];
 
@@ -294,7 +293,7 @@ export function scenarioTerrainLines(scenario: ScenarioDef): string[] {
 function scenarioRankText(scenario: ScenarioDef): string {
   const category = scenario.category ?? 'beginner';
   const label = `${category[0].toUpperCase()}${category.slice(1)}`;
-  return `${category === 'real' || category === 'other' ? 'Category' : 'Difficulty'}: ${label}`;
+  return `${category === 'other' ? 'Category' : 'Difficulty'}: ${label}`;
 }
 
 export function objectiveText(scenario: ScenarioDef): string {

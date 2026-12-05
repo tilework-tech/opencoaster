@@ -72,7 +72,8 @@ const SCENARIO_CATEGORIES: Record<string, ScenarioCategory> = {
   beginner: 'beginner',
   challenging: 'challenging',
   expert: 'expert',
-  real: 'real',
+  /** Legacy exported scenario files tagged "real" map cleanly onto Other Parks. */
+  real: 'other',
   other: 'other',
 };
 

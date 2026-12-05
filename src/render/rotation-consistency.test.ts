@@ -9,7 +9,7 @@ import {
   flatOwnedSim,
   run,
 } from '../sim/rides/coaster-fixtures';
-import { PathFlag, PathStyle } from '../sim/map/tile-map';
+import { OWNED, PathFlag, PathStyle } from '../sim/map/tile-map';
 import { SceneryItem } from '../sim/map/scenery';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
@@ -38,7 +38,7 @@ import {
 import type { Rotation } from './projection';
 import type { Camera, MapData, PathPieceGhost, SpriteGhost } from './renderer';
 import type { RideCellScene } from './ride-scene';
-import { rideCellSpriteKey } from './world-art';
+import { parkEntranceSpriteKey, rideCellSpriteKey } from './world-art';
 import { spritePages } from './sprite-pages';
 import type { SpriteEntry } from './sprite-pages';
 import { WebGL2Renderer } from './webgl2-renderer';
@@ -146,8 +146,8 @@ function fixtureSnapshot(map: MapData): Snapshot {
     rides: 4,
     mapTiles: W * H,
   });
-  snapshot.park.entranceX = 0;
-  snapshot.park.entranceY = 5;
+  snapshot.park.entranceX = map.entranceX ?? 0;
+  snapshot.park.entranceY = map.entranceY ?? 5;
   snapshot.grounds[6 * W + 6] = FLOWER_BED;
   // Guest heading east and a staff member heading south, mid-tile.
   snapshot.guests.count = 1;
@@ -745,6 +745,37 @@ describe('rotation consistency', () => {
         again = canvasPlacements(map, snapshot, rotation, renderer).placements;
       expect(again).toEqual(fresh);
     });
+
+    it.each([
+      ['east', 8, 5, 0b0101],
+      ['south', 5, 7, 0b1010],
+      ['west', 3, 5, 0b0101],
+      ['north', 5, 2, 0b1010],
+    ] as const)(
+      'renders the %s park entrance identically in WebGL2 and Canvas2D across all 4 rotations',
+      (_side, gx, gy, edges) => {
+        const map = fixtureMap();
+        const ownership = new Uint8Array(W * H);
+        for (let y = 2; y <= 7; y++) for (let x = 3; x <= 8; x++) ownership[y * W + x] = OWNED;
+        map.ownership = ownership;
+        map.entranceX = gx;
+        map.entranceY = gy;
+        map.pathElements = Int32Array.of(gx, gy, heightAt(gx, gy), edges, 0, PathStyle.Tarmac);
+        map.pathCount = 1;
+        const snapshot = fixtureSnapshot(map);
+        for (const rotation of ROTATIONS) {
+          const expected = parkEntranceSpriteKey(map, gx, gy, rotation);
+          const glGate = webglPlacements(map, snapshot, rotation).find((p) =>
+            p.key.startsWith('scenery/park-entrance/'),
+          );
+          const c2dGate = canvasPlacements(map, snapshot, rotation).placements.find((p) =>
+            p.key.startsWith('scenery/park-entrance/'),
+          );
+          expect(glGate?.key.split('#')[0]).toBe(expected);
+          expect(c2dGate?.key.split('#')[0]).toBe(expected);
+        }
+      },
+    );
   });
 });
 

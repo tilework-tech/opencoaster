@@ -93,8 +93,8 @@ describe('scenario catalog', () => {
       expect(recipes.size).toBe(added.length);
     });
 
-    it('fills the beginner, challenging, expert and real tabs', () => {
-      for (const tab of ['beginner', 'challenging', 'expert', 'real'] as const) {
+    it('fills the beginner, challenging, expert and other tabs', () => {
+      for (const tab of ['beginner', 'challenging', 'expert', 'other'] as const) {
         expect(SCENARIOS.filter((s) => s.category === tab).length, tab).toBeGreaterThanOrEqual(1);
       }
     });
@@ -273,7 +273,6 @@ describe('v1 scenario roster', () => {
     expect(tab('beginner').length).toBeGreaterThanOrEqual(5);
     expect(tab('challenging').length).toBeGreaterThanOrEqual(5);
     expect(tab('expert').length).toBeGreaterThanOrEqual(5);
-    expect(tab('real').length).toBeGreaterThanOrEqual(4);
   });
 
   it('gives at least ten parks a scenery theme to research and a v1 ride or stall from day one', () => {

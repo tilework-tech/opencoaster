@@ -63,7 +63,7 @@ export interface ScenarioObjective {
 }
 
 export type EntranceSide = 'north' | 'east' | 'south' | 'west';
-export type ScenarioCategory = 'beginner' | 'challenging' | 'expert' | 'real' | 'other';
+export type ScenarioCategory = 'beginner' | 'challenging' | 'expert' | 'other';
 
 /** Gate on the owned edge facing `side`, with a straight path of `length` tiles leading inward. */
 export interface ScenarioEntrance {
