@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   terrainEdgeFacesViewer,
-  terrainNeighborEdgeBase,
+  terrainNeighborEdgeHeights,
   clipTerrainTileBelowHeight,
   clipTerrainTileTrianglesBelowHeight,
   terrainEdgeFace,
@@ -53,15 +53,16 @@ describe('terrain tile geometry', () => {
   it('creates a cliff face only below an exposed raised edge', () => {
     const corners = terrainTileCorners(8, 12, 3, 0b0011);
 
-    expect(terrainEdgeFace(corners, 0, 2)).toEqual({
+    expect(terrainEdgeFace(corners, 0, [2, 2])).toEqual({
       start: { x: 9, y: 12, height: 4 },
       end: { x: 9, y: 13, height: 3 },
-      bottomHeight: 2,
+      bottomStart: 2,
+      bottomEnd: 2,
     });
-    expect(terrainEdgeFace(corners, 0, 4)).toBeNull();
-    expect(terrainEdgeFace(corners, 1, 4)).toBeNull();
-    expect(terrainEdgeFace(corners, 9, 2)).toBeNull();
-    expect(terrainEdgeFace(terrainTileCorners(0, 0, 2, 0), 0, 2)).toBeNull();
+    expect(terrainEdgeFace(corners, 0, [4, 4])).toBeNull();
+    expect(terrainEdgeFace(corners, 1, [4, 4])).toBeNull();
+    expect(terrainEdgeFace(corners, 9, [2, 2])).toBeNull();
+    expect(terrainEdgeFace(terrainTileCorners(0, 0, 2, 0), 0, [2, 2])).toBeNull();
   });
 
   it('covers a tile with water only when its entire surface is below water level', () => {
@@ -225,18 +226,57 @@ describe('terrain edge face bases', () => {
     slope: new Uint8Array(9),
   };
 
-  it('uses the neighbour edge height, and sea level beyond the map border', () => {
-    expect(terrainNeighborEdgeBase(map, 0, 1, 0)).toBe(4);
-    expect(terrainNeighborEdgeBase(map, 1, 1, 0)).toBe(1);
-    expect(terrainNeighborEdgeBase(map, 2, 1, 0)).toBe(0);
-    expect(terrainNeighborEdgeBase(map, 0, 0, 3)).toBe(0);
+  it('pairs neighbour corners in the direction of the owning edge, with sea level at the border', () => {
+    expect(terrainNeighborEdgeHeights(map, 0, 1, 0)).toEqual([4, 4]);
+    expect(terrainNeighborEdgeHeights(map, 1, 1, 0)).toEqual([1, 1]);
+    expect(terrainNeighborEdgeHeights(map, 2, 1, 0)).toEqual([0, 0]);
+    const sloped = { ...map, slope: new Uint8Array([0, 0, 0, 0, 0, 0b0011, 0, 0, 0]) };
+    expect(terrainNeighborEdgeHeights(sloped, 1, 1, 0)).toEqual([2, 1]);
+    expect(terrainNeighborEdgeHeights(sloped, 2, 1, 2)).toEqual([4, 4]);
   });
 
-  it('takes the lowest corner of a sloped neighbour edge', () => {
-    const sloped = { ...map, slope: new Uint8Array([0, 0, 0, 0, 0, 0b0011, 0, 0, 0]) };
-    expect(terrainNeighborEdgeBase(sloped, 1, 1, 0)).toBe(1);
-    const edgeUp = { ...map, slope: new Uint8Array([0, 0, 0, 0, 0, 0b1001, 0, 0, 0]) };
-    expect(terrainNeighborEdgeBase(edgeUp, 1, 1, 0)).toBe(2);
+  it('emits no wall along a continuous ramp running beside another ramp', () => {
+    const ramps = {
+      width: 2,
+      height: 1,
+      heights: Uint8Array.of(3, 3),
+      slope: Uint8Array.of(12, 12),
+    };
+    const west = terrainTileCorners(0, 0, 3, 12);
+    const east = terrainTileCorners(1, 0, 3, 12);
+    expect(terrainEdgeFace(west, 0, terrainNeighborEdgeHeights(ramps, 0, 0, 0))).toBeNull();
+    expect(terrainEdgeFace(east, 2, terrainNeighborEdgeHeights(ramps, 1, 0, 2))).toBeNull();
+  });
+
+  it('leaves a shared sloping bank intact between a wet tile and its dry neighbour', () => {
+    const pond = {
+      width: 2,
+      height: 1,
+      heights: Uint8Array.of(2, 2),
+      slope: Uint8Array.of(2, 1),
+      waterLevel: Uint8Array.of(3, 0),
+    };
+    const bank = terrainTileCorners(0, 0, 2, 2);
+    expect(terrainEdgeFace(bank, 0, terrainNeighborEdgeHeights(pond, 0, 0, 0))).toBeNull();
+    expect(terrainShorelineSegments(bank, 2.75, 0).flat()).toContainEqual({
+      x: 1,
+      y: 0.25,
+      height: 2.75,
+    });
+  });
+
+  it('keeps the lower edge sloped and clips crossed profiles at their intersection', () => {
+    const corners = terrainTileCorners(0, 0, 2, 0b0010);
+    expect(terrainEdgeFace(corners, 0, [2, 3])).toEqual({
+      start: { x: 1, y: 0, height: 3 },
+      end: { x: 1, y: 0.5, height: 2.5 },
+      bottomStart: 2,
+      bottomEnd: 2.5,
+    });
+    expect(terrainEdgeFace(terrainTileCorners(0, 0, 4, 0b0100), 0, [2, 3])).toMatchObject({
+      bottomStart: 2,
+      bottomEnd: 3,
+    });
   });
 
   it('shows only the edges that turn toward the viewer', () => {

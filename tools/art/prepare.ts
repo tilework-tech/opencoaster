@@ -1,4 +1,9 @@
 import { TERRAIN_EDGES, TERRAIN_MATERIALS } from '../../src/sim/map/styles';
+import {
+  isFeatheredMaterial,
+  terrainFeatherAlpha,
+  terrainFeatherSprite,
+} from '../../src/render/terrain-blend';
 import { hash2 } from '../sprites/noise';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -7,7 +12,7 @@ import { renderSprites } from '../sprites/generate';
 import { TERRAIN_TEXTURE_SIZE, terrainTexture } from '../sprites/models/terrain';
 import { renderUiIcons } from '../sprites/ui-icons';
 import { PREPARED_PROP_SPRITES, PREPARED_TERRAIN_MATERIALS } from './prepared-assets';
-import { earthWallPatch } from './cliff-wall';
+import { earthWallPatch, stratifyCliff } from './cliff-wall';
 import { defringeRgba } from './image-cleanup';
 import { cutProps } from './prop-cutter';
 
@@ -136,24 +141,57 @@ async function prepareProceduralTerrain(): Promise<void> {
   const sheetKeys: readonly string[] = PREPARED_TERRAIN_MATERIALS;
   for (const { key, color } of TERRAIN_MATERIALS) {
     const size = TERRAIN_TEXTURE_SIZE;
-    const texture = await sharp(terrainTexture(key, color), {
+    const surface = terrainTexture(key, color);
+    const texture = await sharp(surface, {
       raw: { width: size, height: size, channels: 4 },
     })
       .png()
       .toBuffer();
     await saveSprite(`terrain/${key}/surface`, texture, tile);
+    if (isFeatheredMaterial(key)) {
+      for (let edge = 0; edge < 4; edge++) {
+        const pixels = new Uint8Array(surface);
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const u = (x + 0.5) / size;
+            const v = (y + 0.5) / size;
+            const distance = [v, 1 - u, 1 - v, u][edge]!;
+            const along = edge & 1 ? v : u;
+            pixels[(y * size + x) * 4 + 3] = Math.round(255 * terrainFeatherAlpha(distance, along));
+          }
+        }
+        const feather = await sharp(pixels, { raw: { width: size, height: size, channels: 4 } })
+          .png()
+          .toBuffer();
+        await saveSprite(terrainFeatherSprite(key, edge), feather, tile);
+      }
+    }
     if (sheetKeys.includes(key)) continue;
-    const face = await proceduralTerrainTexture(
-      color,
-      key === 'frost' || key === 'tundra-snow' ? 'ice' : 'masonry',
-    );
-    for (let edge = 0; edge < 4; edge++)
-      await saveSprite(`terrain/${key}/cliff-face-${edge}`, face, tile);
+    const { data, info } = await sharp(
+      await proceduralTerrainTexture(color, key === 'frost' || key === 'tundra-snow' ? 'ice' : ''),
+    )
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    for (let edge = 0; edge < 4; edge++) {
+      const face = stratifyCliff(
+        { data, width: info.width, height: info.height },
+        color,
+        key,
+        edge,
+      );
+      await saveSprite(`terrain/${key}/cliff-face-${edge}`, await cliffPng(face), tile);
+    }
   }
   for (const { key, color } of TERRAIN_EDGES) {
     if (key === 'natural') continue;
     await saveSprite(`terrain/edge/${key}`, await proceduralTerrainTexture(color, key), tile);
   }
+}
+
+async function cliffPng(face: ReturnType<typeof earthWallPatch>): Promise<Buffer> {
+  return sharp(face.data, { raw: { width: face.width, height: face.height, channels: 4 } })
+    .png()
+    .toBuffer();
 }
 
 async function prepareTerrain(): Promise<void> {
@@ -190,12 +228,9 @@ async function prepareTerrain(): Promise<void> {
         width: raw.info.width,
         height: raw.info.height,
       });
-      const wall = await sharp(Buffer.from(patch.data), {
-        raw: { width: patch.width, height: patch.height, channels: 4 },
-      })
-        .resize(48, 48, { kernel: 'nearest' })
-        .png()
-        .toBuffer();
+      const key = materials[row]!;
+      const color = TERRAIN_MATERIALS.find((material) => material.key === key)!.color;
+      const wall = await cliffPng(stratifyCliff(patch, color, key, direction));
       await saveSprite(`terrain/${materials[row]}/cliff-face-${direction}`, wall, {
         anchor: { x: 24, y: 48 },
         footprint: { width: 1, height: 1 },

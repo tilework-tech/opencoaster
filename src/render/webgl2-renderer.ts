@@ -28,10 +28,9 @@ import { rideColourRgb } from '../sim/rides/ride-colours';
 import {
   terrainEdgeFace,
   terrainEdgeFacesViewer,
-  terrainNeighborEdgeBase,
+  terrainNeighborEdgeHeights,
   terrainContourViewEdges,
   terrainLightFactor,
-  terrainShorelineSegments,
   terrainTileCorners,
   viewTerrainCornerHeights,
   waterIntersectsTerrainTile,
@@ -62,6 +61,7 @@ import {
   project,
   rotateDirection,
   rotateTile,
+  unrotateTile,
   worldToScreen,
 } from './projection';
 import type { Direction, MapExtent } from './projection';
@@ -104,6 +104,7 @@ import type { TrenchTile } from '../sim/track/trench';
 import type { TrenchFace } from './trench-geometry';
 import { buildTextureRuns } from './texture-runs';
 import { chunkRange, LruCache, tileChunkRange } from './ground-chunks';
+import { terrainBlendMaterial, terrainFeatherSprite } from './terrain-blend';
 import type { ChunkRange } from './ground-chunks';
 import { sortByDepth } from './painter-order';
 import { RideCellScene, isSlicedRide } from './ride-scene';
@@ -111,6 +112,8 @@ import { anchorKey, rotatedPositionSum } from './depth-key';
 import { buildObjectPickTargets, pickTopmostObject } from '../input/object-picking';
 import type { ObjectPickTarget } from '../input/object-picking';
 import type { Rotation } from './projection';
+import { GroundShadows, PATH_DEPTH_BIAS, SHADOW_RGB, SHADOW_X, SHADOW_Y } from './ground-shadows';
+import type { GroundShadowTile } from './ground-shadows';
 import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
 import type { Rgb } from './night-lighting';
 import { WebGLNightPass } from './night-pass-webgl';
@@ -183,6 +186,8 @@ const TINT_FLOAT = 23;
  * model").
  */
 export const DEPTH_PER_LEVEL = 1 / 1024;
+const TERRAIN_FEATHER_MODE = 1.25;
+const GROUND_SHADOW_MODE = 1.375;
 /**
  * Mesh mode of a land-overlay tile. The overlay is drawn as part of the ground, before every
  * sprite and without writing depth, so anything standing on the surface wins its depth ties.
@@ -471,7 +476,6 @@ out float vHeight;
 void main() {
   bool tileMesh = aMeshMode > 0.5 && aMeshMode < 3.5;
   bool faceMesh = aMeshMode > 3.5 && aMeshMode < 6.5;
-  bool foundationSide = aMeshMode > 5.5 && aMeshMode < 6.5;
   bool foundationCap = aMeshMode > 6.5;
   float cornerHeight = aWorld.z;
   if ((aMeshMode > 0.5 && aMeshMode < 2.5) || aMeshMode > 2.5) {
@@ -480,11 +484,19 @@ void main() {
     else if (aCorner.x >= 0.5 && aCorner.y >= 0.5) cornerHeight = aCornerHeights.z;
     else cornerHeight = aCornerHeights.w;
   }
+  vec2 tileCorner = aCorner;
+  // A planar receiver can shrink to the ellipse bounds without changing its height profile.
+  if (aMeshMode == ${GROUND_SHADOW_MODE} &&
+      aCornerHeights.x + aCornerHeights.z == aCornerHeights.y + aCornerHeights.w) {
+    tileCorner = mix(vec2(aGridlines, aAnchorShift), aUvRect.zw, aCorner);
+    cornerHeight = aCornerHeights.x +
+      dot(tileCorner, aCornerHeights.yw - aCornerHeights.xx);
+  }
   vec2 world = aWorld.xy;
   if (faceMesh) {
     world += aSize * aCorner.x;
     float topHeight = mix(aCornerHeights.x, aCornerHeights.y, aCorner.x);
-    float bottomHeight = foundationSide
+    float bottomHeight = aMeshMode < 4.5 || aMeshMode > 5.5
       ? mix(aCornerHeights.w, aCornerHeights.z, aCorner.x)
       : aWorld.z;
     cornerHeight = mix(topHeight, bottomHeight, aCorner.y);
@@ -510,8 +522,8 @@ void main() {
                      (rx + ry) * ${glslFloat(TILE_H / 2)} - z * ${glslFloat(Z_PIXELS / Z_STEP)});
   screen = (screen - uCamera) * uZoom + uViewport * 0.5;
   if (tileMesh) {
-    vec2 tileOffset = vec2((aCorner.x - aCorner.y) * ${glslFloat(TILE_W / 2)},
-                           (aCorner.x + aCorner.y) * ${glslFloat(TILE_H / 2)});
+    vec2 tileOffset = vec2((tileCorner.x - tileCorner.y) * ${glslFloat(TILE_W / 2)},
+                           (tileCorner.x + tileCorner.y) * ${glslFloat(TILE_H / 2)});
     tileOffset = (tileOffset - vec2(0.0, ${glslFloat(TILE_H / 2)})) * 1.0 +
                  vec2(0.0, ${glslFloat(TILE_H / 2)});
     float baseZ = aWorld.z;
@@ -524,7 +536,12 @@ void main() {
   }
   vec2 spriteUv = vec2(aCorner.x, 1.0 - aCorner.y);
   vUv = mix(aUvRect.xy, aUvRect.zw, spriteUv);
-  vTileUv = aCorner;
+  if (aMeshMode == ${GROUND_SHADOW_MODE}) {
+    vec2 delta = tileCorner - aUvRect.xy;
+    vUv = vec2(dot(delta, vec2(${SHADOW_X}, ${SHADOW_Y})),
+               dot(delta, vec2(${-SHADOW_Y}, ${SHADOW_X}))) * aSize;
+  }
+  vTileUv = tileCorner;
   vMeshMode = aMeshMode;
   vGridlines = aGridlines;
   vTerrainShade = aTerrainShade;
@@ -604,6 +621,13 @@ vec4 landOverlay() {
 ${SPRITE_TINT_SHADER}
 void main() {
   if (holeDiscard(vHole, vTileUv)) discard;
+  if (vMeshMode == ${GROUND_SHADOW_MODE}) {
+    float falloff = 1.0 - dot(vUv, vUv);
+    if (falloff <= 0.0 || vHeight < vSpriteTint) discard;
+    gl_FragDepth = clamp(0.5 - (vHeight + ${PATH_DEPTH_BIAS}) * ${glslFloat(DEPTH_PER_LEVEL)}, 0.0, 1.0);
+    outColor = vec4(${SHADOW_RGB.map((channel) => channel / 255).join(', ')}, vTerrainShade * falloff * falloff);
+    return;
+  }
   if (vMeshMode > 2.5 && vMeshMode < 3.5 && vWaterDepth < 0.0) discard;
   outColor = sampleAtlas(vUv);
   if (vSpriteTint > 0.0 && vMeshMode < 0.5) outColor.rgb = tintSprite(outColor.rgb, uint(vSpriteTint));
@@ -852,6 +876,8 @@ export class WebGL2Renderer implements Renderer {
   private dpr = 1;
   private nightPass: WebGLNightPass | null = null;
   private readonly lampLights = new ParkLightBuffer();
+  private readonly groundShadows = new GroundShadows();
+  private readonly shadowCorners = new Float32Array(4);
   private lost = false;
   private readonly onLost = (event: Event): void => {
     event.preventDefault();
@@ -1273,6 +1299,18 @@ export class WebGL2Renderer implements Renderer {
         this.appendReleasedBalloons(snapshot, map, camera, viewportWidth, viewportHeight);
       }
     }
+    if (snapshot && !idMode && !this.habitatHeatmap)
+      this.groundShadows.draw(
+        snapshot,
+        map,
+        camera,
+        viewportWidth,
+        viewportHeight,
+        atmosphere.light,
+        this.coasterScene,
+        (tile) => this.appendGroundShadow(tile, map, camera.rotation),
+        this.heldGuestSlot,
+      );
     this.uploadInPainterOrder();
 
     if (idMode) gl.disable(gl.BLEND);
@@ -2120,31 +2158,6 @@ export class WebGL2Renderer implements Renderer {
         3,
         corners,
       );
-      const appearance = terrainTileAppearance(map, index);
-      const waterHeight = level - WATER_BANK.surfaceInset / 64;
-      const tileCorners = terrainTileCorners(x, y, height, mask);
-      for (const [start, end] of terrainShorelineSegments(
-        tileCorners,
-        waterHeight,
-        camera.rotation,
-      ))
-        this.append(
-          start.x * TILE_UNITS,
-          start.y * TILE_UNITS,
-          waterHeight * 64,
-          (end.x - start.x) * TILE_UNITS,
-          (end.y - start.y) * TILE_UNITS,
-          terrainTileCliffSprite(appearance, 0),
-          anchorKey(
-            map,
-            camera.rotation,
-            (x + 0.5) * TILE_UNITS,
-            (y + 0.5) * TILE_UNITS,
-            level * Z_STEP,
-          ),
-          5,
-          [level * 64, level * 64, level * 64, level * 64],
-        );
     }
   }
 
@@ -2327,30 +2340,54 @@ export class WebGL2Renderer implements Renderer {
         1,
         trench ? 1 + ((trench.axis + rotation) & 1) : 0,
       );
-    } else
+    } else {
+      const depth = 2 * (rx + ry) - height;
+      const shade = terrainLightFactor(corners);
+      const contours = this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0;
       this.append(
         rx * TILE_UNITS,
         ry * TILE_UNITS,
-        height * 64,
+        height * Z_STEP,
         TILE_W,
         TILE_H,
         terrainSurfaceSpriteName(terrainSurface),
-        2 * (rx + ry) - height,
+        depth,
         1,
         corners,
-        terrainLightFactor(corners),
-        this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0,
+        shade,
+        contours,
       );
+      for (let edge = 0; edge < 4; edge++) {
+        const blend = terrainBlendMaterial(map, x, y, edge, terrainSurface);
+        if (!blend) continue;
+        this.append(
+          rx * TILE_UNITS,
+          ry * TILE_UNITS,
+          height * Z_STEP,
+          TILE_W,
+          TILE_H,
+          terrainFeatherSprite(blend, (edge + rotation) & 3),
+          depth + 0.125,
+          TERRAIN_FEATHER_MODE,
+          corners,
+          shade,
+          contours,
+        );
+      }
+    }
     const tileCorners = terrainTileCorners(x, y, height, mask);
     for (let direction = 0; direction < 4; direction++) {
       if (!terrainEdgeFacesViewer(direction, rotation)) continue;
-      const neighborBase = terrainNeighborEdgeBase(map, x, y, direction);
-      const face = terrainEdgeFace(tileCorners, direction, neighborBase);
+      const neighborHeights = terrainNeighborEdgeHeights(map, x, y, direction);
+      const face = terrainEdgeFace(tileCorners, direction, neighborHeights);
       if (!face) continue;
-      const top = Math.max(face.start.height, face.end.height);
-      const bottom = face.bottomHeight;
-      if (top <= bottom) continue;
-      const cliffCorners = [face.start.height * 64, face.end.height * 64, bottom * 64, bottom * 64];
+      const bottom = Math.min(face.bottomStart, face.bottomEnd);
+      const cliffCorners = [
+        face.start.height * Z_STEP,
+        face.end.height * Z_STEP,
+        face.bottomEnd * Z_STEP,
+        face.bottomStart * Z_STEP,
+      ];
       if (meshesOnly)
         this.appendDepthInstance(
           face.start.x * TILE_UNITS,
@@ -3533,6 +3570,7 @@ export class WebGL2Renderer implements Renderer {
     let u1: number;
     let v1: number;
     if (frame && !this.pageTextures.has(frame.page)) frame = undefined;
+    if (!frame && meshMode === TERRAIN_FEATHER_MODE) return;
     let page = -1;
     if (frame) {
       page = frame.page;
@@ -3624,7 +3662,7 @@ export class WebGL2Renderer implements Renderer {
     const groundOverlay = meshMode === LAND_OVERLAY_MODE || meshMode === HABITAT_HEATMAP_MODE;
     this.instanceData[offset + 14] = groundOverlay
       ? contourEdges
-      : meshMode === 1 && this.gridlinesActive
+      : (meshMode === 1 || meshMode === TERRAIN_FEATHER_MODE) && this.gridlinesActive
         ? 1 + contourEdges
         : 0;
     this.instanceData[offset + 15] = terrainShade;
@@ -3655,6 +3693,36 @@ export class WebGL2Renderer implements Renderer {
     this.count++;
   }
 
+  private appendGroundShadow(tile: GroundShadowTile, map: MapData, rotation: Rotation): void {
+    const { x, y, base, slope, major, minor } = tile;
+    const [wx, wy] = unrotateTile(x, y, map.width, map.height, rotation);
+    const trench = this.trenches.tiles.get(wy * map.width + wx);
+    for (let i = 0; i < 4; i++) this.shadowCorners[i] = (base + ((slope >> i) & 1)) * Z_STEP;
+    this.appendDepthInstance(
+      x * TILE_UNITS,
+      y * TILE_UNITS,
+      base * Z_STEP,
+      1 / major,
+      1 / minor,
+      this.shadowCorners,
+      GROUND_SHADOW_MODE,
+      trench ? 1 + ((trench.axis + rotation) & 1) : 0,
+    );
+    const index = this.count - 1;
+    const offset = index * INSTANCE_FLOATS;
+    this.instanceData[offset + 5] = tile.u;
+    this.instanceData[offset + 6] = tile.v;
+    this.instanceData[offset + 7] = Math.min(1, tile.u + tile.reachU);
+    this.instanceData[offset + 8] = Math.min(1, tile.v + tile.reachV);
+    this.instanceData[offset + 14] = Math.max(0, tile.u - tile.reachU);
+    this.instanceData[offset + 15] = tile.alpha;
+    this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = Math.max(0, tile.v - tile.reachV);
+    this.instanceData[offset + TINT_FLOAT] = tile.water;
+    this.depths[index] = -1024; // Draw before translucent water and construction previews.
+    this.pageIds[index] = -1;
+    this.translucent[index] = PASS_TRANSLUCENT;
+  }
+
   /** Adds terrain geometry for the depth pass without resolving atlas and painter-order data. */
   private appendDepthInstance(
     x: number,
@@ -3662,7 +3730,7 @@ export class WebGL2Renderer implements Renderer {
     z: number,
     width: number,
     height: number,
-    corners: readonly number[],
+    corners: ArrayLike<number>,
     meshMode: number,
     hole = 0,
   ): void {

@@ -7,7 +7,7 @@ import {
   terrainEdgeFace,
   terrainEdgeFacesViewer,
   terrainMeshTriangles,
-  terrainNeighborEdgeBase,
+  terrainNeighborEdgeHeights,
   terrainTileCorners,
   waterIntersectsTerrainTile,
 } from './terrain-geometry';
@@ -95,13 +95,13 @@ export function terrainTriangles(
         const face = terrainEdgeFace(
           corners,
           direction,
-          terrainNeighborEdgeBase(map, x, y, direction),
+          terrainNeighborEdgeHeights(map, x, y, direction),
         );
         if (!face) continue;
         const topStart = vertex(face.start.x, face.start.y, face.start.height);
         const topEnd = vertex(face.end.x, face.end.y, face.end.height);
-        const bottomStart = vertex(face.start.x, face.start.y, face.bottomHeight);
-        const bottomEnd = vertex(face.end.x, face.end.y, face.bottomHeight);
+        const bottomStart = vertex(face.start.x, face.start.y, face.bottomStart);
+        const bottomEnd = vertex(face.end.x, face.end.y, face.bottomEnd);
         out.push({ id: GROUND_OBJECT_ID, a: topStart, b: topEnd, c: bottomEnd });
         out.push({ id: GROUND_OBJECT_ID, a: topStart, b: bottomEnd, c: bottomStart });
       }

@@ -15,7 +15,10 @@ import type {
   SpriteGhost,
 } from './renderer';
 import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
+import { GroundShadows } from './ground-shadows';
+import { paintGroundShadow } from './ground-shadows-canvas';
 import { CanvasNightPass } from './night-pass-canvas';
+import { terrainBlendMaterial, terrainFeatherSprite } from './terrain-blend';
 import { TILE_H, TILE_W, Z_PIXELS, project, unrotateTile, viewSize } from './projection';
 import { SNAPSHOT_STRIDE, guestRowDrawnItems, isRidingGuestRow } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
@@ -109,9 +112,8 @@ import {
   terrainContourViewEdges,
   terrainEdgeFace,
   terrainEdgeFacesViewer,
-  terrainNeighborEdgeBase,
+  terrainNeighborEdgeHeights,
   terrainLightFactor,
-  terrainShorelineSegments,
   terrainTileCorners,
 } from './terrain-geometry';
 
@@ -160,6 +162,7 @@ export class Canvas2DRenderer implements Renderer {
   private ch = 1;
   private dpr = 1;
   private readonly nightPass = new CanvasNightPass();
+  private readonly groundShadows = new GroundShadows();
   private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   private readonly lampLights = new ParkLightBuffer();
   private readonly tmp = new Float64Array(2);
@@ -367,7 +370,8 @@ export class Canvas2DRenderer implements Renderer {
 
     const z = cam.zoom;
     const scale = z * this.dpr;
-    ctx.setTransform(scale, 0, 0, scale, this.cw / 2 - cam.x * scale, this.ch / 2 - cam.y * scale);
+    const transform = { scale, x: this.cw / 2 - cam.x * scale, y: this.ch / 2 - cam.y * scale };
+    ctx.setTransform(scale, 0, 0, scale, transform.x, transform.y);
     if (snapshot) this.rideCells.build(snapshot, map, cam.rotation);
     else this.rideCells.reset();
     if (snapshot) this.trenches.update(snapshot, map);
@@ -411,7 +415,7 @@ export class Canvas2DRenderer implements Renderer {
       surface.compose(
         real.canvas.width,
         real.canvas.height,
-        { scale, x: this.cw / 2 - cam.x * scale, y: this.ch / 2 - cam.y * scale },
+        transform,
         `${this.groundRevision}:${cam.x}:${cam.y}:${cam.zoom}:${cam.rotation}:${this.dpr}:${this.landOverlay}:${this.trenches.signature}`,
         () =>
           terrainTriangles(
@@ -435,7 +439,23 @@ export class Canvas2DRenderer implements Renderer {
           ),
       );
     for (const item of this.drawOrder) if (!item.ground) item.draw();
-    surface?.finish();
+    surface?.finish(
+      snapshot && !this.recordIds && !this.habitatHeatmap
+        ? (image, heights) => {
+            this.groundShadows.draw(
+              snapshot,
+              map,
+              cam,
+              this.cw / this.dpr,
+              this.ch / this.dpr,
+              atmosphere.light,
+              this.coasterScene,
+              (tile) => paintGroundShadow(tile, image, heights, transform),
+              this.heldGuestSlot,
+            );
+          }
+        : undefined,
+    );
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (snapshot && !this.recordIds) {
       const lightCount =
@@ -637,7 +657,7 @@ export class Canvas2DRenderer implements Renderer {
         ctx.lineTo(sx - TILE_W / 2 - SEAM * 2, sy + TILE_H / 2 - liftLeft);
         ctx.closePath();
         ctx.fill();
-        this.drawTerrainTexture(ctx, terrainSurface, sx, sy - lift, mask, cam.rotation);
+        this.drawTerrainTexture(ctx, map, x, y, terrainSurface, sx, sy - lift, mask, cam.rotation);
         if (mask !== 0) {
           const light = terrainLightFactor([
             ((mask >> top) & 1) * 64,
@@ -819,36 +839,6 @@ export class Canvas2DRenderer implements Renderer {
               ctx.fill('evenodd');
             }
             ctx.restore();
-            for (const [start, end] of terrainShorelineSegments(
-              tileCorners,
-              waterHeight,
-              cam.rotation,
-            )) {
-              ctx.fillStyle = 'rgba(94, 75, 45, 0.82)';
-              ctx.beginPath();
-              const faceCorners = [
-                [start, waterLevel],
-                [end, waterLevel],
-                [end, waterHeight],
-                [start, waterHeight],
-              ] as const;
-              for (let faceCorner = 0; faceCorner < faceCorners.length; faceCorner++) {
-                const [point, height] = faceCorners[faceCorner]!;
-                project(
-                  point.x * TILE_UNITS,
-                  point.y * TILE_UNITS,
-                  height * Z_STEP,
-                  map.width,
-                  map.height,
-                  cam.rotation,
-                  this.tmp,
-                );
-                if (faceCorner === 0) ctx.moveTo(this.tmp[0]!, this.tmp[1]!);
-                else ctx.lineTo(this.tmp[0]!, this.tmp[1]!);
-              }
-              ctx.closePath();
-              ctx.fill();
-            }
           }
         }
         const terrainPeak = map.heights[i]! + (mask !== 0 ? 1 : 0);
@@ -1098,6 +1088,9 @@ export class Canvas2DRenderer implements Renderer {
 
   private drawTerrainTexture(
     ctx: CanvasRenderingContext2D,
+    map: MapData,
+    tileX: number,
+    tileY: number,
     surface: TerrainSurface,
     x: number,
     y: number,
@@ -1115,17 +1108,33 @@ export class Canvas2DRenderer implements Renderer {
             ((mask >> ((top + 2) & 3)) & 1) * Z_PIXELS,
             ((mask >> ((top + 3) & 3)) & 1) * Z_PIXELS,
           ] as const);
+    const topY = mask === 15 ? y - Z_PIXELS : y;
     drawTileTexture(
       ctx,
       this.atlas,
       terrainSurfaceSpriteName(surface),
       0,
       x,
-      mask === 15 ? y - Z_PIXELS : y,
+      topY,
       TILE_W,
       TILE_H,
       cornerLifts,
     );
+    for (let edge = 0; edge < 4; edge++) {
+      const blend = terrainBlendMaterial(map, tileX, tileY, edge, surface);
+      if (!blend) continue;
+      drawTileTexture(
+        ctx,
+        this.atlas,
+        terrainFeatherSprite(blend, (edge + rotation) & 3),
+        0,
+        x,
+        topY,
+        TILE_W,
+        TILE_H,
+        cornerLifts,
+      );
+    }
   }
 
   private drawTerrainOccluder(
@@ -1166,7 +1175,7 @@ export class Canvas2DRenderer implements Renderer {
       SURFACE_COLORS[map.surface[index]!] ??
       terrainMaterial(terrainTileAppearance(map, index)).color;
     ctx.fill();
-    this.drawTerrainTexture(ctx, surface, sx, sy - lift, mask, cam.rotation);
+    this.drawTerrainTexture(ctx, map, x, y, surface, sx, sy - lift, mask, cam.rotation);
     const habitatFill = this.habitatFillFor(map, index);
     if (habitatFill) {
       ctx.fillStyle = habitatFill;
@@ -1187,9 +1196,9 @@ export class Canvas2DRenderer implements Renderer {
     const corners = terrainTileCorners(x, y, map.heights[index]!, mask);
     for (let direction = 0; direction < 4; direction++) {
       if (!terrainEdgeFacesViewer(direction, cam.rotation)) continue;
-      const neighborBase = terrainNeighborEdgeBase(map, x, y, direction);
-      const face = terrainEdgeFace(corners, direction, neighborBase);
-      if (!face || Math.max(face.start.height, face.end.height) <= face.bottomHeight) continue;
+      const neighborHeights = terrainNeighborEdgeHeights(map, x, y, direction);
+      const face = terrainEdgeFace(corners, direction, neighborHeights);
+      if (!face) continue;
 
       const [start, end, endBottom, startBottom] = this.cliffPoints;
       project(
@@ -1213,7 +1222,7 @@ export class Canvas2DRenderer implements Renderer {
       project(
         face.end.x * TILE_UNITS,
         face.end.y * TILE_UNITS,
-        face.bottomHeight * Z_STEP,
+        face.bottomEnd * Z_STEP,
         map.width,
         map.height,
         cam.rotation,
@@ -1222,7 +1231,7 @@ export class Canvas2DRenderer implements Renderer {
       project(
         face.start.x * TILE_UNITS,
         face.start.y * TILE_UNITS,
-        face.bottomHeight * Z_STEP,
+        face.bottomStart * Z_STEP,
         map.width,
         map.height,
         cam.rotation,
