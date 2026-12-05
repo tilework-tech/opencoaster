@@ -2,6 +2,7 @@ import { canBrushScenery, SCENERY_BRUSH_SIZES } from '../../sim/map/scenery-brus
 import { habitatResearchId } from '../../sim/research/zoo-research';
 import { element } from '../dom';
 import { formatMoney } from '../format';
+import { icon } from '../icons';
 import type { UiContext } from '../ui-types';
 import {
   SCENERY_CATALOG,
@@ -127,9 +128,9 @@ export function buildSceneryPicker(
   grid.setAttribute('aria-label', 'Scenery item');
   const detail = element('p', 'ui-help scenery-detail');
   detail.setAttribute('role', 'status');
-  const rotate = element('button', 'ui-button');
+  const rotate = element('button', 'ui-button build-action');
   rotate.type = 'button';
-  rotate.textContent = 'Rotate piece';
+  rotate.append(icon('rotateRight', 16), document.createTextNode('Rotate piece'));
   rotate.setAttribute('aria-label', 'Rotate scenery piece');
   rotate.addEventListener('click', () => ctx.actions.rotatePiece());
 

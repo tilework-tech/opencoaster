@@ -26,21 +26,56 @@ import { animalDetail, animalName, animalSlot, animalSpecies, zooView } from '..
 import type { ZooExhibitView, ZooSpecies } from '../zoo-data';
 
 const BUILD_TOOLS = [
-  ['zoo-barrier', 'Barrier', 'build', 'Place barriers along tile edges to close the exhibit.'],
-  ['zoo-gate', 'Gate', 'entrance', 'Turn a barrier edge into a keeper gate facing a regular path.'],
-  ['zoo-biome', 'Biome brush', 'land', 'Paint terrain to match the species’ habitat.'],
+  [
+    'zoo-barrier',
+    'Barrier',
+    'Barrier',
+    'barrier',
+    'Place barriers along tile edges to close the exhibit.',
+  ],
+  [
+    'zoo-gate',
+    'Gate',
+    'Gate',
+    'zooGate',
+    'Turn a barrier edge into a keeper gate facing a regular path.',
+  ],
+  [
+    'zoo-biome',
+    'Biome brush',
+    'Biome',
+    'biomeBrush',
+    'Paint terrain to match the species’ habitat.',
+  ],
   [
     'zoo-inspect',
     'Inspect exhibit',
+    'Inspect',
     'locate',
     'Select the inside of a closed exhibit to inspect it.',
   ],
 ] as const satisfies readonly (readonly [
   ZooTool | 'zoo-inspect',
   string,
+  string,
   Parameters<typeof icon>[0],
   string,
 ])[];
+
+function toolTile(
+  picture: Parameters<typeof icon>[0],
+  label: string,
+  caption: string,
+  hint: string,
+  run: () => void,
+  extraClass = '',
+): HTMLButtonElement {
+  const control = button('', run, `ui-button icon-tile${extraClass ? ` ${extraClass}` : ''}`);
+  control.setAttribute('aria-label', label);
+  control.title = hint;
+  control.append(icon(picture, 24), element('span', 'icon-tile-caption', caption));
+  return control;
+}
 
 function actionButton(label: string, run: () => void): HTMLButtonElement {
   return button(label, run, 'ui-button');
@@ -131,26 +166,23 @@ export function openZooTools(
     id: 'zoo',
     title: 'Zoo tools',
     kind: 'zoo',
-    width: 310,
+    width: 286,
     onClose: () => {
       const tool = ctx.currentTool();
       if (isZooTool(tool) || tool === 'zoo-inspect') ctx.chooseTool('select');
     },
   });
   const pane = win.pane();
-  const tools = element('div', 'zoo-actions');
+  const tools = element('div', 'zoo-tool-grid');
   const controls = element('div', 'zoo-tool-settings');
-  const toolButtons = BUILD_TOOLS.map(([tool, label, picture, hint]) => {
-    const control = actionButton(label, () => {
+  const toolButtons = BUILD_TOOLS.map(([tool, label, caption, picture, hint]) =>
+    toolTile(picture, label, caption, hint, () => {
       ctx.chooseTool(ctx.currentTool() === tool ? 'select' : tool);
       updateTool();
-    });
-    control.classList.add('build-action');
-    control.prepend(icon(picture, 16));
-    control.title = hint;
-    return control;
-  });
+    }),
+  );
   const steps = element('ol', 'zoo-steps');
+  steps.hidden = true;
   for (const [label, hint] of [
     ['Enclose', 'Close a loop with barriers.'],
     ['Add a gate', 'Face a closed keeper gate onto a regular footpath.'],
@@ -161,13 +193,47 @@ export function openZooTools(
     step.append(element('strong', undefined, label), document.createTextNode(` ${hint}`));
     steps.append(step);
   }
-  const habitatFeatures = actionButton('Habitat features', () =>
-    ctx.openWindow('habitat-features'),
+  const habitatFeatures = toolTile(
+    'scenery',
+    'Habitat features',
+    'Habitat',
+    'Place habitat foliage, feeders, and enrichment.',
+    () => ctx.openWindow('habitat-features'),
   );
-  habitatFeatures.classList.add('build-action');
-  habitatFeatures.prepend(icon('scenery', 16));
-  tools.append(...toolButtons, habitatFeatures);
-  pane.append(element('h3', 'zoo-heading', 'Build an exhibit'), steps, tools, controls);
+  const buyAnimal = toolTile(
+    'zoo',
+    'Buy animal',
+    'Buy',
+    'Browse species and buy an animal for a closed exhibit.',
+    () => ctx.openWindow('buy-animal'),
+    'build-primary',
+  );
+  const overlayButton = toolTile(
+    'habitatOverlay',
+    'Habitat overlay',
+    'Overlay',
+    'Toggle exhibit habitat suitability heatmap on the map.',
+    () => {
+      overlay.enabled = !overlay.enabled;
+      updateOverlay();
+    },
+  );
+  const helpToggle = toolTile(
+    'help',
+    'Exhibit guide',
+    'Guide',
+    'Toggle the 4-step guide for building an exhibit.',
+    () => {
+      const open = steps.hidden;
+      steps.hidden = !open;
+      helpToggle.setAttribute('aria-expanded', String(open));
+      helpToggle.setAttribute('aria-pressed', String(open));
+    },
+  );
+  helpToggle.setAttribute('aria-expanded', 'false');
+  helpToggle.setAttribute('aria-pressed', 'false');
+  tools.append(...toolButtons, habitatFeatures, buyAnimal, overlayButton, helpToggle);
+  pane.append(tools, steps, controls);
   const barrier = picker(controls, 'Barrier type');
   const barrierChoices = BARRIER_CATALOG.map(
     ({ id, name, cost, strength, height, climbProof, guestOnly }) => ({
@@ -230,10 +296,6 @@ export function openZooTools(
     settings.material = Number(material.value);
   });
 
-  const overlayButton = actionButton('Habitat overlay', () => {
-    overlay.enabled = !overlay.enabled;
-    updateOverlay();
-  });
   const legend = element(
     'p',
     'ui-help',
@@ -246,13 +308,7 @@ export function openZooTools(
   const escapeWarning = element('p', 'purchase-note purchase-warning');
   escapeWarning.setAttribute('role', 'status');
   escapeWarning.hidden = true;
-  const buyAnimal = actionButton('Buy animal', () => ctx.openWindow('buy-animal'));
-  buyAnimal.classList.add('build-action', 'build-primary');
-  buyAnimal.prepend(icon('bag', 16));
-  const exhibitActions = element('div', 'zoo-actions');
-  exhibitActions.append(buyAnimal, overlayButton);
   pane.append(
-    exhibitActions,
     legend,
     element('h3', 'zoo-heading', 'Exhibits'),
     exhibitNote,

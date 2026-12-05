@@ -20,6 +20,7 @@ import {
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, gauge, iconButton, setText, statRow } from '../dom';
+import { icon } from '../icons';
 import { SampleSeries, drawChart, formatMoney } from '../format';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
@@ -118,14 +119,27 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   const excitement = gauge('Excitement');
   const intensity = gauge('Intensity');
   const nausea = gauge('Nausea');
-  const statusButtons = element('div', 'button-row');
+  const statusBar = element('div', 'ride-control-strip');
+  const statusButtons = element('div', 'ride-stoplight');
+  statusButtons.setAttribute('role', 'group');
+  statusButtons.setAttribute('aria-label', 'Ride status');
   const setStatus = (value: 'open' | 'close' | 'test') => () =>
     ctx.actions.setRideStatus(rideId, value);
-  statusButtons.append(
-    button('Open', setStatus('open'), 'ui-button'),
-    button('Close', setStatus('close'), 'ui-button'),
-    button('Test', setStatus('test'), 'ui-button'),
-  );
+  const makeLight = (
+    light: 'close' | 'test' | 'open',
+    label: string,
+    hint: string,
+  ): HTMLButtonElement => {
+    const b = button('', setStatus(light), 'stoplight-lamp');
+    b.dataset.light = light;
+    b.setAttribute('aria-label', label);
+    b.title = hint;
+    return b;
+  };
+  const closeLight = makeLight('close', 'Close', 'Close ride');
+  const testLight = makeLight('test', 'Test', 'Test ride');
+  const openLight = makeLight('open', 'Open', 'Open ride');
+  statusButtons.append(closeLight, testLight, openLight);
   const demolish = iconButton(
     'demolish',
     'Demolish ride',
@@ -133,20 +147,45 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       if (window.confirm(`Demolish ${rideName}? Refund: ${formatMoney(refund)}`))
         ctx.actions.demolishRide(rideId);
     },
-    'ui-button danger',
-    'Demolish',
+    'ui-button compact-icon-btn danger',
+    undefined,
+    16,
   );
+  statusBar.append(statusButtons, status, demolish);
   const turnStall = element('div', 'button-row');
-  turnStall.append(
-    button('Turn stall', () => ctx.actions.placeRidePart(rideId, 'entrance'), 'ui-button'),
+  const turnStallBtn = button(
+    'Turn stall',
+    () => ctx.actions.placeRidePart(rideId, 'entrance'),
+    'ui-button build-action',
   );
+  turnStallBtn.prepend(icon('rotateRight', 16));
+  turnStall.append(turnStallBtn);
   const partButtons = element('div', 'button-row');
-  partButtons.append(
-    button('Place entrance', () => ctx.actions.placeRidePart(rideId, 'entrance'), 'ui-button'),
-    button('Place exit', () => ctx.actions.placeRidePart(rideId, 'exit'), 'ui-button'),
+  const placeEntrance = button(
+    'Place entrance',
+    () => ctx.actions.placeRidePart(rideId, 'entrance'),
+    'ui-button build-action',
   );
-  const buildTrack = button('Edit track', () => ctx.actions.editTrack(rideId), 'ui-button');
-  const editMaze = button('Edit maze', () => ctx.actions.editMaze(rideId), 'ui-button');
+  placeEntrance.prepend(icon('entrance', 16));
+  const placeExit = button(
+    'Place exit',
+    () => ctx.actions.placeRidePart(rideId, 'exit'),
+    'ui-button build-action',
+  );
+  placeExit.prepend(icon('exit', 16));
+  partButtons.append(placeEntrance, placeExit);
+  const buildTrack = button(
+    'Edit track',
+    () => ctx.actions.editTrack(rideId),
+    'ui-button build-action',
+  );
+  buildTrack.prepend(icon('build', 16));
+  const editMaze = button(
+    'Edit maze',
+    () => ctx.actions.editMaze(rideId),
+    'ui-button build-action',
+  );
+  editMaze.prepend(icon('build', 16));
   /** Set by Save design; the next `update` exports the circuit from its current snapshot. */
   let saveDesignRequested = false;
   const designStatus = element('span', 'ui-help');
@@ -156,13 +195,15 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     () => {
       saveDesignRequested = true;
     },
-    'ui-button',
+    'ui-button build-action',
   );
+  saveDesignButton.prepend(icon('saveLoad', 16));
   const editFromPiece = button(
     'Edit from this piece',
     () => ctx.actions.editTrack(rideId, ctx.clickedTrackPiece(rideId)),
-    'ui-button',
+    'ui-button build-action',
   );
+  editFromPiece.prepend(icon('coaster', 16));
   editFromPiece.title = 'Open construction with the track piece you clicked selected';
   const mainFacts = {
     queue: statRow('Queue'),
@@ -328,8 +369,10 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   const callMechanic = button(
     'Call Mechanic',
     () => ctx.actions.command({ type: 'callRideMechanic', rideId }),
-    'ui-button',
+    'ui-button build-action',
   );
+  callMechanic.prepend(icon('mechanic', 16));
+  callMechanic.title = 'Call the nearest mechanic to inspect or repair this ride';
   const callMechanicRow = element('div', 'button-row call-mechanic-row');
   callMechanicRow.append(callMechanic);
   const maintenanceFeedback = element('p', 'ui-help');
@@ -407,13 +450,13 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   towerHeightNote.hidden = true;
 
   if (created) {
+    const rideTools = element('div', 'button-row ride-tools-row');
+    rideTools.append(buildTrack, editMaze, saveDesignButton, editFromPiece);
     p('main').append(
       viewport.root,
-      status,
+      statusBar,
       towerHeightRow,
       towerHeightNote,
-      statusButtons,
-      demolish,
       excitement.row,
       intensity.row,
       nausea.row,
@@ -425,11 +468,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       checklist,
       partButtons,
       turnStall,
-      buildTrack,
-      editMaze,
-      saveDesignButton,
+      rideTools,
       designStatus,
-      editFromPiece,
       preview,
     );
     p('vehicle').append(
@@ -550,6 +590,21 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
         });
       }
       setText(status, `${RIDE_STATE_NAMES[state] ?? ''}`);
+      status.dataset.state =
+        state === RideState.Open
+          ? 'open'
+          : state === RideState.Testing
+            ? 'testing'
+            : state === RideState.Broken
+              ? 'broken'
+              : 'closed';
+      closeLight.classList.toggle(
+        'is-active',
+        state === RideState.Closed || state === RideState.Broken,
+      );
+      testLight.classList.toggle('is-active', state === RideState.Testing);
+      openLight.classList.toggle('is-active', state === RideState.Open);
+      testLight.hidden = serviceRide;
       excitement.set(
         info[o + RideInfo.Excitement] / 1000,
         tested ? (info[o + RideInfo.Excitement] / 100).toFixed(2) : 'not tested',

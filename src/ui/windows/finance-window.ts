@@ -7,6 +7,7 @@ import { LOAN_STEP_CENTS } from '../../sim/economy/finance';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, setText, statRow } from '../dom';
 import { formatMoney, formatWholeMoney } from '../format';
+import { icon } from '../icons';
 import { historyMonths, monthlyChart } from '../monthly-chart';
 import { financeOutlook, outlookMessage } from '../finance-outlook';
 import type { TabSpec } from '../window-manager';
@@ -105,14 +106,16 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
         type: 'economy',
         action: { type: 'borrow', cents: LOAN_STEP_CENTS },
       }),
-    'ui-button',
+    'ui-button build-action',
   );
+  borrowButton.prepend(icon('plus', 16));
   const repayButton = button(
     'Repay $1,000',
     () =>
       ctx.actions.command({ type: 'economy', action: { type: 'repay', cents: LOAN_STEP_CENTS } }),
-    'ui-button',
+    'ui-button build-action',
   );
+  repayButton.prepend(icon('minus', 16));
   loanRow.append(borrowButton, repayButton);
   const table = element('table', 'ledger-table');
   const head = element('tr');

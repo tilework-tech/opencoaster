@@ -1256,6 +1256,487 @@ function cloud(a: Art, weather: 'cloud' | 'rain' | 'storm'): void {
     );
 }
 
+function handyman(a: Art): void {
+  a.stroke(
+    [
+      [17, 3],
+      [9, 13],
+    ],
+    c.timber,
+    2,
+  );
+  a.shape(
+    [
+      [5, 13],
+      [13, 12],
+      [15, 15],
+      [11, 21],
+      [3, 19],
+    ],
+    c.brass[2],
+  );
+  a.fill(
+    [
+      [6, 14],
+      [12, 14],
+      [10, 20],
+      [4, 18],
+    ],
+    c.brass[3],
+  );
+  a.line(
+    [
+      [7, 13],
+      [13, 14],
+    ],
+    c.cobalt[3],
+    2,
+  );
+  a.line(
+    [
+      [5, 18],
+      [7, 15],
+    ],
+    c.brass[4],
+  );
+  a.line(
+    [
+      [8, 19],
+      [10, 16],
+    ],
+    c.bronze[2],
+  );
+}
+
+function mechanic(a: Art): void {
+  a.stroke(
+    [
+      [5, 18],
+      [14, 9],
+    ],
+    c.steel,
+    3,
+  );
+  a.oval(16, 7, 5, 5, c.steel);
+  a.shape(
+    [
+      [16, 4],
+      [21, 3],
+      [21, 7],
+      [17, 8],
+    ],
+    TRANSPARENT,
+  );
+  a.line(
+    [
+      [15, 4],
+      [17, 8],
+      [20, 7],
+    ],
+    ink,
+  );
+  a.oval(6, 18, 3, 3, c.steel);
+  a.rect(5, 17, 2, 2, c.cobalt[2]);
+}
+
+function security(a: Art): void {
+  a.shape(
+    [
+      [4, 4],
+      [12, 2],
+      [20, 4],
+      [19, 13],
+      [12, 21],
+      [5, 13],
+    ],
+    c.cobalt[2],
+  );
+  a.fill(
+    [
+      [6, 5],
+      [12, 4],
+      [18, 5],
+      [17, 12],
+      [12, 19],
+      [7, 12],
+    ],
+    c.brass[3],
+  );
+  a.line(
+    [
+      [6, 6],
+      [12, 4],
+      [17, 6],
+    ],
+    c.brass[4],
+  );
+  a.rect(11, 7, 2, 7, c.cobalt[2]);
+  a.rect(9, 9, 6, 2, c.cobalt[2]);
+  a.pixel(11, 9, c.brass[4]);
+}
+
+function entertainer(a: Art): void {
+  a.shape(
+    [
+      [3, 15],
+      [5, 6],
+      [11, 10],
+      [12, 3],
+      [14, 10],
+      [19, 6],
+      [21, 15],
+      [18, 19],
+      [6, 19],
+    ],
+    c.scarlet[3],
+  );
+  a.fill(
+    [
+      [12, 4],
+      [14, 11],
+      [19, 7],
+      [20, 15],
+      [12, 15],
+    ],
+    c.cobalt[3],
+  );
+  a.plate(5, 16, 14, 3, c.brass);
+  a.oval(4, 6, 2, 2, c.brass);
+  a.oval(12, 3, 2, 2, c.brass);
+  a.oval(20, 6, 2, 2, c.brass);
+}
+
+function zookeeper(a: Art): void {
+  a.shape(
+    [
+      [5, 13],
+      [7, 6],
+      [12, 4],
+      [17, 6],
+      [19, 13],
+    ],
+    c.cream[2],
+  );
+  a.fill(
+    [
+      [7, 12],
+      [8, 7],
+      [12, 5],
+      [16, 7],
+      [17, 12],
+    ],
+    c.cream[3],
+  );
+  a.line(
+    [
+      [8, 7],
+      [12, 5],
+      [15, 6],
+    ],
+    c.cream[4],
+  );
+  a.plate(3, 13, 18, 3, c.timber);
+  a.rect(6, 11, 12, 2, c.green[2]);
+  a.oval(12, 10, 3, 2, c.foliage);
+}
+
+function barrier(a: Art): void {
+  a.plate(3, 6, 4, 14, c.bark);
+  a.plate(10, 5, 4, 15, c.bark);
+  a.plate(17, 6, 4, 14, c.bark);
+  a.plate(2, 9, 20, 3, c.timber);
+  a.plate(2, 15, 20, 3, c.timber);
+  a.line(
+    [
+      [3, 9],
+      [20, 9],
+    ],
+    c.timber[4],
+  );
+}
+
+function zooGate(a: Art): void {
+  a.plate(3, 6, 3, 15, c.bark);
+  a.plate(18, 6, 3, 15, c.bark);
+  a.plate(2, 4, 20, 3, c.timber);
+  a.plate(6, 9, 12, 10, c.steel);
+  a.rect(8, 10, 2, 8, c.steel[1]);
+  a.rect(12, 10, 2, 8, c.steel[1]);
+  a.rect(15, 13, 2, 2, c.brass[4]);
+}
+
+function biomeBrush(a: Art): void {
+  a.stroke(
+    [
+      [18, 4],
+      [11, 11],
+    ],
+    c.bark,
+    3,
+  );
+  a.plate(8, 10, 5, 4, c.steel);
+  a.shape(
+    [
+      [8, 13],
+      [12, 14],
+      [9, 20],
+      [3, 20],
+      [4, 15],
+    ],
+    c.foliage[3],
+  );
+  a.line(
+    [
+      [5, 16],
+      [8, 15],
+      [7, 19],
+    ],
+    c.foliage[4],
+  );
+  a.rect(13, 18, 6, 3, c.brass[3]);
+  a.line(
+    [
+      [13, 18],
+      [18, 18],
+    ],
+    c.foliage[3],
+  );
+}
+
+function habitatOverlay(a: Art): void {
+  a.shape(
+    [
+      [12, 3],
+      [21, 10],
+      [12, 17],
+      [3, 10],
+    ],
+    c.foliage[3],
+  );
+  a.fill(
+    [
+      [12, 4],
+      [19, 10],
+      [12, 10],
+    ],
+    c.brass[3],
+  );
+  a.fill(
+    [
+      [12, 10],
+      [19, 10],
+      [12, 16],
+    ],
+    c.scarlet[3],
+  );
+  a.line(
+    [
+      [7, 7],
+      [16, 13],
+    ],
+    ink,
+  );
+  a.line(
+    [
+      [16, 7],
+      [7, 13],
+    ],
+    ink,
+  );
+  a.line(
+    [
+      [4, 15],
+      [12, 21],
+      [20, 15],
+    ],
+    c.cobalt[3],
+    2,
+  );
+}
+
+function rename(a: Art): void {
+  a.plate(3, 15, 18, 5, c.cream);
+  a.rect(5, 17, 8, 1, c.steel[1]);
+  a.shape(
+    [
+      [16, 3],
+      [20, 7],
+      [11, 16],
+      [6, 17],
+      [7, 12],
+    ],
+    c.brass[3],
+  );
+  a.line(
+    [
+      [8, 12],
+      [16, 4],
+    ],
+    c.brass[4],
+  );
+  a.shape(
+    [
+      [16, 3],
+      [20, 7],
+      [18, 9],
+      [14, 5],
+    ],
+    c.rose[3],
+  );
+  a.pixel(7, 16, ink);
+}
+
+function patrol(a: Art): void {
+  a.shape(
+    [
+      [12, 5],
+      [21, 12],
+      [12, 19],
+      [3, 12],
+    ],
+    c.cobalt[3],
+  );
+  a.fill(
+    [
+      [12, 6],
+      [16, 9],
+      [12, 12],
+      [8, 9],
+    ],
+    c.linen[4],
+  );
+  a.fill(
+    [
+      [12, 12],
+      [16, 15],
+      [12, 18],
+      [8, 15],
+    ],
+    c.linen[4],
+  );
+  a.stroke(
+    [
+      [12, 4],
+      [12, 12],
+    ],
+    c.timber,
+  );
+  a.shape(
+    [
+      [12, 3],
+      [19, 5],
+      [12, 8],
+    ],
+    c.scarlet[3],
+  );
+}
+
+function flatten(a: Art): void {
+  a.shape(
+    [
+      [3, 15],
+      [12, 10],
+      [21, 15],
+      [12, 20],
+    ],
+    c.foliage[3],
+  );
+  a.plate(4, 6, 16, 4, c.brass);
+  a.rect(10, 7, 4, 2, c.glass[4]);
+  a.line(
+    [
+      [12, 11],
+      [12, 14],
+    ],
+    c.scarlet[3],
+    2,
+  );
+}
+
+function smooth(a: Art): void {
+  a.shape(
+    [
+      [2, 17],
+      [6, 11],
+      [12, 9],
+      [18, 11],
+      [22, 17],
+      [22, 20],
+      [2, 20],
+    ],
+    c.foliage[2],
+  );
+  a.line(
+    [
+      [3, 16],
+      [7, 11],
+      [12, 9],
+      [17, 11],
+      [21, 16],
+    ],
+    c.foliage[4],
+    2,
+  );
+  a.stroke(
+    [
+      [5, 6],
+      [12, 4],
+      [19, 6],
+    ],
+    c.glass,
+  );
+}
+
+function pickup(a: Art): void {
+  a.stroke(
+    [
+      [11, 3],
+      [11, 9],
+    ],
+    c.steel,
+    2,
+  );
+  a.shape(
+    [
+      [5, 9],
+      [17, 9],
+      [19, 15],
+      [15, 20],
+      [14, 14],
+      [9, 14],
+      [8, 20],
+      [4, 15],
+    ],
+    c.brass[3],
+  );
+  a.line(
+    [
+      [6, 10],
+      [16, 10],
+    ],
+    c.brass[4],
+  );
+  a.oval(12, 17, 3, 3, c.scarlet);
+}
+
+function help(a: Art): void {
+  a.oval(12, 12, 9, 9, c.cobalt);
+  a.line(
+    [
+      [9, 8],
+      [11, 6],
+      [14, 6],
+      [15, 8],
+      [14, 10],
+      [12, 12],
+      [12, 14],
+    ],
+    c.cream[4],
+    2,
+  );
+  a.rect(11, 16, 2, 2, c.cream[4]);
+}
+
 export const toolDrawings = {
   flower,
   shelter,
@@ -1282,6 +1763,21 @@ export const toolDrawings = {
   sound: speaker,
   info,
   locate,
+  handyman,
+  mechanic,
+  security,
+  entertainer,
+  zookeeper,
+  barrier,
+  zooGate,
+  biomeBrush,
+  habitatOverlay,
+  rename,
+  patrol,
+  flatten,
+  smooth,
+  pickup,
+  help,
   next: (a) => arrow(a, false),
   prev: (a) => arrow(a, false),
   raise: (a) => arrow(a, true),
