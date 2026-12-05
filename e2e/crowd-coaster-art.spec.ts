@@ -147,13 +147,10 @@ for (const renderer of ['WebGL2', 'Canvas2D'] as const) {
         } as typeof HTMLCanvasElement.prototype.getContext;
       });
     }
-    const trainAtlas = page.waitForResponse(
-      (res) => /\/coaster-wood-\d+\.png$/.test(res.url()) && res.ok(),
-    );
     await page.goto('/');
     await page.getByRole('button', { name: 'Sandbox', exact: true }).click();
     const toolbar = page.locator('.game-toolbar');
-    await expect(page.locator('.hud')).toContainText(renderer);
+    await expect(page.locator('.hud')).toContainText(renderer, { timeout: 30_000 });
     await toolbar.getByRole('button', { name: 'Pause', exact: true }).click();
     await toolbar.getByRole('button', { name: 'Game options', exact: true }).click();
     await page.getByRole('button', { name: 'Save, load and quit…' }).click();
@@ -179,8 +176,13 @@ for (const renderer of ['WebGL2', 'Canvas2D'] as const) {
       await page.screenshot({ path, clip: { x: 100, y: 128, width: 1080, height: 560 } });
       await info.attach(name, { path, contentType: 'image/png' });
     };
+    const categoryLoaded = (category: string) =>
+      page.evaluate(async (name) => {
+        const { spritePages } = await import('/src/render/sprite-pages.ts');
+        return spritePages.isLoaded(name);
+      }, category);
     await focus(page, { ...scene.crowd, z: scene.crowd.z + 30 }, 4.15, 0, scene.size);
-    await page.waitForTimeout(700);
+    await expect.poll(() => categoryLoaded('people'), { timeout: 30_000 }).toBe(true);
     await capture('crowd');
     // The paused import has no derived vehicle-track cache until its first live tick.
     // Show exactly the car rows the simulation published before the save for matched captures.
@@ -194,7 +196,7 @@ for (const renderer of ['WebGL2', 'Canvas2D'] as const) {
       snapshot.cars.count = rows.length / 4;
     }, scene.carRows);
     await focus(page, scene.train, 3.65, 2, scene.size);
-    await trainAtlas;
+    await expect.poll(() => categoryLoaded('coaster-wood'), { timeout: 30_000 }).toBe(true);
     await page.waitForTimeout(700);
     await capture('coaster');
     await toolbar.getByRole('button', { name: 'Resume', exact: true }).click();
@@ -204,12 +206,13 @@ for (const renderer of ['WebGL2', 'Canvas2D'] as const) {
           (firstFrame) => {
             const snapshot = (
               window as unknown as {
-                __snapshot?: { tick: number; cars: { count: number; data: Int32Array } };
+                __sim?: { latest?: { tick: number; cars: { count: number; data: Int32Array } } };
               }
-            ).__snapshot;
+            ).__sim?.latest;
             return Boolean(
               snapshot &&
               snapshot.tick > firstFrame.tick &&
+              snapshot.cars.data.length > 0 &&
               snapshot.cars.count > 0 &&
               snapshot.cars.data
                 .subarray(0, snapshot.cars.count * 4)
