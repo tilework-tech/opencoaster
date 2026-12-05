@@ -176,4 +176,72 @@ describe('coaster-pov-models', () => {
     const map2 = extractMapData(world.map);
     expect(povWorldModels.staticPropsFingerprint(map2, snapshot)).not.toBe(fp1);
   });
+
+  it('breaks the grid in tree groves with organic jitter, companion understory, and path clearance', () => {
+    const buildWithTrees = (coords: Array<[number, number]>, pathY?: number) => {
+      const sim = new Simulation({ seed: 41, width: 32, height: 32 });
+      const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+        sim.enqueue(cmd);
+        sim.applyPendingCommands();
+      };
+      sim.world.map.fillFlat(4);
+      sim.world.map.waterLevel.fill(0);
+      sim.world.map.ownership.fill(OWNED);
+      sim.world.economy.cash = 1_000_000;
+      if (pathY !== undefined) {
+        for (let x = 4; x <= 26; x++) {
+          run({ type: 'placePath', x, y: pathY, z: 4 });
+        }
+      }
+      for (const [x, y] of coords) {
+        run({ type: 'placeScenery', x, y, item: SceneryItem.Conifer, rotation: 0 });
+      }
+      const map = extractMapData(sim.world.map);
+      const snapshot = createSnapshot({
+        guests: 16,
+        staff: 4,
+        vehicles: 8,
+        litter: 8,
+        mapTiles: map.width * map.height,
+      });
+      writeSnapshot(sim.world, snapshot);
+      return povWorldModels.buildStaticPropsMesh(map, snapshot);
+    };
+
+    // 4 widely isolated trees (no grove companions) vs 4 grove trees (2-tile spacing, triggers companion trees!)
+    const loneMesh = buildWithTrees([
+      [6, 6],
+      [16, 6],
+      [6, 16],
+      [16, 16],
+    ]);
+    const groveMesh = buildWithTrees([
+      [10, 10],
+      [12, 10],
+      [10, 12],
+      [12, 12],
+    ]);
+    expect(groveMesh.vertexCount).toBeGreaterThan(loneMesh.vertexCount * 1.6);
+
+    // Grove adjacent to a footpath at y = 13 must keep all tree trunk bases clear of the path tile [13..14)
+    const pathBorderMesh = buildWithTrees(
+      [
+        [10, 10],
+        [12, 10],
+        [10, 12],
+        [12, 12],
+      ],
+      13,
+    );
+    const groundY = 4 * 0.25;
+    for (let v = 0; v < pathBorderMesh.vertexCount; v++) {
+      const o = v * LIT_VERTEX_STRIDE;
+      const py = pathBorderMesh.vertices[o + 1]!;
+      const pz = pathBorderMesh.vertices[o + 2]!;
+      // Check trunk bases near ground level never sit inside the footpath tile strip [13.05, 13.95]
+      if (py < groundY + 0.15) {
+        expect(pz < 13.05 || pz > 13.95).toBe(true);
+      }
+    }
+  });
 });
