@@ -386,7 +386,7 @@ function webglPlacements(
   test.appendRideMarkers!(snapshot, ...args);
   (renderer as unknown as { rideCells: RideCellScene }).rideCells.build(snapshot, map, rotation);
   test.appendRides!(snapshot, ...args);
-  test.appendGuests!(snapshot.guests, snapshot.tick, ...args);
+  test.appendGuests!(snapshot, ...args);
   test.appendStaff!(snapshot.staff, snapshot.tick, ...args);
   test.appendVariantLayer!(
     snapshot.litter,

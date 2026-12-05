@@ -2,6 +2,8 @@ import {
   CHAIN_FRAMES as RENDER_CHAIN_FRAMES,
   TRACK_ARTS,
   artPieces,
+  carSpriteKey,
+  suspendedRiderKey,
 } from '../../../../src/render/coaster-art';
 import { rotateOffset } from '../../../../src/render/projection';
 import { renderWorldMesh as renderMesh, TRANSPARENT } from '../../raster';
@@ -9,7 +11,7 @@ import { clipMesh, rotateMesh, translateMesh } from '../../mesh';
 import { isVerticalPiece } from '../../../../src/sim/track/piece-rules';
 import type { Mesh } from '../../mesh';
 import type { SpriteDef } from '../../output';
-import { CAR_BANK_NAMES, CAR_HEADINGS, CAR_PITCH_NAMES } from './cars';
+import { CAR_BANK_NAMES, CAR_HEADINGS, CAR_PITCH_NAMES, suspendedRiderMesh } from './cars';
 import { TRACK_LOOKS } from './families';
 import { COASTER_MODELS } from './family-models';
 import { CHAIN_FRAMES, trackPieceMesh, variantsOf } from './track';
@@ -92,16 +94,37 @@ export function coasterSprites(): SpriteDef[] {
         footprint: ONE_TILE,
       });
     }
-    CAR_PITCH_NAMES.forEach((pitchName, pitchIndex) =>
-      CAR_BANK_NAMES.forEach((bankName, bank) => {
+    CAR_PITCH_NAMES.forEach((_, pitchIndex) =>
+      CAR_BANK_NAMES.forEach((_, bank) => {
         for (let heading = 0; heading < CAR_HEADINGS; heading++)
-          out.push({
-            key: `rides/coaster/${family}/vehicles/car/${pitchName}/${bankName}/heading-${heading}`,
-            frames: [renderMesh(car(heading, pitchIndex - 3, bank))],
-            footprint: ONE_TILE,
-          });
+          for (const trailing of family === 'quarry' ? [false, true] : [false]) {
+            const pitch = pitchIndex - 3;
+            out.push({
+              key: carSpriteKey(family, heading, pitch, bank, 0, 0, trailing),
+              frames: [renderMesh(car(heading, pitch, bank, trailing))],
+              footprint: ONE_TILE,
+            });
+          }
       }),
     );
   }
   return out;
+}
+
+/** Riders use small shared banks of frames, independent of the family and passenger count. */
+export function suspendedRiderSprites(): SpriteDef[] {
+  return CAR_PITCH_NAMES.flatMap((_, pitchIndex) =>
+    CAR_BANK_NAMES.flatMap((_, bank) =>
+      (bank === 0 ? [false] : [false, true]).map((swinging) => {
+        const pitch = pitchIndex - 3;
+        return {
+          key: suspendedRiderKey(0, pitch, bank, swinging).split('#')[0],
+          frames: Array.from({ length: CAR_HEADINGS }, (_, heading) =>
+            renderMesh(suspendedRiderMesh(heading, pitch, bank, swinging)),
+          ),
+          footprint: ONE_TILE,
+        };
+      }),
+    ),
+  );
 }

@@ -41,6 +41,13 @@ describe('car poses', () => {
     expect(decodeCarPose(snapshot.cars.data[3])).toMatchObject({ rideId: 3, heading: 0, pitch: 0 });
   });
 
+  it('marks each car after the locomotive as trailing', () => {
+    const { snapshot } = poses(line(256, 0, 0), 3, 1200 * 256);
+    expect([0, 1, 2].map((car) => decodeCarPose(snapshot.cars.data[car * 4 + 3]).trailing)).toEqual(
+      [false, true, true],
+    );
+  });
+
   it('distributes boarded riders across boat car poses', () => {
     const track = line(256, 0, 0);
     const world = new World({ seed: 1, width: 16, height: 16, maxGuests: 4 });

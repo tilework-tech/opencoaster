@@ -13,6 +13,7 @@ import { trackArtByFamily, trackArtByRide } from './ride-modules';
 import type { TrackRideArt } from './ride-modules/types';
 import { rotateDirection, rotateOffset } from './projection';
 import type { Rotation } from './projection';
+import type { CarPose } from '../worker/car-poses';
 
 /** Art families of the track rides; each has its own track, supports and cars. */
 export type CoasterFamily = (typeof COASTERS)[number]['family'];
@@ -28,6 +29,65 @@ export const TICKS_PER_CHAIN_FRAME = 4;
 
 const PITCH_NAMES = ['down90', 'down60', 'down25', 'flat', 'up25', 'up60', 'up90'] as const;
 const BANK_NAMES = ['level', 'left', 'right', 'inverted'] as const;
+/** Tilt of each baked car pose, in degrees. */
+export const CAR_PITCH_DEGREES = [-90, -63.4, -26.6, 0, 26.6, 63.4, 90] as const;
+export const CAR_BANK_DEGREES = [0, -55, 55, 180] as const;
+export const SWING_PIVOT = 0.26;
+
+export interface SuspendedCabin {
+  length: number;
+  width: number;
+  rows: number;
+  swinging?: true;
+}
+
+export const SUSPENDED_CABINS: ReadonlyMap<string, SuspendedCabin> = new Map([
+  ['night-talon', { length: 0.2, width: 0.25, rows: 2 }],
+  ['canopy-swing', { length: 0.22, width: 0.22, rows: 2, swinging: true }],
+  ['lantern-gliders', { length: 0.17, width: 0.18, rows: 1, swinging: true }],
+  ['crosswind', { length: 0.18, width: 0.24, rows: 2 }],
+  ['kite-switchback', { length: 0.16, width: 0.18, rows: 1 }],
+  ['rail-pulse', { length: 0.2, width: 0.22, rows: 2 }],
+]);
+
+export function carBankDegrees(bank: number, swinging: boolean): number {
+  return CAR_BANK_DEGREES[bank] * (swinging ? 32 / 55 : 1);
+}
+
+export function suspendedRiderKey(
+  heading: number,
+  pitch: number,
+  bank: number,
+  swinging: boolean,
+): string {
+  const sway = swinging && bank !== 0 ? '-swing' : '';
+  return `people/rider-hanging${sway}/${PITCH_NAMES[pitch + 3]}/${BANK_NAMES[bank]}#${heading}`;
+}
+
+/** Rider seat anchor in the same world pose as the car, including the raised swing pivot. */
+export function suspendedSeatOffset(
+  cabin: SuspendedCabin,
+  pose: CarPose,
+  seat: number,
+): [number, number, number] {
+  const x = -cabin.length / 2 + (cabin.length * (seat >>> 1)) / cabin.rows + 0.039;
+  const y = (seat & 1 ? 1 : -1) * cabin.width * 0.24;
+  const pivot = cabin.swinging ? SWING_PIVOT : 0;
+  const roll = (-carBankDegrees(pose.bank, Boolean(cabin.swinging)) * Math.PI) / 180;
+  const pitch = (CAR_PITCH_DEGREES[pose.pitch + 3] * Math.PI) / 180;
+  const heading = (pose.heading * Math.PI) / 4;
+  const seatZ = 0.072 - pivot;
+  const rolledY = y * Math.cos(roll) - seatZ * Math.sin(roll);
+  const rolledZ = y * Math.sin(roll) + seatZ * Math.cos(roll) + pivot;
+  const pitchedX = x * Math.cos(pitch) - rolledZ * Math.sin(pitch);
+  const pitchedZ = x * Math.sin(pitch) + rolledZ * Math.cos(pitch);
+  return [
+    (pitchedX * Math.cos(heading) - rolledY * Math.sin(heading)) * TILE_UNITS,
+    (pitchedX * Math.sin(heading) + rolledY * Math.cos(heading)) * TILE_UNITS,
+    pitchedZ * TILE_UNITS,
+  ];
+}
+
 export const CAR_PITCH_NAMES = PITCH_NAMES;
 export const CAR_BANK_NAMES = BANK_NAMES;
 
@@ -150,8 +210,18 @@ export function carSpriteKey(
   bank: number,
   rotation: number,
   passengers = 0,
+  trailing = false,
 ): string {
-  return rideCarKey(trackArtByFamily.get(family)!, heading, pitch, bank, rotation, passengers);
+  return rideCarKey(
+    trackArtByFamily.get(family)!,
+    heading,
+    pitch,
+    bank,
+    rotation,
+    passengers,
+    0,
+    trailing,
+  );
 }
 
 export function rideCarKey(
@@ -162,6 +232,7 @@ export function rideCarKey(
   rotation: number,
   passengers = 0,
   variant = 0,
+  trailing = false,
 ): string {
   const view = rotateDirection(heading >>> 1, normalizeRotation(rotation)) * 2 + (heading & 1);
   if (art.carFrames === 'heading') {
@@ -171,7 +242,7 @@ export function rideCarKey(
   const pitchName = PITCH_NAMES[pitch + 3];
   if (art.carFrames === 'passengers')
     return `${art.car}/${pitchName}/heading-${view}/passengers-${Math.min(7, passengers)}`;
-  return `${art.car}/${pitchName}/${BANK_NAMES[bank]}/heading-${view}`;
+  return `${art.car}/${pitchName}/${BANK_NAMES[bank]}/heading-${view}${art.family === 'quarry' && trailing ? '/trailing' : ''}`;
 }
 
 function normalizeRotation(rotation: number): Rotation {

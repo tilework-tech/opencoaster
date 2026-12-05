@@ -49,7 +49,7 @@ export const DISTRICT_ART: readonly TrackRideArt[] = DISTRICT_RIDES.map(
     track: `track/${family}`,
     car: `vehicles/${family}/car`,
     carFrames: 'heading',
-    seatedRiders: false,
+    seatedRiders: family === 'spiral-creek-dinghies',
     variants: style === 'dock' ? 6 : undefined,
     submerged: style === 'submarine',
     riderOnFoot: style === 'golf',

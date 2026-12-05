@@ -8,7 +8,7 @@ import { TILE_W, renderWorldMesh as renderMesh } from './raster';
 import { ramp } from './palette';
 import type { Sprite } from './raster';
 import { placeOnFootprint, rideCellContext, rideCellMesh } from './ride-cells';
-import { coasterSprites } from './models/coaster/sprites';
+import { coasterSprites, suspendedRiderSprites } from './models/coaster/sprites';
 import { PATH_STYLES, pathMesh, queueRailMesh } from './models/paths';
 import {
   pathSupportBaseMesh,
@@ -50,10 +50,11 @@ import {
   benchSitterMesh,
   carriedItemMesh,
   entertainerMesh,
+  guestPropMesh,
   personMesh,
   seatedRiderMesh,
 } from './models/people';
-import { peopleSpriteKey } from '../../src/render/people-art';
+import { BALLOON_RAMPS, HELD_PROP_STYLES, peopleSpriteKey } from '../../src/render/people-art';
 import { EntertainerCostume, StaffKind } from '../../src/sim/staff/staff-store';
 import { rideMesh as transportRideMesh } from './models/ride-model';
 import {
@@ -587,7 +588,45 @@ function peopleSprites(): SpriteDef[] {
       footprint: ONE_TILE,
     },
   ];
-  for (let kind = 0; kind < 4; kind++)
+  out.push(
+    ...suspendedRiderSprites(),
+    {
+      key: 'people/guest-shirt',
+      frames: Array.from({ length: 8 * 4 * 4 }, (_, index) =>
+        renderMesh(personMesh(index >>> 4, (index >>> 2) & 3, index & 3, false, true)),
+      ),
+      footprint: ONE_TILE,
+    },
+    {
+      key: 'people/carried/hat',
+      frames: Array.from({ length: 8 * 4 }, (_, index) =>
+        renderMesh(guestPropMesh('hat', index & 3, 0, index >>> 2)),
+      ),
+      footprint: ONE_TILE,
+    },
+    {
+      key: 'people/carried/umbrella',
+      frames: Array.from({ length: 16 }, (_, index) =>
+        renderMesh(guestPropMesh('umbrella', index >>> 2, index & 3)),
+      ),
+      footprint: ONE_TILE,
+    },
+    ...BALLOON_RAMPS.map((_, tint) => ({
+      key: `people/carried/balloon-${tint}`,
+      frames: Array.from({ length: 16 }, (_, index) =>
+        renderMesh(guestPropMesh('balloon', index >>> 2, index & 3, tint)),
+      ),
+      footprint: ONE_TILE,
+    })),
+    ...HELD_PROP_STYLES.map((prop) => ({
+      key: `people/carried/${prop}`,
+      frames: Array.from({ length: 32 }, (_, index) =>
+        renderMesh(guestPropMesh(prop, (index >>> 2) & 3, index & 3, 0, index >= 16)),
+      ),
+      footprint: ONE_TILE,
+    })),
+  );
+  for (let kind = StaffKind.Handyman; kind <= StaffKind.Zookeeper; kind++)
     for (let direction = 0; direction < 4; direction++)
       out.push({
         key: `people/staff/${kind}/direction-${direction}`,

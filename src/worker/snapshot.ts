@@ -82,6 +82,7 @@ export const RIDE_INFO_STRIDE = 61;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
 export const GUEST_DETAIL_STRIDE = 21;
+export const GUEST_INVENTORY_OFFSET = 19;
 /** Offset of the stable ride ID the guest is heading to, queueing for, or riding. */
 export const GUEST_TARGET_RIDE_OFFSET = 20;
 
@@ -807,7 +808,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     }
     out.guestDetails[o + 17] = guests.voucherKind[i];
     out.guestDetails[o + 18] = guests.voucherTarget[i];
-    out.guestDetails[o + 19] =
+    out.guestDetails[o + GUEST_INVENTORY_OFFSET] =
       carriedItems(world, i) |
       ((guests.consumableTicks[i] > 0 ? guests.consumableItem[i] : 0) << HELD_CONSUMABLE_SHIFT);
     out.guestDetails[o + GUEST_TARGET_RIDE_OFFSET] = guests.targetRide[i];

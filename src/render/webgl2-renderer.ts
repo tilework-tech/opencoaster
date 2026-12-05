@@ -12,10 +12,8 @@ import { TERRAIN_MATERIALS, terrainMaterial } from '../sim/map/styles';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import {
   SNAPSHOT_STRIDE,
-  guestRowHeading,
-  guestRowIdle,
-  guestRowSeated,
-  guestRowDrawnItems,
+  GUEST_DETAIL_STRIDE,
+  GUEST_INVENTORY_OFFSET,
   isRidingGuestRow,
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
@@ -79,7 +77,9 @@ import { SPRITE_TINT_SHADER } from './sprite-tint';
 import { PARK_FENCE, landOverlayTiles, parkBoundaryEdges } from './park-boundary';
 import { animalSprite } from './animal-art';
 import {
-  CARRIED_SPRITES,
+  RELEASED_BALLOON_SPRITE,
+  guestOverlaySprites,
+  guestSpriteName,
   forEachReleasedBalloon,
   staffRowSpriteKey,
   walkingFrame,
@@ -258,40 +258,7 @@ export function staffSpriteName(kind: number): string {
   return `people/staff-costumes#${(kind >= 0 && kind <= 3 ? kind : 0) * 4}`;
 }
 
-/** Animation frame for a guest: the walk cycle, or a slow weight shift while standing still. */
-export function guestFrame(tick: number, idle: boolean): number {
-  return idle ? 1 + 2 * ((tick >>> 5) & 1) : tick >>> 2;
-}
-
-/** Sprite index of a guest: `heading` is the world walking direction, shown as seen at `rotation`. */
-export function guestSpriteIndex(
-  tint: number,
-  heading: number,
-  frame: number,
-  rotation: Rotation = 0,
-): number {
-  const palette = ((tint % 8) + 8) % 8;
-  const direction =
-    Number.isInteger(heading) && heading >= 0 && heading < 4
-      ? rotateDirection(heading, rotation)
-      : 0;
-  const animationFrame = ((frame % 4) + 4) % 4;
-  return 40 + palette * 16 + direction * 4 + animationFrame;
-}
-
-/**
- * Atlas sprite of a guest row: the walking sheet, or the bench-sitting figure once the guest is on
- * its seat. A sitter faces `heading` (toward the path), shown as seen at `rotation`.
- */
-export function guestSpriteName(metadata: number, tick: number, rotation: Rotation = 0): string {
-  const tint = metadata & 0xff;
-  const heading = guestRowHeading(metadata);
-  if (guestRowSeated(metadata)) {
-    const direction = heading < 4 ? rotateDirection(heading, rotation) : 0;
-    return `people/guest-sit#${(tint % 8) * 4 + direction}`;
-  }
-  return `people/guest-walk#${guestSpriteIndex(tint, heading, guestFrame(tick, guestRowIdle(metadata)), rotation) - 40}`;
-}
+export { guestFrame, guestSpriteIndex, guestSpriteName } from './people-art';
 
 /** Object-ID image of one frame, drawn with the same instances and order as `draw`. */
 export interface ObjectIdCapture {
@@ -1268,7 +1235,7 @@ export class WebGL2Renderer implements Renderer {
       );
       this.appendStaff(snapshot.staff, snapshot.tick, map, camera, viewportWidth, viewportHeight);
       this.appendAnimals(snapshot, map, camera, viewportWidth, viewportHeight);
-      this.appendGuests(snapshot.guests, snapshot.tick, map, camera, viewportWidth, viewportHeight);
+      this.appendGuests(snapshot, map, camera, viewportWidth, viewportHeight);
       if (!idMode && snapshot.releasedBalloons?.count) {
         this.appendReleasedBalloons(snapshot, map, camera, viewportWidth, viewportHeight);
       }
@@ -3054,18 +3021,20 @@ export class WebGL2Renderer implements Renderer {
     }
   }
 
+  private readonly guestOverlays: string[] = [];
+
   private appendGuests(
-    layer: SnapshotLayer,
-    tick: number,
+    snapshot: Snapshot,
     map: MapData,
     camera: Camera,
     viewportWidth: number,
     viewportHeight: number,
   ): void {
-    const carriedReady = spritePages.resolve('people/carried') !== undefined;
+    const { guests: layer, tick, guestDetails } = snapshot;
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
       const metadata = layer.data[offset + 3];
       if (isRidingGuestRow(metadata) || i === this.heldGuestSlot) continue;
+      const inventory = guestDetails[i * GUEST_DETAIL_STRIDE + GUEST_INVENTORY_OFFSET] ?? 0;
       const depth = anchorKey(
         map,
         camera.rotation,
@@ -3076,7 +3045,7 @@ export class WebGL2Renderer implements Renderer {
       this.appendLayerSprite(
         layer,
         offset,
-        guestSpriteName(metadata, tick, camera.rotation),
+        guestSpriteName(metadata, tick, camera.rotation, inventory),
         map,
         camera,
         viewportWidth,
@@ -3086,13 +3055,18 @@ export class WebGL2Renderer implements Renderer {
         depth,
         PATH_SURFACE_Z,
       );
-      const drawn = carriedReady ? guestRowDrawnItems(metadata) : 0;
-      for (let item = 0; item < CARRIED_SPRITES.length; item++) {
-        if ((drawn & (1 << item)) === 0) continue;
+      for (const sprite of guestOverlaySprites(
+        metadata,
+        inventory,
+        tick,
+        camera.rotation,
+        this.guestOverlays,
+      )) {
+        if (!spritePages.resolve(sprite.split('#')[0])) continue;
         this.appendLayerSprite(
           layer,
           offset,
-          CARRIED_SPRITES[item],
+          sprite,
           map,
           camera,
           viewportWidth,
@@ -3139,7 +3113,7 @@ export class WebGL2Renderer implements Renderer {
           z,
           frame.width,
           frame.height,
-          CARRIED_SPRITES[0],
+          RELEASED_BALLOON_SPRITE,
           anchorKey(map, camera.rotation, x, y, z),
         );
       },
@@ -3592,7 +3566,10 @@ export class WebGL2Renderer implements Renderer {
           else if (sprite.startsWith('scenery/queue-tv/')) fallbackIndex = QUEUE_TV_FALLBACK;
           else if (sprite.includes('/park-entrance')) fallbackIndex = 31;
           else if (sprite.includes('/flower-bed')) fallbackIndex = 0;
-          else if (sprite.startsWith('people/guest-walk'))
+          else if (
+            sprite.startsWith('people/guest-walk') ||
+            sprite.startsWith('people/guest-shirt')
+          )
             fallbackIndex = 11 + Math.floor(frameIndex / 16);
           else if (sprite.startsWith('people/guest-sit'))
             fallbackIndex = 11 + Math.floor(frameIndex / 4);
