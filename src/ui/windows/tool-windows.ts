@@ -110,7 +110,7 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
   const { window: win, created } = ctx.windows.open({
     id: spec.id,
     title: spec.title,
-    kind: spec === HABITAT_FEATURES_WINDOW ? 'zoo' : spec === SCENERY_WINDOW ? 'build' : 'tool',
+    kind: spec === HABITAT_FEATURES_WINDOW || spec === SCENERY_WINDOW ? 'zoo' : 'tool',
     width: spec === SCENERY_WINDOW ? 392 : 300,
     tabs: spec.tabs.length > 1 ? spec.tabs : undefined,
     onTab: (id) => select(byId.get(id)),

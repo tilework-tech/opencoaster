@@ -31,10 +31,24 @@ export function priceControl(
     else commit(parsed);
   });
   root.append(
-    iconButton('minus', `Decrease ${label}`, () => commit(stepPrice(current, -1, max))),
+    iconButton(
+      'minus',
+      `Decrease ${label}`,
+      () => commit(stepPrice(current, -1, max)),
+      'ui-button icon-button stepper-btn',
+      undefined,
+      16,
+    ),
     element('span', 'price-symbol', '$'),
     input,
-    iconButton('plus', `Increase ${label}`, () => commit(stepPrice(current, 1, max))),
+    iconButton(
+      'plus',
+      `Increase ${label}`,
+      () => commit(stepPrice(current, 1, max)),
+      'ui-button icon-button stepper-btn',
+      undefined,
+      16,
+    ),
   );
   return {
     root,

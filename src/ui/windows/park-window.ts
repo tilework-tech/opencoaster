@@ -103,20 +103,26 @@ export function openParkWindow(ctx: UiContext): WindowController {
   let awardsKey = '';
 
   if (created) {
-    win.pane('entrance').append(
-      entrance.guests.row,
-      entrance.rides.row,
-      entrance.value.row,
-      button('Land rights', () => ctx.openWindow('land-rights'), 'ui-button'),
-      button(
-        'Marketing campaigns',
-        () => {
-          ctx.openWindow('finance');
-          ctx.windows.get('finance')?.showTab('marketing');
-        },
-        'ui-button',
-      ),
+    const quickActions = element('div', 'button-row park-quick-actions');
+    const rightsBtn = button(
+      'Land rights',
+      () => ctx.openWindow('land-rights'),
+      'ui-button build-action',
     );
+    rightsBtn.prepend(icon('land', 16));
+    const marketingBtn = button(
+      'Marketing campaigns',
+      () => {
+        ctx.openWindow('finance');
+        ctx.windows.get('finance')?.showTab('marketing');
+      },
+      'ui-button build-action',
+    );
+    marketingBtn.prepend(icon('megaphone', 16));
+    quickActions.append(rightsBtn, marketingBtn);
+    win
+      .pane('entrance')
+      .append(entrance.guests.row, entrance.rides.row, entrance.value.row, quickActions);
     win
       .pane('rating')
       .append(

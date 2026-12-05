@@ -1,7 +1,8 @@
 import { ENTERTAINER_COSTUME_NAMES, StaffKind, StaffTask } from '../sim/staff/staff-store';
 import type { EntertainerCostume } from '../sim/staff/staff-store';
 import { SNAPSHOT_STRIDE, staffRowCostume, staffRowTask, type Snapshot } from '../worker/snapshot';
-import { element, setText } from './dom';
+import { element, iconButton, setText } from './dom';
+import type { IconName } from './icons';
 
 export const STAFF_KIND_NAMES = [
   'Handyman',
@@ -154,17 +155,37 @@ export class StaffRoster {
     heading.append(label, task);
 
     const controls = element('div', 'staff-roster-controls');
-    const inspect = this.button('View worker', () => this.actions.open(id), `open-staff-${id}`);
-    const locate = this.button('Locate', () => this.actions.locate(id), `locate-staff-${id}`);
-    const row: StaffRow = { item, label, task, inspect, locate, name: '', kind };
-    controls.append(
-      inspect,
-      locate,
-      this.button('Rename', () => this.promptRename(id, row.name), `rename-staff-${id}`),
-      this.button('Fire', () => this.actions.fire(id), `fire-staff-${id}`),
+    const inspect = this.actionIcon(
+      'view',
+      'View worker',
+      () => this.actions.open(id),
+      `open-staff-${id}`,
     );
+    const locate = this.actionIcon(
+      'locate',
+      'Locate',
+      () => this.actions.locate(id),
+      `locate-staff-${id}`,
+    );
+    const rename = this.actionIcon(
+      'rename',
+      'Rename',
+      () => this.promptRename(id, row.name),
+      `rename-staff-${id}`,
+    );
+    const fire = this.actionIcon(
+      'demolish',
+      'Fire',
+      () => this.actions.fire(id),
+      `fire-staff-${id}`,
+      'ui-danger',
+    );
+    const row: StaffRow = { item, label, task, inspect, locate, name: '', kind };
+    controls.append(inspect, locate, rename, fire);
+    const top = element('div', 'staff-roster-row');
+    top.append(heading, controls);
     item.dataset.staffId = String(id);
-    item.append(heading, controls);
+    item.append(top);
     if (kind === StaffKind.Entertainer) {
       row.costume = element('select');
       for (const [costume, name] of ENTERTAINER_COSTUME_NAMES.entries()) {
@@ -188,11 +209,22 @@ export class StaffRoster {
     if (next !== null) this.actions.rename(id, next);
   }
 
-  private button(label: string, click: () => void, id: string): HTMLButtonElement {
-    const button = element('button', undefined, label);
-    button.type = 'button';
-    button.dataset.action = id;
-    button.addEventListener('click', click);
-    return button;
+  private actionIcon(
+    picture: IconName,
+    label: string,
+    click: () => void,
+    id: string,
+    extraClass = '',
+  ): HTMLButtonElement {
+    const btn = iconButton(
+      picture,
+      label,
+      click,
+      `ui-button compact-icon-btn${extraClass ? ` ${extraClass}` : ''}`,
+      undefined,
+      16,
+    );
+    btn.dataset.action = id;
+    return btn;
   }
 }

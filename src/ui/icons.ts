@@ -94,6 +94,21 @@ export const ICON_NAMES = [
   'megaphone',
   'bag',
   'thought',
+  'handyman',
+  'mechanic',
+  'security',
+  'entertainer',
+  'zookeeper',
+  'barrier',
+  'zooGate',
+  'biomeBrush',
+  'habitatOverlay',
+  'rename',
+  'patrol',
+  'flatten',
+  'smooth',
+  'pickup',
+  'help',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];

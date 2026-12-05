@@ -1,20 +1,39 @@
 import { TERRAIN_EDGES, TERRAIN_MATERIALS } from '../../sim/map/styles';
-import { button, element } from '../dom';
+import { button, element, iconButton } from '../dom';
+import { icon } from '../icons';
+import type { IconName } from '../icons';
 import { LAND_SIZE_RANGE } from '../ui-types';
 import type { LandMode, LandSettings, UiContext, WindowController } from '../ui-types';
 
-const MODES: ReadonlyArray<{ mode: LandMode; label: string; help: string }> = [
-  { mode: 'raise', label: 'Raise', help: 'Tap or drag up to raise the land by one step.' },
-  { mode: 'lower', label: 'Lower', help: 'Tap or drag down to lower the land by one step.' },
+const MODES: ReadonlyArray<{ mode: LandMode; label: string; icon: IconName; help: string }> = [
+  {
+    mode: 'raise',
+    label: 'Raise',
+    icon: 'raise',
+    help: 'Tap or drag up to raise the land by one step.',
+  },
+  {
+    mode: 'lower',
+    label: 'Lower',
+    icon: 'lower',
+    help: 'Tap or drag down to lower the land by one step.',
+  },
   {
     mode: 'flatten',
     label: 'Flatten',
+    icon: 'flatten',
     help: 'Tap or drag to level the area to the first tile you touch.',
   },
-  { mode: 'paint', label: 'Paint', help: 'Tap or drag to paint ground and exposed cliff edges.' },
+  {
+    mode: 'paint',
+    label: 'Paint',
+    icon: 'biomeBrush',
+    help: 'Tap or drag to paint ground and exposed cliff edges.',
+  },
   {
     mode: 'smooth',
     label: 'Smooth',
+    icon: 'smooth',
     help: 'Tap or drag to ease spikes and pits into the surrounding land.',
   },
 ];
@@ -33,7 +52,7 @@ export function openLandWindow(ctx: UiContext): WindowController {
     id: 'land',
     title: 'Land',
     kind: 'tool',
-    width: 300,
+    width: 288,
     onClose: () => ctx.chooseTool('select'),
   });
   if (created) {
@@ -44,8 +63,22 @@ export function openLandWindow(ctx: UiContext): WindowController {
     const modeButtons = new Map<LandMode, HTMLButtonElement>();
     const cornerToggle = element('input', 'land-corners') as HTMLInputElement;
     const paintOptions = element('div', 'land-paint-options');
-    const smaller = button('−', () => resize(-1), 'ui-button');
-    const larger = button('+', () => resize(1), 'ui-button');
+    const smaller = iconButton(
+      'minus',
+      'Smaller tool size',
+      () => resize(-1),
+      'ui-button stepper-btn',
+      undefined,
+      16,
+    );
+    const larger = iconButton(
+      'plus',
+      'Larger tool size',
+      () => resize(1),
+      'ui-button stepper-btn',
+      undefined,
+      16,
+    );
     const sync = (): void => {
       sizeLabel.textContent = `${settings.size}×${settings.size}`;
       for (const [mode, node] of modeButtons)
@@ -65,19 +98,22 @@ export function openLandWindow(ctx: UiContext): WindowController {
       sync();
     };
     const sizeRow = element('div', 'land-size-row');
-    smaller.setAttribute('aria-label', 'Smaller tool size');
-    larger.setAttribute('aria-label', 'Larger tool size');
-    sizeRow.append(element('span', '', 'Tool size'), smaller, sizeLabel, larger);
-    const modeRow = element('div', 'land-mode-row');
-    for (const { mode, label } of MODES) {
+    const stepper = element('div', 'stepper-group');
+    stepper.append(smaller, sizeLabel, larger);
+    sizeRow.append(element('span', 'stat-label', 'Tool size'), stepper);
+    const modeRow = element('div', 'land-mode-row land-mode-grid');
+    for (const { mode, label, icon: picture, help: tip } of MODES) {
       const node = button(
-        label,
+        '',
         () => {
           settings.mode = mode;
           sync();
         },
-        'ui-button',
+        'ui-button icon-tile',
       );
+      node.setAttribute('aria-label', label);
+      node.title = tip;
+      node.append(icon(picture, 16), element('span', 'icon-tile-caption', label));
       modeButtons.set(mode, node);
       modeRow.append(node);
     }
@@ -118,20 +154,9 @@ export function openLandWindow(ctx: UiContext): WindowController {
         settings.edge = id;
       }),
     );
-    const cornerLabel = element('label', 'coaster-row');
+    const cornerLabel = element('label', 'check-row');
     cornerLabel.append(cornerToggle, element('span', '', 'Pick single corners and edges (size 1)'));
-    pane.append(
-      element(
-        'p',
-        'ui-help',
-        'Hover to preview. Drag up or down on the map to repeat raise or lower.',
-      ),
-      sizeRow,
-      modeRow,
-      cornerLabel,
-      paintOptions,
-      help,
-    );
+    pane.append(sizeRow, modeRow, cornerLabel, paintOptions, help);
     sync();
   }
   ctx.chooseTool('land');

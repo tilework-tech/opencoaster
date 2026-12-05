@@ -1,4 +1,5 @@
-import { button, element } from '../dom';
+import { button, element, iconButton } from '../dom';
+import { icon } from '../icons';
 import { LAND_SIZE_RANGE } from '../ui-types';
 import type { AreaToolSettings, UiContext, WindowController } from '../ui-types';
 
@@ -36,19 +37,37 @@ function openAreaWindow(ctx: UiContext, spec: AreaWindowSpec): WindowController 
     id: spec.id,
     title: spec.title,
     kind: 'tool',
-    width: 300,
+    width: 280,
     onClose: () => ctx.chooseTool('select'),
   });
   if (created) {
     const pane = win.pane();
     const sizeLabel = element('output', 'land-size-label');
     sizeLabel.setAttribute('aria-label', 'Tool size');
-    const smaller = button('−', () => resize(-1), 'ui-button');
-    const larger = button('+', () => resize(1), 'ui-button');
-    smaller.setAttribute('aria-label', 'Smaller tool size');
-    larger.setAttribute('aria-label', 'Larger tool size');
-    const raise = button('Raise', () => setLower(false), 'ui-button');
-    const lower = button('Lower', () => setLower(true), 'ui-button');
+    const smaller = iconButton(
+      'minus',
+      'Smaller tool size',
+      () => resize(-1),
+      'ui-button stepper-btn',
+      undefined,
+      16,
+    );
+    const larger = iconButton(
+      'plus',
+      'Larger tool size',
+      () => resize(1),
+      'ui-button stepper-btn',
+      undefined,
+      16,
+    );
+    const raise = button('', () => setLower(false), 'ui-button icon-tile');
+    raise.setAttribute('aria-label', 'Raise');
+    raise.title = 'Raise water level';
+    raise.append(icon('raise', 16), element('span', 'icon-tile-caption', 'Raise'));
+    const lower = button('', () => setLower(true), 'ui-button icon-tile');
+    lower.setAttribute('aria-label', 'Lower');
+    lower.title = 'Lower water level';
+    lower.append(icon('lower', 16), element('span', 'icon-tile-caption', 'Lower'));
     const sync = (): void => {
       sizeLabel.textContent = `${settings.size}×${settings.size}`;
       smaller.disabled = settings.size <= LAND_SIZE_RANGE.min;
@@ -69,13 +88,16 @@ function openAreaWindow(ctx: UiContext, spec: AreaWindowSpec): WindowController 
       sync();
     };
     const sizeRow = element('div', 'land-size-row');
-    sizeRow.append(element('span', '', 'Tool size'), smaller, sizeLabel, larger);
-    pane.append(element('p', 'ui-help', spec.intro), sizeRow);
+    const stepper = element('div', 'stepper-group');
+    stepper.append(smaller, sizeLabel, larger);
+    sizeRow.append(element('span', 'stat-label', 'Tool size'), stepper);
+    pane.append(sizeRow);
     if (spec.modes) {
       const modeRow = element('div', 'land-mode-row');
       modeRow.append(raise, lower);
       pane.append(modeRow);
     }
+    pane.append(element('p', 'ui-help', spec.intro));
     sync();
   }
   ctx.chooseTool(spec.id);

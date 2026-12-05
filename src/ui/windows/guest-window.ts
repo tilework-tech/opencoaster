@@ -17,6 +17,7 @@ import {
 } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, gauge, setText, statRow } from '../dom';
+import { icon } from '../icons';
 import { entityViewport } from './viewport-window';
 import { formatMoney } from '../format';
 import type { TabSpec } from '../window-manager';
@@ -588,11 +589,13 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
     id: guestId,
   });
   if (created) {
-    win.pane('view').append(
-      viewport.root,
-      where.row,
-      button('Pick up', () => ctx.actions.pickUpPerson('guest', guestId), 'ui-button'),
+    const pickUp = button(
+      'Pick up',
+      () => ctx.actions.pickUpPerson('guest', guestId),
+      'ui-button build-action',
     );
+    pickUp.prepend(icon('pickup', 16));
+    win.pane('view').append(viewport.root, where.row, pickUp);
     win.pane('stats').append(...Object.values(gauges).map((item) => item.row));
     win.pane('rides').append(rides);
     win.pane('cash').append(cash.row);
