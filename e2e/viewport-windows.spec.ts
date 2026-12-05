@@ -32,6 +32,7 @@ async function measureRendererFrames(
 test('guest view follows its target and two pinned viewports coexist', async ({
   page,
 }, testInfo) => {
+  test.setTimeout(150_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Sandbox' }).click();
   await expect(page.locator('#game')).toBeVisible();

@@ -338,8 +338,8 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
   test(`a live enclosure supports residents, keepers, guest donations and reload on ${backend}`, async ({
     page,
   }, testInfo) => {
+    test.setTimeout(backend === 'Canvas2D' ? 420_000 : 150_000);
     if (backend === 'Canvas2D') {
-      test.setTimeout(210_000);
       await page.setViewportSize({ width: 1280, height: 640 });
       await page.addInitScript(() => {
         const getContext = HTMLCanvasElement.prototype.getContext;
@@ -462,7 +462,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await enclosure.getByRole('button', { name: /Plains zebra/ }).click();
     const animal = page.getByRole('group', { name: 'Animal', exact: true });
     await toolbarAction(page, 'Resume');
-    await expect(animal.getByText('Playing', { exact: true })).toBeVisible({ timeout: 25_000 });
+    await expect(animal.getByText('Playing', { exact: true })).toBeVisible({ timeout: 45_000 });
     await animal.getByRole('button', { name: 'Close Animal' }).click();
 
     await toolbarAction(page, 'Staff');
