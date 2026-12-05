@@ -325,8 +325,8 @@
     ]
   },
   "trees": {
-    "count": 120,
-    "groves": 8,
+    "count": 320,
+    "groves": 14,
     "species": ["conifer", "birch"],
     "stands": [
       {

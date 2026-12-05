@@ -5,7 +5,12 @@ import { applyScenario } from './scenario';
 import { materializeAmbientTrees } from '../map/ambient-trees';
 import { DEFAULT_LAND, generateScenarioMap, ownedBounds, treeClearAreas } from './scenario-map';
 import type { TileRect } from './scenario-map';
-import { placePrebuilt } from './scenario-prebuilt';
+import {
+  placePrebuilt,
+  placePrebuiltPaths,
+  placePrebuiltScenery,
+  placePrebuiltTracks,
+} from './scenario-prebuilt';
 import type { ScenarioDef, ScenarioEntrance } from './scenario';
 import { INWARD, layOutApproach } from './park-approach';
 import { setParkEntrance } from '../guests/park';
@@ -92,8 +97,15 @@ export function prepareScenario(world: World, def: ScenarioDef): void {
     const horizontal = def.entrance.side === 'north' || def.entrance.side === 'south';
     const mid = horizontal ? (owned.x0 + owned.x1) >> 1 : (owned.y0 + owned.y1) >> 1;
     layOutEntrance(world, def.entrance, owned, mid + (def.terrain?.apronOffset ?? 0));
+    if (def.prebuiltPaths) placePrebuiltPaths(world, def.prebuiltPaths);
     if (def.prebuilt) placePrebuilt(world, def.entrance.side, def.prebuilt);
+    if (def.prebuiltTracks) placePrebuiltTracks(world, def.prebuiltTracks);
   }
+  if (def.prebuiltScenery)
+    placePrebuiltScenery(
+      world,
+      def.prebuiltScenery.filter((item) => !item.allowUnowned),
+    );
   applyScenario(world, def);
   economy.monthlyTotals.fill(0);
 }
@@ -106,5 +118,10 @@ export function prepareScenarioPark(world: World, def: ScenarioDef): void {
   prepareScenario(world, def);
   if (def.entrance && world.park.entranceX >= 0)
     layOutApproach(world, def.entrance.side, world.park.entranceX, world.park.entranceY);
+  if (def.prebuiltScenery)
+    placePrebuiltScenery(
+      world,
+      def.prebuiltScenery.filter((item) => item.allowUnowned),
+    );
   materializeAmbientTrees(world, treeClearAreas(def, world.map.width, world.map.height));
 }

@@ -21,7 +21,7 @@
     "admissionPrice": 250
   },
   "research": {
-    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28, 261, 316],
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28, 250, 252, 261, 316],
     "inventions": [
       {
         "itemId": 4,
@@ -351,10 +351,11 @@
     "saleMarginPercent": 3
   },
   "trees": {
-    "count": 140,
-    "groves": 8,
+    "count": 580,
+    "groves": 22,
     "species": ["topiary", "blossom", "oak"],
-    "flowerBeds": 40
+    "flowerBeds": 180,
+    "shrubs": 140
   },
   "prebuilt": [
     {

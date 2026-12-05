@@ -13,6 +13,7 @@ import { prepareScenarioPark } from '../src/sim/scenario/scenario-layout';
 import type { ScenarioDef } from '../src/sim/scenario/scenario';
 import { ParkBuilder } from './strategy/builder';
 import {
+  circuitTiles,
   clearScenery,
   connectOnGround,
   flatGroundPath,
@@ -146,6 +147,7 @@ describe('hard parks are playable with legal construction', { timeout: 60_000 },
     expect(Math.min(...trail.levels)).toBeLessThanOrEqual(6);
     expect(Math.max(...trail.levels)).toBeGreaterThanOrEqual(11);
     const site: CoasterSite = { template: 'compact', x: 28, y: 40, dir: 0, mirror: true };
+    clearScenery(park.sim, circuitTiles(park.sim, site));
     const coaster = openCoaster(park.sim, site, joinsRoute(park, trail.tiles))!;
     expect(coaster).not.toBeNull();
     expect(coaster.state).toBe(RideState.Open);
@@ -159,6 +161,9 @@ describe('hard parks are playable with legal construction', { timeout: 60_000 },
   it('Glacier Point: open stalls and a mountainside coaster above the 4.70 target', () => {
     const park = open('glacier-point', ['foodStall', 'drinkStall', 'toilets']);
     const site: CoasterSite = { template: 'compact', x: 80, y: 56, dir: 2, mirror: false };
+    const clearTiles: Array<[number, number]> = [...circuitTiles(park.sim, site)];
+    for (let y = 54; y <= 60; y++) for (let x = 79; x <= 86; x++) clearTiles.push([x, y]);
+    clearScenery(park.sim, clearTiles);
     const coaster = openCoaster(park.sim, site, (t) => flatGroundPath(park.sim, t))!;
     expect(coaster).not.toBeNull();
     expect(coaster.state).toBe(RideState.Open);

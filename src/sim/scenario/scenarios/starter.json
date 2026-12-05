@@ -43,12 +43,12 @@
     "annualInterestBps": 1000
   },
   "trees": {
-    "count": 72,
-    "groves": 5,
+    "count": 420,
+    "groves": 20,
     "clearWidth": 14,
     "clearLength": 30,
-    "shrubs": 24,
-    "flowerBeds": 16,
+    "shrubs": 100,
+    "flowerBeds": 72,
     "species": ["oak", "conifer", "birch", "blossom", "autumn", "topiary"]
   },
   "difficultRating": false,
@@ -60,7 +60,7 @@
     "averageCashCents": 5000
   },
   "research": {
-    "availableItemIds": [1, 2, 3, 4, 5, 6, 7, 8, 12, 21, 25, 26, 27, 28],
+    "availableItemIds": [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 21, 25, 26, 27, 28, 250],
     "inventions": [
       {
         "itemId": 9,
@@ -91,11 +91,6 @@
         "itemId": 15,
         "category": 3,
         "workUnits": 855
-      },
-      {
-        "itemId": 16,
-        "category": 4,
-        "workUnits": 900
       },
       {
         "itemId": 17,
@@ -353,5 +348,201 @@
     "target": 360,
     "rating": 540,
     "byYear": 1
-  }
+  },
+  "prebuiltScenery": [
+    {
+      "item": 4,
+      "line": [30, 48, 30, 62],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 14,
+      "line": [30, 49, 30, 61],
+      "step": 2,
+      "rotation": 1,
+      "allowUnowned": true
+    },
+    {
+      "item": 4,
+      "line": [32, 48, 32, 62],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 14,
+      "line": [32, 49, 32, 61],
+      "step": 2,
+      "rotation": 1,
+      "allowUnowned": true
+    },
+    {
+      "item": 16,
+      "at": [29, 48],
+      "allowUnowned": true
+    },
+    {
+      "item": 16,
+      "at": [33, 48],
+      "allowUnowned": true
+    },
+    {
+      "item": 2,
+      "line": [29, 49, 29, 61],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 2,
+      "line": [33, 49, 33, 61],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 0,
+      "line": [28, 50, 28, 62],
+      "step": 3,
+      "allowUnowned": true
+    },
+    {
+      "item": 0,
+      "line": [34, 50, 34, 62],
+      "step": 3,
+      "allowUnowned": true
+    },
+    {
+      "item": 1,
+      "line": [27, 49, 27, 61],
+      "step": 3,
+      "allowUnowned": true
+    },
+    {
+      "item": 1,
+      "line": [35, 49, 35, 61],
+      "step": 3,
+      "allowUnowned": true
+    },
+    {
+      "item": 0,
+      "line": [16, 16, 46, 16],
+      "step": 2
+    },
+    {
+      "item": 1,
+      "line": [17, 16, 47, 16],
+      "step": 2
+    },
+    {
+      "item": 2,
+      "line": [17, 17, 46, 17],
+      "step": 3
+    },
+    {
+      "item": 4,
+      "line": [18, 17, 45, 17],
+      "step": 3
+    },
+    {
+      "item": 0,
+      "line": [41, 18, 47, 18],
+      "step": 2
+    },
+    {
+      "item": 1,
+      "line": [42, 19, 47, 19],
+      "step": 2
+    },
+    {
+      "item": 8,
+      "line": [43, 20, 47, 20],
+      "step": 2
+    },
+    {
+      "item": 2,
+      "line": [44, 21, 47, 21],
+      "step": 2
+    },
+    {
+      "item": 0,
+      "line": [44, 22, 47, 22],
+      "step": 2
+    },
+    {
+      "item": 1,
+      "line": [45, 23, 47, 23],
+      "step": 2
+    },
+    {
+      "item": 9,
+      "line": [45, 24, 47, 24],
+      "step": 2
+    },
+    {
+      "item": 4,
+      "line": [42, 22, 46, 22],
+      "step": 2
+    },
+    {
+      "item": 14,
+      "line": [43, 25, 47, 25],
+      "step": 2
+    },
+    {
+      "item": 3,
+      "line": [41, 20, 46, 20],
+      "step": 3
+    },
+    {
+      "item": 3,
+      "line": [44, 26, 47, 26],
+      "step": 2
+    },
+    {
+      "item": 1,
+      "line": [14, 16, 14, 26],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 0,
+      "line": [15, 20, 15, 26],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 8,
+      "line": [13, 17, 13, 25],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 4,
+      "line": [16, 27, 19, 27],
+      "step": 2
+    },
+    {
+      "item": 3,
+      "line": [14, 17, 14, 25],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 22,
+      "line": [48, 16, 48, 22],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 22,
+      "line": [51, 25, 57, 25],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 2,
+      "line": [49, 24, 57, 24],
+      "step": 3,
+      "allowUnowned": true
+    }
+  ]
 }

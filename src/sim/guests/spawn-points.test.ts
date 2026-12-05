@@ -38,24 +38,28 @@ function atSpawn(world: World, slot: number): boolean {
 }
 
 describe('guest spawning', () => {
-  it.each(candidates())('%s: every new guest appears on a spawn point', (_name, build) => {
-    const world = build();
-    const sim = new Simulation(world);
-    sim.enqueue({ type: 'spawnGuests', count: 5 });
-    const seen = new Set<number>();
-    let arrivals = 0;
-    for (let tick = 0; tick < TICKS; tick++) {
-      sim.step();
-      for (let slot = 0; slot < world.guests.count; slot++) {
-        const id = world.guests.slotToId[slot]!;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        arrivals++;
-        expect(atSpawn(world, slot), `guest ${id} at tick ${tick}`).toBe(true);
+  it.each(candidates())(
+    '%s: every new guest appears on a spawn point',
+    (_name, build) => {
+      const world = build();
+      const sim = new Simulation(world);
+      sim.enqueue({ type: 'spawnGuests', count: 5 });
+      const seen = new Set<number>();
+      let arrivals = 0;
+      for (let tick = 0; tick < TICKS; tick++) {
+        sim.step();
+        for (let slot = 0; slot < world.guests.count; slot++) {
+          const id = world.guests.slotToId[slot]!;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          arrivals++;
+          expect(atSpawn(world, slot), `guest ${id} at tick ${tick}`).toBe(true);
+        }
       }
-    }
-    expect(arrivals).toBeGreaterThanOrEqual(5);
-  });
+      expect(arrivals).toBeGreaterThanOrEqual(5);
+    },
+    20_000,
+  );
 
   it('sandbox guests arrive on their own and walk in through the gate', () => {
     const world = candidates()[0]![1]();

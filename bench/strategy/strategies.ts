@@ -279,3 +279,76 @@ STRATEGIES['juniper-crossing'] = withWildlifeTrail(
     growth: ['coaster:compact:-1', ...LONG_GROWTH.slice(0, 6)],
   }),
 );
+
+STRATEGIES['emerald-lakefront'] = sitePlanStrategy({
+  steps: [
+    { kind: 'bins', x: 22, y: 40, width: 37, height: 26 },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 6, lateral: -6, name: 'ferrisWheel', clear: true },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 12, lateral: -6, name: 'twist', clear: true },
+    {
+      kind: 'flat',
+      grid: [40, 56, 'west'],
+      row: 12,
+      lateral: 6,
+      name: 'swingingShip',
+      clear: true,
+    },
+    { kind: 'flat', grid: [40, 56, 'east'], row: 12, lateral: 6, name: 'ferrisWheel', clear: true },
+    { kind: 'flat', grid: [40, 56, 'east'], row: 12, lateral: 2, name: 'foodStall', clear: true },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 8, lateral: 2, name: 'drinkStall', clear: true },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 10, lateral: 2, name: 'toilets', clear: true },
+    {
+      kind: 'flat',
+      grid: [40, 56, 'west'],
+      row: 16,
+      lateral: -6,
+      name: 'merryGoRound',
+      clear: true,
+    },
+  ],
+  reserveCents: 400_000,
+  prices: RIDE_PRICES,
+  itemsPerHandyman: 2,
+  attractionsPerMechanic: 2,
+  patrols: [[22, 40, 42, 65], [38, 40, 58, 65], [22, 52, 58, 65], null],
+});
+
+STRATEGIES['sunspire-dunes'] = sitePlanStrategy({
+  steps: [
+    { kind: 'bins', x: 24, y: 42, width: 33, height: 24 },
+    { kind: 'flat', grid: [40, 56, 'east'], row: 6, lateral: 6, name: 'ferrisWheel', clear: true },
+    {
+      kind: 'flat',
+      grid: [40, 56, 'east'],
+      row: 12,
+      lateral: 6,
+      name: 'merryGoRound',
+      clear: true,
+    },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 12, lateral: -6, name: 'twist', clear: true },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 12, lateral: 6, name: 'ferrisWheel', clear: true },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 6, lateral: 6, name: 'merryGoRound', clear: true },
+    { kind: 'flat', grid: [40, 56, 'west'], row: 8, lateral: 2, name: 'foodStall', clear: true },
+    { kind: 'flat', grid: [40, 56, 'east'], row: 8, lateral: 2, name: 'drinkStall', clear: true },
+    { kind: 'flat', grid: [40, 56, 'east'], row: 10, lateral: 2, name: 'toilets', clear: true },
+    {
+      kind: 'flat',
+      grid: [40, 56, 'west'],
+      row: 16,
+      lateral: -6,
+      name: 'swingingShip',
+      clear: true,
+    },
+  ],
+  reserveCents: 400_000,
+  prices: RIDE_PRICES,
+  itemsPerHandyman: 2,
+  attractionsPerMechanic: 2,
+  patrols: [[24, 42, 42, 65], [38, 42, 56, 65], [24, 52, 56, 65], null],
+});
+
+STRATEGIES['everbloom-manor'] = growthStrategy({
+  ...BASE,
+  opening: list('twist swingingShip foodStall drinkStall'),
+  growth: LONG_GROWTH.slice(0, 12),
+});
