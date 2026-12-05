@@ -66,9 +66,9 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
     description:
       'A razor-slim launched shuttle loop that rockets forwards and backwards through a vertical loop and steep spikes.',
     pieces: circuit(`
-      down25 down25 down25 down25ToDown60 down60ToDown25 down25ToFlat station station station
-      flat:launch flat:brake verticalLoopRight onRidePhoto flatToUp25 up25ToUp60 up60 up60
-      up60
+      down25 down25 down25 down25ToDown60 down60 down60 down60ToDown25 down25ToFlat station
+      station station flat:launch onRidePhoto flatToUp25 up25 up25 up25 up25ToFlat
+      verticalLoopRight flatToUp25 up25ToUp60 up60 up60
     `),
   },
   {
@@ -333,7 +333,7 @@ export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings
   'Briar Cyclone': { excitement: 567, intensity: 668, nausea: 260 },
   'Sawmill Figure-8': { excitement: 527, intensity: 576, nausea: 226 },
   'Cobalt Twin-Loop': { excitement: 691, intensity: 914, nausea: 331 },
-  'Flashpoint Shuttle': { excitement: 618, intensity: 790, nausea: 259 },
+  'Flashpoint Shuttle': { excitement: 667, intensity: 926, nausea: 308 },
   Shadowbraid: { excitement: 908, intensity: 846, nausea: 512 },
   'Talon Knot': { excitement: 828, intensity: 913, nausea: 439 },
   'Ratchet Tower': { excitement: 589, intensity: 695, nausea: 298 },

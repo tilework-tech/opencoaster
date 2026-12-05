@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { flowerBedSpriteName, pathElementSprite, queueRailSprites } from './world-art';
-import { PathFlag, SLOPE_DIR_SHIFT } from '../sim/map/tile-map';
+import {
+  flowerBedSpriteName,
+  parkEntranceFacing,
+  parkEntranceSpriteKey,
+  pathElementSprite,
+  queueRailSprites,
+} from './world-art';
+import { OWNED, PathFlag, SLOPE_DIR_SHIFT } from '../sim/map/tile-map';
 import { legacyAmbientTreeItem } from '../sim/map/ambient-trees';
 import { SCENERY_CATALOG, SceneryItem } from '../sim/map/scenery';
 import { RideType } from '../sim/rides/ride-types';
@@ -260,5 +266,60 @@ describe('placed scenery sprite selection', () => {
         expect(key(SceneryItem.GardenStatue, facing, rotation)).toBe(
           `scenery/garden-statue/view-${(facing + rotation) & 3}`,
         );
+  });
+});
+
+describe('park entrance orientation', () => {
+  function parkWithGate(
+    gx: number,
+    gy: number,
+    pathEdges: number,
+    ownedBox?: { x0: number; y0: number; x1: number; y1: number },
+  ) {
+    const width = 12;
+    const height = 12;
+    const ownership = ownedBox ? new Uint8Array(width * height) : undefined;
+    if (ownership && ownedBox) {
+      for (let y = ownedBox.y0; y <= ownedBox.y1; y++)
+        for (let x = ownedBox.x0; x <= ownedBox.x1; x++) ownership[y * width + x] = OWNED;
+    }
+    const pathElements = pathEdges ? Int32Array.of(gx, gy, 4, pathEdges, 0, 0) : new Int32Array(0);
+    return { width, height, ownership, pathElements, pathCount: pathEdges ? 1 : 0 };
+  }
+
+  it.each([
+    ['east', 8, 5, 0b0101, 0, [3, 0, 1, 2]],
+    ['south', 5, 8, 0b1010, 1, [0, 1, 2, 3]],
+    ['west', 3, 5, 0b0101, 2, [1, 2, 3, 0]],
+    ['north', 5, 3, 0b1010, 3, [2, 3, 0, 1]],
+  ] as const)(
+    'aligns %s entrance archway along the path across all 4 camera rotations',
+    (_side, gx, gy, edges, expectedOutward, expectedViews) => {
+      const map = parkWithGate(gx, gy, edges, { x0: 3, y0: 3, x1: 8, y1: 8 });
+      expect(parkEntranceFacing(map, gx, gy)).toBe(expectedOutward);
+      for (let rot = 0; rot < 4; rot++) {
+        expect(parkEntranceSpriteKey(map, gx, gy, rot)).toBe(
+          `scenery/park-entrance/view-${expectedViews[rot]}`,
+        );
+      }
+    },
+  );
+
+  it('keeps the archway aligned with the path axis even after surrounding land is purchased', () => {
+    const xMap = parkWithGate(2, 6, 0b0101, { x0: 0, y0: 0, x1: 11, y1: 11 });
+    expect(parkEntranceFacing(xMap, 2, 6)).toBe(2);
+    expect(parkEntranceSpriteKey(xMap, 2, 6, 0)).toBe('scenery/park-entrance/view-1');
+
+    const yMap = parkWithGate(6, 9, 0b1010, { x0: 0, y0: 0, x1: 11, y1: 11 });
+    expect(parkEntranceFacing(yMap, 6, 9)).toBe(1);
+    expect(parkEntranceSpriteKey(yMap, 6, 9, 0)).toBe('scenery/park-entrance/view-0');
+  });
+
+  it('defaults to south-facing on synthetic maps without ownership or gate path edges', () => {
+    const map = parkWithGate(0, 5, 0);
+    expect(parkEntranceFacing(map, 0, 5)).toBe(1);
+    for (let rot = 0; rot < 4; rot++) {
+      expect(parkEntranceSpriteKey(map, 0, 5, rot)).toBe(`scenery/park-entrance/view-${rot}`);
+    }
   });
 });

@@ -6,7 +6,6 @@ const TABS = [
   ['Beginner Parks', 'beginner', 'Difficulty: Beginner'],
   ['Challenging Parks', 'challenging', 'Difficulty: Challenging'],
   ['Expert Parks', 'expert', 'Difficulty: Expert'],
-  ['Real Parks', 'real', 'Category: Real'],
   ['Other Parks', 'other', 'Category: Other'],
 ] as const;
 const SCENARIOS = readdirSync(resolve(process.cwd(), 'src/sim/scenario/scenarios'))
@@ -28,6 +27,8 @@ test('scenario selection lists every tab and remembers completed parks', async (
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.getByRole('button', { name: 'New game' }).click();
+  await expect(page.getByRole('tab', { name: /Real Parks/i })).toHaveCount(0);
+  await expect(page.getByRole('tab')).toHaveCount(TABS.length);
 
   for (const [tab, category, categoryText] of TABS) {
     await page.getByRole('tab', { name: tab }).click();
@@ -70,6 +71,8 @@ test('scenario selection lists every tab and remembers completed parks', async (
   });
   await page.reload();
   await page.getByRole('button', { name: 'New game' }).click();
+  await expect(page.getByRole('tab', { name: /Real Parks/i })).toHaveCount(0);
+  await expect(page.getByRole('tab')).toHaveCount(TABS.length);
   await expect(page.getByRole('tab', { name: 'Beginner Parks' })).toContainText('(1/');
   const card = page.locator('.scenario-card').filter({ hasText: 'Meadowbrook Green' });
   await expect(card).toHaveClass(/completed/);

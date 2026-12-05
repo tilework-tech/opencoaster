@@ -5,6 +5,8 @@ import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { RideState } from '../sim/rides/ride-store';
 import { getRideRatings } from '../sim/rides/ride-operations';
 import { TEST_TIMEOUT_TICKS } from '../sim/rides/coaster-system';
+import { VehicleSegmentFlag, VehicleState } from '../sim/vehicles/vehicle-system';
+import { speedQ8ToKmh } from '../sim/vehicles/speed-units';
 import { findScenario, STARTER_ID } from '../sim/scenario/catalog';
 import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
 import { buildApron, ownedBounds } from '../sim/scenario/scenario-map';
@@ -162,5 +164,85 @@ describe('curated built-in coaster and water ride catalog', () => {
       expect(splashes.size, `${design.name} splash events`).toBeGreaterThanOrEqual(2);
       expect(getRideRatings(sim.world, rideId)).toEqual(BUILTIN_RATINGS[design.name]);
     }
+  });
+
+  it('launches Flashpoint Shuttle cleanly through the loop both ways without slamming either spike buffer', () => {
+    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Flashpoint Shuttle')!;
+    expect(design).toBeDefined();
+    const sim = flatOwnedSim();
+    const rideId = placeBuiltInDesign(sim, design, 0);
+    const slot = sim.world.rides.idToSlot[rideId];
+    const track = sim.world.vehicleTracks!.get(rideId)!;
+    const buffers: number[] = [];
+    for (let i = 0; i < track.segmentFlags.length; i++) {
+      if (track.segmentFlags[i]! & VehicleSegmentFlag.Buffer) buffers.push(i);
+    }
+    expect(buffers).toHaveLength(2);
+
+    const observeRun = (loaded: boolean) => {
+      if (loaded) {
+        sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
+        sim.step();
+        sim.world.vehicles.cols.passengers[0] = 16;
+        sim.world.vehicles.cols.state[0] = VehicleState.Running;
+        sim.world.vehicles.cols.trackPos[0] = 0;
+        sim.world.vehicles.cols.speed[0] = 0;
+        sim.world.vehicles.cols.lastSegment[0] = 0;
+      }
+      let minLoopFwdQ8 = Infinity;
+      let minLoopRevQ8 = Infinity;
+      let fwdInvTicks = 0;
+      let revInvTicks = 0;
+      let frontTurnSpeedQ8 = -1;
+      let rearTurnSpeedQ8 = -1;
+      let prevRev = 0;
+
+      for (let tick = 0; tick <= TEST_TIMEOUT_TICKS; tick++) {
+        if (!loaded && sim.world.rides.cols.state[slot] !== RideState.Testing) break;
+        if (loaded && tick > 20 && sim.world.vehicles.cols.state[0] !== VehicleState.Running) break;
+        sim.step();
+        const vc = sim.world.vehicles.cols;
+        expect(vc.state[0]).not.toBe(VehicleState.Stalled);
+        expect(vc.state[0]).not.toBe(VehicleState.Crashed);
+        const seg = vc.lastSegment[0]!;
+        const spd = vc.speed[0]!;
+        if (seg < track.segmentFlags.length) {
+          const rev = track.reversedSegments[seg]!;
+          if (track.invertedSegments[seg]) {
+            if (!rev) {
+              fwdInvTicks++;
+              minLoopFwdQ8 = Math.min(minLoopFwdQ8, spd);
+            } else {
+              revInvTicks++;
+              minLoopRevQ8 = Math.min(minLoopRevQ8, spd);
+            }
+          }
+          if (rev !== prevRev && tick > 10) {
+            if (rev === 1) frontTurnSpeedQ8 = spd;
+            else rearTurnSpeedQ8 = spd;
+          }
+          prevRev = rev;
+        }
+      }
+
+      expect(fwdInvTicks, `forward inversion (loaded=${loaded})`).toBeGreaterThan(0);
+      expect(revInvTicks, `reverse inversion (loaded=${loaded})`).toBeGreaterThan(0);
+      expect(
+        speedQ8ToKmh(minLoopFwdQ8),
+        `forward loop apex km/h (loaded=${loaded})`,
+      ).toBeGreaterThan(25);
+      expect(
+        speedQ8ToKmh(minLoopRevQ8),
+        `reverse loop apex km/h (loaded=${loaded})`,
+      ).toBeGreaterThan(15);
+      // Reversing naturally under gravity gives turnaround speed 0 (never slamming the end buffer).
+      expect(frontTurnSpeedQ8, `front spike reversal speed (loaded=${loaded})`).toBe(0);
+      expect(rearTurnSpeedQ8, `rear spike reversal speed (loaded=${loaded})`).toBe(0);
+    };
+
+    observeRun(false);
+    expect(sim.world.rides.cols.state[slot]).not.toBe(RideState.Testing);
+    expect(getRideRatings(sim.world, rideId)).toEqual(BUILTIN_RATINGS['Flashpoint Shuttle']);
+    observeRun(true);
   });
 });

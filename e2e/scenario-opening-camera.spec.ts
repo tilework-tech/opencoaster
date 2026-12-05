@@ -17,7 +17,6 @@ const categoryLabels: Record<string, string> = {
   beginner: 'Beginner Parks',
   challenging: 'Challenging Parks',
   expert: 'Expert Parks',
-  real: 'Real Parks',
   other: 'Other Parks',
 };
 

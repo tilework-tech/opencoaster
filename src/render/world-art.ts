@@ -17,6 +17,9 @@ import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RidePhase } from '../sim/rides/ride-store';
 import { stationStyle } from '../sim/rides/station-styles';
 import {
+  DIR_DX,
+  DIR_DY,
+  OWNED,
   PathFlag,
   PATH_ADDITION_BROKEN,
   PATH_QUEUE_TV,
@@ -27,7 +30,7 @@ import type { SceneryDefinition } from '../sim/map/scenery';
 import type { MapData } from './renderer';
 import { coasterFamily } from './coaster-art';
 import { Z_PIXELS, rotateDirection, viewDepth } from './projection';
-import type { Rotation } from './projection';
+import type { Direction, Rotation } from './projection';
 
 /** Native display size of litter marks over a projected path tile. */
 export const LITTER_SPRITE_SIZE = { width: 6, height: 3 } as const;
@@ -558,6 +561,112 @@ export function spriteAnchorWorldOffset(
 export function spriteViewName(name: string, rotation: number): string {
   const view = Number.isInteger(rotation) && rotation >= 0 && rotation <= 3 ? rotation : 0;
   return `${name}/view-${view}`;
+}
+
+type ParkEntranceMap = Pick<
+  MapData,
+  'width' | 'height' | 'ownership' | 'pathElements' | 'pathCount'
+>;
+
+/**
+ * World direction (0 = +x, 1 = +y, 2 = -x, 3 = -y) the park entrance faces outward toward
+ * incoming guests. Inspects the park boundary and connected footpath at (`entranceX`, `entranceY`)
+ * so the archway always straddles the walking path with ticket windows facing the outside approach.
+ * Defaults to 1 (+y, south) on synthetic maps with neither ownership nor path edges at the gate.
+ */
+export function parkEntranceFacing(
+  map: ParkEntranceMap,
+  entranceX: number,
+  entranceY: number,
+): Direction {
+  let pathEdges = 0;
+  const paths = map.pathElements;
+  if (paths) {
+    const count = Math.min(map.pathCount ?? paths.length / 6, paths.length / 6);
+    for (let e = 0; e < count; e++) {
+      if (paths[e * 6] === entranceX && paths[e * 6 + 1] === entranceY) {
+        pathEdges |= paths[e * 6 + 3]! & PathFlag.Edges;
+      }
+    }
+  }
+
+  const ownership = map.ownership;
+  if (ownership) {
+    const isOwned = (x: number, y: number): boolean =>
+      x >= 0 &&
+      y >= 0 &&
+      x < map.width &&
+      y < map.height &&
+      (ownership[y * map.width + x]! & OWNED) !== 0;
+
+    // Connected approach path crossing out of owned land.
+    for (let d = 0; d < 4; d++) {
+      if (
+        (pathEdges & (1 << d)) !== 0 &&
+        !isOwned(entranceX + DIR_DX[d]!, entranceY + DIR_DY[d]!)
+      ) {
+        return d as Direction;
+      }
+    }
+    // Unowned exterior opposite a connected inward path.
+    for (let d = 0; d < 4; d++) {
+      if (
+        !isOwned(entranceX + DIR_DX[d]!, entranceY + DIR_DY[d]!) &&
+        (pathEdges & (1 << ((d + 2) & 3))) !== 0
+      ) {
+        return d as Direction;
+      }
+    }
+    // Unowned exterior opposite owned interior.
+    for (let d = 0; d < 4; d++) {
+      if (
+        !isOwned(entranceX + DIR_DX[d]!, entranceY + DIR_DY[d]!) &&
+        isOwned(entranceX - DIR_DX[d]!, entranceY - DIR_DY[d]!)
+      ) {
+        return d as Direction;
+      }
+    }
+    // Single unowned neighbour (e.g. map border).
+    let unownedDir = -1;
+    let unownedCount = 0;
+    for (let d = 0; d < 4; d++) {
+      if (!isOwned(entranceX + DIR_DX[d]!, entranceY + DIR_DY[d]!)) {
+        unownedDir = d;
+        unownedCount++;
+      }
+    }
+    if (unownedCount === 1) return unownedDir as Direction;
+  }
+
+  // Fallback to connected path axis when surrounding land is owned or ownership is absent.
+  const hasX = (pathEdges & 0b0101) !== 0;
+  const hasY = (pathEdges & 0b1010) !== 0;
+  if (hasX && !hasY) {
+    if ((pathEdges & 0b0101) === 0b0101) return entranceX < map.width / 2 ? 2 : 0;
+    return (pathEdges & 1) !== 0 ? 2 : 0;
+  }
+  if (hasY && !hasX) {
+    if ((pathEdges & 0b1010) === 0b1010) return entranceY < map.height / 2 ? 3 : 1;
+    return (pathEdges & 2) !== 0 ? 3 : 1;
+  }
+
+  return 1;
+}
+
+/**
+ * Atlas key for the park entrance gate at (`entranceX`, `entranceY`) for `rotation`.
+ * The base `park-entrance` mesh (`view-0`) opens along Y with ticket windows facing +y (dir 1),
+ * so an entrance facing outward in `outward` renders as `view = (outward + rotation + 3) & 3`.
+ */
+export function parkEntranceSpriteKey(
+  map: ParkEntranceMap,
+  entranceX: number,
+  entranceY: number,
+  rotation: number,
+): string {
+  const outward = parkEntranceFacing(map, entranceX, entranceY);
+  const turns = ((rotation % 4) + 4) % 4;
+  return spriteViewName(scenerySpriteName('park-entrance'), (outward + turns + 3) & 3);
 }
 
 export function atlasFrameOrFallback<T>(

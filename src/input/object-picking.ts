@@ -28,6 +28,7 @@ import { RideCellScene, isSlicedRide } from '../render/ride-scene';
 import { sceneryBox, pathAdditionBox, pathAdditionPlacements } from '../render/ground-anchor';
 import {
   facilitySpriteKey,
+  parkEntranceSpriteKey,
   pathAdditionSpriteName,
   rideHutFacingForFootprint,
   rideHutSpriteKey,
@@ -313,7 +314,7 @@ export function buildObjectPickTargets(
     const gateY = snapshot.park.entranceY;
     if (gateX >= 0 && gateY >= 0 && gateX < map.width && gateY < map.height)
       add(
-        `scenery/park-entrance/view-${camera.rotation}`,
+        parkEntranceSpriteKey(map, gateX, gateY, camera.rotation),
         gateX * TILE_UNITS + 128,
         gateY * TILE_UNITS + 128,
         groundZ(gateX, gateY),

@@ -66,6 +66,7 @@ import {
   pathSupports,
   queueRailSprites,
   pathAdditionSpriteName,
+  parkEntranceSpriteKey,
   drawQueueTvFallback,
   litterSpriteName,
   placedSceneryKey,
@@ -1947,7 +1948,7 @@ export class Canvas2DRenderer implements Renderer {
     this.enqueue(map, cam, worldX, worldY, z, () => {
       this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);
       if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, 40)) return;
-      const key = `scenery/park-entrance/view-${cam.rotation}`;
+      const key = parkEntranceSpriteKey(map, x, y, cam.rotation);
       if (this.atlas) drawAnchoredSprite(ctx, this.atlas, key, this.tmp[0]!, this.tmp[1]!);
     });
   }
