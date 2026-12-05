@@ -210,4 +210,65 @@ describe('WebGL2 object-ID sprites', () => {
       expect(sprite.top + anchor.y * camera.zoom * dpr).toBeCloseTo(anchorY, 3);
     }
   });
+
+  it('draws a 2x Retina native sprite at 1x logical size with aligned anchor and unit heightScale', () => {
+    const hdFrame: PageFrame = { page: 0, x: 12, y: 24, width: 60, height: 100 };
+    const hdAnchor = { x: 28, y: 88 };
+    const hdManifest: SpritePageManifest = {
+      pages: [{ file: 'p.png', depthFile: 'p-h.png', width: 256, height: 256, category: 'world' }],
+      categories: { world: { lazy: false, pages: [0] } },
+      sprites: {
+        'trees/tree-oak': {
+          category: 'world',
+          frames: [hdFrame],
+          anchor: hdAnchor,
+          footprint: { width: 1, height: 1 },
+          native: true,
+          pixelScale: 2,
+        },
+      },
+    };
+    spritePages.install(hdManifest, new Map([[0, {} as ImageBitmap]]));
+    const tree: MapData = {
+      ...map,
+      heights: new Uint8Array(25).fill(3),
+      sceneryElements: Int32Array.of(2, 1, 3, 0, 0),
+      sceneryCount: 1,
+    };
+    const viewport = { width: 800, height: 600 };
+    const dpr = 2;
+    const camera = { x: 10, y: 90, zoom: 1.5, rotation: 0 as Rotation };
+    const renderer = new WebGL2Renderer();
+    const internals = renderer as unknown as {
+      pageTextures: Map<number, unknown>;
+      instanceData: Float32Array;
+      count: number;
+      appendSceneryElements(m: MapData, c: object, w: number, h: number, tick: number): void;
+    };
+    internals.pageTextures.set(0, {});
+    internals.appendSceneryElements(tree, camera, viewport.width, viewport.height, 0);
+    expect(internals.count).toBe(1);
+
+    const sprite = instanceOracleSprite(
+      internals.instanceData,
+      0,
+      7,
+      hdFrame,
+      tree,
+      camera,
+      viewport.width,
+      viewport.height,
+      dpr,
+    );
+    const groundZ = sceneryGroundZ(3, 0, 0);
+    expect(sprite.anchorHeight).toBe(groundZ / Z_STEP);
+    expect(sprite.heightScale).toBe(1);
+    expect(sprite.width).toBeCloseTo((hdFrame.width / 2) * camera.zoom * dpr, 4);
+    expect(sprite.height).toBeCloseTo((hdFrame.height / 2) * camera.zoom * dpr, 4);
+    const [sx, sy] = worldToScreen(2.5, 1.5, groundZ / Z_STEP, 0, tree);
+    const anchorX = ((sx - camera.x) * camera.zoom + viewport.width / 2) * dpr;
+    const anchorY = ((sy - camera.y) * camera.zoom + viewport.height / 2) * dpr;
+    expect(sprite.left + (hdAnchor.x / 2) * camera.zoom * dpr).toBeCloseTo(anchorX, 3);
+    expect(sprite.top + (hdAnchor.y / 2) * camera.zoom * dpr).toBeCloseTo(anchorY, 3);
+  });
 });

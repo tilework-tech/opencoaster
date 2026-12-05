@@ -35,6 +35,14 @@ atlas.install(
         footprint: { width: 1, height: 1 },
         native: true,
       },
+      'paths/tarmac/connection-hd': {
+        category: 'world',
+        frames: [{ page: 0, x: 0, y: 0, width: 128, height: 72 }],
+        anchor: { x: 64, y: 36 },
+        footprint: { width: 1, height: 1 },
+        native: true,
+        pixelScale: 2,
+      },
       'water/surface': {
         category: 'world',
         frames: [
@@ -80,6 +88,12 @@ describe('canvas sprite helpers', () => {
     const ctx = fakeContext();
     expect(drawAnchoredSprite(ctx, atlas, 'paths/tarmac/connection-00', 100, 50)).toBe(true);
     expect(ctx.drawImage).toHaveBeenCalledWith(image, 10, 20, 64, 36, 68, 32, 64, 36);
+  });
+
+  it('draws a 2x Retina native sprite at exact 1x logical world size and anchor offset', () => {
+    const ctx = fakeContext();
+    expect(drawAnchoredSprite(ctx, atlas, 'paths/tarmac/connection-hd', 100, 50)).toBe(true);
+    expect(ctx.drawImage).toHaveBeenCalledWith(image, 0, 0, 128, 72, 68, 32, 64, 36);
   });
 
   it('selects an animation frame with a #n key suffix', () => {

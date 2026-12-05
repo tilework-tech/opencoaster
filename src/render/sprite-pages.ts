@@ -13,8 +13,10 @@ export interface SpriteEntry {
   frames: PageFrame[];
   anchor: { x: number; y: number };
   footprint: { width: number; height: number };
-  /** Drawn at frame size with the anchor on the projected point. */
+  /** Drawn at frame size (divided by `pixelScale`) with the anchor on the projected point. */
   native?: boolean;
+  /** Baked pixel density relative to the 64x32 logical tile grid (default 1). */
+  pixelScale?: number;
 }
 
 export interface SpritePageInfo {

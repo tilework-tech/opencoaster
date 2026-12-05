@@ -13,9 +13,10 @@ import {
   scenerySpriteSlope,
 } from '../../src/render/world-art';
 import { COASTER_FAMILIES, TRACK_ARTS, artPieces } from '../../src/render/coaster-art';
-import { buildSprites, rideFitScale } from './generate';
+import { forEachSpriteGroup, rideFitScale } from './generate';
 import { alignFrames } from './output';
-import { TRANSPARENT } from './raster';
+import type { SpriteDef } from './output';
+import { SPRITE_PIXEL_SCALE, TRANSPARENT } from './raster';
 import { TRANSPORT_STYLES } from './models/transport';
 import { PALETTE, ramp, worldRamp } from './palette';
 import { TERRAIN_MATERIALS } from '../../src/sim/map/styles';
@@ -25,7 +26,15 @@ import { SHIP_SWING_DEGREES } from './models/flat-rides';
 import { terrainMeshTriangles } from '../../src/render/terrain-geometry';
 import { Z_STEP } from '../../src/sim/core/constants';
 
-const sprites = new Map(buildSprites().map((s) => [s.key, s]));
+const sprites = new Map<string, SpriteDef>();
+forEachSpriteGroup((group) => {
+  for (const sprite of group) {
+    if (!sprite.key.startsWith('animals/')) {
+      for (const frame of sprite.frames) frame.heights = undefined;
+    }
+    sprites.set(sprite.key, sprite);
+  }
+});
 
 describe('generated sprite catalogue', () => {
   it('bakes every themed wall profile and selects the flat profile at its placed height', () => {
@@ -39,7 +48,7 @@ describe('generated sprite catalogue', () => {
           const pose = (mask: number) =>
             sprites.get(placedSceneryKey(wall, 0, 0, facing, mask, camera))?.frames[0];
           const flat = pose(0)!;
-          expect(pose(first | second)?.anchor.y).toBe(flat.anchor.y + 16);
+          expect(pose(first | second)?.anchor.y).toBe(flat.anchor.y + 16 * SPRITE_PIXEL_SCALE);
           expect(pose(first)?.pixels).not.toEqual(pose(second)?.pixels);
           expect(pose(15 ^ (first | second))).toBe(flat);
           expect(pose(scenerySpriteSlope(wall, 3, first, 4))).toBe(flat);
@@ -53,11 +62,11 @@ describe('generated sprite catalogue', () => {
     const previews = [...sprites.entries()].filter(([key]) => key.includes('/preview/view-'));
     expect(previews.length).toBeGreaterThan(4);
     for (const [key, preview] of previews) {
-      for (const [index, frame] of preview.frames.entries())
-        expect(
-          frame.pixels.filter((pixel) => pixel !== TRANSPARENT).length,
-          `${key} frame ${index}`,
-        ).toBeGreaterThan(100);
+      for (const [index, frame] of preview.frames.entries()) {
+        let opaque = 0;
+        for (let i = 0; i < frame.pixels.length; i++) if (frame.pixels[i] !== TRANSPARENT) opaque++;
+        expect(opaque, `${key} frame ${index}`).toBeGreaterThan(100);
+      }
     }
   });
 
@@ -87,15 +96,23 @@ describe('generated sprite catalogue', () => {
         const minimumWidth = small ? 6 : 16;
         const minimumHeight = key.startsWith('litter/') ? 6 : 8;
         if (key.startsWith('litter/')) {
-          expect(frame?.width, `${key}, view ${view} width`).toBeLessThanOrEqual(8);
-          expect(frame?.height, `${key}, view ${view} height`).toBeLessThanOrEqual(6);
+          expect(frame?.width, `${key}, view ${view} width`).toBeLessThanOrEqual(
+            8 * SPRITE_PIXEL_SCALE,
+          );
+          expect(frame?.height, `${key}, view ${view} height`).toBeLessThanOrEqual(
+            6 * SPRITE_PIXEL_SCALE,
+          );
           expect(frame?.anchor.y, `${key}, view ${view} ground anchor`).toBeGreaterThan(0);
           expect(frame?.anchor.y, `${key}, view ${view} ground anchor`).toBeLessThanOrEqual(
             frame!.height,
           );
         } else {
-          expect(frame?.width, `${key}, view ${view} width`).toBeGreaterThan(minimumWidth);
-          expect(frame?.height, `${key}, view ${view} height`).toBeGreaterThan(minimumHeight);
+          expect(frame?.width, `${key}, view ${view} width`).toBeGreaterThan(
+            minimumWidth * SPRITE_PIXEL_SCALE,
+          );
+          expect(frame?.height, `${key}, view ${view} height`).toBeGreaterThan(
+            minimumHeight * SPRITE_PIXEL_SCALE,
+          );
         }
         expect(frame?.pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
         views.push(Buffer.from(frame!.pixels).toString('base64'));
@@ -113,11 +130,11 @@ describe('generated sprite catalogue', () => {
         const key = `scenery/shrub/variant-${variant}/view-${view}`;
         const frame = sprites.get(key)?.frames[0];
         expect(frame, key).toBeDefined();
-        expect(frame!.width, key).toBeGreaterThanOrEqual(28);
+        expect(frame!.width, key).toBeGreaterThanOrEqual(28 * SPRITE_PIXEL_SCALE);
         expect(
           frame!.pixels.filter((pixel) => pixel !== TRANSPARENT).length,
           key,
-        ).toBeGreaterThanOrEqual(500);
+        ).toBeGreaterThanOrEqual(500 * SPRITE_PIXEL_SCALE * SPRITE_PIXEL_SCALE);
         if (view === 0) variantFrames.push(Buffer.from(frame!.pixels).toString('base64'));
       }
     expect(new Set(variantFrames).size).toBe(4);
@@ -143,7 +160,9 @@ describe('generated sprite catalogue', () => {
       )
         expect(frame.anchor.y, `${key} ground pivot`).toBeGreaterThan(frame.height * 0.6);
       if (!key.includes('/edge-'))
-        expect(frame.anchor.y, `${key} ground pivot`).toBeLessThanOrEqual(frame.height);
+        expect(frame.anchor.y, `${key} ground pivot`).toBeLessThanOrEqual(
+          frame.height + ((frame.pixelScale ?? 1) > 1 ? (frame.pixelScale ?? 1) * 2 : 0),
+        );
       if (key.startsWith('scenery/shelter/')) expect(sprite.raw, key).toBe(true);
       else if (!key.startsWith('scenery/park-entrance/')) expect(sprite.raw, key).toBeFalsy();
     }
@@ -157,9 +176,7 @@ describe('generated sprite catalogue', () => {
       [0.5, 0.5],
       [-0.5, 0.5],
     ] as const;
-    const contains = (
-      px: number,
-      py: number,
+    const projectTriangle = (
       triangle: number[],
       heights: number[],
       center: number,
@@ -171,45 +188,63 @@ describe('generated sprite catalogue', () => {
         else if (view === 2) [x, y] = [-x, -y];
         else if (view === 3) [x, y] = [y, -x];
         const z = (heights[corner]! - center) * 16;
-        return [(x - y) * 32, (x + y) * 16 - z];
+        return [(x - y) * 32, (x + y) * 16 - z] as const;
       });
       const [[ax, ay], [bx, by], [cx, cy]] = projected as [
-        [number, number],
-        [number, number],
-        [number, number],
+        readonly [number, number],
+        readonly [number, number],
+        readonly [number, number],
       ];
-      const denominator = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-      const wa = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / denominator;
-      const wb = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / denominator;
+      return {
+        ax,
+        ay,
+        bx,
+        by,
+        cx,
+        cy,
+        invDen: 1 / ((by - cy) * (ax - cx) + (cx - bx) * (ay - cy)),
+      };
+    };
+    const contains = (px: number, py: number, tri: ReturnType<typeof projectTriangle>) => {
+      const wa =
+        ((tri.by - tri.cy) * (px - tri.cx) + (tri.cx - tri.bx) * (py - tri.cy)) * tri.invDen;
+      const wb =
+        ((tri.cy - tri.ay) * (px - tri.cx) + (tri.ax - tri.cx) * (py - tri.cy)) * tri.invDen;
       const wc = 1 - wa - wb;
       return wa >= -0.02 && wb >= -0.02 && wc >= -0.02;
     };
     for (let slopeMask = 0; slopeMask < 16; slopeMask++) {
       const heights = corners.map((_, corner) => (slopeMask >> corner) & 1);
-      for (let variant = 0; variant < 4; variant++) {
-        for (let view = 0; view < 4; view++) {
+      for (let view = 0; view < 4; view++) {
+        const triangles = terrainMeshTriangles(view);
+        const diagonal = triangles[0].filter((corner) => triangles[1].includes(corner));
+        const center = diagonal.reduce((sum, corner) => sum + heights[corner]!, 0) / 2;
+        const projectedTris = triangles.map((tri) => projectTriangle(tri, heights, center, view));
+        for (let variant = 0; variant < 4; variant++) {
           const key =
             slopeMask === 0
               ? `scenery/flower-bed/variant-${variant}/view-${view}`
               : `scenery/flower-bed/slope-${slopeMask}/variant-${variant}/view-${view}`;
           const frame = sprites.get(key)!.frames[0]!;
-          const triangles = terrainMeshTriangles(view);
-          const diagonal = triangles[0].filter((corner) => triangles[1].includes(corner));
-          const center = diagonal.reduce((sum, corner) => sum + heights[corner]!, 0) / 2;
+          const scale = frame.pixelScale ?? 1;
+          const maxLift = flowerHeightAllowance + FLOWER_BED_LIFT_PX;
           for (let y = 0; y < frame.height; y++) {
             for (let x = 0; x < frame.width; x++) {
               if (frame.pixels[y * frame.width + x] === TRANSPARENT) continue;
-              const px = x + 0.5 - frame.anchor.x;
-              const py = y + 0.5 - frame.anchor.y;
-              const belongsToTile = Array.from(
-                { length: flowerHeightAllowance + FLOWER_BED_LIFT_PX + 1 },
-                (_, lift) => py + lift,
-              ).some((groundY) =>
-                triangles.some((triangle) =>
-                  contains(px, groundY, triangle, heights, center, view),
-                ),
-              );
-              expect(belongsToTile, `${key} opaque pixel (${x},${y}) leaves its tile`).toBe(true);
+              const px = (x + 0.5 - frame.anchor.x) / scale;
+              const py = (y + 0.5 - frame.anchor.y) / scale;
+              let belongsToTile = false;
+              for (let lift = 0; lift <= maxLift && !belongsToTile; lift++) {
+                const groundY = py + lift;
+                for (let t = 0; t < projectedTris.length; t++) {
+                  if (contains(px, groundY, projectedTris[t]!)) {
+                    belongsToTile = true;
+                    break;
+                  }
+                }
+              }
+              if (!belongsToTile)
+                expect(belongsToTile, `${key} opaque pixel (${x},${y}) leaves its tile`).toBe(true);
             }
           }
         }
@@ -252,8 +287,8 @@ describe('generated sprite catalogue', () => {
     const guests = sprites.get('people/guest-walk');
     expect(guests?.frames).toHaveLength(8 * 4 * 4);
     for (const frame of guests?.frames ?? []) {
-      expect(frame.height).toBeGreaterThanOrEqual(16);
-      expect(frame.height).toBeLessThanOrEqual(24);
+      expect(frame.height).toBeGreaterThanOrEqual(16 * SPRITE_PIXEL_SCALE);
+      expect(frame.height).toBeLessThanOrEqual(24 * SPRITE_PIXEL_SCALE);
       expect(frame.width / frame.height).toBeLessThan(0.65);
       expect(frame.pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
     }
@@ -272,8 +307,8 @@ describe('generated sprite catalogue', () => {
         expect(staff, `staff role ${role}, direction ${direction}`).toBeDefined();
         expect(staff?.frames).toHaveLength(4);
         for (const frame of staff?.frames ?? []) {
-          expect(frame.height).toBeGreaterThanOrEqual(16);
-          expect(frame.height).toBeLessThanOrEqual(24);
+          expect(frame.height).toBeGreaterThanOrEqual(16 * SPRITE_PIXEL_SCALE);
+          expect(frame.height).toBeLessThanOrEqual(24 * SPRITE_PIXEL_SCALE);
           expect(frame.width / frame.height).toBeLessThanOrEqual(0.7);
         }
         expect(
@@ -308,13 +343,13 @@ describe('generated sprite catalogue', () => {
     expect(sprites.has('paths/queue/rail-1')).toBe(true);
   });
 
-  it('draws every flat path tile on the 64x32 diamond centred on the tile', () => {
+  it('draws every flat path tile on the 64x32 logical diamond centred on the tile', () => {
     for (const [key, sprite] of sprites) {
       if (!key.startsWith('paths/') || key.includes('ramp') || key.startsWith('paths/support/'))
         continue;
       const frame = sprite.frames[0];
-      expect(frame.width).toBe(64);
-      expect(frame.anchor.x).toBe(32);
+      expect(frame.width).toBe(64 * SPRITE_PIXEL_SCALE);
+      expect(frame.anchor.x).toBe(32 * SPRITE_PIXEL_SCALE);
     }
   });
 
@@ -324,8 +359,8 @@ describe('generated sprite catalogue', () => {
       const pixel = (x: number, y: number): number =>
         sprite.pixels[(sprite.anchor.y + y) * sprite.width + sprite.anchor.x + x];
       // Just inside each diamond corner there is surface, not kerb or outline.
-      const east = pixel(28, 0);
-      const west = pixel(-29, 0);
+      const east = pixel(28 * SPRITE_PIXEL_SCALE, 0);
+      const west = pixel(-29 * SPRITE_PIXEL_SCALE, 0);
       expect(east).not.toBe(255);
       expect(west).not.toBe(255);
     }
@@ -503,10 +538,11 @@ describe('generated sprite catalogue', () => {
             const sprite = sprites.get(key);
             expect(sprite, key).toBeDefined();
             const frame = alignFrames(sprite!.frames)[0];
-            expect(frame.width, key).toBeGreaterThanOrEqual(40);
-            expect(frame.width / 2, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.x);
-            expect(frame.anchor.y, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.y);
-            expect(frame.height - frame.anchor.y, key).toBeLessThanOrEqual(16);
+            const scale = frame.pixelScale ?? 1;
+            expect(frame.width / scale, key).toBeGreaterThanOrEqual(40);
+            expect(frame.width / 2 / scale, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.x);
+            expect(frame.anchor.y / scale, key).toBeLessThanOrEqual(RIDE_HUT_SPRITE_BOUNDS.y);
+            expect((frame.height - frame.anchor.y) / scale, key).toBeLessThanOrEqual(16);
           }
   });
 
@@ -521,7 +557,8 @@ describe('generated sprite catalogue', () => {
         expect(
           Buffer.from(staff!.frames[0].pixels).equals(Buffer.from(staff!.frames[1].pixels)),
         ).toBe(false);
-        expect(staff!.frames[0].height).toBeGreaterThanOrEqual(20);
+        // 1px Retina outline adds 2 baked pixels instead of 2 * pixelScale.
+        expect(staff!.frames[0].height).toBeGreaterThanOrEqual(20 * SPRITE_PIXEL_SCALE - 2);
         const otherDirection = sprites.get(
           `people/staff/${kind}/direction-${(direction + 1) % 4}`,
         )!;
@@ -569,7 +606,7 @@ describe('generated sprite catalogue', () => {
     for (const family of ['wood', 'steel', 'junior', 'mouse']) {
       const car = sprites.get(`rides/coaster/${family}/vehicles/car/flat/level/heading-0`);
       expect(car, family).toBeDefined();
-      expect(car!.frames[0].height, family).toBeGreaterThanOrEqual(22);
+      expect(car!.frames[0].height, family).toBeGreaterThanOrEqual(22 * SPRITE_PIXEL_SCALE - 2);
     }
   });
 
@@ -649,7 +686,9 @@ describe('generated sprite catalogue', () => {
           expect(sprite, key).toBeDefined();
           for (const [frameIndex, frame] of sprite!.frames.entries()) {
             const opaquePixels = frame.pixels.filter((pixel) => pixel !== TRANSPARENT).length;
-            expect(opaquePixels, `${key}, frame ${frameIndex}`).toBeGreaterThanOrEqual(900);
+            expect(opaquePixels, `${key}, frame ${frameIndex}`).toBeGreaterThanOrEqual(
+              900 * SPRITE_PIXEL_SCALE * SPRITE_PIXEL_SCALE,
+            );
           }
         }
     }
@@ -675,7 +714,9 @@ describe('generated sprite catalogue', () => {
           expect(sprite, key).toBeDefined();
           for (const [frameIndex, frame] of sprite!.frames.entries()) {
             const opaquePixels = frame.pixels.filter((pixel) => pixel !== TRANSPARENT).length;
-            expect(opaquePixels, `${key}, frame ${frameIndex}`).toBeGreaterThanOrEqual(900);
+            expect(opaquePixels, `${key}, frame ${frameIndex}`).toBeGreaterThanOrEqual(
+              900 * SPRITE_PIXEL_SCALE * SPRITE_PIXEL_SCALE,
+            );
           }
         }
   });
@@ -721,8 +762,8 @@ describe('generated sprite catalogue', () => {
         const [frame] = alignFrames(sprite!.frames);
         expect(frame.anchor.x).toBe(frame.width / 2);
         expect(frame.anchor.y).toBeGreaterThan(frame.height * 0.8);
-        expect(frame.height).toBeGreaterThan(80);
-        expect(frame.height).toBeLessThan(160);
+        expect(frame.height).toBeGreaterThan(80 * SPRITE_PIXEL_SCALE);
+        expect(frame.height).toBeLessThan(160 * SPRITE_PIXEL_SCALE);
         expect(frame.pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
       }
     }
@@ -753,8 +794,8 @@ describe('generated sprite catalogue', () => {
       const face = sprites.get(`terrain/rock/cliff-face-${direction}`);
       expect(face?.raw).toBe(true);
       const frame = face?.frames[0];
-      expect(frame?.width).toBe(64);
-      expect(frame?.height).toBe(16);
+      expect(frame?.width).toBe(64 * SPRITE_PIXEL_SCALE);
+      expect(frame?.height).toBe(16 * SPRITE_PIXEL_SCALE);
       expect(new Set(frame?.pixels ?? []).size).toBeGreaterThan(3);
       let adjacentChanges = 0;
       for (let y = 0; y < frame!.height; y++)

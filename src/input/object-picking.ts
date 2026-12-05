@@ -165,14 +165,15 @@ export function buildObjectPickTargets(
     project(worldX, worldY, worldZ, map.width, map.height, camera.rotation, projected);
     const anchorX = viewport.width / 2 + (projected[0]! - camera.x) * camera.zoom;
     const anchorY = viewport.height / 2 + (projected[1]! - camera.y) * camera.zoom;
-    const width = (boxed?.width ?? frame.width) * camera.zoom;
-    const height = (boxed?.height ?? frame.height) * camera.zoom;
+    const pixelScale = entry.pixelScale ?? 1;
+    const width = (boxed?.width ?? frame.width / pixelScale) * camera.zoom;
+    const height = (boxed?.height ?? frame.height / pixelScale) * camera.zoom;
     const targetX = boxed
       ? anchorX - width / 2 + width * (0.5 - entry.anchor.x / frame.width)
-      : anchorX - entry.anchor.x * camera.zoom;
+      : anchorX - (entry.anchor.x / pixelScale) * camera.zoom;
     const targetY = boxed
       ? anchorY - (entry.anchor.y / frame.height) * height
-      : anchorY - entry.anchor.y * camera.zoom;
+      : anchorY - (entry.anchor.y / pixelScale) * camera.zoom;
     targets.push({
       id: `${kind}:${meta.rideId ?? meta.personId ?? meta.animalId ?? meta.sceneryIndex ?? meta.pathIndex ?? tileY * map.width + tileX}`,
       x: targetX,

@@ -9,6 +9,8 @@ export const TILE_W = 64;
 export const TILE_H = 32;
 /** Screen pixels per height level (matches Z_PIXELS in src/render/projection.ts). */
 export const LEVEL_PX = 16;
+/** Native Retina pixel density for world sprites (128x64 tile diamond at 2x). */
+export const SPRITE_PIXEL_SCALE = 2;
 
 /** Direction towards the light, in model space: upper left as seen on screen. */
 const LIGHT: Vec3 = (() => {
@@ -59,6 +61,8 @@ export interface Sprite {
    * for flat textures (terrain, water, rock, UI) that are not drawn as standing world sprites.
    */
   heights?: Float32Array;
+  /** Baked pixel density relative to the 64x32 logical tile grid (omitted when 1). */
+  pixelScale?: number;
 }
 
 export interface RenderOptions {
@@ -68,11 +72,13 @@ export interface RenderOptions {
    * taken from): no outline is drawn on pixels it covers, so adjoining cells show no seam.
    */
   continuedBy?: Mesh;
+  /** Pixel density multiplier relative to the 64x32 logical tile grid. */
+  pixelScale?: number;
 }
 
-/** Exact 2:1 dimetric orthographic projection: one tile is a 64x32 diamond, one level 16px. */
-export function project(x: number, y: number, z: number): [number, number] {
-  return [(x - y) * (TILE_W / 2), (x + y) * (TILE_H / 2) - z * LEVEL_PX];
+/** Exact 2:1 dimetric orthographic projection: one tile is a 64x32 diamond (scaled by `scale`), one level 16px. */
+export function project(x: number, y: number, z: number, scale = 1): [number, number] {
+  return [(x - y) * (TILE_W / 2) * scale, (x + y) * (TILE_H / 2) * scale - z * LEVEL_PX * scale];
 }
 
 /** Larger values are nearer the camera, which looks along (-1, -1, -2). */
@@ -112,12 +118,15 @@ function worldColor(
   shades: readonly number[],
   grain: number,
   light: number,
-  p: Vec3,
+  px3: number,
+  py3: number,
+  pz3: number,
   x: number,
   y: number,
+  pixelScale: number,
 ): number {
-  const gx = Math.floor(p[0] * 38 + p[2] * 19);
-  const gy = Math.floor(p[1] * 38 - p[2] * (wood ? 3 : 23));
+  const gx = Math.floor((px3 * 38 + pz3 * 19) * pixelScale);
+  const gy = Math.floor((py3 * 38 - pz3 * (wood ? 3 : 23)) * pixelScale);
   const microtexture = (hash2(gx, gy, 9) - 0.5) * grain;
   const level = (light + microtexture) * ((shades.length - 1) / (RAMP_LEVELS - 1));
   const shade = Math.floor(level + 0.5 + orderedDither(x, y) * 0.75);
@@ -125,30 +134,40 @@ function worldColor(
 }
 
 export function renderWorldMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
-  return rasterize(mesh, options, true);
+  return rasterize(mesh, options, true, options.pixelScale ?? SPRITE_PIXEL_SCALE);
 }
 
 /** Renders a mesh with a z-buffer, flat directional light and no anti-aliasing. */
 export function renderMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
-  return rasterize(mesh, options, false);
+  return rasterize(mesh, options, false, options.pixelScale ?? 1);
 }
 
-function rasterize(mesh: Mesh, options: RenderOptions, world: boolean): Sprite {
+function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScale: number): Sprite {
   const margin = options.outline === false ? 0 : 1;
+  const halfW = (TILE_W / 2) * pixelScale;
+  const halfH = (TILE_H / 2) * pixelScale;
+  const levelPx = LEVEL_PX * pixelScale;
+  const triCount = mesh.length;
+  const projected = new Float64Array(triCount * 6);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  const projected = mesh.map((t) =>
-    t.v.map((p) => {
-      const s = project(p[0], p[1], p[2]);
-      minX = Math.min(minX, s[0]);
-      maxX = Math.max(maxX, s[0]);
-      minY = Math.min(minY, s[1]);
-      maxY = Math.max(maxY, s[1]);
-      return s;
-    }),
-  );
+  for (let index = 0; index < triCount; index++) {
+    const v = mesh[index]!.v;
+    const base = index * 6;
+    for (let k = 0; k < 3; k++) {
+      const p = v[k]!;
+      const sx = (p[0] - p[1]) * halfW;
+      const sy = (p[0] + p[1]) * halfH - p[2] * levelPx;
+      projected[base + k * 2] = sx;
+      projected[base + k * 2 + 1] = sy;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+  }
   let left = Math.floor(minX) - margin;
   const right = Math.ceil(maxX) + margin;
   let top = Math.floor(minY) - margin;
@@ -165,27 +184,42 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean): Sprite {
 
   // Reconstruct the local depth plane so even a steep, unobstructed face gets no self-shadow.
   // Clipped cells already share a continuous model, so avoid a shadow term at their cut edges.
-  const planes = world && !options.continuedBy ? new Float32Array(mesh.length * 2) : undefined;
+  const planes = world && !options.continuedBy ? new Float32Array(triCount * 2) : undefined;
   const faces = planes ? new Int32Array(width * height).fill(-1) : undefined;
+  const scratchP: [number, number, number] = [0, 0, 0];
 
-  mesh.forEach((tri, index) => {
-    const [pa, pb, pc] = projected[index];
-    const area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
-    if (Math.abs(area) < 1e-9) return;
-    const normal = facingNormal(...tri.v);
+  for (let index = 0; index < triCount; index++) {
+    const tri = mesh[index]!;
+    const base = index * 6;
+    const pax = projected[base]!;
+    const pay = projected[base + 1]!;
+    const pbx = projected[base + 2]!;
+    const pby = projected[base + 3]!;
+    const pcx = projected[base + 4]!;
+    const pcy = projected[base + 5]!;
+    const area = (pbx - pax) * (pcy - pay) - (pby - pay) * (pcx - pax);
+    if (Math.abs(area) < 1e-9) continue;
+    const invArea = 1 / area;
+    const v0 = tri.v[0];
+    const v1 = tri.v[1];
+    const v2 = tri.v[2];
+    const da = depthOf(v0);
+    const db = depthOf(v1);
+    const dc = depthOf(v2);
+    const normal = facingNormal(v0, v1, v2);
     const diffuseLight = diffuse(normal);
+    const mat = tri.material;
     const level = Math.max(
       0,
       Math.min(
         RAMP_LEVELS - 1,
-        (tri.material.fixedLevel ?? Math.floor(diffuseLight)) + (tri.material.levelBias ?? 0),
+        (mat.fixedLevel ?? Math.floor(diffuseLight)) + (mat.levelBias ?? 0),
       ),
     );
-    const textured = world && !tri.material.shader && tri.material.fixedLevel === undefined;
-    const shades = textured ? worldRamp(tri.material.ramp) : tri.material.ramp;
-    const finish = textured
-      ? (tri.material.finish ?? DEFAULT_FINISH.get(tri.material.ramp) ?? 'paint')
-      : 'paint';
+    const textured = world && !mat.shader && mat.fixedLevel === undefined;
+    const shades = textured ? worldRamp(mat.ramp) : mat.ramp;
+    const finish = textured ? (mat.finish ?? DEFAULT_FINISH.get(mat.ramp) ?? 'paint') : 'paint';
+    const isWood = finish === 'wood';
     const [grain, gloss, tightness] = FINISH[finish];
     const specular = textured
       ? gloss *
@@ -195,59 +229,109 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean): Sprite {
         ) **
           tightness
       : 0;
-    const light = diffuseLight - 0.45 + specular + (tri.material.levelBias ?? 0);
+    const light = diffuseLight - 0.45 + specular + (mat.levelBias ?? 0);
     if (planes) {
-      const u = depthOf(tri.v[1]) - depthOf(tri.v[0]);
-      const v = depthOf(tri.v[2]) - depthOf(tri.v[0]);
-      planes[index * 2] = (u * (pc[1] - pa[1]) - v * (pb[1] - pa[1])) / area;
-      planes[index * 2 + 1] = (v * (pb[0] - pa[0]) - u * (pc[0] - pa[0])) / area;
+      const u = db - da;
+      const v = dc - da;
+      planes[index * 2] = (u * (pcy - pay) - v * (pby - pay)) * invArea;
+      planes[index * 2 + 1] = (v * (pbx - pax) - u * (pcx - pax)) * invArea;
     }
-    const x0 = Math.max(0, Math.floor(Math.min(pa[0], pb[0], pc[0]) - left));
-    const x1 = Math.min(width - 1, Math.ceil(Math.max(pa[0], pb[0], pc[0]) - left));
-    const y0 = Math.max(0, Math.floor(Math.min(pa[1], pb[1], pc[1]) - top));
-    const y1 = Math.min(height - 1, Math.ceil(Math.max(pa[1], pb[1], pc[1]) - top));
+    const x0 = Math.max(0, Math.floor(Math.min(pax, pbx, pcx) - left));
+    const x1 = Math.min(width - 1, Math.ceil(Math.max(pax, pbx, pcx) - left));
+    const y0 = Math.max(0, Math.floor(Math.min(pay, pby, pcy) - top));
+    const y1 = Math.min(height - 1, Math.ceil(Math.max(pay, pby, pcy) - top));
+    const dw0dx = (pby - pcy) * invArea;
+    const dw1dx = (pcy - pay) * invArea;
+    const faceIndex = mat.fixedLevel === undefined ? index : -1;
+    const shader = mat.shader;
+    const flatColor = shades[Math.min(level, shades.length - 1)]!;
+    const v0x = v0[0];
+    const v0y = v0[1];
+    const v0z = v0[2];
+    const v1x = v1[0];
+    const v1y = v1[1];
+    const v1z = v1[2];
+    const v2x = v2[0];
+    const v2y = v2[1];
+    const v2z = v2[2];
+    const sx0 = x0 + 0.5 + left;
     for (let py = y0; py <= y1; py++) {
-      for (let px = x0; px <= x1; px++) {
-        const sx = px + 0.5 + left;
-        const sy = py + 0.5 + top;
-        const w0 = ((pb[0] - sx) * (pc[1] - sy) - (pb[1] - sy) * (pc[0] - sx)) / area;
-        const w1 = ((pc[0] - sx) * (pa[1] - sy) - (pc[1] - sy) * (pa[0] - sx)) / area;
+      const sy = py + 0.5 + top;
+      let w0 = ((pbx - sx0) * (pcy - sy) - (pby - sy) * (pcx - sx0)) * invArea;
+      let w1 = ((pcx - sx0) * (pay - sy) - (pcy - sy) * (pax - sx0)) * invArea;
+      const rowOffset = py * width;
+      const worldY = py + top;
+      for (let px = x0; px <= x1; px++, w0 += dw0dx, w1 += dw1dx) {
         const w2 = 1 - w0 - w1;
         if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-        const p: Vec3 = [
-          w0 * tri.v[0][0] + w1 * tri.v[1][0] + w2 * tri.v[2][0],
-          w0 * tri.v[0][1] + w1 * tri.v[1][1] + w2 * tri.v[2][1],
-          w0 * tri.v[0][2] + w1 * tri.v[1][2] + w2 * tri.v[2][2],
-        ];
-        const d = depthOf(p);
-        const at = py * width + px;
-        if (d <= depth[at] + 1e-6) continue;
+        const d = w0 * da + w1 * db + w2 * dc;
+        const at = rowOffset + px;
+        if (d <= depth[at]! + 1e-6) continue;
         depth[at] = d;
-        heights[at] = p[2];
-        if (faces) faces[at] = tri.material.fixedLevel === undefined ? index : -1;
-        pixels[at] = textured
-          ? worldColor(finish === 'wood', shades, grain, light, p, px + left, py + top)
-          : (tri.material.shader?.(p, level) ?? shades[Math.min(level, shades.length - 1)]);
+        const pz3 = w0 * v0z + w1 * v1z + w2 * v2z;
+        heights[at] = pz3;
+        if (faces) faces[at] = faceIndex;
+        if (textured) {
+          const px3 = w0 * v0x + w1 * v1x + w2 * v2x;
+          const py3 = w0 * v0y + w1 * v1y + w2 * v2y;
+          pixels[at] = worldColor(
+            isWood,
+            shades,
+            grain,
+            light,
+            px3,
+            py3,
+            pz3,
+            px + left,
+            worldY,
+            pixelScale,
+          );
+        } else if (shader) {
+          scratchP[0] = w0 * v0x + w1 * v1x + w2 * v2x;
+          scratchP[1] = w0 * v0y + w1 * v1y + w2 * v2y;
+          scratchP[2] = pz3;
+          pixels[at] = shader(scratchP, level);
+        } else {
+          pixels[at] = flatColor;
+        }
       }
     }
-  });
+  }
 
-  if (faces && planes) addContactShade(pixels, depth, faces, planes, width, height);
+  if (faces && planes) addContactShade(pixels, depth, faces, planes, width, height, pixelScale);
 
   if (margin > 0) {
-    const continued = options.continuedBy
-      ? coverage(options.continuedBy, left, top, width, height)
-      : undefined;
-    addOutline(pixels, heights, width, height, continued);
+    if (options.continuedBy) {
+      const candidates = outlineCandidates(pixels, width, height);
+      const continued = coverage(
+        options.continuedBy,
+        left,
+        top,
+        width,
+        height,
+        pixelScale,
+        candidates,
+      );
+      addOutline(pixels, heights, width, height, continued);
+    } else {
+      addOutline(pixels, heights, width, height);
+    }
   }
-  return { width, height, anchor: { x: half, y: -top }, pixels, heights };
+  return {
+    width,
+    height,
+    anchor: { x: half, y: -top },
+    pixels,
+    heights,
+    ...(pixelScale !== 1 ? { pixelScale } : {}),
+  };
 }
 
 function isNearbyOccluder(offset: number): number {
   return Number(offset > 0.1 && offset < 1.05);
 }
 
-/** Darken surfaces near occluders in a two-pixel radius without changing their depth or coverage. */
+/** Darken surfaces near occluders in a two-logical-pixel radius without changing their depth or coverage. */
 function addContactShade(
   pixels: Uint8Array,
   depth: Float32Array,
@@ -255,51 +339,97 @@ function addContactShade(
   planes: Float32Array,
   width: number,
   height: number,
+  pixelScale: number,
 ): void {
-  for (let y = 2; y < height - 2; y++) {
-    for (let x = 2; x < width - 2; x++) {
+  const step = Math.max(1, Math.round(2 * pixelScale));
+  const rowStep = step * width;
+  for (let y = step; y < height - step; y++) {
+    for (let x = step; x < width - step; x++) {
       const at = y * width + x;
       if (faces[at] < 0 || pixels[at] === TRANSPARENT) continue;
       const plane = faces[at] * 2;
-      const dx = planes[plane] * 2;
-      const dy = planes[plane + 1] * 2;
+      const dx = planes[plane] * step;
+      const dy = planes[plane + 1] * step;
       const d = depth[at];
       const occluders =
-        isNearbyOccluder(depth[at - 2] - d + dx) +
-        isNearbyOccluder(depth[at + 2] - d - dx) +
-        isNearbyOccluder(depth[at - 2 * width] - d + dy) +
-        isNearbyOccluder(depth[at + 2 * width] - d - dy);
+        isNearbyOccluder(depth[at - step] - d + dx) +
+        isNearbyOccluder(depth[at + step] - d - dx) +
+        isNearbyOccluder(depth[at - rowStep] - d + dy) +
+        isNearbyOccluder(depth[at + rowStep] - d - dy);
       if (occluders) pixels[at] = contactShade(pixels[at]);
       if (occluders > 2) pixels[at] = contactShade(pixels[at]);
     }
   }
 }
 
-/** Which pixels of a `width` x `height` grid whose origin is at screen (left, top) the mesh covers. */
+/** Transparent pixels 4-adjacent to an opaque pixel — the only pixels `addOutline` can paint. */
+function outlineCandidates(pixels: Uint8Array, width: number, height: number): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const at = row + x;
+      if (pixels[at] !== TRANSPARENT) continue;
+      if (
+        (x > 0 && pixels[at - 1] !== TRANSPARENT) ||
+        (x < width - 1 && pixels[at + 1] !== TRANSPARENT) ||
+        (y > 0 && pixels[at - width] !== TRANSPARENT) ||
+        (y < height - 1 && pixels[at + width] !== TRANSPARENT)
+      )
+        mask[at] = 1;
+    }
+  }
+  return mask;
+}
+
+/** Which candidate pixels of a `width` x `height` grid at screen `(left, top)` the mesh covers. */
 function coverage(
   mesh: Mesh,
   left: number,
   top: number,
   width: number,
   height: number,
+  pixelScale: number,
+  candidates: Uint8Array,
 ): Uint8Array {
   const covered = new Uint8Array(width * height);
-  for (const tri of mesh) {
-    const [pa, pb, pc] = tri.v.map((p) => project(p[0], p[1], p[2]));
-    const area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+  const halfW = (TILE_W / 2) * pixelScale;
+  const halfH = (TILE_H / 2) * pixelScale;
+  const levelPx = LEVEL_PX * pixelScale;
+  for (let index = 0; index < mesh.length; index++) {
+    const v = mesh[index]!.v;
+    const v0 = v[0];
+    const v1 = v[1];
+    const v2 = v[2];
+    const pax = (v0[0] - v0[1]) * halfW;
+    const pay = (v0[0] + v0[1]) * halfH - v0[2] * levelPx;
+    const pbx = (v1[0] - v1[1]) * halfW;
+    const pby = (v1[0] + v1[1]) * halfH - v1[2] * levelPx;
+    const pcx = (v2[0] - v2[1]) * halfW;
+    const pcy = (v2[0] + v2[1]) * halfH - v2[2] * levelPx;
+    const x0 = Math.max(0, Math.floor(Math.min(pax, pbx, pcx) - left));
+    const x1 = Math.min(width - 1, Math.ceil(Math.max(pax, pbx, pcx) - left));
+    if (x0 > x1) continue;
+    const y0 = Math.max(0, Math.floor(Math.min(pay, pby, pcy) - top));
+    const y1 = Math.min(height - 1, Math.ceil(Math.max(pay, pby, pcy) - top));
+    if (y0 > y1) continue;
+    const area = (pbx - pax) * (pcy - pay) - (pby - pay) * (pcx - pax);
     if (Math.abs(area) < 1e-9) continue;
-    const x0 = Math.max(0, Math.floor(Math.min(pa[0], pb[0], pc[0]) - left));
-    const x1 = Math.min(width - 1, Math.ceil(Math.max(pa[0], pb[0], pc[0]) - left));
-    const y0 = Math.max(0, Math.floor(Math.min(pa[1], pb[1], pc[1]) - top));
-    const y1 = Math.min(height - 1, Math.ceil(Math.max(pa[1], pb[1], pc[1]) - top));
-    for (let py = y0; py <= y1; py++)
-      for (let px = x0; px <= x1; px++) {
-        const sx = px + 0.5 + left;
-        const sy = py + 0.5 + top;
-        const w0 = ((pb[0] - sx) * (pc[1] - sy) - (pb[1] - sy) * (pc[0] - sx)) / area;
-        const w1 = ((pc[0] - sx) * (pa[1] - sy) - (pc[1] - sy) * (pa[0] - sx)) / area;
-        if (w0 >= 0 && w1 >= 0 && 1 - w0 - w1 >= 0) covered[py * width + px] = 1;
+    const invArea = 1 / area;
+    const dw0dx = (pby - pcy) * invArea;
+    const dw1dx = (pcy - pay) * invArea;
+    const sx0 = x0 + 0.5 + left;
+    for (let py = y0; py <= y1; py++) {
+      const sy = py + 0.5 + top;
+      let w0 = ((pbx - sx0) * (pcy - sy) - (pby - sy) * (pcx - sx0)) * invArea;
+      let w1 = ((pcx - sx0) * (pay - sy) - (pcy - sy) * (pax - sx0)) * invArea;
+      const rowOffset = py * width;
+      for (let px = x0; px <= x1; px++, w0 += dw0dx, w1 += dw1dx) {
+        const at = rowOffset + px;
+        if (!candidates[at] || covered[at]) continue;
+        if (w0 >= 0 && w1 >= 0 && 1 - w0 - w1 >= 0) covered[at] = 1;
       }
+    }
   }
   return covered;
 }

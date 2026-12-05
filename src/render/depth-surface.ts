@@ -38,6 +38,7 @@ export class DepthSurface {
   private pageOfVersion = -1;
   private readonly frames = new Map<string, CompositeFrame | null>();
   private readonly frameKeys = new Map<string, string>();
+  private readonly framePixelScale = new Map<string, number>();
   private framesVersion = -1;
   private readonly scratch: HTMLCanvasElement | OffscreenCanvas | null;
 
@@ -242,6 +243,7 @@ export class DepthSurface {
     if (!frame) return false;
     const { scale, x, y } = this.transform;
     const id = this.target.ids ? this.nextId++ : 0;
+    const pixelScale = this.framePixelScale.get(`${page}:${sx}:${sy}`) ?? 1;
     const placement = {
       id,
       left: dx * scale + x,
@@ -249,7 +251,7 @@ export class DepthSurface {
       width: dw * scale,
       height: dh * scale,
       anchorHeight: this.anchorHeight,
-      heightScale: dh / sh,
+      heightScale: (dh * pixelScale) / sh,
     };
     this.target.sprite(frame, placement, this.alpha, this.spriteTint);
     if (this.target.ids && this.alpha >= 1) {
@@ -340,11 +342,16 @@ export class DepthSurface {
   private indexFrames(): void {
     this.frames.clear();
     this.frameKeys.clear();
+    this.framePixelScale.clear();
     const manifest = this.pages.spriteEntries;
-    for (const [name, entry] of manifest)
-      entry.frames.forEach((frame, index) =>
-        this.frameKeys.set(`${frame.page}:${frame.x}:${frame.y}`, `${name}#${index}`),
-      );
+    for (const [name, entry] of manifest) {
+      const pixelScale = entry.pixelScale ?? 1;
+      entry.frames.forEach((frame, index) => {
+        const key = `${frame.page}:${frame.x}:${frame.y}`;
+        this.frameKeys.set(key, `${name}#${index}`);
+        if (pixelScale !== 1) this.framePixelScale.set(key, pixelScale);
+      });
+    }
     this.framesVersion = this.pages.version;
   }
 }

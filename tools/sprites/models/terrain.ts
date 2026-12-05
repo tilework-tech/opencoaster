@@ -1,7 +1,7 @@
 import type { TerrainMaterialKey } from '../../../src/sim/map/styles';
 import { hash2, orderedDither, voronoi } from '../noise';
 
-export const TERRAIN_TEXTURE_SIZE = 48;
+export const TERRAIN_TEXTURE_SIZE = 96;
 
 type TerrainSample = readonly [shade: number, warmth: number];
 
@@ -27,6 +27,7 @@ function terrainSample(key: TerrainMaterialKey, x: number, y: number): TerrainSa
   const clumps = periodicNoise(u, v, 12, 13) - 0.5;
   const grit = hash2(x, y, 43) - 0.5;
   const dither = orderedDither(x, y) * 3;
+  const tileUnit = TERRAIN_TEXTURE_SIZE / 4;
 
   switch (key) {
     case 'grass':
@@ -35,7 +36,7 @@ function terrainSample(key: TerrainMaterialKey, x: number, y: number): TerrainSa
       const dry = key === 'savanna-grass';
       const blade =
         periodicNoise(u + Math.sin(v * Math.PI * 2) * 0.025, v, 24, 19) > (dry ? 0.7 : 0.65);
-      const tuft = clumps > 0.09 && hash2(x >> 1, y >> 1, 5) > 0.43;
+      const tuft = clumps > 0.09 && hash2(x >> 2, y >> 2, 5) > 0.43;
       const sun = blade ? 14 : tuft ? 8 : 0;
       return [patches * 24 + clumps * 18 + grit * 12 + sun + dither, patches * 11 + sun * 0.4];
     }
@@ -74,9 +75,12 @@ function terrainSample(key: TerrainMaterialKey, x: number, y: number): TerrainSa
       return [pool * 50 + slick + grit * 16 + dither, pool * 19 - slick * 0.55];
     }
     case 'checker':
-      return [((Math.floor(x / 12) + Math.floor(y / 12)) % 2 === 0 ? 36 : -28) + grit * 9, 0];
+      return [
+        ((Math.floor(x / tileUnit) + Math.floor(y / tileUnit)) % 2 === 0 ? 36 : -28) + grit * 9,
+        0,
+      ];
     case 'grid':
-      return [(x % 12 === 0 || y % 12 === 0 ? 35 : 0) + patches * 16 + grit * 10, 0];
+      return [(x % tileUnit < 2 || y % tileUnit < 2 ? 35 : 0) + patches * 16 + grit * 10, 0];
   }
 }
 

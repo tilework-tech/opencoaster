@@ -6,7 +6,7 @@ import {
   suspendedRiderKey,
 } from '../../../../src/render/coaster-art';
 import { rotateOffset } from '../../../../src/render/projection';
-import { renderWorldMesh as renderMesh, TRANSPARENT } from '../../raster';
+import { renderWorldMesh as renderMesh, SPRITE_PIXEL_SCALE, TRANSPARENT } from '../../raster';
 import { clipMesh, rotateMesh, translateMesh } from '../../mesh';
 import { isVerticalPiece } from '../../../../src/sim/track/piece-rules';
 import type { Mesh } from '../../mesh';
@@ -21,19 +21,19 @@ if (CHAIN_FRAMES !== RENDER_CHAIN_FRAMES)
 
 const ONE_TILE = { width: 1, height: 1 };
 const EMPTY_CELL = {
-  width: 2,
-  height: 2,
-  anchor: { x: 1, y: 1 },
-  pixels: new Uint8Array(4).fill(TRANSPARENT),
+  width: 2 * SPRITE_PIXEL_SCALE,
+  height: 2 * SPRITE_PIXEL_SCALE,
+  anchor: { x: SPRITE_PIXEL_SCALE, y: SPRITE_PIXEL_SCALE },
+  pixels: new Uint8Array(4 * SPRITE_PIXEL_SCALE * SPRITE_PIXEL_SCALE).fill(TRANSPARENT),
+  pixelScale: SPRITE_PIXEL_SCALE,
 };
 /** Tiles a vertical column's cross-section reaches past the edge it stands on. */
 const VERTICAL_OVERHANG = 0.25;
 /** Diagonal rails and ties straddle both sides of the corner at a join. */
 const DIAGONAL_OVERHANG = 0.27;
 
-/** Track cells, support pieces and cars of every coaster family. */
-export function coasterSprites(): SpriteDef[] {
-  const out: SpriteDef[] = [];
+/** Streams track cells, support pieces and cars of every coaster family without buffering all in RAM. */
+export function* iterCoasterSprites(): IterableIterator<SpriteDef> {
   for (const art of TRACK_ARTS) {
     for (const piece of artPieces(art)) {
       for (const variant of variantsOf(piece)) {
@@ -48,7 +48,8 @@ export function coasterSprites(): SpriteDef[] {
           : piece.diagonalEntry || piece.eighthTurn
             ? DIAGONAL_OVERHANG + (TRACK_LOOKS[art].railRise ?? 0)
             : 0;
-        piece.footprint.forEach((cell, index) => {
+        for (let index = 0; index < piece.footprint.length; index++) {
+          const cell = piece.footprint[index]!;
           for (let view = 0; view < 4; view++) {
             const [centreX, centreY] = rotateOffset(cell.i, cell.j, view as 0 | 1 | 2 | 3);
             const centre = [centreX, centreY, 0] as const;
@@ -66,53 +67,55 @@ export function coasterSprites(): SpriteDef[] {
               ),
             );
             // Raised rails can leave a footprint cell of the original car path empty.
-            if (!TRACK_LOOKS[art].railRise && cells.every((mesh) => mesh.length === 0)) return;
-            out.push({
+            if (!TRACK_LOOKS[art].railRise && cells.every((mesh) => mesh.length === 0)) break;
+            yield {
               key: `rides/coaster/${art}/track/${piece.name}${variant}/view-${view}/cell-${index}`,
               frames: cells.map((mesh, phase) =>
                 mesh.length ? renderMesh(mesh, { continuedBy: shift(turned[phase]) }) : EMPTY_CELL,
               ),
               footprint: ONE_TILE,
-            });
+            };
           }
-        });
+        }
       }
     }
   }
   for (const { family, car, supportSegment, supportBase } of COASTER_MODELS) {
     for (let view = 0; view < 4; view++) {
-      out.push({
+      yield {
         key: `rides/coaster/${family}/support-column/view-${view}`,
         frames: [renderMesh(rotateMesh(supportSegment(1), view))],
         footprint: ONE_TILE,
-      });
+      };
       for (let quarters = 1; quarters <= 3; quarters++)
-        out.push({
+        yield {
           key: `rides/coaster/${family}/support-cap${quarters}/view-${view}`,
           frames: [renderMesh(rotateMesh(supportSegment(quarters / 4), view))],
           footprint: ONE_TILE,
-        });
-      out.push({
+        };
+      yield {
         key: `rides/coaster/${family}/support-base/view-${view}`,
         frames: [renderMesh(rotateMesh(supportBase(), view))],
         footprint: ONE_TILE,
-      });
+      };
     }
-    CAR_PITCH_NAMES.forEach((_, pitchIndex) =>
-      CAR_BANK_NAMES.forEach((_, bank) => {
+    for (let pitchIndex = 0; pitchIndex < CAR_PITCH_NAMES.length; pitchIndex++)
+      for (let bank = 0; bank < CAR_BANK_NAMES.length; bank++)
         for (let heading = 0; heading < CAR_HEADINGS; heading++)
           for (const trailing of family === 'quarry' ? [false, true] : [false]) {
             const pitch = pitchIndex - 3;
-            out.push({
+            yield {
               key: carSpriteKey(family, heading, pitch, bank, 0, 0, trailing),
               frames: [renderMesh(car(heading, pitch, bank, trailing))],
               footprint: ONE_TILE,
-            });
+            };
           }
-      }),
-    );
   }
-  return out;
+}
+
+/** Track cells, support pieces and cars of every coaster family. */
+export function coasterSprites(): SpriteDef[] {
+  return [...iterCoasterSprites()];
 }
 
 /** Riders use small shared banks of frames, independent of the family and passenger count. */

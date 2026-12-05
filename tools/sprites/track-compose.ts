@@ -176,6 +176,9 @@ function packedFrame(def: SpriteDef): Sprite {
     height: trimmedHeight,
     anchor: { x: frames[0].anchor.x - left, y: frames[0].anchor.y - top },
     pixels,
+    ...(frames[0].pixelScale && frames[0].pixelScale !== 1
+      ? { pixelScale: frames[0].pixelScale }
+      : {}),
   };
 }
 
@@ -191,11 +194,13 @@ function frameOf(def: SpriteDef): Sprite {
 
 /**
  * Top-left pixel of a packed sprite whose quad the renderer centres on the projected point and
- * then moves by the anchor shift and height offset.
+ * then moves by the anchor shift and height offset, in baked sprite-pixel coordinates.
  */
 function placedOrigin(sprite: Sprite, x: number, y: number): [number, number] {
-  const centreX = x + nativeSpriteAnchorShift(sprite.width, sprite.anchor.x);
-  const centreY = y - nativeSpriteWorldOffset(sprite.height, sprite.anchor.y) * (Z_PIXELS / Z_STEP);
+  const scale = sprite.pixelScale ?? 1;
+  const centreX = x * scale + nativeSpriteAnchorShift(sprite.width, sprite.anchor.x);
+  const centreY =
+    y * scale - nativeSpriteWorldOffset(sprite.height, sprite.anchor.y) * (Z_PIXELS / Z_STEP);
   return [Math.round(centreX - sprite.width / 2), Math.round(centreY - sprite.height / 2)];
 }
 

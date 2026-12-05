@@ -6,7 +6,7 @@ import { mapMesh, material, PHYSICAL_Z, polygon, quad, rotatePoint } from '../me
 import type { Material, Mesh, Vec3 } from '../mesh';
 import type { SpriteDef } from '../output';
 import { ramp } from '../palette';
-import { renderMesh } from '../raster';
+import { renderMesh, SPRITE_PIXEL_SCALE } from '../raster';
 import { giraffeCoat, leopardCoat, zebraCoat } from './animal-coats';
 import { animalMotion, stepFoot } from './animal-motion';
 
@@ -759,7 +759,7 @@ function rasterAnimal(mesh: Mesh, direction: number, scale: number) {
     }
     triangle.material = transformedMaterial;
   }
-  return renderMesh(transformed);
+  return renderMesh(transformed, { pixelScale: SPRITE_PIXEL_SCALE });
 }
 
 const POSES = Object.entries(ANIMAL_POSES) as [AnimalPose, (typeof ANIMAL_POSES)[AnimalPose]][];

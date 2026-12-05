@@ -46,18 +46,20 @@ describe('AdaptiveResolution', () => {
     expect(controller.scale).toBe(0.5);
   });
 
-  it('keeps at least one backing pixel per game pixel at the current DPR and zoom', () => {
+  it('keeps crisp 2x Retina backing density at the current DPR and zoom', () => {
     for (const [dpr, zoom] of [
       [1, 0.5],
       [2, 1],
       [2, 2],
+      [1, 2],
       [1, 4],
     ]) {
       const controller = new AdaptiveResolution();
       controller.setPixelPolicy(dpr!, zoom!, false);
       run(controller, () => 16.7, 2);
       run(controller, (scale) => 100 * scale * scale, 6);
-      expect(dpr! * Math.max(1, zoom!) * controller.scale).toBeGreaterThanOrEqual(1);
+      const targetDensity = Math.min(2, dpr! * Math.max(1, zoom!));
+      expect(dpr! * Math.max(1, zoom!) * controller.scale).toBeGreaterThanOrEqual(targetDensity);
     }
   });
 

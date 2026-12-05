@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PALETTE, ramp } from './palette';
 import { box, material, quad, rotateMesh } from './mesh';
-import { project, renderMesh, renderWorldMesh, TRANSPARENT } from './raster';
+import { project, renderMesh, renderWorldMesh, SPRITE_PIXEL_SCALE, TRANSPARENT } from './raster';
 
 const asphalt = material(ramp('asphalt'));
 
@@ -128,9 +128,39 @@ describe('renderMesh height map', () => {
 });
 
 describe('world sprite lighting', () => {
+  it('bakes world meshes at 2x Retina tile density (128x64 diamond) with levels-based heights', () => {
+    const tile = [
+      ...quad(
+        [
+          [-0.5, -0.5, 0],
+          [0.5, -0.5, 0],
+          [0.5, 0.5, 0],
+          [-0.5, 0.5, 0],
+        ],
+        asphalt,
+      ),
+    ];
+    const sprite = renderWorldMesh(tile, { outline: false });
+    expect(sprite.pixelScale).toBe(SPRITE_PIXEL_SCALE);
+    expect(sprite.width).toBe(64 * SPRITE_PIXEL_SCALE);
+    expect(sprite.height).toBe(32 * SPRITE_PIXEL_SCALE);
+    expect(sprite.anchor).toEqual({
+      x: 32 * SPRITE_PIXEL_SCALE,
+      y: 16 * SPRITE_PIXEL_SCALE,
+    });
+    expect(opaqueCount(sprite.pixels)).toBe(1024 * SPRITE_PIXEL_SCALE * SPRITE_PIXEL_SCALE);
+
+    const tall = renderWorldMesh(box([-0.25, -0.25, 0], [0.25, 0.25, 2], asphalt), {
+      outline: false,
+    });
+    const topHeight =
+      tall.heights![(tall.anchor.y - 32 * SPRITE_PIXEL_SCALE) * tall.width + tall.anchor.x];
+    expect(topHeight).toBeCloseTo(2, 1);
+  });
+
   it('dithers broad faces without changing their depth or coverage', () => {
     const mesh = box([-0.4, -0.4, 0], [0.4, 0.4, 1], asphalt);
-    const icon = renderMesh(mesh, { outline: false });
+    const icon = renderMesh(mesh, { outline: false, pixelScale: SPRITE_PIXEL_SCALE });
     const world = renderWorldMesh(mesh, { outline: false });
     const top = (sprite: typeof world) =>
       sprite.pixels.filter((_, i) => Math.abs(sprite.heights![i] - 1) < 0.001);
@@ -147,12 +177,13 @@ describe('world sprite lighting', () => {
     const at = (sprite: typeof open, x: number, y: number) =>
       sprite.pixels[(sprite.anchor.y + y) * sprite.width + sprite.anchor.x + x];
     const sum = (index: number) => PALETTE[index].reduce((a, b) => a + b, 0);
-    const darker = [-1, 0, 1].some((x) =>
-      [2, 3, 4, 5, 6].some((y) => sum(at(withPost, x, y)) < sum(at(open, x, y))),
+    const s = SPRITE_PIXEL_SCALE;
+    const darker = [-s, 0, s].some((x) =>
+      [2, 3, 4, 5, 6].some((y) => sum(at(withPost, x, y * s)) < sum(at(open, x, y * s))),
     );
     expect(darker).toBe(true);
     expect(opaqueCount(withPost.pixels)).toBe(
-      opaqueCount(renderMesh([...base, ...post], { outline: false }).pixels),
+      opaqueCount(renderMesh([...base, ...post], { outline: false, pixelScale: s }).pixels),
     );
   });
 });

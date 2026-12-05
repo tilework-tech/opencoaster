@@ -148,9 +148,10 @@ export class AdaptiveResolution {
   setPixelPolicy(devicePixelRatio: number, zoom: number, allowBelowPixelFloor: boolean): void {
     const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
     const cameraZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+    // Preserve at least one backing pixel per 2x Retina sprite texel (2 texels per logical pixel).
     const pixelFloor = Math.max(
       ABSOLUTE_MIN_SCALE,
-      Math.min(1, 1 / (dpr * Math.max(1, cameraZoom))),
+      Math.min(1, 2 / (dpr * Math.max(1, cameraZoom))),
     );
     const nextMinimum = allowBelowPixelFloor ? this.relaxedMinScale : pixelFloor;
     if (nextMinimum === this.minScale) return;
