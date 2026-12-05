@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CarriedItem } from '../worker/snapshot';
+import { CarriedItem, createSnapshot } from '../worker/snapshot';
 import { ShopItem } from '../sim/rides/shop-items';
-import { guestOverlaySprites, guestSpriteName, peopleSpriteKey, walkingFrame } from './people-art';
+import { BALLOON_RELEASE_STRIDE, BALLOON_RELEASE_TICKS } from '../sim/guests/balloon-releases';
+import { project } from './projection';
+import {
+  BALLOON_BULB_OFFSET_Y,
+  forEachReleasedBalloon,
+  guestOverlaySprites,
+  guestSpriteName,
+  peopleSpriteKey,
+  pickReleasedBalloon,
+  releasedBalloonSprite,
+  walkingFrame,
+} from './people-art';
 
 describe('people sprite selection', () => {
   it('rotates a walking direction with the camera and keeps each kind identifiable', () => {
@@ -36,5 +47,66 @@ describe('people sprite selection', () => {
     expect(walkingFrame(12)).toBe(2);
     expect(walkingFrame(18)).toBe(3);
     expect(walkingFrame(24)).toBe(0);
+  });
+
+  it('maps released balloon colors, skips popped balloons, and hit-tests floating bulbs generously', () => {
+    expect(releasedBalloonSprite(0)).toBe('people/carried/balloon-0#0');
+    expect(releasedBalloonSprite(7)).toBe('people/carried/balloon-7#0');
+    expect(releasedBalloonSprite(9)).toBe('people/carried/balloon-1#0');
+
+    const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0 });
+    snapshot.tick = 120;
+    snapshot.releasedBalloons.count = 2;
+    snapshot.releasedBalloons.data.set([512, 512, 0, 100, 11, 3, 1024, 1024, 0, 100, 12, 6], 0);
+    expect(BALLOON_RELEASE_STRIDE).toBe(6);
+
+    const seen: { id: number; color: number; x: number; y: number; z: number }[] = [];
+    forEachReleasedBalloon(
+      snapshot.releasedBalloons,
+      snapshot.tick,
+      false,
+      (x, y, z, id, color) => seen.push({ id, color, x, y, z }),
+      new Set([12]),
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.id).toBe(11);
+    expect(seen[0]!.color).toBe(3);
+
+    const map = {
+      width: 16,
+      height: 16,
+      heights: new Uint8Array(256),
+      surface: new Uint8Array(256),
+      slope: new Uint8Array(256),
+    };
+    const camera = { x: 0, y: 0, zoom: 1, rotation: 0 as const };
+    const viewport = { width: 800, height: 600 };
+    const pt = new Float64Array(2);
+    project(seen[0]!.x, seen[0]!.y, seen[0]!.z, map.width, map.height, camera.rotation, pt);
+    const sx = viewport.width / 2 + (pt[0]! - camera.x) * camera.zoom;
+    const sy = viewport.height / 2 + (pt[1]! - camera.y) * camera.zoom - BALLOON_BULB_OFFSET_Y;
+
+    // Direct hit and generous offset hit both succeed
+    const direct = pickReleasedBalloon(snapshot, map, camera, viewport, sx, sy, false);
+    expect(direct).toMatchObject({ id: 11, color: 3 });
+    const nearby = pickReleasedBalloon(snapshot, map, camera, viewport, sx + 14, sy - 10, false);
+    expect(nearby).toMatchObject({ id: 11, color: 3 });
+
+    // Popped balloon is skipped
+    const skipped = pickReleasedBalloon(
+      snapshot,
+      map,
+      camera,
+      viewport,
+      sx,
+      sy,
+      false,
+      (id) => id === 11,
+    );
+    expect(skipped).toBeNull();
+
+    // Expired balloon is no longer pickable
+    snapshot.tick = 100 + BALLOON_RELEASE_TICKS;
+    expect(pickReleasedBalloon(snapshot, map, camera, viewport, sx, sy, false)).toBeNull();
   });
 });

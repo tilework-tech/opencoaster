@@ -597,3 +597,70 @@ it('limits train motion and rider reactions to the vicinity and plays paused edi
   expect(shots()).toHaveLength(2);
   engine.dispose();
 });
+
+it('plays wooden vs steel track roar, cycles scream variations, and plays balloon pop and mechanical SFX', async () => {
+  RecordingNode.sources = [];
+  const context = new RecordingContext();
+  const engine = new AudioEngine(
+    { ...DEFAULT_SETTINGS, musicOn: false },
+    () => context as unknown as AudioContext,
+  );
+  await engine.unlock();
+  const snapshot = createSnapshot({ guests: 0, staff: 0, vehicles: 1, litter: 0 });
+  snapshot.vehicles.count = 1;
+  snapshot.vehicles.data.set([128, 128, 0, 1]);
+  const audibleLoops = () =>
+    RecordingNode.sources.filter((source) => source.loop && source.outputGain > 0);
+
+  // Steel coaster activates steel roar only
+  snapshot.vehicleAudio[0] = kmhToSpeedQ8(75);
+  snapshot.vehicleAudioStyle![0] = 0;
+  engine.update(snapshot, viewport, camera);
+  expect(audibleLoops()).toHaveLength(1);
+  const steelLoop = audibleLoops()[0];
+
+  // Wood coaster activates wood roar only (distinct voice from steel)
+  snapshot.vehicleAudioStyle![0] = 1;
+  context.currentTime = 1;
+  engine.update(snapshot, viewport, camera);
+  expect(audibleLoops()).toHaveLength(1);
+  expect(audibleLoops()[0]).not.toBe(steelLoop);
+
+  // Positional brake, launch, splash, and cycling screams all play cleanly
+  const shots = () => RecordingNode.sources.filter(({ loop }) => !loop);
+  snapshot.audioEvents = [
+    { type: 'launch', id: 1, x: 128, y: 128, z: 0, intensity: 95 },
+    { type: 'brake', id: 2, x: 128, y: 128, z: 0, intensity: 85 },
+    { type: 'splash', id: 3, x: 128, y: 128, z: 0, intensity: 90 },
+    { type: 'scream', id: 4, x: 128, y: 128, z: 0, intensity: 80 },
+  ];
+  context.currentTime = 2;
+  engine.update(snapshot, viewport, camera);
+  expect(shots()).toHaveLength(4);
+  const firstScreamBuffer = shots()[3]!.buffer;
+
+  // Next scream uses a different variation buffer
+  snapshot.audioEvents = [{ type: 'scream', id: 5, x: 128, y: 128, z: 0, intensity: 80 }];
+  context.currentTime = 3;
+  engine.update(snapshot, viewport, camera);
+  expect(shots()).toHaveLength(5);
+  expect(shots()[4]!.buffer).not.toBe(firstScreamBuffer);
+
+  // Instant balloon pop respects cooldown and mute
+  context.currentTime = 4;
+  expect(engine.playBalloonPop(0.35)).toBe(true);
+  expect(shots()).toHaveLength(6);
+  // Cooldown prevents immediate double-fire within 30ms
+  context.currentTime = 4.01;
+  expect(engine.playBalloonPop(0.35)).toBe(false);
+  expect(shots()).toHaveLength(6);
+  // Fires again after cooldown
+  context.currentTime = 4.05;
+  expect(engine.playBalloonPop(-0.5)).toBe(true);
+  expect(shots()).toHaveLength(7);
+  // Respects mute
+  engine.setSettings({ ...DEFAULT_SETTINGS, muted: true });
+  context.currentTime = 5;
+  expect(engine.playBalloonPop(0)).toBe(false);
+  engine.dispose();
+});

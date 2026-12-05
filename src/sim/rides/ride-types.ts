@@ -22,6 +22,20 @@ export type { RideCategory, RideTypeDef, TrackRules } from './ride-types/shared'
 
 export { RideType } from './ride-types/ids';
 
+const WOOD_TRACK_COASTERS = new Set<RideType>([
+  RideType.WoodenCoaster,
+  RideType.WildMouseCoaster,
+  RideType.QuarryRunner,
+  RideType.TimberSwitchback,
+  RideType.BoardwalkDipper,
+  RideType.TimberTurnabout,
+]);
+
+/** True for coasters that run on timber/wooden track rather than tubular steel rails. */
+export function isWoodTrackCoaster(type: RideType): boolean {
+  return WOOD_TRACK_COASTERS.has(type);
+}
+
 const RIDE_GROUPS: readonly (readonly [
   owner: 'W3' | 'W4' | 'W5' | 'W6',
   definitions: Partial<Record<RideType, RideTypeDef>>,

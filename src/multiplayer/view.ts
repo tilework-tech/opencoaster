@@ -1,4 +1,5 @@
 import { createFeedback } from '../sim/core/feedback';
+import { BALLOON_RELEASE_STRIDE } from '../sim/guests/balloon-releases';
 import {
   GUEST_DETAIL_STRIDE,
   RIDE_INFO_STRIDE,
@@ -65,9 +66,9 @@ export interface ViewUpdate {
   status: ParkStatus;
 }
 
-function layer(value: SnapshotLayer, max = value.count): SnapshotLayer {
+function layer(value: SnapshotLayer, max = value.count, stride = SNAPSHOT_STRIDE): SnapshotLayer {
   const count = Math.min(value.count, max);
-  return { count, data: value.data.slice(0, count * SNAPSHOT_STRIDE) };
+  return { count, data: value.data.slice(0, count * stride) };
 }
 
 function crowd(source: Snapshot) {
@@ -99,7 +100,11 @@ export function captureView(map: MapMessage, source: Snapshot, status: ParkStatu
   const snapshot: Snapshot = {
     ...source,
     ...crowd(source),
-    releasedBalloons: layer(source.releasedBalloons),
+    releasedBalloons: layer(
+      source.releasedBalloons,
+      source.releasedBalloons.count,
+      BALLOON_RELEASE_STRIDE,
+    ),
     staff,
     animals,
     animalIds: source.animalIds.slice(0, animals.count),
@@ -111,6 +116,10 @@ export function captureView(map: MapMessage, source: Snapshot, status: ParkStatu
     patrolAreas: source.patrolAreas.slice(0, patrolEnd(source, staff.count)),
     vehicles: layer(source.vehicles, VEHICLE_SAMPLE),
     vehicleAudio: source.vehicleAudio.slice(0, Math.min(source.vehicles.count, VEHICLE_SAMPLE)),
+    vehicleAudioStyle: source.vehicleAudioStyle?.slice(
+      0,
+      Math.min(source.vehicles.count, VEHICLE_SAMPLE),
+    ),
     cars: layer(source.cars, VEHICLE_SAMPLE),
     litter: layer(source.litter, LITTER_SAMPLE),
     rides: layer(source.rides),

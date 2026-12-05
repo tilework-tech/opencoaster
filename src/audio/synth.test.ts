@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHEER_VARIATIONS,
   musicLoopLength,
   musicLoopSpec,
   renderAnimalCall,
+  renderChainLift,
+  renderCheerVariation,
   renderCrowdMurmur,
   renderMusicLoop,
+  renderParkEffect,
   renderRain,
+  renderScreamVariation,
+  renderSteelTrackRoar,
   renderUiCue,
+  renderWoodTrackRoar,
   rideMusicStyle,
+  SCREAM_VARIATIONS,
 } from './synth';
-import type { MusicStyle, UiCue } from './synth';
+import type { MusicStyle, ParkEffect, UiCue } from './synth';
 import { RIDE_MUSIC_STYLES } from '../sim/rides/ride-music';
 
 const RATE = 16_000;
@@ -189,4 +197,87 @@ it('synthesizes repeatable, distinct animal calls with quiet endpoints', () => {
   expect(Math.max(...roar.map(Math.abs))).toBeCloseTo(0.5, 4);
   expect(Math.abs(roar[0]!)).toBeLessThan(0.01);
   expect(Math.abs(roar.at(-1)!)).toBeLessThan(0.01);
+});
+
+describe('multi-variation rider screams, cheers, track audio and mechanical SFX', () => {
+  it('renders 4 distinct scream variations and 3 distinct cheer variations without clipping', () => {
+    const screams = Array.from({ length: SCREAM_VARIATIONS }, (_, i) =>
+      renderScreamVariation(i, RATE),
+    );
+    const cheers = Array.from({ length: CHEER_VARIATIONS }, (_, i) =>
+      renderCheerVariation(i, RATE),
+    );
+    expect(screams).toHaveLength(4);
+    expect(cheers).toHaveLength(3);
+    for (const [groupName, pool] of [
+      ['scream', screams],
+      ['cheer', cheers],
+    ] as const) {
+      for (let i = 0; i < pool.length; i++) {
+        const buf = pool[i]!;
+        expect(buf.every(Number.isFinite), `${groupName}#${i}`).toBe(true);
+        const peak = buf.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+        expect(peak, `${groupName}#${i}`).toBeCloseTo(0.5, 4);
+        const rms = Math.sqrt(buf.reduce((sum, x) => sum + x * x, 0) / buf.length);
+        expect(rms, `${groupName}#${i}`).toBeGreaterThan(0.03);
+        const formantBand = meanPower(buf, [500, 900, 1400, 2600]);
+        expect(formantBand, `${groupName}#${i}`).toBeGreaterThan(1);
+      }
+      for (let a = 0; a < pool.length; a++) {
+        for (let b = a + 1; b < pool.length; b++) {
+          const n = Math.min(pool[a]!.length, pool[b]!.length);
+          let diff = 0;
+          for (let k = 0; k < n; k++) diff += Math.abs(pool[a]![k]! - pool[b]![k]!);
+          expect(diff / n, `${groupName} ${a} vs ${b}`).toBeGreaterThan(0.01);
+        }
+      }
+    }
+    expect(renderScreamVariation(0, RATE)).toEqual(renderParkEffect('scream', RATE));
+    expect(renderCheerVariation(0, RATE)).toEqual(renderParkEffect('cheer', RATE));
+  });
+
+  it('distinguishes wooden track clatter from steel tubular whoosh and loops both seamlessly', () => {
+    const wood = renderWoodTrackRoar(RATE);
+    const steel = renderSteelTrackRoar(RATE);
+    const chain = renderChainLift(RATE);
+
+    for (const [label, buf] of [
+      ['wood', wood],
+      ['steel', steel],
+      ['chain', chain],
+    ] as const) {
+      expect(buf.every(Number.isFinite), label).toBe(true);
+      const peak = buf.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+      expect(peak, label).toBeCloseTo(0.5, 4);
+    }
+
+    const woodSeam = seamStep(wood);
+    expect(woodSeam.seam).toBeLessThanOrEqual(woodSeam.largestInside);
+    const steelSeam = seamStep(steel);
+    expect(steelSeam.seam).toBeLessThanOrEqual(steelSeam.largestInside);
+
+    // Wood carries heavier low timber rumble; steel carries stronger high-speed air whoosh
+    const woodLow = meanPower(wood, [80, 140, 210]);
+    const woodHigh = meanPower(wood, [1300, 1800, 2200]);
+    const steelLow = meanPower(steel, [80, 140, 210]);
+    const steelHigh = meanPower(steel, [1300, 1800, 2200]);
+    expect(woodLow / (woodHigh + 1e-9)).toBeGreaterThan(steelLow / (steelHigh + 1e-9));
+  });
+
+  it('synthesizes non-silent, bounded pop, brake, launch and splash effects', () => {
+    const effects: readonly ParkEffect[] = ['pop', 'brake', 'launch', 'splash'];
+    const buffers = effects.map((effect) => [effect, renderParkEffect(effect, RATE)] as const);
+    for (const [effect, buf] of buffers) {
+      expect(buf.every(Number.isFinite), effect).toBe(true);
+      expect(buf, effect).toEqual(renderParkEffect(effect, RATE));
+      const peak = buf.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+      expect(peak, effect).toBeLessThanOrEqual(0.5001);
+      expect(peak, effect).toBeCloseTo(0.5, 4);
+      const rms = Math.sqrt(buf.reduce((sum, x) => sum + x * x, 0) / buf.length);
+      expect(rms, effect).toBeGreaterThan(0.02);
+    }
+    // Air-brake hiss should concentrate energy in the upper hiss band over sub-bass
+    const brake = buffers.find(([name]) => name === 'brake')![1];
+    expect(meanPower(brake, [2400, 3400, 4400])).toBeGreaterThan(meanPower(brake, [80, 140, 200]));
+  });
 });

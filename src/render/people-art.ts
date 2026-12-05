@@ -1,8 +1,13 @@
-import { rotateDirection } from './projection';
+import { project, rotateDirection } from './projection';
 import type { Rotation } from './projection';
-import { BALLOON_RELEASE_STRIDE, BALLOON_RELEASE_TICKS } from '../sim/guests/balloon-releases';
+import {
+  BALLOON_COLOR_COUNT,
+  BALLOON_RELEASE_STRIDE,
+  BALLOON_RELEASE_TICKS,
+} from '../sim/guests/balloon-releases';
 import { Z_STEP } from '../sim/core/constants';
-import type { SnapshotLayer } from '../worker/snapshot';
+import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
+import type { Camera, MapData } from './renderer';
 import {
   CarriedItem,
   carriedConsumable,
@@ -100,6 +105,31 @@ export const BALLOON_RAMPS = [
   'orange',
   'foam',
 ] as const;
+
+/** Vivid primary + highlight hex pairs for each balloon ramp (used by colored pop bursts). */
+export const BALLOON_POP_COLORS: readonly (readonly [
+  primary: string,
+  highlight: string,
+  shade: string,
+])[] = [
+  ['#e8453c', '#ff9b92', '#9e1f1b'], // 0: red
+  ['#f4ca2e', '#fff099', '#b58912'], // 1: yellow
+  ['#43b95d', '#9ef0ad', '#237538'], // 2: green
+  ['#3b8be8', '#98cbff', '#1d549c'], // 3: blue
+  ['#9a5be6', '#d6b4ff', '#5d2d9c'], // 4: purple
+  ['#eb5da2', '#ffaed6', '#9e2b65'], // 5: pink
+  ['#f28530', '#ffc48a', '#ab4e11'], // 6: orange
+  ['#58d4c6', '#b5fff6', '#26877d'], // 7: foam / teal
+];
+
+/** Sprite key for a released floating balloon in the given ramp color (0–7). */
+export function releasedBalloonSprite(color: number): string {
+  const index = ((color % BALLOON_COLOR_COUNT) + BALLOON_COLOR_COUNT) % BALLOON_COLOR_COUNT;
+  return `people/carried/balloon-${index}#0`;
+}
+
+/** World-pixel vertical offset from a released balloon's anchor up to its bulb center. */
+export const BALLOON_BULB_OFFSET_Y = 18;
 export const HELD_PROP_STYLES = ['food', 'fries', 'ice-cream', 'popcorn', 'bowl', 'drink'] as const;
 export type HeldPropStyle = (typeof HELD_PROP_STYLES)[number];
 
@@ -155,19 +185,87 @@ export function forEachReleasedBalloon(
   layer: SnapshotLayer,
   tick: number,
   reducedMotion: boolean,
-  draw: (x: number, y: number, z: number) => void,
+  draw: (x: number, y: number, z: number, id: number, color: number, age: number) => void,
+  poppedIds?: ReadonlySet<number>,
 ): void {
   const { count, data } = layer;
   for (let i = 0, o = 0; i < count; i++, o += BALLOON_RELEASE_STRIDE) {
+    const id = data[o + 4] ?? i + 1;
+    if (id === 0 || poppedIds?.has(id)) continue;
     const age = (tick - data[o + 3]!) >>> 0;
     if (age >= BALLOON_RELEASE_TICKS) continue;
-    const drift = reducedMotion ? 0 : age * 0.8;
-    const sway = reducedMotion ? 0 : Math.sin(age / 13) * Math.min(age, 18);
-    const lift = reducedMotion ? Z_STEP * 2 : age * 2.7;
+    const color =
+      (((data[o + 5] ?? 0) % BALLOON_COLOR_COUNT) + BALLOON_COLOR_COUNT) % BALLOON_COLOR_COUNT;
+    const phase = (id * 1.73) % (Math.PI * 2);
+    const drift = reducedMotion ? 0 : age * 0.42;
+    const sway = reducedMotion
+      ? 0
+      : Math.sin(age / 16 + phase) * Math.min(age * 0.85, 28) +
+        Math.sin(age / 37 + phase * 0.5) * Math.min(age * 0.35, 14);
+    const lift = reducedMotion ? Z_STEP * 2 : age * 1.85;
     draw(
       data[o]! + drift + sway,
-      data[o + 1]! + drift / 3 - sway,
+      data[o + 1]! + drift * 0.35 - sway * 0.85,
       data[o + 2]! + PATH_SURFACE_Z + lift,
+      id,
+      color,
+      age,
     );
   }
+}
+
+export interface ReleasedBalloonHit {
+  id: number;
+  color: number;
+  x: number;
+  y: number;
+  z: number;
+  screenX: number;
+  screenY: number;
+}
+
+const balloonPickScratch = new Float64Array(2);
+
+/**
+ * Hit-tests floating released balloons in viewport-local CSS coordinates.
+ * Uses a generous, zoom-scaled click radius around each balloon's projected bulb center.
+ */
+export function pickReleasedBalloon(
+  snapshot: Snapshot | null,
+  map: MapData | null,
+  camera: Camera,
+  viewport: { width: number; height: number },
+  localX: number,
+  localY: number,
+  reducedMotion: boolean,
+  isPopped?: (id: number) => boolean,
+): ReleasedBalloonHit | null {
+  if (!snapshot || !map || !snapshot.releasedBalloons?.count) return null;
+  const hitRadius = Math.max(18, Math.min(30, 20 * Math.max(0.9, Math.sqrt(camera.zoom))));
+  const hitRadiusSq = hitRadius * hitRadius;
+  const bulbOffsetScreenY = BALLOON_BULB_OFFSET_Y * camera.zoom;
+  const halfW = viewport.width / 2;
+  const halfH = viewport.height / 2;
+  let best: ReleasedBalloonHit | null = null;
+  let bestDistSq = hitRadiusSq;
+
+  forEachReleasedBalloon(
+    snapshot.releasedBalloons,
+    snapshot.tick,
+    reducedMotion,
+    (x, y, z, id, color) => {
+      if (isPopped?.(id)) return;
+      project(x, y, z, map.width, map.height, camera.rotation, balloonPickScratch);
+      const sx = halfW + (balloonPickScratch[0]! - camera.x) * camera.zoom;
+      const sy = halfH + (balloonPickScratch[1]! - camera.y) * camera.zoom - bulbOffsetScreenY;
+      const dx = localX - sx;
+      const dy = localY - sy;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestDistSq) {
+        bestDistSq = distSq;
+        best = { id, color, x, y, z, screenX: sx, screenY: sy };
+      }
+    },
+  );
+  return best;
 }

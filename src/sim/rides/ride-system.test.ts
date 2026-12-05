@@ -590,4 +590,45 @@ describe('ride maintenance and determinism', () => {
     expect(loaded.rides.cols.state[slot]).toBe(0);
     expect(loaded.rides.cols.queueConnected[slot]).toBe(0);
   });
+
+  it('emits positioned scream, cheer, launch and brake cues on occupied thrill flat rides', () => {
+    for (const [rideType, expected] of [
+      [RideType.LaunchedFreefall, ['launch', 'scream', 'brake']],
+      [RideType.RotoDrop, ['scream', 'brake']],
+      [RideType.SwingingShip, ['scream']],
+      [RideType.TopSpin, ['scream', 'cheer']],
+      [RideType.Enterprise, ['scream']],
+    ] as const) {
+      const w = world();
+      const id = createRideAtCorner(w, rideType, [4, 4]);
+      const slot = w.rides.idToSlot[id];
+      w.rides.cols.state[slot] = 1;
+      w.rides.cols.phase[slot] = RidePhase.Running;
+      w.rides.cols.boarded[slot] = 8;
+      const runTicks = w.rides.cols.runTicks[slot];
+      w.rides.cols.phaseTicks[slot] = runTicks;
+      for (let t = 0; t < runTicks; t++) {
+        rideSystem.update(w);
+        w.tick++;
+      }
+      const emitted = w.audioEvents.map((e) => e.type);
+      for (const cue of expected) {
+        expect(emitted, `${rideType} missing ${cue}`).toContain(cue);
+      }
+
+      // Empty flat ride emits no rider cues
+      const empty = world();
+      const emptyId = createRideAtCorner(empty, rideType, [4, 4]);
+      const emptySlot = empty.rides.idToSlot[emptyId];
+      empty.rides.cols.state[emptySlot] = 1;
+      empty.rides.cols.phase[emptySlot] = RidePhase.Running;
+      empty.rides.cols.boarded[emptySlot] = 0;
+      empty.rides.cols.phaseTicks[emptySlot] = empty.rides.cols.runTicks[emptySlot];
+      for (let t = 0; t < empty.rides.cols.runTicks[emptySlot]; t++) {
+        rideSystem.update(empty);
+        empty.tick++;
+      }
+      expect(empty.audioEvents).toEqual([]);
+    }
+  });
 });

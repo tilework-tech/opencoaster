@@ -9,7 +9,7 @@ import type { World } from '../sim/core/world';
 import type { EntityStore, Schema } from '../sim/core/entity-store';
 import { rideBaseLevel } from '../sim/rides/ride-footprint';
 import type { RideType } from '../sim/rides/ride-types';
-import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG } from '../sim/rides/ride-types';
+import { INSPECTION_MINUTE_TICKS, isWoodTrackCoaster, RIDE_CATALOG } from '../sim/rides/ride-types';
 import { nextEligibleInvention } from '../sim/research/research';
 import {
   getRideMechanicStatus,
@@ -27,7 +27,7 @@ import { WeatherKind } from '../sim/weather/weather';
 import { VehicleState } from '../sim/vehicles/vehicle-store';
 import { VehicleSegmentFlag } from '../sim/vehicles/vehicle-track';
 import { GuestState, Souvenir } from '../sim/guests/guest-store';
-import { BALLOON_RELEASE_CAPACITY } from '../sim/guests/balloon-releases';
+import { BALLOON_RELEASE_CAPACITY, BALLOON_RELEASE_STRIDE } from '../sim/guests/balloon-releases';
 import { recountRideLines } from '../sim/guests/ride-lines';
 import { isSeated } from '../sim/guests/resting';
 import { circuitStatus, getConstructionCursor } from '../sim/track/construction';
@@ -346,6 +346,8 @@ export interface Snapshot {
   vehicles: SnapshotLayer;
   /** Moving coaster speeds in Q8, aligned with vehicles. Negative values indicate chain lift. */
   vehicleAudio: Int32Array;
+  /** Track acoustic material aligned with vehicles: 0 = steel, 1 = wood. */
+  vehicleAudioStyle?: Uint8Array;
   /** One row per car of every train: x, y, z and a packed pose (see car-poses.ts). */
   cars: SnapshotLayer;
   litter: SnapshotLayer;
@@ -475,7 +477,10 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     audioEvents: [],
     visualEvents: [],
     guests: layer(caps.guests),
-    releasedBalloons: layer(BALLOON_RELEASE_CAPACITY),
+    releasedBalloons: {
+      count: 0,
+      data: new Int32Array(BALLOON_RELEASE_CAPACITY * BALLOON_RELEASE_STRIDE),
+    },
     staff: layer(caps.staff),
     staffIds: new Int32Array(caps.staff),
     staffOrders: new Uint16Array(caps.staff),
@@ -486,6 +491,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     staffNames: new Map(),
     vehicles: layer(caps.vehicles),
     vehicleAudio: new Int32Array(caps.vehicles),
+    vehicleAudioStyle: new Uint8Array(caps.vehicles),
     cars: layer(caps.cars ?? caps.vehicles * MAX_CARS),
     litter: layer(caps.litter),
     rides: layer(caps.rides ?? SNAPSHOT_RIDE_CAPACITY),
@@ -567,6 +573,7 @@ export function snapshotBuffers(s: Snapshot): ArrayBuffer[] {
     .concat(
       s.rideInfo.buffer as ArrayBuffer,
       s.vehicleAudio.buffer as ArrayBuffer,
+      ...(s.vehicleAudioStyle ? [s.vehicleAudioStyle.buffer as ArrayBuffer] : []),
       s.trackLinks.buffer as ArrayBuffer,
       s.buildable.buffer as ArrayBuffer,
       s.grounds.buffer as ArrayBuffer,
@@ -887,6 +894,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   const train = world.vehicles.cols;
   for (let i = 0; i < out.vehicles.count; i++) {
     out.vehicleAudio[i] = 0;
+    if (out.vehicleAudioStyle) out.vehicleAudioStyle[i] = 0;
     if (
       train.speed[i] === 0 ||
       (train.state[i] !== VehicleState.Running &&
@@ -895,12 +903,14 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     )
       continue;
     const ride = world.rides.idToSlot[train.rideId[i]] ?? -1;
-    if (ride < 0 || RIDE_CATALOG[world.rides.cols.typeId[ride] as RideType]?.category !== 'coaster')
-      continue;
+    if (ride < 0) continue;
+    const rideType = world.rides.cols.typeId[ride] as RideType;
+    if (RIDE_CATALOG[rideType]?.category !== 'coaster') continue;
     const track = world.vehicleTracks?.get(train.rideId[i]);
     const flags = track?.segmentFlags[train.lastSegment[i]] ?? 0;
     out.vehicleAudio[i] =
       Math.abs(train.speed[i]) * (flags & VehicleSegmentFlag.ChainLift ? -1 : 1);
+    if (out.vehicleAudioStyle) out.vehicleAudioStyle[i] = isWoodTrackCoaster(rideType) ? 1 : 0;
   }
   writeCarPoses(world, out.cars);
   writeLayer(out.litter, world.litter, world.litter.cols.kind, null);

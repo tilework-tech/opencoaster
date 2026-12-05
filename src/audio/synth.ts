@@ -101,7 +101,7 @@ interface Biquad {
 
 /** RBJ cookbook biquad. Frequencies are clamped below Nyquist so tiny test rates stay finite. */
 function biquad(
-  type: 'lowpass' | 'highpass',
+  type: 'lowpass' | 'highpass' | 'bandpass',
   frequency: number,
   sampleRate: number,
   q = Math.SQRT1_2,
@@ -109,8 +109,17 @@ function biquad(
   const f = Math.max(1, Math.min(frequency, sampleRate * 0.45));
   const w = (2 * Math.PI * f) / sampleRate;
   const cos = Math.cos(w);
-  const alpha = Math.sin(w) / (2 * q);
+  const alpha = Math.sin(w) / (2 * Math.max(0.1, q));
   const a0 = 1 + alpha;
+  if (type === 'bandpass') {
+    return {
+      b0: alpha / a0,
+      b1: 0,
+      b2: -alpha / a0,
+      a1: (-2 * cos) / a0,
+      a2: (1 - alpha) / a0,
+    };
+  }
   const b0 = type === 'lowpass' ? (1 - cos) / 2 : (1 + cos) / 2;
   const b1 = type === 'lowpass' ? 1 - cos : -(1 + cos);
   return { b0: b0 / a0, b1: b1 / a0, b2: b0 / a0, a1: (-2 * cos) / a0, a2: (1 - alpha) / a0 };
@@ -328,33 +337,283 @@ export function renderRain(sampleRate: number): Float32Array {
   });
 }
 
-/** Dry metallic teeth with a short resonance and a second, quieter strike. */
+/** Crisp mechanical anti-rollback chain lift ratchet clack-clack-clack. */
 export function renderChainLift(sampleRate: number): Float32Array {
-  const length = Math.round(sampleRate * 1.28);
-  const signal = new Float32Array(length);
+  const length = Math.max(8, Math.round(sampleRate * 1.2));
+  const signal = new Float64Array(length);
   const rng = makeRng(37);
+  const strikes = 8;
+  const stepLen = length / strikes;
   for (let i = 0; i < length; i++) {
-    const step = (i * 8) / length;
-    const t = (step % 1) * 0.16;
-    const ring = Math.sin(2 * Math.PI * 735 * t) + 0.45 * Math.sin(2 * Math.PI * 1114 * t);
-    const strike = Math.exp(-150 * t) * (1 - Math.exp(-2200 * t));
-    const rebound = t > 0.026 ? 0.35 * Math.exp(-225 * (t - 0.026)) : 0;
-    signal[i] = (ring + 0.45 * (rng() * 2 - 1)) * (strike + rebound);
+    const pos = i % stepLen;
+    const t = pos / sampleRate;
+    const noise = rng() * 2 - 1;
+    // Sharp metallic dog-ratchet tooth impact + heavy chain-link thunk
+    const metalRing =
+      Math.sin(2 * Math.PI * 840 * t) +
+      0.62 * Math.sin(2 * Math.PI * 1420 * t) +
+      0.34 * Math.sin(2 * Math.PI * 2380 * t);
+    const thunk = Math.sin(2 * Math.PI * 185 * t) * 0.65 + Math.sin(2 * Math.PI * 310 * t) * 0.35;
+    const strikeEnv = Math.exp(-165 * t) * (1 - Math.exp(-2600 * t));
+    const thunkEnv = Math.exp(-75 * t) * (1 - Math.exp(-1600 * t));
+    const clickBurst = noise * Math.exp(-280 * t) * (1 - Math.exp(-3200 * t)) * 0.68;
+    // Secondary spring rebound tick ~22 ms after main clack
+    const rt = t - 0.022;
+    const rebound =
+      rt > 0
+        ? (0.55 * Math.sin(2 * Math.PI * 1180 * rt) + 0.4 * noise) *
+          0.34 *
+          Math.exp(-230 * rt) *
+          (1 - Math.exp(-2400 * rt))
+        : 0;
+    signal[i] = metalRing * strikeEnv * 0.72 + thunk * thunkEnv * 0.55 + clickBurst + rebound;
   }
-  return normalize(signal, LOOP_PEAK);
+  if (sampleRate >= 4000) {
+    filterCircular(signal, biquad('highpass', 120, sampleRate), Math.round(sampleRate * 0.1));
+    filterCircular(signal, biquad('lowpass', 5400, sampleRate), Math.round(sampleRate * 0.1));
+  }
+  const out = new Float32Array(length);
+  for (let i = 0; i < length; i++) out[i] = signal[i]!;
+  return normalize(out, LOOP_PEAK);
+}
+
+/** Warm, chunky rhythmic wooden coaster clatter + deep timber trestle rumble. */
+export function renderWoodTrackRoar(sampleRate: number): Float32Array {
+  const seconds = 3.2;
+  const length = Math.max(8, Math.round(sampleRate * seconds));
+  const crossfade = Math.max(2, Math.round(sampleRate * 0.45));
+  const total = length + crossfade;
+  const rng = makeRng(43);
+
+  const rumble = new Float64Array(total);
+  const clatter = new Float64Array(total);
+  for (let i = 0; i < total; i++) {
+    rumble[i] = rng() * 2 - 1;
+    clatter[i] = rng() * 2 - 1;
+  }
+  filter(rumble, biquad('lowpass', 240, sampleRate));
+  filter(rumble, biquad('highpass', 52, sampleRate));
+  filter(clatter, biquad('lowpass', 1050, sampleRate));
+  filter(clatter, biquad('highpass', 240, sampleRate));
+
+  const out = new Float64Array(total);
+  const twoPi = 2 * Math.PI;
+  for (let i = 0; i < total; i++) {
+    const t = i / sampleRate;
+    // Rhythmic timber rail-joint clack-clack (pairs of wooden track ties)
+    const tiePhase = (t * 7.5) % 1;
+    const hitA = Math.exp(-52 * tiePhase);
+    const hitB = tiePhase > 0.36 ? 0.72 * Math.exp(-58 * (tiePhase - 0.36)) : 0;
+    const woodPulse = 0.55 + 0.65 * (hitA + hitB);
+    const timberKnock =
+      (Math.sin(twoPi * 138 * t) * 0.55 + Math.sin(twoPi * 295 * t) * 0.3) * (hitA + hitB) * 0.14;
+    const trestleSwell = 0.88 + 0.12 * Math.sin(twoPi * 2.5 * t);
+    out[i] = rumble[i]! * 1.35 * trestleSwell + clatter[i]! * 0.82 * woodPulse + timberKnock;
+  }
+  return normalize(seamlessLoop(out, length), LOOP_PEAK);
+}
+
+/** Smooth high-speed tubular steel coaster whoosh + hollow metallic rail resonance. */
+export function renderSteelTrackRoar(sampleRate: number): Float32Array {
+  const seconds = 3.0;
+  const length = Math.max(8, Math.round(sampleRate * seconds));
+  const crossfade = Math.max(2, Math.round(sampleRate * 0.45));
+  const total = length + crossfade;
+  const rng = makeRng(41);
+
+  const air = new Float64Array(total);
+  const rail = new Float64Array(total);
+  for (let i = 0; i < total; i++) {
+    air[i] = rng() * 2 - 1;
+    rail[i] = rng() * 2 - 1;
+  }
+  filter(air, biquad('lowpass', 2350, sampleRate));
+  filter(air, biquad('highpass', 260, sampleRate));
+  filter(rail, biquad('bandpass', 580, sampleRate, 2.2));
+
+  const out = new Float64Array(total);
+  const twoPi = 2 * Math.PI;
+  for (let i = 0; i < total; i++) {
+    const t = i / sampleRate;
+    const whooshSwell = 0.84 + 0.16 * Math.sin(twoPi * 3.0 * t + 0.7 * Math.sin(twoPi * 1.0 * t));
+    const tubularHum =
+      0.045 * Math.sin(twoPi * 148 * t) +
+      0.032 * Math.sin(twoPi * 296 * t) +
+      0.018 * Math.sin(twoPi * 592 * t);
+    out[i] = air[i]! * 0.92 * whooshSwell + rail[i]! * 0.65 + tubularHum;
+  }
+  return normalize(seamlessLoop(out, length), LOOP_PEAK);
 }
 
 export function renderTrackRoar(sampleRate: number): Float32Array {
-  return bandNoise(sampleRate, 3, 41, { low: 65, high: 980 }, (signal, rate) => {
-    for (let i = 0; i < signal.length; i++) {
-      const t = i / rate;
-      signal[i] *= 0.85 + 0.15 * Math.sin(2 * Math.PI * 43 * t);
-      signal[i] += 0.045 * Math.sin(2 * Math.PI * 87 * t);
-    }
-  });
+  return renderSteelTrackRoar(sampleRate);
 }
 
-export type ParkEffect = 'thunder' | 'scream' | 'cheer' | 'build' | 'place' | 'demolish';
+export const SCREAM_VARIATIONS = 4;
+export const CHEER_VARIATIONS = 3;
+
+export type ParkEffect =
+  | 'thunder'
+  | 'scream'
+  | 'cheer'
+  | 'build'
+  | 'place'
+  | 'demolish'
+  | 'pop'
+  | 'brake'
+  | 'launch'
+  | 'splash';
+
+interface FormantTriple {
+  f1: number;
+  f2: number;
+  f3: number;
+  q1: number;
+  q2: number;
+  q3: number;
+}
+
+const SCREAM_FORMANTS: readonly FormantTriple[] = [
+  // "Aaaah!" — wide open vocal tract
+  { f1: 790, f2: 1320, f3: 2740, q1: 4.5, q2: 5.5, q3: 7.0 },
+  // "Woooaaah!" — rounded open drop thrill
+  { f1: 560, f2: 1080, f3: 2560, q1: 4.2, q2: 5.2, q3: 6.5 },
+  // Bright high-excitement "Eee-aaah!"
+  { f1: 680, f2: 1620, f3: 2880, q1: 4.8, q2: 6.0, q3: 7.2 },
+  // Full mixed-car chorus "Oooo-aaah!"
+  { f1: 640, f2: 1210, f3: 2640, q1: 4.0, q2: 5.0, q3: 6.5 },
+];
+
+const CHEER_FORMANTS: readonly FormantTriple[] = [
+  // "Yeeeaaah!" — uplifting open vowel
+  { f1: 620, f2: 1840, f3: 2780, q1: 4.4, q2: 5.8, q3: 7.0 },
+  // "Wooooo!" — rounded joyful whoop
+  { f1: 460, f2: 960, f3: 2520, q1: 4.2, q2: 5.4, q3: 6.8 },
+  // "Hoo-ray!" — bright crowd excitement
+  { f1: 720, f2: 1480, f3: 2820, q1: 4.5, q2: 5.6, q3: 7.0 },
+];
+
+/**
+ * Formant-filtered glottal/sawtooth + breathy vocal-tract crowd synthesis.
+ * Mixes 7 staggered voices spanning male, female, and child pitch ranges (280–950 Hz).
+ */
+function renderVocalCrowd(kind: 'scream' | 'cheer', variant: number, rate: number): Float32Array {
+  const cheer = kind === 'cheer';
+  const count = cheer ? CHEER_VARIATIONS : SCREAM_VARIATIONS;
+  const idx = ((variant % count) + count) % count;
+  const duration = cheer ? 0.92 + idx * 0.07 : 0.96 + idx * 0.08;
+  const length = Math.max(4, Math.round(rate * duration));
+  const mix = new Float64Array(length);
+  const seed = (cheer ? 311 : 197) + idx * 53;
+  const rng = makeRng(seed);
+
+  if (rate < 1000) {
+    // Tiny test-rate fallback: finite, bounded, non-silent waveform
+    for (let i = 0; i < length; i++) {
+      const p = i / Math.max(1, length - 1);
+      mix[i] = Math.sin(Math.PI * p) * (rng() * 2 - 1);
+    }
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = mix[i]!;
+    return normalize(out, LOOP_PEAK);
+  }
+
+  // 7 staggered voices across tenor/baritone, alto, soprano, and child ranges
+  const pitchCenters = cheer
+    ? [285, 345, 435, 515, 620, 745, 860]
+    : [295, 370, 465, 560, 685, 805, 925];
+  const baseFormant = (cheer ? CHEER_FORMANTS : SCREAM_FORMANTS)[idx]!;
+  const invRate = 1 / rate;
+  const voiceBuf = new Float64Array(length);
+  const f1Buf = new Float64Array(length);
+  const f2Buf = new Float64Array(length);
+  const f3Buf = new Float64Array(length);
+
+  for (let v = 0; v < pitchCenters.length; v++) {
+    voiceBuf.fill(0);
+    const delaySec = v * 0.024 + rng() * 0.036;
+    const start = Math.min(length - 2, Math.round(delaySec * rate));
+    const voiceDur = Math.max(0.32, duration - delaySec - rng() * 0.14);
+    const end = Math.min(length, start + Math.round(voiceDur * rate));
+    const span = Math.max(1, end - start);
+
+    const baseHz = pitchCenters[v]! * (0.93 + rng() * 0.14);
+    const vibHz = 5.4 + rng() * 2.4;
+    const vibDepth = 0.018 + rng() * 0.015;
+    const breathMix = 0.22 + rng() * 0.12;
+    const voiceGain = 0.72 + rng() * 0.36;
+    const surgeAmt = cheer ? 0.22 + rng() * 0.14 : 0.13 + rng() * 0.11;
+    const fallAmt = cheer ? 0.08 + rng() * 0.07 : 0.24 + rng() * 0.12;
+
+    let phase = rng();
+    let shimmerLp = 0;
+    for (let i = start; i < end; i++) {
+      const local = (i - start) / span;
+      const t = (i - start) * invRate;
+      // Pitch rise-then-fall contour (expressive drop rush or joyful cheer scoop)
+      const rise = Math.sin(Math.min(1, local * 2.6) * Math.PI * 0.5);
+      const drop = Math.max(0, (local - 0.28) / 0.72);
+      const contour = 1 + surgeAmt * rise - fallAmt * drop * drop;
+      const vibrato = 1 + vibDepth * fastSin(vibHz * t + v * 0.17);
+      const freq = Math.min(rate * 0.36, Math.max(120, baseHz * contour * vibrato));
+      phase += freq * invRate;
+      if (phase >= 1) phase -= Math.floor(phase);
+
+      // Band-limited rich glottal/sawtooth excitation (not pure sine)
+      const glottal =
+        fastSin(phase) +
+        0.58 * fastSin(2 * phase + 0.07) +
+        0.38 * fastSin(3 * phase + 0.13) +
+        0.25 * fastSin(4 * phase + 0.19) +
+        0.16 * fastSin(5 * phase + 0.23) +
+        0.1 * fastSin(6 * phase + 0.29);
+      const white = rng() * 2 - 1;
+      shimmerLp += (white - shimmerLp) * 0.35;
+      const env =
+        (1 - Math.exp(-38 * t)) *
+        Math.pow(Math.max(0, 1 - local), cheer ? 1.15 : 1.35) *
+        (0.88 + 0.12 * fastSin(3.2 * t + v));
+      voiceBuf[i] = (glottal * 0.56 + white * breathMix + shimmerLp * 0.14) * env;
+    }
+
+    // Scale vocal tract formants slightly higher for soprano/child voices
+    const tractScale = 0.94 + (v / (pitchCenters.length - 1)) * 0.22 + (rng() - 0.5) * 0.06;
+    f1Buf.set(voiceBuf);
+    f2Buf.set(voiceBuf);
+    f3Buf.set(voiceBuf);
+    filter(f1Buf, biquad('bandpass', baseFormant.f1 * tractScale, rate, baseFormant.q1));
+    filter(f2Buf, biquad('bandpass', baseFormant.f2 * tractScale, rate, baseFormant.q2));
+    filter(f3Buf, biquad('bandpass', baseFormant.f3 * tractScale, rate, baseFormant.q3));
+
+    for (let i = start; i < end; i++) {
+      // Parallel vocal tract resonance + subtle direct air presence
+      mix[i]! +=
+        (f1Buf[i]! * 1.15 + f2Buf[i]! * 0.85 + f3Buf[i]! * 0.42 + voiceBuf[i]! * 0.08) * voiceGain;
+    }
+  }
+
+  // Subtle open-air crowd depth (two short early reflections) + warmth filter
+  const tap1 = Math.round(0.011 * rate);
+  const tap2 = Math.round(0.023 * rate);
+  for (let i = length - 1; i >= 0; i--) {
+    if (i >= tap1) mix[i]! += mix[i - tap1]! * 0.2;
+    if (i >= tap2) mix[i]! += mix[i - tap2]! * 0.11;
+  }
+  filter(mix, biquad('highpass', 170, rate));
+  filter(mix, biquad('lowpass', 4900, rate));
+
+  const out = new Float32Array(length);
+  for (let i = 0; i < length; i++) out[i] = mix[i]!;
+  return normalize(out, LOOP_PEAK);
+}
+
+export function renderScreamVariation(variant: number, sampleRate: number): Float32Array {
+  return renderVocalCrowd('scream', variant, sampleRate);
+}
+
+export function renderCheerVariation(variant: number, sampleRate: number): Float32Array {
+  return renderVocalCrowd('cheer', variant, sampleRate);
+}
 
 export function renderParkEffect(effect: ParkEffect, rate: number): Float32Array {
   if (effect === 'thunder') {
@@ -367,30 +626,144 @@ export function renderParkEffect(effect: ParkEffect, rate: number): Float32Array
     return rumble;
   }
 
-  if (effect === 'scream' || effect === 'cheer') {
-    const cheer = effect === 'cheer';
-    const signal = new Float32Array(Math.round(rate * (cheer ? 0.84 : 0.68)));
-    for (let voice = 0; voice < 4; voice++) {
-      const delay = Math.round(voice * rate * 0.052);
-      let phase = 0;
-      for (let i = delay; i < signal.length; i++) {
-        const t = (i - delay) / rate;
-        const release = (signal.length - i) / (signal.length - delay);
-        const pitch =
-          355 + 67 * voice + (cheer ? 230 * t : -165 * t) + 22 * Math.sin(42 * t + voice);
-        phase += (2 * Math.PI * pitch) / rate;
-        const vowel = Math.sin(phase) + 0.45 * Math.sin(2 * phase) + 0.18 * Math.sin(4 * phase);
-        signal[i] += vowel * (1 - Math.exp(-35 * t)) * release ** 1.5;
-      }
+  if (effect === 'scream') return renderScreamVariation(0, rate);
+  if (effect === 'cheer') return renderCheerVariation(0, rate);
+
+  if (effect === 'pop') {
+    const length = Math.max(4, Math.round(rate * 0.105));
+    const rng = makeRng(211);
+    const snap = new Float64Array(length);
+    const air = new Float64Array(length);
+    const twoPi = 2 * Math.PI;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      // Sharp rubber membrane snap + hollow cavity thump
+      const crackPitch = 980 * Math.exp(-190 * t) + 190;
+      const crack = Math.sin(twoPi * crackPitch * t) * Math.exp(-260 * t);
+      const thump = Math.sin(twoPi * 195 * t) * Math.exp(-95 * t) * 0.42;
+      snap[i] = (crack + thump) * (1 - Math.exp(-4200 * t));
+      air[i] = (rng() * 2 - 1) * Math.exp(-95 * t) * (1 - Math.exp(-3600 * t));
     }
-    return normalize(signal, LOOP_PEAK);
+    if (rate >= 4000) {
+      filter(air, biquad('highpass', 1200, rate));
+      filter(air, biquad('lowpass', 6400, rate));
+    }
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = snap[i]! * 0.85 + air[i]! * 1.1;
+    return normalize(out, LOOP_PEAK);
+  }
+
+  if (effect === 'brake') {
+    const duration = 0.48;
+    const length = Math.max(4, Math.round(rate * duration));
+    const rng = makeRng(223);
+    const hiss = new Float64Array(length);
+    const clamp = new Float64Array(length);
+    const twoPi = 2 * Math.PI;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      // Short metallic brake-fin clamp clack at onset
+      clamp[i] =
+        (Math.sin(twoPi * 640 * t) * 0.6 + Math.sin(twoPi * 1480 * t) * 0.4) *
+        Math.exp(-160 * t) *
+        (1 - Math.exp(-2600 * t));
+      // Compressed pneumatic air-release hiss
+      const hissEnv = (1 - Math.exp(-120 * t)) * Math.exp(-5.8 * t) * (1 - t / duration);
+      hiss[i] = (rng() * 2 - 1) * hissEnv;
+    }
+    if (rate >= 4000) {
+      const nozzle = new Float64Array(hiss);
+      filter(hiss, biquad('highpass', 1800, rate));
+      filter(hiss, biquad('lowpass', 6200, rate));
+      filter(nozzle, biquad('bandpass', 3400, rate, 2.4));
+      for (let i = 0; i < length; i++) hiss[i] = hiss[i]! * 0.72 + nozzle[i]! * 0.58;
+    }
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = hiss[i]! * 0.95 + clamp[i]! * 0.35;
+    return normalize(out, LOOP_PEAK);
+  }
+
+  if (effect === 'launch') {
+    const duration = 0.72;
+    const length = Math.max(4, Math.round(rate * duration));
+    const rng = makeRng(227);
+    const whoosh = new Float64Array(length);
+    const drive = new Float64Array(length);
+    const twoPi = 2 * Math.PI;
+    let phase = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      const p = t / duration;
+      // Surging LIM/flywheel pitch sweep + ignition punch
+      const hz = Math.min(rate * 0.35, 185 + 740 * p * p);
+      phase += (twoPi * hz) / rate;
+      const punch = Math.sin(twoPi * (92 - 42 * p) * t) * Math.exp(-16 * t) * 0.75;
+      const whine =
+        Math.tanh(
+          (Math.sin(phase) + 0.45 * Math.sin(2 * phase) + 0.22 * Math.sin(3 * phase)) * 1.4,
+        ) *
+        (1 - Math.exp(-28 * t)) *
+        Math.pow(1 - p, 0.85) *
+        0.5;
+      drive[i] = punch + whine;
+      const airEnv = (1 - Math.exp(-18 * t)) * Math.sin(Math.PI * Math.min(1, p * 1.12)) ** 0.75;
+      whoosh[i] = (rng() * 2 - 1) * airEnv;
+    }
+    if (rate >= 4000) {
+      filter(whoosh, biquad('highpass', 320, rate));
+      filter(whoosh, biquad('lowpass', 2900, rate));
+    }
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = whoosh[i]! * 0.95 + drive[i]! * 0.65;
+    return normalize(out, LOOP_PEAK);
+  }
+
+  if (effect === 'splash') {
+    const duration = 1.05;
+    const length = Math.max(4, Math.round(rate * duration));
+    const rng = makeRng(233);
+    const impact = new Float64Array(length);
+    const spray = new Float64Array(length);
+    const drops = new Float64Array(length);
+    const twoPi = 2 * Math.PI;
+    const dropDecay = Math.exp(-110 / Math.max(16, rate));
+    let dropAmp = 0;
+    let dropHz = 2600;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      const p = t / duration;
+      const n = rng() * 2 - 1;
+      // Heavy hull-hitting-water splashdown thump + dense mid surge
+      const hullThump = Math.sin(twoPi * (145 * Math.exp(-9 * t) + 62) * t) * Math.exp(-14 * t);
+      impact[i] = (n * Math.exp(-9.5 * t) * 1.15 + hullThump * 0.65) * (1 - Math.exp(-160 * t));
+      // Cascading foamy curtain swelling right after impact
+      const swell = (1 - Math.exp(-18 * t)) * Math.pow(Math.max(0, 1 - p), 1.45);
+      spray[i] = n * swell;
+      // Sparkling water droplets scattering in the tail
+      if (t > 0.08 && rng() < 65 / Math.max(16, rate)) {
+        dropAmp = (0.18 + rng() * 0.35) * (1 - p);
+        dropHz = 1900 + rng() * 2400;
+      }
+      drops[i] = dropAmp * Math.sin(twoPi * dropHz * t);
+      dropAmp *= dropDecay;
+    }
+    if (rate >= 4000) {
+      filter(impact, biquad('lowpass', 1450, rate));
+      filter(impact, biquad('highpass', 75, rate));
+      filter(spray, biquad('highpass', 780, rate));
+      filter(spray, biquad('lowpass', 4900, rate));
+    }
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++)
+      out[i] = impact[i]! * 1.1 + spray[i]! * 0.92 + drops[i]! * 0.28;
+    return normalize(out, LOOP_PEAK);
   }
 
   const rng = makeRng(53);
   const duration = effect === 'demolish' ? 0.22 : 0.14;
   const pitch = effect === 'place' ? 1030 : effect === 'build' ? 580 : 175;
   const grit = effect === 'demolish' ? 0.8 : 0.2;
-  const signal = new Float32Array(Math.round(rate * duration));
+  const signal = new Float32Array(Math.max(4, Math.round(rate * duration)));
   for (let i = 0; i < signal.length; i++) {
     const t = i / rate;
     const phase = 2 * Math.PI * pitch * t * (1 - t * 1.6);

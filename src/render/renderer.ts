@@ -119,6 +119,10 @@ export interface Renderer {
   setHeldPerson(person: 'guest' | 'staff' | null, id?: number): void;
   /** Sets the 4×4 block shown under the pointer while editing the selected worker's area. */
   setPatrolPreview(tile: readonly [number, number] | null, remove: boolean): void;
+  /** Hides a popped floating balloon immediately and spawns its colored latex burst. */
+  popBalloon(id: number, color: number, x: number, y: number, z: number): void;
+  /** True when the floating balloon with `id` has already been popped locally. */
+  isBalloonPopped(id: number): boolean;
   draw(snapshot: Snapshot | null, camera: Camera): void;
   /**
    * Refreshes cached offscreen views when requested and presents each into its output canvas.

@@ -329,8 +329,33 @@ function souvenirRoll(world: World, slot: number, ride: number): number {
 function releaseBalloon(world: World, slot: number): void {
   const g = world.guests.cols;
   g.souvenirs[slot] &= ~Souvenir.Balloon;
-  world.balloonReleases.add(g.x[slot], g.y[slot], g.z[slot], world.tick);
+  world.balloonReleases.add(g.x[slot], g.y[slot], g.z[slot], world.tick, g.tint[slot] & 7);
   world.visualEvents.emit(world.tick, 'celebrate', g.x[slot], g.y[slot], g.z[slot]);
+}
+
+/** Celebratory wave of balloons released by happy balloon-carrying guests on scenario victory. */
+export function releaseVictoryBalloons(world: World): number {
+  const g = world.guests.cols;
+  let released = 0;
+  for (let slot = 0; slot < world.guests.count; slot++) {
+    if (g.state[slot] === GuestState.Riding) continue;
+    if (g.happiness[slot] >= HAPPY_BALLOON_RELEASE && g.souvenirs[slot] & Souvenir.Balloon) {
+      releaseBalloon(world, slot);
+      released++;
+    }
+  }
+  if (released > 0) {
+    const firstSlot = 0;
+    world.audioEvents.push({
+      id: ++world.audioEventSequence,
+      type: 'cheer',
+      x: g.x[firstSlot],
+      y: g.y[firstSlot],
+      z: g.z[firstSlot],
+      intensity: 100,
+    });
+  }
+  return released;
 }
 
 /** One chance per completed ride, keyed by stable guest id and tick like souvenir tastes. */

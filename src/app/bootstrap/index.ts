@@ -584,6 +584,28 @@ export async function bootstrap(): Promise<void> {
     trackGhostAt: (x, y) => trackPreview.hits(x, y),
     mazeRideId: () => mazeRideId,
     mazeMode: () => mazeMode,
+    onBalloonPop: (pan, info) => {
+      const played = audio.playBalloonPop(pan);
+      if (import.meta.env.DEV) {
+        (
+          window as unknown as {
+            __balloonPops?: {
+              count: number;
+              lastId: number;
+              lastColor: number;
+              lastPan: number;
+              audioPlayed: boolean;
+            };
+          }
+        ).__balloonPops = {
+          count: info.count,
+          lastId: info.id,
+          lastColor: info.color,
+          lastPan: pan,
+          audioPlayed: played,
+        };
+      }
+    },
   });
 
   const resolution = new AdaptiveResolution();
