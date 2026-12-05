@@ -9,8 +9,14 @@ import { project } from '../render/projection';
 import type { Camera } from '../render/renderer';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import type { RideType, RideTypeDef } from '../sim/rides/ride-types';
-import { renderAnimalCall, renderMusicLoop, renderParkEffect, rideMusicStyle } from './synth';
-import type { MusicStyle, ParkEffect, RideMusicStyle } from './synth';
+import {
+  renderAnimalCall,
+  renderMusicLoop,
+  renderParkEffect,
+  renderUiCue,
+  rideMusicStyle,
+} from './synth';
+import type { MusicStyle, ParkEffect, RideMusicStyle, UiCue } from './synth';
 import { AudioProjection, ParkSoundscape, sampleBuffer } from './park-soundscape';
 import type { AudioViewport } from './park-soundscape';
 
@@ -23,44 +29,79 @@ export interface AudioLevels {
   ambience: number;
 }
 
-const RIDE_MUSIC_LEVEL = 0.35;
-const PARK_THEME_LEVEL = 0.3;
+/** Maximum simultaneous positional ride music voices so nearby rides never clash into cacophony. */
+export const MAX_RIDE_MUSIC_VOICES = 2;
+
+const RIDE_MUSIC_LEVEL = 0.28;
+const SECONDARY_RIDE_MUSIC_SCALE = 0.58;
+const PARK_THEME_LEVEL = 0.26;
 /** Park theme steps back while a ride's music is audible, so the two never pile up. */
-const PARK_THEME_DUCK = 0.4;
+const PARK_THEME_DUCK = 0.35;
+/** Small hysteresis advantage for currently playing rides so voices do not ping-pong at equal distances. */
+const VOICE_HYSTERESIS = 0.06;
 /** Snapshot cadence spaces calls at normal speed; the audio clock bounds them at fast speed. */
 const ANIMAL_CALL_INTERVAL = 4 * TICK_RATE;
 const ANIMAL_CALL_COOLDOWN = 3;
 const ANIMAL_CALL_GAIN = 0.25;
 
+const RIDE_INNER_RADIUS = 0.15;
+const RIDE_OUTER_RADIUS = 1.15;
+const RIDE_NEAR_CUTOFF_HZ = 6500;
+const RIDE_FAR_CUTOFF_HZ = 1400;
+
 export function soundLevels(settings: AudioSettings): AudioLevels {
   return {
     master: settings.muted ? 0 : settings.masterVolume,
-    music: settings.musicOn ? settings.musicVolume : 0,
+    music: settings.musicOn || settings.parkMusicOn ? settings.musicVolume : 0,
     sfx: settings.sfxVolume,
     ambience: settings.ambienceVolume,
   };
 }
 
+/** Smooth raised-cosine distance falloff for positional ride music. */
 export function rideMusicGain(distanceFromCenter: number): number {
-  return Math.max(0, 1 - Math.max(0, distanceFromCenter - 0.2) / 0.8);
+  if (distanceFromCenter <= RIDE_INNER_RADIUS) return 1;
+  if (distanceFromCenter >= RIDE_OUTER_RADIUS) return 0;
+  const t = (distanceFromCenter - RIDE_INNER_RADIUS) / (RIDE_OUTER_RADIUS - RIDE_INNER_RADIUS);
+  const c = Math.cos(t * Math.PI * 0.5);
+  return c * c;
 }
 
-type UiCue = 'click' | 'open' | 'close' | 'news';
-const TONE_FREQUENCIES = {
-  click: 760,
-  open: 520,
-  close: 390,
-  news: 880,
-  register: 1180,
-  bell: 990,
+/** Subtle distance low-pass warmth so distant rides sound soft and atmospheric rather than tinny. */
+export function rideMusicCutoff(distanceFromCenter: number): number {
+  const t = Math.max(
+    0,
+    Math.min(1, (distanceFromCenter - RIDE_INNER_RADIUS) / (RIDE_OUTER_RADIUS - RIDE_INNER_RADIUS)),
+  );
+  return RIDE_NEAR_CUTOFF_HZ * (RIDE_FAR_CUTOFF_HZ / RIDE_NEAR_CUTOFF_HZ) ** t;
+}
+
+type PublicUiCue = 'click' | 'open' | 'close' | 'news';
+
+const UI_CUE_LEVELS: Record<UiCue, number> = {
+  click: 0.24,
+  open: 0.26,
+  close: 0.24,
+  news: 0.28,
+  register: 0.22,
+  bell: 0.26,
 };
 
 interface MusicVoice {
   style: RideMusicStyle;
   gain: GainNode;
+  filter: BiquadFilterNode | null;
   panner: StereoPannerNode;
   source: AudioBufferSourceNode;
   visibleFrame: number;
+}
+
+interface RideMusicCandidate {
+  id: number;
+  distance: number;
+  effectiveDistance: number;
+  pan: number;
+  style: RideMusicStyle;
 }
 
 /** Main-thread, original procedural audio. It never owns or mutates simulation state. */
@@ -69,6 +110,7 @@ export class AudioEngine {
   private buses: Record<keyof AudioLevels, GainNode> | null = null;
   private soundscape: ParkSoundscape | null = null;
   private parkTheme: GainNode | null = null;
+  private onTitleScreen = true;
   private visible = true;
   private lastTick = -1;
   private lastAudioEvent = 0;
@@ -78,11 +120,22 @@ export class AudioEngine {
   private lastRideCount = 0;
   private updateFrame = 0;
   private readonly rideStates = new Map<number, number>();
-  private pendingUiCue: { name: UiCue; time: number } | null = null;
+  private pendingUiCue: { name: PublicUiCue; time: number } | null = null;
+  private readonly uiBuffers = new Map<UiCue, AudioBuffer>();
   private readonly effectBuffers = new Map<ParkEffect, AudioBuffer>();
   private readonly animalCallBuffers = new Map<AnimalCallVoice, AudioBuffer>();
   private readonly musicBuffers = new Map<MusicStyle, AudioBuffer>();
   private readonly musicVoices = new Map<number, MusicVoice>();
+  private readonly topRides: RideMusicCandidate[] = Array.from(
+    { length: MAX_RIDE_MUSIC_VOICES },
+    () => ({
+      id: -1,
+      distance: Number.POSITIVE_INFINITY,
+      effectiveDistance: Number.POSITIVE_INFINITY,
+      pan: 0,
+      style: 'organ' as RideMusicStyle,
+    }),
+  );
   private readonly projected = new Float64Array(2);
   private readonly cuePosition = new AudioProjection();
 
@@ -99,6 +152,14 @@ export class AudioEngine {
     for (const key of Object.keys(levels) as (keyof AudioLevels)[]) {
       this.buses[key].gain.setTargetAtTime(levels[key], this.context.currentTime, 0.04);
     }
+    this.syncParkTheme(this.musicVoices.size > 0);
+  }
+
+  /** Switches between Title Screen (plays title theme) and active park gameplay (ambient + diegetic ride music unless parkMusicOn is enabled). */
+  setTitleScreen(onTitle: boolean): void {
+    if (this.onTitleScreen === onTitle) return;
+    this.onTitleScreen = onTitle;
+    this.syncParkTheme(this.musicVoices.size > 0);
   }
 
   setVisible(visible: boolean): void {
@@ -121,6 +182,7 @@ export class AudioEngine {
     this.lastRiderCueTime = Number.NEGATIVE_INFINITY;
     this.lastRideCount = 0;
     this.updateFrame = 0;
+    this.syncParkTheme(false);
   }
 
   async unlock(): Promise<void> {
@@ -147,20 +209,20 @@ export class AudioEngine {
     if (this.context !== ctx || ctx.state !== 'running') return;
     if (!this.soundscape) {
       this.soundscape = new ParkSoundscape(ctx, this.buses!.ambience, this.buses!.sfx);
-      this.startParkTheme();
     }
+    this.syncParkTheme(this.musicVoices.size > 0);
     const pending = this.pendingUiCue;
     this.pendingUiCue = null;
-    if (pending && performance.now() - pending.time < 300) this.playTone(pending.name);
+    if (pending && performance.now() - pending.time < 300) this.playUiCue(pending.name);
   }
 
-  playUi(name: UiCue): void {
+  playUi(name: PublicUiCue): void {
     if (!this.context) return;
     if (this.context.state !== 'running') {
       if (!this.soundscape) this.pendingUiCue = { name, time: performance.now() };
       return;
     }
-    this.playTone(name);
+    this.playUiCue(name);
   }
 
   update(
@@ -170,6 +232,9 @@ export class AudioEngine {
     options: { guestTotal?: number; paused?: boolean } = {},
   ): void {
     const ctx = this.context;
+    if (this.onTitleScreen) {
+      this.onTitleScreen = false;
+    }
     if (snapshot.tick < this.lastTick) this.reset();
     if (!ctx || ctx.state !== 'running' || !this.soundscape || !this.visible) {
       this.lastTick = snapshot.tick;
@@ -181,6 +246,8 @@ export class AudioEngine {
     const now = ctx.currentTime;
     const level = soundLevels(this.settings);
     const sfxAudible = level.master > 0 && level.sfx > 0;
+    const rideMusicAudible = level.master > 0 && level.music > 0 && this.settings.musicOn;
+
     if (
       this.soundscape.update(
         snapshot,
@@ -201,7 +268,7 @@ export class AudioEngine {
       if (event.type === 'register') {
         if (now - this.lastRegisterTime < 0.16) continue;
         this.lastRegisterTime = now;
-        this.playTone('register');
+        this.playUiCue('register');
       } else if (event.type === 'scream' || event.type === 'cheer') {
         this.cuePosition.place(event.x, event.y, event.z, viewport, camera);
         const proximity = this.cuePosition.proximity;
@@ -221,14 +288,23 @@ export class AudioEngine {
       if (sfxAudible) this.updateAnimalCalls(snapshot, viewport, camera, ctx);
       this.lastTick = snapshot.tick;
     }
+
+    let candidateCount = 0;
+    for (let k = 0; k < MAX_RIDE_MUSIC_VOICES; k++) {
+      const slot = this.topRides[k]!;
+      slot.id = -1;
+      slot.distance = Number.POSITIVE_INFINITY;
+      slot.effectiveDistance = Number.POSITIVE_INFINITY;
+    }
+
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
-      const id = snapshot.rideInfo[o + RideInfo.Id];
-      const phase = snapshot.rideInfo[o + RideInfo.Phase];
-      const state = snapshot.rideInfo[o + RideInfo.State];
-      const type = snapshot.rideInfo[o + RideInfo.Type];
-      const x = snapshot.rideInfo[o + RideInfo.RideX];
-      const y = snapshot.rideInfo[o + RideInfo.RideY];
+      const id = snapshot.rideInfo[o + RideInfo.Id]!;
+      const phase = snapshot.rideInfo[o + RideInfo.Phase]!;
+      const state = snapshot.rideInfo[o + RideInfo.State]!;
+      const type = snapshot.rideInfo[o + RideInfo.Type]!;
+      const x = snapshot.rideInfo[o + RideInfo.RideX]!;
+      const y = snapshot.rideInfo[o + RideInfo.RideY]!;
       project(
         x * 256 + 128,
         y * 256 + 128,
@@ -246,21 +322,53 @@ export class AudioEngine {
       const key = (state << 8) | phase;
       if (this.rideStates.get(id) !== undefined && this.rideStates.get(id) !== key) {
         if (phase === 5 && sfxAudible && Math.abs(dx) <= 1 && Math.abs(dy) <= 1)
-          this.playTone('bell');
+          this.playUiCue('bell');
       }
       this.rideStates.set(id, key);
       if (
+        rideMusicAudible &&
         state === 1 &&
         Math.abs(dx) <= 1 &&
         Math.abs(dy) <= 1 &&
-        level.master > 0 &&
-        level.music > 0
+        rideMusicGain(distance) > 0
       ) {
-        const def: RideTypeDef | undefined = RIDE_CATALOG[type as RideType];
-        const selected = snapshot.rideInfo[o + RideInfo.MusicStyle];
-        this.syncMusic(id, rideMusicStyle(def?.category, selected), distance, dx);
+        const effectiveDistance = this.musicVoices.has(id) ? distance - VOICE_HYSTERESIS : distance;
+        // Insert into top-N closest rides without allocating
+        let insertAt = -1;
+        for (let k = 0; k < MAX_RIDE_MUSIC_VOICES; k++) {
+          if (effectiveDistance < this.topRides[k]!.effectiveDistance) {
+            insertAt = k;
+            break;
+          }
+        }
+        if (insertAt >= 0) {
+          for (let k = MAX_RIDE_MUSIC_VOICES - 1; k > insertAt; k--) {
+            const dst = this.topRides[k]!;
+            const src = this.topRides[k - 1]!;
+            dst.id = src.id;
+            dst.distance = src.distance;
+            dst.effectiveDistance = src.effectiveDistance;
+            dst.pan = src.pan;
+            dst.style = src.style;
+          }
+          const def: RideTypeDef | undefined = RIDE_CATALOG[type as RideType];
+          const selected = snapshot.rideInfo[o + RideInfo.MusicStyle];
+          const slot = this.topRides[insertAt]!;
+          slot.id = id;
+          slot.distance = distance;
+          slot.effectiveDistance = effectiveDistance;
+          slot.pan = dx;
+          slot.style = rideMusicStyle(def?.category, selected);
+          if (candidateCount < MAX_RIDE_MUSIC_VOICES) candidateCount++;
+        }
       }
     }
+
+    for (let k = 0; k < candidateCount; k++) {
+      const slot = this.topRides[k]!;
+      this.syncMusic(slot.id, slot.style, slot.distance, slot.pan, k);
+    }
+
     if (this.lastRideCount !== snapshot.rides.count) {
       for (const id of this.rideStates.keys()) {
         let found = false;
@@ -280,17 +388,14 @@ export class AudioEngine {
         this.musicVoices.delete(id);
       }
     }
-    this.parkTheme!.gain.setTargetAtTime(
-      this.musicVoices.size > 0 ? PARK_THEME_LEVEL * PARK_THEME_DUCK : PARK_THEME_LEVEL,
-      now,
-      0.6,
-    );
+    this.syncParkTheme(this.musicVoices.size > 0);
   }
 
   dispose(): void {
     const now = this.context?.currentTime ?? 0;
     for (const voice of this.musicVoices.values()) this.stopVoice(voice, now);
     this.musicVoices.clear();
+    this.uiBuffers.clear();
     this.animalCallBuffers.clear();
     this.musicBuffers.clear();
     this.effectBuffers.clear();
@@ -299,6 +404,39 @@ export class AudioEngine {
     this.buses = null;
     this.soundscape = null;
     this.parkTheme = null;
+  }
+
+  private parkThemeTarget(hasRideMusic: boolean): number {
+    const allowed = this.onTitleScreen
+      ? this.settings.musicOn || this.settings.parkMusicOn
+      : this.settings.parkMusicOn;
+    if (!allowed) return 0;
+    return hasRideMusic ? PARK_THEME_LEVEL * PARK_THEME_DUCK : PARK_THEME_LEVEL;
+  }
+
+  private syncParkTheme(hasRideMusic: boolean): void {
+    const ctx = this.context;
+    if (!ctx || !this.buses || ctx.state !== 'running') return;
+    const target = this.parkThemeTarget(hasRideMusic);
+    if (target > 0 && !this.parkTheme) {
+      this.startParkTheme(target);
+      return;
+    }
+    if (!this.parkTheme) return;
+    const timeConstant = target === 0 ? 0.35 : 0.55;
+    this.parkTheme.gain.setTargetAtTime(target, ctx.currentTime, timeConstant);
+  }
+
+  private startParkTheme(initialGain: number): void {
+    const ctx = this.context!;
+    this.parkTheme = ctx.createGain();
+    this.parkTheme.gain.value = initialGain;
+    this.parkTheme.connect(this.buses!.music);
+    const source = ctx.createBufferSource();
+    source.buffer = this.musicBuffer('park');
+    source.loop = true;
+    source.connect(this.parkTheme);
+    source.start();
   }
 
   private updateAnimalCalls(
@@ -353,29 +491,26 @@ export class AudioEngine {
     this.playBuffer(buffer, ANIMAL_CALL_GAIN / (1 + distance), this.buses!.sfx, pan);
   }
 
-  private startParkTheme(): void {
-    const ctx = this.context!;
-    this.parkTheme = ctx.createGain();
-    this.parkTheme.gain.value = PARK_THEME_LEVEL;
-    this.parkTheme.connect(this.buses!.music);
-    const source = ctx.createBufferSource();
-    source.buffer = this.musicBuffer('park');
-    source.loop = true;
-    source.connect(this.parkTheme);
-    source.start();
-  }
-
   private musicBuffer(style: MusicStyle): AudioBuffer {
     let buffer = this.musicBuffers.get(style);
     if (!buffer) {
       const ctx = this.context!;
-      buffer = sampleBuffer(ctx, renderMusicLoop(style, ctx.sampleRate));
+      // Music loops are warm-filtered below ~5.1 kHz, so 24 kHz (12 kHz Nyquist) preserves full
+      // timbre while halving main-thread synthesis time and memory on 48 kHz devices.
+      const rate = Math.min(ctx.sampleRate, 24_000);
+      buffer = sampleBuffer(ctx, renderMusicLoop(style, rate), rate);
       this.musicBuffers.set(style, buffer);
     }
     return buffer;
   }
 
-  private syncMusic(id: number, style: RideMusicStyle, distance: number, pan: number): void {
+  private syncMusic(
+    id: number,
+    style: RideMusicStyle,
+    distance: number,
+    pan: number,
+    rank: number,
+  ): void {
     const ctx = this.context!;
     const now = ctx.currentTime;
     let voice = this.musicVoices.get(id);
@@ -384,6 +519,7 @@ export class AudioEngine {
       this.musicVoices.delete(id);
       voice = undefined;
     }
+    const cutoff = rideMusicCutoff(distance);
     if (!voice) {
       const gain = ctx.createGain();
       gain.gain.value = 0;
@@ -391,27 +527,46 @@ export class AudioEngine {
       const source = ctx.createBufferSource();
       source.buffer = this.musicBuffer(style);
       source.loop = true;
-      source.connect(panner);
+      let filter: BiquadFilterNode | null = null;
+      if (typeof ctx.createBiquadFilter === 'function') {
+        filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.Q.value = 0.7;
+        filter.frequency.value = cutoff;
+        source.connect(filter);
+        filter.connect(panner);
+      } else {
+        source.connect(panner);
+      }
       panner.connect(gain);
       gain.connect(this.buses!.music);
       source.start();
-      voice = { style, gain, panner, source, visibleFrame: this.updateFrame };
+      voice = { style, gain, filter, panner, source, visibleFrame: this.updateFrame };
       this.musicVoices.set(id, voice);
     }
     voice.visibleFrame = this.updateFrame;
-    voice.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.08);
-    voice.gain.gain.setTargetAtTime(rideMusicGain(distance) * RIDE_MUSIC_LEVEL, now, 0.12);
+    voice.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.1);
+    if (voice.filter) {
+      voice.filter.frequency.setTargetAtTime(cutoff, now, 0.14);
+    }
+    const rankScale = rank === 0 ? 1 : SECONDARY_RIDE_MUSIC_SCALE;
+    voice.gain.gain.setTargetAtTime(
+      rideMusicGain(distance) * RIDE_MUSIC_LEVEL * rankScale,
+      now,
+      0.16,
+    );
   }
 
   /** Fades a ride loop out, then stops and disconnects it, so leaving view does not click. */
   private releaseVoice(voice: MusicVoice, now: number): void {
-    voice.gain.gain.setTargetAtTime(0, now, 0.05);
-    this.stopVoice(voice, now + 0.25);
+    voice.gain.gain.setTargetAtTime(0, now, 0.08);
+    this.stopVoice(voice, now + 0.35);
   }
 
   private stopVoice(voice: MusicVoice, when: number): void {
     voice.source.onended = () => {
       voice.source.disconnect();
+      voice.filter?.disconnect();
       voice.panner.disconnect();
       voice.gain.disconnect();
     };
@@ -426,6 +581,18 @@ export class AudioEngine {
       this.effectBuffers.set(name, buffer);
     }
     this.playBuffer(buffer, level, route, pan);
+  }
+
+  private playUiCue(name: UiCue): void {
+    if (!this.context || !this.buses || this.context.state !== 'running') return;
+    const levels = soundLevels(this.settings);
+    if (levels.master === 0 || levels.sfx === 0) return;
+    let buffer = this.uiBuffers.get(name);
+    if (!buffer) {
+      buffer = sampleBuffer(this.context, renderUiCue(name, this.context.sampleRate));
+      this.uiBuffers.set(name, buffer);
+    }
+    this.playBuffer(buffer, UI_CUE_LEVELS[name], this.buses.sfx);
   }
 
   private playBuffer(buffer: AudioBuffer, level: number, route: AudioNode, pan?: number): void {
@@ -449,28 +616,5 @@ export class AudioEngine {
       gain.disconnect();
     };
     source.start();
-  }
-
-  private playTone(name: keyof typeof TONE_FREQUENCIES): void {
-    if (!this.context || !this.buses || this.context.state !== 'running') return;
-    const levels = soundLevels(this.settings);
-    if (levels.master === 0 || levels.sfx === 0) return;
-    const ctx = this.context;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const duration = name === 'click' ? 0.07 : 0.22;
-    osc.frequency.setValueAtTime(TONE_FREQUENCIES[name], now);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(this.buses.sfx);
-    osc.start(now);
-    osc.stop(now + duration + 0.01);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
   }
 }

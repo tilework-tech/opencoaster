@@ -17,14 +17,17 @@ describe('player settings', () => {
       ambienceVolume: 1,
       musicVolume: 0.7,
       musicOn: true,
+      parkMusicOn: false,
       muted: false,
       messageFilter: { award: true, ride: true, park: true, guest: true },
     });
   });
 
-  it('restores the music on/off choice that was saved', () => {
+  it('restores the ride music and park background music choices that were saved', () => {
     expect(parseSettings(JSON.stringify({ musicOn: false })).musicOn).toBe(false);
     expect(parseSettings(JSON.stringify({ musicOn: 'no' })).musicOn).toBe(true);
+    expect(parseSettings(JSON.stringify({ parkMusicOn: true })).parkMusicOn).toBe(true);
+    expect(parseSettings(JSON.stringify({ parkMusicOn: 'yes' })).parkMusicOn).toBe(false);
   });
 
   it('defaults missing message categories on while preserving saved choices', () => {
@@ -92,6 +95,8 @@ describe('player settings', () => {
       musicVolume: 0.9,
       sfxVolume: 0.35,
       ambienceVolume: 0.2,
+      musicOn: false,
+      parkMusicOn: true,
       muted: true,
     };
     saveSettings(settings, storage);

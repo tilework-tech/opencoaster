@@ -13,8 +13,12 @@ export interface AudioViewport {
   mapHeight: number;
 }
 
-export function sampleBuffer(context: AudioContext, samples: Float32Array): AudioBuffer {
-  const buffer = context.createBuffer(1, samples.length, context.sampleRate);
+export function sampleBuffer(
+  context: AudioContext,
+  samples: Float32Array,
+  sampleRate = context.sampleRate,
+): AudioBuffer {
+  const buffer = context.createBuffer(1, samples.length, sampleRate);
   buffer.getChannelData(0).set(samples);
   return buffer;
 }
