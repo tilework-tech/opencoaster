@@ -225,51 +225,53 @@ describe('built-in coaster designs', () => {
     },
   );
 
-  it.each(BUILTIN_DESIGNS.map((d) => [d.name, d] as const))(
-    '%s completes its test run with ratings and returns every operating train to the station',
-    (_name, design) => {
-      for (const dir of [0, 1, 2, 3]) {
-        const sim = designPark(design);
-        const rideId = placeBuiltInDesign(sim, design, dir);
-        const megaTrainCount = MEGA_COASTER_TRAINS[design.name];
-        const measured = expectSuccessfulTest(
-          sim,
-          rideId,
-          megaTrainCount === undefined ? MAX_STARTER_RATING : 2000,
-        );
-        expect(BUILTIN_RATINGS[design.name], `dir ${dir}`).toEqual(measured);
-        if (megaTrainCount !== undefined) {
-          expect(maxTrainsForRide(sim.world, rideId)).toBe(megaTrainCount);
-          const metrics = getRideTestMeasurements(sim.world, rideId)!;
-          const signature = MEGA_COASTER_SIGNATURES[design.name];
-          if (signature?.inversions !== undefined)
-            expect(metrics.inversionCount).toBe(signature.inversions);
-          if (signature?.minDrops !== undefined)
-            expect(metrics.dropCount).toBeGreaterThanOrEqual(signature.minDrops);
-          expect(sim.world.track.count[rideId]).toBe(design.pieces.length);
-        }
-        if (FLAGSHIP_DESIGNS.includes(design)) {
-          const moderate =
-            design.rideType === RideType.WildMouseCoaster ||
-            design.rideType === RideType.QuarryRunner;
-          expect(measured.excitement).toBeGreaterThanOrEqual(moderate ? 600 : 650);
-          expect(measured.intensity).toBeLessThan(1000);
-          expect(maxTrainsForRide(sim.world, rideId)).toBe(2);
-        }
-
-        const { world } = sim;
-        const ride = world.rides.cols;
-        const slot = world.rides.idToSlot[rideId];
-        const [dx, dy] = rotateTile(0, -1, dir);
-        sim.enqueue({
-          type: 'placePath',
-          x: ride.entranceX[slot] + dx,
-          y: ride.entranceY[slot] + dy,
-        });
-        sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
-        sim.step();
-        expectRunningTrainsToReturn(sim, rideId, megaTrainCount === undefined ? 5 : 9);
+  it.each(
+    BUILTIN_DESIGNS.flatMap((design) =>
+      [0, 1, 2, 3].map((dir) => [design.name, dir, design] as const),
+    ),
+  )(
+    '%s facing %i completes its test run with ratings and returns every operating train',
+    (_name, dir, design) => {
+      const sim = designPark(design);
+      const rideId = placeBuiltInDesign(sim, design, dir);
+      const megaTrainCount = MEGA_COASTER_TRAINS[design.name];
+      const measured = expectSuccessfulTest(
+        sim,
+        rideId,
+        megaTrainCount === undefined ? MAX_STARTER_RATING : 2000,
+      );
+      expect(BUILTIN_RATINGS[design.name], `dir ${dir}`).toEqual(measured);
+      if (megaTrainCount !== undefined) {
+        expect(maxTrainsForRide(sim.world, rideId)).toBe(megaTrainCount);
+        const metrics = getRideTestMeasurements(sim.world, rideId)!;
+        const signature = MEGA_COASTER_SIGNATURES[design.name];
+        if (signature?.inversions !== undefined)
+          expect(metrics.inversionCount).toBe(signature.inversions);
+        if (signature?.minDrops !== undefined)
+          expect(metrics.dropCount).toBeGreaterThanOrEqual(signature.minDrops);
+        expect(sim.world.track.count[rideId]).toBe(design.pieces.length);
       }
+      if (FLAGSHIP_DESIGNS.includes(design)) {
+        const moderate =
+          design.rideType === RideType.WildMouseCoaster ||
+          design.rideType === RideType.QuarryRunner;
+        expect(measured.excitement).toBeGreaterThanOrEqual(moderate ? 600 : 650);
+        expect(measured.intensity).toBeLessThan(1000);
+        expect(maxTrainsForRide(sim.world, rideId)).toBe(2);
+      }
+
+      const { world } = sim;
+      const ride = world.rides.cols;
+      const slot = world.rides.idToSlot[rideId];
+      const [dx, dy] = rotateTile(0, -1, dir);
+      sim.enqueue({
+        type: 'placePath',
+        x: ride.entranceX[slot] + dx,
+        y: ride.entranceY[slot] + dy,
+      });
+      sim.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
+      sim.step();
+      expectRunningTrainsToReturn(sim, rideId, megaTrainCount === undefined ? 5 : 9);
     },
   );
 
