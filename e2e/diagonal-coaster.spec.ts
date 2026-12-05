@@ -125,6 +125,19 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     await builder.getByRole('button', { name: 'Down', exact: true }).click();
     await expect(builder.getByRole('button', { name: 'Build piece' })).toBeEnabled();
 
+    await page.getByRole('button', { name: 'Close Rides and attractions', exact: true }).click();
+    await page.getByRole('button', { name: 'Close Steel Looping Coaster 2', exact: true }).click();
+    const resize = await builder
+      .getByRole('button', { name: 'Resize Ride construction window' })
+      .boundingBox();
+    if (!resize) throw new Error('The construction window resize control is hidden');
+    await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2 + 265, {
+      steps: 4,
+    });
+    await page.mouse.up();
+
     await page.evaluate((camera) => {
       Object.assign((window as unknown as { __camera: typeof camera }).__camera, camera);
     }, fixture.camera);
@@ -160,6 +173,7 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     await info.attach(file, { path, contentType: 'image/png' });
 
     await builder.getByRole('button', { name: 'Build piece' }).click();
+    await expect(builder.getByRole('status')).toContainText('Track piece placed.');
     await expect(builder.locator('.coaster-info')).toContainText('Track 3 pieces');
   });
 }
