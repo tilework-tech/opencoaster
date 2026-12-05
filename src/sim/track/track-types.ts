@@ -1,5 +1,7 @@
-/** Direction on the tile grid: 0=+x, 1=+y, 2=-x, 3=-y. A quarter turn "right" is +1. */
-export type Direction = 0 | 1 | 2 | 3;
+/** Track direction. Codes 0–3 are the original cardinal directions, starting at +x.
+ * Codes 4–7 start at +x/+y. In both sets the low two bits rotate the local geometry by quarter turns.
+ */
+export type Direction = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 /** Pitch class at a piece boundary. Neighbouring pieces must agree on it. */
 export const enum Slope {
@@ -114,6 +116,8 @@ export type PieceShape =
   | 'mediumRight'
   | 'largeLeft'
   | 'largeRight'
+  | 'eighthLeft'
+  | 'eighthRight'
   | 'loopLeft'
   | 'loopRight'
   | 'sBendLeft'
@@ -155,6 +159,10 @@ export interface TrackPieceDef {
   exitBank: Bank;
   /** Quarter turns applied to the heading (0 straight, 1 right, 3 left). */
   headingDelta: number;
+  /** Extra signed eighth-turn for a cardinal/diagonal transition. */
+  eighthTurn: -1 | 0 | 1;
+  /** Whether the local frame starts at a tile corner rather than an edge midpoint. */
+  diagonalEntry: boolean;
   /** Tile offset from the origin tile to the tile the next piece starts in, in the local frame. */
   dx: number;
   dy: number;

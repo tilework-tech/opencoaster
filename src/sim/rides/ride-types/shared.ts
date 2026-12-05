@@ -18,6 +18,7 @@ export interface TrackRules {
   /** Highest height level any part of the track may reach. */
   maxLevel: number;
   steepSlopes: boolean;
+  diagonal?: boolean;
   inversions: boolean;
   launch: boolean;
   /** Whether trains of the ride can collide. */

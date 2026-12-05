@@ -1,3 +1,4 @@
+import { trackPointHeading, turnHeading } from '../../../../src/sim/track/track-headings';
 import { SAMPLES } from '../../../../src/sim/track/catalog';
 import type { TrackPieceDef } from '../../../../src/sim/track/track-types';
 import { PieceFlag } from '../../../../src/sim/track/track-types';
@@ -38,6 +39,17 @@ export function rolled(right: Vec3, up: Vec3, bankDegrees: number): { right: Vec
   };
 }
 
+const LATERAL_AXES: readonly Vec3[] = [
+  [0, 1, 0],
+  [-1, 1, 0],
+  [-1, 0, 0],
+  [-1, -1, 0],
+  [0, -1, 0],
+  [1, -1, 0],
+  [1, 0, 0],
+  [1, 1, 0],
+];
+
 /**
  * Rotation-minimising frames along the piece centre line, rolled by the sampled bank angle. The
  * world is left-handed (+x heading, +y to the right, +z up), so up is forward x right.
@@ -56,7 +68,8 @@ export function pieceFrames(piece: TrackPieceDef): Frame[] {
     const at = piece.sampleStart + i;
     return unit([SAMPLES.tx[at], SAMPLES.ty[at], SAMPLES.tz[at]]);
   });
-  const lateral: Vec3 = [0, 1, 0];
+  const entry = piece.diagonalEntry ? 4 : 0;
+  const lateral = LATERAL_AXES[trackPointHeading(entry)];
   const across = (forward: Vec3, from: Vec3): Vec3 => {
     const projection = dot(from, forward);
     return unit([
@@ -83,12 +96,8 @@ export function pieceFrames(piece: TrackPieceDef): Frame[] {
     // Transport drifts by a net twist over winding pieces; spread it out so the exit cross-section
     // is the one the next piece starts with.
     const last = forwards.length - 1;
-    const turned: Vec3 = [
-      [0, -1, 0, 1][piece.headingDelta & 3] ?? 0,
-      [1, 0, -1, 0][piece.headingDelta & 3] ?? 0,
-      0,
-    ];
-    const wanted = across(forwards[last], turned);
+    const exit = turnHeading(entry, 2 * piece.headingDelta + piece.eighthTurn);
+    const wanted = across(forwards[last], LATERAL_AXES[trackPointHeading(exit)]);
     const twist = Math.atan2(
       dot(cross(rights[last], wanted), forwards[last]),
       dot(rights[last], wanted),

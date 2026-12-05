@@ -228,6 +228,15 @@ export function unmetRequirements(
 }
 
 /**
+ * Inversions add variety early in a layout. On inversion-heavy circuits the force terms already
+ * reflect how hard the elements ride, so the fourth through seventh add a smaller intensity bonus.
+ * Past seven, extra inversions accumulate fatigue.
+ */
+function inversionIntensity(count: number): number {
+  return 50 * Math.min(count, 3) + 4 * clamp(count - 3, 0, 4) + 30 * Math.max(0, count - 7);
+}
+
+/**
  * Tracked-ride ratings in hundredths. Order: base values and track terms, requirement divisions,
  * the intensity penalty on excitement, ride-type multipliers, air-time terms, clamp.
  */
@@ -263,6 +272,13 @@ export function calculateTrackedRideRatings(
     Math.trunc(metrics.maxSpeed / (2 * Q8)) +
     Math.min(250, Math.trunc(metrics.rideLength / 1024)) +
     Math.trunc(turns.excitement + helices.excitement + shelter.excitement + scenery);
+  // A peak force on a looping layout can come from the same inversion already rated above.
+  // Discount that overlap over the usual operating range, while retaining the full intensity
+  // contribution of force beyond +5 G or below -2 G.
+  const overlap = clamp(metrics.inversionCount - 3, 0, 2);
+  const inversionForceOverlap =
+    hundredths(Math.min(5 * Q8, positiveG), 35 * overlap) +
+    hundredths(Math.min(2 * Q8, -negativeG), 10 * overlap);
   let intensity =
     profile.base.intensity +
     hundredths(motion, 100) +
@@ -271,7 +287,8 @@ export function calculateTrackedRideRatings(
     hundredths(lateralG, 100) +
     14 * metrics.dropCount +
     Math.trunc(dropSteps * 0.98) +
-    50 * metrics.inversionCount +
+    inversionIntensity(metrics.inversionCount) -
+    inversionForceOverlap +
     Math.trunc(turns.intensity + helices.intensity + shelter.intensity);
   let nausea =
     profile.base.nausea +

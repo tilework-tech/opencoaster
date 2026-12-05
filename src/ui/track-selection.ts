@@ -1,6 +1,7 @@
-import { trackPieceType } from '../worker/track-metadata';
+import { trackDirection, trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP } from '../sim/core/constants';
 import { PIECES_BY_ID } from '../sim/track/catalog';
+import { turnHeading } from '../sim/track/track-headings';
 import { pieceExit, rotateTile } from '../sim/track/construction';
 import type { Bank, Slope, TrackPieceDef } from '../sim/track/track-types';
 import type { RideType } from '../sim/rides/ride-types';
@@ -75,7 +76,7 @@ export function snapshotPiece(snapshot: Snapshot, pieceId: number): SnapshotPiec
     x: Math.floor(data[o] / TILE_UNITS),
     y: Math.floor(data[o + 1] / TILE_UNITS),
     z: data[o + 2] / TRACK_Z_STEP,
-    dir: (word >> 8) & 3,
+    dir: trackDirection(word),
     mode: (word >> 10) & 7,
     prev: snapshot.trackLinks[link + 1],
     next: snapshot.trackLinks[link + 2],
@@ -150,14 +151,14 @@ export function resolveBuild(
   choice: PieceChoice,
   rideType: RideType,
 ): BuildChoice | undefined {
-  const shape = { hasTrack: true, slope: point.slope, bank: point.bank };
+  const shape = { hasTrack: true, slope: point.slope, bank: point.bank, dir: point.dir };
   if (point.end === 'after') {
     const piece = resolvePiece(shape, choice, rideType);
     return piece && { piece, placement: { x: point.x, y: point.y, z: point.z, dir: point.dir } };
   }
   const piece = resolvePieceBefore(shape, choice, rideType);
   if (!piece) return undefined;
-  const dir = (point.dir - piece.headingDelta) & 3;
+  const dir = turnHeading(point.dir, -2 * piece.headingDelta - piece.eighthTurn);
   const [dx, dy] = rotateTile(piece.dx, piece.dy, dir);
   return { piece, placement: { x: point.x - dx, y: point.y - dy, z: point.z - piece.dz, dir } };
 }

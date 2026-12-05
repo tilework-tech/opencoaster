@@ -133,7 +133,7 @@ describe('construction', () => {
     expect(names).not.toContain('up25');
     expect(names).not.toContain('smallLeftBanked');
     expect(connectablePieces({ ...getConstructionCursor(w, ride), hasTrack: false }).length).toBe(
-      PIECES.length,
+      PIECES.filter((piece) => !piece.diagonalEntry).length,
     );
   });
 

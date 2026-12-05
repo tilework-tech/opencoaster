@@ -2,6 +2,7 @@ import { catalogIdOwner } from '../core/catalog-ids';
 import { LEGACY_PIECE_IDS, LEGACY_PIECES } from './pieces/legacy';
 import { COASTER_PIECE_IDS, COASTER_PIECES } from './pieces/coasters';
 import { WATER_TRANSPORT_PIECE_IDS, WATER_TRANSPORT_PIECES } from './pieces/water-transport';
+import { DIAGONAL_PIECE_IDS, DIAGONAL_PIECES } from './pieces/diagonals';
 import type { PieceSpec } from './pieces/spec';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { QUARTER_K } from './geometry';
@@ -10,6 +11,8 @@ import type { FootprintCell, PieceShape, TrackPieceDef } from './track-types';
 import {
   arcCurve,
   corkscrewCurve,
+  diagonalStraightCurve,
+  eighthTurnCurve,
   helixCurve,
   loopCurve,
   mirroredCubics,
@@ -180,6 +183,7 @@ export const CLEARANCE_UNITS = 3 * Z_STEP;
 export const PieceId = {
   ...LEGACY_PIECE_IDS,
   ...COASTER_PIECE_IDS,
+  ...DIAGONAL_PIECE_IDS,
   ...WATER_TRANSPORT_PIECE_IDS,
 } as const;
 
@@ -187,6 +191,7 @@ const PIECE_GROUPS: readonly [owner: 'existing' | 'W2' | 'W5', specs: Record<num
   [
     ['existing', LEGACY_PIECES],
     ['W2', COASTER_PIECES],
+    ['W2', DIAGONAL_PIECES],
     ['W5', WATER_TRANSPORT_PIECES],
   ];
 
@@ -208,6 +213,17 @@ function buildCurve(spec: PieceSpec): { curve: Curve; dz: number; headingDelta: 
   const g0 = GRADE[spec.entrySlope ?? Slope.Flat];
   const g1 = GRADE[spec.exitSlope ?? Slope.Flat];
   const h = spec.horizontal;
+  if (h.kind === 'diagonalStraight') {
+    const curve = withProfile(diagonalStraightCurve(TILE_UNITS), h.rise * TRACK_Z_STEP, g0, g1);
+    return { curve, dz: h.rise, headingDelta: 0 };
+  }
+  if (h.kind === 'eighthTurn') {
+    return {
+      curve: eighthTurnCurve(TILE_UNITS, h.side, h.diagonalEntry),
+      dz: 0,
+      headingDelta: h.diagonalEntry && h.side === 1 ? 1 : 0,
+    };
+  }
   if (h.kind === 'vertical') {
     const cubics = verticalCubics(spec.entrySlope ?? Slope.Flat, spec.exitSlope ?? Slope.Flat);
     return { curve: planarCurve(cubics, HALF), dz: cubicsRise(cubics), headingDelta: 0 };
@@ -304,7 +320,10 @@ function shapeOf(spec: PieceSpec): PieceShape {
       if (flags & PieceFlag.Reverser) return 'reverser';
       return 'straight';
     case 'vertical':
+    case 'diagonalStraight':
       return 'straight';
+    case 'eighthTurn':
+      return `eighth${side}`;
     case 'halfLoop':
       return h.up ? 'halfLoopUp' : 'halfLoopDown';
     case 'quarterLoop':
@@ -421,9 +440,26 @@ function build(spec: PieceSpec): Built {
       cell.zMax = Math.max(cell.zMax, out.z[i]);
     } else cells.set(key, { i: ci, j: cj, zMin: out.z[i], zMax: out.z[i] });
   }
+  // The endpoint of a diagonal straight is on its exit corner. Its height also belongs to the
+  // tile the rails just crossed, although the endpoint's coordinate falls in the next tile.
+  if (spec.horizontal.kind === 'diagonalStraight') {
+    const cell = cells.get(0)!;
+    cell.zMin = Math.min(cell.zMin, out.z[n]);
+    cell.zMax = Math.max(cell.zMax, out.z[n]);
+  }
   const footprint = [...cells.values()].sort((a, b) => a.i - b.i || a.j - b.j);
 
-  const [tdx, tdy] = exitTile(out.x[n], out.y[n], headingDelta);
+  const h = spec.horizontal;
+  const diagonalEntry =
+    h.kind === 'diagonalStraight' || (h.kind === 'eighthTurn' && h.diagonalEntry);
+  const diagonalExit =
+    h.kind === 'diagonalStraight' || (h.kind === 'eighthTurn' && !h.diagonalEntry);
+  const [tdx, tdy] = diagonalExit
+    ? [
+        out.x[n] / TILE_UNITS,
+        out.y[n] / TILE_UNITS - Number(h.kind === 'eighthTurn' && h.side === -1),
+      ]
+    : exitTile(out.x[n], out.y[n], headingDelta);
   out.def = {
     name: spec.name,
     shape: shapeOf(spec),
@@ -432,7 +468,9 @@ function build(spec: PieceSpec): Built {
     exitSlope: spec.exitSlope ?? Slope.Flat,
     entryBank: spec.entryBank ?? Bank.None,
     exitBank: spec.exitBank ?? Bank.None,
-    headingDelta,
+    headingDelta: h.kind === 'eighthTurn' ? 0 : headingDelta,
+    eighthTurn: h.kind === 'eighthTurn' ? h.side : 0,
+    diagonalEntry,
     dx: tdx,
     dy: tdy,
     dz,

@@ -1,4 +1,4 @@
-import { trackPieceType } from '../../worker/track-metadata';
+import { trackDirection, trackPieceType } from '../../worker/track-metadata';
 import type { Camera, MapData, SpriteGhost } from '../../render/renderer';
 import { designGhostSprites } from '../../render/design-ghost';
 import { project } from '../../render/projection';
@@ -861,7 +861,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
             if (!piece || !(piece.flags & PieceFlag.Station)) continue;
             const trackX = Math.floor(snapshot.tracks.data[trackOffset] / 256);
             const trackY = Math.floor(snapshot.tracks.data[trackOffset + 1] / 256);
-            const direction = (packed >>> 8) & 3;
+            const direction = trackDirection(packed);
             for (const cell of piece.footprint) {
               const [rx, ry] = rotateTile(cell.i, cell.j, direction);
               boardingCells.push([trackX + rx, trackY + ry]);
@@ -940,7 +940,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
         const trackX = Math.floor(snapshot.tracks.data[offset] / 256);
         const trackY = Math.floor(snapshot.tracks.data[offset + 1] / 256);
         const trackZ = snapshot.tracks.data[offset + 2];
-        const direction = (packed >>> 8) & 3;
+        const direction = trackDirection(packed);
         occupiedByTrack = piece.footprint.some((cell) => {
           const [rx, ry] = rotateTile(cell.i, cell.j, direction);
           return (

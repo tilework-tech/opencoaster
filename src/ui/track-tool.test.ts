@@ -80,12 +80,18 @@ describe('resolvePiece', () => {
       RideType.HarborBoatHire,
       RideType.TerraceLift,
       RideType.PocketPutt,
+      RideType.SteelLoopingCoaster,
     ];
     for (const piece of PIECES) {
       for (const turn of turns)
         for (const rideType of rideTypes) {
           const found = resolvePiece(
-            { hasTrack: true, slope: piece.entrySlope, bank: piece.entryBank },
+            {
+              hasTrack: true,
+              slope: piece.entrySlope,
+              bank: piece.entryBank,
+              dir: piece.diagonalEntry ? 4 : 0,
+            },
             { turn, slope: piece.exitSlope, bank: piece.exitBank },
             rideType,
           );
@@ -101,6 +107,7 @@ describe('resolvePiece', () => {
       const key = [
         piece.id === PieceId.harborDock || piece.id === PieceId.liftPlatform ? piece.id : '',
         classifyPiece(piece),
+        piece.diagonalEntry,
         piece.entrySlope,
         piece.entryBank,
         piece.exitSlope,

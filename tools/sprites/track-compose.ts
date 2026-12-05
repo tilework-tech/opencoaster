@@ -1,3 +1,4 @@
+import { isDiagonal } from '../../src/sim/track/track-headings';
 import { TRACK_STEPS_PER_LEVEL, Z_STEP } from '../../src/sim/core/constants';
 import { PIECES, pieceByName } from '../../src/sim/track/catalog';
 import { pieceExit } from '../../src/sim/track/construction';
@@ -304,13 +305,22 @@ export function neighbours(
   piece: TrackPieceDef,
   pool: readonly TrackPieceDef[] = PIECES,
 ): { before?: TrackPieceDef; after?: TrackPieceDef } {
-  const straights = pool.filter((p) => p.shape === 'straight' && p.dx === 1 && p.dy === 0);
+  const straights = pool.filter(
+    (p) => p.shape === 'straight' && p.dx === 1 && p.dy === Number(p.diagonalEntry),
+  );
+  const exit = pieceExit(piece.id, 0, 0, 0, piece.diagonalEntry ? 4 : 0);
   return {
     before: straights.find(
-      (p) => p.exitSlope === piece.entrySlope && p.exitBank === piece.entryBank,
+      (p) =>
+        p.diagonalEntry === piece.diagonalEntry &&
+        p.exitSlope === piece.entrySlope &&
+        p.exitBank === piece.entryBank,
     ),
     after: straights.find(
-      (p) => p.entrySlope === piece.exitSlope && p.entryBank === piece.exitBank,
+      (p) =>
+        p.diagonalEntry === isDiagonal(exit.dir) &&
+        p.entrySlope === piece.exitSlope &&
+        p.entryBank === piece.exitBank,
     ),
   };
 }

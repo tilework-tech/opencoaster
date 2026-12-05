@@ -134,6 +134,32 @@ describe('base values and multipliers', () => {
   });
 });
 
+describe('multi-inversion circuits', () => {
+  it('adds less intensity for later inversions and keeps high-G layouts extreme', () => {
+    const run = {
+      maxVerticalGQ8: 1100,
+      minVerticalGQ8: -256,
+      maxLateralGQ8: 385,
+      dropCount: 8,
+      highestDrop: 640,
+      rideLength: 90000,
+      averageSpeed: 1450,
+      maxSpeed: 2900,
+    };
+    const five = rate({ ...run, inversionCount: 5 });
+    const six = rate({ ...run, inversionCount: 6 });
+    const seven = rate({ ...run, inversionCount: 7 });
+    expect(six.intensity - five.intensity).toBeLessThan(50);
+    expect(seven.intensity).toBeGreaterThan(six.intensity);
+    expect(seven.intensity).toBeLessThan(1000);
+    expect(seven.excitement).toBeGreaterThan(five.excitement);
+
+    const rough = rate({ ...run, inversionCount: 7, maxLateralGQ8: 800, maxVerticalGQ8: 1700 });
+    expect(rough.intensity).toBeGreaterThan(1000);
+    expect(rough.excitement).toBeLessThan(seven.excitement);
+  });
+});
+
 describe('requirements', () => {
   const requirements = { minDropCount: 2, minLength: 100 };
   const profile: RatingProfile = { ...NEUTRAL_PROFILE, requirements, requirementDivisor: 2 };

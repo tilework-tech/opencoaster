@@ -20,12 +20,12 @@ export const NO_TRACK_ELEMENTS: TrackElementStats = {
 /** Number of tile-sized elements a turn spans: small 1, medium 2, large 3. */
 function turnElements(shape: string): number {
   if (shape.startsWith('small')) return 1;
-  if (shape.startsWith('medium')) return 2;
+  if (shape.startsWith('medium') || shape.startsWith('eighth')) return 2;
   return 3;
 }
 
 function isTurn(shape: string): boolean {
-  return /^(small|medium|large)(Left|Right)$/.test(shape);
+  return /^(small|medium|large|eighth)(Left|Right)$/.test(shape);
 }
 
 /** Counts turns, helices and sheltered (below-terrain) track along a ride's centre line. */

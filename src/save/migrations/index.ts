@@ -77,7 +77,11 @@ const migrations: readonly SaveMigration[] = [
   staffCostumeMigration,
 ];
 
+// v55 uses values 4–7 in the existing track direction byte. Cardinal saves need no conversion.
+export const DIAGONAL_TRACK_SAVE_VERSION = 55;
+
 export const SAVE_VERSION = Math.max(
+  DIAGONAL_TRACK_SAVE_VERSION,
   KEEPER_MAINTENANCE_SAVE_VERSION,
   ...migrations.map(({ version }) => version),
 );

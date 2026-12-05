@@ -28,6 +28,8 @@ const EMPTY_CELL = {
 };
 /** Tiles a vertical column's cross-section reaches past the edge it stands on. */
 const VERTICAL_OVERHANG = 0.25;
+/** Diagonal rails and ties straddle both sides of the corner at a join. */
+const DIAGONAL_OVERHANG = 0.27;
 
 /** Track cells, support pieces and cars of every coaster family. */
 export function coasterSprites(): SpriteDef[] {
@@ -43,7 +45,9 @@ export function coasterSprites(): SpriteDef[] {
         // overhangs the tile.
         const margin = isVerticalPiece(piece)
           ? VERTICAL_OVERHANG + (TRACK_LOOKS[art].railRise ?? 0)
-          : 0;
+          : piece.diagonalEntry || piece.eighthTurn
+            ? DIAGONAL_OVERHANG + (TRACK_LOOKS[art].railRise ?? 0)
+            : 0;
         piece.footprint.forEach((cell, index) => {
           for (let view = 0; view < 4; view++) {
             const [centreX, centreY] = rotateOffset(cell.i, cell.j, view as 0 | 1 | 2 | 3);

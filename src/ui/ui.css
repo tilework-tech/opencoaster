@@ -1183,8 +1183,7 @@ table.ride-list {
   gap: 3px;
 }
 .turn-grid {
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex-wrap: wrap;
 }
 .coaster-panel .glyph-button {
   flex: 0 0 32px;

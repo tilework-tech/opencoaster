@@ -100,7 +100,7 @@ export function buildTrackPath(world: World, rideId: number): TrackPath {
       const ltx = SAMPLES.tx[k];
       const lty = SAMPLES.ty[k];
       let px: number, py: number, qx: number, qy: number;
-      switch (dir) {
+      switch (dir & 3) {
         case 0:
           px = lx;
           py = ly;
