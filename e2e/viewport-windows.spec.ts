@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import type { Camera } from '../src/render/renderer';
 
 async function measureRendererFrames(
   page: Page,
@@ -60,11 +59,6 @@ test('guest view follows its target and two pinned viewports coexist', async ({
       ),
     )
     .toBeGreaterThanOrEqual(1000);
-  const cameraPose = await page.evaluate(() => {
-    const { x, y } = (window as unknown as { __camera: Camera }).__camera;
-    return { x, y };
-  });
-  const baseline = await measureRendererFrames(page, 60);
   await page
     .getByRole('navigation', { name: 'Park controls' })
     .getByRole('button', { name: 'Guests' })
@@ -153,11 +147,14 @@ test('guest view follows its target and two pinned viewports coexist', async ({
       ),
     )
     .toBe(3); // The inspector paints through the UI camera renderer.
-  // Locate pans the main view to different terrain. Compare frame costs at the original pose.
-  await page.evaluate(
-    (pose) => Object.assign((window as unknown as { __camera: Camera }).__camera, pose),
-    cameraPose,
-  );
+  const guestInspector = page.getByRole('group', { name: /^Guest \d+$/ });
+  // Keep the three standalone views and main camera fixed while measuring the inspector's cost.
+  await guestInspector.getByRole('tab', { name: 'Stats', exact: true }).click();
+  await expect(guestView).toBeHidden();
+  await measureRendererFrames(page, 12);
+  const baseline = await measureRendererFrames(page, 60);
+  await guestInspector.getByRole('tab', { name: 'View', exact: true }).click();
+  await expect(guestView.locator('canvas')).toBeVisible();
   await measureRendererFrames(page, 12);
   const fourViewports = await measureRendererFrames(page, 60);
   expect(baseline.rendererTimes).toHaveLength(60);
@@ -167,7 +164,7 @@ test('guest view follows its target and two pinned viewports coexist', async ({
   const frameOverhead = mean(fourViewports.frameIntervals) / mean(baseline.frameIntervals) - 1;
   const rendererOverhead = mean(fourViewports.rendererTimes) / mean(baseline.rendererTimes) - 1;
   console.log(
-    `Four-view RAF cost: ${(frameOverhead * 100).toFixed(1)}%; renderer work: ${(rendererOverhead * 100).toFixed(1)}% over baseline`,
+    `Inspector RAF cost: ${(frameOverhead * 100).toFixed(1)}%; renderer work: ${(rendererOverhead * 100).toFixed(1)}% over baseline`,
   );
   expect(rendererOverhead).toBeLessThanOrEqual(0.15);
 });

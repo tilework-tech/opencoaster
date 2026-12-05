@@ -185,6 +185,17 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     await expect.poll(() => frame(views.animal)).not.toBe(stillAnimal);
     await expect.poll(() => frame(views.ride)).not.toBe(stillTrain);
     await toolbarAction(page, 'Pause');
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const sim = (window as unknown as ParkDebug).__sim;
+          const tick = sim.latest?.tick;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          await new Promise(requestAnimationFrame);
+          return sim.latest?.tick === tick;
+        }),
+      )
+      .toBe(true);
     await expectLocate(page, animal, 'animal', park.animalId);
     await animal.getByRole('button', { name: 'Close Animal' }).click();
     await expect(views.animal).toHaveCount(0);
