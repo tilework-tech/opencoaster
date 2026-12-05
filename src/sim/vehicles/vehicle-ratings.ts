@@ -13,6 +13,10 @@ export interface TrackElementStats {
   shelteredSections: number;
   /** Banked or inverting pieces inside sheltered track. */
   shelteredRollingPieces: number;
+  /** Number of playable Mini Golf hole pieces along the course. */
+  golfHoles?: number;
+  /** Number of distinct Mini Golf hole types (1–5) along the course. */
+  golfHoleVariety?: number;
 }
 
 export interface RideTestMetrics {
@@ -124,6 +128,13 @@ const HELIX_NAUSEA = 20;
 const HELIX_NAUSEA_FREE = 5;
 const HELIX_NAUSEA_CAP = 10;
 
+const GOLF_HOLE_EXCITEMENT = 18;
+const GOLF_HOLE_EXCITEMENT_CAP = 18;
+const GOLF_VARIETY_EXCITEMENT = 35;
+const GOLF_HOLE_INTENSITY = 3;
+const GOLF_HOLE_INTENSITY_CAP = 12;
+const GOLF_VARIETY_INTENSITY = 5;
+
 /** Hundredths per turn by element count (1, 2, 3+). */
 const FLAT_TURN = {
   excitement: [0.968, 3, 2.5],
@@ -204,6 +215,21 @@ function shelterTerms(elements: TrackElementStats): RatingTriple {
   };
 }
 
+function golfTerms(elements: TrackElementStats): RatingTriple {
+  const holes = Math.max(0, elements.golfHoles ?? 0);
+  const variety = Math.max(0, elements.golfHoleVariety ?? 0);
+  if (holes === 0) return { excitement: 0, intensity: 0, nausea: 0 };
+  return {
+    excitement:
+      Math.min(holes, GOLF_HOLE_EXCITEMENT_CAP) * GOLF_HOLE_EXCITEMENT +
+      Math.max(0, variety - 1) * GOLF_VARIETY_EXCITEMENT,
+    intensity:
+      Math.min(holes, GOLF_HOLE_INTENSITY_CAP) * GOLF_HOLE_INTENSITY +
+      Math.max(0, variety - 1) * GOLF_VARIETY_INTENSITY,
+    nausea: 0,
+  };
+}
+
 /** How many of the profile's requirements the test run missed. */
 export function unmetRequirements(
   metrics: RideTestMetrics,
@@ -255,6 +281,7 @@ export function calculateTrackedRideRatings(
     ? helixTerms(elements.helices)
     : { excitement: 0, intensity: 0, nausea: 0 };
   const shelter = elements ? shelterTerms(elements) : { excitement: 0, intensity: 0, nausea: 0 };
+  const golf = elements ? golfTerms(elements) : { excitement: 0, intensity: 0, nausea: 0 };
   const scenery = metrics.undergroundStation
     ? UNDERGROUND_STATION_EXCITEMENT
     : Math.min(SCENERY_CAP, metrics.sceneryItems ?? 0) * SCENERY_PER_ITEM;
@@ -271,7 +298,9 @@ export function calculateTrackedRideRatings(
     Math.trunc(metrics.averageSpeed / Q8) +
     Math.trunc(metrics.maxSpeed / (2 * Q8)) +
     Math.min(250, Math.trunc(metrics.rideLength / 1024)) +
-    Math.trunc(turns.excitement + helices.excitement + shelter.excitement + scenery);
+    Math.trunc(
+      turns.excitement + helices.excitement + shelter.excitement + golf.excitement + scenery,
+    );
   // A peak force on a looping layout can come from the same inversion already rated above.
   // Discount that overlap over the usual operating range, while retaining the full intensity
   // contribution of force beyond +5 G or below -2 G.
@@ -289,7 +318,7 @@ export function calculateTrackedRideRatings(
     Math.trunc(dropSteps * 0.98) +
     inversionIntensity(metrics.inversionCount) -
     inversionForceOverlap +
-    Math.trunc(turns.intensity + helices.intensity + shelter.intensity);
+    Math.trunc(turns.intensity + helices.intensity + shelter.intensity + golf.intensity);
   let nausea =
     profile.base.nausea +
     hundredths(motion, 44) +

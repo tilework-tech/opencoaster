@@ -84,6 +84,7 @@ import {
   wrapperMesh,
 } from './models/litter';
 import { TRANSPORT_PIECES, TRANSPORT_STYLES } from './models/transport';
+import { miniGolfBall } from './models/mini-golf';
 import { WATER_CAR_PITCHES } from './models/water-track';
 import { PIECES } from '../../src/sim/track/catalog';
 import { PieceFlag } from '../../src/sim/track/track-types';
@@ -687,6 +688,11 @@ export function transportSprites(): SpriteDef[] {
             footprint: ONE_TILE,
           });
   }
+  out.push({
+    key: 'vehicles/pocket-putt/ball',
+    frames: [renderMesh(miniGolfBall())],
+    footprint: ONE_TILE,
+  });
   return out;
 }
 

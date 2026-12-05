@@ -1591,6 +1591,33 @@ table.ride-list {
 .turn-grid {
   flex-wrap: wrap;
 }
+.golf-hole-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px;
+  border: 1px solid var(--rim-dark);
+  background: color-mix(in srgb, var(--ledge) 55%, #2f6b36 10%);
+}
+.golf-hole-heading {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+.golf-hole-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+.coaster-panel .golf-hole-button {
+  text-align: left;
+  font-size: 11px;
+  padding: 3px 6px;
+}
+.coaster-panel .golf-hole-button:last-child {
+  grid-column: span 2;
+}
 .coaster-panel .glyph-button {
   flex: 0 0 32px;
   width: 32px;

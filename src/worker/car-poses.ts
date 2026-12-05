@@ -1,5 +1,12 @@
 import { carMotionPosition, hasIndependentMotion, MAX_SLED_SWAY } from '../sim/vehicles/car-motion';
 import type { World } from '../sim/core/world';
+import {
+  GOLF_ACTION_BALL,
+  GOLF_ACTION_WALK,
+  golfPuttsForHole,
+  golfPuttingState,
+  sampleGolfBallPath,
+} from '../sim/vehicles/golf-putting';
 import { CAR_LENGTH_Q8 } from '../sim/vehicles/vehicle-system';
 import type { VehicleTrack } from '../sim/vehicles/vehicle-system';
 import { VehicleKind } from '../sim/vehicles/vehicle-kind';
@@ -27,12 +34,15 @@ export interface CarPose {
   passengers?: number;
   /** True for cars behind the lead car, even when the train runs backwards. */
   trailing?: boolean;
+  /** Optional 3-bit action/pose code (0..7), used for Mini Golf golfer poses and golf ball. */
+  action?: number;
 }
 
-/** Word 3 of a car row: ride id in the high half, then bank, pitch and heading bit fields. */
+/** Word 3 of a car row: ride id in the high half, then action, trailing, passengers, bank, pitch and heading. */
 export function encodeCarPose(pose: CarPose): number {
   return (
     (pose.rideId << 16) |
+    (((pose.action ?? 0) & 7) << 13) |
     (pose.bank << 7) |
     ((pose.pitch + CAR_PITCH_MAX) << 3) |
     ((Math.min(7, pose.passengers ?? 0) & 7) << 9) |
@@ -48,6 +58,7 @@ export function decodeCarPose(word: number): CarPose {
     pitch: ((word >> 3) & 15) - CAR_PITCH_MAX,
     passengers: (word >> 9) & 7,
     trailing: (word & (1 << 12)) !== 0,
+    action: (word >> 13) & 7,
     heading: word & 7,
   };
 }
@@ -163,6 +174,21 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
             ? cols.spin[slot]
             : 0;
       const spun = Math.round((spin * CAR_HEADINGS) / 65536);
+      const golfHole =
+        car === 0 && track.golfHoles.length > 0 && cols.holdTicks[slot] > 0
+          ? track.golfHoles.find((hole) => hole.teePosQ8 === cols.trackPos[slot])
+          : undefined;
+      const golfFrame = golfHole
+        ? golfPuttingState(
+            cols.holdTicks[slot],
+            golfPuttsForHole(
+              cols.rideId[slot],
+              world.vehicles.slotToId[slot],
+              cols.completedCircuits[slot],
+              golfHole.holeIndex,
+            ),
+          )
+        : undefined;
       out.data[o + 3] = encodeCarPose({
         rideId: cols.rideId[slot],
         heading:
@@ -171,8 +197,26 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
         bank: backwards && (bank === CarBank.Left || bank === CarBank.Right) ? 3 - bank : bank,
         passengers: Math.min(7, passengersPerCar + Number(car < extraPassengers)),
         trailing: car > 0,
+        action: golfFrame ? golfFrame.golferAction : GOLF_ACTION_WALK,
       });
       count++;
+      if (golfHole && golfFrame?.ballVisible && cols.passengers[slot] > 0 && count < capacity) {
+        const [bx, by, bz] = sampleGolfBallPath(golfHole.ballPath, golfFrame.ballProgress);
+        const bo = count * 4;
+        out.data[bo] = bx;
+        out.data[bo + 1] = by;
+        out.data[bo + 2] = bz;
+        out.data[bo + 3] = encodeCarPose({
+          rideId: cols.rideId[slot],
+          heading: 0,
+          pitch: 0,
+          bank: CarBank.Level,
+          passengers: 1,
+          trailing: true,
+          action: GOLF_ACTION_BALL,
+        });
+        count++;
+      }
     }
   }
   out.count = count;

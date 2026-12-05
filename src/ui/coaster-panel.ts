@@ -172,6 +172,13 @@ const MAIN_TURNS: readonly TurnKind[] = [
   'mediumRight',
   'largeRight',
 ];
+const GOLF_HOLE_TURNS: ReadonlyArray<readonly [TurnKind, string]> = [
+  ['puttingGreen', 'Hole A · Straight'],
+  ['golfHoleB', 'Hole B · Dogleg'],
+  ['golfHoleC', 'Hole C · Hill'],
+  ['golfHoleD', 'Hole D · Windmill'],
+  ['golfHoleE', 'Hole E · Bridge'],
+];
 const SPECIAL_TURNS = TURN_LABELS.filter(([turn]) => !MAIN_TURNS.includes(turn));
 
 /** RCT2-style circuit wording, kept apart from the ride's Open/Closed status. */
@@ -186,7 +193,7 @@ export function circuitLabel(
   if (course === 'lift')
     return flags & RideFlag.CircuitComplete ? 'Shaft ready' : 'Build the lift platform';
   if (course === 'golf' && flags & RideFlag.CircuitClosed && !(flags & RideFlag.CircuitComplete))
-    return 'Add a putting green to finish the course';
+    return 'Add a golf hole to finish the course';
   if (
     course === 'submarine' &&
     flags & RideFlag.CircuitClosed &&
@@ -201,6 +208,10 @@ export class CoasterPanel {
   private readonly root: HTMLElement;
   private window: UiWindow | null = null;
   private readonly specialSelect: HTMLSelectElement;
+  private readonly golfHoleSection: HTMLElement;
+  private readonly golfHoleButtons = new Map<TurnKind, HTMLButtonElement>();
+  private readonly slopesRow: HTMLElement;
+  private readonly banksRow: HTMLElement;
   private readonly turnButtons = new Map<TurnKind, HTMLButtonElement>();
   private readonly slopeButtons = new Map<Slope, HTMLButtonElement>();
   private readonly bankButtons = new Map<Bank, HTMLButtonElement>();
@@ -280,13 +291,31 @@ export class CoasterPanel {
       },
     );
     this.specialSelect.setAttribute('aria-label', 'Special elements');
+    this.golfHoleSection = el('div', 'golf-hole-section');
+    this.golfHoleSection.hidden = true;
+    const golfHeading = el('div', 'golf-hole-heading');
+    golfHeading.textContent = 'Golf holes (A–E)';
+    const golfGrid = el('div', 'golf-hole-grid');
+    for (const [turn, label] of GOLF_HOLE_TURNS) {
+      const b = this.button(label, () => {
+        this.choice.turn = turn;
+        this.choice.slope = Slope.Flat;
+        this.choice.bank = Bank.None;
+      });
+      b.classList.add('golf-hole-button');
+      this.golfHoleButtons.set(turn, b);
+      golfGrid.append(b);
+    }
+    this.golfHoleSection.append(golfHeading, golfGrid);
     const slopes = el('div', 'build-grid');
+    this.slopesRow = slopes;
     for (const [slope, label] of SLOPE_LABELS) {
       const b = this.glyphButton(SLOPE_ICONS[slope], label, () => (this.choice.slope = slope));
       this.slopeButtons.set(slope, b);
       slopes.append(b);
     }
     const banks = el('div', 'build-grid');
+    this.banksRow = banks;
     for (const [bank, label] of BANK_LABELS) {
       const b = this.glyphButton(BANK_ICONS[bank], label, () => (this.choice.bank = bank));
       this.bankButtons.set(bank, b);
@@ -386,6 +415,7 @@ export class CoasterPanel {
     this.trackControls.append(
       selection,
       turns,
+      this.golfHoleSection,
       this.specialSelect,
       slopes,
       banks,
@@ -1011,6 +1041,8 @@ export class CoasterPanel {
     }
     for (const [turn, button] of this.turnButtons)
       button.setAttribute('aria-pressed', String(turn === this.choice.turn));
+    for (const [turn, button] of this.golfHoleButtons)
+      button.setAttribute('aria-pressed', String(turn === this.choice.turn));
     for (const [slope, button] of this.slopeButtons)
       button.setAttribute('aria-pressed', String(slope === this.choice.slope));
     for (const [bank, button] of this.bankButtons)
@@ -1062,12 +1094,23 @@ export class CoasterPanel {
     }
     this.startHeightLabel.textContent =
       this.startRaise === 0 ? 'Start on the ground' : `Start ${this.startRaise} above ground`;
+    const isGolf = course === 'golf';
+    this.golfHoleSection.hidden = !isGolf;
+    this.slopesRow.hidden = isGolf;
+    this.banksRow.hidden = isGolf;
     const point = this.selection ? this.selectionBuildPoint() : null;
     const heading = point?.dir ?? cursor.dir;
     const diagonal = isDiagonal(heading);
     for (const [turn, button] of this.turnButtons) {
       const eighth = turn === 'eighthLeft' || turn === 'eighthRight';
-      button.hidden = eighth ? !ride.def.trackRules?.diagonal : diagonal && turn !== 'straight';
+      const golfHidden =
+        isGolf &&
+        (turn === 'mediumLeft' ||
+          turn === 'largeLeft' ||
+          turn === 'mediumRight' ||
+          turn === 'largeRight');
+      button.hidden =
+        golfHidden || (eighth ? !ride.def.trackRules?.diagonal : diagonal && turn !== 'straight');
       if (eighth) button.disabled = !(point || cursor.hasTrack);
     }
     this.specialSelect.disabled = diagonal;
