@@ -3,7 +3,7 @@ import type { World } from '../core/world';
 import { DIR_DX, DIR_DY } from '../pathfinding/directions';
 import { PIECES_BY_ID } from '../track/catalog';
 import { rotateTile } from '../track/construction';
-import { LIFT_RISE_LEVELS, LIFT_RISE_WORLD } from '../track/pieces/water-transport';
+import { LIFT_RISE_LEVELS } from '../track/pieces/water-transport';
 import type { TrackPieceDef } from '../track/track-types';
 import type { TileMap } from '../map/tile-map';
 import { RIDE_CATALOG, type RideType } from './ride-types';
@@ -15,12 +15,19 @@ export function rideCourse(world: World, rideId: number) {
     : undefined;
 }
 
+/** Vertical rise of a Terrace Lift in land levels, defaulting legacy lifts to `LIFT_RISE_LEVELS`. */
+export function liftRiseLevels(world: World, rideId: number): number {
+  const slot = world.rides.idToSlot[rideId];
+  if (slot < 0) return LIFT_RISE_LEVELS;
+  return world.rides.cols.towerHeight[slot] || LIFT_RISE_LEVELS;
+}
+
 export function liftLandingLevel(world: World, rideId: number, upper: boolean): number | undefined {
   if (rideCourse(world, rideId) !== 'lift' || world.track.head[rideId] < 0) return undefined;
   const pieces = world.track.pieces;
   return (
     pieces.cols.z[pieces.idToSlot[world.track.head[rideId]]] / TRACK_STEPS_PER_LEVEL +
-    (upper ? LIFT_RISE_LEVELS : 0)
+    (upper ? liftRiseLevels(world, rideId) : 0)
   );
 }
 
@@ -46,6 +53,7 @@ export function liftRoute(world: World, rideId: number): Int32Array {
   const x = cols.x[slot] * TILE_UNITS + TILE_UNITS / 2;
   const y = cols.y[slot] * TILE_UNITS + TILE_UNITS / 2;
   const base = cols.z[slot] * TRACK_Z_STEP;
+  const riseWorld = liftRiseLevels(world, rideId) * Z_STEP;
   const offsetX = DIR_DX[cols.dir[slot]] * 48;
   const offsetY = DIR_DY[cols.dir[slot]] * 48;
   // The short horizontal approach keeps the loading and returning cabin on the same platform.
@@ -58,7 +66,7 @@ export function liftRoute(world: World, rideId: number): Int32Array {
     base,
     x,
     y,
-    base + LIFT_RISE_WORLD,
+    base + riseWorld,
     x,
     y,
     base,

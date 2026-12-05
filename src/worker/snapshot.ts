@@ -8,7 +8,8 @@ import { MAX_CARS } from '../sim/vehicles/ride-trains';
 import type { World } from '../sim/core/world';
 import type { EntityStore, Schema } from '../sim/core/entity-store';
 import { rideBaseLevel } from '../sim/rides/ride-footprint';
-import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import type { RideType } from '../sim/rides/ride-types';
+import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG } from '../sim/rides/ride-types';
 import { nextEligibleInvention } from '../sim/research/research';
 import {
   getRideMechanicStatus,
@@ -16,7 +17,8 @@ import {
 } from '../sim/rides/ride-maintenance';
 import { RidePhase, ridersInRecentWindow } from '../sim/rides/ride-store';
 import type { ActiveCampaign } from '../sim/economy/ledger';
-import { observationTowerCabinMilli } from '../sim/rides/observation-tower';
+import { isModularTowerRide, towerCabinMilli } from '../sim/rides/observation-tower';
+import type { RideMode } from '../sim/rides/ride-modes';
 import type { Command } from '../sim/core/commands';
 import type { AudioEvent } from '../sim/core/audio-event';
 import type { VisualEvent } from '../sim/core/visual-events';
@@ -710,16 +712,18 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
     definition && isShopCategory(definition.category) ? stallSlotProblem(world, slot) : 0;
   info[o + RideInfo.MazeSize] = r.mazeSize[slot];
   info[o + RideInfo.TowerHeight] = r.towerHeight[slot];
-  info[o + RideInfo.TowerCabinLevel] =
-    r.typeId[slot] === RideType.ObservationTower
-      ? observationTowerCabinMilli(
-          r.towerHeight[slot],
-          r.phase[slot],
-          r.phaseTicks[slot],
-          r.runTicks[slot],
-          r.unloadTicks[slot],
-        )
-      : 0;
+  const rideType = r.typeId[slot] as RideType;
+  info[o + RideInfo.TowerCabinLevel] = isModularTowerRide(rideType)
+    ? towerCabinMilli(
+        rideType,
+        r.towerHeight[slot],
+        r.phase[slot],
+        r.phaseTicks[slot],
+        r.runTicks[slot],
+        r.unloadTicks[slot],
+        r.mode[slot] as RideMode,
+      )
+    : 0;
   if (!definition?.usesTrack) {
     info[o + RideInfo.CursorX] = 0;
     info[o + RideInfo.CursorY] = 0;

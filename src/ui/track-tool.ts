@@ -256,6 +256,7 @@ export function previewStatus(
   occupancies: readonly OccupancyVolume[] = [],
   rideType?: RideType,
   heightCap?: number,
+  liftRiseLevels?: number,
 ): TrackResult {
   const terrain = 'heights' in map ? (map as TerrainTiles) : null;
   const water =
@@ -304,17 +305,21 @@ export function previewStatus(
     )
   )
     return TrackResult.NeedsWater;
+  const liftRiseWorld =
+    course === 'lift' ? (liftRiseLevels ? liftRiseLevels * Z_STEP : LIFT_RISE_WORLD) : 0;
   if (heightCap !== undefined && 'heights' in map) {
     for (const cell of piece.footprint) {
       const [dx, dy] = rotateTile(cell.i, cell.j, placement.dir);
       const tile = (placement.y + dy) * map.width + placement.x + dx;
-      const top = level * Z_STEP + Math.max(cell.zMax, course === 'lift' ? LIFT_RISE_WORLD : 0);
+      const top = level * Z_STEP + Math.max(cell.zMax, liftRiseWorld);
       if (aboveHeightCap(heightCap, map as GroundLevels, tile, top)) return TrackResult.HeightLimit;
     }
   }
   const trackClearance =
-    (rideType === undefined ? undefined : RIDE_CATALOG[rideType]?.trackClearanceWorld) ??
-    TRACK_CLEARANCE_WORLD;
+    course === 'lift'
+      ? liftRiseWorld + Z_STEP
+      : ((rideType === undefined ? undefined : RIDE_CATALOG[rideType]?.trackClearanceWorld) ??
+        TRACK_CLEARANCE_WORLD);
   for (const item of occupancies) {
     for (const cell of piece.footprint) {
       const [dx, dy] = rotateTile(cell.i, cell.j, placement.dir);

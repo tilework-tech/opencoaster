@@ -8,6 +8,11 @@ import type { Direction } from '../sim/track/track-types';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import type { RideTypeDef } from '../sim/rides/ride-types';
+import {
+  DEFAULT_LIFT_RISE_LEVELS,
+  MAX_LIFT_RISE_LEVELS,
+  MIN_LIFT_RISE_LEVELS,
+} from '../sim/rides/observation-tower';
 import { RidePhase } from '../sim/rides/ride-store';
 import { Bank, PieceMode, Slope } from '../sim/track/track-types';
 import { TrackResult } from '../sim/track/track-types';
@@ -72,6 +77,8 @@ export interface TrackGhost {
   /** Placement height in land levels; track sits on half levels too (e.g. 1.5). */
   level: number;
   status: TrackResult;
+  /** Vertical rise in land levels for a Terrace Lift preview. */
+  liftRise?: number;
 }
 
 type BuildMode = 'track' | 'entrance' | 'exit';
@@ -223,6 +230,10 @@ export class CoasterPanel {
   private readonly directionButton: HTMLButtonElement;
   private readonly startHeightRow: HTMLElement;
   private readonly startHeightLabel: HTMLElement;
+  private readonly liftHeightRow: HTMLElement;
+  private readonly liftHeightLabel: HTMLElement;
+  private readonly lowerLiftButton: HTMLButtonElement;
+  private readonly raiseLiftButton: HTMLButtonElement;
   private readonly heightLine: HTMLElement;
   private readonly modeButtons = new Map<BuildMode, HTMLButtonElement>();
   private readonly costLine: HTMLElement;
@@ -345,6 +356,20 @@ export class CoasterPanel {
         () => (this.startRaise = Math.min(this.maxStartRaise(), this.startRaise + 1)),
       ),
     );
+    const adjustLiftRise = (delta: number): void => {
+      const ride = this.activeRide();
+      if (!ride || ride.type !== RideType.TerraceLift) return;
+      const current = this.infoAt(ride)[RideInfo.TowerHeight] || DEFAULT_LIFT_RISE_LEVELS;
+      const next = Math.min(MAX_LIFT_RISE_LEVELS, Math.max(MIN_LIFT_RISE_LEVELS, current + delta));
+      this.actions.command({ type: 'setObservationTowerHeight', rideId: ride.id, height: next });
+    };
+    this.liftHeightLabel = document.createElement('span');
+    this.lowerLiftButton = this.button('Lower lift', () => adjustLiftRise(-1));
+    this.raiseLiftButton = this.button('Raise lift', () => adjustLiftRise(1));
+    this.liftHeightRow = document.createElement('div');
+    this.liftHeightRow.className = 'coaster-row';
+    this.liftHeightRow.hidden = true;
+    this.liftHeightRow.append(this.lowerLiftButton, this.liftHeightLabel, this.raiseLiftButton);
     this.heightLine = document.createElement('div');
     this.heightLine.className = 'coaster-height';
     this.placeButton = this.button('Build piece', () => this.placeAtCursor());
@@ -422,6 +447,7 @@ export class CoasterPanel {
       this.row('Drive', this.modeSelect),
       this.directionButton,
       this.startHeightRow,
+      this.liftHeightRow,
       this.heightLine,
       this.costLine,
       buildRow,
@@ -875,6 +901,10 @@ export class CoasterPanel {
     } else {
       return null;
     }
+    const liftRise =
+      ride.type === RideType.TerraceLift
+        ? info[RideInfo.TowerHeight] || DEFAULT_LIFT_RISE_LEVELS
+        : undefined;
     const status = previewStatus(
       map,
       snap.buildable,
@@ -885,8 +915,16 @@ export class CoasterPanel {
       snap.occupancies,
       ride.type,
       snap.scenario.restrictions.maxConstructionHeight,
+      liftRise,
     );
-    return { rideType: ride.type, piece: piece!, placement, level, status };
+    return {
+      rideType: ride.type,
+      piece: piece!,
+      placement,
+      level,
+      status,
+      ...(liftRise === undefined ? {} : { liftRise }),
+    };
   }
 
   update(): void {
@@ -1088,6 +1126,15 @@ export class CoasterPanel {
     const cursor = decodeCursor(info[RideInfo.Cursor]);
     this.directionButton.hidden = cursor.hasTrack;
     this.startHeightRow.hidden = cursor.hasTrack;
+    const isLift = course === 'lift';
+    this.liftHeightRow.hidden = !isLift;
+    if (isLift) {
+      const liftRise = info[RideInfo.TowerHeight] || DEFAULT_LIFT_RISE_LEVELS;
+      const editable = !this.rideBusy(info);
+      this.liftHeightLabel.textContent = `Lift rise: ${liftRise} levels (${MIN_LIFT_RISE_LEVELS}–${MAX_LIFT_RISE_LEVELS})`;
+      this.lowerLiftButton.disabled = !editable || liftRise <= MIN_LIFT_RISE_LEVELS;
+      this.raiseLiftButton.disabled = !editable || liftRise >= MAX_LIFT_RISE_LEVELS;
+    }
     if (this.startRaiseRide !== ride.id) {
       this.startRaiseRide = ride.id;
       this.startRaise = 0;

@@ -1,10 +1,10 @@
-import { liftLandingLevel } from '../rides/special-courses';
+import { liftLandingLevel, liftRiseLevels } from '../rides/special-courses';
 import { rideFootprintOffsets } from '../rides/maze-size';
 import type { World } from '../core/world';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { barrierDefinition } from '../zoo/barriers';
 import { RIDE_CATALOG, RideType } from '../rides/ride-types';
-import { DEFAULT_TOWER_HEIGHT } from '../rides/observation-tower';
+import { defaultRideHeight, isModularTowerRide } from '../rides/observation-tower';
 import { PIECES_BY_ID } from '../track/catalog';
 import { trackCornerVolumes } from '../track/clearance';
 import { ElementType, isWallElement, PathFlag } from './tile-map';
@@ -104,8 +104,9 @@ function rideName(world: World, id: number): string {
 /** Returns the placed ride's track clearance, falling back for non-RCT2 ride definitions. */
 export function trackClearanceForRide(world: World, id: number): number {
   const slot = world.rides.idToSlot[id];
-  const type = slot >= 0 ? world.rides.cols.typeId[slot] : -1;
-  return RIDE_CATALOG[type as RideType]?.trackClearanceWorld ?? TRACK_CLEARANCE_WORLD;
+  const type = slot >= 0 ? (world.rides.cols.typeId[slot] as RideType) : (-1 as RideType);
+  if (type === RideType.TerraceLift) return (liftRiseLevels(world, id) + 1) * Z_STEP;
+  return RIDE_CATALOG[type]?.trackClearanceWorld ?? TRACK_CLEARANCE_WORLD;
 }
 
 /** Builds the live placed-element index from authoritative sim state. */
@@ -222,10 +223,9 @@ export function rideAndEntranceOccupancies(
       const ground = map.heights[tile] ?? 0;
       const facility = def.category === 'stall' || def.category === 'facility';
       const floor = facility ? stallFloorLevel(ground, map.slope[tile] ?? 0) : ground;
-      const height =
-        type === RideType.ObservationTower
-          ? (rc.towerHeight[slot] || DEFAULT_TOWER_HEIGHT) * Z_STEP
-          : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD);
+      const height = isModularTowerRide(type)
+        ? (rc.towerHeight[slot] || defaultRideHeight(type)) * Z_STEP
+        : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD);
       const mazeLayout = type === RideType.Maze ? world.mazes.get(id) : undefined;
       if (mazeLayout && mazeLayout.tiles.size > 0) {
         for (const mazeTile of mazeLayout.tiles.keys()) {
@@ -310,7 +310,7 @@ export function ridePlacementOccupancies(
   y: number,
   dir: number,
   base: number,
-  towerHeight = DEFAULT_TOWER_HEIGHT,
+  towerHeight?: number,
   mazeSize = 0,
 ): OccupancyVolume[] {
   const def = RIDE_CATALOG[type as RideType];
@@ -318,8 +318,8 @@ export function ridePlacementOccupancies(
   const kind = def.category === 'stall' || def.category === 'facility' ? 'facility' : 'flatRide';
   const clearance =
     base +
-    (type === RideType.ObservationTower
-      ? towerHeight * Z_STEP
+    (isModularTowerRide(type as RideType)
+      ? (towerHeight ?? defaultRideHeight(type as RideType)) * Z_STEP
       : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD));
   return rideFootprintOffsets(def, mazeSize).map(([dx, dy]) => {
     const [rx, ry] = rotate(dx, dy, dir);

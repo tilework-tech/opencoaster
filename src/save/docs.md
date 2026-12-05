@@ -79,3 +79,4 @@ Created and maintained by Nori.
 
 - Version 55 reserves track direction values 4–7 for diagonal connectors. The track store keeps the existing direction byte, and versions 54 and earlier retain their cardinal direction values without a conversion.
 - [Version 57](migrations/v57-tracked-go-karts.ts) appends `raceLaps` to the ride store for tracked Go-Karts Race Mode (default 2, range 1–10) and safely closes and resets pre-v57 trackless flat Go-Karts rides while returning guests targeting them to `Wandering`.
+- [Version 58](migrations/v58-variable-height-towers.ts) backfills `rides.towerHeight` for legacy Launched Freefall and Roto-Drop rides (`14` levels) and Terrace Lift (`6` levels) so pre-v58 saves load at their historical heights and become height-editable. No new binary columns are added.

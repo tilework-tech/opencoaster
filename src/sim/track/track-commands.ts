@@ -12,8 +12,7 @@ import type { OccupancyVolume } from '../map/occupancy';
 import { rideCoversTile } from '../rides/ride-footprint';
 import { badTunnelEntry, undergroundTiles } from './clearance';
 import { invalidateRideTest, isTrackRide, loadedTrips } from '../rides/coaster';
-import { submergedGuideway } from '../rides/special-courses';
-import { LIFT_RISE_WORLD } from './pieces/water-transport';
+import { liftRiseLevels, submergedGuideway } from '../rides/special-courses';
 import { detachStrandedGates } from '../rides/ride-boarding';
 import { isBusy } from '../rides/ride-commands';
 import { enableBlockSections } from '../rides/ride-operations';
@@ -75,7 +74,9 @@ function checkRideRules(world: World, req: PlaceRequest): TrackResult {
     return TrackResult.NotConnected;
   let top = 0;
   for (const cell of def.footprint) top = Math.max(top, cell.zMax);
-  if (req.z * TRACK_Z_STEP + top > rules.maxLevel * Z_STEP) return TrackResult.TooHigh;
+  const liftRise = rules.course === 'lift' ? liftRiseLevels(world, req.rideId) * Z_STEP : 0;
+  if (req.z * TRACK_Z_STEP + Math.max(top, liftRise) > rules.maxLevel * Z_STEP)
+    return TrackResult.TooHigh;
   return TrackResult.Ok;
 }
 
@@ -84,7 +85,7 @@ function trackAboveCap(world: World, req: PlaceRequest): boolean {
   const base = req.z * TRACK_Z_STEP;
   const slot = world.rides.idToSlot[req.rideId];
   const course = RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType]?.trackRules?.course;
-  const liftRise = course === 'lift' ? LIFT_RISE_WORLD : 0;
+  const liftRise = course === 'lift' ? liftRiseLevels(world, req.rideId) * Z_STEP : 0;
   return PIECES_BY_ID[req.pieceType].footprint.some((cell) => {
     const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);
     return exceedsHeightCap(

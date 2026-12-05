@@ -82,6 +82,37 @@ export function observationTowerPartSpriteKey(
   return `${rideSpriteName(RideType.ObservationTower)}/parts/${part}/view-${view}`;
 }
 
+/** Modular shaft/top/cabin (or 1x1 base) sprite key for any variable-height tower ride. */
+export function towerPartSpriteKey(
+  type: RideType,
+  part: ObservationTowerPart,
+  rotation: number,
+  rideDir = 0,
+): string {
+  if (type === RideType.ObservationTower) return observationTowerPartSpriteKey(part, rotation);
+  return `${rideSpriteName(type)}/parts/${part}/view-${rideCellView(rotation, rideDir)}`;
+}
+
+/** One footprint cell of a multi-tile modular tower's base station plaza. */
+export function towerBaseCellSpriteKey(
+  type: RideType,
+  cellIndex: number,
+  rideDir: number,
+  cameraRotation: number,
+): string {
+  return `${rideSpriteName(type)}/parts/base/view-${rideCellView(cameraRotation, rideDir)}/cell-${cellIndex}`;
+}
+
+/** Modular shaft or crown pavilion sprite key for the variable-height Terrace Lift. */
+export function terraceLiftPartSpriteKey(
+  part: 'shaft' | 'top',
+  dir: number,
+  cameraRotation: number,
+): string {
+  const view = rotateDirection(dir & 3, (cameraRotation & 3) as Rotation);
+  return `track/terrace-lift/${part === 'shaft' ? 'liftShaft' : 'liftTop'}/view-${view}`;
+}
+
 /**
  * Facing (0 = +x, 1 = +y, 2 = -x, 3 = -y) of a hut on (`partX`, `partY`) toward the ride tile it
  * touches. Rides without a footprint list (stalls, track rides) are measured from their anchor.

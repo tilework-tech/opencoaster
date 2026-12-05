@@ -12,11 +12,9 @@ import { RIDE_MUSIC_STYLES } from '../../sim/rides/ride-music';
 import { RidePhase, RideState } from '../../sim/rides/ride-store';
 import {
   DEFAULT_TOWER_HEIGHT,
-  MAX_TOWER_HEIGHT,
-  MIN_TOWER_HEIGHT,
-  TOWER_SECTION_COST,
-  TOWER_SECTION_REFUND_PERCENT,
-  observationTowerCost,
+  defaultRideHeight,
+  variableHeightRideCost,
+  variableHeightSpec,
 } from '../../sim/rides/observation-tower';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
@@ -444,24 +442,30 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   const income = { total: statRow('Total income'), perGuest: statRow('Income per guest') };
   const customers = { served: statRow('Guests served'), waiting: statRow('Waiting in queue') };
   let towerHeight = DEFAULT_TOWER_HEIGHT;
+  let pendingHeight: { value: number; at: number } | null = null;
+  let heightRideType: RideType = RideType.ObservationTower;
+  const towerHeightLabel = element('span', 'stat-label', 'Tower height');
   const towerHeightValue = element('span', 'stat-value');
-  const adjustTowerHeight = (amount: number): void =>
+  const adjustTowerHeight = (amount: number): void => {
+    const spec = variableHeightSpec(heightRideType);
+    if (!spec) return;
+    const base = pendingHeight ? pendingHeight.value : towerHeight;
+    const next = Math.min(spec.maxHeight, Math.max(spec.minHeight, base + amount));
+    if (next === base) return;
+    pendingHeight = { value: next, at: performance.now() };
+    towerHeight = next;
     ctx.actions.command({
       type: 'setObservationTowerHeight',
       rideId,
-      height: Math.min(MAX_TOWER_HEIGHT, Math.max(MIN_TOWER_HEIGHT, towerHeight + amount)),
+      height: next,
     });
+  };
   const removeSection = iconButton('minus', 'Remove one tower section', () =>
     adjustTowerHeight(-1),
   );
   const addSection = iconButton('plus', 'Add one tower section', () => adjustTowerHeight(1));
   const towerHeightRow = element('div', 'stat-row tower-height-row');
-  towerHeightRow.append(
-    element('span', 'stat-label', 'Tower height'),
-    removeSection,
-    towerHeightValue,
-    addSection,
-  );
+  towerHeightRow.append(towerHeightLabel, removeSection, towerHeightValue, addSection);
   const towerHeightNote = element('p', 'hint tower-height-note');
   towerHeightRow.hidden = true;
   towerHeightNote.hidden = true;
@@ -579,19 +583,29 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       rideName = `${def?.name ?? 'Ride'} ${rideId + 1}`;
       const tested = (flags & RideFlag.Tested) !== 0;
       const state = info[o + RideInfo.State];
-      const isTower = type === RideType.ObservationTower;
-      towerHeightRow.hidden = !isTower;
-      towerHeightNote.hidden = !isTower;
-      if (isTower) {
-        towerHeight = info[o + RideInfo.TowerHeight] || DEFAULT_TOWER_HEIGHT;
+      const heightSpec = variableHeightSpec(type as RideType);
+      towerHeightRow.hidden = !heightSpec;
+      towerHeightNote.hidden = !heightSpec;
+      if (heightSpec) {
+        heightRideType = type as RideType;
+        const snapshotHeight = info[o + RideInfo.TowerHeight] || heightSpec.defaultHeight;
+        if (
+          pendingHeight &&
+          (snapshotHeight === pendingHeight.value || performance.now() - pendingHeight.at > 1_500)
+        ) {
+          pendingHeight = null;
+        }
+        towerHeight = pendingHeight ? pendingHeight.value : snapshotHeight;
         const editable =
           state === RideState.Closed && info[o + RideInfo.Phase] === RidePhase.Closed;
-        towerHeightValue.textContent = `${towerHeight} levels (${MIN_TOWER_HEIGHT}–${MAX_TOWER_HEIGHT})`;
+        towerHeightLabel.textContent = heightSpec.label;
+        towerHeightValue.textContent = `${towerHeight} levels (${heightSpec.minHeight}–${heightSpec.maxHeight})`;
+        const noun = type === RideType.TerraceLift ? 'Lift' : 'Tower';
         towerHeightNote.textContent = editable
-          ? `Tower value ${formatMoney(observationTowerCost(def?.cost ?? 0, towerHeight))}. Each section costs ${formatMoney(TOWER_SECTION_COST)} to add and refunds ${formatMoney(Math.floor((TOWER_SECTION_COST * TOWER_SECTION_REFUND_PERCENT) / 100))} to remove.`
+          ? `${noun} value ${formatMoney(variableHeightRideCost(type as RideType, def?.cost ?? 0, towerHeight))}. Each section costs ${formatMoney(heightSpec.sectionCost)} to add and refunds ${formatMoney(Math.floor((heightSpec.sectionCost * heightSpec.refundPercent) / 100))} to remove.`
           : 'Close the ride to change its height.';
-        removeSection.disabled = !editable || towerHeight <= MIN_TOWER_HEIGHT;
-        addSection.disabled = !editable || towerHeight >= MAX_TOWER_HEIGHT;
+        removeSection.disabled = !editable || towerHeight <= heightSpec.minHeight;
+        addSection.disabled = !editable || towerHeight >= heightSpec.maxHeight;
       }
       win.setTitle(rideName);
       preview.setAttribute('aria-label', `${rideName} preview`);
@@ -602,7 +616,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
           rotation: ctx.actions.camera().rotation,
           phase: info[o + RideInfo.Phase],
           phaseProgress: info[o + RideInfo.PhaseProgress],
-          towerHeight: info[o + RideInfo.TowerHeight] || DEFAULT_TOWER_HEIGHT,
+          towerHeight: info[o + RideInfo.TowerHeight] || defaultRideHeight(type as RideType),
           towerCabinLevel: info[o + RideInfo.TowerCabinLevel]! / 1_000,
           tick: snapshot.tick,
         });

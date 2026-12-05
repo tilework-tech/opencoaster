@@ -1,4 +1,5 @@
 import type { World } from '../core/world';
+import { Z_STEP } from '../core/constants';
 import { PIECES_BY_ID, TANGENT_ONE } from '../track/catalog';
 import { isGolfHolePiece } from '../track/pieces/water-transport';
 import { getTrackPath } from '../track/track-path';
@@ -9,7 +10,7 @@ import { RideMode } from '../rides/ride-modes';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import { RideType } from '../rides/ride-types';
 import { getHireRoute, hireBoatSpeed } from '../rides/boat-hire';
-import { liftRoute, rideCourse } from '../rides/special-courses';
+import { liftRiseLevels, liftRoute, rideCourse } from '../rides/special-courses';
 import { golfHoleBallPath } from './golf-putting';
 import type { GolfHoleStop } from './golf-putting';
 import { CREST_CRASH_SPEED_Q8, DROP_CRASH_SPEED_Q8 } from './speed-units';
@@ -635,9 +636,15 @@ export function syncVehicleTracks(world: World, tracks: VehicleTrackRegistry): v
         continue;
       }
       const speed = course === 'hire' ? hireBoatSpeed(mode) : 580;
+      const liftMatches =
+        course === 'lift' &&
+        current !== undefined &&
+        current.points.length >= 9 &&
+        current.points[8] - current.points[5] === liftRiseLevels(world, rideId) * Z_STEP;
       if (
         current?.sourceVersion === path.version &&
-        (course === 'lift' || (current.points === points && current.driveSpeedQ8 === speed))
+        (liftMatches ||
+          (course === 'hire' && current.points === points && current.driveSpeedQ8 === speed))
       )
         continue;
       const route = points ?? liftRoute(world, rideId);

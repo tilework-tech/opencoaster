@@ -1,8 +1,10 @@
-import { RideType } from '../../../src/sim/rides/ride-types/ids';
+import { RIDE_CATALOG, RideType } from '../../../src/sim/rides/ride-types';
 import { rideSpriteName } from '../../../src/render/world-art';
 import type { RideModel } from './rides';
 import { physicalToLevels, rotateMesh } from '../mesh';
+import type { Mesh } from '../mesh';
 import { renderWorldMesh as renderMesh } from '../raster';
+import { placeOnFootprint, rideCellContext, rideCellMesh } from '../ride-cells';
 import type { SpriteDef } from '../output';
 import {
   observationTowerBase,
@@ -15,8 +17,20 @@ import { model as circus } from './flat-rides/circus';
 import { model as crookedHouse } from './flat-rides/crooked-house';
 import { model as flyingSaucers } from './flat-rides/flying-saucers';
 import { model as dodgems } from './flat-rides/dodgems';
-import { model as launchedFreefall } from './flat-rides/launched-freefall';
-import { model as rotoDrop } from './flat-rides/roto-drop';
+import {
+  launchedFreefallBase,
+  launchedFreefallCarriage,
+  launchedFreefallShaftSection,
+  launchedFreefallTop,
+  model as launchedFreefall,
+} from './flat-rides/launched-freefall';
+import {
+  model as rotoDrop,
+  rotoDropBase,
+  rotoDropRing,
+  rotoDropShaftSection,
+  rotoDropTop,
+} from './flat-rides/roto-drop';
 import { model as magicCarpet } from './flat-rides/magic-carpet';
 import { model as motionSimulator } from './flat-rides/motion-simulator';
 import { model as spaceRings } from './flat-rides/space-rings';
@@ -69,6 +83,8 @@ export const FLAT_SPRITE_MODULES: ReadonlyMap<string, FlatSpriteModule> = new Ma
   FlatSpriteModule
 >([
   [observationTower.key, { parts: observationTowerPartSprites }],
+  [launchedFreefall.key, { parts: launchedFreefallPartSprites }],
+  [rotoDrop.key, { parts: rotoDropPartSprites }],
   [hedgeMaze.key, { parts: hedgeMazeWalkerSprites, sliced: true }],
 ]);
 
@@ -86,5 +102,80 @@ function observationTowerPartSprites(): SpriteDef[] {
       frames: [renderMesh(rotateMesh(physicalToLevels(mesh), view))],
       footprint: { width: 1, height: 1 },
     })),
+  );
+}
+
+/**
+ * Generates modular sprites for a 3x3 variable-height drop tower:
+ * - `base/view-${view}/cell-${cell}`: per-tile sliced 3x3 base station plaza & canopy
+ * - `shaft/view-${view}`: repeatable 1-level steel lattice truss section
+ * - `top/view-${view}`: 3-frame crown headframe with flashing warning beacons
+ * - `cabin/view-${view}`: animated carriage / rotating ring gondola
+ */
+function dropTowerPartSprites(
+  type: RideType,
+  base: Mesh,
+  shaft: Mesh,
+  topFrames: readonly Mesh[],
+  cabinFrames: readonly Mesh[],
+): SpriteDef[] {
+  const footprint = RIDE_CATALOG[type].footprint;
+  const root = `${rideSpriteName(type)}/parts`;
+  const placedBase = placeOnFootprint(physicalToLevels(base), footprint);
+  const out: SpriteDef[] = [];
+
+  for (let view = 0; view < 4; view++) {
+    footprint.forEach((_, cell) => {
+      const slice = rideCellMesh(placedBase, footprint, cell, view);
+      if (slice.length === 0) return;
+      out.push({
+        key: `${root}/base/view-${view}/cell-${cell}`,
+        frames: [
+          renderMesh(slice, {
+            continuedBy: rideCellContext(placedBase, footprint, cell, view),
+          }),
+        ],
+        footprint: { width: 1, height: 1 },
+      });
+    });
+
+    out.push({
+      key: `${root}/shaft/view-${view}`,
+      frames: [renderMesh(rotateMesh(physicalToLevels(shaft), view))],
+      footprint: { width: 1, height: 1 },
+    });
+
+    out.push({
+      key: `${root}/top/view-${view}`,
+      frames: topFrames.map((mesh) => renderMesh(rotateMesh(physicalToLevels(mesh), view))),
+      footprint: { width: 1, height: 1 },
+    });
+
+    out.push({
+      key: `${root}/cabin/view-${view}`,
+      frames: cabinFrames.map((mesh) => renderMesh(rotateMesh(physicalToLevels(mesh), view))),
+      footprint: { width: 1, height: 1 },
+    });
+  }
+  return out;
+}
+
+function launchedFreefallPartSprites(): SpriteDef[] {
+  return dropTowerPartSprites(
+    RideType.LaunchedFreefall,
+    launchedFreefallBase(),
+    launchedFreefallShaftSection(),
+    [launchedFreefallTop(0), launchedFreefallTop(1), launchedFreefallTop(2)],
+    [launchedFreefallCarriage(false), launchedFreefallCarriage(true)],
+  );
+}
+
+function rotoDropPartSprites(): SpriteDef[] {
+  return dropTowerPartSprites(
+    RideType.RotoDrop,
+    rotoDropBase(),
+    rotoDropShaftSection(),
+    [rotoDropTop(0), rotoDropTop(1), rotoDropTop(2)],
+    Array.from({ length: 9 }, (_, frame) => rotoDropRing(frame)),
   );
 }

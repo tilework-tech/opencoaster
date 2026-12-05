@@ -4,7 +4,7 @@ import type { FoundationSource } from './scenery-foundation';
 import { renderedScenery } from './barrier-art';
 import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
-import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
+import { LIFT_RISE_LEVELS } from '../sim/track/pieces/water-transport';
 import { pathSurfaceAppearance, terrainEdge, terrainMaterial } from '../sim/map/styles';
 import type {
   Camera,
@@ -1872,10 +1872,11 @@ export class Canvas2DRenderer implements Renderer {
         const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
         const worldX = x * TILE_UNITS + 128;
         const worldY = y * TILE_UNITS + 128;
+        const liftRise = (snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS) * Z_STEP;
         const z =
           type === RideType.TerraceLift
             ? snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
-              (part === 'exit' ? LIFT_RISE_WORLD : 0)
+              (part === 'exit' ? liftRise : 0)
             : map.heights[y * map.width + x]! * Z_STEP;
         this.enqueue(map, cam, worldX, worldY, z, () => {
           this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);

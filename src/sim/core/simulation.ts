@@ -35,11 +35,13 @@ import {
 } from '../rides/ride-commands';
 import { createRide, isShopCategory, setRideOpen } from '../rides/ride-operations';
 import { validateRidePlacement } from '../rides/ride-footprint';
-import { RIDE_CATALOG, RideType } from '../rides/ride-types';
+import type { RideType } from '../rides/ride-types';
+import { RIDE_CATALOG } from '../rides/ride-types';
 import {
-  DEFAULT_TOWER_HEIGHT,
-  isValidObservationTowerHeight,
-  observationTowerCost,
+  defaultRideHeight,
+  isValidRideHeight,
+  isVariableHeightRide,
+  variableHeightRideCost,
 } from '../rides/observation-tower';
 import { trackSystem } from '../track/track-system';
 import { applyTrackCommand } from '../track/track-commands';
@@ -123,7 +125,7 @@ function applyCreateRide(
   x: number,
   y: number,
   dir: number,
-  towerHeight = DEFAULT_TOWER_HEIGHT,
+  towerHeight?: number,
   mazeSize?: number,
 ): void {
   const report = (code: RideResult, rideId = -1): void =>
@@ -135,21 +137,21 @@ function applyCreateRide(
       code === RideResult.HeightLimit ? heightCapDetail(w) : '',
     );
   const definition = RIDE_CATALOG[type];
-  const cost =
-    type === RideType.ObservationTower
-      ? observationTowerCost(definition?.cost ?? 0, towerHeight)
-      : (definition?.cost ?? 0);
+  const resolvedHeight = towerHeight ?? defaultRideHeight(type);
+  const cost = isVariableHeightRide(type)
+    ? variableHeightRideCost(type, definition?.cost ?? 0, resolvedHeight)
+    : (definition?.cost ?? 0);
   if (!definition || !Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(dir))
     return report(RideResult.OutOfBounds);
-  if (type === RideType.ObservationTower && !isValidObservationTowerHeight(towerHeight))
+  if (isVariableHeightRide(type) && !isValidRideHeight(type, resolvedHeight))
     return report(RideResult.Blocked);
   if (rideTypeForbidden(w, type)) return report(RideResult.RideTypeForbidden);
   if (!isUnlocked(w, type)) return report(RideResult.ResearchRequired);
   if (w.economy.cash < cost) return report(RideResult.InsufficientFunds);
-  const placement = validateRidePlacement(w, type, x, y, dir & 3, towerHeight, mazeSize);
+  const placement = validateRidePlacement(w, type, x, y, dir & 3, resolvedHeight, mazeSize);
   if (placement !== RideResult.Ok) return report(placement);
 
-  const rideId = createRide(w, type, x, y, dir & 3, towerHeight, mazeSize);
+  const rideId = createRide(w, type, x, y, dir & 3, resolvedHeight, mazeSize);
   if (rideId < 0) return report(RideResult.Blocked);
   if (isShopCategory(definition.category)) setRideOpen(w, rideId, true);
   charge(w, LedgerCategory.RideConstruction, cost);

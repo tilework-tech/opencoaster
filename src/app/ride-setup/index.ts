@@ -11,9 +11,10 @@ import { ridePlacementLevel, ridePlacementValid } from '../../render/placement-a
 import { RIDE_CATALOG, RideType } from '../../sim/rides/ride-types';
 import {
   DEFAULT_TOWER_HEIGHT,
-  MAX_TOWER_HEIGHT,
-  MIN_TOWER_HEIGHT,
-  observationTowerCost,
+  defaultRideHeight,
+  isVariableHeightRide,
+  variableHeightRideCost,
+  variableHeightSpec,
 } from '../../sim/rides/observation-tower';
 import { formatMoney } from '../../ui/format';
 import { FeedbackDomain } from '../../sim/core/feedback';
@@ -151,13 +152,21 @@ export function createRideSetup(deps: RideSetupDependencies) {
   raiseTower.textContent = '+';
   raiseTower.setAttribute('aria-label', 'Raise tower by one section');
   lowerTower.addEventListener('click', () => {
-    placementTowerHeight = Math.max(MIN_TOWER_HEIGHT, placementTowerHeight - 1);
-    gameUi.setToolStatus(`Observation Tower height: ${placementTowerHeight} levels.`);
+    const type = coasterPanel.rideType as RideType;
+    const spec = variableHeightSpec(type);
+    if (!spec) return;
+    placementTowerHeight = Math.max(spec.minHeight, placementTowerHeight - 1);
+    const name = RIDE_CATALOG[type]?.name ?? 'Tower';
+    gameUi.setToolStatus(`${name} ${spec.label.toLowerCase()}: ${placementTowerHeight} levels.`);
     drawRidePlacementPreview(ridePlacementPreview.clientWidth, ridePlacementPreview.clientHeight);
   });
   raiseTower.addEventListener('click', () => {
-    placementTowerHeight = Math.min(MAX_TOWER_HEIGHT, placementTowerHeight + 1);
-    gameUi.setToolStatus(`Observation Tower height: ${placementTowerHeight} levels.`);
+    const type = coasterPanel.rideType as RideType;
+    const spec = variableHeightSpec(type);
+    if (!spec) return;
+    placementTowerHeight = Math.min(spec.maxHeight, placementTowerHeight + 1);
+    const name = RIDE_CATALOG[type]?.name ?? 'Tower';
+    gameUi.setToolStatus(`${name} ${spec.label.toLowerCase()}: ${placementTowerHeight} levels.`);
     drawRidePlacementPreview(ridePlacementPreview.clientWidth, ridePlacementPreview.clientHeight);
   });
   towerHeightControl.append(lowerTower, towerHeightLabel, raiseTower);
@@ -234,7 +243,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     placementDirChosen = false;
     builtStallRideId = null;
     builtStallTile = null;
-    placementTowerHeight = DEFAULT_TOWER_HEIGHT;
+    placementTowerHeight = defaultRideHeight(type as RideType);
     placementMazeSize = DEFAULT_MAZE_SIZE;
     mazeSizePicker.value = String(placementMazeSize);
     designRaise = 0;
@@ -482,7 +491,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
           x,
           y,
           stall ? stall.facing : placementDir,
-          coasterPanel.rideType === RideType.ObservationTower ? placementTowerHeight : undefined,
+          isVariableHeightRide(coasterPanel.rideType as RideType)
+            ? placementTowerHeight
+            : undefined,
           coasterPanel.rideType === RideType.Maze ? placementMazeSize : undefined,
         ),
       );
@@ -820,16 +831,20 @@ export function createRideSetup(deps: RideSetupDependencies) {
       coasterPanel.rideType !== RideType.Maze ||
       ridePlacement !== null ||
       deps.selectedTool() !== 'ride';
-    const selectedTower = coasterPanel.rideType === RideType.ObservationTower;
+    const heightType = coasterPanel.rideType as RideType;
+    const heightSpec = variableHeightSpec(heightType);
     towerHeightControl.hidden =
-      !selectedTower || ridePlacement !== null || deps.selectedTool() !== 'ride';
-    const towerCost = observationTowerCost(
-      RIDE_CATALOG[RideType.ObservationTower].cost,
-      placementTowerHeight,
-    );
-    towerHeightLabel.textContent = `${placementTowerHeight} levels (${MIN_TOWER_HEIGHT}–${MAX_TOWER_HEIGHT}) · ${formatMoney(towerCost)}`;
-    lowerTower.disabled = placementTowerHeight <= MIN_TOWER_HEIGHT;
-    raiseTower.disabled = placementTowerHeight >= MAX_TOWER_HEIGHT;
+      !heightSpec || ridePlacement !== null || deps.selectedTool() !== 'ride';
+    if (heightSpec) {
+      const towerCost = variableHeightRideCost(
+        heightType,
+        RIDE_CATALOG[heightType].cost,
+        placementTowerHeight,
+      );
+      towerHeightLabel.textContent = `${placementTowerHeight} levels (${heightSpec.minHeight}–${heightSpec.maxHeight}) · ${formatMoney(towerCost)}`;
+      lowerTower.disabled = placementTowerHeight <= heightSpec.minHeight;
+      raiseTower.disabled = placementTowerHeight >= heightSpec.maxHeight;
+    }
     ridePlacementTargets.setAttribute('viewBox', `0 0 ${width} ${height}`);
     ridePlacementTargets.setAttribute('width', String(width));
     ridePlacementTargets.setAttribute('height', String(height));

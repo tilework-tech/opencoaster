@@ -1,7 +1,6 @@
 import type { TrackPieceDef } from '../../../src/sim/track/track-types';
 import { PIECES } from '../../../src/sim/track/catalog';
 import { RIDE_CATALOG } from '../../../src/sim/rides/ride-types';
-import { LIFT_RISE_LEVELS } from '../../../src/sim/track/pieces/water-transport';
 import { DISTRICT_RIDES } from '../../../src/render/ride-modules/district-tracks';
 import { beam, box, cylinder, loft, mapMesh, material, polygon, quad } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
@@ -91,67 +90,76 @@ function dockTrack(): Mesh {
   return toLevels(mesh);
 }
 
-/** Ornate scenic lift shaft with 4 iron lattice columns, X-bracing, hoist cables & crown pavilion. */
-function liftTrack(accent: Material): Mesh {
-  const height = LIFT_RISE_LEVELS / 4;
+const LIFT_CORNERS: readonly [number, number][] = [
+  [-0.24, -0.26],
+  [0.24, -0.26],
+  [0.24, -0.1],
+  [-0.24, -0.1],
+];
+
+/** Lower base landing platform for the modular variable-height Terrace Lift. */
+function liftBaseTrack(): Mesh {
   const mesh: Mesh = [
     // Stepped stone landing plaza & metallic threshold plate
     ...box([-0.38, -0.38, -0.05], [0.38, 0.38, 0.025], stone),
     ...box([-0.32, -0.32, 0.025], [0.32, 0.32, 0.042], steel),
+    // Brass base threshold rim & column anchor shoes
+    ...box([-0.34, 0.16, 0.04], [0.34, 0.3, 0.055], brass),
   ];
-
-  // Four corner iron tower columns with lattice cross-bracing on the rear & side faces
-  const corners: readonly [number, number][] = [
-    [-0.24, -0.26],
-    [0.24, -0.26],
-    [0.24, -0.1],
-    [-0.24, -0.1],
-  ];
-  for (const [cx, cy] of corners) {
-    mesh.push(...beam([cx, cy, 0.02], [cx, cy, height], 0.036, steel));
+  for (const [cx, cy] of LIFT_CORNERS) {
+    mesh.push(...box([cx - 0.045, cy - 0.045, 0.025], [cx + 0.045, cy + 0.045, 0.07], iron));
   }
-  const bays = 4;
-  for (let b = 0; b < bays; b++) {
-    const z0 = 0.04 + ((height - 0.08) * b) / bays;
-    const z1 = 0.04 + ((height - 0.08) * (b + 1)) / bays;
-    // Back face X-brace & horizontal tie bars
+  return toLevels(mesh);
+}
+
+/** Repeatable one-level iron lattice shaft bay (exact height = 1 land level = 0.25 before toLevels). */
+export function liftShaftMesh(): Mesh {
+  const h = 0.25;
+  const mesh: Mesh = [];
+  for (const [cx, cy] of LIFT_CORNERS) {
+    mesh.push(...beam([cx, cy, 0], [cx, cy, h], 0.036, steel));
+  }
+  // Back face X-brace & horizontal tie bars
+  mesh.push(
+    ...beam([-0.24, -0.26, 0.012], [0.24, -0.26, h - 0.012], 0.016, iron),
+    ...beam([0.24, -0.26, 0.012], [-0.24, -0.26, h - 0.012], 0.016, iron),
+    ...beam([-0.24, -0.26, h - 0.01], [0.24, -0.26, h - 0.01], 0.018, steel),
+  );
+  // Side face diagonal struts & horizontal tie bars
+  for (const sx of [-0.24, 0.24]) {
     mesh.push(
-      ...beam([-0.24, -0.26, z0], [0.24, -0.26, z1], 0.016, iron),
-      ...beam([0.24, -0.26, z0], [-0.24, -0.26, z1], 0.016, iron),
-      ...beam([-0.24, -0.26, z1], [0.24, -0.26, z1], 0.018, steel),
+      ...beam([sx, -0.26, 0.012], [sx, -0.1, h - 0.012], 0.014, steel),
+      ...beam([sx, -0.26, h - 0.01], [sx, -0.1, h - 0.01], 0.016, steel),
     );
-    // Side face struts
-    for (const sx of [-0.24, 0.24]) {
-      mesh.push(
-        ...beam([sx, -0.26, z0], [sx, -0.1, z1], 0.014, steel),
-        ...beam([sx, -0.26, z1], [sx, -0.1, z1], 0.016, steel),
-      );
-    }
   }
   // Twin vertical hoist guide rails & central steel lift cable
   mesh.push(
-    ...beam([-0.12, -0.18, 0.02], [-0.12, -0.18, height], 0.02, iron),
-    ...beam([0.12, -0.18, 0.02], [0.12, -0.18, height], 0.02, iron),
-    ...beam([0, 0, 0.04], [0, 0, height], 0.014, steel),
+    ...beam([-0.12, -0.18, 0], [-0.12, -0.18, h], 0.02, iron),
+    ...beam([0.12, -0.18, 0], [0.12, -0.18, h], 0.02, iron),
+    ...beam([0, 0, 0], [0, 0, h], 0.014, steel),
   );
+  return toLevels(mesh);
+}
 
-  // Crown machine-room pavilion with brass cornice & hipped accent roof
-  mesh.push(
-    ...box([-0.34, -0.34, height - 0.035], [0.34, 0.34, height + 0.015], steel),
-    ...box([-0.3, -0.3, height + 0.015], [0.3, 0.3, height + 0.1], accent),
-    ...box([-0.33, -0.33, height + 0.095], [0.33, 0.33, height + 0.115], brass),
+/** Crown machine-room pavilion placed at the top of the Terrace Lift shaft (z = base + riseLevels). */
+export function liftTopMesh(): Mesh {
+  const accent = paint('red', { finish: 'paint' });
+  const mesh: Mesh = [
+    // Upper landing frame & machine-house deck
+    ...box([-0.34, -0.34, -0.035], [0.34, 0.34, 0.015], steel),
+    ...box([-0.3, -0.3, 0.015], [0.3, 0.3, 0.1], accent),
+    ...box([-0.33, -0.33, 0.095], [0.33, 0.33, 0.115], brass),
     // Tapered hipped roof crown & finial
-    ...cylinder(0, 0, height + 0.115, height + 0.21, 0.36, 0.06, 4, accent, { phase: Math.PI / 4 }),
-    ...cylinder(0, 0, height + 0.21, height + 0.26, 0.024, 0.008, 6, brass),
-  );
-
+    ...cylinder(0, 0, 0.115, 0.21, 0.36, 0.06, 4, accent, { phase: Math.PI / 4 }),
+    ...cylinder(0, 0, 0.21, 0.26, 0.024, 0.008, 6, brass),
+  ];
   return toLevels(mesh);
 }
 
 /** Style-specific sculpted guideway/track for every district water, transport & gentle ride. */
 function routeTrack(style: Style, piece: TrackPieceDef, accent: Material): Mesh {
   if (style === 'dock') return dockTrack();
-  if (style === 'lift') return liftTrack(accent);
+  if (style === 'lift') return liftBaseTrack();
   if (style === 'golf') return miniGolfTrack(piece);
 
   const mesh: Mesh = [];

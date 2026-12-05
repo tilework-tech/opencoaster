@@ -2,8 +2,11 @@ import { hireBoatVariant } from '../sim/rides/boat-hire';
 import { GOLF_ACTION_BALL } from '../sim/vehicles/golf-putting';
 import { RideType } from '../sim/rides/ride-types';
 import { rideColourRgb } from '../sim/rides/ride-colours';
+import { PieceId } from '../sim/track/catalog';
+import { LIFT_RISE_LEVELS } from '../sim/track/pieces/water-transport';
 import { trackDirection, trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
+import { terraceLiftPartSpriteKey } from './world-art';
 import { decodeCarPose } from '../worker/car-poses';
 import type { CarPose } from '../worker/car-poses';
 import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE, TRACK_LINK_STRIDE } from '../worker/snapshot';
@@ -73,6 +76,7 @@ export class CoasterScene {
   private count = 0;
   private readonly rideArt = new Map<number, TrackRideArt>();
   private readonly variants = new Map<number, number>();
+  private readonly liftHeights = new Map<number, number>();
   private readonly trackColours = new Map<number, number>();
   private readonly vehicleColours = new Map<number, number>();
 
@@ -134,6 +138,7 @@ export class CoasterScene {
     this.count = 0;
     this.rideArt.clear();
     this.variants.clear();
+    this.liftHeights.clear();
     this.trackColours.clear();
     this.vehicleColours.clear();
     for (let i = 0; i < snapshot.rides.count; i++) {
@@ -143,6 +148,9 @@ export class CoasterScene {
       const art = trackArtByRide.get(type);
       if (art) {
         this.rideArt.set(id, art);
+        if (type === RideType.TerraceLift) {
+          this.liftHeights.set(id, snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS);
+        }
         const trackColour = rideColourRgb(snapshot.rideInfo[o + RideInfo.TrackColour]);
         const vehicleColour = rideColourRgb(snapshot.rideInfo[o + RideInfo.VehicleColour]);
         if (trackColour) this.trackColours.set(id, trackColour);
@@ -199,6 +207,34 @@ export class CoasterScene {
           depth + TRACK_OFFSET,
           underwater,
         );
+        if (art.ride === RideType.TerraceLift && pieceType === PieceId.liftPlatform && c === 0) {
+          const rise = this.liftHeights.get(rideId) ?? LIFT_RISE_LEVELS;
+          const shaftKey = terraceLiftPartSpriteKey('shaft', dir, rotation);
+          for (let level = 0; level < rise; level++) {
+            this.push(
+              shaftKey,
+              rideId,
+              'track',
+              pieceId,
+              x,
+              y,
+              z + level * Z_STEP,
+              depth + TRACK_OFFSET,
+              false,
+            );
+          }
+          this.push(
+            terraceLiftPartSpriteKey('top', dir, rotation),
+            rideId,
+            'track',
+            pieceId,
+            x,
+            y,
+            z + rise * Z_STEP,
+            depth + TRACK_OFFSET,
+            false,
+          );
+        }
         if (
           hidden &&
           hidden.includes(tileY * map.width + tileX) &&

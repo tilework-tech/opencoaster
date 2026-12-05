@@ -5,10 +5,11 @@ import { breakDownRide, holdRideTrains, releaseHeldTrains } from './coaster';
 import { BreakdownReason, holdsRidersAboard, repairTicksFor } from './breakdown-reasons';
 import type { BreakdownWeight } from './breakdown-reasons';
 import { RidePhase, RideState } from './ride-store';
-import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG, RideType } from './ride-types';
+import type { RideType } from './ride-types';
+import { INSPECTION_MINUTE_TICKS, RIDE_CATALOG } from './ride-types';
 import { RideMode } from './ride-modes';
 import { rideTrainSlots } from '../vehicles/ride-trains';
-import { observationTowerCabinMilli, observationTowerReturnTicks } from './observation-tower';
+import { isModularTowerRide, towerCabinMilli, towerReturnTicks } from './observation-tower';
 
 /** Full reliability (100%) and the top of the scale, which keeps the byte below the percent. */
 export const RELIABILITY_FULL = 100 * 256;
@@ -145,13 +146,16 @@ export function breakRide(world: World, slot: number, reason: BreakdownReason): 
     return;
   }
   const occupied = isActiveCycle(ride.phase[slot]) && ride.boarded[slot] > 0;
-  if (ride.typeId[slot] === RideType.ObservationTower) {
-    ride.phaseTicks[slot] = observationTowerCabinMilli(
+  const type = ride.typeId[slot] as RideType;
+  if (isModularTowerRide(type)) {
+    ride.phaseTicks[slot] = towerCabinMilli(
+      type,
       ride.towerHeight[slot],
       ride.phase[slot],
       ride.phaseTicks[slot],
       ride.runTicks[slot],
       ride.unloadTicks[slot],
+      ride.mode[slot] as RideMode,
     );
     ride.state[slot] = RideState.Broken;
     ride.phase[slot] = RidePhase.Broken;
@@ -275,11 +279,11 @@ function restoreReliabilityAfterRepair(world: World, slot: number): void {
 function repair(world: World, slot: number): void {
   const ride = world.rides.cols;
   restoreReliabilityAfterRepair(world, slot);
-  if (RIDE_CATALOG[ride.typeId[slot] as RideType].usesTrack) releaseHeldTrains(world, slot);
-  else if (ride.typeId[slot] === RideType.ObservationTower && ride.boarded[slot] > 0) {
+  const type = ride.typeId[slot] as RideType;
+  if (RIDE_CATALOG[type].usesTrack) releaseHeldTrains(world, slot);
+  else if (isModularTowerRide(type) && ride.boarded[slot] > 0) {
     ride.phase[slot] = RidePhase.Unloading;
-    ride.phaseTicks[slot] =
-      ride.unloadTicks[slot] + observationTowerReturnTicks(ride.phaseTicks[slot]);
+    ride.phaseTicks[slot] = ride.unloadTicks[slot] + towerReturnTicks(type, ride.phaseTicks[slot]);
   } else if (ride.boarded[slot] > 0) releaseRiders(world, slot);
   ride.breakdownReason[slot] = BreakdownReason.None;
   ride.state[slot] = ride.queueConnected[slot] ? RideState.Open : RideState.Closed;
