@@ -2444,6 +2444,9 @@ table.ride-list {
   }
 }
 @media (max-width: 699px) {
+  .ui-window[data-panel='scenery'] {
+    max-height: 48dvh;
+  }
   .ui-window[data-panel='construction'] {
     max-height: 44dvh;
   }
