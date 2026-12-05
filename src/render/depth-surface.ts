@@ -140,9 +140,10 @@ export class DepthSurface {
   }
 
   /** Writes the composite back to the canvas, then replays the drawing that could not join it. */
-  finish(): void {
+  finish(shadow?: (image: ImageData, heights: Float32Array) => void): void {
     if (!this.composing || !this.image) return;
     this.composing = false;
+    shadow?.(this.image, this.target.heights);
     this.real.putImageData(this.image, 0, 0);
     this.real.save();
     this.real.setTransform(
