@@ -13,12 +13,20 @@ const SEATS = 16;
 export function rotoDrop(frame: number): Mesh {
   const mesh: Mesh = [...plinth(2.6, 2.6, 0.15, M.paving)];
   mesh.push(...cylinder(0, 0, 0.15, TOP, 0.22, 0.18, 12, M.white));
+  for (const side of [-1, 1]) {
+    mesh.push(
+      ...beam([side * 0.22, 0, 0.15], [side * 0.18, 0, TOP], 0.062, M.steel),
+      ...beam([0, side * 0.22, 0.15], [0, side * 0.18, TOP], 0.052, M.blue),
+      ...box([side * 0.37 - 0.068, 0.14, 0.15], [side * 0.37 + 0.068, 0.57, 0.26], M.steel),
+    );
+  }
   for (let z = 0.6; z < TOP - 0.2; z += 0.9)
     mesh.push(...cylinder(0, 0, z, z + 0.06, 0.24, 0.24, 12, M.red));
   mesh.push(...cylinder(0, 0, TOP, TOP + 0.25, 0.34, 0.1, 12, M.red));
   mesh.push(...box([-0.05, -0.05, TOP + 0.25], [0.05, 0.05, TOP + 0.4], M.yellow));
   const z = frame < 0 ? REST_Z : RING_Z[frame];
   const ring: Mesh = [...cylinder(0, 0, z, z + 0.1, 0.62, 0.62, 16, M.purple, { capBottom: true })];
+  ring.push(...cylinder(0, 0, z + 0.029, z + 0.064, 0.638, 0.638, 16, M.yellow));
   for (let seat = 0; seat < SEATS; seat++) {
     const a = (seat / SEATS) * TAU;
     const x = Math.cos(a) * 0.52;

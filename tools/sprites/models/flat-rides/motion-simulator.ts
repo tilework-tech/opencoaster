@@ -1,4 +1,4 @@
-import { beam, box, rotateX, rotateY } from '../../mesh';
+import { beam, box, polygon, rotateX, rotateY } from '../../mesh';
 import type { Mesh } from '../../mesh';
 import { animatedRide } from '../rides/common';
 import { M, plinth } from './parts';
@@ -20,6 +20,21 @@ function pod(): Mesh {
   return [
     ...box([-0.6, -0.5, PIVOT_Z], [0.6, 0.5, PIVOT_Z + 0.62], M.white),
     ...box([-0.62, -0.52, PIVOT_Z + 0.62], [0.62, 0.52, PIVOT_Z + 0.68], M.blue),
+    ...box([-0.43, -0.37, PIVOT_Z + 0.68], [0.43, 0.37, PIVOT_Z + 0.748], M.steel),
+    ...box([-0.62, -0.53, PIVOT_Z + 0.05], [0.62, 0.53, PIVOT_Z + 0.134], M.blue),
+    ...box([-0.41, 0.511, PIVOT_Z + 0.335], [0.41, 0.545, PIVOT_Z + 0.551], M.glass),
+    ...polygon(
+      [
+        [-0.39, 0.546, PIVOT_Z + 0.359],
+        [0.11, 0.546, PIVOT_Z + 0.537],
+        [0.23, 0.546, PIVOT_Z + 0.537],
+        [-0.2, 0.546, PIVOT_Z + 0.359],
+      ],
+      M.blue,
+    ),
+    ...[-0.43, 0.43].flatMap((x) =>
+      box([x - 0.079, 0.5, PIVOT_Z + 0.16], [x + 0.079, 0.558, PIVOT_Z + 0.23], M.lit),
+    ),
     ...box([-0.62, -0.3, PIVOT_Z + 0.2], [-0.6, 0.3, PIVOT_Z + 0.45], M.glass),
     ...box([-0.4, 0.5, PIVOT_Z + 0.08], [0.4, 0.52, PIVOT_Z + 0.32], M.red),
   ];
@@ -39,7 +54,15 @@ export function motionSimulator(frame: number): Mesh {
     [0.45, 0.35],
   ] as const) {
     const lift = frame < 0 ? 0 : x * Math.sin(pitch) - y * Math.sin(roll);
-    mesh.push(...beam([x * 0.6, y * 0.6, 0.3], [x, y, PIVOT_Z + lift], 0.05, M.steel));
+    mesh.push(...beam([x * 0.6, y * 0.6, 0.3], [x, y, PIVOT_Z + lift], 0.066, M.white));
+    mesh.push(
+      ...beam(
+        [x * 0.6, y * 0.6, 0.3],
+        [x * 0.81, y * 0.81, (PIVOT_Z + lift + 0.3) / 2],
+        0.105,
+        M.orange,
+      ),
+    );
   }
   mesh.push(...box([0.7, -0.25, 0.1], [0.95, 0.25, 0.4], M.timber));
   return mesh;

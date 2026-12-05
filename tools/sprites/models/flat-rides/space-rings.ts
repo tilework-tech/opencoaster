@@ -1,4 +1,4 @@
-import { beam, rotateX, rotateZ, translateMesh } from '../../mesh';
+import { beam, box, rotateX, rotateZ, translateMesh } from '../../mesh';
 import type { Mesh } from '../../mesh';
 import { animatedRide, rider } from '../rides/common';
 import { M, TAU, plinth } from './parts';
@@ -23,12 +23,15 @@ function ring(withRider: boolean, colour: (typeof M)[keyof typeof M]): Mesh {
       ...beam(
         [Math.cos(a0) * RING_R, 0, Math.sin(a0) * RING_R],
         [Math.cos(a1) * RING_R, 0, Math.sin(a1) * RING_R],
-        0.05,
-        colour,
+        0.075,
+        i % 4 === 0 ? M.yellow : colour,
       ),
     );
   }
-  mesh.push(...beam([-RING_R, 0, 0], [RING_R, 0, 0], 0.03, M.steel));
+  mesh.push(...beam([-RING_R, 0, 0], [RING_R, 0, 0], 0.047, M.steel));
+  mesh.push(...box([-0.071, -0.074, -0.19], [0.071, 0.074, 0.025], M.blue));
+  for (const x of [-0.093, 0.093])
+    mesh.push(...beam([x, -0.039, -0.17], [x, 0.049, 0.063], 0.036, M.yellow));
   if (withRider) mesh.push(...rider(0, 0, -0.12));
   return mesh;
 }
@@ -42,7 +45,8 @@ export function spaceRings(frame: number): Mesh {
     [-1.2, 1.2],
     [1.2, 1.2],
   ] as const) {
-    mesh.push(...beam([x, y, 0.08], [x, y, HUB_Z + 0.55], 0.08, M.steel));
+    mesh.push(...beam([x, y, 0.08], [x, y, HUB_Z + 0.55], 0.094, M.steel));
+    mesh.push(...beam([x * 0.67, y, 0.084], [x, y, 0.72], 0.055, M.blue));
   }
   for (const x of [-1.2, 1.2])
     mesh.push(...beam([x, -1.2, HUB_Z + 0.55], [x, 1.2, HUB_Z + 0.55], 0.07, M.blue));
