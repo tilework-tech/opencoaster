@@ -76,6 +76,17 @@ export const enum PovMaterial {
   GlossCar = 4,
   WoodTrack = 5,
   WaterChannel = 6,
+  Emissive = 7,
+  Foliage = 8,
+  Glass = 9,
+  Masonry = 10,
+  Paint = 11,
+}
+
+export interface Pov3dCoverageFilter {
+  has3dScenery(sprite: string): boolean;
+  has3dRide(type: RideType): boolean;
+  has3dAnimal(packed: number): boolean;
 }
 
 export interface LitMeshData {
@@ -552,7 +563,10 @@ export function terrainHeightAt3D(map: MapData, tx: number, tz: number): number 
  * Builds the static 3D heightfield terrain, cliff walls, distant horizon ground skirt,
  * and 3D footpath decks + bridge supports from `MapData`.
  */
-export function buildTerrainAndPathsMesh(map: MapData): LitMeshData {
+export function buildTerrainAndPathsMesh(
+  map: MapData,
+  includeFallbackBarriers = true,
+): LitMeshData {
   const builder = new FloatBuilder(map.width * map.height * 70);
   const tris = terrainMeshTriangles(0);
   const materialColorCache = new Map<string, [number, number, number]>();
@@ -842,9 +856,11 @@ export function buildTerrainAndPathsMesh(map: MapData): LitMeshData {
     }
   }
 
-  // Zoo exhibit perimeter barriers (stored in sceneryElements with negative itemId = -barrierId - 1)
-  const scData = map.sceneryElements;
-  const scCount = Math.min(map.sceneryCount ?? 0, scData ? scData.length / 5 : 0);
+  // Zoo exhibit perimeter barriers fallback (skipped once detailed 3D zooWallMesh barriers are loaded)
+  const scData = includeFallbackBarriers ? map.sceneryElements : undefined;
+  const scCount = includeFallbackBarriers
+    ? Math.min(map.sceneryCount ?? 0, scData ? scData.length / 5 : 0)
+    : 0;
   for (let i = 0; i < scCount; i++) {
     const o = i * 5;
     const rawId = scData![o + 4]!;
@@ -1536,7 +1552,8 @@ export function buildAllTracksMesh(
 
 /**
  * Builds dynamic 3D meshes for:
- * 1. All other moving coaster cars/trains across the entire park (excluding the rider's own lead car)
+ * 1. All other moving coaster cars/trains across the entire park (excluding the rider's entire train
+ *    so trailing cars behind the rider's head never jitter or clip during head-look)
  * 2. The player's own sculpted 3D Front-Car Nose & Safety Lap-Bar (when `showCarOverlay` is true)
  */
 export function buildDynamicCarsAndCockpitMesh(
@@ -1549,17 +1566,60 @@ export function buildDynamicCarsAndCockpitMesh(
 ): LitMeshData {
   const builder = new FloatBuilder(4096);
 
-  // 1. All other cars/trains in the park
+  // Identify every snapshot row belonging to the rider's own train:
+  // `writeCarPoses` emits the lead car (`trailing = false`) immediately followed by all of its
+  // trailing cars (`trailing = true`) for the same `rideId`.
   const data = snapshot.cars.data;
+  const activeTrainEndExclusive = (() => {
+    if (
+      activeLeadCarRowIndex < 0 ||
+      activeLeadCarRowIndex >= snapshot.cars.count ||
+      !activeSpline
+    ) {
+      return activeLeadCarRowIndex;
+    }
+    let end = activeLeadCarRowIndex + 1;
+    while (end < snapshot.cars.count) {
+      const nextPose = decodeCarPose(data[end * SNAPSHOT_STRIDE + 3]!);
+      if (nextPose.rideId !== activeSpline.rideId || !nextPose.trailing) break;
+      end++;
+    }
+    return end;
+  })();
+
+  // 1. All other cars/trains in the park
   for (let i = 0; i < snapshot.cars.count; i++) {
-    if (i === activeLeadCarRowIndex) continue;
+    if (activeLeadCarRowIndex >= 0 && i >= activeLeadCarRowIndex && i < activeTrainEndExclusive) {
+      continue;
+    }
     const o = i * SNAPSHOT_STRIDE;
     const pose = decodeCarPose(data[o + 3]!);
     const spline = splines.get(pose.rideId);
     if (!spline) continue;
 
     const pt = worldToPov3D(data[o]!, data[o + 1]!, data[o + 2]!);
+
+    // Extra safety guard for the active ride: never draw any car overlapping the rider's cockpit
+    // or trailing within 3.5 tiles behind the rider's smooth 60 FPS spline position.
+    if (activeFrame && activeSpline && pose.rideId === activeSpline.rideId) {
+      const distToEye = Math.hypot(
+        pt.x - activeFrame.eye.x,
+        pt.y - activeFrame.eye.y,
+        pt.z - activeFrame.eye.z,
+      );
+      if (distToEye < 0.72) continue;
+    }
+
     const arc = projectPointOntoSpline(spline, pt);
+    if (activeFrame && activeSpline && pose.rideId === activeSpline.rideId && pose.trailing) {
+      let behind = activeFrame.arcLength - arc;
+      if (activeSpline.closed && activeSpline.totalLength > 1e-4) {
+        if (behind < -activeSpline.totalLength * 0.5) behind += activeSpline.totalLength;
+        else if (behind > activeSpline.totalLength * 0.5) behind -= activeSpline.totalLength;
+      }
+      if (behind >= -0.4 && behind <= 3.5) continue;
+    }
+
     const sample = samplePovSpline(spline, arc);
     const col = defaultVehicleColor(pose.rideId, spline.vehicleColourIndex);
 
@@ -1637,15 +1697,15 @@ export function buildDynamicCarsAndCockpitMesh(
     if (activeSpline.style === 'suspended') {
       // Suspended coaster: sleek overhead carriage struts + padded over-the-shoulder harness bars
       for (const side of [-1, 1]) {
-        const strut = pt(0.22, side * 0.14, 0.14);
+        const strut = pt(0.28, side * 0.145, 0.14);
         builder.pushOrientedBox(
           strut,
           R,
           U,
           F,
-          0.024,
+          0.022,
           0.11,
-          0.032,
+          0.028,
           col[0],
           col[1],
           col[2],
@@ -1733,16 +1793,17 @@ export function buildDynamicCarsAndCockpitMesh(
         0.84,
         PovMaterial.GlossCar,
       );
-      // Sleek low side cowling rails flanking the rider
+      // Sleek low side cowling rails flanking the nose (kept forward of rider eye so extreme
+      // head-look angles up to ±135° never clip the near plane in the bottom-left/right corners)
       for (const side of [-1, 1]) {
         builder.pushOrientedBox(
-          pt(0.28, side * 0.165, 0.062),
+          pt(0.37, side * 0.158, 0.056),
           R,
           U,
           F,
-          0.018,
-          0.032,
-          0.175,
+          0.016,
+          0.026,
+          0.125,
           col[0] * 0.88,
           col[1] * 0.88,
           col[2] * 0.88,
@@ -1954,21 +2015,23 @@ export function collectPovBillboards(
   pages: SpritePages,
   camEye: Vec3,
   camForward: Vec3,
+  coverage?: Pov3dCoverageFilter | null,
 ): PovBillboardBatch[] {
   const builder = new PageBillboardBuilder();
   const viewRot = cameraViewRotation(camForward);
   const maxDistSq = 125 * 125;
   const maxPeopleDistSq = 40 * 40;
 
-  // 1. Scenery & Trees (pines, oaks, palms, statues, rocks, fountains, themed buildings)
+  // 1. Scenery & Trees (fallback billboards only for any scenery item not rendered in true 3D)
   const scData = map.sceneryElements;
   const scCount = Math.min(map.sceneryCount ?? 0, scData ? scData.length / 5 : 0);
   for (let i = 0; i < scCount; i++) {
     const o = i * 5;
     const itemId = scData![o + 4]!;
-    if (itemId < 0) continue; // Zoo barrier handled separately if needed
+    if (itemId < 0) continue; // Zoo barrier rendered in 3D
     const def = SCENERY_BY_ID[itemId];
     if (!def) continue;
+    if (coverage?.has3dScenery(def.sprite)) continue;
     const sx = scData![o]!;
     const sy = scData![o + 1]!;
     const base = scData![o + 2]!;
@@ -1999,34 +2062,36 @@ export function collectPovBillboards(
     builder.addSprite(pages, key, frameIdx, ax, ay, az);
   }
 
-  // 2. Pathway additions (lamps, benches, bins, shelters, queue TVs)
-  const paths = map.pathElements;
-  const pathCount = Math.min(map.pathCount ?? 0, paths ? paths.length / 6 : 0);
-  for (let i = 0; i < pathCount; i++) {
-    const o = i * 6;
-    const px = paths![o]!;
-    const py = paths![o + 1]!;
-    const baseHeight = paths![o + 2]!;
-    const flags = paths![o + 3]!;
-    const data = paths![o + 4]!;
-    const hasProp =
-      (flags & (PathFlag.Lamp | PathFlag.Bench | PathFlag.Bin | PathFlag.Shelter)) !== 0;
-    if (!hasProp) continue;
-    const dx = px + 0.5 - camEye.x;
-    const dz = py + 0.5 - camEye.z;
-    if (dx * dx + dz * dz > 75 * 75) continue;
+  // 2. Pathway additions (rendered in true 3D once models load; billboards only before load)
+  if (!coverage) {
+    const paths = map.pathElements;
+    const pathCount = Math.min(map.pathCount ?? 0, paths ? paths.length / 6 : 0);
+    for (let i = 0; i < pathCount; i++) {
+      const o = i * 6;
+      const px = paths![o]!;
+      const py = paths![o + 1]!;
+      const baseHeight = paths![o + 2]!;
+      const flags = paths![o + 3]!;
+      const data = paths![o + 4]!;
+      const hasProp =
+        (flags & (PathFlag.Lamp | PathFlag.Bench | PathFlag.Bin | PathFlag.Shelter)) !== 0;
+      if (!hasProp) continue;
+      const dx = px + 0.5 - camEye.x;
+      const dz = py + 0.5 - camEye.z;
+      if (dx * dx + dz * dz > 75 * 75) continue;
 
-    const key = pathAdditionSpriteName(flags, viewRot, data);
-    if (!key) continue;
-    for (const placement of pathAdditionPlacements(flags, baseHeight, data)) {
-      const ax = px + 0.5 + placement.x / TILE_UNITS;
-      const az = py + 0.5 + placement.y / TILE_UNITS;
-      const ay = placement.groundZ / TILE_UNITS;
-      builder.addSprite(pages, key, 0, ax, ay, az);
+      const key = pathAdditionSpriteName(flags, viewRot, data);
+      if (!key) continue;
+      for (const placement of pathAdditionPlacements(flags, baseHeight, data)) {
+        const ax = px + 0.5 + placement.x / TILE_UNITS;
+        const az = py + 0.5 + placement.y / TILE_UNITS;
+        const ay = placement.groundZ / TILE_UNITS;
+        builder.addSprite(pages, key, 0, ax, ay, az);
+      }
     }
   }
 
-  // 3. Flat Rides, Stalls, Facilities & Ride Entrance/Exit Huts
+  // 3. Flat Rides, Stalls, Facilities & Ride Entrance/Exit Huts (fallback only if unmapped)
   const info = snapshot.rideInfo;
   for (let i = 0; i < snapshot.rides.count; i++) {
     const o = i * RIDE_INFO_STRIDE;
@@ -2043,9 +2108,10 @@ export function collectPovBillboards(
     const style = info[o + RideInfo.StationStyle] ?? 0;
     const mazeSize = info[o + RideInfo.MazeSize] ?? 0;
 
-    if (!def.usesTrack) {
-      const isService =
-        def.category === 'stall' || def.category === 'shop' || def.category === 'facility';
+    const isService =
+      def.category === 'stall' || def.category === 'shop' || def.category === 'facility';
+
+    if (!def.usesTrack && !coverage?.has3dRide(type)) {
       if (isModularTowerRide(type)) {
         const tiles = rideFootprintTiles(def, rx, ry, dir, mazeSize);
         let cx = rx + 0.5;
@@ -2128,43 +2194,42 @@ export function collectPovBillboards(
       }
     }
 
-    // Entrance & Exit Huts
-    if (flags & RideFlag.EntrancePlaced) {
-      const ex = info[o + RideInfo.EntranceX]!;
-      const ey = info[o + RideInfo.EntranceY]!;
-      if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
-        const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
-        const key = rideHutSpriteKey(type, 'entrance', facing, viewRot, style);
-        const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
-        builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);
+    // Entrance & Exit Huts (all rendered in true 3D once models load; never on stalls/facilities)
+    if (!coverage && !isService) {
+      if (flags & RideFlag.EntrancePlaced) {
+        const ex = info[o + RideInfo.EntranceX]!;
+        const ey = info[o + RideInfo.EntranceY]!;
+        if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
+          const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
+          const key = rideHutSpriteKey(type, 'entrance', facing, viewRot, style);
+          const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
+          builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);
+        }
       }
-    }
-    if (flags & RideFlag.ExitPlaced) {
-      const ex = info[o + RideInfo.ExitX]!;
-      const ey = info[o + RideInfo.ExitY]!;
-      if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
-        const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
-        const key = rideHutSpriteKey(type, 'exit', facing, viewRot, style);
-        const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
-        builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);
+      if (flags & RideFlag.ExitPlaced) {
+        const ex = info[o + RideInfo.ExitX]!;
+        const ey = info[o + RideInfo.ExitY]!;
+        if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
+          const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
+          const key = rideHutSpriteKey(type, 'exit', facing, viewRot, style);
+          const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
+          builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);
+        }
       }
     }
   }
 
-  // 4. Zoo Animals
+  // 4. Zoo Animals (fallback only if species has no 3D mesh)
   const animals = snapshot.animals;
   for (let i = 0; i < animals.count; i++) {
     const o = i * SNAPSHOT_STRIDE;
+    const packed = animals.data[o + 3]!;
+    if (coverage?.has3dAnimal(packed)) continue;
     const p = worldToPov3D(animals.data[o]!, animals.data[o + 1]!, animals.data[o + 2]!);
     const dx = p.x - camEye.x;
     const dz = p.z - camEye.z;
     if (dx * dx + dz * dz > maxDistSq) continue;
-    const key = animalSprite(
-      animals.data[o + 3]!,
-      snapshot.tick,
-      viewRot,
-      snapshot.animalIds[i] ?? i,
-    );
+    const key = animalSprite(packed, snapshot.tick, viewRot, snapshot.animalIds[i] ?? i);
     if (!key) continue;
     const hashIdx = key.indexOf('#');
     const spriteKey = hashIdx >= 0 ? key.slice(0, hashIdx) : key;
@@ -2216,10 +2281,15 @@ export function collectPovBillboards(
  * Collects all warm glowing amber pathway lamps, themed lanterns, and open stall/station lights
  * for the Golden Hour atmospheric point-light halo pass!
  */
-export function collectPovLights(snapshot: Snapshot, map: MapData): PovLightPoint[] {
+export function collectPovLights(
+  snapshot: Snapshot,
+  map: MapData,
+  has3dModels = true,
+): PovLightPoint[] {
   const lights: PovLightPoint[] = [];
 
-  // 1. Intact pathway lamps
+  // 1. Intact pathway lamps (3D Victorian lamp globe sits at z = 0.468 physical tile units)
+  const lampHeadOffset = has3dModels ? 0.468 : LAMP_HEAD_HEIGHT * LOGICAL_PX_TO_WORLD_Y;
   const paths = map.pathElements;
   const pathCount = Math.min(map.pathCount ?? 0, paths ? paths.length / 6 : 0);
   for (let i = 0; i < pathCount; i++) {
@@ -2232,13 +2302,13 @@ export function collectPovLights(snapshot: Snapshot, map: MapData): PovLightPoin
     for (const placement of pathAdditionPlacements(flags, baseHeight)) {
       const lx = px + 0.5 + placement.x / TILE_UNITS;
       const lz = py + 0.5 + placement.y / TILE_UNITS;
-      const ly = placement.groundZ / TILE_UNITS + LAMP_HEAD_HEIGHT * LOGICAL_PX_TO_WORLD_Y;
+      const ly = placement.groundZ / TILE_UNITS + lampHeadOffset;
       lights.push({
         x: lx,
         y: ly,
         z: lz,
-        radius: 0.68,
-        strength: 0.9,
+        radius: 0.46,
+        strength: 0.78,
         phase: (lx * 1.3 + lz * 2.7) % (Math.PI * 2),
       });
     }
@@ -2254,13 +2324,15 @@ export function collectPovLights(snapshot: Snapshot, map: MapData): PovLightPoin
     if (!headHeight) continue;
     const lx = scData![o]! + 0.5;
     const lz = scData![o + 1]! + 0.5;
-    const ly = scData![o + 2]! * LEVEL_TO_Y + headHeight * LOGICAL_PX_TO_WORLD_Y;
+    const ly =
+      scData![o + 2]! * LEVEL_TO_Y +
+      (has3dModels ? headHeight / 39.19 : headHeight * LOGICAL_PX_TO_WORLD_Y);
     lights.push({
       x: lx,
       y: ly,
       z: lz,
-      radius: 1.05,
-      strength: 1.05,
+      radius: 0.72,
+      strength: 0.88,
       phase: (lx * 2.1 + lz * 1.9) % (Math.PI * 2),
     });
   }

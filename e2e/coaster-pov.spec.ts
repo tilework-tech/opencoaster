@@ -193,8 +193,13 @@ test('First-Person 3D Coaster Cam (Ride POV) renders 3D track/terrain/sky, head-
   expect(initialState.rideId).not.toBeNull();
   expect(initialState.hudVisible).toBe(true);
 
-  // Let sprites and a few 60 FPS frames settle
-  await page.waitForTimeout(600);
+  // Wait deterministically for the lazy-loaded 3D park model registry to finish loading
+  await page.evaluate(() => window.__coasterPov!.awaitModels());
+  const loadedState = await page.evaluate(() => window.__coasterPov!.getState());
+  expect(loadedState.modelsLoaded).toBe(true);
+
+  // Let a few 60 FPS frames settle
+  await page.waitForTimeout(300);
 
   // Verify non-blank, multi-color 3D perspective rendering (sky + terrain + track)
   const dayStats = await page.evaluate(() => {
@@ -260,6 +265,71 @@ test('First-Person 3D Coaster Cam (Ride POV) renders 3D track/terrain/sky, head-
   await page.evaluate(() => window.__coasterPov!.setLook(-0.65, 0.08));
   const radLookState = await page.evaluate(() => window.__coasterPov!.getState());
   expect(radLookState.yawDeg).toBeLessThan(-35);
+
+  // Verify consecutive animated frames across head-look angles (-60, -85, 0, +60 deg)
+  // render smoothly with zero bottom-left trailing-car clipping/jitter
+  const sampleBottomLeftCorner = () =>
+    page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('.coaster-pov-canvas')!;
+      const out = document.createElement('canvas');
+      out.width = 160;
+      out.height = 90;
+      const ctx = out.getContext('2d')!;
+      ctx.drawImage(c, 0, 0, 160, 90);
+      // Inspect bottom-left quadrant (x: 0..38, y: 66..90) where trailing Car #2 used to clip
+      const data = ctx.getImageData(0, 66, 38, 24).data;
+      let goldCarPixels = 0;
+      let darkSeatPixels = 0;
+      let sumR = 0;
+      let sumG = 0;
+      let sumB = 0;
+      const count = 38 * 24;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i]!;
+        const g = data[i + 1]!;
+        const b = data[i + 2]!;
+        sumR += r;
+        sumG += g;
+        sumB += b;
+        // Gold vehicle colour (#f0b324) used by Anvil Braid's trailing cars
+        if (r > 180 && g > 120 && b < 70 && r - b > 125) goldCarPixels++;
+        // Dark flat charcoal seat interior (#282e38)
+        if (r < 45 && g < 48 && b < 55) darkSeatPixels++;
+      }
+      return {
+        goldFrac: goldCarPixels / count,
+        darkFrac: darkSeatPixels / count,
+        meanR: sumR / count,
+        meanG: sumG / count,
+        meanB: sumB / count,
+      };
+    });
+
+  await page.evaluate(() => {
+    window.__coasterPov!.setLighting('day');
+    window.__coasterPov!.setHudVisible(false);
+    window.__coasterPov!.setCarOverlayVisible(true);
+  });
+  for (const yawDeg of [-60, -85, 0, 60]) {
+    await page.evaluate((y) => window.__coasterPov!.setLook({ yawDeg: y, pitchDeg: 0 }), yawDeg);
+    await page.waitForTimeout(80);
+    const f1 = await sampleBottomLeftCorner();
+    await page.waitForTimeout(80);
+    const f2 = await sampleBottomLeftCorner();
+    // Looking left (-60, -85) must have ZERO gold trailing-car or dark-seat block slicing bottom-left
+    if (yawDeg < 0) {
+      expect(f1.goldFrac).toBeLessThan(0.05);
+      expect(f2.goldFrac).toBeLessThan(0.05);
+      expect(f1.darkFrac).toBeLessThan(0.25);
+      expect(f2.darkFrac).toBeLessThan(0.25);
+    }
+    // Consecutive animated frames must transition smoothly without large corner jitter spikes
+    const lumaDiff = Math.abs(
+      0.299 * (f1.meanR - f2.meanR) + 0.587 * (f1.meanG - f2.meanG) + 0.114 * (f1.meanB - f2.meanB),
+    );
+    expect(lumaDiff).toBeLessThan(45);
+  }
+  await page.evaluate(() => window.__coasterPov!.setHudVisible(true));
 
   // Switch to Golden Hour and verify warm sunset palette shifts the scene dramatically warmer than Day!
   const sampleWarmth = () =>
