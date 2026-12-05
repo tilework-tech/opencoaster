@@ -7,7 +7,8 @@ export interface TerrainCorner {
 export interface TerrainEdgeFace {
   start: TerrainCorner;
   end: TerrainCorner;
-  bottomHeight: number;
+  bottomStart: number;
+  bottomEnd: number;
 }
 
 /** How strongly a slope's lean toward the light darkens or brightens a tile. */
@@ -176,24 +177,32 @@ export function clipTerrainTileBelowHeight(
   corners: readonly TerrainCorner[],
   waterHeight: number,
 ): TerrainCorner[] {
+  return clipTerrainTileAtHeight(corners, waterHeight, true);
+}
+
+function clipTerrainTileAtHeight(
+  corners: readonly TerrainCorner[],
+  height: number,
+  below: boolean,
+): TerrainCorner[] {
   if (corners.length < 3) return [];
   const clipped: TerrainCorner[] = [];
   let previous = corners[corners.length - 1]!;
-  let previousWet = previous.height <= waterHeight;
+  let previousInside = below ? previous.height <= height : previous.height >= height;
   for (const current of corners) {
-    const currentWet = current.height <= waterHeight;
-    if (currentWet !== previousWet) {
-      const amount = (waterHeight - previous.height) / (current.height - previous.height);
+    const currentInside = below ? current.height <= height : current.height >= height;
+    if (currentInside !== previousInside) {
+      const amount = (height - previous.height) / (current.height - previous.height);
       if (amount > 0 && amount < 1)
         clipped.push({
           x: previous.x + (current.x - previous.x) * amount,
           y: previous.y + (current.y - previous.y) * amount,
-          height: waterHeight,
+          height,
         });
     }
-    if (currentWet) clipped.push(current);
+    if (currentInside) clipped.push(current);
     previous = current;
-    previousWet = currentWet;
+    previousInside = currentInside;
   }
   return clipped;
 }
@@ -204,12 +213,31 @@ export function clipTerrainTileTrianglesBelowHeight(
   waterHeight: number,
   rotation: number,
 ): TerrainCorner[][] {
+  return clipTerrainTileTrianglesAtHeight(corners, waterHeight, rotation, true);
+}
+
+/** Dry portions of the terrain mesh that can be repainted over a sloped pond. */
+export function clipTerrainTileTrianglesAboveHeight(
+  corners: readonly TerrainCorner[],
+  waterHeight: number,
+  rotation: number,
+): TerrainCorner[][] {
+  return clipTerrainTileTrianglesAtHeight(corners, waterHeight, rotation, false);
+}
+
+function clipTerrainTileTrianglesAtHeight(
+  corners: readonly TerrainCorner[],
+  height: number,
+  rotation: number,
+  below: boolean,
+): TerrainCorner[][] {
   if (corners.length !== 4) return [];
   return terrainMeshTriangles(rotation)
     .map((triangle) =>
-      clipTerrainTileBelowHeight(
+      clipTerrainTileAtHeight(
         triangle.map((corner) => corners[corner]!),
-        waterHeight,
+        height,
+        below,
       ),
     )
     .filter((polygon) => polygon.length >= 3);
@@ -244,23 +272,22 @@ const EDGE_CORNERS: readonly (readonly [number, number])[] = [
   [0, 1],
 ];
 
-/**
- * Lowest height of the neighbouring tile's edge that meets this tile's `direction` edge, or 0
- * beyond the map border. A cliff face hangs from the tile's edge down to this height.
- */
-export function terrainNeighborEdgeBase(
+/** Neighbour edge heights in this tile's start-to-end order, with sea level at the border. */
+export function terrainNeighborEdgeHeights(
   map: ContourMap,
   x: number,
   y: number,
   direction: number,
-): number {
+): readonly [number, number] {
   const [dx, dy] = EDGE_NEIGHBOUR_BY_DIRECTION[direction]!;
   const nx = x + dx;
   const ny = y + dy;
-  if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return 0;
-  const levels = worldCornerLevels(map, nx, ny);
-  const [a, b] = EDGE_CORNERS[(direction + 2) & 3]!;
-  return Math.min(levels[a]!, levels[b]!);
+  if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return [0, 0];
+  const index = ny * map.width + nx;
+  const height = map.heights[index]!;
+  const slope = map.slope[index]!;
+  const [end, start] = EDGE_CORNERS[(direction + 2) & 3]!;
+  return [height + ((slope >> start) & 1), height + ((slope >> end) & 1)];
 }
 
 /** Whether a face on the tile's `direction` edge turns toward the viewer at this rotation. */
@@ -268,20 +295,31 @@ export function terrainEdgeFacesViewer(direction: number, rotation: number): boo
   return ((direction + rotation) & 3) < 2;
 }
 
+/** Keeps only the interval where the owning tile stands above the matching neighbour edge. */
 export function terrainEdgeFace(
   corners: readonly TerrainCorner[],
   direction: number,
-  neighborBase: number,
+  neighborHeights: readonly [number, number],
 ): TerrainEdgeFace | null {
   const edge = EDGE_CORNERS[direction];
   if (!edge) return null;
-  const [start, end] = edge.map((corner) => corners[corner]!);
-  if (start.height <= neighborBase && end.height <= neighborBase) return null;
-  return {
-    start: { ...start, height: Math.max(start.height, neighborBase) },
-    end: { ...end, height: Math.max(end.height, neighborBase) },
-    bottomHeight: neighborBase,
+  const start = corners[edge[0]]!;
+  const end = corners[edge[1]]!;
+  const [bottomStart, bottomEnd] = neighborHeights;
+  const startDrop = start.height - bottomStart;
+  const endDrop = end.height - bottomEnd;
+  if (startDrop <= 0 && endDrop <= 0) return null;
+  if (startDrop >= 0 && endDrop >= 0) return { start, end, bottomStart, bottomEnd };
+
+  const t = startDrop / (startDrop - endDrop);
+  const intersection = {
+    x: start.x + (end.x - start.x) * t,
+    y: start.y + (end.y - start.y) * t,
+    height: start.height + (end.height - start.height) * t,
   };
+  return startDrop > 0
+    ? { start, end: intersection, bottomStart, bottomEnd: intersection.height }
+    : { start: intersection, end, bottomStart: intersection.height, bottomEnd };
 }
 
 export function waterCoversTerrainTile(

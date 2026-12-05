@@ -1,4 +1,4 @@
-import type { PageFrame, PageImage, SpritePages } from './sprite-pages';
+import type { PageFrame, SpritePages } from './sprite-pages';
 import { spriteAnchorScreenShift } from './ground-anchor';
 
 export type CanvasAtlas = SpritePages;
@@ -135,6 +135,21 @@ export function drawTileTexture(
   const frame = entry?.frames[frameIndex % (entry?.frames.length || 1)];
   const image = frame && atlas.pageImage(frame.page);
   if (!entry || !frame || !image) return false;
+  drawTileFrame(ctx, image, frame, x, y, tileWidth, tileHeight, cornerLifts);
+  return true;
+}
+
+/** Draws a square frame onto the projected terrain tile. */
+export function drawTileFrame(
+  ctx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  frame: PageFrame,
+  x: number,
+  y: number,
+  tileWidth: number,
+  tileHeight: number,
+  cornerLifts?: readonly [number, number, number, number],
+): void {
   if (cornerLifts) {
     const halfWidth = tileWidth / 2;
     const halfHeight = tileHeight / 2;
@@ -165,7 +180,7 @@ export function drawTileTexture(
       ],
       [right, bottom, left],
     );
-    return true;
+    return;
   }
   ctx.save();
   ctx.transform(
@@ -189,13 +204,12 @@ export function drawTileTexture(
     frame.height,
   );
   ctx.restore();
-  return true;
 }
 
 /** Affine-maps a triangle of the atlas frame into the current Canvas2D view. */
 export function drawTextureTriangle(
   ctx: CanvasRenderingContext2D,
-  image: PageImage,
+  image: CanvasImageSource,
   frame: PageFrame,
   source: readonly [
     readonly [number, number],

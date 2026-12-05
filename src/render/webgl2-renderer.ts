@@ -26,10 +26,9 @@ import { rideColourRgb } from '../sim/rides/ride-colours';
 import {
   terrainEdgeFace,
   terrainEdgeFacesViewer,
-  terrainNeighborEdgeBase,
+  terrainNeighborEdgeHeights,
   terrainContourViewEdges,
   terrainLightFactor,
-  terrainShorelineSegments,
   terrainTileCorners,
   viewTerrainCornerHeights,
   waterIntersectsTerrainTile,
@@ -60,6 +59,7 @@ import {
   project,
   rotateDirection,
   rotateTile,
+  unrotateTile,
   worldToScreen,
 } from './projection';
 import type { Direction, MapExtent } from './projection';
@@ -104,6 +104,7 @@ import type { TrenchTile } from '../sim/track/trench';
 import type { TrenchFace } from './trench-geometry';
 import { buildTextureRuns } from './texture-runs';
 import { chunkRange, LruCache, tileChunkRange } from './ground-chunks';
+import { terrainBlendMaterial, terrainFeatherSprite } from './terrain-blend';
 import type { ChunkRange } from './ground-chunks';
 import { sortByDepth } from './painter-order';
 import { RideCellScene, isSlicedRide } from './ride-scene';
@@ -111,6 +112,8 @@ import { anchorKey, rotatedPositionSum } from './depth-key';
 import { buildObjectPickTargets, pickTopmostObject } from '../input/object-picking';
 import type { ObjectPickTarget } from '../input/object-picking';
 import type { Rotation } from './projection';
+import { GroundShadows, PATH_DEPTH_BIAS, SHADOW_RGB, SHADOW_X, SHADOW_Y } from './ground-shadows';
+import type { GroundShadowTile } from './ground-shadows';
 import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
 import type { Rgb } from './night-lighting';
 import { WebGLNightPass } from './night-pass-webgl';
@@ -183,6 +186,7 @@ const TINT_FLOAT = 23;
  * model").
  */
 export const DEPTH_PER_LEVEL = 1 / 1024;
+const TERRAIN_FEATHER_MODE = 1.25;
 /**
  * Mesh mode of a land-overlay tile. The overlay is drawn as part of the ground, before every
  * sprite and without writing depth, so anything standing on the surface wins its depth ties.
@@ -192,6 +196,7 @@ const HABITAT_HEATMAP_MODE = 2.4;
 const PASS_OPAQUE = 0;
 const PASS_TRANSLUCENT = 1;
 const PASS_GROUND_OVERLAY = 2;
+const PASS_GROUND_SHADOW = 3;
 /** Screen length, in world pixels, of a tile edge: the period base of sale-border dashes. */
 const TILE_EDGE_PIXELS = Math.hypot(TILE_W / 2, TILE_H / 2);
 /** Opacity of footpath placement previews drawn in the world. */
@@ -423,7 +428,7 @@ uniform float uZoom;
 uniform float uRotation;
 out vec2 vUv;
 out vec2 vTileUv;
-out float vMeshMode;
+flat out float vMeshMode;
 out float vGridlines;
 out float vTerrainShade;
 out float vWaterDepth;
@@ -438,7 +443,6 @@ out float vHeight;
 void main() {
   bool tileMesh = aMeshMode > 0.5 && aMeshMode < 3.5;
   bool faceMesh = aMeshMode > 3.5 && aMeshMode < 6.5;
-  bool foundationSide = aMeshMode > 5.5 && aMeshMode < 6.5;
   bool foundationCap = aMeshMode > 6.5;
   float cornerHeight = aWorld.z;
   if ((aMeshMode > 0.5 && aMeshMode < 2.5) || aMeshMode > 2.5) {
@@ -451,7 +455,7 @@ void main() {
   if (faceMesh) {
     world += aSize * aCorner.x;
     float topHeight = mix(aCornerHeights.x, aCornerHeights.y, aCorner.x);
-    float bottomHeight = foundationSide
+    float bottomHeight = aMeshMode < 4.5 || aMeshMode > 5.5
       ? mix(aCornerHeights.w, aCornerHeights.z, aCorner.x)
       : aWorld.z;
     cornerHeight = mix(topHeight, bottomHeight, aCorner.y);
@@ -519,7 +523,7 @@ const fragmentSource = `#version 300 es
 precision highp float;
 in vec2 vUv;
 in vec2 vTileUv;
-in float vMeshMode;
+flat in float vMeshMode;
 in float vGridlines;
 in float vTerrainShade;
 in float vWaterDepth;
@@ -659,6 +663,71 @@ void main() {
   outColor = vec4(0.0);
 }`;
 
+// Shadows carry the receiver's elevation in gl_Position, so opaque ground and sprites can
+// reject covered fragments before the penumbra is shaded. This pass has no atlas reads.
+const shadowVertexSource = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aCorner;
+layout(location=1) in vec3 aWorld;
+layout(location=2) in vec2 aInverseRadius;
+layout(location=3) in vec4 aCentreAndMax;
+layout(location=5) in vec4 aHeights;
+layout(location=6) in float aMinU;
+layout(location=7) in float aOpacity;
+layout(location=9) in float aMinV;
+layout(location=14) in float aHole;
+layout(location=15) in float aWater;
+uniform vec2 uViewport;
+uniform vec2 uCamera;
+uniform float uZoom;
+out vec2 vEllipse;
+out vec2 vTileUv;
+out float vHeight;
+flat out float vWater;
+flat out float vOpacity;
+flat out float vHole;
+void main() {
+  vec2 uv = aCorner;
+  float z;
+  if (aHeights.x + aHeights.z == aHeights.y + aHeights.w) {
+    uv = mix(vec2(aMinU, aMinV), aCentreAndMax.zw, aCorner);
+    z = aHeights.x + dot(uv, aHeights.yw - aHeights.xx);
+  } else {
+    z = mix(mix(aHeights.x, aHeights.y, uv.x), mix(aHeights.w, aHeights.z, uv.x), uv.y);
+  }
+  vec2 view = aWorld.xy / ${glslFloat(TILE_UNITS)} + uv;
+  vec2 screen = vec2((view.x - view.y) * ${glslFloat(TILE_W / 2)},
+                     (view.x + view.y) * ${glslFloat(TILE_H / 2)} - z * ${glslFloat(Z_PIXELS / Z_STEP)});
+  screen = (screen - uCamera) * uZoom + uViewport * 0.5;
+  vec2 delta = uv - aCentreAndMax.xy;
+  vEllipse = vec2(dot(delta, vec2(${SHADOW_X}, ${SHADOW_Y})),
+                  dot(delta, vec2(${-SHADOW_Y}, ${SHADOW_X}))) * aInverseRadius;
+  vTileUv = uv;
+  vHeight = z / ${glslFloat(Z_STEP)};
+  vWater = aWater;
+  vOpacity = aOpacity;
+  vHole = aHole;
+  float depth = clamp(0.5 - (vHeight + ${PATH_DEPTH_BIAS}) * ${glslFloat(DEPTH_PER_LEVEL)}, 0.0, 1.0);
+  gl_Position = vec4(screen.x / uViewport.x * 2.0 - 1.0,
+                     1.0 - screen.y / uViewport.y * 2.0, depth * 2.0 - 1.0, 1.0);
+}`;
+
+const shadowFragmentSource = `#version 300 es
+precision highp float;
+in vec2 vEllipse;
+in vec2 vTileUv;
+in float vHeight;
+flat in float vWater;
+flat in float vOpacity;
+flat in float vHole;
+out vec4 outColor;
+${holeSource}
+void main() {
+  float falloff = 1.0 - dot(vEllipse, vEllipse);
+  if (falloff <= 0.0 || vHeight < vWater || holeDiscard(vHole, vTileUv)) discard;
+  outColor = vec4(${SHADOW_RGB.map((channel) => channel / 255).join(', ')}, vOpacity * falloff * falloff);
+}`;
+
 const groundVertexSource = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 aCorner;
@@ -736,7 +805,12 @@ export class WebGL2Renderer implements Renderer {
     rotation: WebGLUniformLocation | null;
   } | null = null;
   private vao: WebGLVertexArrayObject | null = null;
+  private quadBuffer: WebGLBuffer | null = null;
   private instanceBuffer: WebGLBuffer | null = null;
+  private groundDepthVao: WebGLVertexArrayObject | null = null;
+  private groundDepthBuffer: WebGLBuffer | null = null;
+  private groundDepthKey = '';
+  private groundDepthCount = 0;
   private fallbackTexture: WebGLTexture | null = null;
   private readonly pageTextures = new Map<number, WebGLTexture>();
   private readonly pageHeightTextures = new Map<number, WebGLTexture>();
@@ -771,6 +845,13 @@ export class WebGL2Renderer implements Renderer {
   private translucent = new Uint8Array(INITIAL_INSTANCE_CAPACITY);
   /** Index in `runs` of the first opaque run, after the ground-overlay runs. */
   private opaqueRun = 0;
+  private shadowRun = 0;
+  private shadowProgram: WebGLProgram | null = null;
+  private shadowUniforms: {
+    viewport: WebGLUniformLocation | null;
+    camera: WebGLUniformLocation | null;
+    zoom: WebGLUniformLocation | null;
+  } | null = null;
   /** Index in `runs` of the first translucent run. */
   private translucentRun = 0;
   private readonly runs: { start: number; count: number; pages: number[] }[] = [];
@@ -819,6 +900,8 @@ export class WebGL2Renderer implements Renderer {
   private dpr = 1;
   private nightPass: WebGLNightPass | null = null;
   private readonly lampLights = new ParkLightBuffer();
+  private readonly groundShadows = new GroundShadows();
+  private readonly shadowCorners = new Float32Array(4);
   private lost = false;
   private readonly onLost = (event: Event): void => {
     event.preventDefault();
@@ -880,6 +963,7 @@ export class WebGL2Renderer implements Renderer {
 
   setMap(map: MapData): void {
     this.invalidateGroundFor(this.map, map);
+    this.groundDepthKey = '';
     this.map = map;
     this.pickCacheKey = '';
     this.pickCacheSnapshot = null;
@@ -1240,6 +1324,19 @@ export class WebGL2Renderer implements Renderer {
         this.appendReleasedBalloons(snapshot, map, camera, viewportWidth, viewportHeight);
       }
     }
+    if (snapshot && !idMode && !this.habitatHeatmap)
+      this.groundShadows.draw(
+        snapshot,
+        map,
+        camera,
+        viewportWidth,
+        viewportHeight,
+        atmosphere.light,
+        this.coasterScene,
+        (tile) => this.appendGroundShadow(tile, map, camera.rotation),
+        this.heldGuestSlot,
+        this.trenches.tiles,
+      );
     this.uploadInPainterOrder();
 
     if (idMode) gl.disable(gl.BLEND);
@@ -1308,6 +1405,22 @@ export class WebGL2Renderer implements Renderer {
       if (index === 0 && this.opaqueRun > 0) gl.depthMask(false);
       if (index === this.opaqueRun) gl.depthMask(true);
       if (index === this.translucentRun && !this.idMode) gl.depthMask(false);
+      if (
+        index >= this.shadowRun &&
+        index < this.translucentRun &&
+        this.shadowProgram &&
+        this.shadowUniforms
+      ) {
+        gl.depthMask(false);
+        gl.useProgram(this.shadowProgram);
+        gl.uniform2f(this.shadowUniforms.viewport, viewportWidth, viewportHeight);
+        gl.uniform2f(this.shadowUniforms.camera, cameraX, cameraY);
+        gl.uniform1f(this.shadowUniforms.zoom, zoom);
+        if (run.start !== this.attributeBase) this.pointInstanceAttributes(run.start);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, run.count);
+        gl.useProgram(this.program);
+        continue;
+      }
       for (let slot = 0; slot < TEXTURE_SLOTS; slot++) {
         const page = run.pages[slot];
         gl.activeTexture(gl.TEXTURE0 + slot);
@@ -1345,9 +1458,13 @@ export class WebGL2Renderer implements Renderer {
       if (this.groundFramebuffer) gl.deleteFramebuffer(this.groundFramebuffer);
       this.deleteTextures();
       if (this.instanceBuffer) gl.deleteBuffer(this.instanceBuffer);
+      if (this.groundDepthBuffer) gl.deleteBuffer(this.groundDepthBuffer);
+      if (this.quadBuffer) gl.deleteBuffer(this.quadBuffer);
       if (this.vao) gl.deleteVertexArray(this.vao);
+      if (this.groundDepthVao) gl.deleteVertexArray(this.groundDepthVao);
       if (this.program) gl.deleteProgram(this.program);
       if (this.depthProgram) gl.deleteProgram(this.depthProgram);
+      if (this.shadowProgram) gl.deleteProgram(this.shadowProgram);
     }
     this.canvas = null;
     this.gl = null;
@@ -1373,6 +1490,13 @@ export class WebGL2Renderer implements Renderer {
       throw new Error(reason);
     }
     this.program = shaderProgram;
+    const shadowProgram = this.linkProgram(shadowVertexSource, shadowFragmentSource);
+    this.shadowProgram = shadowProgram;
+    this.shadowUniforms = {
+      viewport: gl.getUniformLocation(shadowProgram, 'uViewport'),
+      camera: gl.getUniformLocation(shadowProgram, 'uCamera'),
+      zoom: gl.getUniformLocation(shadowProgram, 'uZoom'),
+    };
     const depthProgram = this.linkProgram(vertexSource, depthFragmentSource);
     this.depthProgram = depthProgram;
     this.depthUniforms = {
@@ -1404,19 +1528,34 @@ export class WebGL2Renderer implements Renderer {
 
     this.vao = gl.createVertexArray();
     this.instanceBuffer = gl.createBuffer();
-    if (!this.vao || !this.instanceBuffer) throw new Error('Could not allocate sprite buffers');
-    gl.bindVertexArray(this.vao);
-    const quad = gl.createBuffer();
-    if (!quad) throw new Error('Could not allocate quad buffer');
-    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    this.groundDepthVao = gl.createVertexArray();
+    this.groundDepthBuffer = gl.createBuffer();
+    this.quadBuffer = gl.createBuffer();
+    if (
+      !this.vao ||
+      !this.instanceBuffer ||
+      !this.groundDepthVao ||
+      !this.groundDepthBuffer ||
+      !this.quadBuffer
+    )
+      throw new Error('Could not allocate sprite and ground depth buffers');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    for (const [vao, buffer] of [
+      [this.vao, this.instanceBuffer],
+      [this.groundDepthVao, this.groundDepthBuffer],
+    ] as const) {
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      this.pointInstanceAttributes(0, buffer);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
     this.bufferCapacity = this.depths.length;
-    this.attributeBase = 0;
-    this.pointInstanceAttributes(0);
+    this.groundDepthKey = '';
+    this.groundDepthCount = 0;
     const fallbackAtlas = document.createElement('canvas');
     fallbackAtlas.width = FALLBACK_WIDTH;
     fallbackAtlas.height = FALLBACK_HEIGHT;
@@ -1432,10 +1571,10 @@ export class WebGL2Renderer implements Renderer {
   }
 
   /** Points the per-instance attributes at the instance `base` entries into the buffer. */
-  private pointInstanceAttributes(base: number): void {
+  private pointInstanceAttributes(base: number, buffer = this.instanceBuffer): void {
     const gl = this.gl;
     if (!gl) return;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     const layout = [
       [1, 3, 0],
       [2, 2, 3],
@@ -1465,7 +1604,7 @@ export class WebGL2Renderer implements Renderer {
       );
       gl.vertexAttribDivisor(location, 1);
     }
-    this.attributeBase = base;
+    if (buffer === this.instanceBuffer) this.attributeBase = base;
   }
 
   private deleteTextures(): void {
@@ -1953,14 +2092,51 @@ export class WebGL2Renderer implements Renderer {
     viewportHeight: number,
   ): void {
     const gl = this.gl;
-    if (!gl) return;
-    const index = (this.groundIndex ??= this.buildGroundIndex(map, camera.rotation));
+    const uniforms = this.depthUniforms;
+    if (!gl || !this.depthProgram || !uniforms || !this.groundDepthVao || !this.groundDepthBuffer)
+      return;
+    const range = this.visibleChunkRange(camera, viewportWidth, viewportHeight);
+    const key = `${camera.rotation}:${this.trenches.signature}:${range.x0}:${range.y0}:${range.x1}:${range.y1}`;
+    if (key !== this.groundDepthKey) {
+      this.buildGroundDepth(map, camera.rotation, range);
+      this.groundDepthKey = key;
+      this.groundDepthCount = this.count;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.groundDepthBuffer);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        this.instanceData.subarray(0, this.count * INSTANCE_FLOATS),
+        gl.DYNAMIC_DRAW,
+      );
+      this.count = 0;
+    }
+    if (this.groundDepthCount === 0) return;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.colorMask(false, false, false, false);
+    // Ground loses an exact tie with whatever rests on it, as in the oracle and Canvas2D, where
+    // ground is composited first and a later surface wins an equal height.
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1, 1);
+    gl.useProgram(this.depthProgram);
+    gl.bindVertexArray(this.groundDepthVao);
+    gl.uniform2f(uniforms.viewport, viewportWidth, viewportHeight);
+    gl.uniform2f(uniforms.mapSize, map.width, map.height);
+    gl.uniform2f(uniforms.camera, camera.x, camera.y);
+    gl.uniform1f(uniforms.zoom, camera.zoom);
+    gl.uniform1f(uniforms.rotation, camera.rotation);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.groundDepthCount);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.colorMask(true, true, true, true);
+  }
+
+  /** Rebuilds the GPU depth meshes when the map, rotation, visible chunks or trenches change. */
+  private buildGroundDepth(map: MapData, rotation: Rotation, range: ChunkRange): void {
+    const index = (this.groundIndex ??= this.buildGroundIndex(map, rotation));
     if (this.groundStamps.length !== map.width * map.height) {
       this.groundStamps = new Uint32Array(map.width * map.height);
       this.groundStamp = 0;
     }
     const stamp = ++this.groundStamp;
-    const range = this.visibleChunkRange(camera, viewportWidth, viewportHeight);
     this.count = 0;
     for (let cy = range.y0; cy <= range.y1; cy++)
       for (let cx = range.x0; cx <= range.x1; cx++) {
@@ -1972,37 +2148,9 @@ export class WebGL2Renderer implements Renderer {
           const tile = index.tiles[i];
           if (this.groundStamps[tile] === stamp) continue;
           this.groundStamps[tile] = stamp;
-          this.appendGroundTile(map, tile, camera.rotation, true);
+          this.appendGroundTile(map, tile, rotation, true);
         }
       }
-    const uniforms = this.depthUniforms;
-    if (!this.depthProgram || !uniforms || !this.vao || !this.instanceBuffer) return;
-    // Depth does not depend on draw order, so the instances go up as appended.
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
-    if (this.depths.length > this.bufferCapacity) {
-      gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
-      this.bufferCapacity = this.depths.length;
-    }
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, this.count * INSTANCE_FLOATS);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    gl.colorMask(false, false, false, false);
-    // Ground loses an exact tie with whatever rests on it, as in the oracle and Canvas2D, where
-    // ground is composited first and a later surface wins an equal height.
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1, 1);
-    gl.useProgram(this.depthProgram);
-    gl.bindVertexArray(this.vao);
-    gl.uniform2f(uniforms.viewport, viewportWidth, viewportHeight);
-    gl.uniform2f(uniforms.mapSize, map.width, map.height);
-    gl.uniform2f(uniforms.camera, camera.x, camera.y);
-    gl.uniform1f(uniforms.zoom, camera.zoom);
-    gl.uniform1f(uniforms.rotation, camera.rotation);
-    if (this.attributeBase !== 0) this.pointInstanceAttributes(0);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    gl.colorMask(true, true, true, true);
-    this.count = 0;
   }
 
   private buildTileLists(map: MapData, rotation: Rotation): TileLists {
@@ -2087,31 +2235,6 @@ export class WebGL2Renderer implements Renderer {
         3,
         corners,
       );
-      const appearance = terrainTileAppearance(map, index);
-      const waterHeight = level - WATER_BANK.surfaceInset / 64;
-      const tileCorners = terrainTileCorners(x, y, height, mask);
-      for (const [start, end] of terrainShorelineSegments(
-        tileCorners,
-        waterHeight,
-        camera.rotation,
-      ))
-        this.append(
-          start.x * TILE_UNITS,
-          start.y * TILE_UNITS,
-          waterHeight * 64,
-          (end.x - start.x) * TILE_UNITS,
-          (end.y - start.y) * TILE_UNITS,
-          terrainTileCliffSprite(appearance, 0),
-          anchorKey(
-            map,
-            camera.rotation,
-            (x + 0.5) * TILE_UNITS,
-            (y + 0.5) * TILE_UNITS,
-            level * Z_STEP,
-          ),
-          5,
-          [level * 64, level * 64, level * 64, level * 64],
-        );
     }
   }
 
@@ -2294,30 +2417,54 @@ export class WebGL2Renderer implements Renderer {
         1,
         trench ? 1 + ((trench.axis + rotation) & 1) : 0,
       );
-    } else
+    } else {
+      const depth = 2 * (rx + ry) - height;
+      const shade = terrainLightFactor(corners);
+      const contours = this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0;
       this.append(
         rx * TILE_UNITS,
         ry * TILE_UNITS,
-        height * 64,
+        height * Z_STEP,
         TILE_W,
         TILE_H,
         terrainSurfaceSpriteName(terrainSurface),
-        2 * (rx + ry) - height,
+        depth,
         1,
         corners,
-        terrainLightFactor(corners),
-        this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0,
+        shade,
+        contours,
       );
+      for (let edge = 0; edge < 4; edge++) {
+        const blend = terrainBlendMaterial(map, x, y, edge, terrainSurface);
+        if (!blend) continue;
+        this.append(
+          rx * TILE_UNITS,
+          ry * TILE_UNITS,
+          height * Z_STEP,
+          TILE_W,
+          TILE_H,
+          terrainFeatherSprite(blend, (edge + rotation) & 3),
+          depth + 0.125,
+          TERRAIN_FEATHER_MODE,
+          corners,
+          shade,
+          contours,
+        );
+      }
+    }
     const tileCorners = terrainTileCorners(x, y, height, mask);
     for (let direction = 0; direction < 4; direction++) {
       if (!terrainEdgeFacesViewer(direction, rotation)) continue;
-      const neighborBase = terrainNeighborEdgeBase(map, x, y, direction);
-      const face = terrainEdgeFace(tileCorners, direction, neighborBase);
+      const neighborHeights = terrainNeighborEdgeHeights(map, x, y, direction);
+      const face = terrainEdgeFace(tileCorners, direction, neighborHeights);
       if (!face) continue;
-      const top = Math.max(face.start.height, face.end.height);
-      const bottom = face.bottomHeight;
-      if (top <= bottom) continue;
-      const cliffCorners = [face.start.height * 64, face.end.height * 64, bottom * 64, bottom * 64];
+      const bottom = Math.min(face.bottomStart, face.bottomEnd);
+      const cliffCorners = [
+        face.start.height * Z_STEP,
+        face.end.height * Z_STEP,
+        face.bottomEnd * Z_STEP,
+        face.bottomStart * Z_STEP,
+      ];
       if (meshesOnly)
         this.appendDepthInstance(
           face.start.x * TILE_UNITS,
@@ -3507,6 +3654,7 @@ export class WebGL2Renderer implements Renderer {
     let u1: number;
     let v1: number;
     if (frame && !this.pageTextures.has(frame.page)) frame = undefined;
+    if (!frame && meshMode === TERRAIN_FEATHER_MODE) return;
     let page = -1;
     if (frame) {
       page = frame.page;
@@ -3601,7 +3749,7 @@ export class WebGL2Renderer implements Renderer {
     const groundOverlay = meshMode === LAND_OVERLAY_MODE || meshMode === HABITAT_HEATMAP_MODE;
     this.instanceData[offset + 14] = groundOverlay
       ? contourEdges
-      : meshMode === 1 && this.gridlinesActive
+      : (meshMode === 1 || meshMode === TERRAIN_FEATHER_MODE) && this.gridlinesActive
         ? 1 + contourEdges
         : 0;
     this.instanceData[offset + 15] = terrainShade;
@@ -3632,6 +3780,36 @@ export class WebGL2Renderer implements Renderer {
     this.count++;
   }
 
+  private appendGroundShadow(tile: GroundShadowTile, map: MapData, rotation: Rotation): void {
+    const { x, y, base, slope, major, minor } = tile;
+    const [wx, wy] = unrotateTile(x, y, map.width, map.height, rotation);
+    const trench = this.trenches.tiles.get(wy * map.width + wx);
+    for (let i = 0; i < 4; i++) this.shadowCorners[i] = (base + ((slope >> i) & 1)) * Z_STEP;
+    this.appendDepthInstance(
+      x * TILE_UNITS,
+      y * TILE_UNITS,
+      base * Z_STEP,
+      1 / major,
+      1 / minor,
+      this.shadowCorners,
+      1,
+      trench ? 1 + ((trench.axis + rotation) & 1) : 0,
+    );
+    const index = this.count - 1;
+    const offset = index * INSTANCE_FLOATS;
+    this.instanceData[offset + 5] = tile.u;
+    this.instanceData[offset + 6] = tile.v;
+    this.instanceData[offset + 7] = Math.min(tile.spanU, tile.u + tile.reachU);
+    this.instanceData[offset + 8] = Math.min(tile.spanV, tile.v + tile.reachV);
+    this.instanceData[offset + 14] = Math.max(0, tile.u - tile.reachU);
+    this.instanceData[offset + 15] = tile.alpha;
+    this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = Math.max(0, tile.v - tile.reachV);
+    this.instanceData[offset + TINT_FLOAT] = tile.water;
+    this.depths[index] = 0;
+    this.pageIds[index] = -1;
+    this.translucent[index] = PASS_GROUND_SHADOW;
+  }
+
   /** Adds terrain geometry for the depth pass without resolving atlas and painter-order data. */
   private appendDepthInstance(
     x: number,
@@ -3639,7 +3817,7 @@ export class WebGL2Renderer implements Renderer {
     z: number,
     width: number,
     height: number,
-    corners: readonly number[],
+    corners: ArrayLike<number>,
     meshMode: number,
     hole = 0,
   ): void {
@@ -3709,19 +3887,22 @@ export class WebGL2Renderer implements Renderer {
     const buffer = this.instanceBuffer;
     if (!gl || !buffer) return;
     sortByDepth(this.depths, this.count, this.order);
-    // Ground overlay first, then opaque instances, then the translucent pass, each keeping its
-    // back-to-front order.
+    // Ground overlays, opaque sprites, shadows, then translucent surfaces. Rows in each pass
+    // keep their back-to-front order.
     const partition = this.partition;
     let next = 0;
-    for (const pass of [PASS_GROUND_OVERLAY, PASS_OPAQUE, PASS_TRANSLUCENT])
+    for (const pass of [PASS_GROUND_OVERLAY, PASS_OPAQUE, PASS_GROUND_SHADOW, PASS_TRANSLUCENT])
       for (let i = 0; i < this.count; i++)
         if (this.translucent[this.order[i]] === pass) partition[next++] = this.order[i];
     let underlay = 0;
     let opaque = 0;
+    let shadow = 0;
     for (let i = 0; i < this.count; i++)
       if (this.translucent[i] === PASS_GROUND_OVERLAY) underlay++;
       else if (this.translucent[i] === PASS_OPAQUE) opaque++;
+      else if (this.translucent[i] === PASS_GROUND_SHADOW) shadow++;
     opaque += underlay;
+    shadow += opaque;
     this.partition = this.order;
     this.order = partition;
     for (let i = 0; i < this.count; i++) {
@@ -3735,7 +3916,8 @@ export class WebGL2Renderer implements Renderer {
     const sections = [
       { from: 0, to: underlay },
       { from: underlay, to: opaque },
-      { from: opaque, to: this.count },
+      { from: opaque, to: shadow },
+      { from: shadow, to: this.count },
     ];
     this.runs.length = 0;
     const runStarts: number[] = [];
@@ -3747,7 +3929,8 @@ export class WebGL2Renderer implements Renderer {
         this.orderedData[i * INSTANCE_FLOATS + SLOT_FLOAT] = built.slots[i - from];
     }
     this.opaqueRun = runStarts[1];
-    this.translucentRun = runStarts[2];
+    this.shadowRun = runStarts[2];
+    this.translucentRun = runStarts[3];
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     if (this.depths.length > this.bufferCapacity) {
       gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
