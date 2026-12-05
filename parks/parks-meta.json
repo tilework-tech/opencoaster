@@ -1,0 +1,35 @@
+{
+  "safari": {
+    "woodieId": 0,
+    "looperId": 1,
+    "trainId": 2,
+    "exhibitIds": [
+      2,
+      4,
+      5,
+      7,
+      8,
+      10,
+      11,
+      13
+    ],
+    "guestCount": 1356,
+    "animalCount": 55,
+    "openRides": 30,
+    "vehicleCount": 6
+  },
+  "tropical": {
+    "corkscrewId": 7,
+    "invertedId": 8,
+    "reefLooperId": 9,
+    "logFlumeId": 0,
+    "rapidsId": 1,
+    "splashId": 2,
+    "dinghyId": 3,
+    "sailboatsId": 4,
+    "pedalBoatsId": 5,
+    "guestCount": 1447,
+    "openRides": 39,
+    "vehicleCount": 26
+  }
+}
