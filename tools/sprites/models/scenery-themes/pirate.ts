@@ -152,10 +152,7 @@ function broadside(): Mesh {
     12,
   );
   return [
-    ...rotateY(barrel, 1.36, 0, 0).map(({ v, material }) => ({
-      material,
-      v: v.map(([x, y, z]) => [x - 0.19, y - 0.06, z + 0.32]) as unknown as typeof v,
-    })),
+    ...translateMesh(rotateY(barrel, 1.36, 0, 0), -0.19, -0.06, 0.32),
     ...ellipsoid([0.304, -0.06, 0.421], [0.024, 0.077, 0.075], tar),
     ...[-0.22, 0.08].flatMap((y) => [
       ...box([-0.27, y - 0.058, 0.1], [0.19, y + 0.058, 0.27], oak),

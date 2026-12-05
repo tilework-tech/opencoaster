@@ -1,4 +1,4 @@
-import { beam, box, cylinder, loft, polygon, quad, rotateX } from '../../mesh';
+import { beam, box, cylinder, loft, polygon, quad, rotateX, translateMesh } from '../../mesh';
 import type { Mesh, Vec3 } from '../../mesh';
 import { edge, ellipsoid, glow, line, paint, turn } from './landmark-mesh';
 
@@ -157,10 +157,7 @@ function saloon(): Mesh {
       ...beam([x - 0.156, 0.981, 1.791], [x + 0.156, 0.981, 1.791], 0.034, pine),
       ...box([x - 0.229, 0.924, 1.52], [x + 0.229, 1.004, 1.583], pine),
     ]),
-    ...porchRoof(1.437, 0.924, 1.156).map(({ v, material }) => ({
-      material,
-      v: v.map(([x, y, z]) => [x + 1, y, z]) as unknown as typeof v,
-    })),
+    ...translateMesh(porchRoof(1.437, 0.924, 1.156), 1, 0, 0),
     ...box([0.635, 0.902, 0.12], [1.365, 0.944, 1.081], dark),
     ...[0.669, 1.035].flatMap((x) => [
       ...box([x, 0.945, 0.375], [x + 0.298, 0.98, 0.816], oak),

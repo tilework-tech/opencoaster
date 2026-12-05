@@ -1,5 +1,5 @@
-import { beam, box, cylinder, loft, polygon, quad, rotateX } from '../../mesh';
-import type { Mesh, Vec3 } from '../../mesh';
+import { beam, box, cylinder, loft, polygon, quad, rotateX, translateMesh } from '../../mesh';
+import type { Material, Mesh, Vec3 } from '../../mesh';
 import { edge, ellipsoid, glow, line, paint, square, turn } from './landmark-mesh';
 
 const red = paint('red', 1);
@@ -417,25 +417,27 @@ function gongStand(): Mesh {
       0.074,
       red,
     ),
-    ...rotateX(
-      turn(
+    ...translateMesh(
+      rotateX(
+        turn(
+          0,
+          0,
+          [
+            [0, 0.28, bronze],
+            [0.048, 0.283, brass],
+            [0.062, 0.263, bronze],
+            [0.082, 0.079, brass],
+          ],
+          20,
+        ),
+        -Math.PI / 2,
         0,
         0,
-        [
-          [0, 0.28, bronze],
-          [0.048, 0.283, brass],
-          [0.062, 0.263, bronze],
-          [0.082, 0.079, brass],
-        ],
-        20,
       ),
-      -Math.PI / 2,
       0,
       0,
-    ).map(({ v, material }) => ({
-      material,
-      v: v.map(([x, y, z]) => [x, y, z + 0.727]) as unknown as typeof v,
-    })),
+      0.727,
+    ),
     ...[-0.124, 0.124].flatMap((x) => beam([x, 0.02, 1.156], [x, 0.056, 0.974], 0.026, brass)),
     ...beam([0.38, 0.213, 0.11], [0.22, 0.271, 0.785], 0.038, wood),
     ...ellipsoid([0.213, 0.275, 0.808], [0.049, 0.045, 0.062], red, 8),
