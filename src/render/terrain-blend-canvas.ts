@@ -6,7 +6,7 @@ import { terrainBlendMaterial, terrainFeatherSprite } from './terrain-blend';
 import { terrainSurfaceSpriteName } from './world-art';
 
 interface BlendedTerrain {
-  image: HTMLCanvasElement;
+  image: CanvasImageSource;
   frame: PageFrame;
 }
 
@@ -51,10 +51,12 @@ export class CanvasTerrainBlend {
 
     const base = atlas.resolve(names[0]!)?.frames[0];
     if (!base) return null;
-    const image = document.createElement('canvas');
-    image.width = base.width;
-    image.height = base.height;
-    const ctx = image.getContext('2d');
+    const offscreen =
+      typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(base.width, base.height) : null;
+    const canvas = offscreen ?? document.createElement('canvas');
+    canvas.width = base.width;
+    canvas.height = base.height;
+    const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
     if (!ctx) return null;
     for (const name of names) {
       const frame = atlas.resolve(name)?.frames[0];
@@ -68,16 +70,21 @@ export class CanvasTerrainBlend {
         frame.height,
         0,
         0,
-        image.width,
-        image.height,
+        canvas.width,
+        canvas.height,
       );
     }
     const texture = {
-      image,
-      frame: { page: -1, x: 0, y: 0, width: image.width, height: image.height },
+      image: offscreen?.transferToImageBitmap() ?? canvas,
+      frame: { page: -1, x: 0, y: 0, width: canvas.width, height: canvas.height },
     };
-    if (this.textures.size >= TEXTURE_LIMIT)
-      this.textures.delete(this.textures.keys().next().value!);
+    if (this.textures.size >= TEXTURE_LIMIT) {
+      const oldest = this.textures.keys().next().value!;
+      const previous = this.textures.get(oldest);
+      this.textures.delete(oldest);
+      if (typeof ImageBitmap === 'function' && previous?.image instanceof ImageBitmap)
+        previous.image.close();
+    }
     this.textures.set(key, texture);
     return texture;
   }
