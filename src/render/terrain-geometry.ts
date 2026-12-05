@@ -177,24 +177,32 @@ export function clipTerrainTileBelowHeight(
   corners: readonly TerrainCorner[],
   waterHeight: number,
 ): TerrainCorner[] {
+  return clipTerrainTileAtHeight(corners, waterHeight, true);
+}
+
+function clipTerrainTileAtHeight(
+  corners: readonly TerrainCorner[],
+  height: number,
+  below: boolean,
+): TerrainCorner[] {
   if (corners.length < 3) return [];
   const clipped: TerrainCorner[] = [];
   let previous = corners[corners.length - 1]!;
-  let previousWet = previous.height <= waterHeight;
+  let previousInside = below ? previous.height <= height : previous.height >= height;
   for (const current of corners) {
-    const currentWet = current.height <= waterHeight;
-    if (currentWet !== previousWet) {
-      const amount = (waterHeight - previous.height) / (current.height - previous.height);
+    const currentInside = below ? current.height <= height : current.height >= height;
+    if (currentInside !== previousInside) {
+      const amount = (height - previous.height) / (current.height - previous.height);
       if (amount > 0 && amount < 1)
         clipped.push({
           x: previous.x + (current.x - previous.x) * amount,
           y: previous.y + (current.y - previous.y) * amount,
-          height: waterHeight,
+          height,
         });
     }
-    if (currentWet) clipped.push(current);
+    if (currentInside) clipped.push(current);
     previous = current;
-    previousWet = currentWet;
+    previousInside = currentInside;
   }
   return clipped;
 }
@@ -205,12 +213,31 @@ export function clipTerrainTileTrianglesBelowHeight(
   waterHeight: number,
   rotation: number,
 ): TerrainCorner[][] {
+  return clipTerrainTileTrianglesAtHeight(corners, waterHeight, rotation, true);
+}
+
+/** Dry portions of the terrain mesh that can be repainted over a sloped pond. */
+export function clipTerrainTileTrianglesAboveHeight(
+  corners: readonly TerrainCorner[],
+  waterHeight: number,
+  rotation: number,
+): TerrainCorner[][] {
+  return clipTerrainTileTrianglesAtHeight(corners, waterHeight, rotation, false);
+}
+
+function clipTerrainTileTrianglesAtHeight(
+  corners: readonly TerrainCorner[],
+  height: number,
+  rotation: number,
+  below: boolean,
+): TerrainCorner[][] {
   if (corners.length !== 4) return [];
   return terrainMeshTriangles(rotation)
     .map((triangle) =>
-      clipTerrainTileBelowHeight(
+      clipTerrainTileAtHeight(
         triangle.map((corner) => corners[corner]!),
-        waterHeight,
+        height,
+        below,
       ),
     )
     .filter((polygon) => polygon.length >= 3);

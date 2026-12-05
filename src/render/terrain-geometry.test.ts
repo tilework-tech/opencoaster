@@ -3,6 +3,7 @@ import {
   terrainEdgeFacesViewer,
   terrainNeighborEdgeHeights,
   clipTerrainTileBelowHeight,
+  clipTerrainTileTrianglesAboveHeight,
   clipTerrainTileTrianglesBelowHeight,
   terrainEdgeFace,
   terrainContourEdges,
@@ -114,6 +115,19 @@ describe('terrain tile geometry', () => {
     expect(wetArea(1)).toBeCloseTo(0.25);
     expect(wetArea(2)).toBeCloseTo(0.75);
     expect(wetArea(3)).toBeCloseTo(0.25);
+  });
+
+  it('repaints only the dry part of a raised sloped pond bank', () => {
+    const corners = terrainTileCorners(0, 0, 2, 0b0101);
+    for (const rotation of [0, 1, 2, 3]) {
+      const dry = clipTerrainTileTrianglesAboveHeight(corners, 2.5, rotation);
+      const wet = clipTerrainTileTrianglesBelowHeight(corners, 2.5, rotation);
+      expect(dry.flat().every((point) => point.height >= 2.5)).toBe(true);
+      expect([...dry, ...wet].reduce((sum, polygon) => sum + polygonArea(polygon), 0)).toBeCloseTo(
+        1,
+      );
+    }
+    expect(clipTerrainTileTrianglesAboveHeight(corners, 3.5, 0)).toEqual([]);
   });
 
   it('gives adjacent shoreline tiles identical intersections on their shared edge', () => {

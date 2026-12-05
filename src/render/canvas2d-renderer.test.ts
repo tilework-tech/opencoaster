@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PATH_ADDITION_BROKEN, PathFlag, PathStyle } from '../sim/map/tile-map';
+import { LandMaterial, terrainMaterial } from '../sim/map/styles';
 import { SceneryItem, isWallScenery } from '../sim/map/scenery';
 import { SCENERY_CATALOG } from '../sim/map/scenery';
 import { SceneryResult } from '../sim/map/scenery';
@@ -431,11 +432,12 @@ describe('Canvas2D fallback map art', () => {
       });
 
       const tree = context.operations.indexOf('image:1');
-      const occluder = context.operations.lastIndexOf('fill:#5aa24a', tree);
+      const terrainFill = `fill:${terrainMaterial(LandMaterial.Grass).color}`;
+      const occluder = context.operations.lastIndexOf(terrainFill, tree);
       expect(tree, `tree drawn at rotation ${rotation}`).toBeGreaterThanOrEqual(0);
       expect(occluder, `occluder before tree at rotation ${rotation}`).toBeGreaterThanOrEqual(0);
       expect(
-        context.operations.slice(tree).filter((op) => op === 'fill:#5aa24a'),
+        context.operations.slice(tree).filter((op) => op === terrainFill),
         `no terrain redraw over the tree at rotation ${rotation}`,
       ).toEqual([]);
     }

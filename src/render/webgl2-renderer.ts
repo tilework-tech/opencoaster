@@ -461,7 +461,7 @@ uniform float uZoom;
 uniform float uRotation;
 out vec2 vUv;
 out vec2 vTileUv;
-out float vMeshMode;
+flat out float vMeshMode;
 out float vGridlines;
 out float vTerrainShade;
 out float vWaterDepth;
@@ -569,7 +569,7 @@ const fragmentSource = `#version 300 es
 precision highp float;
 in vec2 vUv;
 in vec2 vTileUv;
-in float vMeshMode;
+flat in float vMeshMode;
 in float vGridlines;
 in float vTerrainShade;
 in float vWaterDepth;
