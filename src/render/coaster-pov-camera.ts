@@ -45,11 +45,15 @@ export interface PovTrackSpline {
   vehicleColourIndex: number;
   /** Rail vertical offset above car centerline in 3D tile units (positive for suspended coasters). */
   railRiseTiles: number;
+  /** Base vertical deck clearance (in 3D tile units) above the tile datum so ground-level tracks clear terrain. */
+  deckOffsetTiles: number;
   closed: boolean;
   count: number;
   totalLength: number;
-  /** Interleaved xyz positions in Y-up tile units, length = count * 3. */
+  /** Interleaved xyz positions in Y-up tile units (including per-sample vertical deck/bank clearance), length = count * 3. */
   pos: Float32Array;
+  /** Per-sample vertical clearance lift (in 3D tile units) applied to `pos[i*3 + 1]` above raw sim datum, length = count. */
+  liftY: Float32Array;
   /** Interleaved unit forward tangents, length = count * 3. */
   forward: Float32Array;
   /** Interleaved unit up vectors (gimbal-lock-free), length = count * 3. */
@@ -368,6 +372,75 @@ export function povTrackStyle(type: RideType): PovTrackStyle {
   return 'steel';
 }
 
+/**
+ * Base vertical clearance (in Y-up 3D tile units) above the tile datum so that
+ * ground-level track structures (central spine, crossties, timber beams, water troughs,
+ * asphalt roadbed, station platforms, and hanging suspended cars) sit cleanly ON TOP of
+ * terrain at ground level without sinking into or Z-fighting with grass.
+ *
+ * Because 1 land level = 0.25 tile units and roofed underground tunnels sit at least
+ * 1 land level below terrain, these offsets stay strictly below 1 land level so genuine
+ * underground tunnels remain below ground while keeping tracks, trains, cockpit, and
+ * rider eye 100% locked to the same vertical elevation.
+ */
+export function povTrackDeckOffset(style: PovTrackStyle): number {
+  switch (style) {
+    case 'road':
+      return 0.04;
+    case 'water':
+    case 'trough':
+      return 0.105;
+    case 'wood':
+      return 0.115;
+    case 'single-rail':
+      return 0.105;
+    case 'suspended':
+      return 0.19;
+    case 'steel':
+    case 'junior':
+    case 'transport':
+    default:
+      return 0.125;
+  }
+}
+
+/**
+ * Smooth extra vertical clearance for upright banked turns (`upY > 0`) so the lowered
+ * inner rail, crosstie, timber beam, trough wall, or car underside stays strictly above
+ * ground-level terrain even on 60° banked curves, while smoothly returning to 0 on flat
+ * track, vertical climbs/drops, and inverted loop/corkscrew segments.
+ */
+export function povTrackBankLift(style: PovTrackStyle, rightY: number, upY: number): number {
+  let scale: number;
+  switch (style) {
+    case 'road':
+      return 0;
+    case 'water':
+    case 'trough':
+      scale = 0.22;
+      break;
+    case 'wood':
+      scale = 0.17;
+      break;
+    case 'single-rail':
+    case 'suspended':
+      scale = 0.08;
+      break;
+    case 'steel':
+    case 'junior':
+    case 'transport':
+    default:
+      scale = 0.1;
+      break;
+  }
+  const t = Math.max(0, Math.min(1, upY * 2));
+  if (t <= 0) return 0;
+  const upright = t * t * (3 - 2 * t);
+  const k = 0.12;
+  const smoothSin = Math.sqrt(rightY * rightY + k * k) - k;
+  return scale * smoothSin * upright;
+}
+
 interface RawTrackSamples {
   rideId: number;
   rideType: RideType;
@@ -393,12 +466,13 @@ interface RawTrackSamples {
  */
 export function buildPovSplineFromRawSamples(raw: RawTrackSamples): PovTrackSpline {
   const n = raw.count;
-  const pos = raw.pos;
+  const pos = new Float32Array(raw.pos);
   const forward = new Float32Array(n * 3);
   const up = new Float32Array(n * 3);
   const right = new Float32Array(n * 3);
   const quat = new Float32Array(n * 4);
   const s = new Float32Array(n);
+  const liftY = new Float32Array(n);
   const vertCurvature = new Float32Array(n);
   const latCurvature = new Float32Array(n);
 
@@ -648,19 +722,30 @@ export function buildPovSplineFromRawSamples(raw: RawTrackSamples): PovTrackSpli
   // Silence unused warning if worldUp only conceptually referenced
   void worldUp;
 
+  const style = povTrackStyle(raw.rideType);
+  const deckOffsetTiles = povTrackDeckOffset(style);
+  for (let i = 0; i < n; i++) {
+    const o = i * 3;
+    const lift = deckOffsetTiles + povTrackBankLift(style, right[o + 1]!, up[o + 1]!);
+    liftY[i] = lift;
+    pos[o + 1] = pos[o + 1]! + lift;
+  }
+
   const art = trackArtByRide.get(raw.rideType);
   return {
     rideId: raw.rideId,
     rideType: raw.rideType,
     rideName: raw.rideName,
-    style: povTrackStyle(raw.rideType),
+    style,
     trackColourIndex: raw.trackColourIndex,
     vehicleColourIndex: raw.vehicleColourIndex,
     railRiseTiles: (art?.railRise ?? 0) / TILE_UNITS,
+    deckOffsetTiles,
     closed: raw.closed,
     count: n,
     totalLength: s[n - 1] ?? 0,
     pos,
+    liftY,
     forward,
     up,
     right,
@@ -1179,7 +1264,10 @@ export function samplePovSpline(
     rollDeg = Math.atan2(dot3(up, rH), dot3(up, uH)) * RAD_TO_DEG;
   }
 
-  const heightLevels = (position.y * TILE_UNITS) / Z_STEP;
+  const lift =
+    (spline.liftY[index] ?? 0) +
+    ((spline.liftY[index + 1] ?? spline.liftY[index] ?? 0) - (spline.liftY[index] ?? 0)) * t;
+  const heightLevels = ((position.y - lift) * TILE_UNITS) / Z_STEP;
   const heightM = Math.max(0, heightLevels * METERS_PER_LEVEL);
 
   return {
@@ -1225,10 +1313,12 @@ export function projectPointOntoSpline(
     const a = i * 3;
     const b = (i + 1) * 3;
     const ax = spline.pos[a]!;
-    const ay = spline.pos[a + 1]!;
+    // Compare against the raw unlifted simulation datum so raw snapshot car positions
+    // project accurately onto stacked crossings, helices, and loops.
+    const ay = spline.pos[a + 1]! - (spline.liftY[i] ?? 0);
     const az = spline.pos[a + 2]!;
     const dx = spline.pos[b]! - ax;
-    const dy = spline.pos[b + 1]! - ay;
+    const dy = spline.pos[b + 1]! - (spline.liftY[i + 1] ?? 0) - ay;
     const dz = spline.pos[b + 2]! - az;
     const lenSq = dx * dx + dy * dy + dz * dz;
     let t = 0;
