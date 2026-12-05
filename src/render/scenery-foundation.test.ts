@@ -65,6 +65,31 @@ describe('scenery on slopes', () => {
     ).toBe(true);
   });
 
+  it.each(rotations)('joins mortar and wall faces to the ramp in view %i', (view: Rotation) => {
+    const map = terrain(9); // West edge high, east edge low.
+    const faces = sceneryFoundation(map, 2, 2, 5, view, {
+      item: SceneryItem.StoneFence,
+      facing: 1,
+    });
+    for (const offset of [0.13, 0.31, 0.58, 0.86]) {
+      const x = 2 + offset;
+      const intervals = faces
+        .flatMap(({ kind, points: [a, b, c, d] }) => {
+          if (kind !== 'side' || a.y !== b.y || a.y < 2.83) return [];
+          const t = (x - a.x) / (b.x - a.x);
+          if (!(t > 0 && t < 1)) return [];
+          return [[d.height + (c.height - d.height) * t, a.height + (b.height - a.height) * t]];
+        })
+        .sort(([first], [second]) => first - second);
+      let connected = 5 - offset;
+      for (const [low, high] of intervals) {
+        expect(low).toBeCloseTo(connected);
+        connected = high;
+      }
+      expect(connected).toBeCloseTo(5);
+    }
+  });
+
   it('leaves flat land and water bare below a structure', () => {
     const map = terrain(0);
     const shape = { item: SceneryItem.GardenStatue, facing: 0 };

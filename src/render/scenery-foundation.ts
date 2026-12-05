@@ -78,12 +78,22 @@ function masonrySide(
     height: Math.min(base, Math.max(z, groundA + (groundB - groundA) * t)),
   });
   const band = (left: number, right: number, top: number, bottom: number, colour: number) => {
-    const p = point(left, top);
-    const q = point(right, top);
-    const r = point(right, bottom);
-    const s = point(left, bottom);
-    if (p.height !== s.height || q.height !== r.height)
-      faces.push({ kind: 'side', points: [p, q, r, s], colour });
+    const start = Math.min(left, right);
+    const finish = Math.max(left, right);
+    const stops = [start, finish];
+    for (const height of [top, bottom]) {
+      const t = (height - groundA) / (groundB - groundA);
+      if (t > start && t < finish) stops.push(t);
+    }
+    stops.sort((u, v) => u - v);
+    for (let i = 1; i < stops.length; i++) {
+      const p = point(stops[i - 1], top);
+      const q = point(stops[i], top);
+      const r = point(stops[i], bottom);
+      const s = point(stops[i - 1], bottom);
+      if (p.height !== s.height || q.height !== r.height)
+        faces.push({ kind: 'side', points: [p, q, r, s], colour });
+    }
   };
   band(0, 1, base, base - CAPSTONE_THICKNESS, WALL_CAP[side]);
   // Use world offsets so courses join across a long face and remain fixed as the camera turns.
@@ -215,5 +225,29 @@ export function sceneryFoundation(
         );
     }
   }
+  return faces;
+}
+
+const placedFoundations = new WeakMap<MapData, Map<string, readonly FoundationFace[]>>();
+
+/** The renderer receives a new map snapshot when the terrain or its construction changes. */
+export function placedSceneryFoundation(
+  map: MapData,
+  x: number,
+  y: number,
+  base: number,
+  view: Rotation,
+  source: FoundationSource,
+): readonly FoundationFace[] {
+  let cache = placedFoundations.get(map);
+  if (!cache) {
+    cache = new Map();
+    placedFoundations.set(map, cache);
+  }
+  const key = `${x}:${y}:${base}:${view}:${source.item ?? 'stall'}:${source.facing}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const faces = sceneryFoundation(map, x, y, base, view, source);
+  cache.set(key, faces);
   return faces;
 }

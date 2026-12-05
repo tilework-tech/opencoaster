@@ -1,5 +1,5 @@
 import { stallFloorLevel } from '../sim/rides/stall-front';
-import { sceneryFoundation } from './scenery-foundation';
+import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
 import type { FoundationSource } from './scenery-foundation';
 import {
   HABITAT_HEATMAP_ALPHA,
@@ -2679,14 +2679,8 @@ export class WebGL2Renderer implements Renderer {
     source: FoundationSource,
     depth: number,
   ): void {
-    for (const { kind, points, colour } of sceneryFoundation(
-      map,
-      x,
-      y,
-      level,
-      camera.rotation,
-      source,
-    )) {
+    const geometry = this.ghostMode === 0 ? placedSceneryFoundation : sceneryFoundation;
+    for (const { kind, points, colour } of geometry(map, x, y, level, camera.rotation, source)) {
       const [a, b, c, d] = points;
       const cap = kind === 'cap';
       this.append(

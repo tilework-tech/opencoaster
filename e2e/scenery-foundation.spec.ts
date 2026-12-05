@@ -79,6 +79,7 @@ for (const renderer of ['WebGL2', 'Canvas2D']) {
       if (view > 0) await rotate.click();
       await expect.poll(() => page.evaluate(() => window.__camera.rotation)).toBe(view);
       await centerCameraOn(page, world, { x: 23, y: 21 }, 2.5);
+      await page.evaluate(() => (window.__camera.y -= 24));
       await page.waitForTimeout(view === 0 ? 2500 : 500);
       await capture(`view-${view}`, { x: 130, y: 72, width: 1180, height: 750 });
     }

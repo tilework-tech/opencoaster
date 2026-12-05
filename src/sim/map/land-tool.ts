@@ -310,6 +310,7 @@ function elementEffects(
   let sceneryCents = 0;
   for (const tile of tiles) {
     const base = m.heights[tile];
+    const top = base + Number(m.slope[tile] !== 0);
     let dir = -1;
     let rampOk = m.slope[tile] === 0;
     for (let d = 0; d < 4 && !rampOk; d++)

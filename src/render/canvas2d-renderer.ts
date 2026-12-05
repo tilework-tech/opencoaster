@@ -1,5 +1,5 @@
 import { stallFloorLevel } from '../sim/rides/stall-front';
-import { sceneryFoundation } from './scenery-foundation';
+import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
 import type { FoundationSource } from './scenery-foundation';
 import { renderedScenery } from './barrier-art';
 import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
@@ -1552,7 +1552,8 @@ export class Canvas2DRenderer implements Renderer {
     source: FoundationSource,
     alpha = 1,
   ): void {
-    const faces = sceneryFoundation(map, x, y, level, cam.rotation, source);
+    const geometry = alpha === 1 ? placedSceneryFoundation : sceneryFoundation;
+    const faces = geometry(map, x, y, level, cam.rotation, source);
     if (faces.length === 0) return;
     const projected = new Float64Array(2);
     for (const { points, colour } of faces) {
