@@ -1,7 +1,7 @@
 import type { World } from '../core/world';
 import { RideMode } from '../rides/ride-modes';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
-import { getHireRoute } from '../rides/boat-hire';
+import { isHireCourseComplete } from '../rides/boat-hire';
 import { rideCourse, submarineCourseIsWet } from '../rides/special-courses';
 import { PIECES, PIECES_BY_ID } from './catalog';
 import { isGolfHolePiece } from './pieces/water-transport';
@@ -556,7 +556,7 @@ export function circuitStatus(world: World, rideId: number): CircuitStatus {
   const course = rideCourse(world, rideId);
   let complete =
     stations > 0 && (closed || (rideRunsShuttle(world, rideId) && oneSection(world, rideId)));
-  if (course === 'hire') complete = stations === 1 && getHireRoute(world, rideId) !== null;
+  if (course === 'hire') complete = isHireCourseComplete(world, rideId);
   if (course === 'lift') complete = stations === 1 && t.count[rideId] === 1;
   if (course === 'golf') complete &&= greens > 0;
   if (course === 'submarine' && complete) complete = submarineCourseIsWet(world, rideId);

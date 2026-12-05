@@ -15,6 +15,15 @@ import {
   goKartGridPlacement,
   goKartTargetSpeedQ8,
 } from '../rides/go-karts';
+import {
+  enterHireLakeRoam,
+  getHireLakeNav,
+  HireBoatPhase,
+  hireBoatFreeRoamPhase,
+  isHireBoatFreeRoaming,
+  maybeRescueLegacyHireBoat,
+  stepHireLakeBoat,
+} from '../rides/boat-hire';
 import { countSceneryNear } from './track-elements';
 import { calculateTrackedRideRatings } from './vehicle-ratings';
 import { TILE_SHIFT, Z_STEP } from '../core/constants';
@@ -418,6 +427,7 @@ function otherTrainInZone(world: World, track: VehicleTrack, slot: number, zone:
   const cols = world.vehicles.cols;
   for (let other = 0; other < world.vehicles.count; other++) {
     if (other === slot || cols.rideId[other] !== track.rideId) continue;
+    if (track.serviceLoop === 'hire' && isHireBoatFreeRoaming(cols, other)) continue;
     const state = cols.state[other];
     if (state === VehicleState.Crashed || state === VehicleState.Stalled) continue;
     if (trainOccupiesZone(track, cols, other, zone)) return true;
@@ -472,6 +482,7 @@ function gapToTrainAhead(
   let nearest = -1;
   for (let other = 0; other < world.vehicles.count; other++) {
     if (other === slot || cols.rideId[other] !== track.rideId) continue;
+    if (track.serviceLoop === 'hire' && isHireBoatFreeRoaming(cols, other)) continue;
     const state = cols.state[other];
     if (state === VehicleState.Crashed || state === VehicleState.Stalled) continue;
     const otherLength = trainLengthQ8(cols, other);
@@ -498,6 +509,29 @@ function followTarget(world: World, track: VehicleTrack, slot: number): number {
 /** True when the zone beyond the station is free, so a loaded train may leave. */
 export function stationDepartureClear(world: World, track: VehicleTrack, slot: number): boolean {
   if (track.vehicle === VehicleKind.GoKart) return true;
+  if (track.serviceLoop === 'hire') {
+    const cols = world.vehicles.cols;
+    const pos = cols.trackPos[slot];
+    for (let other = 0; other < world.vehicles.count; other++) {
+      if (other === slot || cols.rideId[other] !== track.rideId) continue;
+      const st = cols.state[other];
+      const phase = hireBoatFreeRoamPhase(cols, other);
+      if (st === VehicleState.Unloading) return false;
+      if (
+        phase === HireBoatPhase.ReturningTrack &&
+        cols.trackPos[other] <= track.stationEndQ8 + 2 * FOLLOW_GAP_Q8
+      )
+        return false;
+      if (
+        phase === HireBoatPhase.OnTrack &&
+        (st === VehicleState.Running || st === VehicleState.Arriving) &&
+        cols.trackPos[other] >= pos &&
+        cols.trackPos[other] - pos < 2 * FOLLOW_GAP_Q8
+      )
+        return false;
+    }
+    return true;
+  }
   if (!track.blockSectioned) {
     if (!track.loop) return true;
     const cols = world.vehicles.cols;
@@ -527,6 +561,22 @@ export function trainHeldAtBoundary(world: World, track: VehicleTrack, slot: num
 /** True when no train of the ride has any car in the station, so a new train can be placed there. */
 export function stationZoneClear(world: World, track: VehicleTrack): boolean {
   if (track.stationEndQ8 < 0) return true;
+  if (track.serviceLoop === 'hire') {
+    const cols = world.vehicles.cols;
+    const clearLimit = track.stationEndQ8 + 2 * FOLLOW_GAP_Q8;
+    for (let other = 0; other < world.vehicles.count; other++) {
+      if (cols.rideId[other] !== track.rideId) continue;
+      const st = cols.state[other];
+      if (st === VehicleState.Waiting || st === VehicleState.Unloading) return false;
+      const phase = hireBoatFreeRoamPhase(cols, other);
+      if (
+        (phase === HireBoatPhase.OnTrack || phase === HireBoatPhase.ReturningTrack) &&
+        cols.trackPos[other] < clearLimit
+      )
+        return false;
+    }
+    return true;
+  }
   if (!track.blockSectioned) {
     const platform = track.stationEndQ8 - track.cumulativeLengthsQ8[track.stationSegment];
     const window = platform + 2 * FOLLOW_GAP_Q8;
@@ -782,6 +832,16 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     state !== VehicleState.Arriving
   ) {
     return;
+  }
+
+  if (track.serviceLoop === 'hire') {
+    maybeRescueLegacyHireBoat(world, track, slot);
+    if (isHireBoatFreeRoaming(cols, slot)) {
+      stepHireLakeBoat(world, track, slot, () =>
+        completeTestAtStation(world, track, slot, Math.max(0, track.stationSegment)),
+      );
+      return;
+    }
   }
 
   const testing = cols.state[slot] === VehicleState.Testing;
@@ -1087,6 +1147,13 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
   }
 
   if (nextPosition >= track.totalLengthQ8) {
+    if (track.serviceLoop === 'hire') {
+      const nav = getHireLakeNav(world, track.rideId);
+      if (nav) {
+        enterHireLakeRoam(world, track, slot, nav);
+        return;
+      }
+    }
     if (testing && !(track.loop && track.stationSegment > 0)) {
       cols.completedCircuits[slot]++;
       cols.state[slot] = VehicleState.TestComplete;

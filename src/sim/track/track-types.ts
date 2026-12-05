@@ -85,9 +85,11 @@ export const enum TrackResult {
   HeightLimit = 19,
   /** The ride is open, testing, or still has a train out or riders aboard. */
   RideBusy = 20,
-  /** The submarine guideway must remain below the water plane. */
+  /** Water guideway pieces must be built in water (or submerged for submarines). */
   NeedsWater = 21,
   SinglePlatform = 22,
+  /** Harbor Boat Hire dock must be placed at the water edge facing navigable water. */
+  DockNeedsWater = 23,
 }
 
 /**

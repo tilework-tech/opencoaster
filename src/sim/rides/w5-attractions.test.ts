@@ -118,10 +118,14 @@ describe('W5 attractions', () => {
   it('sails away from a dock without rails, stays on connected water, and returns', () => {
     const sim = flatOwnedSim();
     const id = createCoaster(sim, rideByName('Harbor Boat Hire'));
+    // Dry land placement is refused until water is present in front of the dock.
     buildCircuit(sim, id, [['harborDock', normal]]);
+    expect(sim.world.track.lastResult).toBe(TrackResult.DockNeedsWater);
     expect(circuitStatus(sim.world, id).complete).toBe(false);
     wetRectangle(sim, STATION_X + 1, STATION_Y, 4, 1, GROUND + 1);
     wetRectangle(sim, STATION_X + 2, STATION_Y + 2, 5, 2, GROUND + 1);
+    buildCircuit(sim, id, [['harborDock', normal]]);
+    expect(sim.world.track.lastResult).toBe(TrackResult.Ok);
     expect(circuitStatus(sim.world, id).complete).toBe(true);
     connectStation(sim, id);
     waitForTest(sim, id);
@@ -186,8 +190,8 @@ describe('W5 attractions', () => {
   it('continues the same hire trip after saving on the water', () => {
     const sim = flatOwnedSim();
     const id = createCoaster(sim, rideByName('Harbor Boat Hire'));
-    buildCircuit(sim, id, [['harborDock', normal]]);
     wetRectangle(sim, STATION_X + 1, STATION_Y, 4, 1, GROUND + 1);
+    buildCircuit(sim, id, [['harborDock', normal]]);
     connectStation(sim, id);
     waitForTest(sim, id);
     sim.enqueue({ type: 'setRideStatus', status: 'open', rideId: id });

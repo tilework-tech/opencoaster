@@ -1,3 +1,4 @@
+import { isHireBoatFreeRoaming } from '../sim/rides/boat-hire';
 import { carMotionPosition, hasIndependentMotion, MAX_SLED_SWAY } from '../sim/vehicles/car-motion';
 import type { World } from '../sim/core/world';
 import {
@@ -128,6 +129,26 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
   for (let slot = 0; tracks && slot < world.vehicles.count; slot++) {
     const track = tracks.get(cols.rideId[slot]);
     if (!track) continue;
+    if (track.serviceLoop === 'hire' && isHireBoatFreeRoaming(cols, slot)) {
+      if (count === capacity) break;
+      const o = count * 4;
+      out.data[o] = cols.x[slot];
+      out.data[o + 1] = cols.y[slot];
+      out.data[o + 2] = cols.z[slot];
+      const heading =
+        ((Math.round((cols.spin[slot] * CAR_HEADINGS) / 65536) % CAR_HEADINGS) + CAR_HEADINGS) %
+        CAR_HEADINGS;
+      out.data[o + 3] = encodeCarPose({
+        rideId: cols.rideId[slot],
+        heading,
+        pitch: 0,
+        bank: CarBank.Level,
+        passengers: Math.min(7, cols.passengers[slot]),
+        trailing: false,
+      });
+      count++;
+      continue;
+    }
     const carCount = Math.max(1, cols.carCount[slot]);
     const passengersPerCar = Math.floor(cols.passengers[slot] / carCount);
     const extraPassengers = cols.passengers[slot] % carCount;

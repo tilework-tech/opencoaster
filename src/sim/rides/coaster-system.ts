@@ -30,6 +30,7 @@ import { recordRideTestMeasurements } from './ride-operations';
 import { completeCycle } from './ride-system';
 import { seatQueuedGuests } from './queue-system';
 import { RidePhase, RideState } from './ride-store';
+import { rideCourse } from './special-courses';
 import { RIDE_CATALOG } from './ride-types';
 import type { RideType } from './ride-types';
 import { RideResult } from './ride-results';
@@ -135,6 +136,7 @@ function loadAndDispatch(
     v.dispatchTicks[train] = 0;
     if (ride.queueLength[slot] === 0) {
       ride.waitTicks[slot] = 0;
+      if (track.serviceLoop === 'hire') return;
       // An empty train makes room for a loaded one waiting behind it.
       const blocking = trains.some((t) => t !== train && v.passengers[t] > 0);
       if (blocking && stationDepartureClear(world, track, train)) {
@@ -233,7 +235,14 @@ function showPhase(world: World, slot: number, trains: readonly number[]): void 
  */
 function trainTarget(world: World, slot: number, track: VehicleTrack): number {
   const requested = world.rides.cols.trainCount[slot];
-  const automatic = track.blockSectioned ? MAX_TRAINS_PER_RIDE : 1;
+  const isHire = rideCourse(world, track.rideId) === 'hire';
+  const automatic = track.blockSectioned
+    ? MAX_TRAINS_PER_RIDE
+    : isHire
+      ? track.serviceLoop === 'hire'
+        ? MAX_TRAINS_PER_RIDE
+        : Math.min(6, Math.max(2, Math.floor(track.totalLengthQ8 / (4 * 256 * 256))))
+      : 1;
   return Math.min(requested === 0 ? automatic : requested, maxTrainsForRide(world, track.rideId));
 }
 
@@ -416,6 +425,20 @@ function operateGoKarts(world: World, slot: number, rideId: number): void {
   showPhase(world, slot, trains);
 }
 
+/** Stows duplicate empty waiting boats on a free-roaming dock so returning boats never jam. */
+function stowExtraWaitingHireBoats(world: World, rideId: number, track?: VehicleTrack): void {
+  if (track?.serviceLoop !== 'hire') return;
+  const v = world.vehicles.cols;
+  let keptWaiting = false;
+  for (let s = world.vehicles.count - 1; s >= 0; s--) {
+    if (v.rideId[s] !== rideId) continue;
+    if (v.state[s] === VehicleState.Waiting && v.passengers[s] === 0) {
+      if (keptWaiting) world.vehicles.despawnSlot(s);
+      else keptWaiting = true;
+    }
+  }
+}
+
 function operate(world: World, slot: number, rideId: number): void {
   if (isGoKartsType(world.rides.cols.typeId[slot])) {
     operateGoKarts(world, slot, rideId);
@@ -429,7 +452,14 @@ function operate(world: World, slot: number, rideId: number): void {
     if (first < 0) {
       ride.state[slot] = RideState.Closed;
       abortCycle(world, slot);
-      reportFeedback(world.feedback, FeedbackDomain.Ride, RideResult.TrackIncomplete, rideId);
+      reportFeedback(
+        world.feedback,
+        FeedbackDomain.Ride,
+        rideCourse(world, rideId) === 'hire'
+          ? RideResult.DockNeedsWater
+          : RideResult.TrackIncomplete,
+        rideId,
+      );
       return;
     }
     ride.phase[slot] = RidePhase.Waiting;
@@ -437,7 +467,13 @@ function operate(world: World, slot: number, rideId: number): void {
     trains = [first];
   }
   const track = world.vehicleTracks?.get(rideId);
-  if (track && trains.length < trainTarget(world, slot, track) && stationZoneClear(world, track)) {
+  const hireNeedsQueue = rideCourse(world, rideId) === 'hire' && ride.queueLength[slot] === 0;
+  if (
+    track &&
+    !hireNeedsQueue &&
+    trains.length < trainTarget(world, slot, track) &&
+    stationZoneClear(world, track)
+  ) {
     const next = spawnRideTrain(world, rideId, VehicleState.Waiting, ride.capacity[slot]);
     if (next >= 0) trains.push(next);
   }
@@ -459,7 +495,8 @@ function operate(world: World, slot: number, rideId: number): void {
     }
     if (ride.state[slot] !== RideState.Open) return;
   }
-  showPhase(world, slot, trains);
+  stowExtraWaitingHireBoats(world, rideId, track);
+  showPhase(world, slot, rideTrainSlots(world, rideId));
 }
 
 /** A ride that is not open: trains finish their lap and unload, then are removed. */

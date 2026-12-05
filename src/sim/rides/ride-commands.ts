@@ -37,7 +37,7 @@ import {
 import type { RideMode } from './ride-modes';
 import { RIDE_CATALOG } from './ride-types';
 import { rideCoversTile } from './ride-footprint';
-import { getHireRoute } from './boat-hire';
+import { getHireCourseSignature } from './boat-hire';
 import {
   liftExitPath,
   liftLandingLevel,
@@ -298,7 +298,10 @@ function openRide(world: World, rideId: number): RideResult {
   if (ride.state[slot] === RideState.Broken) return RideResult.Broken;
   if (isBusy(world, slot)) return RideResult.Busy;
   const tracked = isTrackRide(world, rideId);
-  if (tracked && !circuitStatus(world, rideId).complete) return RideResult.TrackIncomplete;
+  if (tracked && !circuitStatus(world, rideId).complete)
+    return def.trackRules?.course === 'hire'
+      ? RideResult.DockNeedsWater
+      : RideResult.TrackIncomplete;
   if (tracked && !ride.tested[slot]) return RideResult.NotTested;
   if (!isShopCategory(def.category)) {
     if (!ride.entrancePlaced[slot]) return RideResult.NoEntrance;
@@ -314,12 +317,13 @@ function openRide(world: World, rideId: number): RideResult {
 
 /** Compares the authored water before and after a map edit independently of vehicle caches. */
 export function mapEditWithCourses(world: World, edit: () => void): void {
-  const boats = new Map<number, Int32Array | null>();
+  const boats = new Map<number, number>();
   const revision = world.map.revision;
   const { rides } = world;
   for (let slot = 0; slot < rides.count; slot++) {
     const rideId = rides.slotToId[slot];
-    if (rideCourse(world, rideId) === 'hire') boats.set(rideId, getHireRoute(world, rideId));
+    if (rideCourse(world, rideId) === 'hire')
+      boats.set(rideId, getHireCourseSignature(world, rideId));
   }
   edit();
   if (world.map.revision === revision) return;
@@ -327,7 +331,7 @@ export function mapEditWithCourses(world: World, edit: () => void): void {
 }
 
 /** Rechecks routes after map edits; active riders are released before the course is replaced. */
-function recheckSpecialCourses(world: World, boats: ReadonlyMap<number, Int32Array | null>): void {
+function recheckSpecialCourses(world: World, boats: ReadonlyMap<number, number>): void {
   const { rides } = world;
   for (let slot = 0; slot < rides.count; slot++) {
     const rideId = rides.slotToId[slot];
@@ -341,12 +345,17 @@ function recheckSpecialCourses(world: World, boats: ReadonlyMap<number, Int32Arr
     }
     let invalid = false;
     if (course === 'hire') {
-      const route = getHireRoute(world, rideId);
-      invalid = !route || route !== boats.get(rideId);
+      const signature = getHireCourseSignature(world, rideId);
+      invalid = signature === 0 || signature !== boats.get(rideId);
     } else if (course === 'submarine') invalid = !submarineCourseIsWet(world, rideId);
     if (!invalid) continue;
     invalidateRideTest(world, rideId);
-    reportFeedback(world.feedback, FeedbackDomain.Ride, RideResult.TrackIncomplete, rideId);
+    reportFeedback(
+      world.feedback,
+      FeedbackDomain.Ride,
+      course === 'hire' ? RideResult.DockNeedsWater : RideResult.TrackIncomplete,
+      rideId,
+    );
   }
 }
 
@@ -362,7 +371,11 @@ export function closeInvalidOpenRides(world: World): void {
     const rideId = world.rides.slotToId[slot];
     let reason = RideResult.Ok;
     if (isTrackRide(world, rideId)) {
-      if (!circuitStatus(world, rideId).complete) reason = RideResult.TrackIncomplete;
+      if (!circuitStatus(world, rideId).complete)
+        reason =
+          rideCourse(world, rideId) === 'hire'
+            ? RideResult.DockNeedsWater
+            : RideResult.TrackIncomplete;
       else if (!ride.tested[slot]) reason = RideResult.NotTested;
     }
     const shop = isShopCategory(RIDE_CATALOG[ride.typeId[slot] as RideType]?.category ?? '');

@@ -9,7 +9,7 @@ import type { TrackPath } from '../track/track-path';
 import { RideMode } from '../rides/ride-modes';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import { RideType } from '../rides/ride-types';
-import { getHireRoute, hireBoatSpeed } from '../rides/boat-hire';
+import { getHireLakeNav, hireBoatSpeed, hireCourseIsWet } from '../rides/boat-hire';
 import { liftRiseLevels, liftRoute, rideCourse } from '../rides/special-courses';
 import { golfHoleBallPath } from './golf-putting';
 import type { GolfHoleStop } from './golf-putting';
@@ -297,6 +297,11 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     );
   }
 
+  const rideSlot = world.rides.idToSlot[path.rideId];
+  const driveSpeedQ8 =
+    rules?.course === 'hire' && rideSlot >= 0
+      ? hireBoatSpeed(world.rides.cols.mode[rideSlot])
+      : rules?.driveSpeedQ8;
   const input: VehicleTrackInput = {
     rideId: path.rideId,
     points,
@@ -312,7 +317,8 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     blockSectioned,
     ...rideCrashRules(world, path.rideId),
     elements: measureTrackElements(world, path),
-    driveSpeedQ8: rules?.driveSpeedQ8,
+    driveSpeedQ8,
+    serviceLoop: rules?.course === 'hire' && !path.closed ? 'hire' : null,
     sourceVersion: path.version,
     photoSegments,
     golfHoleSpecs,
@@ -627,27 +633,45 @@ export function syncVehicleTracks(world: World, tracks: VehicleTrackRegistry): v
     }
     const current = tracks.get(rideId);
     const course = rideCourse(world, rideId);
-    if (course === 'hire' || course === 'lift') {
+    if (course === 'hire') {
       const slot = world.rides.idToSlot[rideId];
-      const mode = world.rides.cols.mode[slot];
-      const points = course === 'hire' ? getHireRoute(world, rideId) : null;
-      if (course === 'hire' && !points) {
+      const speed = hireBoatSpeed(world.rides.cols.mode[slot]);
+      if (path.closed) {
+        if (!hireCourseIsWet(world, rideId)) {
+          tracks.delete(rideId);
+          continue;
+        }
+        if (
+          current?.sourceVersion === path.version &&
+          current.driveSpeedQ8 === speed &&
+          current.loop &&
+          current.serviceLoop === null
+        )
+          continue;
+        tracks.set(createVehicleTrackFromPath(world, path));
+        continue;
+      }
+      if (!getHireLakeNav(world, rideId)) {
         tracks.delete(rideId);
         continue;
       }
-      const speed = course === 'hire' ? hireBoatSpeed(mode) : 580;
+      if (
+        current?.sourceVersion === path.version &&
+        current.driveSpeedQ8 === speed &&
+        current.serviceLoop === 'hire'
+      )
+        continue;
+      tracks.set(createVehicleTrackFromPath(world, path));
+      continue;
+    }
+    if (course === 'lift') {
+      const speed = 580;
       const liftMatches =
-        course === 'lift' &&
         current !== undefined &&
         current.points.length >= 9 &&
         current.points[8] - current.points[5] === liftRiseLevels(world, rideId) * Z_STEP;
-      if (
-        current?.sourceVersion === path.version &&
-        (liftMatches ||
-          (course === 'hire' && current.points === points && current.driveSpeedQ8 === speed))
-      )
-        continue;
-      const route = points ?? liftRoute(world, rideId);
+      if (current?.sourceVersion === path.version && liftMatches) continue;
+      const route = liftRoute(world, rideId);
       const flags = new Uint16Array(route.length / 3 - 1);
       flags[0] = VehicleSegmentFlag.Station | VehicleSegmentFlag.StationDrive;
       tracks.set(

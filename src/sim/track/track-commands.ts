@@ -12,6 +12,7 @@ import type { OccupancyVolume } from '../map/occupancy';
 import { rideCoversTile } from '../rides/ride-footprint';
 import { badTunnelEntry, undergroundTiles } from './clearance';
 import { invalidateRideTest, isTrackRide, loadedTrips } from '../rides/coaster';
+import { hireDockHasOpenWater, hireGuidewayIsWet } from '../rides/boat-hire';
 import { liftRiseLevels, submergedGuideway } from '../rides/special-courses';
 import { detachStrandedGates } from '../rides/ride-boarding';
 import { isBusy } from '../rides/ride-commands';
@@ -68,7 +69,7 @@ function checkRideRules(world: World, req: PlaceRequest): TrackResult {
   if (!rules) return TrackResult.Ok;
   const refusal = trackRulesRefusal(rules, def, req.mode, rules.waterCurrent ?? false);
   if (refusal !== TrackResult.Ok) return refusal;
-  if ((rules.course === 'hire' || rules.course === 'lift') && world.track.count[req.rideId] > 0)
+  if (rules.course === 'lift' && world.track.count[req.rideId] > 0)
     return TrackResult.SinglePlatform;
   if (rules.course === 'lift' && req.z % TRACK_STEPS_PER_LEVEL !== 0)
     return TrackResult.NotConnected;
@@ -145,6 +146,14 @@ export function validatePlaceCommand(
     !submergedGuideway(world.map, piece, req.x, req.y, req.z, req.dir)
   )
     return TrackResult.NeedsWater;
+  if (def?.trackRules?.course === 'hire') {
+    if (piece.shape === 'station') {
+      if (!hireDockHasOpenWater(world.map, req.x, req.y, req.z, req.dir))
+        return TrackResult.DockNeedsWater;
+    } else if (!hireGuidewayIsWet(world.map, piece, req.x, req.y, req.z, req.dir)) {
+      return TrackResult.NeedsWater;
+    }
+  }
   if (!def?.allowsWater) {
     for (const cell of PIECES_BY_ID[req.pieceType].footprint) {
       const [rx, ry] = rotateTile(cell.i, cell.j, req.dir);

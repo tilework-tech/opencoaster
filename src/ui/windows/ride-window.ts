@@ -709,7 +709,13 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
           action: 'Place entrance',
           onClick: () => ctx.actions.placeRidePart(rideId, 'entrance'),
         });
-      if (def?.usesTrack && !tested)
+      if (def?.trackRules?.course === 'hire' && !(flags & RideFlag.CircuitComplete))
+        blockers.push({
+          label: 'Dock needs open water',
+          action: 'Edit track',
+          onClick: () => ctx.actions.editTrack(rideId),
+        });
+      else if (def?.usesTrack && !tested)
         blockers.push({
           label: 'Untested',
           action: 'Test ride',

@@ -6,6 +6,7 @@ import { beam, box, cylinder, loft, mapMesh, material, polygon, quad } from '../
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
 import { offsetPoint, orientVehicle, pieceFrames, toLevels } from './coaster';
+import { boatHireTrackMesh } from './boat-hire-track';
 import { miniGolfGolfer, miniGolfTrack } from './mini-golf';
 import {
   axleWheel,
@@ -158,7 +159,7 @@ export function liftTopMesh(): Mesh {
 
 /** Style-specific sculpted guideway/track for every district water, transport & gentle ride. */
 function routeTrack(style: Style, piece: TrackPieceDef, accent: Material): Mesh {
-  if (style === 'dock') return dockTrack();
+  if (style === 'dock') return boatHireTrackMesh(piece, dockTrack());
   if (style === 'lift') return liftBaseTrack();
   if (style === 'golf') return miniGolfTrack(piece);
 
