@@ -1,3 +1,4 @@
+import type { Command } from '../sim/core/commands';
 import { createFeedback } from '../sim/core/feedback';
 import { BALLOON_RELEASE_STRIDE } from '../sim/guests/balloon-releases';
 import {
@@ -12,6 +13,8 @@ import type { ZooView } from '../worker/zoo-snapshot';
 import type { MapMessage } from '../worker/protocol';
 import { encode } from './serialization';
 import { ANIMAL_INFO_STRIDE } from '../worker/animal-snapshot';
+import { isOptimisticCommand, projectOptimistic } from './optimistic';
+import type { OptimisticAudioCue, PendingOptimisticCommand } from './optimistic';
 
 const CROWD_SAMPLE = 128;
 const LITTER_SAMPLE = 256;
@@ -64,6 +67,8 @@ export interface ViewUpdate {
   snapshot: Partial<Snapshot>;
   guestCount: number;
   status: ParkStatus;
+  /** Highest guest command request ID already reflected in this authoritative view for this peer. */
+  ackedRequestId?: number;
 }
 
 function layer(value: SnapshotLayer, max = value.count, stride = SNAPSHOT_STRIDE): SnapshotLayer {
@@ -309,7 +314,12 @@ function checkMap(map: MapMessage): void {
   }
 }
 
-export function diffView(revision: number, previous: View | null, current: View): ViewUpdate {
+export function diffView(
+  revision: number,
+  previous: View | null,
+  current: View,
+  ackedRequestId?: number,
+): ViewUpdate {
   const { map, guestCount, status } = current;
   const snapshot: Partial<Snapshot> = {};
   for (const key of Object.keys(current.snapshot) as Array<keyof Snapshot>) {
@@ -329,6 +339,7 @@ export function diffView(revision: number, previous: View | null, current: View)
     snapshot,
     guestCount,
     status,
+    ...(ackedRequestId !== undefined && ackedRequestId > 0 ? { ackedRequestId } : {}),
   };
   if (!previous || map.width !== previous.map.width || map.height !== previous.map.height)
     update.map = map;
@@ -336,10 +347,30 @@ export function diffView(revision: number, previous: View | null, current: View)
   return update;
 }
 
+export interface OptimisticReplicaView {
+  map: MapMessage | null;
+  snapshot: Snapshot;
+  audioCue: OptimisticAudioCue | null;
+}
+
 export class Replica {
   private revision = 0;
   private snapshot: Snapshot | null = null;
   private map: MapMessage | null = null;
+  private optimistic: PendingOptimisticCommand[] = [];
+  private hadOptimisticMap = false;
+
+  get pendingOptimisticCount(): number {
+    return this.optimistic.length;
+  }
+
+  get authoritativeMap(): MapMessage | null {
+    return this.map;
+  }
+
+  get authoritativeSnapshot(): Snapshot | null {
+    return this.snapshot;
+  }
 
   apply(update: ViewUpdate) {
     if (!Number.isSafeInteger(update.revision) || update.revision <= this.revision) return null;
@@ -352,6 +383,87 @@ export class Replica {
     this.map = map ?? this.map;
     this.snapshot = { ...(update.base ? this.snapshot : null), ...update.snapshot } as Snapshot;
     this.revision = update.revision;
-    return { map, snapshot: this.snapshot, guestCount: update.guestCount, status: update.status };
+
+    const acked = update.ackedRequestId ?? 0;
+    if (acked > 0 && this.optimistic.length > 0) {
+      this.optimistic = this.optimistic.filter((entry) => entry.id > acked);
+    }
+
+    if (this.optimistic.length > 0 && this.map && this.snapshot) {
+      const projected = projectOptimistic(this.map, this.snapshot, this.optimistic);
+      const mapOut = map || projected.mapChanged || this.hadOptimisticMap ? projected.map : null;
+      this.hadOptimisticMap = projected.mapChanged;
+      return {
+        map: mapOut,
+        snapshot: projected.snapshot,
+        guestCount: update.guestCount,
+        status: update.status,
+      };
+    }
+
+    const restoreMap = this.hadOptimisticMap ? this.map : null;
+    this.hadOptimisticMap = false;
+    return {
+      map: map ?? restoreMap,
+      snapshot: this.snapshot,
+      guestCount: update.guestCount,
+      status: update.status,
+    };
+  }
+
+  addOptimistic(id: number, command: Command, expires?: number): OptimisticReplicaView | null {
+    if (!this.map || !this.snapshot || !isOptimisticCommand(command)) return null;
+    this.optimistic.push({ id, command, expires });
+    const projected = projectOptimistic(this.map, this.snapshot, this.optimistic);
+    const mapOut = projected.mapChanged || this.hadOptimisticMap ? projected.map : null;
+    this.hadOptimisticMap = projected.mapChanged;
+    return {
+      map: mapOut,
+      snapshot: projected.snapshot,
+      audioCue: projected.lastCue,
+    };
+  }
+
+  removeOptimistic(id: number): OptimisticReplicaView | null {
+    const idx = this.optimistic.findIndex((entry) => entry.id === id);
+    if (idx < 0 || !this.map || !this.snapshot) return null;
+    this.optimistic.splice(idx, 1);
+    return this.reprojectCurrent();
+  }
+
+  pruneExpiredOptimistic(now: number): OptimisticReplicaView | null {
+    if (this.optimistic.length === 0 || !this.map || !this.snapshot) return null;
+    const before = this.optimistic.length;
+    this.optimistic = this.optimistic.filter(
+      (entry) => entry.expires === undefined || now < entry.expires,
+    );
+    if (this.optimistic.length === before) return null;
+    return this.reprojectCurrent();
+  }
+
+  clearOptimistic(): OptimisticReplicaView | null {
+    if (this.optimistic.length === 0) return null;
+    this.optimistic = [];
+    if (!this.map || !this.snapshot) {
+      this.hadOptimisticMap = false;
+      return null;
+    }
+    const restoreMap = this.hadOptimisticMap ? this.map : null;
+    this.hadOptimisticMap = false;
+    return { map: restoreMap, snapshot: this.snapshot, audioCue: null };
+  }
+
+  private reprojectCurrent(): OptimisticReplicaView {
+    const baseMap = this.map!;
+    const baseSnapshot = this.snapshot!;
+    if (this.optimistic.length === 0) {
+      const restoreMap = this.hadOptimisticMap ? baseMap : null;
+      this.hadOptimisticMap = false;
+      return { map: restoreMap, snapshot: baseSnapshot, audioCue: null };
+    }
+    const projected = projectOptimistic(baseMap, baseSnapshot, this.optimistic);
+    const mapOut = projected.mapChanged || this.hadOptimisticMap ? projected.map : null;
+    this.hadOptimisticMap = projected.mapChanged;
+    return { map: mapOut, snapshot: projected.snapshot, audioCue: null };
   }
 }

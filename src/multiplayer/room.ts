@@ -23,6 +23,7 @@ import {
   normalizeRoomCode,
 } from './signaling';
 import type { SignalEnvelope, SignalingOptions, SignalingStatus } from './signaling';
+import { isOptimisticCommand } from './optimistic';
 import { captureView, diffView, Replica } from './view';
 import type { ViewUpdate } from './view';
 
@@ -84,6 +85,10 @@ interface HostPeer extends Link {
   queue: Batch[];
   budget: number;
   refilled: number;
+  ackedRequestId: number;
+  lastSentAckedRequestId: number;
+  pendingAcks: Array<{ id: number; afterRevision: number }>;
+  urgentFlush: boolean;
 }
 
 type Bulk = ViewUpdate | { type: 'preview'; reply: PreviewReply };
@@ -211,6 +216,10 @@ export class MultiplayerRoom {
 
   get guestStatus(): ConnectionStatus | null {
     return this.guest?.status ?? null;
+  }
+
+  get pendingOptimisticCount(): number {
+    return this.guest?.replica.pendingOptimisticCount ?? 0;
   }
 
   get mySlot(): number {
@@ -487,6 +496,10 @@ export class MultiplayerRoom {
       queue: [],
       budget: BURST,
       refilled: now,
+      ackedRequestId: 0,
+      lastSentAckedRequestId: 0,
+      pendingAcks: [],
+      urgentFlush: false,
     };
     this.peers.set(slot, peer);
     pc.onconnectionstatechange = () => this.changed(peer);
@@ -736,6 +749,7 @@ export class MultiplayerRoom {
     close(guest);
     for (const { command } of guest.pending.values()) this.rejectCommand(command);
     guest.pending.clear();
+    guest.replica.clearOptimistic();
     this.options.notify(text);
   }
 
@@ -786,10 +800,21 @@ export class MultiplayerRoom {
       if (kind === 'command') send(peer, { type: 'rejected', id: message.id });
       return;
     }
-    const id = message.id;
+    const id = message.id as number;
     if (input.type === 'command') {
-      this.options.sim.commandFromPeer(input.command, (feedback) => {
-        if (this.live(peer)) send(peer, { type: 'result', id, feedback });
+      const command = input.command;
+      const mutatesWorld = isOptimisticCommand(command);
+      this.options.sim.commandFromPeer(command, (feedback) => {
+        if (!this.live(peer)) return;
+        send(peer, { type: 'result', id, feedback });
+        const afterRevision = this.options.sim.latest?.revision ?? 0;
+        peer.pendingAcks.push({ id, afterRevision });
+        peer.urgentFlush = true;
+        if ((!feedback || feedback.code === 0) && mutatesWorld) {
+          for (const other of this.peers.values()) {
+            if (other !== peer && other.status === 'Connected') other.urgentFlush = true;
+          }
+        }
       });
     } else {
       this.options.sim.previewFromPeer(input, (reply) => {
@@ -873,6 +898,17 @@ export class MultiplayerRoom {
           const pending = guest.pending.get(message.id);
           if (!pending) break;
           guest.pending.delete(message.id);
+          const refused =
+            message.type === 'rejected' ||
+            (message.feedback !== undefined &&
+              message.feedback !== null &&
+              message.feedback.code !== 0);
+          if (refused) {
+            const rolledBack = guest.replica.removeOptimistic(message.id);
+            if (rolledBack) {
+              this.options.sim.applyOptimisticView(rolledBack.snapshot, rolledBack.map);
+            }
+          }
           if (message.feedback) {
             this.options.sim.receiveRemoteFeedback(message.feedback, pending.command.type);
           } else if (message.type === 'rejected') this.rejectCommand(pending.command);
@@ -908,10 +944,19 @@ export class MultiplayerRoom {
             queueMicrotask(() => this.rejectCommand(message.command));
           }
         } else if (message.type === 'command') {
+          const expires = performance.now() + COMMAND_TIMEOUT_MS;
           active.pending.set(id, {
             command: message.command,
-            expires: performance.now() + COMMAND_TIMEOUT_MS,
+            expires,
           });
+          const projected = active.replica.addOptimistic(id, message.command, expires);
+          if (projected) {
+            this.options.sim.applyOptimisticView(
+              projected.snapshot,
+              projected.map,
+              projected.audioCue ?? undefined,
+            );
+          }
         }
       });
       this.options.enter(view.status.name);
@@ -948,7 +993,15 @@ export class MultiplayerRoom {
       for (const [id, pending] of guest.pending) {
         if (now < pending.expires) continue;
         guest.pending.delete(id);
+        const rolledBack = guest.replica.removeOptimistic(id);
+        if (rolledBack) {
+          this.options.sim.applyOptimisticView(rolledBack.snapshot, rolledBack.map);
+        }
         this.rejectCommand(pending.command);
+      }
+      const pruned = guest.replica.pruneExpiredOptimistic(now);
+      if (pruned) {
+        this.options.sim.applyOptimisticView(pruned.snapshot, pruned.map);
       }
       const waitingForAnswer = guest.channel?.readyState !== 'open' && !guest.receivedBaseline;
       if (now - guest.lastHeard >= (waitingForAnswer ? INVITE_MS : DEAD_MS))
@@ -994,17 +1047,36 @@ export class MultiplayerRoom {
       )
         peer.heartbeat = now;
       this.drain(peer, channel, now);
+      if (latest && peer.pendingAcks.length > 0) {
+        let promoted = false;
+        while (
+          peer.pendingAcks.length > 0 &&
+          latest.revision > peer.pendingAcks[0]!.afterRevision
+        ) {
+          const ack = peer.pendingAcks.shift()!;
+          if (ack.id > peer.ackedRequestId) {
+            peer.ackedRequestId = ack.id;
+            promoted = true;
+          }
+        }
+        if (promoted) peer.urgentFlush = true;
+      }
+      const canUrgentFlush =
+        peer.urgentFlush &&
+        channel.bufferedAmount < BACKPRESSURE_WATER &&
+        peer.queue.length < SEND_QUEUE;
       if (
         !game ||
         !map ||
         !latest ||
         peer.encoding ||
         peer.queue.some(({ kind }) => kind === 'view') ||
-        now < peer.nextView
+        (now < peer.nextView && !canUrgentFlush)
       )
         continue;
       if (
         !peer.baseline &&
+        peer.ackedRequestId <= peer.lastSentAckedRequestId &&
         peer.previous?.map === map &&
         peer.previous.snapshot.revision === latest.revision &&
         peer.previous.status.paused === game.paused
@@ -1048,7 +1120,10 @@ export class MultiplayerRoom {
     peer.nextView = now + peer.viewMs;
     const previous = peer.baseline ? null : peer.previous;
     peer.baseline = false;
-    const update = diffView(++peer.revision, previous, view);
+    const ackedRequestId = peer.ackedRequestId;
+    peer.lastSentAckedRequestId = ackedRequestId;
+    peer.urgentFlush = false;
+    const update = diffView(++peer.revision, previous, view, ackedRequestId);
     this.hostSendTimes.push(now);
     while (this.hostSendTimes.length > 48 && now - this.hostSendTimes[0]! > 1_500) {
       this.hostSendTimes.shift();
@@ -1069,6 +1144,9 @@ export class MultiplayerRoom {
       })
       .finally(() => {
         peer.encoding = false;
+        if (this.live(peer) && peer.urgentFlush) {
+          this.syncHostPeers(performance.now());
+        }
       });
   }
 }
