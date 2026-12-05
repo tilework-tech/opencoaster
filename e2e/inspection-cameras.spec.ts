@@ -4,7 +4,7 @@ import type { Camera, MapData } from '../src/render/renderer';
 import type { SimClient } from '../src/worker/sim-client';
 import { project } from '../src/render/projection';
 import { openInspectionPark, openInspectors } from './support/inspection-park';
-import { toolbarAction } from './support/park';
+import { forceCanvas2D, toolbarAction } from './support/park';
 
 interface ParkDebug {
   __camera: Camera;
@@ -78,15 +78,7 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     await page.setViewportSize(
       backend === 'WebGL2' ? { width: 1280, height: 800 } : { width: 960, height: 720 },
     );
-    if (backend === 'Canvas2D') {
-      await page.addInitScript(() => {
-        const getContext = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
-          if (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl') return null;
-          return getContext.call(this, type as '2d', ...(args as []));
-        } as typeof getContext;
-      });
-    }
+    if (backend === 'Canvas2D') await forceCanvas2D(page);
     const park = await openInspectionPark(page);
     await expect(page.locator('.hud')).toContainText(backend);
     const { ride, guest, exhibit, animal } = await openInspectors(page, park);

@@ -1,4 +1,4 @@
-import { startStarterPark } from './support/park';
+import { forceCanvas2D, startStarterPark } from './support/park';
 import { expect, test } from './support/test';
 import type { Locator, Page } from './support/test';
 
@@ -25,6 +25,7 @@ for (const width of [1280, 960]) {
     page,
   }) => {
     await page.setViewportSize(size(width));
+    if (width === 960) await forceCanvas2D(page);
     await startStarterPark(page);
     const toolbar = page.getByRole('navigation', { name: 'Park controls' });
     const action = (name: string) => toolbar.getByRole('button', { name, exact: true });
@@ -86,8 +87,14 @@ for (const width of [1280, 960]) {
               text.selectNodeContents(element);
               const { x, y, width, height } = text.getBoundingClientRect();
               const header = element.closest('header')!;
-              return [x + 1, x + width / 2, x + width - 1].every((sample) =>
-                header.contains(document.elementFromPoint(sample, y + height / 2)),
+              const rect = header.getBoundingClientRect();
+              return (
+                [x + 1, x + width / 2, x + width - 1].every((sample) =>
+                  element.contains(document.elementFromPoint(sample, y + height / 2)),
+                ) &&
+                [rect.left + 1, rect.left + rect.width / 2, rect.right - 1].every((sample) =>
+                  header.contains(document.elementFromPoint(sample, rect.top + rect.height / 2)),
+                )
               );
             }),
           { message: `${name} title text stays uncovered` },

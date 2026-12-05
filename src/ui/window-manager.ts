@@ -298,6 +298,7 @@ export class WindowManager {
               this.area,
               occupied,
               titles,
+              Math.max(110, Math.ceil(bounds.height)),
             );
       this.setPosition(win, at);
       if (at.height !== undefined) win.root.style.setProperty('--open-height', `${at.height}px`);

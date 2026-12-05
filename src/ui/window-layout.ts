@@ -75,6 +75,7 @@ export function positionAwayFromPoint(
   area: DesktopArea,
   occupied: readonly WindowBounds[] = [],
   titles: readonly WindowBounds[] = [],
+  contentHeight = MIN_WINDOW_HEIGHT,
 ): WindowPlacement {
   const candidates = [
     { x: 16, y: area.top + 10 },
@@ -109,6 +110,12 @@ export function positionAwayFromPoint(
         if (compact) return { ...compact, height };
       }
     }
+    // A shallow pane can fit above another header even when the standard window height cannot.
+    if (titles.length) {
+      const height = Math.min(MIN_WINDOW_HEIGHT, contentHeight);
+      const compact = scanForFreeSlot({ width: size.width, height }, area, titles, 0);
+      if (compact) return { ...compact, height };
+    }
   }
   const preferred = vertical.filter((candidate) => clear.includes(candidate));
   const options = preferred.length
@@ -130,12 +137,13 @@ function scanForFreeSlot(
   size: Size,
   area: DesktopArea,
   occupied: readonly WindowBounds[],
+  topMargin = 10,
 ): Point | null {
   const step = 24;
   const maxX = area.width - size.width - 8;
   const maxY = area.height - area.bottom - size.height - 4;
   for (let x = 8; x <= maxX; x += step)
-    for (let y = area.top + 10; y <= maxY; y += step) {
+    for (let y = area.top + topMargin; y <= maxY; y += step) {
       if (!occupied.some((rect) => overlaps({ x, y, ...size }, rect))) return { x, y };
     }
   return null;

@@ -173,6 +173,26 @@ describe('window layout', () => {
     expect(titles.some((title) => overlaps(title, { ...size, ...at }))).toBe(false);
   });
 
+  it('uses a shallow pane’s natural height when a taller window would cover another title', () => {
+    const area = { width: 960, height: 720, top: 188, bottom: 68 };
+    const size = { width: 600, height: 340 };
+    const occupied = [
+      { x: 16, y: 342, width: 430, height: 134 },
+      { x: 604, y: 476, width: 340, height: 172 },
+    ];
+    const titles = occupied.map((bounds) => ({ ...bounds, height: 34 }));
+    const at = positionAwayFromPoint(
+      { x: 256, y: 294 },
+      size,
+      { x: 280, y: 42 },
+      area,
+      occupied,
+      titles,
+      136,
+    );
+    expect(at).toEqual({ x: 8, y: 188, height: 136 });
+  });
+
   it('limits four-times speed to two-times while construction is active', () => {
     expect(effectiveGameSpeed(4, true)).toBe(2);
     expect(effectiveGameSpeed(4, false)).toBe(4);
