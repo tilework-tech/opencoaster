@@ -69,7 +69,11 @@ export const WATER_RIDES = {
     68_000,
     2,
     [335, 70, 25],
-    { allowedPieces: [PieceId.harborDock], driveSpeedQ8: 760, course: 'hire' },
+    {
+      allowedPieces: [PieceId.harborDock, PieceId.Flat, PieceId.SmallLeft, PieceId.SmallRight],
+      driveSpeedQ8: 760,
+      course: 'hire',
+    },
     34,
     { modes: HIRE_BOAT_MODES },
   ),

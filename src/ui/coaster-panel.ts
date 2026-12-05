@@ -6,6 +6,7 @@ import { acceptsCircuit, nearCircuitStart } from '../sim/track/circuit-search';
 import type { CircuitPlan } from '../sim/track/circuit-search';
 import type { Direction } from '../sim/track/track-types';
 import { FeedbackDomain } from '../sim/core/feedback';
+import { hireWaterSnapLevel } from '../sim/rides/boat-hire';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import type { RideTypeDef } from '../sim/rides/ride-types';
 import {
@@ -195,8 +196,10 @@ export function circuitLabel(
 ): string {
   if (course === 'hire')
     return flags & RideFlag.CircuitComplete
-      ? 'Dock ready'
-      : 'Point the dock toward connected water';
+      ? flags & RideFlag.CircuitClosed
+        ? 'Circuit complete'
+        : 'Dock ready'
+      : 'Dock needs open water — face the dock toward a lake';
   if (course === 'lift')
     return flags & RideFlag.CircuitComplete ? 'Shaft ready' : 'Build the lift platform';
   if (course === 'golf' && flags & RideFlag.CircuitClosed && !(flags & RideFlag.CircuitComplete))
@@ -897,7 +900,11 @@ export class CoasterPanel {
       level = info[RideInfo.CursorZ] / TRACK_STEPS_PER_LEVEL;
     } else if (this.hover) {
       placement = { x: this.hover[0], y: this.hover[1], dir: this.startDir };
-      level = map.heights[this.hover[1] * map.width + this.hover[0]] + this.startRaise;
+      const baseLevel =
+        ride.def.trackRules?.course === 'hire'
+          ? hireWaterSnapLevel(map, this.hover[0], this.hover[1], this.startDir)
+          : map.heights[this.hover[1] * map.width + this.hover[0]];
+      level = baseLevel + this.startRaise;
     } else {
       return null;
     }
@@ -970,13 +977,17 @@ export class CoasterPanel {
       if (!this.hover || !map)
         return this.showPlacementFeedback('Click a tile to start the track.');
       const [x, y] = this.hover;
+      const baseLevel =
+        ride.def.trackRules?.course === 'hire'
+          ? hireWaterSnapLevel(map, x, y, this.startDir)
+          : map.heights[y * map.width + x];
       command = {
         type: 'placeTrack',
         rideId: ride.id,
         pieceType: piece.id,
         x,
         y,
-        z: (map.heights[y * map.width + x] + this.startRaise) * TRACK_STEPS_PER_LEVEL,
+        z: (baseLevel + this.startRaise) * TRACK_STEPS_PER_LEVEL,
         dir: this.startDir,
         mode: this.mode,
       };
@@ -1252,7 +1263,7 @@ export class CoasterPanel {
 
   private singlePlatformBuilt(ride: RideSummary): boolean {
     const course = ride.def.trackRules?.course;
-    return (course === 'lift' || course === 'hire') && this.infoAt(ride)[RideInfo.TrackPieces] > 0;
+    return course === 'lift' && this.infoAt(ride)[RideInfo.TrackPieces] > 0;
   }
 
   private describeRide(ride: RideSummary): string {

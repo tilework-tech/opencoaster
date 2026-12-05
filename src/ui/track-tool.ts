@@ -1,3 +1,4 @@
+import { hireDockHasOpenWater, hireGuidewayIsWet } from '../sim/rides/boat-hire';
 import { submergedGuideway } from '../sim/rides/special-courses';
 import { LIFT_RISE_WORLD } from '../sim/track/pieces/water-transport';
 import { TRACK_STEPS_PER_LEVEL, Z_STEP } from '../sim/core/constants';
@@ -307,6 +308,24 @@ export function previewStatus(
     return TrackResult.NeedsWater;
   const liftRiseWorld =
     course === 'lift' ? (liftRiseLevels ? liftRiseLevels * Z_STEP : LIFT_RISE_WORLD) : 0;
+  if (
+    course === 'hire' &&
+    'heights' in map &&
+    'slope' in map &&
+    'waterLevel' in map &&
+    map.waterLevel instanceof Uint8Array
+  ) {
+    const hireMap = map as Parameters<typeof hireGuidewayIsWet>[0];
+    const zSteps = level * TRACK_STEPS_PER_LEVEL;
+    if (piece.shape === 'station') {
+      if (!hireDockHasOpenWater(hireMap, placement.x, placement.y, zSteps, placement.dir))
+        return TrackResult.DockNeedsWater;
+    } else if (
+      !hireGuidewayIsWet(hireMap, piece, placement.x, placement.y, zSteps, placement.dir)
+    ) {
+      return TrackResult.NeedsWater;
+    }
+  }
   if (heightCap !== undefined && 'heights' in map) {
     for (const cell of piece.footprint) {
       const [dx, dy] = rotateTile(cell.i, cell.j, placement.dir);
@@ -381,8 +400,9 @@ const TRACK_MESSAGES: Record<TrackResult, string> = {
   [TrackResult.TunnelEntry]:
     'Tunnels must enter through the side of the land, not a corner, and run straight until they are under cover.',
   [TrackResult.OverWater]: 'Track cannot be built over open water for this ride type.',
-  [TrackResult.NeedsWater]: 'The submarine guideway must be below the water surface.',
+  [TrackResult.NeedsWater]: 'Water track must be placed on water.',
   [TrackResult.SinglePlatform]: 'This attraction uses one platform.',
+  [TrackResult.DockNeedsWater]: 'Place dock at water edge facing open water.',
   [TrackResult.HeightLimit]: heightLimitRefusal(),
   [TrackResult.RideBusy]:
     'Close the ride and wait for its train to return empty before changing the track.',
@@ -437,6 +457,7 @@ const RIDE_MESSAGES: Record<RideResult, string> = {
     'Only edges inside the maze can change. The outer hedge opens where the entrance and exit stand.',
   [RideResult.NoMechanicAvailable]: 'No available mechanic can reach this ride.',
   [RideResult.MazeOpen]: 'Close the maze and wait for guests to leave before changing its hedges.',
+  [RideResult.DockNeedsWater]: 'Harbor dock must face open water before the ride can test or open.',
 };
 
 /** Whether a command outcome means the edit did not happen (warnings and notices did happen). */

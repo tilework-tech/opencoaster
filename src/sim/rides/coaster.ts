@@ -8,6 +8,7 @@ import { RidePhase, RideState } from './ride-store';
 import { RIDE_CATALOG } from './ride-types';
 import type { RideType } from './ride-types';
 import { RideResult } from './ride-results';
+import { rideCourse } from './special-courses';
 
 export function isTrackRide(world: World, rideId: number): boolean {
   if (!world.rides.isAlive(rideId)) return false;
@@ -109,10 +110,12 @@ export function startRideTest(world: World, rideId: number): RideResult {
   ) {
     return RideResult.Busy;
   }
-  if (!circuitStatus(world, rideId).complete) return RideResult.TrackIncomplete;
+  const incomplete =
+    rideCourse(world, rideId) === 'hire' ? RideResult.DockNeedsWater : RideResult.TrackIncomplete;
+  if (!circuitStatus(world, rideId).complete) return incomplete;
   removeRideTrains(world, rideId);
   if (spawnRideTrain(world, rideId, VehicleState.Testing, ride.capacity[slot]) < 0) {
-    return RideResult.TrackIncomplete;
+    return incomplete;
   }
   ride.tested[slot] = 0;
   invalidateStationSyncRatings(world);

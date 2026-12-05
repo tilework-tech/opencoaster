@@ -26,7 +26,6 @@ export function acceptsCircuit(ride: RideTypeDef, mode: RideMode): boolean {
   const course = ride.trackRules?.course;
   return (
     !!ride.usesTrack &&
-    course !== 'hire' &&
     course !== 'lift' &&
     mode !== RideMode.Shuttle &&
     mode !== RideMode.StationToStation

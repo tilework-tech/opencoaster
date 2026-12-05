@@ -1,5 +1,6 @@
 import { hasIndependentMotion } from './car-motion';
 import { VehicleKind } from './vehicle-kind';
+import { hireLakeBoatLimit, resetHireBoatMotion } from '../rides/boat-hire';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
 import type { World } from '../core/world';
@@ -66,6 +67,7 @@ function positionTrainAtStation(
   cols.y[slot] = track.points[point + 1];
   cols.z[slot] = track.points[point + 2];
   cols.lastSegment[slot] = atEnd ? segment - 1 : wrapsToStart ? 0xffff : segment;
+  if (track.serviceLoop === 'hire') resetHireBoatMotion(cols, slot);
 }
 
 function segmentAtPosQ8(track: VehicleTrack, positionQ8: number): number {
@@ -244,7 +246,8 @@ export function blockSectionsForRide(world: World, rideId: number): number {
  */
 export function maxTrainsForRide(world: World, rideId: number): number {
   const track = currentTrack(world, rideId);
-  if (!track || track.serviceLoop) return 1;
+  if (!track || track.serviceLoop === 'lift') return 1;
+  if (track.serviceLoop === 'hire') return hireLakeBoatLimit(world, rideId);
   const slot = world.rides.idToSlot[rideId];
   if (slot >= 0 && isGoKartsType(world.rides.cols.typeId[slot])) {
     return track.loop ? MAX_GO_KARTS : 1;

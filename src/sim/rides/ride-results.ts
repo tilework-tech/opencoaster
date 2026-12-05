@@ -51,4 +51,6 @@ export const enum RideResult {
   /** Hedges change only while the maze is closed and empty. */
   MazeOpen = 32,
   NoMechanicAvailable = 33,
+  /** Harbor Boat Hire dock needs navigable open water (or a closed water circuit). */
+  DockNeedsWater = 34,
 }
