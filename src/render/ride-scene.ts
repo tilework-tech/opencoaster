@@ -1,4 +1,4 @@
-import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import { RIDE_CATALOG, type RideType } from '../sim/rides/ride-types';
 import { rideColourRgb } from '../sim/rides/ride-colours';
 import { RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
@@ -28,7 +28,6 @@ export function isSlicedRide(type: RideType): boolean {
   return (
     def !== undefined &&
     !def.usesTrack &&
-    def.id !== RideType.GoKarts &&
     def.footprint.length > 0 &&
     (def.category === 'gentle' || def.category === 'thrill')
   );

@@ -1,5 +1,6 @@
 import { hireBoatVariant } from '../sim/rides/boat-hire';
 import { GOLF_ACTION_BALL } from '../sim/vehicles/golf-putting';
+import { RideType } from '../sim/rides/ride-types';
 import { rideColourRgb } from '../sim/rides/ride-colours';
 import { trackDirection, trackPieceType } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
@@ -146,7 +147,7 @@ export class CoasterScene {
         const vehicleColour = rideColourRgb(snapshot.rideInfo[o + RideInfo.VehicleColour]);
         if (trackColour) this.trackColours.set(id, trackColour);
         if (vehicleColour && !art.riderOnFoot) this.vehicleColours.set(id, vehicleColour);
-        if (art.variants)
+        if (art.variants && type === RideType.HarborBoatHire)
           this.variants.set(id, hireBoatVariant(snapshot.rideInfo[o + RideInfo.Mode]));
       }
     }
@@ -301,7 +302,9 @@ export class CoasterScene {
         );
         continue;
       }
-      const variant = art.riderOnFoot ? (pose.action ?? 0) : this.variants.get(pose.rideId);
+      const variant = art.riderOnFoot
+        ? (pose.action ?? 0)
+        : (this.variants.get(pose.rideId) ?? pose.variant ?? 0);
       this.push(
         rideCarKey(
           art,

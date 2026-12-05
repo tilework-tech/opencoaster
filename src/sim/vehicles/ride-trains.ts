@@ -4,6 +4,12 @@ import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
 import type { World } from '../core/world';
 import { RideState } from '../rides/ride-store';
+import {
+  GO_KART_LANE_SWING,
+  MAX_GO_KARTS,
+  goKartGridPlacement,
+  isGoKartsType,
+} from '../rides/go-karts';
 import { spawnTrain, VehicleState } from './vehicle-store';
 import { syncVehicleTracks, VehicleTrackRegistry } from './vehicle-track';
 import type { VehicleTrack } from './vehicle-track';
@@ -62,6 +68,73 @@ function positionTrainAtStation(
   cols.lastSegment[slot] = atEnd ? segment - 1 : wrapsToStart ? 0xffff : segment;
 }
 
+function segmentAtPosQ8(track: VehicleTrack, positionQ8: number): number {
+  const cumulative = track.cumulativeLengthsQ8;
+  let low = 0;
+  let high = cumulative.length - 2;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (positionQ8 >= cumulative[mid]) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+/** Places a single racing kart onto its staggered 2-lane starting grid slot. */
+export function positionGoKartOnGrid(
+  world: World,
+  track: VehicleTrack,
+  slot: number,
+  kartIndex: number,
+): void {
+  const { trackPosQ8, laneSwing } = goKartGridPlacement(track, kartIndex);
+  const clamped = Math.min(Math.max(0, trackPosQ8), Math.max(0, track.totalLengthQ8 - 1));
+  const segment = segmentAtPosQ8(track, clamped);
+  const p = segment * 3;
+  const segLenQ8 = Math.max(1, track.segmentLengths[segment] << 8);
+  const localQ8 = Math.max(0, Math.min(segLenQ8, clamped - track.cumulativeLengthsQ8[segment]));
+  const cols = world.vehicles.cols;
+  cols.trackPos[slot] = clamped;
+  cols.x[slot] =
+    track.points[p] + Math.trunc(((track.points[p + 3] - track.points[p]) * localQ8) / segLenQ8);
+  cols.y[slot] =
+    track.points[p + 1] +
+    Math.trunc(((track.points[p + 4] - track.points[p + 1]) * localQ8) / segLenQ8);
+  cols.z[slot] =
+    track.points[p + 2] +
+    Math.trunc(((track.points[p + 5] - track.points[p + 2]) * localQ8) / segLenQ8);
+  cols.speed[slot] = 0;
+  cols.swing[slot] = laneSwing;
+  cols.spin[slot] = kartIndex;
+  cols.lastSegment[slot] = segment;
+  cols.completedCircuits[slot] = 0;
+  cols.distanceTravelled[slot] = 0;
+  cols.dispatchTicks[slot] = 0;
+}
+
+/** Spawns a 2-lane starting grid of `count` independent racing karts for a Go-Karts ride. */
+export function spawnGoKartGrid(world: World, rideId: number, count: number): number[] {
+  const tracks = (world.vehicleTracks ??= new VehicleTrackRegistry());
+  syncVehicleTracks(world, tracks);
+  const track = tracks.get(rideId);
+  if (!track || track.stationSegment < 0) return [];
+  const slots: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const slot = spawnTrain(world, {
+      rideId,
+      state: VehicleState.Waiting,
+      capacity: 1,
+      minWaitTicks: RIDE_MANAGED_MIN_WAIT,
+      mass: CAR_MASS,
+      carCount: 1,
+    });
+    if (slot < 0) break;
+    positionGoKartOnGrid(world, track, slot, i);
+    slots.push(slot);
+  }
+  return slots;
+}
+
 export function removeRideTrains(world: World, rideId: number): void {
   for (let slot = world.vehicles.count - 1; slot >= 0; slot--) {
     if (world.vehicles.cols.rideId[slot] === rideId) world.vehicles.despawnSlot(slot);
@@ -83,17 +156,23 @@ export function spawnRideTrain(
   syncVehicleTracks(world, tracks);
   const track = tracks.get(rideId);
   if (!track || track.stationSegment < 0) return -1;
-  const carCount = carsForCapacity(capacity > 0 ? capacity : 16);
+  const rideSlot = world.rides.idToSlot[rideId];
+  const isGoKarts = rideSlot >= 0 && isGoKartsType(world.rides.cols.typeId[rideSlot]);
+  const carCount = isGoKarts ? 1 : carsForCapacity(capacity > 0 ? capacity : 16);
   const slot = spawnTrain(world, {
     rideId,
     state,
-    capacity,
+    capacity: isGoKarts ? 1 : capacity,
     minWaitTicks: RIDE_MANAGED_MIN_WAIT,
     mass: carCount * CAR_MASS,
     carCount,
   });
   if (slot < 0) return -1;
   positionTrainAtStation(world, track, slot, state);
+  if (isGoKarts) {
+    world.vehicles.cols.swing[slot] = -GO_KART_LANE_SWING;
+    world.vehicles.cols.spin[slot] = 0;
+  }
   return slot;
 }
 
@@ -135,6 +214,10 @@ export function repairSavedRideTrains(world: World, resumeIndependentMotion: boo
     const track = tracks.get(rideId);
     if (!track || track.stationSegment < 0) continue;
 
+    if (track.vehicle === VehicleKind.GoKart && state === VehicleState.Waiting) {
+      positionGoKartOnGrid(world, track, slot, vehicles.spin[slot]);
+      continue;
+    }
     positionTrainAtStation(world, track, slot, state);
     vehicles.speed[slot] = 0;
   }
@@ -142,6 +225,8 @@ export function repairSavedRideTrains(world: World, resumeIndependentMotion: boo
 
 /** Longest train the ride's station platform holds: the cars must all stand inside it. */
 export function maxCarsForRide(world: World, rideId: number): number {
+  const slot = world.rides.idToSlot[rideId];
+  if (slot >= 0 && isGoKartsType(world.rides.cols.typeId[slot])) return 1;
   const track = currentTrack(world, rideId);
   if (!track || track.stationSegment < 0 || track.stationEndQ8 < 0) return MAX_CARS;
   const platform = track.stationEndQ8 - track.cumulativeLengthsQ8[track.stationSegment];
@@ -161,6 +246,9 @@ export function maxTrainsForRide(world: World, rideId: number): number {
   const track = currentTrack(world, rideId);
   if (!track || track.serviceLoop) return 1;
   const slot = world.rides.idToSlot[rideId];
+  if (slot >= 0 && isGoKartsType(world.rides.cols.typeId[slot])) {
+    return track.loop ? MAX_GO_KARTS : 1;
+  }
   return trainLimit({
     blockSectioned: track.blockSectioned,
     sections: track.boundariesQ8.length,

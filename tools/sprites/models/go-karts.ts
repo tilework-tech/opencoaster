@@ -1,8 +1,16 @@
-import { beam, box, cylinder, material, orientedBox, quad } from '../mesh';
-import type { Mesh, Vec3 } from '../mesh';
+import { PieceFlag } from '../../../src/sim/track/track-types';
+import type { TrackPieceDef } from '../../../src/sim/track/track-types';
+import { GO_KART_LIVERIES } from '../../../src/sim/rides/go-karts';
+import { beam, box, cylinder, loft, material, quad, rotateMesh } from '../mesh';
+import type { Material, Mesh, Vec3 } from '../mesh';
+import type { SpriteDef } from '../output';
 import { ramp } from '../palette';
-import { ellipseHeading, ellipsePoint } from './ride-model';
-import type { RideModel } from './ride-model';
+import { renderWorldMesh as renderMesh } from '../raster';
+import { offsetPoint, orientVehicle, pieceFrames, toLevels } from './coaster';
+import { axleWheel, loftStations, xCylinder } from './transport-track';
+import type { CarPitch, TransportStyle } from './transport-track';
+
+const ONE_TILE = { width: 1, height: 1 } as const;
 
 const mat = (name: string, options?: Parameters<typeof material>[1]) =>
   material(ramp(name), options);
@@ -12,236 +20,211 @@ const ASPHALT = material(ASPHALT_RAMP, {
   finish: 'masonry',
   shader: ([x, y], level) => {
     const h = Math.abs(
-      Math.imul(Math.floor(x * 64), 374761393) ^ Math.imul(Math.floor(y * 64), 668265263),
+      Math.imul(Math.floor(x * 48), 374761393) ^ Math.imul(Math.floor(y * 48), 668265263),
     );
     const delta = h % 5 === 0 ? -1 : h % 7 === 0 ? 1 : 0;
     return ASPHALT_RAMP[Math.max(0, Math.min(4, level + delta))]!;
   },
 });
-const GRASS = mat('grass', { finish: 'masonry' });
-const PAVING = mat('paving', { finish: 'masonry' });
+
+const CONCRETE = mat('stone', { finish: 'masonry' });
+const TIMBER = mat('timber', { finish: 'wood' });
+const WOOD = mat('wood', { finish: 'wood' });
 const WHITE = mat('white', { finish: 'paint' });
 const RED = mat('red', { finish: 'paint' });
 const BLUE = mat('blue', { finish: 'paint' });
 const YELLOW = mat('yellow', { finish: 'paint' });
 const GREEN = mat('green', { finish: 'paint' });
 const ORANGE = mat('orange', { finish: 'paint' });
+const PURPLE = mat('purple', { finish: 'paint' });
 const STEEL = mat('steel', { finish: 'metal' });
+const IRON = mat('gloom', { finish: 'metal' });
 const TIRE = mat('gloom', { finish: 'masonry' });
 const VISOR = mat('glass', { finish: 'glass' });
-const LIGHT_RED = mat('red', { fixedLevel: 4 });
 const LIGHT_GREEN = mat('green', { fixedLevel: 4 });
+const LIGHT_RED = mat('red', { fixedLevel: 4 });
 
-const RX = 0.33;
-const RY = 0.255;
-const HALF = 0.088;
-const SEGMENTS = 32;
-const SURFACE_Z = 0.026;
+/** Six distinct colorful open-wheel kart liveries: [chassis, helmet, trim/wing]. */
+const KART_LIVERIES: ReadonlyArray<readonly [Material, Material, Material]> = [
+  [RED, WHITE, YELLOW],
+  [BLUE, YELLOW, WHITE],
+  [GREEN, ORANGE, WHITE],
+  [YELLOW, RED, TIRE],
+  [ORANGE, BLUE, WHITE],
+  [PURPLE, WHITE, YELLOW],
+];
 
-/** Crisp asphalt race circuit with beveled red/white rumble curbs, lane dashes, and tire barriers. */
-function circuit(): Mesh {
+const ROAD_HALF = 0.27;
+const DECK_TOP = 0.028;
+const DECK_BOTTOM = -0.055;
+const KERB_INNER = ROAD_HALF;
+const KERB_OUTER = ROAD_HALF + 0.038;
+const RAIL_SIDE = ROAD_HALF + 0.055;
+
+/**
+ * Checkered start/finish gantry arch, painted starting grid boxes, checkered finish line,
+ * overhead starting light pod, and twin racing pennant flags for the Go-Karts station piece.
+ */
+function stationGantry(): Mesh {
   const mesh: Mesh = [];
+  const lineX = 0.28;
 
-  for (let i = 0; i < SEGMENTS; i++) {
-    const a0 = (i / SEGMENTS) * Math.PI * 2;
-    const a1 = ((i + 1) / SEGMENTS) * Math.PI * 2;
-    const lane = (offset: number, a: number, z: number): Vec3 =>
-      ellipsePoint(RX + offset, RY + offset, a, z);
+  // Checkered start/finish line across the full asphalt roadway
+  const cols = 8;
+  const rows = 2;
+  const cellW = 0.046;
+  const cellY = (ROAD_HALF * 2) / cols;
+  for (let r = 0; r < rows; r++) {
+    const x0 = lineX - cellW + r * cellW;
+    const x1 = x0 + cellW;
+    for (let c = 0; c < cols; c++) {
+      const y0 = -ROAD_HALF + c * cellY;
+      const y1 = y0 + cellY;
+      mesh.push(
+        ...quad(
+          [
+            [x0, y0, DECK_TOP + 0.004],
+            [x1, y0, DECK_TOP + 0.004],
+            [x1, y1, DECK_TOP + 0.004],
+            [x0, y1, DECK_TOP + 0.004],
+          ],
+          (r + c) % 2 === 0 ? WHITE : TIRE,
+        ),
+      );
+    }
+  }
 
-    // Wide textured dark asphalt racing surface
+  // Painted 2-lane staggered starting grid boxes behind the finish line
+  for (const [gx, gy] of [
+    [-0.14, -0.135],
+    [-0.24, 0.135],
+  ] as const) {
     mesh.push(
-      ...quad(
-        [
-          lane(-HALF, a0, SURFACE_Z),
-          lane(-HALF, a1, SURFACE_Z),
-          lane(HALF, a1, SURFACE_Z),
-          lane(HALF, a0, SURFACE_Z),
-        ],
-        ASPHALT,
+      ...beam(
+        [gx + 0.08, gy - 0.08, DECK_TOP + 0.004],
+        [gx + 0.08, gy + 0.08, DECK_TOP + 0.004],
+        0.016,
+        WHITE,
+        0.005,
+      ),
+      ...beam(
+        [gx - 0.06, gy - 0.08, DECK_TOP + 0.004],
+        [gx + 0.08, gy - 0.08, DECK_TOP + 0.004],
+        0.014,
+        WHITE,
+        0.005,
+      ),
+      ...beam(
+        [gx - 0.06, gy + 0.08, DECK_TOP + 0.004],
+        [gx + 0.08, gy + 0.08, DECK_TOP + 0.004],
+        0.014,
+        WHITE,
+        0.005,
       ),
     );
-
-    // Subtle crisp white center racing dashes on alternate segments
-    if (i % 2 === 0 && i !== 0 && i !== SEGMENTS - 1) {
-      mesh.push(
-        ...quad(
-          [
-            lane(-0.007, a0, SURFACE_Z + 0.004),
-            lane(-0.007, a1, SURFACE_Z + 0.004),
-            lane(0.007, a1, SURFACE_Z + 0.004),
-            lane(0.007, a0, SURFACE_Z + 0.004),
-          ],
-          WHITE,
-        ),
-      );
-    }
-
-    // Textured alternating red/white raised rumble curbs on both inner and outer edges
-    const kerbMat = i % 2 === 0 ? RED : WHITE;
-    for (const sign of [-1, 1]) {
-      const innerEdge = sign * HALF;
-      const outerEdge = sign * (HALF + 0.026);
-      const lowEdge = sign < 0 ? outerEdge : innerEdge;
-      const highEdge = sign < 0 ? innerEdge : outerEdge;
-      mesh.push(
-        ...quad(
-          [
-            lane(lowEdge, a0, SURFACE_Z + 0.012),
-            lane(lowEdge, a1, SURFACE_Z + 0.012),
-            lane(highEdge, a1, SURFACE_Z + 0.012),
-            lane(highEdge, a0, SURFACE_Z + 0.012),
-          ],
-          kerbMat,
-        ),
-        ...beam(
-          lane(sign * (HALF + 0.014), a0, SURFACE_Z + 0.008),
-          lane(sign * (HALF + 0.014), a1, SURFACE_Z + 0.008),
-          0.024,
-          kerbMat,
-          0.016,
-        ),
-      );
-    }
-
-    // Outer steel guard rail + stacked rubber tire-wall barriers around high-speed bends
-    const guardA = lane(HALF + 0.044, a0, SURFACE_Z + 0.038);
-    const guardB = lane(HALF + 0.044, a1, SURFACE_Z + 0.038);
-    mesh.push(...beam(guardA, guardB, 0.014, STEEL, 0.018));
-    if (i % 2 === 0) {
-      const tirePos = lane(HALF + 0.036, (a0 + a1) * 0.5, SURFACE_Z);
-      const capMat = i % 4 === 0 ? RED : WHITE;
-      mesh.push(
-        ...cylinder(tirePos[0], tirePos[1], SURFACE_Z, SURFACE_Z + 0.034, 0.022, 0.022, 8, TIRE),
-        ...cylinder(
-          tirePos[0],
-          tirePos[1],
-          SURFACE_Z + 0.034,
-          SURFACE_Z + 0.052,
-          0.021,
-          0.021,
-          8,
-          capMat,
-        ),
-      );
-    }
   }
 
-  // Checkered start/finish line across the front (+x) straightaway
-  const checkAngle = 0;
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 6; col++) {
-      const a = checkAngle + (row - 0.5) * 0.09;
-      const off = -HALF + ((col + 0.5) / 6) * (HALF * 2);
-      const [px, py] = ellipsePoint(RX + off, RY + off, a);
-      const heading = ellipseHeading(RX, RY, a);
-      mesh.push(
-        ...orientedBox(
-          px,
-          py,
-          SURFACE_Z + 0.004,
-          0.024,
-          0.026,
-          0.004,
-          heading,
-          (row + col) % 2 === 0 ? WHITE : TIRE,
-        ),
-      );
-    }
-  }
-
-  // Infield pit lane apron, low pit wall & spare tire rack
-  mesh.push(
-    ...box([-0.16, -0.1, SURFACE_Z - 0.004], [0.16, 0.1, SURFACE_Z + 0.008], PAVING),
-    ...box([-0.14, 0.075, SURFACE_Z + 0.008], [0.14, 0.098, SURFACE_Z + 0.042], WHITE),
-    ...box([-0.14, 0.073, SURFACE_Z + 0.032], [0.14, 0.1, SURFACE_Z + 0.044], RED),
-    // Infield pit shelter canopy & spare tire stacks
-    ...box([-0.08, -0.07, SURFACE_Z + 0.008], [0.08, 0.01, SURFACE_Z + 0.035], STEEL),
-    ...cylinder(-0.11, -0.05, SURFACE_Z + 0.008, SURFACE_Z + 0.05, 0.02, 0.02, 8, TIRE),
-    ...cylinder(-0.07, -0.05, SURFACE_Z + 0.008, SURFACE_Z + 0.05, 0.02, 0.02, 8, TIRE),
-  );
-
-  return mesh;
-}
-
-/** Checkered start/finish gantry arch straddling the front straightaway with flags & start lights. */
-function startGantry(frame: number): Mesh {
-  const mesh: Mesh = [];
-  const inner = ellipsePoint(RX - HALF - 0.025, RY - HALF - 0.025, 0, SURFACE_Z);
-  const outer = ellipsePoint(RX + HALF + 0.028, RY + HALF + 0.028, 0, SURFACE_Z);
-  const topZ = SURFACE_Z + 0.19;
-
-  // Twin steel truss towers flanking the asphalt straightaway
-  for (const post of [inner, outer]) {
+  // Twin steel truss gantry towers straddling the asphalt straightaway
+  const gantryX = lineX;
+  const postY = RAIL_SIDE + 0.01;
+  const topZ = 0.39;
+  for (const side of [-1, 1]) {
+    const y = side * postY;
     mesh.push(
+      // Red/concrete base plinth
       ...box(
-        [post[0] - 0.016, post[1] - 0.016, SURFACE_Z],
-        [post[0] + 0.016, post[1] + 0.016, topZ + 0.02],
-        STEEL,
-      ),
-      ...box(
-        [post[0] - 0.022, post[1] - 0.022, SURFACE_Z],
-        [post[0] + 0.022, post[1] + 0.022, SURFACE_Z + 0.025],
+        [gantryX - 0.044, y - 0.04, DECK_BOTTOM],
+        [gantryX + 0.044, y + 0.04, DECK_TOP + 0.055],
         RED,
       ),
+      // Main twin truss uprights
+      ...beam(
+        [gantryX - 0.022, y, DECK_TOP + 0.04],
+        [gantryX - 0.022, y, topZ + 0.035],
+        0.024,
+        STEEL,
+      ),
+      ...beam(
+        [gantryX + 0.022, y, DECK_TOP + 0.04],
+        [gantryX + 0.022, y, topZ + 0.035],
+        0.024,
+        STEEL,
+      ),
+      // Cross braces between truss uprights
+      ...beam(
+        [gantryX - 0.022, y, DECK_TOP + 0.1],
+        [gantryX + 0.022, y, DECK_TOP + 0.22],
+        0.014,
+        IRON,
+      ),
+      ...beam(
+        [gantryX + 0.022, y, DECK_TOP + 0.1],
+        [gantryX - 0.022, y, DECK_TOP + 0.22],
+        0.014,
+        IRON,
+      ),
+      ...beam([gantryX - 0.022, y, DECK_TOP + 0.22], [gantryX + 0.022, y, topZ], 0.014, IRON),
     );
   }
 
-  // Overhead timing bridge with checkered fascia squares
-  mesh.push(...beam([inner[0], inner[1], topZ], [outer[0], outer[1], topZ], 0.026, STEEL, 0.044));
-  const squares = 6;
-  for (let s = 0; s < squares; s++) {
-    const t0 = s / squares;
-    const t1 = (s + 1) / squares;
-    const x0 = inner[0] + (outer[0] - inner[0]) * t0;
-    const x1 = inner[0] + (outer[0] - inner[0]) * t1;
-    const y = inner[1];
+  // Overhead timing bridge beam with crisp checkered racing fascia
+  mesh.push(
+    ...box(
+      [gantryX - 0.036, -postY - 0.02, topZ - 0.045],
+      [gantryX + 0.036, postY + 0.02, topZ + 0.038],
+      STEEL,
+    ),
+  );
+  const bannerSquares = 8;
+  for (let s = 0; s < bannerSquares; s++) {
+    const y0 = -ROAD_HALF + (s / bannerSquares) * (ROAD_HALF * 2);
+    const y1 = -ROAD_HALF + ((s + 1) / bannerSquares) * (ROAD_HALF * 2);
     mesh.push(
       ...box(
-        [x0, y - 0.018, topZ - 0.002],
-        [x1, y + 0.018, topZ + 0.018],
+        [gantryX - 0.042, y0, topZ - 0.002],
+        [gantryX + 0.042, y1, topZ + 0.034],
         s % 2 === 0 ? WHITE : TIRE,
       ),
       ...box(
-        [x0, y - 0.018, topZ - 0.022],
-        [x1, y + 0.018, topZ - 0.002],
+        [gantryX - 0.042, y0, topZ - 0.038],
+        [gantryX + 0.042, y1, topZ - 0.002],
         s % 2 === 0 ? TIRE : WHITE,
       ),
     );
   }
 
-  // Starting light pod centered on gantry (alternating red/green across frames)
-  const midX = (inner[0] + outer[0]) * 0.5;
-  const lightMat = frame % 2 === 0 ? LIGHT_GREEN : LIGHT_RED;
+  // Centered starting-lights pod suspended under the timing bridge
   mesh.push(
+    ...box([gantryX - 0.045, -0.09, topZ - 0.088], [gantryX + 0.045, 0.09, topZ - 0.042], TIRE),
     ...box(
-      [midX - 0.032, inner[1] - 0.022, topZ - 0.042],
-      [midX + 0.032, inner[1] + 0.022, topZ - 0.02],
-      TIRE,
+      [gantryX - 0.05, -0.068, topZ - 0.078],
+      [gantryX + 0.05, -0.034, topZ - 0.052],
+      LIGHT_RED,
     ),
     ...box(
-      [midX - 0.022, inner[1] - 0.025, topZ - 0.038],
-      [midX - 0.004, inner[1] + 0.025, topZ - 0.024],
-      lightMat,
+      [gantryX - 0.05, -0.018, topZ - 0.078],
+      [gantryX + 0.05, 0.018, topZ - 0.052],
+      LIGHT_GREEN,
     ),
     ...box(
-      [midX + 0.004, inner[1] - 0.025, topZ - 0.038],
-      [midX + 0.022, inner[1] + 0.025, topZ - 0.024],
-      lightMat,
+      [gantryX - 0.05, 0.034, topZ - 0.078],
+      [gantryX + 0.05, 0.068, topZ - 0.052],
+      LIGHT_GREEN,
     ),
   );
 
-  // Twin checkered/red racing pennant flags atop gantry posts
-  const wave = frame % 2 === 0 ? 0.012 : -0.012;
-  for (const [idx, post] of [inner, outer].entries()) {
+  // Twin racing pennant flags atop the gantry towers
+  for (const [idx, side] of ([-1, 1] as const).entries()) {
+    const y = side * postY;
     const flagMat = idx === 0 ? RED : YELLOW;
     mesh.push(
-      ...beam([post[0], post[1], topZ + 0.018], [post[0], post[1], topZ + 0.095], 0.008, WHITE),
+      ...beam([gantryX, y, topZ + 0.03], [gantryX, y, topZ + 0.17], 0.014, WHITE),
       ...quad(
         [
-          [post[0], post[1], topZ + 0.06],
-          [post[0], post[1], topZ + 0.095],
-          [post[0] - 0.044, post[1] + wave, topZ + 0.088],
-          [post[0] - 0.044, post[1] + wave, topZ + 0.064],
+          [gantryX, y, topZ + 0.11],
+          [gantryX, y, topZ + 0.17],
+          [gantryX - 0.085, y + side * 0.02, topZ + 0.155],
+          [gantryX - 0.085, y + side * 0.02, topZ + 0.12],
         ],
         flagMat,
       ),
@@ -252,109 +235,313 @@ function startGantry(frame: number): Mesh {
 }
 
 /**
- * Richly sculpted open-wheel racing kart: tapered nose cone, side pods, roll bar, rear wing,
- * distinct driver helmet with visor, steering column, and four wide racing slick tires.
+ * Full-width sculpted asphalt roadway for every Go-Karts track piece (station, straights,
+ * 25-degree slopes & transitions, and 90-degree turns) with center dashes, alternating red/white
+ * rumble curbs, steel guardrails, tire-stack barriers, and concrete/timber bridge deck underside.
  */
-function kart(
-  angle: number,
-  bodyMat: ReturnType<typeof mat>,
-  helmetMat: ReturnType<typeof mat>,
-  trimMat: ReturnType<typeof mat>,
-): Mesh {
-  const [cx, cy] = ellipsePoint(RX, RY, angle);
-  const heading = ellipseHeading(RX, RY, angle);
-  const z = SURFACE_Z;
-  const fwd = [Math.cos(heading), Math.sin(heading)] as const;
-  const side = [-fwd[1], fwd[0]] as const;
-  const at = (f: number, s: number): [number, number] => [
-    cx + fwd[0] * f + side[0] * s,
-    cy + fwd[1] * f + side[1] * s,
-  ];
+export function goKartsTrackMesh(piece: TrackPieceDef): Mesh {
   const mesh: Mesh = [];
+  const frames = pieceFrames(piece);
+  const isStation = (piece.flags & PieceFlag.Station) !== 0;
 
-  // Main low-slung racing chassis floorpan + tapered formula nose cone + front wing
-  mesh.push(
-    ...orientedBox(cx, cy, z + 0.012, 0.145, 0.068, 0.022, heading, bodyMat),
-    ...orientedBox(...at(0.068, 0), z + 0.014, 0.048, 0.044, 0.02, heading, bodyMat),
-    ...orientedBox(...at(0.086, 0), z + 0.012, 0.022, 0.082, 0.012, heading, trimMat),
-  );
-  // Sculpted side pods flanking cockpit
-  for (const s of [-0.042, 0.042]) {
-    mesh.push(
-      ...orientedBox(...at(-0.005, s), z + 0.014, 0.082, 0.026, 0.026, heading, bodyMat),
-      ...orientedBox(...at(-0.005, s), z + 0.036, 0.072, 0.022, 0.008, heading, trimMat),
-    );
-  }
+  // Cross-section deck slab (concrete/timber bridge deck underneath the asphalt)
+  const deckProfile = (f: (typeof frames)[number]): Vec3[] => [
+    offsetPoint(f, -KERB_OUTER, DECK_BOTTOM),
+    offsetPoint(f, -KERB_OUTER, DECK_TOP - 0.004),
+    offsetPoint(f, KERB_OUTER, DECK_TOP - 0.004),
+    offsetPoint(f, KERB_OUTER, DECK_BOTTOM),
+  ];
 
-  // Bucket seat, roll bar hoop & elevated rear racing wing on twin pylons
-  mesh.push(
-    ...orientedBox(...at(-0.02, 0), z + 0.032, 0.056, 0.048, 0.032, heading, TIRE),
-    ...orientedBox(...at(-0.045, 0), z + 0.06, 0.016, 0.046, 0.034, heading, STEEL),
-    ...orientedBox(...at(-0.066, 0), z + 0.052, 0.026, 0.088, 0.012, heading, trimMat),
-    ...orientedBox(...at(-0.062, -0.026), z + 0.028, 0.014, 0.01, 0.028, heading, STEEL),
-    ...orientedBox(...at(-0.062, 0.026), z + 0.028, 0.014, 0.01, 0.028, heading, STEEL),
-  );
+  for (let i = 1; i < frames.length; i++) {
+    const a = frames[i - 1]!;
+    const b = frames[i]!;
 
-  // Driver torso, distinct racing helmet & dark visor + steering column
-  const [dx, dy] = at(-0.014, 0);
-  const [hx, hy] = at(-0.012, 0);
-  const [vx, vy] = at(0.004, 0);
-  mesh.push(
-    ...cylinder(dx, dy, z + 0.042, z + 0.086, 0.022, 0.024, 8, bodyMat),
-    ...cylinder(hx, hy, z + 0.084, z + 0.124, 0.024, 0.021, 8, helmetMat),
-    ...orientedBox(vx, vy, z + 0.094, 0.016, 0.034, 0.016, heading, VISOR),
-    ...beam(
-      [cx + fwd[0] * 0.032, cy + fwd[1] * 0.032, z + 0.028],
-      [dx + fwd[0] * 0.02, dy + fwd[1] * 0.02, z + 0.068],
-      0.009,
-      STEEL,
-    ),
-  );
+    // Sturdy concrete/timber roadbed slab underneath
+    mesh.push(...loft(deckProfile(a), deckProfile(b), CONCRETE));
 
-  // Four wide rubber racing slick tires with metallic wheel hubs
-  for (const f of [-0.048, 0.052]) {
-    for (const s of [-0.056, 0.056]) {
-      const [wx, wy] = at(f, s);
-      const r = f < 0 ? 0.026 : 0.022;
+    // Timber fascia stringers along both underside edges of elevated decks
+    for (const side of [-1, 1]) {
       mesh.push(
-        ...cylinder(wx, wy, z, z + 0.036, r, r, 8, TIRE, { capBottom: true }),
-        ...cylinder(wx, wy, z + 0.008, z + 0.038, r * 0.45, r * 0.45, 6, STEEL),
+        ...beam(
+          offsetPoint(a, side * (KERB_OUTER + 0.006), DECK_BOTTOM + 0.022),
+          offsetPoint(b, side * (KERB_OUTER + 0.006), DECK_BOTTOM + 0.022),
+          0.024,
+          TIMBER,
+          0.038,
+        ),
       );
+    }
+
+    // Wide dark textured asphalt racing surface
+    mesh.push(
+      ...quad(
+        [
+          offsetPoint(a, -ROAD_HALF, DECK_TOP),
+          offsetPoint(b, -ROAD_HALF, DECK_TOP),
+          offsetPoint(b, ROAD_HALF, DECK_TOP),
+          offsetPoint(a, ROAD_HALF, DECK_TOP),
+        ],
+        ASPHALT,
+      ),
+    );
+
+    // Crisp white center racing dashes (skip directly under the station finish line)
+    if (i % 2 === 1 && !(isStation && i >= frames.length - 3)) {
+      mesh.push(
+        ...quad(
+          [
+            offsetPoint(a, -0.013, DECK_TOP + 0.003),
+            offsetPoint(b, -0.013, DECK_TOP + 0.003),
+            offsetPoint(b, 0.013, DECK_TOP + 0.003),
+            offsetPoint(a, 0.013, DECK_TOP + 0.003),
+          ],
+          WHITE,
+        ),
+      );
+    }
+
+    // Raised alternating red/white motorsport rumble curbs along both edges
+    const kerbMat = i % 2 === 0 ? RED : WHITE;
+    for (const side of [-1, 1]) {
+      const inner = side * KERB_INNER;
+      const outer = side * KERB_OUTER;
+      const lo = side < 0 ? outer : inner;
+      const hi = side < 0 ? inner : outer;
+      mesh.push(
+        ...quad(
+          [
+            offsetPoint(a, lo, DECK_TOP + 0.014),
+            offsetPoint(b, lo, DECK_TOP + 0.014),
+            offsetPoint(b, hi, DECK_TOP + 0.014),
+            offsetPoint(a, hi, DECK_TOP + 0.014),
+          ],
+          kerbMat,
+        ),
+        ...beam(
+          offsetPoint(a, side * ((KERB_INNER + KERB_OUTER) * 0.5), DECK_TOP + 0.008),
+          offsetPoint(b, side * ((KERB_INNER + KERB_OUTER) * 0.5), DECK_TOP + 0.008),
+          0.044,
+          kerbMat,
+          0.016,
+        ),
+      );
+
+      // Continuous steel guardrails flanking both edges of the roadway
+      mesh.push(
+        ...beam(
+          offsetPoint(a, side * RAIL_SIDE, DECK_TOP + 0.072),
+          offsetPoint(b, side * RAIL_SIDE, DECK_TOP + 0.072),
+          0.018,
+          STEEL,
+          0.022,
+        ),
+        ...beam(
+          offsetPoint(a, side * RAIL_SIDE, DECK_TOP + 0.036),
+          offsetPoint(b, side * RAIL_SIDE, DECK_TOP + 0.036),
+          0.015,
+          IRON,
+          0.016,
+        ),
+      );
+    }
+
+    // Guardrail posts & stacked rubber tire barriers spaced cleanly along the barriers
+    if (i % 2 === 1 && i < frames.length - 1) {
+      const capMat = i % 4 === 1 ? RED : WHITE;
+      for (const side of [-1, 1]) {
+        const postBase = offsetPoint(a, side * RAIL_SIDE, DECK_TOP);
+        const postTop = offsetPoint(a, side * RAIL_SIDE, DECK_TOP + 0.088);
+        mesh.push(...beam(postBase, postTop, 0.018, IRON));
+
+        // Stacked rubber tire-wall bumper tucked just inside the steel guardrail
+        const tire = offsetPoint(a, side * (KERB_OUTER + 0.008), DECK_TOP);
+        mesh.push(
+          ...cylinder(tire[0], tire[1], tire[2], tire[2] + 0.046, 0.028, 0.028, 8, TIRE),
+          ...cylinder(tire[0], tire[1], tire[2] + 0.046, tire[2] + 0.068, 0.026, 0.026, 8, capMat),
+        );
+      }
     }
   }
 
+  if (isStation) mesh.push(...stationGantry());
+
+  return toLevels(mesh);
+}
+
+/**
+ * Elevated concrete & timber bridge support bent (height in land levels) standing cleanly
+ * underneath elevated Go-Karts roadways and overpass bridges.
+ */
+export function goKartsSupportSegmentMesh(heightLevels: number): Mesh {
+  const h = Math.max(0.125, heightLevels);
+  const mesh: Mesh = [];
+  const pierY = 0.24;
+
+  // Twin concrete/timber bridge piers flanking the roadway width
+  for (const side of [-1, 1]) {
+    const y = side * pierY;
+    mesh.push(
+      ...box([-0.055, y - 0.055, 0], [0.055, y + 0.055, h], CONCRETE),
+      ...beam([0, y, 0], [0, y, h], 0.042, TIMBER),
+    );
+  }
+  // Cross-braced timber X-struts between piers on taller segments
+  if (h >= 0.45) {
+    mesh.push(
+      ...beam([0, -pierY, 0.06], [0, pierY, h - 0.06], 0.03, WOOD),
+      ...beam([0, pierY, 0.06], [0, -pierY, h - 0.06], 0.03, WOOD),
+    );
+  }
+  // Top concrete/steel crosshead girder supporting the wide asphalt deck
+  mesh.push(
+    ...box([-0.065, -pierY - 0.08, Math.max(0, h - 0.14)], [0.065, pierY + 0.08, h], CONCRETE),
+    ...beam(
+      [0, -pierY - 0.06, Math.max(0, h - 0.06)],
+      [0, pierY + 0.06, Math.max(0, h - 0.06)],
+      0.045,
+      TIMBER,
+    ),
+  );
+
   return mesh;
 }
 
-/** Three open-wheel racing karts battling around the asphalt circuit under the checkered gantry. */
-function goKarts(frame: number): Mesh {
-  const mesh: Mesh = [];
-  // Ground pad with dark curb border
-  mesh.push(
-    ...box([-0.47, -0.47, 0], [0.47, 0.47, 0.024], GRASS),
-    ...box([-0.48, -0.48, 0], [0.48, -0.46, 0.03], STEEL),
-    ...box([-0.48, 0.46, 0], [0.48, 0.48, 0.03], STEEL),
-    ...box([-0.48, -0.48, 0], [-0.46, 0.48, 0.03], STEEL),
-    ...box([0.46, -0.48, 0], [0.48, 0.48, 0.03], STEEL),
-  );
-  mesh.push(...circuit());
-  mesh.push(...startGantry(frame));
+/** Grounded concrete footing plinth at the base of a Go-Karts bridge pier. */
+export function goKartsSupportBaseMesh(): Mesh {
+  return [
+    ...box([-0.1, -0.34, -0.02], [0.1, -0.14, 0.09], CONCRETE),
+    ...box([-0.1, 0.14, -0.02], [0.1, 0.34, 0.09], CONCRETE),
+    ...box([-0.06, -0.24, -0.02], [0.06, 0.24, 0.04], IRON),
+  ];
+}
 
-  const liveries = [
-    [RED, WHITE, YELLOW],
-    [BLUE, YELLOW, WHITE],
-    [GREEN, ORANGE, WHITE],
-  ] as const;
-  for (let k = 0; k < 3; k++) {
-    const [body, helmet, trim] = liveries[k]!;
-    mesh.push(...kart((k / 3 + frame / 12) * Math.PI * 2, body, helmet, trim));
+/** Emits elevated bridge support sprites for Go-Karts (`track/go-karts/support-*`). */
+export function goKartsSupportSprites(): SpriteDef[] {
+  const out: SpriteDef[] = [];
+  for (let view = 0; view < 4; view++) {
+    out.push({
+      key: `track/go-karts/support-column/view-${view}`,
+      frames: [renderMesh(rotateMesh(goKartsSupportSegmentMesh(1), view))],
+      footprint: ONE_TILE,
+    });
+    for (let quarters = 1; quarters <= 3; quarters++) {
+      out.push({
+        key: `track/go-karts/support-cap${quarters}/view-${view}`,
+        frames: [renderMesh(rotateMesh(goKartsSupportSegmentMesh(quarters / 4), view))],
+        footprint: ONE_TILE,
+      });
+    }
+    out.push({
+      key: `track/go-karts/support-base/view-${view}`,
+      frames: [renderMesh(rotateMesh(goKartsSupportBaseMesh(), view))],
+      footprint: ONE_TILE,
+    });
+  }
+  return out;
+}
+
+/**
+ * Richly sculpted open-wheel racing kart oriented across all 8 headings and 5 track pitches,
+ * with 6 distinct colorful racing liveries, tapered formula nose cone, side pods, roll bar,
+ * elevated rear wing, 4 wide racing slick tires with metallic hubs, and helmeted driver!
+ */
+export function goKartCarMesh(heading: number, pitch: CarPitch, variant = 0): Mesh {
+  const [bodyMat, helmetMat, trimMat] =
+    KART_LIVERIES[((variant % GO_KART_LIVERIES) + GO_KART_LIVERIES) % GO_KART_LIVERIES]!;
+  const z = 0.032;
+  const mesh: Mesh = [];
+
+  // Tapered open-wheel formula nose cone & main chassis floorpan
+  mesh.push(
+    ...loftStations(
+      [
+        [
+          [-0.14, -0.068, z + 0.012],
+          [-0.14, 0.068, z + 0.012],
+          [-0.14, 0.062, z + 0.056],
+          [-0.14, -0.062, z + 0.056],
+        ],
+        [
+          [0.04, -0.072, z + 0.01],
+          [0.04, 0.072, z + 0.01],
+          [0.04, 0.06, z + 0.054],
+          [0.04, -0.06, z + 0.054],
+        ],
+        [
+          [0.145, -0.036, z + 0.012],
+          [0.145, 0.036, z + 0.012],
+          [0.145, 0.028, z + 0.04],
+          [0.145, -0.028, z + 0.04],
+        ],
+      ],
+      bodyMat,
+      { capStart: bodyMat, capEnd: trimMat },
+    ),
+    // Front aerodynamic nose bumper & contrast spoiler wing
+    ...box([0.132, -0.105, z + 0.014], [0.168, 0.105, z + 0.032], trimMat),
+    ...box([0.075, -0.028, z + 0.044], [0.125, 0.028, z + 0.052], WHITE),
+  );
+
+  // Sculpted dual side pods with accent stripes flanking the cockpit
+  for (const side of [-1, 1]) {
+    const sy = side * 0.074;
+    mesh.push(
+      ...box([-0.082, sy - 0.024, z + 0.014], [0.055, sy + 0.024, z + 0.055], bodyMat),
+      ...box([-0.072, sy - 0.026, z + 0.046], [0.045, sy + 0.026, z + 0.058], trimMat),
+    );
   }
 
-  return mesh;
+  // Bucket seat, rear engine cowling, chrome roll bar hoop & elevated rear racing wing on twin pylons
+  mesh.push(
+    ...box([-0.075, -0.052, z + 0.048], [0.01, 0.052, z + 0.09], TIRE),
+    ...box([-0.142, -0.048, z + 0.048], [-0.072, 0.048, z + 0.088], IRON),
+    // Chrome roll bar arch behind driver head
+    ...beam([-0.082, -0.044, z + 0.078], [-0.082, -0.034, z + 0.142], 0.014, STEEL),
+    ...beam([-0.082, 0.044, z + 0.078], [-0.082, 0.034, z + 0.142], 0.014, STEEL),
+    ...beam([-0.082, -0.034, z + 0.142], [-0.082, 0.034, z + 0.142], 0.014, STEEL),
+    // Rear spoiler wing + endplates on twin steel pylons
+    ...box([-0.165, -0.108, z + 0.106], [-0.118, 0.108, z + 0.124], trimMat),
+    ...box([-0.168, -0.112, z + 0.095], [-0.114, -0.102, z + 0.132], bodyMat),
+    ...box([-0.168, 0.102, z + 0.095], [-0.114, 0.112, z + 0.132], bodyMat),
+    ...beam([-0.135, -0.042, z + 0.062], [-0.138, -0.042, z + 0.108], 0.013, STEEL),
+    ...beam([-0.135, 0.042, z + 0.062], [-0.138, 0.042, z + 0.108], 0.013, STEEL),
+    // Twin chrome exhaust stubs at rear
+    ...xCylinder(-0.165, -0.125, -0.026, z + 0.044, 0.012, 0.012, 6, STEEL),
+    ...xCylinder(-0.165, -0.125, 0.026, z + 0.044, 0.012, 0.012, 6, STEEL),
+  );
+
+  // Seated racing driver: jumpsuit torso, distinct glossy racing helmet, dark visor, arms & steering wheel
+  mesh.push(
+    ...cylinder(-0.025, 0, z + 0.072, z + 0.138, 0.038, 0.042, 8, bodyMat),
+    ...cylinder(-0.022, 0, z + 0.135, z + 0.198, 0.044, 0.038, 10, helmetMat),
+    ...box([-0.002, -0.036, z + 0.15], [0.026, 0.036, z + 0.178], VISOR),
+    // Driver arms reaching forward to steering wheel
+    ...beam([-0.02, -0.04, z + 0.122], [0.042, -0.03, z + 0.105], 0.016, bodyMat),
+    ...beam([-0.02, 0.04, z + 0.122], [0.042, 0.03, z + 0.105], 0.016, bodyMat),
+    // Angled steering column & wheel rim
+    ...beam([0.076, 0, z + 0.05], [0.042, 0, z + 0.108], 0.012, STEEL),
+    ...box([0.036, -0.032, z + 0.095], [0.048, 0.032, z + 0.12], TIRE),
+  );
+
+  // Front & rear suspension axles + 4 wide rubber slick tires with metallic wheel hubs
+  mesh.push(
+    ...beam([0.095, -0.105, z + 0.034], [0.095, 0.105, z + 0.034], 0.016, IRON),
+    ...beam([-0.098, -0.112, z + 0.04], [-0.098, 0.112, z + 0.04], 0.018, IRON),
+    // Front slicks
+    ...axleWheel(0.095, -0.106, z + 0.034, 0.036, 0.036, TIRE, STEEL),
+    ...axleWheel(0.095, 0.106, z + 0.034, 0.036, 0.036, TIRE, STEEL),
+    // Wider, taller rear racing slicks
+    ...axleWheel(-0.098, -0.112, z + 0.04, 0.044, 0.046, TIRE, STEEL),
+    ...axleWheel(-0.098, 0.112, z + 0.04, 0.044, 0.046, TIRE, STEEL),
+  );
+
+  return orientVehicle(mesh, heading, pitch);
 }
 
-export const GO_KARTS_MODEL: RideModel = {
-  key: 'rides/go-karts',
-  frames: 4,
-  build: goKarts,
+/** Tracked Go-Karts art style registered into the transport-track atlas generator. */
+export const GO_KARTS_STYLE: TransportStyle = {
+  style: 'go-karts',
+  variants: GO_KART_LIVERIES,
+  track: goKartsTrackMesh,
+  car: goKartCarMesh,
 };

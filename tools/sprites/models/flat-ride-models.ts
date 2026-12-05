@@ -1,6 +1,5 @@
 import { RideType } from '../../../src/sim/rides/ride-types/ids';
 import { rideSpriteName } from '../../../src/render/world-art';
-import { GO_KARTS_MODEL } from './go-karts';
 import type { RideModel } from './rides';
 import { physicalToLevels, rotateMesh } from '../mesh';
 import { renderWorldMesh as renderMesh } from '../raster';
@@ -25,7 +24,6 @@ import { model as swingingInverterShip } from './flat-rides/swinging-inverter-sh
 import { hedgeMazeWalkerSprites, model as hedgeMaze } from './flat-rides/hedge-maze';
 import { model as enterprise } from './rides/enterprise';
 import { model as ferrisWheel } from './rides/ferris-wheel';
-import { model as goKarts } from './rides/go-karts';
 import { model as hauntedHouse } from './rides/haunted-house';
 import { model as merryGoRound } from './rides/merry-go-round';
 import { model as observationTower } from './rides/observation-tower';
@@ -43,7 +41,6 @@ export const detailedRideModels = [
   spiralSlide,
   topSpin,
   enterprise,
-  goKarts,
   observationTower,
   cinema3d,
   circus,
@@ -71,7 +68,6 @@ export const FLAT_SPRITE_MODULES: ReadonlyMap<string, FlatSpriteModule> = new Ma
   string,
   FlatSpriteModule
 >([
-  [GO_KARTS_MODEL.key, { worldModel: GO_KARTS_MODEL }],
   [observationTower.key, { parts: observationTowerPartSprites }],
   [hedgeMaze.key, { parts: hedgeMazeWalkerSprites, sliced: true }],
 ]);

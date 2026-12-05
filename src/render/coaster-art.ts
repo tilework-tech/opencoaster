@@ -134,8 +134,9 @@ export function transportCarSpriteKey(
   heading: number,
   pitch: number,
   rotation: number,
+  variant = 0,
 ): string {
-  return rideCarKey(trackArtByFamily.get(style)!, heading, pitch, 0, rotation);
+  return rideCarKey(trackArtByFamily.get(style)!, heading, pitch, 0, rotation, 0, variant);
 }
 
 /** Key suffix of the art a piece shows in a drive mode; empty when the piece has only plain art. */

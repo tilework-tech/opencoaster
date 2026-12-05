@@ -146,6 +146,8 @@ export const RIDE_SCHEMA = {
   /** Stable staff ID plus one while a mechanic is responding to a manual call. */
   calledMechanic: Uint16Array,
   lastBreakdownReason: Uint8Array,
+  /** Laps per race for Go-Karts in Race Mode (1-10, default 2; introduced in save version 57). */
+  raceLaps: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */

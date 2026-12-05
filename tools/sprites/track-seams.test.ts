@@ -72,6 +72,7 @@ const KINDS: TrackKind[] = [
   transportKind('miniature-railway', [...TRANSPORT_PIECES]),
   transportKind('monorail', [...TRANSPORT_PIECES]),
   transportKind('chairlift', [...TRANSPORT_PIECES]),
+  transportKind('go-karts', [...TRANSPORT_PIECES]),
 ];
 
 const CONTINUITY_ROUTES = [

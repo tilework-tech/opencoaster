@@ -9,6 +9,7 @@ import { rideMusicEffect } from './ride-music';
 import { MAX_RATING } from '../vehicles/vehicle-ratings';
 import { RELIABILITY_MAX, isRideInspectionDueAt } from './ride-maintenance';
 import { DEFAULT_MAZE_SIZE, isValidMazeSize } from './maze-size';
+import { DEFAULT_RACE_LAPS, effectiveRaceLaps, isGoKartsType, isValidRaceLaps } from './go-karts';
 import { occupanciesAboveCap, rideBaseLevel, rideOccupiedTiles } from './ride-footprint';
 import { syncStallFront } from './stall-front';
 import { inferBoardingFronts } from './boarding-front';
@@ -141,6 +142,7 @@ export function createRide(
   const ride = world.rides.cols;
   ride.typeId[slot] = type;
   ride.towerHeight[slot] = type === RideTypeId.ObservationTower ? towerHeight : 0;
+  ride.raceLaps[slot] = isGoKartsType(type) ? DEFAULT_RACE_LAPS : 0;
   ride.state[slot] = RideState.Closed;
   ride.phase[slot] = RidePhase.Closed;
   ride.rideX[slot] = x;
@@ -466,7 +468,11 @@ export function setTrainLayout(
   if (!inRangeInteger(cars, 0, maxCarsForRide(world, rideId))) return RideResult.Blocked;
   cols.trainCount[slot] = trains;
   cols.carsPerTrain[slot] = cars;
-  cols.capacity[slot] = cars === 0 ? definition.capacity : cars * RIDERS_PER_CAR;
+  if (isGoKartsType(cols.typeId[slot])) {
+    cols.capacity[slot] = trains === 0 ? maxTrainsForRide(world, rideId) : trains;
+  } else {
+    cols.capacity[slot] = cars === 0 ? definition.capacity : cars * RIDERS_PER_CAR;
+  }
   return RideResult.Ok;
 }
 
@@ -728,6 +734,31 @@ export function applyRideModeRatings(world: World, slot: number): void {
 export function getRideMode(world: World, rideId: number): RideMode | undefined {
   const slot = slotForRide(world, rideId);
   return slot < 0 ? undefined : (world.rides.cols.mode[slot] as RideMode);
+}
+
+/** Configured lap count for Go-Karts Race Mode (1-10). */
+export function getRideLaps(world: World, rideId: number): number {
+  const slot = slotForRide(world, rideId);
+  if (slot < 0 || !isGoKartsType(world.rides.cols.typeId[slot])) return 0;
+  return effectiveRaceLaps(world.rides.cols.raceLaps[slot]);
+}
+
+/** Sets the number of laps (1-10) for a closed, idle Go-Karts ride. */
+export function setRideLaps(world: World, rideId: number, laps: number): RideResult {
+  const slot = slotForRide(world, rideId);
+  if (slot < 0) return RideResult.NoSuchRide;
+  const ride = world.rides.cols;
+  if (!isGoKartsType(ride.typeId[slot])) return RideResult.NotTrackRide;
+  if (!isValidRaceLaps(laps)) return RideResult.Blocked;
+  if (
+    ride.state[slot] === RideState.Open ||
+    ride.state[slot] === RideState.Testing ||
+    isRideInActiveCycle(ride.phase[slot])
+  ) {
+    return RideResult.Busy;
+  }
+  ride.raceLaps[slot] = laps;
+  return RideResult.Ok;
 }
 
 /**

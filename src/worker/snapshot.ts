@@ -79,7 +79,7 @@ export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
 export const TRACK_LINK_STRIDE = 3;
 
 /** Ints per ride in `Snapshot.rideInfo`; index with `RideInfo`. */
-export const RIDE_INFO_STRIDE = 61;
+export const RIDE_INFO_STRIDE = 62;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
 export const GUEST_DETAIL_STRIDE = 21;
@@ -235,6 +235,8 @@ export const enum RideInfo {
   SyncAdjacentStations = 58,
   BreakdownCount = 59,
   LastBreakdownReason = 60,
+  /** Configured laps per race for Go-Karts (1-10; 0 for other rides). */
+  RaceLaps = 61,
 }
 
 export const enum RideFlag {
@@ -671,6 +673,7 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.SyncAdjacentStations] = r.syncAdjacentStations[slot];
   info[o + RideInfo.BreakdownCount] = r.breakdownCounter[slot];
   info[o + RideInfo.LastBreakdownReason] = r.lastBreakdownReason[slot];
+  info[o + RideInfo.RaceLaps] = r.raceLaps[slot];
   info[o + RideInfo.IncomeCents] = r.incomeCents[slot];
   info[o + RideInfo.OperatingProfitCents] = r.operatingProfitCents[slot];
   info[o + RideInfo.RecentCustomers] = ridersInRecentWindow(world, slot);

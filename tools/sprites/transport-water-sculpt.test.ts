@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { pieceByName } from '../../src/sim/track/catalog';
-import { GO_KARTS_MODEL } from './models/go-karts';
+import {
+  GO_KARTS_STYLE,
+  goKartsSupportBaseMesh,
+  goKartsSupportSegmentMesh,
+} from './models/go-karts';
 import { LOG_FLUME_MODEL } from './models/log-flume';
 import { RIVER_RAPIDS_MODEL } from './models/river-rapids';
 import { MINIATURE_RAILWAY_STYLE } from './models/miniature-railway';
@@ -18,8 +22,8 @@ const opaqueCount = (pixels: Uint8Array): number => {
 };
 
 describe('sculpted transport, water, go-karts, and district tracked rides', () => {
-  it('sculpts rich multi-part silhouettes for Go-Karts, Log Flume, and River Rapids within 1x1 bounds', () => {
-    for (const model of [GO_KARTS_MODEL, LOG_FLUME_MODEL, RIVER_RAPIDS_MODEL]) {
+  it('sculpts rich multi-part silhouettes for Log Flume and River Rapids within 1x1 bounds', () => {
+    for (const model of [LOG_FLUME_MODEL, RIVER_RAPIDS_MODEL]) {
       expect(model.frames, model.key).toBe(4);
       const rendered = new Set<string>();
       for (let frame = 0; frame < model.frames; frame++) {
@@ -37,6 +41,28 @@ describe('sculpted transport, water, go-karts, and district tracked rides', () =
       }
       expect(rendered.size, `${model.key} distinct animated frames`).toBe(4);
     }
+  });
+
+  it('sculpts tracked Go-Karts asphalt pieces, checkered station gantry, bridge supports, and 6 distinct racing karts', () => {
+    const station = pieceByName('station')!;
+    const flat = pieceByName('flat')!;
+    const turn = pieceByName('smallRight')!;
+    const slope = pieceByName('up25')!;
+    expect(GO_KARTS_STYLE.track(station).length).toBeGreaterThan(250);
+    expect(GO_KARTS_STYLE.track(flat).length).toBeGreaterThan(150);
+    expect(GO_KARTS_STYLE.track(turn).length).toBeGreaterThan(250);
+    expect(GO_KARTS_STYLE.track(slope).length).toBeGreaterThan(150);
+    expect(goKartsSupportSegmentMesh(1).length).toBeGreaterThan(40);
+    expect(goKartsSupportBaseMesh().length).toBeGreaterThan(20);
+    const seenLiveries = new Set<string>();
+    for (let v = 0; v < 6; v++) {
+      const kart = GO_KARTS_STYLE.car(0, 'flat', v);
+      expect(kart.length, `go-kart livery ${v} tris`).toBeGreaterThan(200);
+      const sprite = renderWorldMesh(kart);
+      expect(opaqueCount(sprite.pixels), `go-kart livery ${v} pixels`).toBeGreaterThan(110);
+      seenLiveries.add(Buffer.from(sprite.pixels).toString('base64'));
+    }
+    expect(seenLiveries.size).toBe(6);
   });
 
   it('sculpts detailed Miniature Railway, Monorail, and Chairlift vehicles and tracks', () => {

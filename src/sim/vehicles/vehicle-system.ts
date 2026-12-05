@@ -8,6 +8,13 @@ import type { World } from '../core/world';
 import type { System } from '../core/system';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
+import { RideMode } from '../rides/ride-modes';
+import {
+  GO_KART_LANE_SWING,
+  effectiveRaceLaps,
+  goKartGridPlacement,
+  goKartTargetSpeedQ8,
+} from '../rides/go-karts';
 import { countSceneryNear } from './track-elements';
 import { calculateTrackedRideRatings } from './vehicle-ratings';
 import { TILE_SHIFT, Z_STEP } from '../core/constants';
@@ -196,13 +203,162 @@ function controlSpeed(flags: number, speed: number, timeQ8 = Q8, arriving = fals
   return speed;
 }
 
-function driveSpeed(
+/** Acceleration rate of racing go-karts toward their target speed, in Q8 units per tick. */
+const GO_KART_ACCEL_Q8 = 96;
+/** Lateral steering rate (swing units per tick) when go-karts change lanes to overtake. */
+const GO_KART_STEER_RATE = 10;
+/** Lookahead distance for go-kart overtaking lane changes. */
+const GO_KART_OVERTAKE_RANGE_Q8 = Math.round(CAR_LENGTH_Q8 * 2.8);
+/** Maximum park news items retained when announcing a race winner. */
+const RACE_NEWS_LIMIT = 32;
+
+function goKartTargetLaps(world: World, rideId: number): number {
+  const rideSlot = world.rides.idToSlot[rideId];
+  if (rideSlot < 0) return 1;
+  if (world.rides.cols.mode[rideSlot] !== RideMode.Race) return 1;
+  return effectiveRaceLaps(world.rides.cols.raceLaps[rideSlot]);
+}
+
+function goKartArrivingStopQ8(track: VehicleTrack, kartIndex: number, position: number): number {
+  const { trackPosQ8 } = goKartGridPlacement(track, kartIndex);
+  const start = track.stationSegment >= 0 ? track.cumulativeLengthsQ8[track.stationSegment] : 0;
+  const end = track.stationEndQ8 >= 0 ? track.stationEndQ8 : track.totalLengthQ8;
+  // Keep the stop point ahead of the arriving kart inside the station runway.
+  if (trackPosQ8 >= start && trackPosQ8 <= end && trackPosQ8 >= position) return trackPosQ8;
+  return Math.max(position, end);
+}
+
+/** Handles lap crossing, race-winner announcement, and station arrival for racing go-karts. */
+function handleGoKartLapCrossing(
+  world: World,
   track: VehicleTrack,
+  slot: number,
+  segment: number,
+): boolean {
+  const cols = world.vehicles.cols;
+  const minLapDistance = Math.floor(track.totalLengthQ8 * 0.65);
+  if (cols.distanceTravelled[slot] < minLapDistance) return false;
+
+  cols.completedCircuits[slot]++;
+  cols.distanceTravelled[slot] = 0;
+  cols.dispatchTicks[slot] = 0;
+
+  const targetLaps = goKartTargetLaps(world, track.rideId);
+  if (cols.completedCircuits[slot] < targetLaps) return false;
+
+  const rideSlot = world.rides.idToSlot[track.rideId];
+  if (rideSlot >= 0 && world.rides.cols.mode[rideSlot] === RideMode.Race) {
+    let winnerAlreadyDeclared = false;
+    for (let other = 0; other < world.vehicles.count; other++) {
+      if (other === slot || cols.rideId[other] !== track.rideId) continue;
+      if (
+        cols.completedCircuits[other] >= targetLaps ||
+        cols.state[other] === VehicleState.Arriving ||
+        cols.state[other] === VehicleState.Unloading
+      ) {
+        winnerAlreadyDeclared = true;
+        break;
+      }
+    }
+    if (!winnerAlreadyDeclared) {
+      const point = segment * 3;
+      world.audioEvents.push({
+        id: ++world.audioEventSequence,
+        type: 'cheer',
+        x: track.points[point],
+        y: track.points[point + 1],
+        z: track.points[point + 2],
+        intensity: 85,
+      });
+      const kartNum = (cols.spin[slot] & 0xff) + 1;
+      const items = world.economy.parkNews;
+      items.push({
+        tick: world.tick,
+        awardId: 0,
+        text: `Kart #${kartNum} won the ${targetLaps}-lap race on Go-Karts ${track.rideId + 1}!`,
+        positive: true,
+      });
+      if (items.length > RACE_NEWS_LIMIT) items.splice(0, items.length - RACE_NEWS_LIMIT);
+    }
+  }
+
+  cols.state[slot] = VehicleState.Arriving;
+  return true;
+}
+
+/** Steers a go-kart smoothly between left/right racing lanes to overtake slower karts side-by-side. */
+function moveGoKartLane(world: World, track: VehicleTrack, slot: number, arriving: boolean): void {
+  const cols = world.vehicles.cols;
+  const preferred = (cols.spin[slot] & 1) === 1 ? GO_KART_LANE_SWING : -GO_KART_LANE_SWING;
+  let target = preferred;
+  if (!arriving) {
+    const pos = cols.trackPos[slot];
+    const total = track.totalLengthQ8;
+    const mySwing = cols.swing[slot];
+    let blockedInCurrent = false;
+    let blockerSwing = 0;
+    let nearestAhead = GO_KART_OVERTAKE_RANGE_Q8 + 1;
+    let preferredOccupied = false;
+    for (let other = 0; other < world.vehicles.count; other++) {
+      if (other === slot || cols.rideId[other] !== track.rideId) continue;
+      if (cols.state[other] !== VehicleState.Running) continue;
+      const delta = (((cols.trackPos[other] - pos) % total) + total) % total;
+      const behind = total - delta;
+      if (delta > 0 && delta <= GO_KART_OVERTAKE_RANGE_Q8) {
+        if (Math.abs(cols.swing[other] - mySwing) < 84 && delta < nearestAhead) {
+          nearestAhead = delta;
+          blockedInCurrent = true;
+          blockerSwing = cols.swing[other];
+        }
+      }
+      if (
+        (delta <= CAR_LENGTH_Q8 * 2 || behind <= CAR_LENGTH_Q8 * 2) &&
+        Math.abs(cols.swing[other] - preferred) < 84
+      ) {
+        preferredOccupied = true;
+      }
+    }
+    if (blockedInCurrent) {
+      target = blockerSwing >= 0 ? -GO_KART_LANE_SWING : GO_KART_LANE_SWING;
+    } else if (preferredOccupied) {
+      target = mySwing >= 0 ? GO_KART_LANE_SWING : -GO_KART_LANE_SWING;
+    }
+  }
+  const diff = target - cols.swing[slot];
+  if (Math.abs(diff) <= GO_KART_STEER_RATE) cols.swing[slot] = target;
+  else cols.swing[slot] += Math.sign(diff) * GO_KART_STEER_RATE;
+}
+
+function driveSpeed(
+  world: World,
+  track: VehicleTrack,
+  slot: number,
+  segment: number,
   flags: number,
   speed: number,
   timeQ8: number,
   arriving: boolean,
+  testing: boolean,
 ): number {
+  if (track.vehicle === VehicleKind.GoKart && track.driveSpeedQ8 && !arriving) {
+    if (testing) return track.driveSpeedQ8;
+    const cols = world.vehicles.cols;
+    const rideSlot = world.rides.idToSlot[track.rideId];
+    const raceCycle = rideSlot >= 0 ? world.rides.cols.cyclesCompleted[rideSlot] : 0;
+    const target = goKartTargetSpeedQ8(
+      track.driveSpeedQ8,
+      track.rideId,
+      cols.spin[slot],
+      raceCycle,
+      segment,
+      slopeAcceleration(track, segment),
+      track.lateralCurvatureQ8[segment],
+    );
+    const step = Math.max(1, Math.trunc((GO_KART_ACCEL_Q8 * timeQ8) / Q8));
+    if (speed < target) return Math.min(target, speed + step);
+    if (speed > target) return Math.max(target, speed - step);
+    return target;
+  }
   if (track.driveSpeedQ8 && !arriving) {
     if (flags & VehicleSegmentFlag.Putting) return track.golfHoles.length > 0 ? 480 : 128;
     if (!(flags & (VehicleSegmentFlag.Brake | VehicleSegmentFlag.Block))) return track.driveSpeedQ8;
@@ -332,7 +488,7 @@ function gapToTrainAhead(
  * train ahead; -1 when the way is clear. May exceed the track length past the seam.
  */
 function followTarget(world: World, track: VehicleTrack, slot: number): number {
-  if (track.blockSectioned || !track.loop) return -1;
+  if (track.vehicle === VehicleKind.GoKart || track.blockSectioned || !track.loop) return -1;
   const cols = world.vehicles.cols;
   const position = cols.trackPos[slot];
   const gap = gapToTrainAhead(world, track, slot, position, trainLengthQ8(cols, slot));
@@ -341,6 +497,7 @@ function followTarget(world: World, track: VehicleTrack, slot: number): number {
 
 /** True when the zone beyond the station is free, so a loaded train may leave. */
 export function stationDepartureClear(world: World, track: VehicleTrack, slot: number): boolean {
+  if (track.vehicle === VehicleKind.GoKart) return true;
   if (!track.blockSectioned) {
     if (!track.loop) return true;
     const cols = world.vehicles.cols;
@@ -468,12 +625,17 @@ function enterSegment(
     cols.lastSegment[slot] !== 0xffff &&
     (cols.state[slot] === VehicleState.Running || cols.state[slot] === VehicleState.Testing)
   ) {
-    cols.completedCircuits[slot]++;
     if (cols.state[slot] === VehicleState.Testing) {
+      cols.completedCircuits[slot]++;
       completeTestAtStation(world, track, slot, segment);
       return false;
     }
-    cols.state[slot] = VehicleState.Arriving;
+    if (track.vehicle === VehicleKind.GoKart) {
+      handleGoKartLapCrossing(world, track, slot, segment);
+    } else {
+      cols.completedCircuits[slot]++;
+      cols.state[slot] = VehicleState.Arriving;
+    }
   }
   if (cols.state[slot] === VehicleState.Testing) {
     if (flags & VehicleSegmentFlag.DropStart) {
@@ -632,8 +794,12 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
 
   const arriving = cols.state[slot] === VehicleState.Arriving;
   let stop = -1;
-  if (arriving) stop = track.stationEndQ8;
-  else if (cols.state[slot] === VehicleState.Running) stop = holdTarget(world, track, slot);
+  if (arriving) {
+    stop =
+      track.vehicle === VehicleKind.GoKart
+        ? goKartArrivingStopQ8(track, cols.spin[slot], position)
+        : track.stationEndQ8;
+  } else if (cols.state[slot] === VehicleState.Running) stop = holdTarget(world, track, slot);
   if (!arriving && track.holdEndsQ8.length > 0) {
     // The run behind the train: a brake that ends a loop is behind the train at its start.
     const behind = position > 0 ? position - 1 : track.loop ? track.totalLengthQ8 - 1 : -1;
@@ -742,7 +908,17 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       0,
       currentSpeed + speedChange(driving, rollingFriction, timeRemaining, dither),
     );
-    segmentEndSpeed = driveSpeed(track, flags, segmentEndSpeed, timeRemaining, arriving);
+    segmentEndSpeed = driveSpeed(
+      world,
+      track,
+      slot,
+      segment,
+      flags,
+      segmentEndSpeed,
+      timeRemaining,
+      arriving,
+      testing,
+    );
     const averageSpeed = Math.trunc((currentSpeed + segmentEndSpeed) / 2);
     const availableDistance = Math.trunc((averageSpeed * timeRemaining) / Q8);
     const boundary = track.cumulativeLengthsQ8[segment + 1];
@@ -764,7 +940,17 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       0,
       currentSpeed + speedChange(driving, rollingFriction, timeToBoundary, dither),
     );
-    const boundarySpeed = driveSpeed(track, flags, exitSpeed, timeToBoundary, arriving);
+    const boundarySpeed = driveSpeed(
+      world,
+      track,
+      slot,
+      segment,
+      flags,
+      exitSpeed,
+      timeToBoundary,
+      arriving,
+      testing,
+    );
     if (leavesTrough(track, segment, Math.max(currentSpeed, boundarySpeed))) {
       derailSled(track, cols, slot, segment, nextPosition, currentSpeed);
       return;
@@ -831,6 +1017,10 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
   placeTrain(track, cols, slot, finalSegment, nextPosition);
   cols.trackPos[slot] = nextPosition;
   cols.speed[slot] = nextSpeed;
+  if (track.vehicle === VehicleKind.GoKart && !testing) {
+    cols.distanceTravelled[slot] += Math.max(0, nextPosition - position);
+    moveGoKartLane(world, track, slot, arriving);
+  }
 
   if (hasIndependentMotion(track.vehicle)) {
     const carsWithMotion = Math.min(cars, MOTION_CARS);
@@ -897,17 +1087,25 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
   }
 
   if (nextPosition >= track.totalLengthQ8) {
-    cols.completedCircuits[slot]++;
     if (testing && !(track.loop && track.stationSegment > 0)) {
+      cols.completedCircuits[slot]++;
       cols.state[slot] = VehicleState.TestComplete;
       updateRideTestStats(world, track, slot);
     } else if (track.loop) {
       cols.trackPos[slot] = 0;
       cols.lastSegment[slot] = 0xffff;
-      if (!testing && track.stationSegment === 0 && !arriving) {
-        cols.state[slot] = VehicleState.Arriving;
+      if (!testing && track.vehicle === VehicleKind.GoKart) {
+        if (track.stationSegment === 0 && !arriving) {
+          handleGoKartLapCrossing(world, track, slot, 0);
+        }
+      } else {
+        cols.completedCircuits[slot]++;
+        if (!testing && track.stationSegment === 0 && !arriving) {
+          cols.state[slot] = VehicleState.Arriving;
+        }
       }
     } else {
+      cols.completedCircuits[slot]++;
       cols.state[slot] = VehicleState.Waiting;
       cols.trackPos[slot] = 0;
     }

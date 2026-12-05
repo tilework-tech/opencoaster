@@ -361,6 +361,39 @@ export const BUILTIN_DESIGNS: readonly (TrackDesign & { readonly description?: s
       golfHoleD golfHoleC golfHoleE smallRight flat flat smallRight
     `),
   },
+  {
+    name: 'Clubhouse Oval',
+    description: 'Compact 8-kart racing oval with a 4-tile 2-lane starting grid and quick corners.',
+    rideType: RideType.GoKarts,
+    pieces: circuit(`
+      station station station station flat smallRight flat smallRight
+      flat flat flat flat flat smallRight flat smallRight
+    `),
+  },
+  {
+    name: 'Overpass Figure-8',
+    description:
+      'Classic multi-level figure-8 circuit with an elevated bridge crossing the main straight.',
+    rideType: RideType.GoKarts,
+    pieces: circuit(`
+      station station station station flat flat flat flatToUp25 up25 up25ToFlat
+      smallRight flat smallRight flat flat smallRight flat flat flat flat
+      smallLeft flatToDown25 down25 down25ToFlat flat flat flat smallLeft smallLeft flat
+    `),
+  },
+  {
+    name: 'Switchback Grand Prix',
+    description:
+      'Technical 10-kart grand prix circuit with an elevated crest, hairpins, and passing straight.',
+    rideType: RideType.GoKarts,
+    pieces: circuit(`
+      station station station station station flat flatToUp25 up25 up25ToFlat
+      smallRight flat smallRight flat flatToDown25 down25 down25ToFlat flat
+      smallLeft smallLeft flat flat smallRight smallRight
+      flat flat flat flat flat flat flat flat smallRight
+      flat flat flat flat flat flat flat smallRight flat flat
+    `),
+  },
 ];
 
 /** Completed test runs on flat ground with the default train and no scenery. */
@@ -401,4 +434,7 @@ export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings
   'Rime Run': { excitement: 529, intensity: 418, nausea: 165 },
   'Cloverleaf 5-Hole': { excitement: 677, intensity: 252, nausea: 73 },
   'Meadowview 9-Hole': { excitement: 748, intensity: 264, nausea: 73 },
+  'Clubhouse Oval': { excitement: 709, intensity: 474, nausea: 207 },
+  'Overpass Figure-8': { excitement: 724, intensity: 506, nausea: 223 },
+  'Switchback Grand Prix': { excitement: 726, intensity: 507, nausea: 225 },
 };

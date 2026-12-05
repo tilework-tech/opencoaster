@@ -1,4 +1,4 @@
-import { beam, box, cylinder, material, orientedBox, physicalToLevels, quad } from '../mesh';
+import { beam, box, cylinder, material, physicalToLevels, quad } from '../mesh';
 import type { Material, Mesh } from '../mesh';
 import { ramp } from '../palette';
 import {
@@ -120,49 +120,6 @@ function stall(
   return mesh;
 }
 
-function goKarts(frame: number): Mesh {
-  const mesh: Mesh = [];
-  const ring = (rx: number, ry: number, a: number): [number, number] => [
-    Math.cos(a) * rx,
-    Math.sin(a) * ry,
-  ];
-  mesh.push(...cylinder(0, 0, 0, 0.02, 0.48, 0.48, 16, mat('grass'), { capBottom: true }));
-  const segments = 24;
-  for (let i = 0; i < segments; i++) {
-    const a0 = (i / segments) * Math.PI * 2;
-    const a1 = ((i + 1) / segments) * Math.PI * 2;
-    const o0 = ring(0.44, 0.34, a0);
-    const o1 = ring(0.44, 0.34, a1);
-    const i0 = ring(0.26, 0.16, a0);
-    const i1 = ring(0.26, 0.16, a1);
-    mesh.push(
-      ...quad(
-        [
-          [o0[0], o0[1], 0.025],
-          [o1[0], o1[1], 0.025],
-          [i1[0], i1[1], 0.025],
-          [i0[0], i0[1], 0.025],
-        ],
-        mat('asphalt'),
-      ),
-    );
-    const k = i % 2 === 0 ? RED : WHITE;
-    mesh.push(...beam([o0[0], o0[1], 0.04], [o1[0], o1[1], 0.04], 0.025, k));
-    mesh.push(...beam([i0[0], i0[1], 0.04], [i1[0], i1[1], 0.04], 0.025, k));
-  }
-  const colors = [RED, BLUE, YELLOW];
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3 + frame / 12) * Math.PI * 2;
-    const p = ring(0.35, 0.25, a);
-    const dx = -Math.sin(a) * 0.35;
-    const dy = Math.cos(a) * 0.25;
-    const heading = Math.atan2(dy, dx);
-    mesh.push(...orientedBox(p[0], p[1], 0.025, 0.1, 0.06, 0.04, heading, colors[k]));
-    mesh.push(...orientedBox(p[0], p[1], 0.065, 0.03, 0.04, 0.04, heading, WHITE));
-  }
-  return mesh;
-}
-
 function logFlume(frame: number): Mesh {
   const mesh: Mesh = [];
   mesh.push(...box([-0.46, -0.46, 0], [0.46, 0.46, 0.03], mat('grass')));
@@ -257,7 +214,6 @@ export const RIDE_MODELS: readonly RideModel[] = [
   { key: 'rides/spiral-slide', frames: 9, build: spiralSlide },
   { key: 'rides/top-spin', frames: 9, build: topSpin },
   { key: 'rides/enterprise', frames: 9, build: enterprise },
-  { key: 'rides/go-karts', frames: 4, build: goKarts },
   { key: 'rides/log-flume', frames: 4, build: logFlume },
   { key: 'rides/river-rapids', frames: 4, build: riverRapids },
   { key: 'rides/observation-tower', frames: 9, build: observationTower },

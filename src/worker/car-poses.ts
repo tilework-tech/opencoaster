@@ -7,6 +7,7 @@ import {
   golfPuttingState,
   sampleGolfBallPath,
 } from '../sim/vehicles/golf-putting';
+import { GO_KART_LANE_SWING, GO_KART_LATERAL_WORLD, GO_KART_LIVERIES } from '../sim/rides/go-karts';
 import { CAR_LENGTH_Q8 } from '../sim/vehicles/vehicle-system';
 import type { VehicleTrack } from '../sim/vehicles/vehicle-system';
 import { VehicleKind } from '../sim/vehicles/vehicle-kind';
@@ -36,13 +37,15 @@ export interface CarPose {
   trailing?: boolean;
   /** Optional 3-bit action/pose code (0..7), used for Mini Golf golfer poses and golf ball. */
   action?: number;
+  /** Per-vehicle visual variant index (0..7), sharing bits 13..15 for multi-livery racing karts. */
+  variant?: number;
 }
 
-/** Word 3 of a car row: ride id in the high half, then action, trailing, passengers, bank, pitch and heading. */
+/** Word 3 of a car row: ride id in the high half, then action/variant, trailing, passengers, bank, pitch and heading. */
 export function encodeCarPose(pose: CarPose): number {
   return (
     (pose.rideId << 16) |
-    (((pose.action ?? 0) & 7) << 13) |
+    (((pose.action ?? pose.variant ?? 0) & 7) << 13) |
     (pose.bank << 7) |
     ((pose.pitch + CAR_PITCH_MAX) << 3) |
     ((Math.min(7, pose.passengers ?? 0) & 7) << 9) |
@@ -54,6 +57,7 @@ export function encodeCarPose(pose: CarPose): number {
 export function decodeCarPose(word: number): CarPose {
   return {
     rideId: word >>> 16,
+    variant: (word >> 13) & 7,
     bank: ((word >> 7) & 3) as CarBank,
     pitch: ((word >> 3) & 15) - CAR_PITCH_MAX,
     passengers: (word >> 9) & 7,
@@ -148,9 +152,18 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
       const independent = hasIndependentMotion(track.vehicle);
       const motion = independent ? carMotionPosition(cols, slot, car, track.vehicle) : 0;
       const sled = track.vehicle === VehicleKind.Bobsled;
-      const swing = sled ? motion : cols.swing[slot];
+      const goKart = track.vehicle === VehicleKind.GoKart;
+      const swing = sled ? motion : goKart ? 0 : cols.swing[slot];
       if (bank === CarBank.Level && Math.abs(swing) > (sled ? 22 : SWING_LEAN_Q8))
         bank = swing > 0 ? CarBank.Right : CarBank.Left;
+      if (goKart && cols.swing[slot] !== 0) {
+        const offset = (GO_KART_LATERAL_WORLD * cols.swing[slot]) / GO_KART_LANE_SWING;
+        const dx = track.points[p + 3] - track.points[p];
+        const dy = track.points[p + 4] - track.points[p + 1];
+        const horizontalLength = Math.hypot(dx, dy) || 1;
+        out.data[o] += Math.round((dy * offset) / horizontalLength);
+        out.data[o + 1] -= Math.round((dx * offset) / horizontalLength);
+      }
       if (sled && motion !== 0) {
         // Leave room for the half-width of the sled inside the trough's outer lip.
         const offset = (28 * motion) / MAX_SLED_SWAY;
@@ -197,7 +210,11 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
         bank: backwards && (bank === CarBank.Left || bank === CarBank.Right) ? 3 - bank : bank,
         passengers: Math.min(7, passengersPerCar + Number(car < extraPassengers)),
         trailing: car > 0,
-        action: golfFrame ? golfFrame.golferAction : GOLF_ACTION_WALK,
+        action: golfFrame
+          ? golfFrame.golferAction
+          : goKart
+            ? cols.spin[slot] % GO_KART_LIVERIES
+            : GOLF_ACTION_WALK,
       });
       count++;
       if (golfHole && golfFrame?.ballVisible && cols.passengers[slot] > 0 && count < capacity) {

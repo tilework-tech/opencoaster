@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { RIDE_CATALOG, RideType } from '../../src/sim/rides/ride-types';
+import { RIDE_CATALOG } from '../../src/sim/rides/ride-types';
 import { RIDE_MODELS } from './models/ride-catalog';
 import { personMesh } from './models/people';
 import { PHYSICAL_Z, rotatePoint } from './mesh';
 
 const FLAT_RIDES = Object.values(RIDE_CATALOG).filter(
-  (ride) =>
-    ride.id !== RideType.GoKarts &&
-    !ride.usesTrack &&
-    (ride.category === 'gentle' || ride.category === 'thrill'),
+  (ride) => !ride.usesTrack && (ride.category === 'gentle' || ride.category === 'thrill'),
 );
 
 const GUEST_HEIGHT = (() => {

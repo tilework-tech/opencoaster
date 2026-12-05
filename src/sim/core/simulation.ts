@@ -315,6 +315,7 @@ export class Simulation {
       case 'setObservationTowerHeight':
       case 'setRideTrains':
       case 'setRideMode':
+      case 'setRideLaps':
       case 'setRideStationSync':
       case 'callRideMechanic':
       case 'setRideInspection':

@@ -256,6 +256,8 @@ function allowed(command: Record<string, unknown>): boolean {
       return integer(rideId) && integer(command.trains, 1, 255) && integer(command.cars, 1, 255);
     case 'setRideMode':
       return integer(rideId) && integer(command.mode) && Object.hasOwn(RideMode, command.mode);
+    case 'setRideLaps':
+      return integer(rideId) && integer(command.laps, 1, 10);
     case 'setRideStationSync':
       return integer(rideId) && bool(command.enabled);
     case 'callRideMechanic':

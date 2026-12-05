@@ -388,7 +388,6 @@ describe('generated sprite catalogue', () => {
   it('renders every flat ride as per-tile slices with an idle and eight operating poses', () => {
     const targetRides = Object.values(RIDE_CATALOG).filter(
       (ride) =>
-        ride.id !== RideType.GoKarts &&
         ride.id !== RideType.ObservationTower &&
         ride.id !== RideType.Maze &&
         !ride.usesTrack &&
@@ -475,13 +474,35 @@ describe('generated sprite catalogue', () => {
     expect(rideFitScale([slab(0.5)])).toBe(1);
   });
 
-  it('uses the detailed Go-Karts circuit model with four animated poses', () => {
-    for (let view = 0; view < 4; view++) {
-      const sprite = sprites.get('rides/flat/go-karts/view-' + view);
-      expect(sprite?.frames).toHaveLength(4);
-      expect(
-        sprite?.frames.every((frame) => frame.pixels.some((pixel) => pixel !== TRANSPARENT)),
-      ).toBe(true);
+  it('generates tracked Go-Karts asphalt pieces, bridge supports, and 6-livery racing karts', () => {
+    for (const piece of ['station', 'flat', 'smallRight', 'up25']) {
+      for (let view = 0; view < 4; view++) {
+        const sprite = sprites.get(`track/go-karts/${piece}/view-${view}/cell-0`);
+        expect(sprite, `${piece} view-${view}`).toBeDefined();
+        expect(sprite!.frames[0]!.pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
+      }
+    }
+    for (const part of [
+      'support-column',
+      'support-cap1',
+      'support-cap2',
+      'support-cap3',
+      'support-base',
+    ]) {
+      for (let view = 0; view < 4; view++) {
+        const sprite = sprites.get(`track/go-karts/${part}/view-${view}`);
+        expect(sprite, `${part} view-${view}`).toBeDefined();
+        expect(sprite!.frames[0]!.pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
+      }
+    }
+    for (let variant = 0; variant < 6; variant++) {
+      for (let heading = 0; heading < 8; heading++) {
+        const sprite = sprites.get(
+          `vehicles/go-karts/car/variant-${variant}/flat/heading-${heading}`,
+        );
+        expect(sprite, `variant-${variant} heading-${heading}`).toBeDefined();
+        expect(sprite!.frames[0]!.pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
+      }
     }
   });
 
