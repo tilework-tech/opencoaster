@@ -28,7 +28,7 @@ export function paintGroundShadow(
 
   // Invert the affine tile-to-screen projection once per triangle. Clamp to the ellipse's box
   // so people shadows touch only a few backing pixels, even though their receiver is a full tile.
-  const paint = (origin: number, riseU: number, riseV: number, back: boolean) => {
+  const paint = (origin: number, riseU: number, riseV: number, back?: boolean) => {
     const du = (TILE_H / 2 - Z_PIXELS * riseU) * scale;
     const dv = (TILE_H / 2 - Z_PIXELS * riseV) * scale;
     if (du + dv === 0) return;
@@ -36,25 +36,36 @@ export function paintGroundShadow(
     const minY = Math.max(0, Math.floor(startY + du * u0 + dv * v0));
     const maxY = Math.min(height, Math.ceil(startY + du * u1 + dv * v1));
     const invY = 1 / (du + dv);
-    const invX = 1 / halfWidth;
-    const invMajor = 1 / major;
-    const invMinor = 1 / minor;
+    const across = (minX + 0.5 - tx) / halfWidth;
+    const stepU = (dv * invY) / halfWidth;
+    const stepV = stepU - 1 / halfWidth;
+    const alongStep = (stepU * SHADOW_X + stepV * SHADOW_Y) / major;
+    const sidewaysStep = (stepV * SHADOW_X - stepU * SHADOW_Y) / minor;
+    const receiverStep = riseU * stepU + riseV * stepV;
     for (let py = minY; py < maxY; py++) {
       const sy = py + 0.5 - startY;
+      let u = (sy + dv * across) * invY;
+      let v = u - across;
+      const dx = u - centreU;
+      const dy = v - centreV;
+      let along = (dx * SHADOW_X + dy * SHADOW_Y) / major;
+      let sideways = (dy * SHADOW_X - dx * SHADOW_Y) / minor;
+      let receiver = base + origin + riseU * u + riseV * v;
       const row = py * width;
-      for (let px = minX; px < maxX; px++) {
-        const across = (px + 0.5 - tx) * invX;
-        const u = (sy + dv * across) * invY;
-        const v = u - across;
-        if (u < 0 || v < 0 || u > 1 || v > 1 || u + v > 1 !== back) continue;
-        const dx = u - centreU;
-        const dy = v - centreV;
-        const along = (dx * SHADOW_X + dy * SHADOW_Y) * invMajor;
-        const sideways = (dy * SHADOW_X - dx * SHADOW_Y) * invMinor;
+      for (
+        let px = minX;
+        px < maxX;
+        px++,
+          u += stepU,
+          v += stepV,
+          along += alongStep,
+          sideways += sidewaysStep,
+          receiver += receiverStep
+      ) {
         const falloff = 1 - along * along - sideways * sideways;
-        if (falloff <= 0) continue;
+        if (falloff <= 0 || u < 0 || v < 0 || u > 1 || v > 1) continue;
+        if (back !== undefined && u + v > 1 !== back) continue;
         const pixel = row + px;
-        const receiver = base + origin + riseU * u + riseV * v;
         if (!shadowReceiverVisible(receiver, heights[pixel]!, water)) continue;
         const amount = falloff * falloff * alpha;
         const at = pixel * 4;
@@ -64,6 +75,9 @@ export function paintGroundShadow(
       }
     }
   };
-  paint(a, b - a, d - a, false);
-  paint(b + d - c, c - d, c - b, true);
+  if (a + c === b + d) paint(a, b - a, d - a);
+  else {
+    paint(a, b - a, d - a, false);
+    paint(b + d - c, c - d, c - b, true);
+  }
 }
