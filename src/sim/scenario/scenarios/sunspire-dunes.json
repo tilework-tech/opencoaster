@@ -1,0 +1,609 @@
+{
+  "id": "sunspire-dunes",
+  "name": "Sunspire Dunes",
+  "category": "challenging",
+  "climate": "hotAndDry",
+  "description": "Vivid terracotta sandstone mesas and palm oases crowned by ancient monuments and a desert Mine Train Coaster. Reach 350 guests and a rating of 680 by the end of year two.",
+  "landscape": "Red sandstone mesas, golden canyon dunes, sparkling palm oases, and Egyptian & Wild West landmarks.",
+  "challenge": "Grow the desert canyon around the pre-built Quarry Runner mine train to reach 350 guests and a 680 rating.",
+  "seed": 6102,
+  "map": {
+    "width": 80,
+    "height": 80
+  },
+  "finance": {
+    "startingCash": 4200000,
+    "startingLoan": 2000000,
+    "maxLoan": 9000000,
+    "annualInterestBps": 900
+  },
+  "difficultRating": false,
+  "pricing": {
+    "mode": "perRide",
+    "admissionPrice": 0
+  },
+  "guests": {
+    "averageCashCents": 5500
+  },
+  "research": {
+    "availableItemIds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 250, 302, 319, 323],
+    "inventions": [
+      {
+        "itemId": 66736,
+        "category": 6,
+        "workUnits": 420
+      },
+      {
+        "itemId": 11,
+        "category": 3,
+        "workUnits": 675
+      },
+      {
+        "itemId": 13,
+        "category": 3,
+        "workUnits": 765
+      },
+      {
+        "itemId": 14,
+        "category": 3,
+        "workUnits": 810
+      },
+      {
+        "itemId": 15,
+        "category": 3,
+        "workUnits": 855
+      },
+      {
+        "itemId": 17,
+        "category": 4,
+        "workUnits": 945
+      },
+      {
+        "itemId": 18,
+        "category": 0,
+        "workUnits": 990
+      },
+      {
+        "itemId": 19,
+        "category": 0,
+        "workUnits": 1035
+      },
+      {
+        "itemId": 20,
+        "category": 0,
+        "workUnits": 1080
+      },
+      {
+        "itemId": 21,
+        "category": 2,
+        "workUnits": 1125
+      },
+      {
+        "itemId": 22,
+        "category": 2,
+        "workUnits": 1170
+      },
+      {
+        "itemId": 23,
+        "category": 1,
+        "workUnits": 1215
+      },
+      {
+        "itemId": 24,
+        "category": 5,
+        "workUnits": 1260
+      },
+      {
+        "itemId": 25,
+        "category": 5,
+        "workUnits": 1305
+      },
+      {
+        "itemId": 26,
+        "category": 5,
+        "workUnits": 1350
+      },
+      {
+        "itemId": 27,
+        "category": 5,
+        "workUnits": 1395
+      },
+      {
+        "itemId": 28,
+        "category": 5,
+        "workUnits": 1440
+      },
+      {
+        "itemId": 29,
+        "category": 5,
+        "workUnits": 1485
+      },
+      {
+        "itemId": 30,
+        "category": 5,
+        "workUnits": 1530
+      },
+      {
+        "itemId": 31,
+        "category": 5,
+        "workUnits": 1575
+      },
+      {
+        "itemId": 32,
+        "category": 5,
+        "workUnits": 1620
+      },
+      {
+        "itemId": 300,
+        "category": 5,
+        "workUnits": 1665
+      },
+      {
+        "itemId": 301,
+        "category": 5,
+        "workUnits": 1710
+      },
+      {
+        "itemId": 316,
+        "category": 5,
+        "workUnits": 1800
+      },
+      {
+        "itemId": 305,
+        "category": 5,
+        "workUnits": 1890
+      },
+      {
+        "itemId": 325,
+        "category": 5,
+        "workUnits": 1935
+      },
+      {
+        "itemId": 303,
+        "category": 5,
+        "workUnits": 1980
+      },
+      {
+        "itemId": 317,
+        "category": 5,
+        "workUnits": 2025
+      },
+      {
+        "itemId": 324,
+        "category": 5,
+        "workUnits": 2070
+      },
+      {
+        "itemId": 318,
+        "category": 5,
+        "workUnits": 2115
+      },
+      {
+        "itemId": 308,
+        "category": 5,
+        "workUnits": 2160
+      },
+      {
+        "itemId": 306,
+        "category": 5,
+        "workUnits": 2250
+      },
+      {
+        "itemId": 307,
+        "category": 5,
+        "workUnits": 2295
+      },
+      {
+        "itemId": 304,
+        "category": 5,
+        "workUnits": 2340
+      },
+      {
+        "itemId": 320,
+        "category": 5,
+        "workUnits": 2385
+      },
+      {
+        "itemId": 309,
+        "category": 5,
+        "workUnits": 2430
+      },
+      {
+        "itemId": 310,
+        "category": 5,
+        "workUnits": 2475
+      },
+      {
+        "itemId": 311,
+        "category": 5,
+        "workUnits": 2520
+      },
+      {
+        "itemId": 312,
+        "category": 5,
+        "workUnits": 2565
+      },
+      {
+        "itemId": 313,
+        "category": 5,
+        "workUnits": 2610
+      },
+      {
+        "itemId": 314,
+        "category": 5,
+        "workUnits": 2655
+      },
+      {
+        "itemId": 315,
+        "category": 5,
+        "workUnits": 2700
+      },
+      {
+        "itemId": 321,
+        "category": 5,
+        "workUnits": 2745
+      },
+      {
+        "itemId": 322,
+        "category": 5,
+        "workUnits": 2790
+      },
+      {
+        "itemId": 200,
+        "category": 3,
+        "workUnits": 1665
+      },
+      {
+        "itemId": 201,
+        "category": 1,
+        "workUnits": 1710
+      },
+      {
+        "itemId": 202,
+        "category": 1,
+        "workUnits": 1755
+      },
+      {
+        "itemId": 203,
+        "category": 1,
+        "workUnits": 1800
+      },
+      {
+        "itemId": 204,
+        "category": 1,
+        "workUnits": 1845
+      },
+      {
+        "itemId": 205,
+        "category": 3,
+        "workUnits": 1890
+      },
+      {
+        "itemId": 206,
+        "category": 3,
+        "workUnits": 1935
+      },
+      {
+        "itemId": 207,
+        "category": 3,
+        "workUnits": 1980
+      },
+      {
+        "itemId": 208,
+        "category": 3,
+        "workUnits": 2025
+      },
+      {
+        "itemId": 209,
+        "category": 1,
+        "workUnits": 2070
+      },
+      {
+        "itemId": 210,
+        "category": 3,
+        "workUnits": 2115
+      },
+      {
+        "itemId": 211,
+        "category": 1,
+        "workUnits": 2160
+      }
+    ]
+  },
+  "entrance": {
+    "side": "south",
+    "length": 5
+  },
+  "land": {
+    "ownedMarginPercent": 18,
+    "saleMarginPercent": 0
+  },
+  "terrain": {
+    "seaLevel": 3,
+    "baseLevel": 5,
+    "relief": 3,
+    "cell": 8,
+    "surface": "rose-sand",
+    "highland": {
+      "surface": "desert-sand",
+      "level": 8
+    },
+    "buildLevel": 5,
+    "buildLength": 24,
+    "buildWidth": 40,
+    "lakes": [],
+    "hills": [
+      {
+        "x": 16,
+        "y": 74,
+        "radius": 10,
+        "height": 5
+      },
+      {
+        "x": 84,
+        "y": 74,
+        "radius": 10,
+        "height": 5
+      }
+    ],
+    "shapes": [
+      {
+        "mode": "raise",
+        "level": 11,
+        "run": 1,
+        "ellipse": [20, 18, 10, 6]
+      },
+      {
+        "mode": "raise",
+        "level": 11,
+        "run": 1,
+        "ellipse": [61, 18, 10, 6]
+      },
+      {
+        "mode": "raise",
+        "level": 9,
+        "run": 1,
+        "rect": [4, 34, 13, 62]
+      },
+      {
+        "mode": "raise",
+        "level": 9,
+        "run": 1,
+        "rect": [67, 34, 75, 62]
+      },
+      {
+        "mode": "lower",
+        "level": 1,
+        "run": 1,
+        "ellipse": [41, 29, 9, 5]
+      },
+      {
+        "mode": "lower",
+        "level": 1,
+        "run": 1,
+        "ellipse": [23, 33, 5, 4]
+      }
+    ]
+  },
+  "trees": {
+    "count": 420,
+    "groves": 20,
+    "clearWidth": 16,
+    "clearLength": 26,
+    "species": ["palm", "cactus"],
+    "stands": [
+      {
+        "rect": [5, 5, 74, 15],
+        "density": 45,
+        "rocks": 30
+      },
+      {
+        "rect": [4, 34, 14, 64],
+        "density": 50,
+        "rocks": 35
+      },
+      {
+        "rect": [66, 34, 75, 64],
+        "density": 50,
+        "rocks": 35
+      }
+    ]
+  },
+  "prebuiltPaths": [
+    {
+      "from": [40, 65],
+      "to": [40, 42],
+      "style": "terracotta",
+      "additions": ["lamp", "bench", "bin"],
+      "additionEvery": 3
+    },
+    {
+      "from": [24, 56],
+      "to": [56, 56],
+      "style": "dirt",
+      "additions": ["lamp", "bench"],
+      "additionEvery": 4
+    },
+    {
+      "from": [26, 42],
+      "to": [54, 42],
+      "style": "terracotta",
+      "additions": ["lamp", "bench"],
+      "additionEvery": 4
+    }
+  ],
+  "prebuilt": [
+    {
+      "type": "swingingShip",
+      "row": 5,
+      "lateral": -6
+    },
+    {
+      "type": "hotDogStall",
+      "row": 4,
+      "lateral": 2
+    },
+    {
+      "type": "lemonadeStall",
+      "row": 6,
+      "lateral": 2
+    },
+    {
+      "type": "drinkStall",
+      "row": 8,
+      "lateral": -2
+    },
+    {
+      "type": "sunglassesStall",
+      "row": 11,
+      "lateral": 2
+    },
+    {
+      "type": "informationKiosk",
+      "row": 3,
+      "lateral": -2
+    },
+    {
+      "type": "toilets",
+      "row": 11,
+      "lateral": -2
+    }
+  ],
+  "prebuiltTracks": [
+    {
+      "rideType": 101,
+      "start": [45, 44, 5, 0],
+      "pieces": "station station station flatToUp25:lift up25:lift up25:lift up25:lift up25ToFlat:lift flat flat mediumRight flat mediumRight flatToDown25 down25 down25 down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25 down25ToFlat flat mediumRight flat mediumRight",
+      "entrance": [46, 43],
+      "queue": [[46, 42]],
+      "exit": [45, 43],
+      "exitPath": [[45, 42]],
+      "trackColour": 4,
+      "vehicleColour": 1,
+      "priceCents": 250
+    }
+  ],
+  "prebuiltScenery": [
+    {
+      "item": 2104,
+      "at": [28, 44],
+      "rotation": 0
+    },
+    {
+      "item": 2105,
+      "at": [33, 45],
+      "rotation": 0
+    },
+    {
+      "item": 2101,
+      "at": [38, 43],
+      "rotation": 0
+    },
+    {
+      "item": 2109,
+      "at": [28, 50],
+      "rotation": 0
+    },
+    {
+      "item": 2107,
+      "at": [37, 55]
+    },
+    {
+      "item": 2107,
+      "at": [43, 55]
+    },
+    {
+      "item": 2112,
+      "at": [37, 48]
+    },
+    {
+      "item": 2111,
+      "at": [39, 64]
+    },
+    {
+      "item": 2111,
+      "at": [41, 64]
+    },
+    {
+      "item": 1501,
+      "at": [53, 57],
+      "rotation": 0
+    },
+    {
+      "item": 1500,
+      "at": [51, 57]
+    },
+    {
+      "item": 11,
+      "line": [38, 66, 38, 76],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 11,
+      "line": [42, 66, 42, 76],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 12,
+      "line": [37, 67, 37, 75],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 12,
+      "line": [43, 67, 43, 75],
+      "step": 2,
+      "allowUnowned": true
+    },
+    {
+      "item": 11,
+      "line": [25, 57, 37, 57],
+      "step": 3
+    },
+    {
+      "item": 12,
+      "line": [26, 57, 36, 57],
+      "step": 3
+    },
+    {
+      "item": 18,
+      "at": [44, 54]
+    },
+    {
+      "item": 19,
+      "at": [44, 48]
+    },
+    {
+      "item": 12,
+      "at": [44, 51]
+    },
+    {
+      "item": 11,
+      "line": [31, 36, 51, 36],
+      "step": 2
+    },
+    {
+      "item": 11,
+      "line": [33, 23, 49, 23],
+      "step": 2
+    },
+    {
+      "item": 11,
+      "line": [18, 38, 28, 38],
+      "step": 2
+    },
+    {
+      "item": 12,
+      "line": [32, 37, 50, 37],
+      "step": 3
+    }
+  ],
+  "objective": {
+    "kind": "guestsAndRating",
+    "target": 350,
+    "rating": 680,
+    "byYear": 2
+  }
+}

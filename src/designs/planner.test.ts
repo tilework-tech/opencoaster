@@ -311,11 +311,15 @@ describe('prebuilt scenario coasters', () => {
       const coasters = Array.from({ length: world.rides.count }, (_, slot) => slot).filter(
         (slot) => RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType].category === 'coaster',
       );
-      expect(coasters).toHaveLength(
+      const prebuiltFlatCoasters =
         scenario.prebuilt?.filter(
           ({ type }) => RIDE_CATALOG[PREBUILT_TYPES[type]].category === 'coaster',
-        ).length ?? 0,
-      );
+        ).length ?? 0;
+      const prebuiltTrackCoasters =
+        scenario.prebuiltTracks?.filter(
+          ({ rideType }) => RIDE_CATALOG[rideType as RideType].category === 'coaster',
+        ).length ?? 0;
+      expect(coasters).toHaveLength(prebuiltFlatCoasters + prebuiltTrackCoasters);
       for (const slot of coasters) {
         const rideId = world.rides.slotToId[slot];
         sim.enqueue({ type: 'setRideStatus', rideId, status: 'close' });

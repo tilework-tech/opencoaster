@@ -23,7 +23,7 @@
     "admissionPrice": 300
   },
   "research": {
-    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28, 259, 301],
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 16, 25, 26, 27, 28, 259, 301],
     "inventions": [
       {
         "itemId": 4,
@@ -59,11 +59,6 @@
         "itemId": 15,
         "category": 3,
         "workUnits": 855
-      },
-      {
-        "itemId": 16,
-        "category": 4,
-        "workUnits": 900
       },
       {
         "itemId": 17,
@@ -346,8 +341,8 @@
     "saleMarginPercent": 2
   },
   "trees": {
-    "count": 40,
-    "groves": 3,
+    "count": 180,
+    "groves": 10,
     "species": ["birch", "oak"]
   },
   "objective": {

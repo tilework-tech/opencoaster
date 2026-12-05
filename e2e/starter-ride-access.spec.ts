@@ -460,14 +460,19 @@ test('new Starter Park builds and opens rides and a stall before guests ride (Pi
   await context.close();
 });
 
-test('new Starter Park keeps water rides locked until researched', async ({ page }) => {
+test('new Starter Park unlocks day-one water rides while keeping transport rides in research', async ({
+  page,
+}) => {
   await startStarterPark(page, false);
   await toolbarAction(page, 'New ride', false);
   await page.getByRole('tab', { name: 'Water rides' }).click();
 
-  await expect(
-    page.getByRole('group', { name: 'New attraction' }).locator('.ui-pane.active'),
-  ).toContainText('Nothing in this group is unlocked yet.');
+  const activePane = page.getByRole('group', { name: 'New attraction' }).locator('.ui-pane.active');
+  await expect(activePane).toContainText('Log Flume');
+  await expect(activePane).toContainText('Harbor Boat Hire');
+
+  await page.getByRole('tab', { name: 'Transport rides' }).click();
+  await expect(activePane).toContainText('No transport rides unlocked yet.');
 });
 
 test('Starter Park explains when coaster track crosses open water (desktop)', async ({

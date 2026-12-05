@@ -147,10 +147,18 @@ function ambientTreeItem(
     return null;
   }
 
-  const species = valueNoise(x, y, 42, world.seed ^ 0x79a4f1d3);
+  const grove = valueNoise(x, y, 10, world.seed ^ 0x79a4f1d3);
+  const jitter = hashUnit(x, y, world.seed ^ 0x3a91c5d7);
+  const species = grove * 0.65 + jitter * 0.35;
   if (surface === Surface.Sand)
-    return Math.floor(species * 2) === 0 ? SceneryItem.PalmTree : SceneryItem.CactusTree;
-  return GRASS_TREES[Math.min(GRASS_TREES.length - 1, Math.floor(species * GRASS_TREES.length))]!;
+    return species < 0.62 ? SceneryItem.PalmTree : SceneryItem.CactusTree;
+  // Blend lush evergreen & broadleaf canopy with natural pockets of birch, blossom and autumn color.
+  if (species < 0.28) return SceneryItem.OakTree;
+  if (species < 0.56) return SceneryItem.Conifer;
+  if (species < 0.74) return SceneryItem.BirchTree;
+  if (species < 0.85) return SceneryItem.BlossomTree;
+  if (species < 0.94) return SceneryItem.AutumnTree;
+  return SceneryItem.TopiaryTree;
 }
 
 function occupiedTiles(world: World): Set<number> {

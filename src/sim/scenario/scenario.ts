@@ -200,6 +200,43 @@ export interface PrebuiltRide {
   lateral: number;
 }
 
+export type PathAdditionName = 'bin' | 'bench' | 'lamp';
+
+/** A straight run of footpath laid during scenario setup, with optional style and furniture. */
+export interface PrebuiltPath {
+  from: [number, number];
+  to: [number, number];
+  style?: string;
+  additions?: PathAdditionName[];
+  additionEvery?: number;
+}
+
+/** A pre-built tracked ride (coaster, log flume, boat hire, etc.) tested and opened on day one. */
+export interface PrebuiltTrackRide {
+  rideType: number;
+  /** First station/dock tile: [x, y, groundLevel, dir]. */
+  start: [number, number, number, number];
+  /** Space-separated piece specs, e.g. "station station flatToUp25:lift ...". */
+  pieces: string;
+  entrance: [number, number];
+  queue: Array<[number, number]>;
+  exit: [number, number];
+  exitPath?: Array<[number, number]>;
+  trackColour?: number;
+  vehicleColour?: number;
+  priceCents?: number;
+}
+
+/** Explicit scenery/landmark placement on a single tile or along an axis-aligned line. */
+export interface PrebuiltSceneryItem {
+  item: number;
+  at?: [number, number];
+  line?: [number, number, number, number];
+  step?: number;
+  rotation?: number;
+  allowUnowned?: boolean;
+}
+
 export interface ScenarioDef {
   id: string;
   name: string;
@@ -228,6 +265,9 @@ export interface ScenarioDef {
   land?: ScenarioLand;
   trees?: ScenarioTrees;
   prebuilt?: PrebuiltRide[];
+  prebuiltPaths?: PrebuiltPath[];
+  prebuiltTracks?: PrebuiltTrackRide[];
+  prebuiltScenery?: PrebuiltSceneryItem[];
   restrictions?: ScenarioRestrictions;
   objective: ScenarioObjective;
 }

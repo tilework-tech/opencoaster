@@ -22,7 +22,7 @@
     "mode": "perRide"
   },
   "research": {
-    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28],
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28, 250, 253, 254],
     "inventions": [
       {
         "itemId": 4,
@@ -416,15 +416,17 @@
     ]
   },
   "trees": {
-    "count": 50,
-    "groves": 4,
+    "count": 180,
+    "groves": 10,
     "stands": [
       {
         "density": 10,
         "rocks": 25,
         "rect": [8, 30, 22, 62]
       }
-    ]
+    ],
+    "shrubs": 40,
+    "flowerBeds": 32
   },
   "prebuilt": [
     {

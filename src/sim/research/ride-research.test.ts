@@ -23,7 +23,6 @@ describe('ride research catalog', () => {
         [13, 3, 765],
         [14, 3, 810],
         [15, 3, 855],
-        [16, 4, 900],
         [17, 4, 945],
         [18, 0, 990],
         [19, 0, 1035],
@@ -92,7 +91,7 @@ describe('ride research catalog', () => {
   it('loads scenario discoveries as the ride item ids used by the build catalog', () => {
     const world = new World({ seed: 1, width: 16, height: 16 });
     applyScenario(world, starter);
-    for (const itemId of [1, 2, 3, 4, 5, 6, 7, 8, 21]) {
+    for (const itemId of [1, 2, 3, 4, 5, 6, 7, 8, 16, 21, 250]) {
       expect(world.research.unlocked.has(itemId), `ride item ${itemId}`).toBe(true);
     }
     for (const invention of starter.inventions) {

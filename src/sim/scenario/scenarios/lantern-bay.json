@@ -20,7 +20,7 @@
     "mode": "perRide"
   },
   "research": {
-    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28],
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 16, 25, 26, 27, 28, 250, 253],
     "inventions": [
       {
         "itemId": 4,
@@ -51,11 +51,6 @@
         "itemId": 15,
         "category": 3,
         "workUnits": 855
-      },
-      {
-        "itemId": 16,
-        "category": 4,
-        "workUnits": 900
       },
       {
         "itemId": 17,
@@ -352,8 +347,8 @@
     "saleMarginPercent": 2
   },
   "trees": {
-    "count": 70,
-    "groves": 4,
+    "count": 320,
+    "groves": 14,
     "species": ["palm"]
   },
   "prebuilt": [

@@ -12,14 +12,20 @@ import {
 } from './scenario';
 import { MAX_HEIGHT, OWNED } from '../map/tile-map';
 import { buildApron, DEFAULT_LAND, landOwnership } from './scenario-map';
-import { PREBUILT_TYPES } from './scenario-prebuilt';
+import { parsePrebuiltPieces, PATH_STYLE_BY_KEY, PREBUILT_TYPES } from './scenario-prebuilt';
+import { SCENERY_BY_ID } from '../map/scenery';
+import { RIDE_CATALOG } from '../rides/ride-types';
 import { parseRestrictions } from './restrictions';
 import { readZooScenario } from '../zoo/scenario';
 import type {
   EntranceSide,
   LandParcel,
   ParcelKind,
+  PathAdditionName,
+  PrebuiltPath,
   PrebuiltRide,
+  PrebuiltSceneryItem,
+  PrebuiltTrackRide,
   ScenarioCategory,
   ScenarioDef,
   ScenarioEntrance,
@@ -232,6 +238,12 @@ export function parseScenarioFile(raw: unknown): ScenarioDef {
   if (root.trees !== undefined) def.trees = check(() => trees(root.trees, def));
   if (def.land?.parcels && !def.terrain) fail('land.parcels needs a terrain recipe to paint them');
   if (root.prebuilt !== undefined) def.prebuilt = check(() => prebuilt(root.prebuilt, def));
+  if (root.prebuiltPaths !== undefined)
+    def.prebuiltPaths = check(() => prebuiltPaths(root.prebuiltPaths, def));
+  if (root.prebuiltTracks !== undefined)
+    def.prebuiltTracks = check(() => prebuiltTracks(root.prebuiltTracks, def));
+  if (root.prebuiltScenery !== undefined)
+    def.prebuiltScenery = check(() => prebuiltScenery(root.prebuiltScenery, def));
   if (root.restrictions !== undefined) {
     def.restrictions = check(() => parseRestrictions(root.restrictions));
     check(() => checkForbiddenRides(def));
@@ -274,7 +286,9 @@ function checkForbiddenRides(def: ScenarioDef): void {
         ? 'research.inventions'
         : def.prebuilt?.some((ride) => PREBUILT_TYPES[ride.type] === id)
           ? 'prebuilt'
-          : undefined;
+          : def.prebuiltTracks?.some((ride) => ride.rideType === id)
+            ? 'prebuiltTracks'
+            : undefined;
     if (clash)
       throw new Error(
         `restrictions.forbiddenRideTypeIds: ride type ${id} is forbidden but listed in ${clash}`,
@@ -572,6 +586,127 @@ function prebuilt(v: unknown, def: ScenarioDef): PrebuiltRide[] {
       row: integer(r.row, `prebuilt[${i}].row`, 2, MAX_PREBUILT_ROW),
       lateral,
     };
+  });
+}
+
+const PATH_ADDITION_NAMES: Record<PathAdditionName, PathAdditionName> = {
+  bin: 'bin',
+  bench: 'bench',
+  lamp: 'lamp',
+};
+
+function tilePair(v: unknown, path: string, def: ScenarioDef): [number, number] {
+  const pair = array(v, path);
+  if (pair.length !== 2) throw new Error(`${path} must list [x, y]`);
+  return [
+    integer(pair[0], `${path}[0]`, 0, def.mapWidth - 1),
+    integer(pair[1], `${path}[1]`, 0, def.mapHeight - 1),
+  ];
+}
+
+function prebuiltPaths(v: unknown, def: ScenarioDef): PrebuiltPath[] {
+  const items = array(v, 'prebuiltPaths');
+  if (items.length > 64) throw new Error('prebuiltPaths may list at most 64 runs');
+  return items.map((raw, i) => {
+    const path = `prebuiltPaths[${i}]`;
+    const o = object(raw, path);
+    const from = tilePair(o.from, `${path}.from`, def);
+    const to = tilePair(o.to, `${path}.to`, def);
+    if (from[0] !== to[0] && from[1] !== to[1]) {
+      throw new Error(`${path} must run along a row or column`);
+    }
+    const out: PrebuiltPath = { from, to };
+    if (o.style !== undefined) {
+      oneOf(o.style, `${path}.style`, PATH_STYLE_BY_KEY);
+      out.style = o.style as string;
+    }
+    if (o.additions !== undefined) {
+      out.additions = array(o.additions, `${path}.additions`).map((a, j) =>
+        oneOf(a, `${path}.additions[${j}]`, PATH_ADDITION_NAMES),
+      );
+    }
+    if (o.additionEvery !== undefined) {
+      out.additionEvery = integer(o.additionEvery, `${path}.additionEvery`, 1, 16);
+    }
+    return out;
+  });
+}
+
+function prebuiltTracks(v: unknown, def: ScenarioDef): PrebuiltTrackRide[] {
+  const items = array(v, 'prebuiltTracks');
+  if (items.length > 12) throw new Error('prebuiltTracks may list at most 12 rides');
+  return items.map((raw, i) => {
+    const path = `prebuiltTracks[${i}]`;
+    const o = object(raw, path);
+    const rideType = integer(o.rideType, `${path}.rideType`, 0, MAX_SAFE);
+    const rideDef = RIDE_CATALOG[rideType as keyof typeof RIDE_CATALOG];
+    if (!rideDef?.usesTrack) {
+      throw new Error(`${path}.rideType ${rideType} is not a tracked ride`);
+    }
+    const startArr = array(o.start, `${path}.start`);
+    if (startArr.length !== 4) throw new Error(`${path}.start must list [x, y, level, dir]`);
+    const start: [number, number, number, number] = [
+      integer(startArr[0], `${path}.start[0]`, 0, def.mapWidth - 1),
+      integer(startArr[1], `${path}.start[1]`, 0, def.mapHeight - 1),
+      integer(startArr[2], `${path}.start[2]`, 0, MAX_HEIGHT),
+      integer(startArr[3], `${path}.start[3]`, 0, 3),
+    ];
+    const pieces = text(o.pieces, `${path}.pieces`);
+    parsePrebuiltPieces(pieces);
+    const entrance = tilePair(o.entrance, `${path}.entrance`, def);
+    const exit = tilePair(o.exit, `${path}.exit`, def);
+    const queue = array(o.queue ?? [], `${path}.queue`).map((t, j) =>
+      tilePair(t, `${path}.queue[${j}]`, def),
+    );
+    const out: PrebuiltTrackRide = { rideType, start, pieces, entrance, queue, exit };
+    if (o.exitPath !== undefined) {
+      out.exitPath = array(o.exitPath, `${path}.exitPath`).map((t, j) =>
+        tilePair(t, `${path}.exitPath[${j}]`, def),
+      );
+    }
+    if (o.trackColour !== undefined)
+      out.trackColour = integer(o.trackColour, `${path}.trackColour`, 0, 31);
+    if (o.vehicleColour !== undefined)
+      out.vehicleColour = integer(o.vehicleColour, `${path}.vehicleColour`, 0, 31);
+    if (o.priceCents !== undefined)
+      out.priceCents = integer(o.priceCents, `${path}.priceCents`, 0, 50_000);
+    return out;
+  });
+}
+
+function prebuiltScenery(v: unknown, def: ScenarioDef): PrebuiltSceneryItem[] {
+  const items = array(v, 'prebuiltScenery');
+  if (items.length > 500) throw new Error('prebuiltScenery may list at most 500 entries');
+  return items.map((raw, i) => {
+    const path = `prebuiltScenery[${i}]`;
+    const o = object(raw, path);
+    const item = integer(o.item, `${path}.item`, 0, MAX_SAFE);
+    if (!SCENERY_BY_ID[item as keyof typeof SCENERY_BY_ID]) {
+      throw new Error(`${path}.item ${item} is not a known scenery item`);
+    }
+    const out: PrebuiltSceneryItem = { item };
+    if (o.at !== undefined && o.line !== undefined) {
+      throw new Error(`${path} must set either at or line, not both`);
+    }
+    if (o.at !== undefined) {
+      out.at = tilePair(o.at, `${path}.at`, def);
+    } else if (o.line !== undefined) {
+      const l = array(o.line, `${path}.line`);
+      if (l.length !== 4) throw new Error(`${path}.line must list [x0, y0, x1, y1]`);
+      const x0 = integer(l[0], `${path}.line[0]`, 0, def.mapWidth - 1);
+      const y0 = integer(l[1], `${path}.line[1]`, 0, def.mapHeight - 1);
+      const x1 = integer(l[2], `${path}.line[2]`, 0, def.mapWidth - 1);
+      const y1 = integer(l[3], `${path}.line[3]`, 0, def.mapHeight - 1);
+      if (x0 !== x1 && y0 !== y1) throw new Error(`${path}.line must run along a row or column`);
+      out.line = [x0, y0, x1, y1];
+    } else {
+      throw new Error(`${path} must set at or line`);
+    }
+    if (o.step !== undefined) out.step = integer(o.step, `${path}.step`, 1, 32);
+    if (o.rotation !== undefined) out.rotation = integer(o.rotation, `${path}.rotation`, 0, 3);
+    if (o.allowUnowned !== undefined)
+      out.allowUnowned = flag(o.allowUnowned, `${path}.allowUnowned`);
+    return out;
   });
 }
 

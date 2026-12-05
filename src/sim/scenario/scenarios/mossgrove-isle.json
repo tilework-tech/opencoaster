@@ -22,7 +22,7 @@
     "mode": "perRide"
   },
   "research": {
-    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28],
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 16, 25, 26, 27, 28, 250, 252],
     "inventions": [
       {
         "itemId": 4,
@@ -53,11 +53,6 @@
         "itemId": 15,
         "category": 3,
         "workUnits": 855
-      },
-      {
-        "itemId": 16,
-        "category": 4,
-        "workUnits": 900
       },
       {
         "itemId": 17,
@@ -392,8 +387,8 @@
     ]
   },
   "trees": {
-    "count": 60,
-    "groves": 4,
+    "count": 180,
+    "groves": 10,
     "species": ["oak", "conifer", "birch", "autumn"],
     "stands": [
       {
@@ -437,7 +432,9 @@
       {
         "band": [48, 34, 48, 29, 1]
       }
-    ]
+    ],
+    "shrubs": 50,
+    "flowerBeds": 36
   },
   "objective": {
     "kind": "monthlyRideIncome",

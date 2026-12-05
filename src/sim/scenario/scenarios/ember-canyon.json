@@ -23,7 +23,7 @@
     "admissionPrice": 300
   },
   "research": {
-    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 25, 26, 27, 28, 262, 319],
+    "availableItemIds": [1, 2, 3, 5, 6, 7, 8, 9, 12, 16, 25, 26, 27, 28, 262, 319],
     "inventions": [
       {
         "itemId": 4,
@@ -59,11 +59,6 @@
         "itemId": 15,
         "category": 3,
         "workUnits": 855
-      },
-      {
-        "itemId": 16,
-        "category": 4,
-        "workUnits": 900
       },
       {
         "itemId": 17,
@@ -355,8 +350,8 @@
     "saleMarginPercent": 3
   },
   "trees": {
-    "count": 50,
-    "groves": 4,
+    "count": 240,
+    "groves": 12,
     "species": ["cactus", "palm"]
   },
   "objective": {

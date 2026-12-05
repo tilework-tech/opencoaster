@@ -302,11 +302,25 @@ const SPECIES_ITEM: Record<TreeSpecies, SceneryItem> = {
 /** Species that grow on each ground surface, when the scenario does not list its own. */
 const GROUND_SPECIES: Partial<Record<number, readonly TreeSpecies[]>> = {
   [LandMaterial.Grass]: ['oak', 'birch', 'blossom', 'autumn', 'conifer', 'topiary'],
-  [LandMaterial.Dirt]: ['conifer'],
+  [LandMaterial.Dirt]: ['conifer', 'oak'],
   [LandMaterial.Sand]: ['palm', 'cactus'],
   [LandMaterial.RoseSand]: ['palm', 'cactus'],
+  [LandMaterial.DesertSand]: ['palm', 'cactus'],
   [LandMaterial.Meadow]: ['oak', 'birch', 'blossom', 'autumn', 'conifer', 'topiary'],
+  [LandMaterial.SavannaGrass]: ['oak', 'autumn', 'palm'],
+  [LandMaterial.RainforestFloor]: ['oak', 'palm', 'conifer'],
+  [LandMaterial.Frost]: ['conifer', 'birch'],
+  [LandMaterial.TundraSnow]: ['conifer'],
+  [LandMaterial.Basalt]: ['conifer'],
+  [LandMaterial.WetlandMud]: ['oak', 'birch', 'conifer'],
 };
+
+const GROUND_SCENERY_SURFACES = new Set<number>([
+  LandMaterial.Grass,
+  LandMaterial.Meadow,
+  LandMaterial.SavannaGrass,
+  LandMaterial.RainforestFloor,
+]);
 
 /**
  * Trees in groves of one species on dry, flat, owned or purchasable ground that suits them. Some
@@ -339,8 +353,8 @@ function scatterTrees(
   }
   const grove = centres.map(() => null as TreeSpecies | null);
   let placed = 0;
-  for (let attempt = 0; attempt < trees.count * 8 && placed < trees.count; attempt++) {
-    const solitary = attempt % SOLITARY_EVERY === SOLITARY_EVERY - 1;
+  for (let attempt = 0; attempt < trees.count * 24 && placed < trees.count; attempt++) {
+    const solitary = attempt >= trees.count * 12 || attempt % SOLITARY_EVERY === SOLITARY_EVERY - 1;
     const g = attempt % centres.length;
     const [cx, cy] = solitary
       ? [
@@ -476,12 +490,15 @@ function scatterGroundScenery(
   keepClear: (x: number, y: number) => boolean,
 ): void {
   let placed = 0;
-  for (let attempt = 0; attempt < count * 12 && placed < count; attempt++) {
+  for (let attempt = 0; attempt < count * 24 && placed < count; attempt++) {
     const x = MAP_BORDER + rng.int(map.width - 2 * MAP_BORDER);
     const y = MAP_BORDER + rng.int(map.height - 2 * MAP_BORDER);
     if (keepClear(x, y)) continue;
     const index = map.index(x, y);
-    if (!isFreeGround(map, index) || terrainMaterial(map.terrain[index]!).id !== LandMaterial.Grass)
+    if (
+      !isFreeGround(map, index) ||
+      !GROUND_SCENERY_SURFACES.has(terrainMaterial(map.terrain[index]!).id)
+    )
       continue;
     const base = map.heights[index];
     if (map.addElement(index, ElementType.SmallScenery, base, base + 1, 0, item) >= 0) placed++;
