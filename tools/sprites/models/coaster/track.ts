@@ -48,6 +48,15 @@ function atArc(frames: Frame[], spacing: number, phase: number): Frame[] {
   return out;
 }
 
+const RAIL_SECTION = Array.from({ length: 7 }, (_, i) => {
+  const angle = (i * Math.PI) / 3;
+  return [Math.cos(angle), Math.sin(angle)] as const;
+});
+
+function railSection(frame: Frame, side: number, height: number, radius: number): Vec3[] {
+  return RAIL_SECTION.map(([y, z]) => offsetPoint(frame, side + y * radius, height + z * radius));
+}
+
 function bodyMesh(frames: Frame[], look: TrackLook): Mesh {
   const mesh: Mesh = [];
   const railOffsets = look.gauge === 0 ? [0] : [-look.gauge, look.gauge];
@@ -66,15 +75,24 @@ function bodyMesh(frames: Frame[], look: TrackLook): Mesh {
     }
     const railHeight = look.trough?.lipHeight ?? 0.045;
     for (const side of railOffsets) {
-      mesh.push(
-        ...beam(
-          offsetPoint(a, side, railHeight),
-          offsetPoint(b, side, railHeight),
-          look.railSize,
-          look.rail,
-          look.railSize,
-        ),
-      );
+      if (look.tubularRails)
+        mesh.push(
+          ...loft(
+            railSection(a, side, railHeight, look.railSize / 2),
+            railSection(b, side, railHeight, look.railSize / 2),
+            look.rail,
+          ),
+        );
+      else
+        mesh.push(
+          ...beam(
+            offsetPoint(a, side, railHeight),
+            offsetPoint(b, side, railHeight),
+            look.railSize,
+            look.rail,
+            look.railSize,
+          ),
+        );
       if (look.stringers) {
         const s = look.stringers;
         mesh.push(
@@ -105,13 +123,20 @@ function bodyMesh(frames: Frame[], look: TrackLook): Mesh {
   for (const frame of atArc(frames, t.spacing, t.spacing / 2)) {
     mesh.push(
       ...beam(
-        offsetPoint(frame, -t.halfWidth, 0.01),
-        offsetPoint(frame, t.halfWidth, 0.01),
+        offsetPoint(frame, -t.halfWidth, 0.016),
+        offsetPoint(frame, t.halfWidth, 0.016),
         t.thickness,
         t.mat,
-        0.03,
+        look.stringers ? 0.042 : 0.027,
       ),
     );
+    if (look.tubularRails && look.spine) {
+      const socket = offsetPoint(frame, 0, 0.045 - look.spine.drop);
+      for (const side of railOffsets)
+        mesh.push(
+          ...beam(socket, offsetPoint(frame, side, 0.04), t.thickness * 0.86, t.mat, 0.032),
+        );
+    }
   }
   return mesh;
 }

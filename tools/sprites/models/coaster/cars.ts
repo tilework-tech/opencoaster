@@ -1,4 +1,14 @@
-import { beam, box, cylinder, mapMesh, material, polygon, rotateY, rotateZ } from '../../mesh';
+import {
+  beam,
+  box,
+  cylinder,
+  loft,
+  mapMesh,
+  material,
+  polygon,
+  rotateY,
+  rotateZ,
+} from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { ramp } from '../../palette';
 import { rolled, toLevels } from './frames';
@@ -21,6 +31,12 @@ export const CAR_BANK_NAMES = ['level', 'left', 'right', 'inverted'] as const;
 const BANK_DEGREES = [0, -55, 55, 180] as const;
 
 const mat = (name: string): Material => material(ramp(name));
+const metal = (name: string): Material => material(ramp(name), { finish: 'metal' });
+const chassis = metal('glass');
+const steel = metal('steel');
+const tyre = mat('gloom');
+const lamp = material(ramp('yellow'), { fixedLevel: 4 });
+const upholstery = mat('glass');
 
 interface CarLook {
   length: number;
@@ -40,7 +56,12 @@ interface CarLook {
     | 'prone'
     | 'reclined'
     | 'wing'
-    | 'boat';
+    | 'boat'
+    | 'timber'
+    | 'looping'
+    | 'mine'
+    | 'streamlined'
+    | 'mouse';
   bakedRiders?: true;
 }
 
@@ -70,6 +91,7 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
     trim: mat('yellow'),
     seat: mat('wood'),
     rows: 2,
+    hull: 'timber',
     bakedRiders: true,
   },
   steel: {
@@ -79,6 +101,7 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
     trim: mat('white'),
     seat: mat('steel'),
     rows: 2,
+    hull: 'looping',
     bakedRiders: true,
   },
   junior: {
@@ -96,8 +119,8 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
     body: mat('steel'),
     trim: mat('white'),
     seat: mat('purple'),
-    nose: mat('pink'),
     rows: 1,
+    hull: 'mouse',
     bakedRiders: true,
   },
   coil: {
@@ -116,7 +139,7 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
     trim: mat('yellow'),
     seat: mat('steel'),
     rows: 2,
-    nose: mat('steel'),
+    hull: 'mine',
   },
   summit: {
     length: 0.18,
@@ -182,9 +205,9 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
     nose: mat('orange'),
     hull: 'sled',
   },
-  'iron-vortex': carLook(0.21, 0.22, 2, ['red', 'yellow', 'steel']),
-  cloudbreaker: carLook(0.24, 0.24, 2, ['white', 'blue', 'steel'], 'sled'),
-  'horizon-giant': carLook(0.25, 0.25, 2, ['orange', 'white', 'blue'], 'sled'),
+  'iron-vortex': carLook(0.21, 0.22, 2, ['red', 'yellow', 'steel'], 'looping'),
+  cloudbreaker: carLook(0.24, 0.24, 2, ['white', 'blue', 'steel'], 'streamlined'),
+  'horizon-giant': carLook(0.25, 0.25, 2, ['orange', 'white', 'blue'], 'streamlined'),
   'cliff-plunge': carLook(0.17, 0.31, 1, ['blue', 'red', 'white'], 'wing'),
   highstep: carLook(0.19, 0.21, 2, ['green', 'yellow', 'white'], 'high-seat'),
   'night-talon': carLook(0.2, 0.25, 2, ['purple', 'orange', 'steel'], 'hanging'),
@@ -198,7 +221,7 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
   'axis-shift': carLook(0.2, 0.36, 1, ['steel', 'yellow', 'pink'], 'wing'),
   'ribbon-roll': carLook(0.23, 0.14, 1, ['purple', 'white', 'blue'], 'reclined'),
   'pinwheel-dash': carLook(0.2, 0.22, 1, ['pink', 'foam', 'blue'], 'round'),
-  'timber-turnabout': carLook(0.22, 0.19, 2, ['timber', 'red', 'yellow']),
+  'timber-turnabout': carLook(0.22, 0.19, 2, ['timber', 'red', 'yellow'], 'timber'),
   'estuary-run': carLook(0.24, 0.24, 2, ['green', 'foam', 'wood'], 'boat'),
   'pocket-sled': carLook(0.22, 0.15, 1, ['orange', 'white', 'steel'], 'sled'),
   'magline-loop': carLook(0.21, 0.21, 2, ['red', 'purple', 'yellow']),
@@ -206,17 +229,129 @@ const CAR_LOOKS: Record<CoasterFamily, CarLook> = {
   'echo-drop': carLook(0.2, 0.19, 2, ['blue', 'steel', 'foam']),
 };
 
+/** Turn a small cylinder on its side, around a wheel axle parallel to the track ties. */
+function wheel(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  width: number,
+  mat: Material,
+): Mesh {
+  return mapMesh(
+    cylinder(0, 0, -width / 2, width / 2, radius, radius, 8, mat, { capBottom: true }),
+    ([u, v, h]) => [x + u, y + h, z - v],
+  );
+}
+
+function bogies(l: number, w: number): Mesh {
+  const mesh: Mesh = [];
+  for (const x of [-l * 0.62, l * 0.62]) {
+    mesh.push(...box([x - 0.025, -w, 0.027], [x + 0.025, w, 0.051], chassis));
+    for (const side of [-1, 1]) {
+      mesh.push(
+        ...wheel(x, side * w, 0.026, 0.026, 0.027, tyre),
+        ...wheel(x, side * (w + 0.014), 0.026, 0.014, 0.011, steel),
+      );
+    }
+  }
+  return mesh;
+}
+
+function shoulderRestraints(x: number, w: number, z: number, trim: Material): Mesh {
+  const mesh: Mesh = [];
+  for (const seat of [-w * 0.48, w * 0.48]) {
+    const half = w * 0.27;
+    for (const side of [-1, 1]) {
+      const y = seat + side * half;
+      mesh.push(
+        ...beam([x, y, z + 0.047], [x + 0.034, y, z + 0.039], 0.018, trim),
+        ...beam([x + 0.034, y, z + 0.039], [x + 0.052, y, z - 0.024], 0.016, trim),
+      );
+    }
+    mesh.push(
+      ...beam(
+        [x + 0.052, seat - half, z - 0.024],
+        [x + 0.052, seat + half, z - 0.024],
+        0.017,
+        trim,
+      ),
+    );
+  }
+  return mesh;
+}
+
+function rider(x: number, y: number, z: number, row: number, raised: boolean): Mesh {
+  const shirt = mat(row % 2 === 0 ? 'foam' : 'yellow');
+  const skin = mat(row % 2 === 0 ? 'skin' : 'animal-chestnut');
+  const hair = mat(row % 2 === 0 ? 'wood' : 'gloom');
+  const mesh = [
+    ...cylinder(x, y, z, z + 0.072, 0.022, 0.027, 6, shirt),
+    ...cylinder(x + 0.005, y, z + 0.067, z + 0.117, 0.022, 0.024, 8, skin),
+    ...cylinder(x + 0.002, y, z + 0.11, z + 0.133, 0.025, 0.018, 8, hair),
+  ];
+  for (const side of [-1, 1]) {
+    const elbow: Vec3 = [x + 0.02, y + side * 0.03, z + (raised ? 0.104 : 0.036)];
+    const hand: Vec3 = [
+      x + (raised ? 0.008 : 0.049),
+      elbow[1] + side * 0.008,
+      z + (raised ? 0.168 : 0.053),
+    ];
+    mesh.push(
+      ...beam([x, y + side * 0.02, z + 0.061], elbow, 0.019, shirt),
+      ...beam(elbow, hand, 0.018, skin),
+    );
+  }
+  return mesh;
+}
+
+function bodySection(x: number, w: number, belt: number, top: number): Vec3[] {
+  return [
+    [x, -w * 0.73, 0.035],
+    [x, -w, belt],
+    [x, -w * 0.87, top],
+    [x, w * 0.87, top],
+    [x, w, belt],
+    [x, w * 0.73, 0.035],
+    [x, -w * 0.73, 0.035],
+  ];
+}
+
+function sculptedBody(l: number, w: number, look: CarLook): Mesh {
+  const tail = bodySection(-l, w * 0.83, 0.063, 0.09);
+  const middle = bodySection(-l * 0.61, w, 0.07, 0.1);
+  const shoulder = bodySection(l * 0.37, w, 0.067, 0.095);
+  const roundedNose = look.hull === 'streamlined' || look.hull === 'sled' || look.hull === 'boat';
+  const tip = bodySection(l, w * (roundedNose ? 0.43 : 0.83), 0.057, roundedNose ? 0.076 : 0.094);
+  const mesh = [
+    ...loft(tail, middle, look.body),
+    ...loft(middle, shoulder, look.body),
+    ...loft(shoulder, tip, look.body),
+    ...polygon(tail.slice(0, -1).reverse(), look.body),
+    ...polygon(tip.slice(0, -1), look.trim),
+  ];
+  for (const [from, to] of [
+    [tail, middle],
+    [middle, shoulder],
+    [shoulder, tip],
+  ]) {
+    for (const side of [1, 4]) mesh.push(...beam(from[side], to[side], 0.015, look.trim));
+  }
+  return mesh;
+}
+
 /** Bogie above the cabin. The track model places its rails one height level above the car path. */
 function cabinSuspension(l: number, w: number, look: CarLook): Mesh {
   return [
     ...beam([-l * 0.6, 0, 0.26], [-l * 0.8, 0, 0.105], 0.05, look.trim),
     ...beam([l * 0.6, 0, 0.26], [l * 0.8, 0, 0.105], 0.05, look.trim),
-    ...box([-l, -w, 0.02], [l, w, 0.055], look.body),
+    ...box([-l * 0.95, -w * 0.94, 0.024], [l * 0.95, w * 0.94, 0.056], look.body),
+    ...box([-l * 0.72, -w * 0.32, 0.052], [l * 0.72, w * 0.32, 0.1], chassis),
   ];
 }
 
 /** One car centred on the rail line, nose toward +x, standing on the rails (z = 0 is rail level). */
-function carShape(family: CoasterFamily): Mesh {
+function carShape(family: CoasterFamily, pitch: number): Mesh {
   const look = CAR_LOOKS[family];
   const l = look.length / 2;
   const w = look.width / 2;
@@ -234,10 +369,16 @@ function carShape(family: CoasterFamily): Mesh {
     } else {
       for (let row = 0; row < look.rows; row++) {
         const x = -l + (2 * l * row) / look.rows;
-        mesh.push(...box([x, -w, 0.043], [x + 0.03, w, 0.135], look.seat));
+        mesh.push(
+          ...box([x, -w * 0.81, 0.051], [x + 0.026, w * 0.81, 0.158], look.seat),
+          ...box([x + 0.022, -w * 0.79, 0.055], [x + 0.053, w * 0.79, 0.076], upholstery),
+          ...shoulderRestraints(x, w, 0.138, look.trim),
+        );
       }
-      for (const y of [-w, w - 0.022])
-        mesh.push(...box([-l, y, 0.045], [l, y + 0.022, 0.092], look.trim));
+      for (const side of [-1, 1]) {
+        const y = side * w;
+        mesh.push(...beam([-l, y, 0.05], [l, y * 0.92, 0.058], 0.022, look.trim));
+      }
     }
     return mesh;
   }
@@ -270,21 +411,45 @@ function carShape(family: CoasterFamily): Mesh {
       ...box([-0.038, -0.065, 0.08], [0.038, 0.065, 0.128], look.seat),
     ];
   }
-  const out: Mesh = [
-    ...box([-l, -w, 0.035], [l, w, 0.075], look.body),
-    ...box([-l, -w, 0.075], [l, -w + 0.022, 0.115], look.body),
-    ...box([-l, w - 0.022, 0.075], [l, w, 0.115], look.body),
-    ...box([-l, -w, 0.075], [-l + 0.022, w, 0.125], look.trim),
-    ...polygon(
-      [
-        [l, -w, 0.035],
-        [l, w, 0.035],
-        [l, w, 0.115],
-        [l, -w, 0.115],
-      ],
-      look.trim,
-    ),
-  ];
+  const out = [...sculptedBody(l, w, look), ...bogies(l, w)];
+  if (look.hull === 'timber' || look.hull === 'mouse') {
+    const timber = look.hull === 'timber';
+    out.push(
+      ...box([l - 0.015, -w * 0.85, 0.045], [l + 0.021, w * 0.85, 0.073], chassis),
+      ...box([-l - 0.019, -0.021, 0.037], [-l + 0.02, 0.021, 0.058], steel),
+    );
+    for (const side of [-1, 1]) {
+      const y = side * w * 0.57;
+      out.push(
+        ...box([l - 0.007, y - 0.018, 0.072], [l + 0.014, y + 0.018, 0.101], look.trim),
+        ...box([l + 0.014, y - 0.013, 0.078], [l + 0.017, y + 0.013, 0.096], lamp),
+      );
+      if (timber)
+        out.push(
+          ...beam(
+            [-l * 0.72, side * w * 0.93, 0.097],
+            [l * 0.53, side * w * 0.93, 0.097],
+            0.018,
+            look.trim,
+          ),
+        );
+    }
+  }
+  if (look.hull === 'mine') {
+    // A compact mine motor with an open, riveted ore compartment behind the hood.
+    out.push(
+      ...box([l * 0.36, -w * 0.42, 0.08], [l * 0.89, w * 0.42, 0.132], steel),
+      ...cylinder(l * 0.62, 0, 0.127, 0.181, 0.018, 0.022, 8, chassis),
+      ...box([l * 0.89, -0.018, 0.098], [l * 1.045, 0.018, 0.127], lamp),
+    );
+    for (const side of [-1, 1]) {
+      const y = w * side;
+      out.push(
+        ...beam([-l, y * 0.87, 0.108], [l * 0.33, y * 0.87, 0.108], 0.02, look.trim),
+        ...beam([-l * 0.63, y, 0.056], [-l * 0.63, y * 0.89, 0.103], 0.018, steel),
+      );
+    }
+  }
   if (look.hull === 'saddle') {
     out.push(
       ...box([-0.065, -0.026, 0.11], [0.045, 0.026, 0.145], look.seat),
@@ -326,18 +491,14 @@ function carShape(family: CoasterFamily): Mesh {
           ...box([x + 0.025, y - 0.026, 0.15], [x + 0.058, y + 0.026, 0.175], look.seat),
         );
     }
-    if (!look.bakedRiders) continue;
-    for (const y of [-0.065, 0.025]) {
-      out.push(
-        ...box(
-          [x + 0.005, y, 0.11],
-          [x + 0.035, y + 0.035, 0.18],
-          mat(row % 2 === 0 ? 'white' : 'yellow'),
-        ),
-        ...box([x + 0.007, y + 0.006, 0.18], [x + 0.033, y + 0.032, 0.22], mat('skin')),
-      );
+    if (look.hull === 'looping') out.push(...shoulderRestraints(x, w, 0.145, look.trim));
+    if (look.bakedRiders) {
+      const raised = pitch <= -2 && (look.hull === 'timber' || look.hull === 'mouse');
+      for (const side of [-1, 1])
+        out.push(...rider(x + 0.023, side * w * 0.51, 0.114, row + Number(side > 0), raised));
     }
   }
+
   if (look.nose) {
     out.push(
       ...box([l - 0.015, -0.03, 0.075], [l + 0.03, 0.03, 0.105], look.nose),
@@ -345,9 +506,6 @@ function carShape(family: CoasterFamily): Mesh {
       ...box([-l + 0.02, w - 0.04, 0.115], [-l + 0.05, w - 0.01, 0.16], look.nose),
     );
   }
-  for (const x of [-l * 0.6, l * 0.6])
-    for (const y of [-w, w])
-      out.push(...box([x - 0.025, y - 0.012, 0.0], [x + 0.025, y + 0.012, 0.045], dark));
   return out;
 }
 
@@ -364,10 +522,10 @@ export function carMesh(family: CoasterFamily, heading: number, pitch: number, b
     p[1] * frame.right[1] + (p[2] - pivot) * frame.up[1],
     p[1] * frame.right[2] + (p[2] - pivot) * frame.up[2] + pivot,
   ];
-  const rolledMesh = mapMesh(carShape(family), roll);
+  const rolledMesh = mapMesh(carShape(family, pitch), roll);
   if (hangs) {
     const length = look.length * 0.375;
-    const bogie = box([-length, -0.112, 0.24], [length, 0.112, 0.282], mat('steel'));
+    const bogie = mapMesh(bogies(length, 0.093), ([x, y, z]) => [x, y, z + 0.24]);
     rolledMesh.push(...(swinging ? bogie : mapMesh(bogie, roll)));
   }
   const pitched = rotateY(rolledMesh, (-CAR_PITCH_DEGREES[pitch + 3] * Math.PI) / 180, 0, 0);

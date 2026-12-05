@@ -1,10 +1,13 @@
 import { beam, box, cylinder, material } from '../../mesh';
 import type { Mesh } from '../../mesh';
 import { ramp } from '../../palette';
+import { toLevels } from './frames';
 import { SUPPORT_LOOKS } from './families';
 import type { CoasterFamily } from '../../../../src/render/coaster-art';
 
-const stone = material(ramp('stone'));
+const concrete = material(ramp('stone'), { finish: 'masonry' });
+const grout = material(ramp('white'), { finish: 'masonry' });
+const steel = material(ramp('steel'), { finish: 'metal' });
 /** Tile-unit height of one simulation height level. */
 const LEVEL = 0.25;
 
@@ -17,40 +20,58 @@ export function supportSegmentMesh(family: CoasterFamily, levels: number): Mesh 
   const height = levels * LEVEL;
   const out: Mesh = [];
   if (support.kind === 'bent') {
-    for (const y of [-support.half, support.half])
-      out.push(...beam([0, y, 0], [0, y, height], support.size, support.mat));
-    out.push(
-      ...beam([0, -support.half, 0], [0, support.half, height], 0.03, support.brace, 0.03),
-      ...beam([0, support.half, 0], [0, -support.half, height], 0.03, support.brace, 0.03),
-    );
-    if (levels >= 1)
+    const { half, size, mat, brace } = support;
+    const joint = Math.min(0.018, height / 3);
+    for (const y of [-half, half]) {
       out.push(
-        ...beam([0, -support.half, height], [0, support.half, height], 0.035, support.mat, 0.045),
+        ...box([-size / 2, y - size / 2, 0], [size / 2, y + size / 2, height], mat),
+        ...box([-size * 0.62, y - size * 0.59, 0], [size * 0.62, y + size * 0.59, joint], brace),
       );
-  } else {
-    out.push(...cylinder(0, 0, 0, height, support.size / 2, support.size / 2, 8, support.mat));
+    }
     out.push(
-      ...cylinder(
-        0,
-        0,
-        0,
-        Math.min(0.02, height),
-        support.size * 0.7,
-        support.size * 0.7,
-        8,
-        support.brace,
+      ...beam([0.014, -half, joint], [0.014, half, height - joint], 0.03, brace),
+      ...beam([-0.014, half, joint], [-0.014, -half, height - joint], 0.026, brace),
+      ...box(
+        [-size * 0.64, -half - size * 0.62, height - joint],
+        [size * 0.64, half + size * 0.62, height],
+        mat,
       ),
     );
+  } else {
+    const barrel = support.size / 2;
+    const rim = support.size * 0.68;
+    const flange = Math.min(0.019, height / 5);
+    const shoulder = Math.min(0.066, height / 2);
+    out.push(
+      ...cylinder(0, 0, 0, flange, rim, rim, 8, support.brace),
+      ...cylinder(0, 0, flange, shoulder, barrel * 1.2, barrel, 8, support.mat),
+      ...cylinder(0, 0, shoulder, height - flange, barrel, barrel * 0.91, 8, support.mat),
+      ...cylinder(0, 0, height - flange, height, rim * 0.95, rim * 0.95, 8, support.brace),
+    );
   }
-  return out.map((t) => ({
-    material: t.material,
-    v: t.v.map((p) => [p[0], p[1], p[2] / LEVEL]) as unknown as (typeof t)['v'],
-  }));
+  return toLevels(out);
 }
 
-/** Footing the column stands on. */
+/** Footing the column stands on, centred at ground level. */
 export function supportBaseMesh(family: CoasterFamily): Mesh {
-  const support = SUPPORT_LOOKS[family];
-  const half = support.kind === 'bent' ? support.half + 0.06 : 0.09;
-  return box([-0.07, -half, -0.04], [0.07, half, 0.04], stone);
+  const { half, size, kind } = SUPPORT_LOOKS[family];
+  const centres = kind === 'bent' ? [-half, half] : [0];
+  const radius = Math.max(0.058, size * 0.91);
+  const out: Mesh = [];
+  for (const y of centres) {
+    out.push(
+      ...box([-radius, y - radius, -0.008], [radius, y + radius, 0.029], concrete),
+      ...box(
+        [-radius * 0.8, y - radius * 0.8, 0.029],
+        [radius * 0.8, y + radius * 0.8, 0.048],
+        grout,
+      ),
+    );
+    for (const x of [-radius * 0.58, radius * 0.58]) {
+      for (const side of [-1, 1]) {
+        out.push(...cylinder(x, y + side * radius * 0.58, 0.048, 0.065, 0.012, 0.012, 6, steel));
+      }
+    }
+  }
+  return toLevels(out);
 }

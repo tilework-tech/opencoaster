@@ -253,9 +253,16 @@ describe('generated sprite catalogue', () => {
     expect(guests?.frames).toHaveLength(8 * 4 * 4);
     for (const frame of guests?.frames ?? []) {
       expect(frame.height).toBeGreaterThanOrEqual(16);
-      expect(frame.height).toBeLessThanOrEqual(21);
+      expect(frame.height).toBeLessThanOrEqual(24);
       expect(frame.width / frame.height).toBeLessThan(0.65);
       expect(frame.pixels.some((pixel) => pixel !== TRANSPARENT)).toBe(true);
+    }
+
+    for (let kind = 0; kind < 8; kind++) {
+      const facings = [0, 1, 2, 3].map((direction) => guests!.frames[kind * 16 + direction * 4]!);
+      expect(
+        new Set(facings.map((frame) => Buffer.from(frame.pixels).toString('base64'))).size,
+      ).toBe(4);
     }
 
     const staffSignatures: string[] = [];
@@ -266,8 +273,8 @@ describe('generated sprite catalogue', () => {
         expect(staff?.frames).toHaveLength(4);
         for (const frame of staff?.frames ?? []) {
           expect(frame.height).toBeGreaterThanOrEqual(16);
-          expect(frame.height).toBeLessThanOrEqual(21);
-          expect(frame.width / frame.height).toBeLessThan(0.65);
+          expect(frame.height).toBeLessThanOrEqual(24);
+          expect(frame.width / frame.height).toBeLessThanOrEqual(0.7);
         }
         expect(
           new Set(staff?.frames.map((frame) => Buffer.from(frame.pixels).toString('base64'))).size,
