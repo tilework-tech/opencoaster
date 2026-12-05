@@ -151,6 +151,48 @@ describe('window layout', () => {
     expect(occupied.some((bounds) => overlaps(bounds, window))).toBe(false);
   });
 
+  it('keeps existing titles clear when a tall window only fits in a shorter slot', () => {
+    const area = { width: 960, height: 720, top: 172, bottom: 68 };
+    const size = { width: 340, height: 520 };
+    const occupied = [
+      { x: 8, y: 182, width: 475, height: 195 },
+      { x: 8, y: 430, width: 475, height: 208 },
+      { x: 483, y: 245, width: 469, height: 393 },
+    ];
+    const titles = occupied.map((bounds) => ({ ...bounds, height: 30 }));
+    const at = positionAwayFromPoint(
+      { x: 8, y: 182 },
+      size,
+      { x: 400, y: 80 },
+      area,
+      occupied,
+      titles,
+    );
+
+    expect(at.height).toBeGreaterThanOrEqual(160);
+    expect(titles.some((title) => overlaps(title, { ...size, ...at }))).toBe(false);
+  });
+
+  it('uses a shallow pane’s natural height when a taller window would cover another title', () => {
+    const area = { width: 960, height: 720, top: 188, bottom: 68 };
+    const size = { width: 600, height: 340 };
+    const occupied = [
+      { x: 16, y: 342, width: 430, height: 134 },
+      { x: 604, y: 476, width: 340, height: 172 },
+    ];
+    const titles = occupied.map((bounds) => ({ ...bounds, height: 34 }));
+    const at = positionAwayFromPoint(
+      { x: 256, y: 294 },
+      size,
+      { x: 280, y: 42 },
+      area,
+      occupied,
+      titles,
+      136,
+    );
+    expect(at).toEqual({ x: 8, y: 188, height: 136 });
+  });
+
   it('limits four-times speed to two-times while construction is active', () => {
     expect(effectiveGameSpeed(4, true)).toBe(2);
     expect(effectiveGameSpeed(4, false)).toBe(4);

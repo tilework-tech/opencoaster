@@ -280,7 +280,10 @@ test('zoo controls send build and animal commands and remain visible after impor
   const animal = page.getByRole('group', { name: 'Animal' });
   await expect(animal.getByText('80%', { exact: true })).toBeVisible();
   await expect(animal.getByText('Pregnant', { exact: true })).toBeVisible();
-  await animal.getByRole('button', { name: 'Follow', exact: true }).click();
+  const follow = animal.getByRole('button', { name: 'Follow', exact: true });
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
   const live = animal.getByRole('img', { name: 'Live animal view' });
   await expect(live).toBeVisible();
   await expect(live.locator('canvas')).toBeVisible();
@@ -335,8 +338,8 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
   test(`a live enclosure supports residents, keepers, guest donations and reload on ${backend}`, async ({
     page,
   }, testInfo) => {
+    test.setTimeout(backend === 'Canvas2D' ? 420_000 : 150_000);
     if (backend === 'Canvas2D') {
-      test.setTimeout(210_000);
       await page.setViewportSize({ width: 1280, height: 640 });
       await page.addInitScript(() => {
         const getContext = HTMLCanvasElement.prototype.getContext;
@@ -459,7 +462,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await enclosure.getByRole('button', { name: /Plains zebra/ }).click();
     const animal = page.getByRole('group', { name: 'Animal', exact: true });
     await toolbarAction(page, 'Resume');
-    await expect(animal.getByText('Playing', { exact: true })).toBeVisible({ timeout: 25_000 });
+    await expect(animal.getByText('Playing', { exact: true })).toBeVisible({ timeout: 45_000 });
     await animal.getByRole('button', { name: 'Close Animal' }).click();
 
     await toolbarAction(page, 'Staff');

@@ -17,7 +17,7 @@ import {
 } from '../../worker/snapshot';
 import type { Snapshot } from '../../worker/snapshot';
 import { button, element, gauge, setText, statRow } from '../dom';
-import { liveViewport } from '../live-viewport';
+import { entityViewport } from './viewport-window';
 import { formatMoney } from '../format';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
@@ -583,15 +583,14 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
   thoughts.setAttribute('aria-label', 'Guest thoughts');
   const rides = element('ul', 'guest-ride-history');
   rides.setAttribute('aria-label', 'Ride history');
-  let location: { x: number; y: number } | null = null;
+  const viewport = entityViewport(ctx, `Guest ${guestId} live view`, {
+    kind: 'guest',
+    id: guestId,
+  });
   if (created) {
-    const locate = () => {
-      if (location) ctx.actions.locate(location.x, location.y);
-    };
     win.pane('view').append(
-      liveViewport(`guest:${guestId}`, `Guest ${guestId} live view`),
+      viewport.root,
       where.row,
-      button('Locate', locate, 'ui-button'),
       button('Pick up', () => ctx.actions.pickUpPerson('guest', guestId), 'ui-button'),
     );
     win.pane('stats').append(...Object.values(gauges).map((item) => item.row));
@@ -602,10 +601,10 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
   }
   let signature = '';
   return {
+    viewport,
     update(snapshot: Snapshot | null) {
       const row = guestRow(snapshot, guestId);
       if (!snapshot || row === null) {
-        location = null;
         win.setTitle(`Guest ${guestId} · left park`);
         setText(where.value, 'No longer in the park');
         return;
@@ -615,7 +614,6 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
       const data = snapshot.guestDetails;
       const x = Math.floor((snapshot.guests.data[layer] ?? 0) / TILE_UNITS);
       const y = Math.floor((snapshot.guests.data[layer + 1] ?? 0) / TILE_UNITS);
-      location = { x, y };
       const state =
         (
           [
