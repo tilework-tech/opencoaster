@@ -270,11 +270,10 @@ for (const renderer of ['WebGL2', 'Canvas2D'] as const) {
       await capture(`${label.toLowerCase()}-plaza`);
     }
 
-    await page.reload();
-    await page.getByRole('button', { name: 'Sandbox', exact: true }).click();
+    await page.reload({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Sandbox', exact: true }).click({ timeout: 30_000 });
     await expect(page.locator('.hud')).toContainText(renderer);
-    await toolbarAction(page, 'Pause');
-    await toolbarAction(page, 'Scenery');
+    await page.getByRole('button', { name: 'Scenery', exact: true }).click({ timeout: 30_000 });
     const themes = page.getByRole('group', { name: 'Scenery theme' });
     const items = page.getByRole('group', { name: 'Scenery item' });
     const picker = page.getByRole('group', { name: 'Scenery', exact: true });
