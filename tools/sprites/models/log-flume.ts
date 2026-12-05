@@ -1,109 +1,206 @@
 import { beam, box, cylinder, material, orientedBox, quad } from '../mesh';
-import type { Mesh } from '../mesh';
+import type { Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
 import { ellipseHeading, ellipsePoint } from './ride-model';
 import type { RideModel } from './ride-model';
 
-const mat = (name: string) => material(ramp(name));
-const STONE = mat('stone');
-const WATER = mat('blue');
-const FOAM = mat('foam');
-const TIMBER = mat('timber');
-const WOOD = mat('wood');
-const ORANGE = mat('orange');
-const WHITE = mat('white');
-const GRASS = mat('grass');
-const SKIN = mat('skin');
-const RED = mat('red');
+const mat = (name: string, options?: Parameters<typeof material>[1]) =>
+  material(ramp(name), options);
 
-const RX = 0.34;
-const RY = 0.25;
-/** Half-width of the water channel around the centre line. */
-const CHANNEL = 0.08;
+const WATER_RAMP = ramp('blue');
+const FOAM_RAMP = ramp('foam');
+const WATER = material(WATER_RAMP, {
+  finish: 'glass',
+  shader: ([x, y], level) => {
+    const wave = Math.sin(x * 38 + y * 24) + Math.cos(x * 22 - y * 40);
+    if (wave > 1.25) return FOAM_RAMP[Math.min(4, level + 1)]!;
+    return WATER_RAMP[Math.max(0, Math.min(4, level))]!;
+  },
+});
+const FOAM = mat('foam', { finish: 'paint' });
+const WOOD_RAMP = ramp('wood');
+const TIMBER_RAMP = ramp('timber');
+const BARK = material(WOOD_RAMP, {
+  finish: 'wood',
+  shader: ([x, y, z], level) => {
+    const ridge = Math.abs(Math.floor((x + y) * 60 + z * 18)) % 4;
+    if (ridge === 0) return WOOD_RAMP[Math.max(0, level - 1)]!;
+    if (ridge === 2) return TIMBER_RAMP[Math.min(4, level)]!;
+    return WOOD_RAMP[Math.max(0, Math.min(4, level))]!;
+  },
+});
+const TIMBER = mat('timber', { finish: 'wood' });
+const WOOD = mat('wood', { finish: 'wood' });
+const STEEL = mat('steel', { finish: 'metal' });
+const IRON = mat('gloom', { finish: 'metal' });
+const GRASS = mat('grass', { finish: 'masonry' });
+const RED = mat('red', { finish: 'paint' });
+const BLUE = mat('blue', { finish: 'paint' });
+const YELLOW = mat('yellow', { finish: 'paint' });
+const SKIN = mat('skin', { finish: 'paint' });
+
+const RX = 0.335;
+const RY = 0.255;
+const CHANNEL = 0.088;
 const SEGMENTS = 32;
-const WALL_TOP = 0.13;
-const WATER_Z = 0.07;
+const WALL_TOP = 0.145;
+const WATER_Z = 0.09;
 
-/** Trough: stone walls either side of an elliptical water channel. */
+/** Timber-and-steel flume trough with planked catwalk handrails, foam ripples, and trestle bents. */
 function trough(frame: number): Mesh {
   const mesh: Mesh = [];
   for (let i = 0; i < SEGMENTS; i++) {
     const a0 = (i / SEGMENTS) * Math.PI * 2;
     const a1 = ((i + 1) / SEGMENTS) * Math.PI * 2;
-    const ripple = (i + frame * 2) % 4 === 0 ? FOAM : WATER;
-    const lane = (sign: number, a: number, z: number) =>
-      ellipsePoint(RX + sign * CHANNEL, RY + sign * CHANNEL, a, z);
+    const lane = (offset: number, a: number, z: number): Vec3 =>
+      ellipsePoint(RX + offset, RY + offset, a, z);
+    const isFoam = (i + frame * 2) % 4 === 0;
+
+    // Churning water channel surface
     mesh.push(
       ...quad(
-        [lane(-1, a0, WATER_Z), lane(-1, a1, WATER_Z), lane(1, a1, WATER_Z), lane(1, a0, WATER_Z)],
-        ripple,
+        [
+          lane(-CHANNEL, a0, WATER_Z),
+          lane(-CHANNEL, a1, WATER_Z),
+          lane(CHANNEL, a1, WATER_Z),
+          lane(CHANNEL, a0, WATER_Z),
+        ],
+        isFoam ? FOAM : WATER,
       ),
     );
-    for (const sign of [1, -1]) {
-      const wall = i % 2 === 0 ? STONE : WHITE;
+
+    // Timber plank flume walls with steel exterior rib bands & smooth timber gunwale rails
+    for (const sign of [-1, 1]) {
+      const inner = sign * CHANNEL;
+      const outer = sign * (CHANNEL + 0.022);
       mesh.push(
         ...quad(
           [
-            lane(sign, a0, 0.02),
-            lane(sign, a1, 0.02),
-            lane(sign, a1, WALL_TOP),
-            lane(sign, a0, WALL_TOP),
+            lane(inner, a0, 0.03),
+            lane(inner, a1, 0.03),
+            lane(inner, a1, WALL_TOP),
+            lane(inner, a0, WALL_TOP),
           ],
-          wall,
+          WOOD,
+        ),
+        ...quad(
+          [
+            lane(outer, a0, 0.03),
+            lane(outer, a1, 0.03),
+            lane(outer, a1, WALL_TOP),
+            lane(outer, a0, WALL_TOP),
+          ],
+          i % 4 === 0 ? STEEL : TIMBER,
+        ),
+        ...beam(
+          lane(sign * (CHANNEL + 0.01), a0, WALL_TOP + 0.006),
+          lane(sign * (CHANNEL + 0.01), a1, WALL_TOP + 0.006),
+          0.028,
+          TIMBER,
+          0.02,
         ),
       );
-      mesh.push(...beam(lane(sign, a0, WALL_TOP), lane(sign, a1, WALL_TOP), 0.04, WOOD, 0.03));
+    }
+
+    // Sturdy timber trestle bents supporting the elevated flume every 4 segments
+    if (i % 4 === 0) {
+      const bIn = lane(-CHANNEL - 0.02, a0, 0.02);
+      const bOut = lane(CHANNEL + 0.02, a0, 0.02);
+      mesh.push(
+        ...beam(bIn, lane(-CHANNEL - 0.015, a0, WALL_TOP), 0.02, WOOD),
+        ...beam(bOut, lane(CHANNEL + 0.015, a0, WALL_TOP), 0.02, WOOD),
+      );
+    }
+
+    // Planked service catwalk + steel handrails along the upper back lift section
+    if (i >= 4 && i <= 12) {
+      const walkIn = CHANNEL + 0.02;
+      const walkOut = CHANNEL + 0.075;
+      mesh.push(
+        ...quad(
+          [
+            lane(walkIn, a0, WALL_TOP - 0.01),
+            lane(walkIn, a1, WALL_TOP - 0.01),
+            lane(walkOut, a1, WALL_TOP - 0.01),
+            lane(walkOut, a0, WALL_TOP - 0.01),
+          ],
+          TIMBER,
+        ),
+        ...beam(
+          lane(walkOut, a0, WALL_TOP + 0.055),
+          lane(walkOut, a1, WALL_TOP + 0.055),
+          0.01,
+          STEEL,
+        ),
+      );
+      if (i % 2 === 0) {
+        mesh.push(
+          ...beam(
+            lane(walkOut, a0, WALL_TOP - 0.01),
+            lane(walkOut, a0, WALL_TOP + 0.058),
+            0.01,
+            STEEL,
+          ),
+        );
+      }
     }
   }
   return mesh;
 }
 
-/** Log boat with two riders, placed on the channel at parameter `t` (turns) and turned to the tangent. */
-function logBoat(t: number, riderSkin: number): Mesh {
+/** Carved hollowed-out wooden log boat with bark texture, nose prow, padded benches & riders. */
+function logBoat(t: number, variant: number): Mesh {
   const angle = t * Math.PI * 2;
   const centre = ellipsePoint(RX, RY, angle, WATER_Z);
   const heading = ellipseHeading(RX, RY, angle);
+  const fwd = [Math.cos(heading), Math.sin(heading)] as const;
+  const at = (along: number): [number, number] => [
+    centre[0] + fwd[0] * along,
+    centre[1] + fwd[1] * along,
+  ];
   const mesh: Mesh = [];
-  mesh.push(...orientedBox(centre[0], centre[1], WATER_Z, 0.2, 0.1, 0.05, heading, TIMBER));
-  mesh.push(...orientedBox(centre[0], centre[1], WATER_Z + 0.05, 0.19, 0.08, 0.02, heading, WOOD));
+
+  // Rounded carved cedar log hull + upturned prow + iron binding straps
   mesh.push(
-    ...orientedBox(centre[0], centre[1], WATER_Z + 0.02, 0.05, 0.11, 0.05, heading, ORANGE),
+    ...orientedBox(centre[0], centre[1], WATER_Z - 0.005, 0.21, 0.098, 0.052, heading, BARK),
+    ...orientedBox(...at(0.112), WATER_Z + 0.01, 0.045, 0.068, 0.048, heading, BARK),
+    ...orientedBox(centre[0], centre[1], WATER_Z + 0.036, 0.175, 0.072, 0.022, heading, TIMBER),
+    ...orientedBox(...at(0.068), WATER_Z + 0.002, 0.016, 0.104, 0.056, heading, IRON),
+    ...orientedBox(...at(-0.068), WATER_Z + 0.002, 0.016, 0.104, 0.056, heading, IRON),
   );
-  for (const along of [-0.04, 0.05]) {
-    const x = centre[0] + Math.cos(heading) * along;
-    const y = centre[1] + Math.sin(heading) * along;
+
+  // Two padded benches & seated riders
+  const shirts = variant === 0 ? [RED, YELLOW] : [BLUE, RED];
+  for (const [idx, along] of [-0.042, 0.042].entries()) {
+    const [rx, ry] = at(along);
     mesh.push(
-      ...box(
-        [x - 0.025, y - 0.025, WATER_Z + 0.07],
-        [x + 0.025, y + 0.025, WATER_Z + 0.12],
-        riderSkin === 0 ? RED : WHITE,
-      ),
-    );
-    mesh.push(
-      ...box([x - 0.02, y - 0.02, WATER_Z + 0.12], [x + 0.02, y + 0.02, WATER_Z + 0.17], SKIN),
+      ...orientedBox(rx, ry, WATER_Z + 0.052, 0.032, 0.064, 0.016, heading, RED),
+      ...cylinder(rx, ry, WATER_Z + 0.065, WATER_Z + 0.115, 0.022, 0.025, 8, shirts[idx]!),
+      ...cylinder(rx, ry, WATER_Z + 0.112, WATER_Z + 0.152, 0.021, 0.021, 8, SKIN),
     );
   }
+
   return mesh;
 }
 
-/** Splash burst where the boat drops off the lift, animated over the four frames. */
+/** Churning white-water splash plume at the drop, animated across the four frames. */
 function splash(frame: number): Mesh {
   const mesh: Mesh = [];
   const base = ellipsePoint(RX, RY, -Math.PI / 4, WATER_Z);
-  const height = [0.08, 0.14, 0.1, 0.05][frame % 4];
-  for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * Math.PI * 2 + frame * 0.7;
-    const r = 0.035 + (k % 2) * 0.02;
+  const height = [0.09, 0.15, 0.115, 0.065][frame % 4]!;
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + frame * 0.65;
+    const r = 0.03 + (k % 2) * 0.028;
     const x = base[0] + Math.cos(a) * r;
     const y = base[1] + Math.sin(a) * r;
     mesh.push(
-      ...cylinder(x, y, WATER_Z, WATER_Z + height * (k % 2 ? 0.7 : 1), 0.02, 0.008, 5, FOAM),
+      ...cylinder(x, y, WATER_Z, WATER_Z + height * (k % 2 ? 0.72 : 1), 0.022, 0.007, 6, FOAM),
     );
   }
   return mesh;
 }
 
-/** Flume with two log boats circling the channel, one rider pair each, and a splash at the drop. */
+/** Sculpted Log Flume ride preview with carved wooden log boats, catwalk, and splash drop. */
 function logFlume(frame: number): Mesh {
   const mesh: Mesh = [];
   mesh.push(...box([-0.46, -0.46, 0], [0.46, 0.46, 0.03], GRASS));
