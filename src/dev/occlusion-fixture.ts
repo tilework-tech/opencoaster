@@ -4,6 +4,7 @@ import type { Rotation } from '../render/projection';
 import type { Camera } from '../render/renderer';
 import { WebGL2Renderer } from '../render/webgl2-renderer';
 import { Canvas2DRenderer } from '../render/canvas2d-renderer';
+import { spritePages } from '../render/sprite-pages';
 import { buildFuzzPark } from './occlusion-fuzz';
 import { pairPixels, scoreFrame } from './oracle-score';
 
@@ -60,7 +61,7 @@ async function main(): Promise<void> {
   for (let i = 0; i < 400 && stable < 6; i++) {
     renderer.draw(park.snapshot, camera);
     const current = canvas.toDataURL();
-    stable = current === previous ? stable + 1 : 0;
+    stable = current === previous && !spritePages.hasPendingLoads() ? stable + 1 : 0;
     previous = current;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

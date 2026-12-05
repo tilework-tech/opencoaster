@@ -79,10 +79,37 @@ export interface ObjectPickTarget extends SpritePickTarget {
   sortDepth: number;
 }
 
+const MAX_ALPHA_CACHE_ENTRIES = 1024;
 const alphaCache = new WeakMap<
   SpritePages,
   Map<string, { width: number; height: number; alpha: Uint8Array }>
 >();
+let alphaScratchCanvas: HTMLCanvasElement | null = null;
+let alphaScratchCtx: CanvasRenderingContext2D | null = null;
+
+function readSpriteAlpha(
+  image: ImageBitmap,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Uint8Array | null {
+  if (!alphaScratchCanvas) {
+    alphaScratchCanvas = document.createElement('canvas');
+    alphaScratchCtx = alphaScratchCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  const canvas = alphaScratchCanvas;
+  const context = alphaScratchCtx;
+  if (!context) return null;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  context.clearRect(0, 0, width, height);
+  context.drawImage(image, x, y, width, height, 0, 0, width, height);
+  const rgba = context.getImageData(0, 0, width, height).data;
+  const alpha = new Uint8Array(width * height);
+  for (let pixel = 0; pixel < alpha.length; pixel++) alpha[pixel] = rgba[pixel * 4 + 3]!;
+  return alpha;
+}
 
 function guestSpriteIndex(tint: number, heading: number, frame: number, rotation: number): number {
   const direction =
@@ -137,29 +164,16 @@ export function buildObjectPickTargets(
     const frame = entry.frames[frameIndex] ?? entry.frames[0];
     const image = frame && atlas.pageImage(frame.page);
     if (!frame || !image) return;
-    const cacheKey = `${atlas.version}:${spriteName}:${frameIndex}`;
+    const cacheKey = `${frame.page}:${frame.x}:${frame.y}:${frame.width}:${frame.height}`;
     let mask = cache.get(cacheKey);
     if (!mask) {
-      const canvas = document.createElement('canvas');
-      canvas.width = frame.width;
-      canvas.height = frame.height;
-      const context = canvas.getContext('2d', { willReadFrequently: true });
-      if (!context) return;
-      context.drawImage(
-        image,
-        frame.x,
-        frame.y,
-        frame.width,
-        frame.height,
-        0,
-        0,
-        frame.width,
-        frame.height,
-      );
-      const rgba = context.getImageData(0, 0, frame.width, frame.height).data;
-      const alpha = new Uint8Array(frame.width * frame.height);
-      for (let pixel = 0; pixel < alpha.length; pixel++) alpha[pixel] = rgba[pixel * 4 + 3]!;
+      const alpha = readSpriteAlpha(image, frame.x, frame.y, frame.width, frame.height);
+      if (!alpha) return;
       mask = { width: frame.width, height: frame.height, alpha };
+      if (cache.size >= MAX_ALPHA_CACHE_ENTRIES) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
       cache.set(cacheKey, mask);
     }
     project(worldX, worldY, worldZ, map.width, map.height, camera.rotation, projected);

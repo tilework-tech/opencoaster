@@ -3,14 +3,31 @@ import { spritePages } from '../render/sprite-pages';
 import { button, element, fileChooser } from '../ui/dom';
 import { formatMoney } from '../ui/format';
 import { icon } from '../ui/icons';
+import { isAnyWindowDragging } from '../ui/window-manager';
 import type { UiContext } from '../ui/ui-types';
 import type { Snapshot } from '../worker/snapshot';
 import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from './builtin';
-import { designPreview, drawDesignPreview } from './design-preview';
+import { designPreview, drawDesignPreview, hasCachedDesignPreview } from './design-preview';
 import { DESIGN_EXTENSION, parseDesign, serializeDesign } from './format';
 import type { TrackDesign } from './format';
 import { designsRevision, loadDesigns, removeDesign, saveDesign } from './library';
 import { designCost, designRefusal } from './planner';
+
+/** Per-frame CPU budget (ms) for time-sliced isometric design thumbnail renders. */
+const DESIGN_PREVIEW_BUDGET_MS = 3;
+/** Max concurrent uncached menu categories loading at once (prevents LRU thrashing). */
+const MAX_PENDING_DESIGN_CATEGORIES = 2;
+const VIEWPORT_OVERSCAN_PX = 160;
+
+interface DesignRowEntry {
+  item: HTMLElement;
+  build: HTMLButtonElement;
+  canvas: HTMLCanvasElement;
+  design: TrackDesign;
+  removable: boolean;
+  cssWidth: number;
+  cssHeight: number;
+}
 
 /**
  * Fills the New Ride window's Designs tab: the built-in blueprints and the player's saved designs,
@@ -40,9 +57,9 @@ export function designsPane(
       }
     });
   }, DESIGN_EXTENSION);
-  const entries = new Map<HTMLButtonElement, TrackDesign>();
-  const previews = new Map<HTMLCanvasElement, TrackDesign>();
-  const savedRows = new Map<string, { content: string; item: HTMLElement }>();
+  const builtInEntries: DesignRowEntry[] = [];
+  const savedEntries = new Map<string, { content: string; entry: DesignRowEntry }>();
+  const pendingQueue = new Set<DesignRowEntry>();
   const noSaved = element(
     'p',
     'ui-help',
@@ -59,6 +76,10 @@ export function designsPane(
     'Research the ride types used by your saved designs to build them.',
   );
   let previewRotation = 0;
+  let rafId = 0;
+  let lastUnlockedSig = '';
+  let lastSelectedDesign: TrackDesign | null | undefined = undefined;
+  let wasActive = false;
 
   const controls = element('div', 'design-placement-controls');
   const rotate = button(
@@ -76,7 +97,8 @@ export function designsPane(
     'Rotate preview',
     () => {
       previewRotation = (previewRotation + 1) & 3;
-      redrawVisiblePreviews();
+      pendingQueue.clear();
+      queueVisiblePreviews();
     },
     'ui-button design-rotate-preview',
   );
@@ -84,45 +106,136 @@ export function designsPane(
   rotatePreview.title = 'Rotate isometric design previews 90°';
   builtInHeader.append(element('h3', 'design-heading', 'Built-in designs'), rotatePreview);
 
-  function isNearViewport(canvas: HTMLCanvasElement, overscan = 220): boolean {
-    const scroller = canvas.closest<HTMLElement>('.ui-body');
-    if (!scroller) return true;
-    const sRect = scroller.getBoundingClientRect();
-    if (sRect.width === 0 || sRect.height === 0) return true;
-    const rect = canvas.getBoundingClientRect();
-    return rect.bottom >= sRect.top - overscan && rect.top <= sRect.bottom + overscan;
+  function* allEntries(): IterableIterator<DesignRowEntry> {
+    yield* builtInEntries;
+    for (const { entry } of savedEntries.values()) yield entry;
   }
 
-  function drawCardPreview(canvas: HTMLCanvasElement, design: TrackDesign): void {
-    const row = canvas.closest<HTMLElement>('.design-row');
-    if (row?.hidden) return;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    if (width === 0 || height === 0) return;
-    if (!isNearViewport(canvas)) return;
+  function drawEntryPreview(entry: DesignRowEntry): boolean {
+    if (entry.item.hidden) return false;
+    const width = entry.canvas.clientWidth || entry.cssWidth;
+    const height = entry.canvas.clientHeight || entry.cssHeight;
+    if (width === 0 || height === 0) return false;
+    entry.cssWidth = width;
+    entry.cssHeight = height;
     const drawnStamp = `${previewRotation}:${width}x${height}`;
-    if (canvas.dataset.preview === drawnStamp) return;
+    if (entry.canvas.dataset.preview === drawnStamp) return false;
     const pendingStamp = `pending:${previewRotation}:${spritePages.version}:${width}x${height}`;
-    if (canvas.dataset.preview === pendingStamp) return;
-    const result = drawDesignPreview(canvas, spritePages, design, previewRotation);
+    if (entry.canvas.dataset.preview === pendingStamp) return false;
+    const result = drawDesignPreview(entry.canvas, spritePages, entry.design, previewRotation);
     if (result === 'drawn') {
-      canvas.dataset.preview = drawnStamp;
-      canvas.dataset.previewState = 'drawn';
-    } else if (result === 'pending') {
-      canvas.dataset.preview = pendingStamp;
-      canvas.dataset.previewState = 'pending';
+      entry.canvas.dataset.preview = drawnStamp;
+      entry.canvas.dataset.previewState = 'drawn';
+      return true;
+    }
+    if (result === 'pending') {
+      entry.canvas.dataset.preview = pendingStamp;
+      entry.canvas.dataset.previewState = 'pending';
+      return true;
+    }
+    return false;
+  }
+
+  function drainBudget(flushArrived = false): void {
+    if (!pane.isConnected || !pane.classList.contains('active')) {
+      pendingQueue.clear();
+      return;
+    }
+    if (!flushArrived && isAnyWindowDragging()) {
+      scheduleDrain();
+      return;
+    }
+    const start = performance.now();
+    let drawn = 0;
+    const fresh: DesignRowEntry[] = [];
+    // Pass 1: Draw cached or previously-requested ('pending:*') rows first before new fetches or LRU eviction.
+    for (const entry of [...pendingQueue]) {
+      if (entry.item.hidden) {
+        pendingQueue.delete(entry);
+        continue;
+      }
+      const width = entry.cssWidth || entry.canvas.clientWidth;
+      const height = entry.cssHeight || entry.canvas.clientHeight;
+      const cached = hasCachedDesignPreview(entry.design, previewRotation, width, height);
+      const wasPending = entry.canvas.dataset.preview?.startsWith('pending:') ?? false;
+      if (!cached && !wasPending) {
+        fresh.push(entry);
+        continue;
+      }
+      pendingQueue.delete(entry);
+      if (drawEntryPreview(entry)) {
+        drawn++;
+        if (
+          !flushArrived &&
+          !cached &&
+          drawn >= 1 &&
+          performance.now() - start >= DESIGN_PREVIEW_BUDGET_MS
+        ) {
+          scheduleDrain();
+          return;
+        }
+      }
+    }
+    // Pass 2: Start new rows up to concurrency cap & budget.
+    for (const entry of fresh) {
+      if (spritePages.inFlightCategoryCount >= MAX_PENDING_DESIGN_CATEGORIES) break;
+      pendingQueue.delete(entry);
+      if (drawEntryPreview(entry)) {
+        drawn++;
+        if (drawn >= 1 && performance.now() - start >= DESIGN_PREVIEW_BUDGET_MS) break;
+      }
+    }
+    if (
+      pendingQueue.size > 0 &&
+      spritePages.inFlightCategoryCount < MAX_PENDING_DESIGN_CATEGORIES
+    ) {
+      scheduleDrain();
     }
   }
 
-  function redrawVisiblePreviews(): void {
-    if (!pane.isConnected) return;
-    for (const [canvas, design] of previews) {
-      drawCardPreview(canvas, design);
+  function scheduleDrain(): void {
+    if (rafId !== 0 || pendingQueue.size === 0) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      drainBudget();
+    });
+  }
+
+  function queueVisiblePreviews(drainNow = false): void {
+    if (!pane.isConnected || !pane.classList.contains('active')) return;
+    const scroller = scrollTarget ?? pane.closest<HTMLElement>('.ui-body');
+    const sRect = scroller ? scroller.getBoundingClientRect() : null;
+    const cull = sRect !== null && sRect.width > 0 && sRect.height > 0;
+    for (const entry of allEntries()) {
+      if (entry.item.hidden) continue;
+      if (entry.cssWidth > 0 && entry.cssHeight > 0) {
+        if (
+          entry.canvas.dataset.preview === `${previewRotation}:${entry.cssWidth}x${entry.cssHeight}`
+        )
+          continue;
+        if (
+          entry.canvas.dataset.preview ===
+          `pending:${previewRotation}:${spritePages.version}:${entry.cssWidth}x${entry.cssHeight}`
+        )
+          continue;
+      }
+      if (cull && sRect) {
+        const rect = entry.canvas.getBoundingClientRect();
+        if (
+          rect.height === 0 ||
+          rect.bottom < sRect.top - VIEWPORT_OVERSCAN_PX ||
+          rect.top > sRect.bottom + VIEWPORT_OVERSCAN_PX
+        )
+          continue;
+      }
+      pendingQueue.add(entry);
     }
+    if (drainNow) drainBudget(true);
+    else scheduleDrain();
   }
 
   let scrollTarget: HTMLElement | null = null;
-  const onScroll = () => redrawVisiblePreviews();
+  const onScroll = () => queueVisiblePreviews();
   function ensureScrollListener(): void {
     if (scrollTarget) return;
     const scroller = pane.closest<HTMLElement>('.ui-body');
@@ -132,15 +245,18 @@ export function designsPane(
   }
 
   const unsubscribePages = spritePages.onPagesLoaded(() => {
-    redrawVisiblePreviews();
+    queueVisiblePreviews(true);
   });
 
   function updateSelection(): void {
     const selected = ctx.currentTool() === 'ride' ? ctx.actions.selectedDesign() : null;
+    if (selected === lastSelectedDesign) return;
+    lastSelectedDesign = selected;
     controls.hidden = selected === null;
-    for (const [card, design] of entries) {
-      const pressed = String(selected === design);
-      if (card.getAttribute('aria-pressed') !== pressed) card.setAttribute('aria-pressed', pressed);
+    for (const entry of allEntries()) {
+      const pressed = String(selected === entry.design);
+      if (entry.build.getAttribute('aria-pressed') !== pressed)
+        entry.build.setAttribute('aria-pressed', pressed);
     }
   }
 
@@ -163,14 +279,11 @@ export function designsPane(
   );
   ctx.actions.attachDesignControls(controls);
 
-  function unregisterRow(item: HTMLElement): void {
-    const buildBtn = item.querySelector<HTMLButtonElement>('.design-build');
-    if (buildBtn) entries.delete(buildBtn);
-    const canvas = item.querySelector<HTMLCanvasElement>('.design-thumbnail');
-    if (canvas) previews.delete(canvas);
-  }
-
-  function row(design: TrackDesign, removable: boolean, description?: string): HTMLElement {
+  function createRow(
+    design: TrackDesign,
+    removable: boolean,
+    description?: string,
+  ): DesignRowEntry {
     const ride = RIDE_CATALOG[design.rideType];
     const item = element('div', 'design-row');
     item.dataset.designRide = String(design.rideType);
@@ -183,6 +296,7 @@ export function designsPane(
       '',
       () => {
         ctx.actions.chooseDesign(design);
+        lastSelectedDesign = undefined;
         updateSelection();
       },
       'design-build',
@@ -221,8 +335,6 @@ export function designsPane(
       info.append(element('span', 'design-type', description));
     }
     build.append(previewFrame, info);
-    entries.set(build, design);
-    previews.set(thumbnail, design);
     item.append(build);
     if (removable) {
       const remove = button(
@@ -236,47 +348,90 @@ export function designsPane(
       remove.setAttribute('aria-label', `Delete ${design.name}`);
       item.append(remove);
     }
-    return item;
+    return {
+      item,
+      build,
+      canvas: thumbnail,
+      design,
+      removable,
+      cssWidth: 0,
+      cssHeight: 0,
+    };
   }
 
-  builtIn.append(...BUILTIN_DESIGNS.map((design) => row(design, false, design.description)));
+  for (const design of BUILTIN_DESIGNS) {
+    const entry = createRow(design, false, design.description);
+    builtInEntries.push(entry);
+    builtIn.append(entry.item);
+  }
   let shownRevision = -1;
 
   return {
     update(snapshot) {
+      let rowsChanged = false;
       if (shownRevision !== designsRevision()) {
         shownRevision = designsRevision();
+        rowsChanged = true;
         const designs = loadDesigns();
         const names = new Set(designs.map(({ name }) => name));
-        for (const [name, { item }] of savedRows) {
+        for (const [name, { entry }] of savedEntries) {
           if (names.has(name)) continue;
-          unregisterRow(item);
-          savedRows.delete(name);
+          pendingQueue.delete(entry);
+          savedEntries.delete(name);
         }
         const rows = designs.map((design) => {
           const content = serializeDesign(design);
-          const existing = savedRows.get(design.name);
-          if (existing?.content === content) return existing.item;
-          if (existing) unregisterRow(existing.item);
-          const item = row(design, true);
-          savedRows.set(design.name, { content, item });
-          return item;
+          const existing = savedEntries.get(design.name);
+          if (existing?.content === content) return existing.entry.item;
+          if (existing) pendingQueue.delete(existing.entry);
+          const entry = createRow(design, true);
+          savedEntries.set(design.name, { content, entry });
+          return entry.item;
         });
         saved.replaceChildren(...(rows.length ? rows : [noSaved]));
+        lastSelectedDesign = undefined;
       }
+
       const unlocked = snapshot.research.unlockedRides;
-      for (const item of pane.querySelectorAll<HTMLElement>('[data-design-ride]'))
-        item.hidden = unlocked[Number(item.dataset.designRide)] !== 1;
-      unavailable.hidden = builtIn.querySelector('.design-row:not([hidden])') !== null;
-      savedLocked.hidden =
-        !saved.querySelector('.design-row') ||
-        saved.querySelector('.design-row:not([hidden])') !== null;
+      let unlockedHash = 0;
+      for (const entry of allEntries()) {
+        const type = entry.design.rideType;
+        unlockedHash = Math.imul(unlockedHash ^ (unlocked[type] === 1 ? type : 0), 16777619);
+      }
+      const unlockedSig = `${snapshot.research.unlockedCount}:${unlockedHash >>> 0}`;
+      if (rowsChanged || unlockedSig !== lastUnlockedSig) {
+        lastUnlockedSig = unlockedSig;
+        let anyBuiltIn = false;
+        for (const entry of builtInEntries) {
+          const hide = unlocked[entry.design.rideType] !== 1;
+          if (entry.item.hidden !== hide) entry.item.hidden = hide;
+          if (!hide) anyBuiltIn = true;
+        }
+        let anySaved = false;
+        for (const { entry } of savedEntries.values()) {
+          const hide = unlocked[entry.design.rideType] !== 1;
+          if (entry.item.hidden !== hide) entry.item.hidden = hide;
+          if (!hide) anySaved = true;
+        }
+        unavailable.hidden = anyBuiltIn;
+        savedLocked.hidden = savedEntries.size === 0 || anySaved;
+      }
+
       updateSelection();
       ensureScrollListener();
-      redrawVisiblePreviews();
+      const active = pane.classList.contains('active');
+      if (active && (!wasActive || rowsChanged)) {
+        queueVisiblePreviews();
+      }
+      wasActive = active;
     },
     dispose() {
       unsubscribePages();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      pendingQueue.clear();
       scrollTarget?.removeEventListener('scroll', onScroll);
       scrollTarget = null;
     },

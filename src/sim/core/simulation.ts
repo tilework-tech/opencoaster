@@ -211,7 +211,11 @@ export class Simulation {
     const commands = this.pending;
     this.pending = [];
     refreshExhibits(w);
-    for (const { command, complete } of commands) {
+    let pendingExhibitRefresh = false;
+    let batchAudioEmitted = false;
+    const isBatch = commands.length > 3;
+    for (let i = 0; i < commands.length; i++) {
+      const { command, complete } = commands[i]!;
       const priorFeedback = complete ? { ...w.feedback } : null;
       const mapRevision = w.map.revision;
       const rides = w.rides.count;
@@ -224,14 +228,26 @@ export class Simulation {
       const placedBoardingTile =
         (command.type === 'placeRideEntrance' || command.type === 'placeRideExit') &&
         w.feedback.code === RideResult.Ok;
-      refreshExhibits(
-        w,
+      const trackOrBoarding =
         command.type === 'placeRideEntrance' ||
-          command.type === 'placeRideExit' ||
-          command.type === 'placeTrack' ||
-          command.type === 'completeCircuit' ||
-          command.type === 'removeTrack',
-      );
+        command.type === 'placeRideExit' ||
+        command.type === 'placeTrack' ||
+        command.type === 'completeCircuit' ||
+        command.type === 'removeTrack';
+      const nextCommand = commands[i + 1]?.command;
+      const nextIsTrackOrBoarding =
+        nextCommand !== undefined &&
+        (nextCommand.type === 'placeRideEntrance' ||
+          nextCommand.type === 'placeRideExit' ||
+          nextCommand.type === 'placeTrack' ||
+          nextCommand.type === 'completeCircuit' ||
+          nextCommand.type === 'removeTrack');
+      if (trackOrBoarding && nextIsTrackOrBoarding) {
+        pendingExhibitRefresh = true;
+      } else {
+        refreshExhibits(w, trackOrBoarding || pendingExhibitRefresh);
+        pendingExhibitRefresh = false;
+      }
       if (complete && priorFeedback) {
         const feedback = w.feedback.seq === priorFeedback.seq ? null : { ...w.feedback };
         Object.assign(w.feedback, priorFeedback);
@@ -243,9 +259,13 @@ export class Simulation {
         w.track.pieces.count !== tracks ||
         placedBoardingTile
       ) {
-        w.audioEvents.push({ id: ++w.audioEventSequence, type: constructionCue(command) });
+        if (!isBatch || !trackOrBoarding || !batchAudioEmitted) {
+          w.audioEvents.push({ id: ++w.audioEventSequence, type: constructionCue(command) });
+          if (isBatch && trackOrBoarding) batchAudioEmitted = true;
+        }
       }
     }
+    if (pendingExhibitRefresh) refreshExhibits(w, true);
     return true;
   }
 

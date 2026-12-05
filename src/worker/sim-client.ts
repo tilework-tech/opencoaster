@@ -411,6 +411,16 @@ export class SimClient {
     } else this.input({ type: 'command', command });
   }
 
+  /** Sends a sequence of commands to be applied together in one worker turn and one map/snapshot publish. */
+  commandBatch(commands: readonly Command[]): void {
+    if (commands.length === 0) return;
+    if (this.remoteInput) {
+      for (const command of commands) this.input({ type: 'command', command });
+    } else {
+      this.send({ type: 'commandBatch', commands: [...commands] });
+    }
+  }
+
   /** What each footpath placement would become if the run were laid now. */
   previewPaths(placements: PathPlacement[]): Promise<PathPiecePreview[]> {
     const id = this.nextPreviewId++;

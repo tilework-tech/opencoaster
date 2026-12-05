@@ -78,6 +78,7 @@ export async function bootstrap(): Promise<void> {
   const sim = new SimClient();
   if (import.meta.env.DEV) (window as unknown as { __sim?: SimClient }).__sim = sim;
   sim.onMap = (map, newGame) => {
+    if (newGame) spritePages.resetWorldPages();
     renderer.setMap(map);
     if (import.meta.env.DEV) (window as unknown as { __map?: typeof map }).__map = map;
     if (!newGame) return;
@@ -629,6 +630,26 @@ export async function bootstrap(): Promise<void> {
   const resolution = new AdaptiveResolution();
   let appliedScale = resolution.scale;
   let resizeCanvas: () => void = () => undefined;
+  let cachedCanvasRect = canvas.getBoundingClientRect();
+  let cachedCanvasWidth = viewport.width;
+  let cachedCanvasHeight = viewport.height;
+  const currentCanvasRect = (): DOMRect => {
+    if (cachedCanvasWidth !== viewport.width || cachedCanvasHeight !== viewport.height) {
+      cachedCanvasRect = canvas.getBoundingClientRect();
+      cachedCanvasWidth = viewport.width;
+      cachedCanvasHeight = viewport.height;
+    }
+    return cachedCanvasRect;
+  };
+  window.addEventListener(
+    'resize',
+    () => {
+      cachedCanvasRect = canvas.getBoundingClientRect();
+      cachedCanvasWidth = viewport.width;
+      cachedCanvasHeight = viewport.height;
+    },
+    { passive: true },
+  );
   let refreshHover: () => void = () => undefined;
   const keys = connectCameraInput({
     canvas,
@@ -754,13 +775,14 @@ export async function bootstrap(): Promise<void> {
       }
     }
     syncPause();
+    const canvasRect = currentCanvasRect();
     selectionReveal.update(
       coasterPanel.selectedPiece(),
       renderer,
       latest,
       sim.map,
       camera,
-      canvas.getBoundingClientRect(),
+      canvasRect,
     );
     const viewKey = `${camera.x}:${camera.y}:${camera.zoom}:${camera.rotation}`;
     if (viewKey !== hoverViewKey || sim.map !== hoverMap) {
@@ -884,7 +906,7 @@ export async function bootstrap(): Promise<void> {
       (!isWallScenery(sceneryItem) || (!alternate && !placementHover.shiftKey))
     ) {
       const [x, y] = placementHover.tile;
-      const rect = canvas.getBoundingClientRect();
+      const rect = canvasRect;
       const edge = isWallScenery(sceneryItem)
         ? (sceneryWallEdge ??
           nearestWallEdge(
@@ -1000,7 +1022,7 @@ export async function bootstrap(): Promise<void> {
       renderer,
       latest,
       camera,
-      canvas.getBoundingClientRect(),
+      canvasRect,
     );
     let construction: ConstructionTarget | null = null;
     if (displayOptionEnabled('construction-marker')) {

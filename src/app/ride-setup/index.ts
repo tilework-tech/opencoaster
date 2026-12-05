@@ -75,9 +75,25 @@ interface DesignHover {
   plan: DesignPlan;
   map: MapData;
   snapshot: Snapshot;
+  siteKey: string;
   rotation: Rotation;
   problem: string | null;
   sprites: SpriteGhost[];
+}
+
+function designSiteSignature(snapshot: Snapshot, canAfford: boolean): string {
+  let rideHash = snapshot.rides.count;
+  for (let i = 0; i < snapshot.rides.count; i++) {
+    const o = i * RIDE_INFO_STRIDE;
+    rideHash = Math.imul(
+      rideHash ^
+        (snapshot.rideInfo[o + RideInfo.Id]! +
+          (snapshot.rideInfo[o + RideInfo.Flags]! << 8) +
+          (snapshot.rideInfo[o + RideInfo.TowerHeight]! << 16)),
+      16777619,
+    );
+  }
+  return `${canAfford ? 1 : 0}:${snapshot.scenario.restrictions.maxConstructionHeight ?? ''}:${snapshot.rides.count}:${snapshot.tracks.count}:${snapshot.occupancies.length}:${rideHash >>> 0}`;
 }
 
 export interface RideSetupDependencies {
@@ -660,6 +676,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const level = (map.heights[y * map.width + x] ?? 0) + designRaise;
     const previous = designHover;
     const anchor = previous?.plan.anchor;
+    const cost = designCost(design);
+    const canAfford = snapshot.park.cash >= cost;
+    const siteKey = designSiteSignature(snapshot, canAfford);
     const samePlan =
       previous?.design === design &&
       anchor?.x === x &&
@@ -669,7 +688,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     if (
       samePlan &&
       previous.map === map &&
-      previous.snapshot === snapshot &&
+      (previous.snapshot === snapshot || previous.siteKey === siteKey) &&
       previous.rotation === camera.rotation
     )
       return previous;
@@ -677,10 +696,10 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const plan = samePlan
       ? previous.plan
       : planDesign(design, -1, { x, y, level, dir: placementDir });
-    const cost = designCost(design);
-    const problem =
-      snapshot.park.cash < cost
-        ? `${design.name} costs ${formatMoney(cost)}; the park cannot afford it yet.`
+    const problem = !canAfford
+      ? `${design.name} costs ${formatMoney(cost)}; the park cannot afford it yet.`
+      : samePlan && previous.map === map && previous.siteKey === siteKey
+        ? previous.problem
         : designTrackSiteProblem(
             design.rideType,
             plan,
@@ -704,7 +723,16 @@ export function createRideSetup(deps: RideSetupDependencies) {
             camera.rotation,
             problem ? 'refused' : 'ok',
           );
-    designHover = { design, plan, map, snapshot, rotation: camera.rotation, problem, sprites };
+    designHover = {
+      design,
+      plan,
+      map,
+      snapshot,
+      siteKey,
+      rotation: camera.rotation,
+      problem,
+      sprites,
+    };
     return designHover;
   }
 
@@ -713,7 +741,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     pendingDesign = null;
     designHover = null;
     if (sim.sharedPark) return;
-    for (const command of design.plan.commands) sim.command({ ...command, rideId });
+    sim.commandBatch(design.plan.commands.map((command) => ({ ...command, rideId })));
     rideSetupNotice = `Laying ${design.name}. If a piece is blocked, finish the circuit in the construction window.`;
     gameUi.setToolStatus(rideSetupNotice);
   }

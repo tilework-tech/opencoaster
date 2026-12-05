@@ -142,8 +142,11 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
   const { canvas, renderer, sim, camera, gameUi, coasterPanel } = deps;
   const keys = new Set<string>();
 
+  let cachedCanvasRect = canvas.getBoundingClientRect();
+
   function resize(): void {
     const rect = canvas.getBoundingClientRect();
+    cachedCanvasRect = rect;
     deps.viewport.width = rect.width;
     deps.viewport.height = rect.height;
     renderer.resize(
@@ -347,9 +350,8 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     paint(x, y, shiftKey) {
       const map = sim.map;
       if (!map) return;
-      const [localX, localY] = localPosition(canvas, x, y);
-      const rect = canvas.getBoundingClientRect();
-      const tile = pickTile(localX, localY, map, camera, {
+      const rect = cachedCanvasRect;
+      const tile = pickTile(x - rect.left, y - rect.top, map, camera, {
         width: rect.width,
         height: rect.height,
       });
@@ -376,7 +378,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     const map = sim.map;
     let tile: [number, number] | null = null;
     if (map) {
-      const rect = canvas.getBoundingClientRect();
+      const rect = cachedCanvasRect;
       tile = pickTile(clientX - rect.left, clientY - rect.top, map, camera, {
         width: rect.width,
         height: rect.height,

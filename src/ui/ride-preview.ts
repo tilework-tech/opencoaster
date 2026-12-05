@@ -701,10 +701,63 @@ function frameCount(atlas: SpritePages, items: PreviewItem[]): number {
   return atlas.resolve(items[0].key)?.frames.length ?? 1;
 }
 
+/** Upper bound on cached offscreen ride thumbnail bitmaps per atlas store. */
+const MAX_RIDE_PREVIEW_CACHE = 384;
+const ridePreviewCaches = new WeakMap<SpritePages, Map<string, HTMLCanvasElement>>();
+
+function previewCacheFor(atlas: SpritePages): Map<string, HTMLCanvasElement> {
+  let cache = ridePreviewCaches.get(atlas);
+  if (!cache) {
+    cache = new Map();
+    ridePreviewCaches.set(atlas, cache);
+  }
+  return cache;
+}
+
+/** Clears cached ride preview bitmaps for `atlas` (used by tests). */
+export function clearRidePreviewCache(atlas: SpritePages): void {
+  ridePreviewCaches.get(atlas)?.clear();
+}
+
+/** Number of cached ride preview bitmaps for `atlas`. */
+export function ridePreviewCacheSize(atlas: SpritePages): number {
+  return ridePreviewCaches.get(atlas)?.size ?? 0;
+}
+
+function previewCacheKey(req: RidePreviewRequest, width: number, height: number): string | null {
+  if (req.towerHeight !== undefined || req.towerCabinLevel !== undefined) return null;
+  const rot = ((req.rotation % 4) + 4) & 3;
+  const trainStep = Math.round((req.trainOffset ?? 0) * 4);
+  if (req.phase === 0 && trainStep === 0) {
+    return `${req.type}:${req.dir & 3}:${rot}:${width}x${height}`;
+  }
+  const progressBucket = Math.floor((req.phaseProgress ?? 0) / 125);
+  return `${req.type}:${req.dir & 3}:${rot}:p${req.phase}:${progressBucket}:t${trainStep}:${width}x${height}`;
+}
+
+/** True when a rendered thumbnail bitmap for `req` is already in the LRU cache. */
+export function hasCachedRidePreview(
+  atlas: SpritePages,
+  req: RidePreviewRequest,
+  cssWidth: number,
+  cssHeight: number,
+  pixelRatio = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+): boolean {
+  if (cssWidth === 0 || cssHeight === 0) return false;
+  const key = previewCacheKey(
+    req,
+    Math.round(cssWidth * pixelRatio),
+    Math.round(cssHeight * pixelRatio),
+  );
+  return key !== null && (ridePreviewCaches.get(atlas)?.has(key) ?? false);
+}
+
 /**
  * Draws a ride preview centred in `canvas` at an integer scale with crisp sampling, sizing the
- * canvas backing store to its on-screen size. Returns `pending` while atlas pages are still
- * loading (the lookups themselves start the load) and `hidden` while the canvas has no layout.
+ * canvas backing store to its on-screen size. Static thumbnails are cached in an in-memory LRU
+ * bitmap cache so reopening menus or switching tabs blits in ~0 ms without touching atlas pages.
+ * Returns `pending` while atlas pages are still loading (the lookups themselves start the load)
+ * and `hidden` while the canvas has no layout.
  */
 export function drawRidePreview(
   canvas: HTMLCanvasElement,
@@ -717,6 +770,22 @@ export function drawRidePreview(
   if (cssWidth === 0 || cssHeight === 0) return 'hidden';
   const width = Math.round(cssWidth * pixelRatio);
   const height = Math.round(cssHeight * pixelRatio);
+  const cacheKey = previewCacheKey(req, width, height);
+  const cache = cacheKey ? previewCacheFor(atlas) : null;
+  if (cacheKey && cache) {
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      cache.delete(cacheKey);
+      cache.set(cacheKey, cached);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) return 'hidden';
+      context.clearRect(0, 0, width, height);
+      context.drawImage(cached, 0, 0);
+      return 'drawn';
+    }
+  }
   const items = ridePreviewItems(req);
   const frame = rideSpriteFrame(req.phase, req.tick, frameCount(atlas, items), req.phaseProgress);
   const resolved = resolvePreviewItems(atlas, items, frame);
@@ -732,6 +801,23 @@ export function drawRidePreview(
     PREVIEW_MARGIN * pixelRatio,
     Math.max(1, Math.floor(PREVIEW_MAX_SCALE * pixelRatio)),
   );
+  if (cacheKey && cache && typeof document !== 'undefined') {
+    const offscreen = document.createElement('canvas');
+    offscreen.width = width;
+    offscreen.height = height;
+    const offCtx = offscreen.getContext('2d');
+    if (offCtx) {
+      drawResolvedPreviewItems(offCtx, resolved, fit);
+      if (cache.size >= MAX_RIDE_PREVIEW_CACHE) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(cacheKey, offscreen);
+      context.clearRect(0, 0, width, height);
+      context.drawImage(offscreen, 0, 0);
+      return 'drawn';
+    }
+  }
   context.clearRect(0, 0, width, height);
   drawResolvedPreviewItems(context, resolved, fit);
   return 'drawn';

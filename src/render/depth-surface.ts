@@ -301,11 +301,16 @@ export class DepthSurface {
   /** The decoded texels of one atlas frame, read once from its colour and height pages. */
   private frame(page: number, x: number, y: number, width: number, height: number) {
     if (this.framesVersion !== this.pages.version) this.indexFrames();
+    this.pages.markWorldPage(page);
     const key = `${page}:${x}:${y}:${width}:${height}`;
     const cached = this.frames.get(key);
     if (cached !== undefined) return cached;
     const colour = this.pages.pageImage(page);
     const heights = this.pages.pageHeights(page);
+    if (colour && !heights) {
+      this.pages.requestPageHeights(page);
+      return null;
+    }
     let decoded: CompositeFrame | null = null;
     if (colour && heights && this.scratch) {
       decoded = compositeFrame(

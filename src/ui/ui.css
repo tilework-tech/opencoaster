@@ -350,15 +350,23 @@
     )
   );
   position: absolute;
-  left: var(--x, 40px);
-  top: var(--window-top);
+  left: 0;
+  top: 0;
+  transform: translate3d(var(--x, 40px), var(--window-top), 0);
   width: var(--w, 340px);
   height: var(--h, var(--open-height, auto));
   max-width: calc(100vw - 8px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - var(--window-top) - var(--window-bottom-inset));
+  max-height: var(
+    --window-max-height,
+    calc(
+      100dvh - var(--desktop-window-top, env(safe-area-inset-top) + var(--toolbar-h)) -
+        var(--window-bottom-inset)
+    )
+  );
+  contain: layout style;
   pointer-events: auto;
   padding: 1px;
   border: 1px solid var(--rim-dark);
@@ -370,6 +378,12 @@
     inset 1px 1px var(--rim-light),
     inset -1px -1px var(--button-dark),
     2px 3px #14110c80;
+}
+.ui-window.dragging {
+  will-change: transform;
+}
+.ui-window.dragging .ui-body {
+  pointer-events: none;
 }
 .ui-window:has(.scenery-pane.active > .scenery-themes) {
   --window-min-space: 440px;
@@ -2778,6 +2792,8 @@ table.ride-list {
   }
   .ui-window {
     position: static;
+    transform: none;
+    contain: none;
     width: 100%;
     max-width: 100%;
     max-height: 60vh;

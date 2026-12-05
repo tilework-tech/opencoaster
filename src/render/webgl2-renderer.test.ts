@@ -181,7 +181,7 @@ describe('WebGL2 object-ID sprites', () => {
         Math.floor((u0 + ((u1 - u0) * (px + 0.5)) / (frame.width * 2)) * 256),
       );
       const sampledRows = Array.from({ length: frame.height * 2 }, (_, px) =>
-        Math.floor((1 - v1 + ((v1 - v0) * (px + 0.5)) / (frame.height * 2)) * 256),
+        Math.floor((v1 + ((v0 - v1) * (px + 0.5)) / (frame.height * 2)) * 256),
       );
       expect(sampledColumns).toEqual(sampledColumns.map((_, px) => frame.x + Math.floor(px / 2)));
       expect(sampledRows).toEqual(sampledRows.map((_, px) => frame.y + Math.floor(px / 2)));

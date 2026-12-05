@@ -262,6 +262,7 @@ export function createToolController(deps: ToolControllerDependencies) {
   }
 
   function pickBalloonAt(clientX: number, clientY: number) {
+    if (!deps.sim.latest?.releasedBalloons?.count) return null;
     const rect = deps.canvas.getBoundingClientRect();
     return pickReleasedBalloon(
       deps.sim.latest,
