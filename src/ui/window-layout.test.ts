@@ -151,6 +151,28 @@ describe('window layout', () => {
     expect(occupied.some((bounds) => overlaps(bounds, window))).toBe(false);
   });
 
+  it('keeps existing titles clear when a tall window only fits in a shorter slot', () => {
+    const area = { width: 960, height: 720, top: 172, bottom: 68 };
+    const size = { width: 340, height: 520 };
+    const occupied = [
+      { x: 8, y: 182, width: 475, height: 195 },
+      { x: 8, y: 430, width: 475, height: 208 },
+      { x: 483, y: 245, width: 469, height: 393 },
+    ];
+    const titles = occupied.map((bounds) => ({ ...bounds, height: 30 }));
+    const at = positionAwayFromPoint(
+      { x: 8, y: 182 },
+      size,
+      { x: 400, y: 80 },
+      area,
+      occupied,
+      titles,
+    );
+
+    expect(at.height).toBeGreaterThanOrEqual(160);
+    expect(titles.some((title) => overlaps(title, { ...size, ...at }))).toBe(false);
+  });
+
   it('limits four-times speed to two-times while construction is active', () => {
     expect(effectiveGameSpeed(4, true)).toBe(2);
     expect(effectiveGameSpeed(4, false)).toBe(4);

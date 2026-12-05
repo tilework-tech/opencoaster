@@ -101,10 +101,13 @@ export function positionAwayFromPoint(
       scanForFreeSlot(size, area, occupied) ??
       (titles.length ? scanForFreeSlot(size, area, titles) : null);
     if (scanned) return scanned;
-    for (let height = size.height; height > MIN_WINDOW_HEIGHT;) {
-      height = Math.max(MIN_WINDOW_HEIGHT, height - 24);
-      const compact = scanForFreeSlot({ width: size.width, height }, area, occupied);
-      if (compact) return { ...compact, height };
+    for (const obstacles of [occupied, titles]) {
+      if (!obstacles.length) continue;
+      for (let height = size.height; height > MIN_WINDOW_HEIGHT;) {
+        height = Math.max(MIN_WINDOW_HEIGHT, height - 24);
+        const compact = scanForFreeSlot({ width: size.width, height }, area, obstacles);
+        if (compact) return { ...compact, height };
+      }
     }
   }
   const preferred = vertical.filter((candidate) => clear.includes(candidate));

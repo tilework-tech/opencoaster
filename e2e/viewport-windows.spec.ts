@@ -127,7 +127,7 @@ test('guest view follows its target and two pinned viewports coexist', async ({
   await expect(secondViewport).toHaveClass(/pinned/);
   await viewports.nth(0).getByRole('button', { name: 'Pin Viewport' }).click();
   await expect(viewports.nth(0)).toHaveClass(/pinned/);
-  await expect(page.locator('[data-live-viewport]')).toHaveCount(3);
+  await expect(page.locator('.live-viewport')).toHaveCount(3);
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Park controls' })
@@ -137,7 +137,7 @@ test('guest view follows its target and two pinned viewports coexist', async ({
 
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page.getByRole('button', { name: 'New viewport' }).click();
-  await expect(page.locator('[data-live-viewport]')).toHaveCount(4);
+  await expect(page.locator('.live-viewport')).toHaveCount(4);
   await expect
     .poll(() =>
       page.evaluate(
@@ -146,7 +146,7 @@ test('guest view follows its target and two pinned viewports coexist', async ({
             ?.count,
       ),
     )
-    .toBe(4);
+    .toBe(3); // The inspector paints through the UI camera renderer.
   const fourViewports = await measureRendererFrames(page, 60);
   expect(baseline.rendererTimes).toHaveLength(60);
   expect(fourViewports.rendererTimes).toHaveLength(60);
@@ -192,7 +192,7 @@ test('overlapping windows stack opaquely with the focused window on top', async 
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page.getByRole('button', { name: 'View options', exact: true }).click();
   await page.getByRole('button', { name: 'New viewport' }).click();
-  await expect(page.locator('[data-live-viewport]')).toHaveCount(3);
+  await expect(page.locator('.live-viewport')).toHaveCount(3);
 
   await page.evaluate(() => {
     const panels = [...document.querySelectorAll<HTMLElement>('.ui-window')];

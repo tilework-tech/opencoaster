@@ -19,7 +19,7 @@ function windowBounds(rect: DOMRect): WindowBounds {
 
 /** Selects the title-bar and body colour scheme. */
 export type WindowKind =
-  'ride' | 'park' | 'finance' | 'guest' | 'staff' | 'research' | 'map' | 'build' | 'tool';
+  'ride' | 'park' | 'finance' | 'guest' | 'staff' | 'research' | 'map' | 'build' | 'tool' | 'zoo';
 
 export interface TabSpec {
   id: string;
@@ -46,6 +46,7 @@ export class UiWindow {
   readonly header: HTMLElement;
   readonly panes = new Map<string, HTMLElement>();
   private readonly titleText: HTMLElement;
+  private readonly pinButton: HTMLButtonElement;
   private readonly tabButtons = new Map<string, HTMLButtonElement>();
   private tab = '';
   pinned = false;
@@ -62,14 +63,15 @@ export class UiWindow {
 
     const header = (this.header = element('header', 'ui-titlebar'));
     this.titleText = element('strong', 'ui-title', spec.title);
-    const pin = iconButton(
+    const pin = (this.pinButton = iconButton(
       'pin',
       `Pin ${spec.title}`,
       () => this.setPinned(!this.pinned),
       'ui-titlebtn',
       undefined,
       16,
-    );
+    ));
+    pin.setAttribute('aria-pressed', 'false');
     pin.dataset.action = `pin-${spec.id}`;
     const close = iconButton(
       'close',
@@ -183,6 +185,7 @@ export class UiWindow {
   setPinned(pinned: boolean): void {
     this.pinned = pinned;
     this.root.classList.toggle('pinned', pinned);
+    this.pinButton.setAttribute('aria-pressed', String(pinned));
   }
 }
 

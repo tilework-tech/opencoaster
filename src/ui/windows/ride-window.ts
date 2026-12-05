@@ -29,7 +29,8 @@ import type { PriceControl } from './price-control';
 import { stallItemRows } from './stall-items';
 import { spritePages } from '../../render/sprite-pages';
 import { drawRidePreview } from '../ride-preview';
-import { liveViewport } from '../live-viewport';
+import { InspectionViewport } from '../live-viewport';
+import { rideViewportTargets } from './viewport-window';
 import { trackArtByRide } from '../../render/ride-modules';
 import { saveRideDesign } from '../../designs/save-ride';
 
@@ -111,8 +112,6 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   preview.setAttribute('role', 'img');
   preview.setAttribute('aria-label', 'Ride preview');
   spritePages.start();
-  let rideX: number | null = null;
-  let rideY: number | null = null;
   let rideName = `Ride ${rideId + 1}`;
   let refund = 0;
   status.setAttribute('role', 'status');
@@ -165,20 +164,18 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     'ui-button',
   );
   editFromPiece.title = 'Open construction with the track piece you clicked selected';
-  const locate = button(
-    'Locate',
-    () => {
-      if (rideX !== null && rideY !== null) ctx.actions.locate(rideX, rideY);
-    },
-    'ui-button',
-  );
   const mainFacts = {
     queue: statRow('Queue'),
     wait: statRow('Wait time'),
     served: statRow('Guests served'),
     setup: statRow('Setup'),
   };
-  p('main').append(liveViewport(`ride:${rideId}`, `Ride ${rideId + 1} live view`));
+  const viewport = new InspectionViewport(
+    ctx.actions,
+    `Ride ${rideId + 1} live view`,
+    (snapshot) => rideViewportTargets(snapshot, rideId),
+    true,
+  );
   const colourControls = element('div');
   const colourSelect = (label: string, part: 'track' | 'vehicle') => {
     const control = element('select', 'ride-mode-select');
@@ -411,7 +408,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
 
   if (created) {
     p('main').append(
-      preview,
+      viewport.root,
       status,
       towerHeightRow,
       towerHeightNote,
@@ -433,7 +430,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       saveDesignButton,
       designStatus,
       editFromPiece,
-      locate,
+      preview,
     );
     p('vehicle').append(
       vehicle.type.row,
@@ -489,6 +486,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   }
 
   return {
+    viewport,
     update(snapshot: Snapshot | null) {
       if (saveDesignRequested && snapshot) {
         saveDesignRequested = false;
@@ -506,8 +504,6 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       }
       const o = row * RIDE_INFO_STRIDE;
       const info = snapshot.rideInfo;
-      rideX = info[o + RideInfo.RideX];
-      rideY = info[o + RideInfo.RideY];
       const type = info[o + RideInfo.Type];
       const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
       const art = trackArtByRide.get(type as RideType);
