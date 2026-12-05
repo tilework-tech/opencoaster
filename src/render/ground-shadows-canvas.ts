@@ -11,13 +11,26 @@ export function paintGroundShadow(
   { scale, x, y }: SurfaceTransform,
 ): void {
   const { width, height, data } = image;
-  const { base, slope, u: centreU, v: centreV, major, minor, reachU, reachV, water, alpha } = tile;
+  const {
+    base,
+    slope,
+    u: centreU,
+    v: centreV,
+    major,
+    minor,
+    spanU,
+    spanV,
+    reachU,
+    reachV,
+    water,
+    alpha,
+  } = tile;
   const tx = (tile.x - tile.y) * (TILE_W / 2) * scale + x;
   const ty = ((tile.x + tile.y) * (TILE_H / 2) - base * Z_PIXELS) * scale + y;
   const u0 = Math.max(0, centreU - reachU);
-  const u1 = Math.min(1, centreU + reachU);
+  const u1 = Math.min(spanU, centreU + reachU);
   const v0 = Math.max(0, centreV - reachV);
-  const v1 = Math.min(1, centreV + reachV);
+  const v1 = Math.min(spanV, centreV + reachV);
   const halfWidth = (TILE_W / 2) * scale;
   const minX = Math.max(0, Math.floor(tx + (u0 - v1) * halfWidth));
   const maxX = Math.min(width, Math.ceil(tx + (u1 - v0) * halfWidth));
@@ -63,7 +76,7 @@ export function paintGroundShadow(
           receiver += receiverStep
       ) {
         const falloff = 1 - along * along - sideways * sideways;
-        if (falloff <= 0 || u < 0 || v < 0 || u > 1 || v > 1) continue;
+        if (falloff <= 0 || u < 0 || v < 0 || u > spanU || v > spanV) continue;
         if (back !== undefined && u + v > 1 !== back) continue;
         const pixel = row + px;
         if (!shadowReceiverVisible(receiver, heights[pixel]!, water)) continue;

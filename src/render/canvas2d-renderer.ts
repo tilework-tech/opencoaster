@@ -446,6 +446,7 @@ export class Canvas2DRenderer implements Renderer {
               this.coasterScene,
               (tile) => paintGroundShadow(tile, image, heights, transform),
               this.heldGuestSlot,
+              this.trenches.tiles,
             );
           }
         : undefined,

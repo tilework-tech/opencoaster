@@ -838,7 +838,12 @@ export class WebGL2Renderer implements Renderer {
     rotation: WebGLUniformLocation | null;
   } | null = null;
   private vao: WebGLVertexArrayObject | null = null;
+  private quadBuffer: WebGLBuffer | null = null;
   private instanceBuffer: WebGLBuffer | null = null;
+  private groundDepthVao: WebGLVertexArrayObject | null = null;
+  private groundDepthBuffer: WebGLBuffer | null = null;
+  private groundDepthKey = '';
+  private groundDepthCount = 0;
   private fallbackTexture: WebGLTexture | null = null;
   private readonly pageTextures = new Map<number, WebGLTexture>();
   private readonly pageHeightTextures = new Map<number, WebGLTexture>();
@@ -991,6 +996,7 @@ export class WebGL2Renderer implements Renderer {
 
   setMap(map: MapData): void {
     this.invalidateGroundFor(this.map, map);
+    this.groundDepthKey = '';
     this.map = map;
     this.pickCacheKey = '';
     this.pickCacheSnapshot = null;
@@ -1362,6 +1368,7 @@ export class WebGL2Renderer implements Renderer {
         this.coasterScene,
         (tile) => this.appendGroundShadow(tile, map, camera.rotation),
         this.heldGuestSlot,
+        this.trenches.tiles,
       );
     this.uploadInPainterOrder();
 
@@ -1484,7 +1491,10 @@ export class WebGL2Renderer implements Renderer {
       if (this.groundFramebuffer) gl.deleteFramebuffer(this.groundFramebuffer);
       this.deleteTextures();
       if (this.instanceBuffer) gl.deleteBuffer(this.instanceBuffer);
+      if (this.groundDepthBuffer) gl.deleteBuffer(this.groundDepthBuffer);
+      if (this.quadBuffer) gl.deleteBuffer(this.quadBuffer);
       if (this.vao) gl.deleteVertexArray(this.vao);
+      if (this.groundDepthVao) gl.deleteVertexArray(this.groundDepthVao);
       if (this.program) gl.deleteProgram(this.program);
       if (this.depthProgram) gl.deleteProgram(this.depthProgram);
       if (this.shadowProgram) gl.deleteProgram(this.shadowProgram);
@@ -1551,19 +1561,34 @@ export class WebGL2Renderer implements Renderer {
 
     this.vao = gl.createVertexArray();
     this.instanceBuffer = gl.createBuffer();
-    if (!this.vao || !this.instanceBuffer) throw new Error('Could not allocate sprite buffers');
-    gl.bindVertexArray(this.vao);
-    const quad = gl.createBuffer();
-    if (!quad) throw new Error('Could not allocate quad buffer');
-    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    this.groundDepthVao = gl.createVertexArray();
+    this.groundDepthBuffer = gl.createBuffer();
+    this.quadBuffer = gl.createBuffer();
+    if (
+      !this.vao ||
+      !this.instanceBuffer ||
+      !this.groundDepthVao ||
+      !this.groundDepthBuffer ||
+      !this.quadBuffer
+    )
+      throw new Error('Could not allocate sprite and ground depth buffers');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    for (const [vao, buffer] of [
+      [this.vao, this.instanceBuffer],
+      [this.groundDepthVao, this.groundDepthBuffer],
+    ] as const) {
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      this.pointInstanceAttributes(0, buffer);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
     this.bufferCapacity = this.depths.length;
-    this.attributeBase = 0;
-    this.pointInstanceAttributes(0);
+    this.groundDepthKey = '';
+    this.groundDepthCount = 0;
     const fallbackAtlas = document.createElement('canvas');
     fallbackAtlas.width = FALLBACK_WIDTH;
     fallbackAtlas.height = FALLBACK_HEIGHT;
@@ -1579,10 +1604,10 @@ export class WebGL2Renderer implements Renderer {
   }
 
   /** Points the per-instance attributes at the instance `base` entries into the buffer. */
-  private pointInstanceAttributes(base: number): void {
+  private pointInstanceAttributes(base: number, buffer = this.instanceBuffer): void {
     const gl = this.gl;
     if (!gl) return;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     const layout = [
       [1, 3, 0],
       [2, 2, 3],
@@ -1612,7 +1637,7 @@ export class WebGL2Renderer implements Renderer {
       );
       gl.vertexAttribDivisor(location, 1);
     }
-    this.attributeBase = base;
+    if (buffer === this.instanceBuffer) this.attributeBase = base;
   }
 
   private deleteTextures(): void {
@@ -2100,14 +2125,51 @@ export class WebGL2Renderer implements Renderer {
     viewportHeight: number,
   ): void {
     const gl = this.gl;
-    if (!gl) return;
-    const index = (this.groundIndex ??= this.buildGroundIndex(map, camera.rotation));
+    const uniforms = this.depthUniforms;
+    if (!gl || !this.depthProgram || !uniforms || !this.groundDepthVao || !this.groundDepthBuffer)
+      return;
+    const range = this.visibleChunkRange(camera, viewportWidth, viewportHeight);
+    const key = `${camera.rotation}:${this.trenches.signature}:${range.x0}:${range.y0}:${range.x1}:${range.y1}`;
+    if (key !== this.groundDepthKey) {
+      this.buildGroundDepth(map, camera.rotation, range);
+      this.groundDepthKey = key;
+      this.groundDepthCount = this.count;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.groundDepthBuffer);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        this.instanceData.subarray(0, this.count * INSTANCE_FLOATS),
+        gl.DYNAMIC_DRAW,
+      );
+      this.count = 0;
+    }
+    if (this.groundDepthCount === 0) return;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.colorMask(false, false, false, false);
+    // Ground loses an exact tie with whatever rests on it, as in the oracle and Canvas2D, where
+    // ground is composited first and a later surface wins an equal height.
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1, 1);
+    gl.useProgram(this.depthProgram);
+    gl.bindVertexArray(this.groundDepthVao);
+    gl.uniform2f(uniforms.viewport, viewportWidth, viewportHeight);
+    gl.uniform2f(uniforms.mapSize, map.width, map.height);
+    gl.uniform2f(uniforms.camera, camera.x, camera.y);
+    gl.uniform1f(uniforms.zoom, camera.zoom);
+    gl.uniform1f(uniforms.rotation, camera.rotation);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.groundDepthCount);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.colorMask(true, true, true, true);
+  }
+
+  /** Rebuilds the GPU depth meshes when the map, rotation, visible chunks or trenches change. */
+  private buildGroundDepth(map: MapData, rotation: Rotation, range: ChunkRange): void {
+    const index = (this.groundIndex ??= this.buildGroundIndex(map, rotation));
     if (this.groundStamps.length !== map.width * map.height) {
       this.groundStamps = new Uint32Array(map.width * map.height);
       this.groundStamp = 0;
     }
     const stamp = ++this.groundStamp;
-    const range = this.visibleChunkRange(camera, viewportWidth, viewportHeight);
     this.count = 0;
     for (let cy = range.y0; cy <= range.y1; cy++)
       for (let cx = range.x0; cx <= range.x1; cx++) {
@@ -2119,37 +2181,9 @@ export class WebGL2Renderer implements Renderer {
           const tile = index.tiles[i];
           if (this.groundStamps[tile] === stamp) continue;
           this.groundStamps[tile] = stamp;
-          this.appendGroundTile(map, tile, camera.rotation, true);
+          this.appendGroundTile(map, tile, rotation, true);
         }
       }
-    const uniforms = this.depthUniforms;
-    if (!this.depthProgram || !uniforms || !this.vao || !this.instanceBuffer) return;
-    // Depth does not depend on draw order, so the instances go up as appended.
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
-    if (this.depths.length > this.bufferCapacity) {
-      gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
-      this.bufferCapacity = this.depths.length;
-    }
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, this.count * INSTANCE_FLOATS);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    gl.colorMask(false, false, false, false);
-    // Ground loses an exact tie with whatever rests on it, as in the oracle and Canvas2D, where
-    // ground is composited first and a later surface wins an equal height.
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1, 1);
-    gl.useProgram(this.depthProgram);
-    gl.bindVertexArray(this.vao);
-    gl.uniform2f(uniforms.viewport, viewportWidth, viewportHeight);
-    gl.uniform2f(uniforms.mapSize, map.width, map.height);
-    gl.uniform2f(uniforms.camera, camera.x, camera.y);
-    gl.uniform1f(uniforms.zoom, camera.zoom);
-    gl.uniform1f(uniforms.rotation, camera.rotation);
-    if (this.attributeBase !== 0) this.pointInstanceAttributes(0);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    gl.colorMask(true, true, true, true);
-    this.count = 0;
   }
 
   private buildTileLists(map: MapData, rotation: Rotation): TileLists {
@@ -3788,8 +3822,8 @@ export class WebGL2Renderer implements Renderer {
     const offset = index * INSTANCE_FLOATS;
     this.instanceData[offset + 5] = tile.u;
     this.instanceData[offset + 6] = tile.v;
-    this.instanceData[offset + 7] = Math.min(1, tile.u + tile.reachU);
-    this.instanceData[offset + 8] = Math.min(1, tile.v + tile.reachV);
+    this.instanceData[offset + 7] = Math.min(tile.spanU, tile.u + tile.reachU);
+    this.instanceData[offset + 8] = Math.min(tile.spanV, tile.v + tile.reachV);
     this.instanceData[offset + 14] = Math.max(0, tile.u - tile.reachU);
     this.instanceData[offset + 15] = tile.alpha;
     this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = Math.max(0, tile.v - tile.reachV);

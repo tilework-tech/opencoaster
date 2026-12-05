@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { SceneryItem } from '../sim/map/scenery';
+import { createSnapshot } from '../worker/snapshot';
+import { CoasterScene } from './coaster-scene';
 import { WeatherKind } from '../sim/weather/weather';
 import { paintGroundShadow } from './ground-shadows-canvas';
-import { groundShadowAppearance, shadowReceiverVisible } from './ground-shadows';
+import { GroundShadows, groundShadowAppearance, shadowReceiverVisible } from './ground-shadows';
+import type { GroundShadowTile } from './ground-shadows';
 import { atmosphereAt, TICKS_PER_NIGHT_CYCLE } from './night-lighting';
 
 describe('ground shadows', () => {
@@ -28,6 +32,52 @@ describe('ground shadows', () => {
     expect(night.contact).toBeGreaterThan(0);
   });
 
+  it('combines level receivers and keeps water, steps, and trenches out of the combined quad', () => {
+    const map = {
+      width: 8,
+      height: 8,
+      heights: new Uint8Array(64).fill(4),
+      slope: new Uint8Array(64),
+      surface: new Uint8Array(64),
+      waterLevel: new Uint8Array(64),
+      sceneryElements: Int32Array.of(3, 3, 4, 0, SceneryItem.OakTree),
+      sceneryCount: 1,
+    };
+    const snapshot = createSnapshot({ guests: 0, staff: 0, litter: 0, vehicles: 0, cars: 0 });
+    const shadows = new GroundShadows();
+    const receivers = (trenches = new Set<number>()) => {
+      const tiles: GroundShadowTile[] = [];
+      shadows.draw(
+        snapshot,
+        map,
+        { x: 0, y: 0, zoom: 1, rotation: 0 },
+        800,
+        600,
+        0,
+        new CoasterScene(),
+        (tile) => tiles.push({ ...tile }),
+        undefined,
+        trenches,
+      );
+      return tiles;
+    };
+    const flat = receivers().find((tile) => tile.spanU > 1 || tile.spanV > 1)!;
+    expect(flat).toBeDefined();
+    const index = flat.y * map.width + flat.x;
+    const contains = (tile: GroundShadowTile) =>
+      tile.x <= flat.x &&
+      tile.y <= flat.y &&
+      tile.x + tile.spanU > flat.x &&
+      tile.y + tile.spanV > flat.y &&
+      (tile.spanU > 1 || tile.spanV > 1);
+    expect(receivers(new Set([index])).some(contains)).toBe(false);
+    map.waterLevel[index] = 6;
+    expect(receivers().some(contains)).toBe(false);
+    map.waterLevel[index] = 0;
+    map.heights[index] = 3;
+    expect(receivers().some(contains)).toBe(false);
+  });
+
   it('accepts land and flush path tops while rejecting water and elevated occluders', () => {
     expect(shadowReceiverVisible(3, 3, 0)).toBe(true);
     expect(shadowReceiverVisible(3, 3.0625, 0)).toBe(true);
@@ -50,6 +100,8 @@ describe('Canvas2D shadow mask', () => {
       y: 0,
       u: 0.5,
       v: 0.5,
+      spanU: 1,
+      spanV: 1,
       major: 0.4,
       minor: 0.3,
       reachU: 0.4,
