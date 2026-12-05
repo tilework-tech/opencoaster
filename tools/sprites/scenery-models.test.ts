@@ -141,8 +141,11 @@ describe('decoration models', () => {
 
   it('draws every directional model differently when quarter-turned', () => {
     for (const item of native.filter((entry) => entry.directional)) {
-      const hashes = [0, 1, 2, 3].map((turns) => view(item.sprite, turns).pixels.join(','));
-      expect.soft(new Set(hashes).size, item.name).toBeGreaterThanOrEqual(2);
+      const front = view(item.sprite, 0).pixels.join(',');
+      const changesWithFacing = [1, 2, 3].some(
+        (turns) => view(item.sprite, turns).pixels.join(',') !== front,
+      );
+      expect.soft(changesWithFacing, item.name).toBe(true);
     }
   });
 
