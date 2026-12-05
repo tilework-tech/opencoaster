@@ -101,6 +101,53 @@ export class SnapshotInterpolator {
     if (this.out) this.out.visualEpoch = epoch;
   }
 
+  /**
+   * Applies an optimistic construction overlay (rides, tracks, grounds, buildable, audio)
+   * directly onto the current interpolated frame without disturbing entity interpolation timing.
+   */
+  applyOverlay(snapshot: Snapshot): Snapshot | null {
+    if (!this.curr || !this.out) return null;
+    const nextCurr: Snapshot = {
+      ...this.curr,
+      rides: snapshot.rides,
+      rideInfo: snapshot.rideInfo,
+      tracks: snapshot.tracks,
+      trackLinks: snapshot.trackLinks,
+      grounds: snapshot.grounds,
+      buildable: snapshot.buildable,
+      mazeLayouts: snapshot.mazeLayouts,
+      audioEvents: snapshot.audioEvents,
+    };
+    this.curr = nextCurr;
+
+    const rideInfoLen = nextCurr.rides.count * RIDE_INFO_STRIDE;
+    this.rideInfoData = ensureInt32(this.rideInfoData, rideInfoLen);
+    this.ridePrevIdx = ensureInt32(this.ridePrevIdx, nextCurr.rides.count);
+    if (rideInfoLen > 0) {
+      this.rideInfoData.set(nextCurr.rideInfo.subarray(0, rideInfoLen), 0);
+    }
+    if (this.prev && this.prev !== nextCurr) {
+      this.matchRides(
+        this.prev.rides.count,
+        this.prev.rideInfo,
+        nextCurr.rides.count,
+        nextCurr.rideInfo,
+      );
+    } else {
+      this.ridePrevIdx.fill(-1, 0, nextCurr.rides.count);
+    }
+
+    this.out.rides = nextCurr.rides;
+    this.out.rideInfo = this.rideInfoData;
+    this.out.tracks = nextCurr.tracks;
+    this.out.trackLinks = nextCurr.trackLinks;
+    this.out.grounds = nextCurr.grounds;
+    this.out.buildable = nextCurr.buildable;
+    this.out.mazeLayouts = nextCurr.mazeLayouts;
+    this.out.audioEvents = nextCurr.audioEvents;
+    return this.out;
+  }
+
   push(snapshot: Snapshot, now: number): Snapshot {
     if (!this.curr || snapshot.revision < this.curr.revision || snapshot.tick < this.curr.tick) {
       this.prev = snapshot;

@@ -23,6 +23,11 @@ import type { AreaEdit, AreaPlan } from '../sim/map/area-tools';
 import { snapshotBuffers } from './snapshot';
 import type { Snapshot } from './snapshot';
 import { SnapshotInterpolator } from '../multiplayer/interpolator';
+import {
+  previewPathsLocal,
+  previewSceneryBrushLocal,
+  previewSceneryLocal,
+} from '../multiplayer/optimistic';
 
 interface PendingRequest {
   kind: 'save' | 'load';
@@ -51,6 +56,8 @@ export class SimClient {
   private visualEpoch = 0;
   private recentAudio: { event: AudioEvent; receivedAt: number }[] = [];
   private lastAudioId = 0;
+  private emittedAudioId = 0;
+  private suppressedRemoteCues: { type: 'build' | 'place' | 'demolish'; expiresAt: number }[] = [];
   /** True from a start or load request until the worker confirms it; older snapshots are stale. */
   private starting = false;
   latest: Snapshot | null = null;
@@ -187,23 +194,42 @@ export class SimClient {
   }
 
   /** Retain cues across render frames and slower multiplayer view updates. */
-  private retainAudioEvents(snapshot: Snapshot): void {
-    if (snapshot.audioEvents.length === 0 && this.recentAudio.length === 0) return;
+  private retainAudioEvents(snapshot: Snapshot): AudioEvent[] {
     const now = performance.now();
     this.recentAudio = this.recentAudio.filter((cue) => now - cue.receivedAt < 850);
+    this.suppressedRemoteCues = this.suppressedRemoteCues.filter((cue) => now < cue.expiresAt);
+    if (snapshot.audioEvents.length === 0 && this.recentAudio.length === 0) {
+      return snapshot.audioEvents;
+    }
     for (const event of snapshot.audioEvents) {
       if (event.id <= this.lastAudioId) continue;
       this.lastAudioId = event.id;
-      this.recentAudio.push({ event, receivedAt: now });
+      if (this.remoteInput) {
+        if (event.type === 'build' || event.type === 'place' || event.type === 'demolish') {
+          const match = this.suppressedRemoteCues.findIndex((cue) => cue.type === event.type);
+          if (match >= 0) {
+            this.suppressedRemoteCues.splice(match, 1);
+            continue;
+          }
+        }
+        const remapped: AudioEvent = { ...event, id: ++this.emittedAudioId };
+        this.recentAudio.push({ event: remapped, receivedAt: now });
+      } else {
+        this.emittedAudioId = Math.max(this.emittedAudioId, event.id);
+        this.recentAudio.push({ event, receivedAt: now });
+      }
     }
     if (this.recentAudio.length > 32) this.recentAudio.splice(0, this.recentAudio.length - 32);
-    snapshot.audioEvents = this.recentAudio.map(({ event }) => event);
+    const retained = this.recentAudio.map(({ event }) => event);
+    if (!this.remoteInput) snapshot.audioEvents = retained;
+    return retained;
   }
 
   private resetPresentationEvents(): void {
     this.visualEpoch++;
     this.recentAudio.length = 0;
     this.lastAudioId = 0;
+    this.suppressedRemoteCues.length = 0;
   }
 
   /** Answers the oldest request of this kind; the worker replies to requests in order. */
@@ -307,8 +333,13 @@ export class SimClient {
       this.remoteUpdateTimes.shift();
     }
     const first = this.map === null;
-    this.retainAudioEvents(snapshot);
-    const out = this.interpolator.push(snapshot, now);
+    const retainedAudio = this.retainAudioEvents(snapshot);
+    const out = this.interpolator.push(
+      retainedAudio === snapshot.audioEvents
+        ? snapshot
+        : { ...snapshot, audioEvents: retainedAudio },
+      now,
+    );
     this.interpolator.setFeedback(this.remoteFeedback);
     this.interpolator.setVisualEpoch(this.visualEpoch);
     this.latest = out;
@@ -316,6 +347,46 @@ export class SimClient {
     if (map) {
       this.map = map;
       this.onMap?.(map, first);
+    }
+  }
+
+  /**
+   * Publishes a local optimistic guest projection immediately (0 ms) without disturbing
+   * entity interpolation cadence, remote Hz metrics, or host audio event ordering.
+   */
+  applyOptimisticView(
+    snapshot: Snapshot | null,
+    map: MapMessage | null,
+    localCue?: 'build' | 'place' | 'demolish',
+  ): void {
+    if (!this.remoteInput) return;
+    const now = performance.now();
+    if (localCue) {
+      this.recentAudio = this.recentAudio.filter((cue) => now - cue.receivedAt < 850);
+      this.recentAudio.push({
+        event: { id: ++this.emittedAudioId, type: localCue },
+        receivedAt: now,
+      });
+      if (this.recentAudio.length > 32) this.recentAudio.splice(0, this.recentAudio.length - 32);
+      this.suppressedRemoteCues.push({ type: localCue, expiresAt: now + 2_000 });
+      if (this.suppressedRemoteCues.length > 64) {
+        this.suppressedRemoteCues.splice(0, this.suppressedRemoteCues.length - 64);
+      }
+    }
+    const audioEvents = this.recentAudio.map(({ event }) => event);
+    if (snapshot) {
+      const overlaid = this.interpolator.applyOverlay({ ...snapshot, audioEvents });
+      if (overlaid) {
+        this.interpolator.setFeedback(this.remoteFeedback);
+        this.interpolator.setVisualEpoch(this.visualEpoch);
+        this.latest = overlaid;
+      }
+    } else if (localCue && this.latest) {
+      this.latest.audioEvents = audioEvents;
+    }
+    if (map) {
+      this.map = map;
+      this.onMap?.(map, false);
     }
   }
 
@@ -413,6 +484,9 @@ export class SimClient {
 
   /** What each footpath placement would become if the run were laid now. */
   previewPaths(placements: PathPlacement[]): Promise<PathPiecePreview[]> {
+    if (this.remoteInput && this.map && this.latest) {
+      return Promise.resolve(previewPathsLocal(this.map, this.latest, placements));
+    }
     const id = this.nextPreviewId++;
     return new Promise((resolve) => {
       this.previews.set(id, resolve);
@@ -425,6 +499,9 @@ export class SimClient {
   }
   /** Whether a scenery placement would be accepted now, and why not if it would be refused. */
   previewScenery(spot: ScenerySpot): Promise<SceneryResult> {
+    if (this.remoteInput && this.map && this.latest) {
+      return Promise.resolve(previewSceneryLocal(this.map, this.latest, spot));
+    }
     const id = this.nextPreviewId++;
     return new Promise((resolve) => {
       this.sceneryPreviews.set(id, resolve);
@@ -437,6 +514,9 @@ export class SimClient {
   }
   /** Validates a scenery stroke in release order, with shared cash and available map elements. */
   previewSceneryBrush(brush: SceneryBrush): Promise<SceneryBrushPreview[]> {
+    if (this.remoteInput && this.map && this.latest) {
+      return Promise.resolve(previewSceneryBrushLocal(this.map, this.latest, brush));
+    }
     const id = this.nextPreviewId++;
     return new Promise((resolve) => {
       this.brushPreviews.set(id, resolve);

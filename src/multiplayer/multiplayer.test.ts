@@ -364,6 +364,7 @@ describe('worker-driven host sync and room-code signaling state machine', () => 
       enterRemote: vi.fn(),
       leaveRemote: vi.fn(),
       receiveRemoteView: vi.fn(),
+      applyOptimisticView: vi.fn(),
       receiveRemoteFeedback: vi.fn(),
       receiveRemotePreview: vi.fn(),
       commandFromPeer: vi.fn(),
@@ -487,6 +488,265 @@ describe('worker-driven host sync and room-code signaling state machine', () => 
     expect(binaryBatches).toBeGreaterThanOrEqual(8);
 
     room.leave();
+    nowSpy.mockRestore();
+  });
+
+  it('flushes host map deltas immediately on guest build commands with exact ackedRequestId and rolls back refusals', async () => {
+    // Paired DataChannels with controllable delivery queues to simulate real network latency.
+    class LinkedChannel {
+      readyState: RTCDataChannelState = 'open';
+      binaryType: BinaryType = 'arraybuffer';
+      bufferedAmount = 0;
+      bufferedAmountLowThreshold = 0;
+      onopen: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      onbufferedamountlow: (() => void) | null = null;
+      peer: LinkedChannel | null = null;
+      outbox: unknown[] = [];
+      constructor(public readonly label: string) {}
+      send(data: unknown): void {
+        this.outbox.push(data);
+      }
+      deliverAll(): number {
+        const batch = this.outbox.splice(0);
+        for (const msg of batch) {
+          this.peer?.onmessage?.({ data: msg });
+        }
+        return batch.length;
+      }
+      close(): void {
+        this.readyState = 'closed';
+      }
+    }
+
+    class LinkedPC {
+      connectionState: RTCPeerConnectionState = 'connected';
+      sctp = { maxMessageSize: 16 * 1024 };
+      onconnectionstatechange: (() => void) | null = null;
+      ondatachannel: ((event: { channel: LinkedChannel }) => void) | null = null;
+      channel: LinkedChannel | null = null;
+      createDataChannel(label: string): LinkedChannel {
+        this.channel = new LinkedChannel(label);
+        return this.channel;
+      }
+      async setRemoteDescription(): Promise<void> {}
+      close(): void {
+        this.connectionState = 'closed';
+      }
+    }
+
+    const hostSim = new Simulation({ seed: 11, width: 16, height: 16 });
+    hostSim.world.map.fillFlat(4);
+    hostSim.world.map.ownership.fill(OWNED);
+    hostSim.world.map.waterLevel.fill(0);
+    hostSim.world.economy.cash = 10_000;
+    const hostSnap = createSnapshot({ guests: 0, staff: 0, vehicles: 0, litter: 0, mapTiles: 256 });
+    let hostRev = 0;
+    const publishHost = () => {
+      writeSnapshot(hostSim.world, hostSnap);
+      hostSnap.revision = ++hostRev;
+      hostSimClient.map = {
+        type: 'map',
+        ...extractMapData(hostSim.world.map),
+        entranceX: 0,
+        entranceY: 0,
+      };
+      hostSimClient.latest = hostSnap;
+      hostSimClient.onSnapshot?.(hostSnap);
+    };
+
+    const hostSimClient = {
+      map: null as MapMessage | null,
+      latest: null as typeof hostSnap | null,
+      isRemote: false,
+      remoteUpdateHz: 0,
+      onSnapshot: null as ((s: typeof hostSnap) => void) | null,
+      setSharedPark: vi.fn(),
+      enterRemote: vi.fn(),
+      leaveRemote: vi.fn(),
+      receiveRemoteView: vi.fn(),
+      applyOptimisticView: vi.fn(),
+      receiveRemoteFeedback: vi.fn(),
+      receiveRemotePreview: vi.fn(),
+      commandFromPeer: (
+        command: Parameters<Simulation['enqueue']>[0],
+        reply: (fb: unknown) => void,
+      ) => {
+        hostSim.enqueue(command, reply);
+        hostSim.applyPendingCommands();
+        publishHost();
+      },
+      previewFromPeer: vi.fn(),
+    } as unknown as SimClient;
+
+    let guestInputHandler:
+      ((msg: { type: 'command'; command: Parameters<Simulation['enqueue']>[0] }) => void) | null =
+      null;
+    const guestAppliedMaps: MapMessage[] = [];
+    const guestOptimisticAudio: string[] = [];
+    const guestFeedbacks: Array<{ code: number; command: string }> = [];
+    const guestSimClient = {
+      map: null as MapMessage | null,
+      latest: null as typeof hostSnap | null,
+      isRemote: false,
+      remoteUpdateHz: 0,
+      onSnapshot: null,
+      setSharedPark: vi.fn(),
+      enterRemote: (handler: typeof guestInputHandler) => {
+        guestInputHandler = handler;
+        (guestSimClient as unknown as { isRemote: boolean }).isRemote = true;
+      },
+      leaveRemote: vi.fn(),
+      receiveRemoteView: (s: typeof hostSnap, m: MapMessage | null) => {
+        guestSimClient.latest = s;
+        if (m) {
+          guestSimClient.map = m;
+          guestAppliedMaps.push(m);
+        }
+      },
+      applyOptimisticView: (s: typeof hostSnap | null, m: MapMessage | null, cue?: string) => {
+        if (s) guestSimClient.latest = s;
+        if (m) {
+          guestSimClient.map = m;
+          guestAppliedMaps.push(m);
+        }
+        if (cue) guestOptimisticAudio.push(cue);
+      },
+      receiveRemoteFeedback: (fb: { code: number }, cmd: string) => {
+        guestFeedbacks.push({ code: fb.code, command: cmd });
+      },
+      receiveRemotePreview: vi.fn(),
+      commandFromPeer: vi.fn(),
+      previewFromPeer: vi.fn(),
+    } as unknown as SimClient;
+
+    const bus = new Map<string, (env: SignalEnvelope) => void>();
+    const createSignaling = (opts: SignalingOptions): RoomSignalingLike => {
+      bus.set(`${opts.room}:${opts.localId}`, opts.onEnvelope);
+      return {
+        status: () => ({ onlineRelays: 1, totalRelays: 1, localReady: true }),
+        send(to, payload) {
+          const env: SignalEnvelope = {
+            v: 1,
+            id: crypto.randomUUID(),
+            room: opts.room,
+            from: opts.localId,
+            to,
+            ts: Date.now(),
+            payload,
+          };
+          bus.get(`${opts.room}:${to}`)?.(env);
+          return env;
+        },
+        close() {
+          bus.delete(`${opts.room}:${opts.localId}`);
+        },
+      };
+    };
+
+    let hostPc!: LinkedPC;
+    let guestPc!: LinkedPC;
+    const hostRoom = new MultiplayerRoom({
+      sim: hostSimClient,
+      game: () => ({ name: 'Live Park', paused: false }),
+      enter: () => undefined,
+      exit: () => undefined,
+      statusChanged: () => undefined,
+      setGuestPause: () => undefined,
+      notify: () => undefined,
+      createSignaling,
+      createConnection: () => {
+        hostPc = new LinkedPC();
+        return hostPc as unknown as RTCPeerConnection;
+      },
+      gatherSdp: async (_pc, type) =>
+        `v=0\r\na=candidate:1 1 udp 1 127.0.0.1 9999 typ host\r\n(${type})`,
+    });
+    const guestRoom = new MultiplayerRoom({
+      sim: guestSimClient,
+      game: () => null,
+      enter: () => undefined,
+      exit: () => undefined,
+      statusChanged: () => undefined,
+      setGuestPause: () => undefined,
+      notify: () => undefined,
+      createSignaling,
+      createConnection: () => {
+        guestPc = new LinkedPC();
+        return guestPc as unknown as RTCPeerConnection;
+      },
+      gatherSdp: async (_pc, type) =>
+        `v=0\r\na=candidate:1 1 udp 1 127.0.0.1 8888 typ host\r\n(${type})`,
+    });
+
+    const nowSpy = vi.spyOn(performance, 'now');
+    let now = 2_000;
+    nowSpy.mockImplementation(() => now);
+
+    publishHost();
+    hostRoom.host();
+    const joinPromise = guestRoom.joinRoom(hostRoom.roomCode!);
+    await new Promise((r) => setTimeout(r, 10));
+    await joinPromise;
+
+    // Wire paired DataChannels and open baseline sync.
+    const hostCh = hostPc.channel!;
+    const guestCh = new LinkedChannel(hostCh.label);
+    hostCh.peer = guestCh;
+    guestCh.peer = hostCh;
+    guestPc.ondatachannel?.({ channel: guestCh });
+    hostCh.onopen?.();
+    guestCh.onopen?.();
+    await new Promise((r) => setTimeout(r, 20));
+    hostCh.deliverAll();
+    await new Promise((r) => setTimeout(r, 20));
+    guestCh.deliverAll(); // 'ready' reaches host -> peer becomes Connected!
+    expect(guestInputHandler).not.toBeNull();
+    expect(guestSimClient.map?.pathCount).toBe(0);
+
+    // 1. Guest places a path while packets are held in transit (simulating 300 ms latency!).
+    //    Path MUST appear on Guest at 0 ms BEFORE host receives anything!
+    guestInputHandler!({ type: 'command', command: { type: 'placePath', x: 6, y: 6 } });
+    expect(guestSimClient.map?.pathCount).toBe(1);
+    expect(guestOptimisticAudio).toEqual(['build']);
+    expect(guestRoom.pendingOptimisticCount).toBe(1);
+    expect(hostSim.world.map.isWalkable(hostSim.world.map.index(6, 6))).toBe(false);
+
+    // 2. Advance clock by ONLY 5 ms (well below BASE_VIEW_MS = 55 ms!) and deliver guest command to host.
+    //    Host MUST flush the map delta IMMEDIATELY without waiting for BASE_VIEW_MS!
+    now += 5;
+    guestCh.deliverAll();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(hostSim.world.map.isWalkable(hostSim.world.map.index(6, 6))).toBe(true);
+    const flushedFrames = hostCh.outbox.filter((m) => m instanceof ArrayBuffer);
+    expect(flushedFrames.length).toBeGreaterThan(0);
+
+    // Deliver host reply + flushed ViewUpdate back to guest -> reconciles to 0 pending optimistic with 1 path!
+    hostCh.deliverAll();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(guestRoom.pendingOptimisticCount).toBe(0);
+    expect(guestSimClient.map?.pathCount).toBe(1);
+
+    // 3. Out-of-cash refusal rollback test: host quietly drains cash to 0, guest places a path (0 ms optimistic!),
+    //    host refuses -> guest immediately rolls back to 1 path and receives refusal feedback!
+    hostSim.world.economy.cash = 0;
+    guestInputHandler!({ type: 'command', command: { type: 'placePath', x: 7, y: 6 } });
+    expect(guestSimClient.map?.pathCount).toBe(2);
+    expect(guestRoom.pendingOptimisticCount).toBe(1);
+
+    now += 5;
+    guestCh.deliverAll();
+    await new Promise((r) => setTimeout(r, 25));
+    hostCh.deliverAll();
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(guestRoom.pendingOptimisticCount).toBe(0);
+    expect(guestSimClient.map?.pathCount).toBe(1);
+    expect(guestFeedbacks.some((f) => f.command === 'placePath' && f.code !== 0)).toBe(true);
+
+    hostRoom.leave();
+    guestRoom.leave();
     nowSpy.mockRestore();
   });
 });
