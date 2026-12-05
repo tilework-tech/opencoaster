@@ -50,7 +50,7 @@ function vehicleDisplay(sim: ReturnType<typeof flatOwnedSim>) {
     ['flat', PieceMode.Normal],
   ] as const;
   types.forEach((type, index) => {
-    const x = 25 + index;
+    const x = 25;
     const y = 28 + index * 2;
     const id = createCoaster(sim, type, x, y);
     const start = { x, y, z: z / TRACK_Z_STEP, dir: 0 };
@@ -77,7 +77,7 @@ function vehicleDisplay(sim: ReturnType<typeof flatOwnedSim>) {
       add(1.84, 3, true);
     }
   });
-  return { focus: { x: centre(28), y: centre(31), z }, rows };
+  return { focus: { x: centre(27), y: centre(31), z }, rows };
 }
 
 /** A running wooden train and a promenade with a mix of stocked guests and uniformed staff. */
