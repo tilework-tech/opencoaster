@@ -13,16 +13,14 @@ import { PieceMode } from '../sim/track/track-types';
 import { rotateTile } from '../sim/track/construction';
 import { Simulation } from '../sim/core/simulation';
 import { DEFAULT_MAP_SIZE, TICK_RATE } from '../sim/core/constants';
-import { OWNED } from '../sim/map/tile-map';
 import { FeedbackDomain } from '../sim/core/feedback';
-import { addSpawnAtCorner } from '../sim/integration/fixtures';
 import { MEGA_COASTER_DESIGNS } from './mega-coasters';
 import { findRideTrain, maxTrainsForRide, rideTrainSlots } from '../sim/vehicles/ride-trains';
 import { VehicleState } from '../sim/vehicles/vehicle-store';
 import { BUILTIN_DESIGNS, BUILTIN_RATINGS, FLAGSHIP_DESIGNS } from './builtin';
 import { designCost, designRefusal, designSiteProblem, planDesign } from './planner';
 import type { TrackDesign } from './format';
-import { placeBuiltInDesign } from './design-fixtures';
+import { flatLargeDesignPark, placeBuiltInDesign } from './design-fixtures';
 
 const CENTRE = 24;
 const MAX_STARTER_RATING = 1500;
@@ -44,18 +42,7 @@ const MEGA_COASTER_SIGNATURES: Readonly<
 };
 
 function designPark(design: TrackDesign): Simulation {
-  if (MEGA_COASTER_TRAINS[design.name] === undefined) return flatOwnedSim();
-  // Use the entire owned Sandbox width so the production placement commands must
-  // fit the design, its stations and a connecting path through every rotation.
-  const size = DEFAULT_MAP_SIZE / 2;
-  const sim = new Simulation({ seed: 1, width: size, height: size, maxGuests: 100 });
-  const { world } = sim;
-  world.map.waterLevel.fill(0);
-  world.map.fillFlat(GROUND);
-  world.map.ownership.fill(OWNED);
-  world.economy.cash = 5_000_000;
-  addSpawnAtCorner(world);
-  return sim;
+  return MEGA_COASTER_TRAINS[design.name] === undefined ? flatOwnedSim() : flatLargeDesignPark();
 }
 
 function rideState(sim: Simulation, rideId: number) {
