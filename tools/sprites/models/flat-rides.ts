@@ -15,6 +15,7 @@ import {
 } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
+import { oval } from './facilities/common';
 
 /**
  * Flat-ride models at their real footprint size, in physical tile units (one tile is 1 x 1; a
@@ -41,6 +42,10 @@ const GLASS = mat('glass');
 const STONE = mat('stone');
 const BRICK = mat('brick');
 const PAVING = mat('paving');
+const GOLD = material(ramp('yellow'), { finish: 'metal' });
+const IVORY = material(ramp('white'), { finish: 'paint' });
+const NAVY = material(ramp('blue'), { finish: 'metal' });
+const LAMP = material(ramp('yellow'), { fixedLevel: 4 });
 
 const TAU = Math.PI * 2;
 
@@ -90,14 +95,24 @@ const MGR_CANOPY_RADIUS = 0.96;
 
 function horse(x: number, y: number, z: number, heading: number, coat: Material): Mesh {
   const parts: Mesh = [
-    ...box([-0.17, -0.06, 0.08], [0.15, 0.06, 0.22], coat),
-    ...box([0.11, -0.05, 0.18], [0.26, 0.05, 0.38], coat),
-    ...box([0.22, -0.04, 0.3], [0.33, 0.04, 0.36], coat),
-    ...box([-0.2, -0.04, 0.2], [-0.16, 0.04, 0.3], WOOD),
-    ...box([-0.16, -0.05, 0], [-0.1, 0.05, 0.1], WOOD),
-    ...box([0.06, -0.05, 0], [0.12, 0.05, 0.1], WOOD),
-    ...box([0.0, -0.065, 0.22], [0.1, 0.065, 0.26], RED),
+    ...beam([-0.15, 0, 0.153], [0.15, 0, 0.185], 0.15, coat, 0.13),
+    ...beam([0.091, 0, 0.179], [0.212, 0, 0.348], 0.1, coat),
+    ...beam([0.177, 0, 0.322], [0.319, 0, 0.299], 0.09, coat),
+    ...beam([0.086, 0, 0.207], [0.167, 0, 0.361], 0.059, WOOD),
+    ...beam([-0.174, 0, 0.19], [-0.25, 0, 0.108], 0.044, WOOD),
+    ...beam([0.262, -0.057, 0.321], [0.262, 0.057, 0.321], 0.029, GOLD),
+    ...box([-0.071, -0.087, 0.17], [0.073, 0.087, 0.224], NAVY),
+    ...box([-0.073, -0.086, 0.224], [0.076, 0.086, 0.25], GOLD),
   ];
+  for (const side of [-1, 1]) {
+    const y = side * 0.046;
+    parts.push(
+      ...beam([0.208, y, 0.337], [0.192, y, 0.39], 0.03, coat),
+      ...beam([-0.12, y, 0.142], [-0.19, y, 0.031], 0.048, coat),
+      ...beam([0.108, y, 0.133], [side === 1 ? 0.19 : 0.104, y, 0.018], 0.048, coat),
+      ...box([0.22, y - 0.014, 0.326], [0.245, y + 0.014, 0.353], WOOD),
+    );
+  }
   return translateMesh(rotateZ(parts, heading), x, y, z);
 }
 
@@ -142,11 +157,11 @@ export function merryGoRound(frame: number): Mesh {
   ];
   rings.forEach(({ count, radius }, ring) => {
     for (let i = 0; i < count; i++) {
-      const angle = (i / count) * TAU + turn * (ring === 0 ? 1 : 1);
+      const angle = (i / count) * TAU + turn;
       const cx = Math.cos(angle) * radius;
       const cy = Math.sin(angle) * radius;
       const bob = 0.1 + 0.1 * (1 + Math.sin(i * 1.9 + Math.max(frame, 0) * 0.8 + ring)) * 0.5;
-      mesh.push(...post(cx, cy, MGR_DECK, MGR_CANOPY_Z, 0.022, YELLOW));
+      mesh.push(...post(cx, cy, MGR_DECK, MGR_CANOPY_Z, 0.027, GOLD));
       mesh.push(
         ...horse(
           cx,
@@ -158,62 +173,47 @@ export function merryGoRound(frame: number): Mesh {
       );
     }
   });
+  const lip = MGR_CANOPY_RADIUS + 0.095;
   mesh.push(
-    ...stripedCone(
-      0,
-      0,
-      MGR_CANOPY_Z - 0.15,
-      MGR_CANOPY_Z,
-      MGR_CANOPY_RADIUS,
-      MGR_CANOPY_RADIUS,
-      12,
-      YELLOW,
-      WHITE,
-    ),
+    ...stripedCone(0, 0, MGR_CANOPY_Z, MGR_CANOPY_Z + 0.075, lip, lip, 24, NAVY, NAVY),
+    ...stripedCone(0, 0, MGR_CANOPY_Z + 0.075, MGR_CANOPY_Z + 0.2, lip, 0.67, 24, RED, IVORY),
+    ...stripedCone(0, 0, MGR_CANOPY_Z + 0.2, MGR_CANOPY_Z + 0.38, 0.67, 0.066, 24, RED, IVORY),
+    ...cylinder(0, 0, MGR_CANOPY_Z + 0.36, MGR_CANOPY_Z + 0.42, 0.1, 0.065, 12, GOLD),
+    ...oval([0, 0, MGR_CANOPY_Z + 0.453], 0.059, 0.046, GOLD),
   );
-  mesh.push(
-    ...stripedCone(
-      0,
-      0,
-      MGR_CANOPY_Z,
-      MGR_CANOPY_Z + 0.06,
-      MGR_CANOPY_RADIUS + 0.04,
-      MGR_CANOPY_RADIUS + 0.04,
-      12,
-      WOOD,
-      WOOD,
-    ),
-  );
-  mesh.push(
-    ...stripedCone(
-      0,
-      0,
-      MGR_CANOPY_Z + 0.06,
-      MGR_CANOPY_Z + 0.38,
-      MGR_CANOPY_RADIUS + 0.04,
-      0.07,
-      12,
-      RED,
-      WHITE,
-    ),
-  );
-  mesh.push(...cylinder(0, 0, MGR_CANOPY_Z + 0.38, MGR_CANOPY_Z + 0.49, 0.05, 0.015, 6, YELLOW));
   for (let i = 0; i < 12; i++) {
-    const a = ((i + 0.5) / 12) * TAU;
+    const a = (i / 12) * TAU;
+    const rim = (t: number, z: number, radius = lip): Vec3 => [
+      Math.cos(a + (t / 24) * TAU) * radius,
+      Math.sin(a + (t / 24) * TAU) * radius,
+      z,
+    ];
     mesh.push(
-      ...box(
+      ...polygon(
         [
-          Math.cos(a) * (MGR_CANOPY_RADIUS + 0.03) - 0.03,
-          Math.sin(a) * (MGR_CANOPY_RADIUS + 0.03) - 0.03,
-          MGR_CANOPY_Z - 0.1,
+          rim(-1, 0.9),
+          rim(1, 0.9),
+          rim(0.85, 0.798),
+          rim(0.45, 0.734),
+          rim(-0.45, 0.734),
+          rim(-0.85, 0.798),
         ],
-        [
-          Math.cos(a) * (MGR_CANOPY_RADIUS + 0.03) + 0.03,
-          Math.sin(a) * (MGR_CANOPY_RADIUS + 0.03) + 0.03,
-          MGR_CANOPY_Z - 0.04,
-        ],
-        WHITE,
+        GOLD,
       ),
+      ...polygon(
+        [
+          rim(-0.78, 0.88, lip + 0.006),
+          rim(0.78, 0.88, lip + 0.006),
+          rim(0.53, 0.786, lip + 0.006),
+          rim(-0.53, 0.786, lip + 0.006),
+        ],
+        RED,
+      ),
+      ...beam(rim(-1, 0.91), rim(1, 0.91), 0.042, GOLD),
+      ...oval(rim(0, 0.815, lip + 0.036), 0.046, 0.04, LAMP),
+      ...beam(rim(-1, 0.92), rim(-1, 1.04, 0.67), 0.028, GOLD),
+      ...beam(rim(-1, 1.04, 0.67), rim(-1, 1.215, 0.078), 0.026, GOLD),
+      ...beam(rim(-1, 0.093, 1.407), rim(1, 0.093, 1.407), 0.03, GOLD),
     );
   }
   return mesh;
@@ -295,15 +295,41 @@ function shipHull(): Mesh {
   for (let i = 0; i < stations; i++) {
     const a = section((i / stations) * 2 - 1);
     const b = section(((i + 1) / stations) * 2 - 1);
-    mesh.push(...loft(a, b, i % 2 === 0 ? RED : mat('brick')));
+    mesh.push(...loft(a, b, i % 2 === 0 ? WOOD : TIMBER));
+    for (const [upper, lower, side] of [
+      [0, 1, -1],
+      [3, 2, 1],
+    ] as const) {
+      const gunwale = ([x, y, z]: Vec3): Vec3 => [x - side * 0.029, y, z + 0.015];
+      const stripe = (ring: Vec3[], t: number): Vec3 => {
+        const [x, y, z] = ring[upper];
+        const [insideX, , bottomZ] = ring[lower];
+        return [x + (insideX - x) * t + side * 0.004, y, z + (bottomZ - z) * t];
+      };
+      mesh.push(
+        ...beam(gunwale(a[upper]), gunwale(b[upper]), 0.055, GOLD),
+        ...quad([stripe(a, 0.22), stripe(b, 0.22), stripe(b, 0.35), stripe(a, 0.35)], RED),
+      );
+    }
   }
   // deck, rails and prow ornaments
   mesh.push(...box([-0.3, -1.6, 0.1], [0.3, 1.6, 0.16], BLUE));
-  mesh.push(...box([-0.34, -1.62, 0.38], [-0.3, 1.62, 0.42], YELLOW));
-  mesh.push(...box([0.3, -1.62, 0.38], [0.34, 1.62, 0.42], YELLOW));
+  mesh.push(
+    ...beam([0, 0, 0.16], [0, 0, 1.23], 0.064, TIMBER),
+    ...beam([0, -1.46, 0.66], [0, 0, 1.18], 0.026, IVORY),
+    ...beam([0, 1.46, 0.66], [0, 0, 1.18], 0.026, IVORY),
+    ...polygon(
+      [
+        [0, 0, 1.23],
+        [0.31, 0.042, 1.17],
+        [0, 0, 1.05],
+      ],
+      RED,
+    ),
+  );
   for (const s of [-1, 1]) {
     mesh.push(...beam([0, s * 1.6, 0.5], [0, s * 1.78, 1.0], 0.1, YELLOW));
-    mesh.push(...box([-0.08, s * 1.76 - 0.06, 0.98], [0.08, s * 1.76 + 0.06, 1.12], WHITE));
+    mesh.push(...oval([0, s * 1.75, 1.045], 0.075, 0.08, GOLD));
   }
   for (let i = -4; i <= 4; i++)
     mesh.push(...box([-0.3, i * 0.38 - 0.03, 0.16], [0.3, i * 0.38 + 0.03, 0.4], WHITE));
@@ -346,8 +372,17 @@ export function swingingShip(frame: number): Mesh {
   const mesh: Mesh = [];
   mesh.push(...box([-0.48, -2.4, 0], [0.48, 2.4, 0.07], STONE));
   for (const x of [-0.44, 0.44]) {
-    mesh.push(...beam([x, -1.45, 0.07], [x, 0, SHIP_AXLE_Z], 0.07, WHITE));
-    mesh.push(...beam([x, 1.45, 0.07], [x, 0, SHIP_AXLE_Z], 0.07, WHITE));
+    for (const side of [-1, 1]) {
+      const foot: Vec3 = [x, side * 1.45, 0.07];
+      const shoulder: Vec3 = [x, side * 0.92, 1.96];
+      const crown: Vec3 = [x, 0, SHIP_AXLE_Z];
+      mesh.push(
+        ...beam(foot, shoulder, 0.07, NAVY, 0.115),
+        ...beam(shoulder, crown, 0.07, NAVY, 0.115),
+        ...beam([x, side * 0.8, 0.13], shoulder, 0.049, IVORY),
+        ...beam([x, 0, 1.96], shoulder, 0.052, STEEL),
+      );
+    }
     mesh.push(...box([x - 0.06, -1.58, 0.07], [x + 0.06, -1.32, 0.2], STEEL));
     mesh.push(...box([x - 0.06, 1.32, 0.07], [x + 0.06, 1.58, 0.2], STEEL));
   }
@@ -390,7 +425,11 @@ export function ferrisWheel(frame: number): Mesh {
   for (const x of [-0.36, 0.36]) {
     mesh.push(...beam([x, -1.25, 0.07], [x, 0, WHEEL_HUB_Z], 0.14, WHITE));
     mesh.push(...beam([x, 1.25, 0.07], [x, 0, WHEEL_HUB_Z], 0.14, WHITE));
-    mesh.push(...beam([x, -0.6, 0.9], [x, 0.6, 0.9], 0.07, STEEL));
+    mesh.push(...beam([x, -0.7, 0.9], [x, 0.7, 0.9], 0.08, NAVY));
+    mesh.push(
+      ...beam([x, -1.03, 0.38], [x, 0.7, 0.9], 0.05, NAVY),
+      ...beam([x, 1.03, 0.38], [x, -0.7, 0.9], 0.05, NAVY),
+    );
     mesh.push(...box([x - 0.1, -1.4, 0.07], [x + 0.1, -1.1, 0.14], STEEL));
     mesh.push(...box([x - 0.1, 1.1, 0.07], [x + 0.1, 1.4, 0.14], STEEL));
   }
@@ -405,24 +444,31 @@ export function ferrisWheel(frame: number): Mesh {
   for (let i = 0; i < segments; i++) {
     const a0 = rotation + (i / segments) * TAU;
     const a1 = rotation + ((i + 1) / segments) * TAU;
-    for (const x of [-0.2, 0.2]) mesh.push(...beam(rim(a0, x), rim(a1, x), 0.07, WHITE));
+    for (const x of [-0.2, 0.2]) mesh.push(...beam(rim(a0, x), rim(a1, x), 0.07, IVORY));
+    mesh.push(...beam(rim(a0, -0.2), rim(a1, 0.2), 0.038, NAVY));
   }
   for (let i = 0; i < WHEEL_SPOKES; i++) {
     const a = rotation + (i / WHEEL_SPOKES) * TAU;
-    for (const x of [-0.2, 0.2]) mesh.push(...beam([x, 0, WHEEL_HUB_Z], rim(a, x), 0.05, STEEL));
-    const p = rim(a, 0);
-    mesh.push(...beam([-0.2, p[1], p[2]], [0.2, p[1], p[2]], 0.05, STEEL));
-    const g = mat('white');
+    for (const x of [-0.2, 0.2]) {
+      mesh.push(...beam([x, 0, WHEEL_HUB_Z], rim(a, x), 0.055, NAVY));
+      const link: Vec3 = [x, Math.cos(a + 0.32) * 0.66, WHEEL_HUB_Z + Math.sin(a + 0.32) * 0.66];
+      mesh.push(...beam(link, rim(a, x), 0.04, GOLD));
+    }
+    const [, y, z] = rim(a, 0);
+    const color = cabins[i % cabins.length];
     mesh.push(
-      ...box(
-        [-0.19, p[1] - 0.15, p[2] - 0.34],
-        [0.19, p[1] + 0.15, p[2] - 0.1],
-        cabins[i % cabins.length],
-      ),
+      ...beam([-0.2, y, z], [0.2, y, z], 0.064, GOLD),
+      ...beam([0, y, z], [0, y, z - 0.085], 0.05, NAVY),
+      ...box([-0.16, y - 0.125, z - 0.34], [0.16, y + 0.125, z - 0.29], GOLD),
+      ...box([-0.195, y - 0.16, z - 0.29], [0.195, y + 0.16, z - 0.22], color),
+      ...box([-0.21, y - 0.175, z - 0.113], [0.21, y + 0.175, z - 0.072], color),
+      ...box([-0.153, y - 0.125, z - 0.072], [0.153, y + 0.125, z - 0.045], IVORY),
     );
-    mesh.push(...box([-0.22, p[1] - 0.17, p[2] - 0.1], [0.22, p[1] + 0.17, p[2] - 0.05], g));
-    mesh.push(...box([-0.15, p[1] - 0.11, p[2] - 0.3], [0.15, p[1] + 0.11, p[2] - 0.2], GLASS));
+    for (const x of [-0.166, 0.166])
+      for (const edge of [-0.137, 0.137])
+        mesh.push(...beam([x, y + edge, z - 0.25], [x * 0.89, y + edge, z - 0.105], 0.033, GOLD));
   }
+  mesh.push(...beam([-0.44, 0, WHEEL_HUB_Z], [0.44, 0, WHEEL_HUB_Z], 0.2, RED));
   return mesh;
 }
 
@@ -447,7 +493,9 @@ const TWIST_ARM = 0.78;
 function twistCar(cx: number, cy: number, z: number, colour: Material, spin: number): Mesh {
   const car: Mesh = [
     ...cylinder(cx, cy, z, z + 0.24, 0.25, 0.25, 10, colour, { capBottom: true }),
-    ...cylinder(cx, cy, z + 0.24, z + 0.29, 0.27, 0.27, 10, WHITE),
+    ...cylinder(cx, cy, z + 0.22, z + 0.27, 0.255, 0.267, 10, GOLD),
+    ...cylinder(cx, cy, z + 0.011, z + 0.064, 0.249, 0.258, 10, NAVY),
+    ...beam([cx + 0.157, cy - 0.14, z + 0.24], [cx + 0.157, cy + 0.14, z + 0.24], 0.043, IVORY),
     ...orientedBox(cx - 0.15, cy, z + 0.29, 0.06, 0.34, 0.22, 0, BLUE),
     ...cylinder(cx, cy, z + 0.12, z + 0.24, 0.18, 0.18, 8, GLASS),
   ];
@@ -470,6 +518,8 @@ export function twist(frame: number): Mesh {
     const ax = Math.cos(a) * TWIST_ARM;
     const ay = Math.sin(a) * TWIST_ARM;
     mesh.push(...beam([0, 0, 0.55], [ax, ay, 0.5], 0.16, STEEL));
+    mesh.push(...beam([0, 0, 0.44], [ax, ay, 0.393], 0.064, GOLD));
+    mesh.push(...beam([ax * 0.22, ay * 0.22, 0.47], [ax * 0.75, ay * 0.75, 0.535], 0.045, RED));
     mesh.push(...post(ax, ay, 0.1, 0.5, 0.08, STEEL));
     mesh.push(...cylinder(ax, ay, 0.5, 0.56, 0.6, 0.6, 12, ORANGE, { capBottom: true }));
     const spin = -f * (Math.PI / 5) + a;
@@ -559,6 +609,20 @@ export function hauntedHouse(frame: number): Mesh {
       wall,
     ),
   );
+  for (const y of [-1.1, 1.16]) {
+    mesh.push(
+      ...beam([-1.42, y, eave], [-0.3, y, ridge], 0.062, TIMBER),
+      ...beam([0.82, y, eave], [-0.3, y, ridge], 0.062, TIMBER),
+      ...beam([-1.28, y, eave], [0.7, y, eave], 0.049, TIMBER),
+    );
+  }
+  for (let i = 0; i < 7; i++) {
+    const y = -0.94 + i * 0.32;
+    mesh.push(
+      ...beam([-1.38, y, eave - 0.024], [-0.3, y, ridge + 0.025], 0.037, NAVY),
+      ...beam([0.78, y, eave - 0.024], [-0.3, y, ridge + 0.025], 0.037, NAVY),
+    );
+  }
   // porch and door
   mesh.push(...box([-0.4, 1.05, 0.06], [0.1, 1.4, 0.55], STONE));
   mesh.push(...box([-0.46, 1.0, 0.55], [0.16, 1.46, 0.62], roof));
@@ -578,6 +642,16 @@ export function hauntedHouse(frame: number): Mesh {
   ] as const) {
     const on = (flicker + Math.round((x + 2) * 3 + z * 5)) % 3 !== 0;
     mesh.push(...box([x - 0.08, 1.05, z - 0.1], [x + 0.08, 1.075, z + 0.1], lit(on)));
+    for (const side of [-1, 1])
+      mesh.push(
+        ...beam(
+          [x + side * 0.098, 1.079, z - 0.109],
+          [x + side * 0.113, 1.095, z + 0.111],
+          0.042,
+          TIMBER,
+        ),
+      );
+    mesh.push(...beam([x - 0.08, 1.081, z], [x + 0.08, 1.081, z], 0.024, WOOD));
   }
   mesh.push(...box([-0.38, 1.05, 1.15], [-0.22, 1.08, 1.4], lit(flicker % 2 === 0)));
   for (const y of [-0.6, 0, 0.6]) {
@@ -604,7 +678,14 @@ export function hauntedHouse(frame: number): Mesh {
   mesh.push(...box([0.7, -0.57, 1.1], [1.22, -0.54, 1.55], lit(flicker % 3 !== 0)));
   mesh.push(...box([0.52, -0.9, 1.1], [0.55, -0.55 - 0.05, 1.55], lit((flicker + 1) % 2 === 0)));
   // chimney, fence posts
-  mesh.push(...box([0.0, -0.65, 1.2], [0.25, -0.4, 2.15], BRICK));
+  mesh.push(
+    ...mapMesh(box([0, -0.65, 1.2], [0.25, -0.4, 2.15], BRICK), ([x, y, z]) => [
+      x + (z - 1.2) * 0.13,
+      y,
+      z,
+    ]),
+  );
+  mesh.push(...box([0.073, -0.677, 2.09], [0.408, -0.368, 2.15], STONE));
   for (let i = 0; i < 9; i++) {
     const x = -1.4 + i * 0.35;
     mesh.push(...box([x - 0.025, 1.38, 0.06], [x + 0.025, 1.42, 0.4 + (i % 2) * 0.08], STEEL));
@@ -646,7 +727,11 @@ export function topSpin(frame: number): Mesh {
   for (const y of [-1.02, 1.02]) {
     mesh.push(...beam([-0.55, y, 0.1], [0, y, TOPSPIN_AXLE_Z], 0.17, RED));
     mesh.push(...beam([0.55, y, 0.1], [0, y, TOPSPIN_AXLE_Z], 0.17, RED));
-    mesh.push(...beam([-0.4, y, 0.7], [0.4, y, 0.7], 0.08, STEEL));
+    mesh.push(
+      ...beam([-0.4, y, 0.7], [0.4, y, 0.7], 0.08, STEEL),
+      ...beam([-0.46, y, 0.28], [0.29, y, 0.96], 0.061, GOLD),
+      ...beam([0.46, y, 0.28], [-0.29, y, 0.96], 0.061, GOLD),
+    );
     mesh.push(...box([-0.7, y - 0.14, 0.1], [-0.4, y + 0.14, 0.2], STEEL));
     mesh.push(...box([0.4, y - 0.14, 0.1], [0.7, y + 0.14, 0.2], STEEL));
   }
@@ -660,6 +745,16 @@ export function topSpin(frame: number): Mesh {
     [1, ORANGE],
   ] as const) {
     const x = side * TOPSPIN_ARM;
+    for (let seat = 0; seat < 4; seat++) {
+      const y = -0.53 + seat * 0.34;
+      arm.push(
+        ...box(
+          [x - 0.19, y - 0.072, TOPSPIN_AXLE_Z + 0.12],
+          [x + 0.19, y + 0.072, TOPSPIN_AXLE_Z + 0.173],
+          GOLD,
+        ),
+      );
+    }
     arm.push(
       ...box(
         [x - 0.24, -0.75, TOPSPIN_AXLE_Z - 0.16],
@@ -777,6 +872,17 @@ export function spiralSlide(): Mesh {
       );
     }
   }
+  const [entryX, entryY] = slidePoint(0);
+  mesh.push(
+    ...post(entryX * 0.66, entryY * 0.66, SLIDE_TOP - 0.08, SLIDE_TOP + 0.29, 0.035, STEEL),
+    ...post(entryX * 1.32, entryY * 1.32, SLIDE_TOP - 0.08, SLIDE_TOP + 0.29, 0.035, STEEL),
+    ...beam(
+      [entryX * 0.66, entryY * 0.66, SLIDE_TOP + 0.29],
+      [entryX * 1.32, entryY * 1.32, SLIDE_TOP + 0.29],
+      0.057,
+      GOLD,
+    ),
+  );
   const [x, y, z] = slidePoint(1);
   mesh.push(
     ...orientedBox(x, y, 0.075, 0.42, 0.34, z - 0.075, Math.atan2(y, x) + Math.PI / 2, SLIDE_TRIM),
@@ -834,17 +940,36 @@ export function enterprise(frame: number): Mesh {
   for (let i = 0; i < ENTERPRISE_CARS; i++) {
     const a = spin + (i / ENTERPRISE_CARS) * TAU;
     const p = enterpriseRim(a);
-    mesh.push(...beam(hub, p, 0.05, STEEL));
+    mesh.push(...beam(hub, p, 0.061, NAVY));
+    const next = enterpriseRim(a + TAU / ENTERPRISE_CARS);
+    const inner: Vec3 = [
+      p[0] * 0.57,
+      p[1] * 0.57,
+      ENTERPRISE_HUB_Z + (p[2] - ENTERPRISE_HUB_Z) * 0.57,
+    ];
+    mesh.push(...beam(inner, next, 0.042, GOLD));
     mesh.push(
-      ...box(
-        [p[0] - 0.19, p[1] - 0.19, p[2] - 0.12],
-        [p[0] + 0.19, p[1] + 0.19, p[2] + 0.14],
+      ...cylinder(
+        p[0],
+        p[1],
+        p[2] - 0.12,
+        p[2] - 0.025,
+        0.12,
+        0.21,
+        10,
         colours[i % colours.length],
       ),
-      ...box(
-        [p[0] - 0.21, p[1] - 0.21, p[2] + 0.14],
-        [p[0] + 0.21, p[1] + 0.21, p[2] + 0.19],
-        WHITE,
+      ...cylinder(p[0], p[1], p[2] - 0.025, p[2] + 0.025, 0.21, 0.21, 10, GOLD),
+      ...cylinder(p[0], p[1], p[2] + 0.025, p[2] + 0.14, 0.2, 0.155, 10, GLASS),
+      ...cylinder(
+        p[0],
+        p[1],
+        p[2] + 0.14,
+        p[2] + 0.19,
+        0.17,
+        0.101,
+        10,
+        colours[i % colours.length],
       ),
     );
   }
@@ -868,25 +993,33 @@ export const TOWER_CABIN_Z = [0.5, 0.9, 1.4, 2.0, 2.5, 2.2, 1.6, 1.0] as const;
 /** Observation Tower structure parts are generated once and repeated at runtime. */
 export function observationTowerBase(): Mesh {
   return [
-    ...cylinder(0, 0, 0, 0.43, 0.43, 0.43, 14, STONE, { capBottom: true }),
-    ...cylinder(0, 0, 0.07, 0.4, 0.2, 0.15, 12, WHITE),
+    ...cylinder(0, 0, 0, 0.075, 0.43, 0.43, 12, STONE, { capBottom: true }),
+    ...cylinder(0, 0, 0.075, 0.35, 0.36, 0.33, 12, BRICK),
+    ...cylinder(0, 0, 0.35, 0.43, 0.4, 0.3, 12, NAVY),
+    ...cylinder(0, 0, 0.39, 0.43, 0.28, 0.28, 12, GOLD),
+    ...box([-0.12, 0.27, 0.08], [0.12, 0.37, 0.307], WHITE),
+    ...box([-0.085, 0.37, 0.11], [0.085, 0.379, 0.275], GLASS),
   ];
 }
 
 /** A repeatable one-level tower shaft segment, authored in physical tile units. */
 export function observationTowerShaftSection(): Mesh {
   const top = 1 / (39.19 / 16);
-  const mesh: Mesh = [...cylinder(0, 0, 0, top, 0.11, 0.09, 12, WHITE)];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + Math.PI / 4;
+  const mesh: Mesh = [];
+  const corners = [
+    [-0.086, -0.086],
+    [0.086, -0.086],
+    [0.086, 0.086],
+    [-0.086, 0.086],
+  ] as const;
+  corners.forEach(([x, y], i) => {
+    const [nx, ny] = corners[(i + 1) % corners.length];
     mesh.push(
-      ...box(
-        [Math.cos(a) * 0.11 - 0.015, Math.sin(a) * 0.11 - 0.015, 0],
-        [Math.cos(a) * 0.11 + 0.015, Math.sin(a) * 0.11 + 0.015, top],
-        RED,
-      ),
+      ...beam([x, y, 0], [x, y, top], 0.041, RED),
+      ...beam([x, y, 0.026], [nx, ny, top - 0.026], 0.033, IVORY),
+      ...beam([x, y, top - 0.026], [nx, ny, 0.026], 0.028, NAVY),
     );
-  }
+  });
   return mesh;
 }
 
@@ -904,47 +1037,29 @@ export function observationTowerTop(): Mesh {
 /** Cabin at its own origin, including seated silhouettes so riders follow the moving cabin. */
 export function observationTowerCabin(): Mesh {
   const mesh: Mesh = [
-    ...cylinder(0, 0, 0, 0.05, 0.3, 0.3, 12, STEEL, { capBottom: true }),
-    ...cylinder(0, 0, 0.05, 0.3, 0.29, 0.29, 12, GLASS),
-    ...cylinder(0, 0, 0.3, 0.36, 0.31, 0.31, 12, YELLOW),
+    ...cylinder(0, 0, 0, 0.07, 0.29, 0.34, 12, NAVY, { capBottom: true }),
+    ...cylinder(0, 0, 0.07, 0.109, 0.34, 0.34, 12, GOLD),
+    ...cylinder(0, 0, 0.109, 0.288, 0.322, 0.322, 12, GLASS),
+    ...cylinder(0, 0, 0.288, 0.326, 0.35, 0.35, 12, GOLD),
+    ...cylinder(0, 0, 0.326, 0.36, 0.35, 0.25, 12, NAVY),
   ];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU;
-    const x = Math.cos(a) * 0.18;
-    const y = Math.sin(a) * 0.18;
-    mesh.push(
-      ...box([x - 0.035, y - 0.035, 0.07], [x + 0.035, y + 0.035, 0.22], i % 2 ? RED : BLUE),
-      ...cylinder(x, y, 0.22, 0.28, 0.03, 0.03, 6, STONE, { capBottom: true }),
-    );
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    const x = Math.cos(a) * 0.321;
+    const y = Math.sin(a) * 0.321;
+    mesh.push(...post(x, y, 0.106, 0.294, 0.018, WHITE));
   }
   return mesh;
 }
 
 /** Observation tower; the cabin climbs with `frame` 0..7, negative is the idle pose (at rest). */
 export function observationTower(frame: number): Mesh {
-  const mesh: Mesh = [];
   const cabinZ = frame < 0 ? 0.3 : TOWER_CABIN_Z[frame];
-  mesh.push(...cylinder(0, 0, 0, 0.07, 0.43, 0.43, 14, STONE, { capBottom: true }));
-  mesh.push(...cylinder(0, 0, 0.07, 0.4, 0.2, 0.15, 12, WHITE));
-  mesh.push(...cylinder(0, 0, 0.4, 3.45, 0.11, 0.09, 12, WHITE));
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + Math.PI / 4;
-    mesh.push(
-      ...box(
-        [Math.cos(a) * 0.11 - 0.015, Math.sin(a) * 0.11 - 0.015, 0.4],
-        [Math.cos(a) * 0.11 + 0.015, Math.sin(a) * 0.11 + 0.015, 3.4],
-        RED,
-      ),
-    );
-  }
-  mesh.push(...cylinder(0, 0, 3.4, 3.5, 0.34, 0.34, 12, STEEL, { capBottom: true }));
-  mesh.push(...cylinder(0, 0, 3.5, 3.78, 0.34, 0.34, 12, GLASS));
-  mesh.push(...cylinder(0, 0, 3.78, 3.86, 0.36, 0.36, 12, YELLOW));
-  mesh.push(...stripedCone(0, 0, 3.86, 4.15, 0.34, 0.02, 12, RED, WHITE));
-  mesh.push(...cylinder(0, 0, 4.15, 4.4, 0.02, 0.012, 4, STEEL));
-  mesh.push(...cylinder(0, 0, cabinZ, cabinZ + 0.05, 0.3, 0.3, 12, STEEL, { capBottom: true }));
-  mesh.push(...cylinder(0, 0, cabinZ + 0.05, cabinZ + 0.3, 0.29, 0.29, 12, GLASS));
-  mesh.push(...cylinder(0, 0, cabinZ + 0.3, cabinZ + 0.36, 0.31, 0.31, 12, YELLOW));
+  const section = observationTowerShaftSection();
+  const mesh = observationTowerBase();
+  for (let i = 0; i < 8; i++) mesh.push(...translateMesh(section, 0, 0, 0.23 + i / (39.19 / 16)));
+  mesh.push(...translateMesh(observationTowerTop(), 0, 0, 3.4));
+  mesh.push(...translateMesh(observationTowerCabin(), 0, 0, cabinZ));
   return mesh;
 }
 
