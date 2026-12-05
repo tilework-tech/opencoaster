@@ -17,6 +17,7 @@ import { rideTrainSlots } from '../vehicles/ride-trains';
 import {
   GROUND,
   SMALL_CIRCUIT,
+  WATER_CIRCUIT,
   STATION_X,
   STATION_Y,
   buildCircuit,
@@ -65,29 +66,12 @@ describe('coaster catalog', () => {
 });
 
 describe('tracked water rides', () => {
-  const waterCircuit: ReadonlyArray<readonly [string, PieceMode]> = [
-    ['station', PieceMode.Normal],
-    ['flatToUp25', 5 as PieceMode],
-    ['up25', 5 as PieceMode],
-    ['up25ToFlat', 5 as PieceMode],
-    ['smallRight', PieceMode.Normal],
-    ['flat', PieceMode.Normal],
-    ['smallRight', PieceMode.Normal],
-    ['waterSplashDrop', PieceMode.Normal],
-    ['down25', PieceMode.Normal],
-    ['down25ToFlat', PieceMode.Normal],
-    ['flat', PieceMode.Normal],
-    ['smallRight', PieceMode.Normal],
-    ['flat', PieceMode.Normal],
-    ['smallRight', PieceMode.Normal],
-  ];
-
   it.each([RideType.LogFlume, RideType.RiverRapids])(
     '%s tests its built circuit, measures it, and serves queued guests',
     (type) => {
       const sim = flatOwnedSim(42);
       const rideId = createCoaster(sim, type);
-      buildCircuit(sim, rideId, waterCircuit);
+      buildCircuit(sim, rideId, WATER_CIRCUIT);
       connectStation(sim, rideId);
 
       expect(circuitStatus(sim.world, rideId).complete).toBe(true);

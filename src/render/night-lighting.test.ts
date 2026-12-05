@@ -32,6 +32,17 @@ describe('lit lamps', () => {
     expect(collectLitLamps(map, camera, 800, 600, lights)).toBeGreaterThanOrEqual(2);
   });
 
+  it('varies an intact lamp’s intensity without shifting its projected position', () => {
+    const lights = new ParkLightBuffer();
+    const map = lampMap([{ x: 7, y: 7, data: 0 }]);
+    collectLitLamps(map, camera, 800, 600, lights, 0);
+    const first = lights.data.slice(0, 4);
+    collectLitLamps(map, camera, 800, 600, lights, 20);
+    expect(lights.data.slice(0, 3)).toEqual(first.slice(0, 3));
+    expect(lights.data[3]).not.toBe(first[3]);
+    expect(lights.data[3]).toBeGreaterThan(0.8);
+  });
+
   it('leaves broken lamps dark', () => {
     const lights = new ParkLightBuffer();
     const intact = collectLitLamps(lampMap([{ x: 7, y: 7, data: 0 }]), camera, 800, 600, lights);

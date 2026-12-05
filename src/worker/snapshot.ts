@@ -19,6 +19,7 @@ import type { ActiveCampaign } from '../sim/economy/ledger';
 import { observationTowerCabinMilli } from '../sim/rides/observation-tower';
 import type { Command } from '../sim/core/commands';
 import type { AudioEvent } from '../sim/core/audio-event';
+import type { VisualEvent } from '../sim/core/visual-events';
 import type { CommandFeedback } from '../sim/core/feedback';
 import { WeatherKind } from '../sim/weather/weather';
 import { VehicleState } from '../sim/vehicles/vehicle-store';
@@ -299,6 +300,10 @@ export interface Snapshot {
   revision: number;
   /** One-shots produced since the previous snapshot was published. */
   audioEvents: AudioEvent[];
+  /** Bounded recent presentation cues, retained across skipped snapshots. */
+  visualEvents: VisualEvent[];
+  /** Local presentation stream; incremented when the client switches parks. */
+  visualEpoch?: number;
   guests: SnapshotLayer;
   /** Recent launches, each with a position and release tick. */
   releasedBalloons: SnapshotLayer;
@@ -448,6 +453,7 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     tick: 0,
     revision: 0,
     audioEvents: [],
+    visualEvents: [],
     guests: layer(caps.guests),
     releasedBalloons: layer(BALLOON_RELEASE_CAPACITY),
     staff: layer(caps.staff),
@@ -743,6 +749,7 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   out.occupancies = worldOccupancies(world);
   out.audioEvents = world.audioEvents.map((event) => ({ ...event }));
   world.audioEvents.length = 0;
+  out.visualEvents = world.visualEvents.recent(world.tick);
   out.activeAwards = world.economy.activeAwards
     .filter((award) => award.expiresTick > world.tick)
     .map((award) => ({ ...award }));

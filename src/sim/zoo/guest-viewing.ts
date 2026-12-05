@@ -1,3 +1,4 @@
+import { cashAtTile } from '../core/visual-events';
 import type { World } from '../core/world';
 import { earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
@@ -290,7 +291,7 @@ function boxExhibit(world: World, tile: number): number {
 }
 
 const INFO_SIGN = 1;
-const DONATION_BOX = 2;
+// The upper bits carry the first matching donation-box tile plus one.
 
 function amenitiesAt(world: World, tile: number, exhibit: number): number {
   const { map } = world;
@@ -303,8 +304,12 @@ function amenitiesAt(world: World, tile: number, exhibit: number): number {
     for (let e = map.firstElement(neighbor); e >= 0; e = map.nextElement(e)) {
       if (map.elType[e] !== ElementType.SmallScenery || map.elBase[e] !== level) continue;
       if (map.elData[e] === SceneryItem.ExhibitInfoSign) amenities |= INFO_SIGN;
-      if (map.elData[e] === SceneryItem.DonationBox && boxExhibit(world, neighbor) === exhibit)
-        amenities |= DONATION_BOX;
+      if (
+        !(amenities >> 1) &&
+        map.elData[e] === SceneryItem.DonationBox &&
+        boxExhibit(world, neighbor) === exhibit
+      )
+        amenities |= (neighbor + 1) << 1;
     }
   }
   return amenities;
@@ -351,7 +356,8 @@ export function updateViewing(world: World, slot: number, node: number): void {
   const amenities = amenitiesAt(world, tile, exhibit);
   if (amenities & INFO_SIGN)
     g.education[slot] = Math.min(255, g.education[slot] + EDUCATION_PER_SIGN);
-  if (amenities & DONATION_BOX) {
+  const box = (amenities >> 1) - 1;
+  if (box >= 0) {
     const probability = Math.trunc((happiness + g.happiness[slot]) / 5) + g.education[slot];
     const roll = viewingRoll(world, slot, exhibit, world.tick) & 255;
     const baseAmount = 25 + happiness + g.education[slot] * 4;
@@ -361,6 +367,7 @@ export function updateViewing(world: World, slot: number, node: number): void {
     if (amount > 0 && roll < probability) {
       g.cash[slot] -= amount;
       earn(world, LedgerCategory.Donations, amount);
+      cashAtTile(world, box % world.map.width, Math.floor(box / world.map.width), amount);
       const metadata = world.exhibitMetadata.get(exhibit);
       if (metadata) metadata.donationTotal = (metadata.donationTotal ?? 0) + amount;
       else world.exhibitMetadata.set(exhibit, { donationTotal: amount });

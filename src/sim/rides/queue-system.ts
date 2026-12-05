@@ -1,3 +1,4 @@
+import { cashAtTile } from '../core/visual-events';
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { TILE_UNITS } from '../core/constants';
@@ -50,6 +51,7 @@ export function seatQueuedGuests(world: World, slot: number, count: number, tag:
     if (fare > 0) {
       earn(world, LedgerCategory.RideTickets, fare);
       addRideIncome(world, slot, fare);
+      cashAtTile(world, ride.entranceX[slot], ride.entranceY[slot], fare);
     }
     guests.state[g] = GuestState.Riding;
     recordRideHistory(world, g, id);

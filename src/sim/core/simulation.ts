@@ -48,6 +48,7 @@ import { LedgerCategory } from '../economy/ledger';
 import { economySystem } from '../economy/economy-system';
 import { parkInputsSystem } from '../economy/park-inputs';
 import { charge } from '../economy/api';
+import { cashAtTile } from './visual-events';
 import { rideQueueSystem } from '../rides/queue-system';
 import { setParkEntrance } from '../guests/park';
 import { purgeExteriorMess } from '../guests/park-interior';
@@ -155,6 +156,37 @@ function applyCreateRide(
   report(RideResult.Ok, rideId);
 }
 
+/** Capture an edit's anchor before a removal can discard its position. */
+function constructionTile(world: World, command: Command): readonly [number, number] | undefined {
+  if ('x' in command && 'y' in command) {
+    const x = command.x + ('width' in command ? Math.floor((command.width - 1) / 2) : 0);
+    const y =
+      command.y +
+      ('height' in command && 'width' in command ? Math.floor((command.height - 1) / 2) : 0);
+    return [x, y];
+  }
+  if (command.type === 'sceneryBrush') {
+    const tile = command.brush.tiles[0];
+    return tile && [tile.x, tile.y];
+  }
+  if (command.type === 'placePathRun') {
+    const piece = command.placements[0];
+    return piece && [piece.x, piece.y];
+  }
+  if (command.type === 'demolishRide') {
+    const slot = world.rides.idToSlot[command.rideId];
+    if (slot >= 0) return [world.rides.cols.rideX[slot], world.rides.cols.rideY[slot]];
+  }
+  if (command.type === 'removeTrack') {
+    const slot = world.track.pieces.idToSlot[command.pieceId];
+    if (slot >= 0) return [world.track.pieces.cols.x[slot], world.track.pieces.cols.y[slot]];
+  }
+  if (command.type === 'completeCircuit') {
+    const piece = command.pieces[0];
+    return piece && [piece.x, piece.y];
+  }
+}
+
 export class Simulation {
   readonly world: World;
   private pending: { command: Command; complete?: (feedback: CommandFeedback | null) => void }[] =
@@ -182,7 +214,11 @@ export class Simulation {
       const mapRevision = w.map.revision;
       const rides = w.rides.count;
       const tracks = w.track.pieces.count;
+      const cash = w.economy.cash;
+      const anchor = constructionTile(w, command);
       this.apply(command);
+      if (anchor && w.economy.cash !== cash)
+        cashAtTile(w, anchor[0], anchor[1], w.economy.cash - cash);
       const placedBoardingTile =
         (command.type === 'placeRideEntrance' || command.type === 'placeRideExit') &&
         w.feedback.code === RideResult.Ok;

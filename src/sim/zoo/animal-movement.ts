@@ -63,6 +63,14 @@ export class AnimalMovement {
           ) {
             next = grid.nextStep(tile, 'enrichment');
             if (next === tile) {
+              if (cols.state[slot] !== AnimalPoseState.Playing)
+                world.visualEvents.emit(
+                  world.tick,
+                  'celebrate',
+                  cols.x[slot],
+                  cols.y[slot],
+                  cols.z[slot],
+                );
               cols.enrichment[slot] = 245;
               cols.state[slot] = AnimalPoseState.Playing;
               cols.targetTile[slot] = -1;

@@ -18,6 +18,8 @@ import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighti
 import { GroundShadows } from './ground-shadows';
 import { paintGroundShadow } from './ground-shadows-canvas';
 import { CanvasNightPass } from './night-pass-canvas';
+import { ParkEffects } from './park-effects';
+import { canvasEffectFrame } from './park-effect-art';
 import { CanvasTerrainBlend } from './terrain-blend-canvas';
 import { TILE_H, TILE_W, Z_PIXELS, project, unrotateTile, viewSize } from './projection';
 import {
@@ -162,6 +164,7 @@ export class Canvas2DRenderer implements Renderer {
   private ch = 1;
   private dpr = 1;
   private readonly nightPass = new CanvasNightPass();
+  private readonly parkEffects = new ParkEffects();
   private readonly groundShadows = new GroundShadows();
   private readonly terrainBlend = new CanvasTerrainBlend();
   private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -440,6 +443,27 @@ export class Canvas2DRenderer implements Renderer {
           ),
       );
     for (const item of this.drawOrder) if (!item.ground) item.draw();
+    if (surface && !this.recordIds)
+      this.parkEffects.draw(
+        snapshot,
+        map,
+        cam,
+        this.cw / this.dpr,
+        this.ch / this.dpr,
+        this.reducedMotion?.matches ?? false,
+        performance.now(),
+        (art, _x, _y, z, sx, sy, w, h, alpha, flat) =>
+          surface.effectSprite(
+            canvasEffectFrame(art),
+            sx,
+            sy,
+            w,
+            h,
+            z / Z_STEP,
+            flat ? 0 : h / Z_PIXELS,
+            alpha,
+          ),
+      );
     surface?.finish(
       snapshot && !this.recordIds && !this.habitatHeatmap
         ? (image, heights) => {
@@ -784,7 +808,7 @@ export class Canvas2DRenderer implements Renderer {
                   ctx,
                   this.atlas,
                   'water/surface',
-                  waterFrameIndex(this.tick),
+                  waterFrameIndex(this.reducedMotion?.matches ? 0 : this.tick),
                   sx,
                   sy - waterLift,
                   TILE_W,
@@ -853,8 +877,8 @@ export class Canvas2DRenderer implements Renderer {
           const behindIndex = behindWorldY * map.width + behindWorldX;
           return terrainPeak > map.heights[behindIndex]! + (map.slope[behindIndex] !== 0 ? 1 : 0);
         };
-        if (raisedOver(rx - 1, ry) || raisedOver(rx, ry - 1)) {
-          // Redrawn from its rearmost corner, after the cliff faces of the tiles behind it.
+        if (waterLevel <= terrainPeak && (raisedOver(rx - 1, ry) || raisedOver(rx, ry - 1))) {
+          // Redraw after the rear cliffs. Fully submerged tiles already have their water cover.
           this.enqueueGround(
             map,
             cam,
