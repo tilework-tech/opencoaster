@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../sim/core/simulation';
 import { hashWorld } from '../sim/core/hash';
 import { OWNED } from '../sim/map/tile-map';
-import { SCENERY_CATALOG, isWallScenery } from '../sim/map/scenery';
-import { deserialize, serialize } from './save';
+import {
+  SCENERY_BY_ID,
+  SCENERY_CATALOG,
+  sceneryFootprint,
+  isWallScenery,
+} from '../sim/map/scenery';
+import { deserialize, serialize, SAVE_VERSION } from './save';
 
 function decoratedSim(width = 64, height = 64): Simulation {
   const sim = new Simulation({ seed: 9, width, height, maxGuests: 10 });
@@ -30,6 +35,36 @@ describe('scenery through commands and saves', () => {
         definition.removalPriceCents,
       );
     });
+  });
+
+  it('round-trips new landmarks on slopes at their stored clearance and facing', () => {
+    const sim = decoratedSim();
+    const { map } = sim.world;
+    const placements = [1005, 1105, 1304, 1604, 1904, 2208, 2304].map((item, i) => {
+      const x = 5 + i * 6;
+      const y = 9;
+      const rotation = (i + 1) % 4;
+      map.slope[map.index(x, y)] = 3;
+      return { type: 'placeScenery' as const, x, y, item, rotation };
+    });
+
+    placements.forEach((command) => sim.enqueue(command));
+    sim.step();
+    const buffer = serialize(sim.world);
+    expect(SAVE_VERSION).toBe(54);
+    const restored = deserialize(buffer).map;
+    for (const { item, x, y, rotation } of placements) {
+      const definition = SCENERY_BY_ID[item]!;
+      for (const [ordinal, [dx, dy]] of sceneryFootprint(definition, rotation).entries()) {
+        const tile = restored.index(x + dx, y + dy);
+        const element = restored.firstElement(tile);
+        expect(element, definition.name).toBeGreaterThanOrEqual(0);
+        expect(restored.elData[element]).toBe(item);
+        expect(restored.elFlags[element]).toBe(ordinal * 4 + rotation);
+        expect(restored.elBase[element]).toBe(5);
+        expect(restored.elClear[element]).toBe(5 + definition.height);
+      }
+    }
   });
 
   it('restores every placed decoration, with its facing, from a save', () => {

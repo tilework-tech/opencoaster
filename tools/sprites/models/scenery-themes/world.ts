@@ -6,7 +6,7 @@ import type { SceneryDefinition } from '../../../../src/sim/map/scenery/definiti
 import { crownRoof, ribbedRoof, wall } from './world-architecture';
 import type { RoofProfile, WallPattern } from './world-architecture';
 import { landmarks } from './world-landmarks';
-import { fernspring, queueMonitor, smallProps, wayfinder } from './world-props';
+import { queueMonitor, smallProps, wayfinder } from './world-props';
 import type { ThemeMaterials } from './world-props';
 import { EGYPTIAN_MODELS } from './egyptian';
 import { SPACE_MODELS } from './space';
@@ -17,6 +17,13 @@ import { MEDIEVAL_MODELS } from './medieval';
 import { PREHISTORIC_MODELS } from './prehistoric';
 import { WILD_WEST_MODELS } from './wild-west';
 import { PAGODA_MODELS } from './pagoda';
+import { JUNGLE_MODELS, jungleFountain } from './jungle';
+import { CLASSICAL_MODELS } from './classical';
+import { BOTANICAL_MODELS } from './botanical';
+import { AVIATION_MODELS } from './aviation';
+import { WINTER_MODELS } from './winter';
+import { WONDERLAND_MODELS } from './wonderland';
+import { OCEAN_MODELS } from './ocean';
 
 const flagshipModels: Readonly<Record<string, () => Mesh>> = {
   ...EGYPTIAN_MODELS,
@@ -27,6 +34,13 @@ const flagshipModels: Readonly<Record<string, () => Mesh>> = {
   ...PREHISTORIC_MODELS,
   ...WILD_WEST_MODELS,
   ...PAGODA_MODELS,
+  ...JUNGLE_MODELS,
+  ...CLASSICAL_MODELS,
+  ...BOTANICAL_MODELS,
+  ...AVIATION_MODELS,
+  ...WINTER_MODELS,
+  ...WONDERLAND_MODELS,
+  ...OCEAN_MODELS,
 };
 
 interface ThemeArt {
@@ -150,15 +164,8 @@ function fitHeight(mesh: Mesh, height: number): Mesh {
 }
 
 export function worldSceneryAnimation(item: SceneryDefinition): readonly Mesh[] | undefined {
-  if (item.sprite === 'fern-observatory-fountain') {
-    const colors = {
-      ...materials(styles[item.theme!].palette),
-      accent: material(ramp('foam'), { levelBias: 1 }),
-    };
-    return Array.from({ length: 8 }, (_, phase) =>
-      fitHeight(fernspring(colors, phase), item.height),
-    );
-  }
+  if (item.sprite === 'fern-observatory-fountain')
+    return Array.from({ length: 8 }, (_, phase) => fitHeight(jungleFountain(phase), item.height));
   if (item.sprite === 'moonseed-station-monitor') {
     const colors = materials(['steel', 'purple', 'white']);
     return Array.from({ length: 4 }, (_, phase) =>

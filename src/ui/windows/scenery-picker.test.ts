@@ -66,6 +66,29 @@ describe('scenery picker', () => {
     expect(items.some(({ roof }) => roof)).toBe(true);
   });
 
+  it.each([
+    ['fern-observatory', 'Jungle', 1000, 12],
+    ['sundial-court', 'Classical', 1100, 12],
+    ['glasshouse-row', 'Botanical', 1300, 11],
+    ['starling-aerodrome', 'Aviation', 1600, 12],
+    ['winter-weir', 'Winter', 1900, 12],
+    ['orchard-fair', 'Wonderland', 2200, 12],
+    ['tideglass-reef', 'Ocean', 2300, 12],
+  ])('offers the complete %s expansion under the released theme', (id, label, first, count) => {
+    expect(WORLD_THEMES.find((theme) => theme.id === id)).toEqual({
+      id,
+      label,
+      researchItem: first,
+    });
+    const items = sceneryInTheme(id).map(({ definition }) => definition);
+    expect(items.map((item) => item.id)).toEqual(
+      Array.from({ length: count }, (_, i) => first + i),
+    );
+    expect(items.filter(({ footprint }) => footprint).length).toBeGreaterThanOrEqual(2);
+    expect(items.some(({ edgeWall }) => edgeWall)).toBe(true);
+    expect(items.some(({ roof }) => roof)).toBe(true);
+  });
+
   it('shows name, price and description in the tooltip', () => {
     expect(sceneryTooltip(SCENERY_CATALOG[SceneryItem.Boulder]!)).toBe(
       'Boulder, $1.00. One large weathered boulder.',

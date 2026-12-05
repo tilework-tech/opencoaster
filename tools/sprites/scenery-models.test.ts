@@ -62,6 +62,41 @@ describe('decoration models', () => {
     }
   });
 
+  it('renders the seven expanded sets at all four orientations inside their placement envelopes', () => {
+    const themes = new Set([
+      'fern-observatory',
+      'sundial-court',
+      'glasshouse-row',
+      'starling-aerodrome',
+      'winter-weir',
+      'orchard-fair',
+      'tideglass-reef',
+    ]);
+    const items = WORLD_SCENERY.filter(({ theme }) => themes.has(theme!));
+    expect(items).toHaveLength(83);
+    for (const item of items) {
+      const mesh = SCENERY_MODELS[item.sprite]!();
+      const [width, depth] = item.footprint ?? [1, 1];
+      for (const axis of [0, 1, 2] as const) {
+        const coordinates = mesh.flatMap(({ v }) => v.map((point) => point[axis]));
+        const range = [
+          [-0.5, width - 0.5],
+          [-0.5, depth - 0.5],
+          [0, item.height / PHYSICAL_Z],
+        ];
+        expect
+          .soft(Math.min(...coordinates), item.name)
+          .toBeGreaterThanOrEqual(range[axis][0] - 1e-8);
+        expect.soft(Math.max(...coordinates), item.name).toBeLessThanOrEqual(range[axis][1] + 1e-8);
+      }
+      for (let turns = 0; turns < 4; turns++) {
+        const sprite = view(item.sprite, turns);
+        expect.soft(opaque(sprite), item.name).toBeGreaterThan(150);
+        expect.soft(new Set(sprite.pixels).size, item.name).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+
   it('animates the fountain and the queue monitor in the world', () => {
     const animated = WORLD_SCENERY.filter((item) => item.animated);
     expect(animated.map((item) => item.name)).toEqual([
@@ -106,8 +141,11 @@ describe('decoration models', () => {
 
   it('draws every directional model differently when quarter-turned', () => {
     for (const item of native.filter((entry) => entry.directional)) {
-      const hashes = [0, 1, 2, 3].map((turns) => view(item.sprite, turns).pixels.join(','));
-      expect.soft(new Set(hashes).size, item.name).toBeGreaterThanOrEqual(2);
+      const front = view(item.sprite, 0).pixels.join(',');
+      const changesWithFacing = [1, 2, 3].some(
+        (turns) => view(item.sprite, turns).pixels.join(',') !== front,
+      );
+      expect.soft(changesWithFacing, item.name).toBe(true);
     }
   });
 
