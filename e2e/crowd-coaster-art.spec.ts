@@ -291,7 +291,14 @@ for (const renderer of ['WebGL2', 'Canvas2D'] as const) {
     await capture('coaster');
     await showCars(scene.display.rows);
     await focus(page, scene.display.focus, 3.75, 1, scene.size);
-    for (const category of ['coaster-quarry', 'coaster-night-talon', 'water-log-flume', 'vehicles'])
+    for (const category of [
+      'coaster-quarry',
+      'coaster-night-talon',
+      'coaster-suspended',
+      'water-log-flume',
+      'track-spiral-creek-dinghies',
+      'vehicles',
+    ])
       await expect.poll(() => categoryLoaded(category), { timeout: 30_000 }).toBe(true);
     if (assertNewArt)
       await expect
