@@ -126,7 +126,7 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     await expect(builder.getByRole('button', { name: 'Build piece' })).toBeEnabled();
 
     await page.getByRole('button', { name: 'Close Rides and attractions', exact: true }).click();
-    await page.getByRole('button', { name: 'Close Steel Looping Coaster 2', exact: true }).click();
+    await page.getByRole('button', { name: 'Close Ride 2', exact: true }).click();
     const resize = await builder
       .getByRole('button', { name: 'Resize Ride construction window' })
       .boundingBox();
