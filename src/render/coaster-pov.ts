@@ -12,8 +12,23 @@ import {
   LIT_VERTEX_STRIDE,
 } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
+import type { PovWorldModelProvider } from './coaster-pov-models';
 import type { MapData } from './renderer';
 import type { SpritePages } from './sprite-pages';
+
+let cachedModelsModule: PovWorldModelProvider | null = null;
+let pendingModelsPromise: Promise<PovWorldModelProvider> | null = null;
+
+function loadPovWorldModels(): Promise<PovWorldModelProvider> {
+  if (cachedModelsModule) return Promise.resolve(cachedModelsModule);
+  if (!pendingModelsPromise) {
+    pendingModelsPromise = import('./coaster-pov-models').then((mod) => {
+      cachedModelsModule = mod.povWorldModels;
+      return cachedModelsModule;
+    });
+  }
+  return pendingModelsPromise;
+}
 
 export type PovLightingPreset = 'day' | 'golden-hour';
 
@@ -30,7 +45,8 @@ export interface PovRenderParams {
 }
 
 const FOV_Y_RAD = (68 * Math.PI) / 180;
-const NEAR_PLANE = 0.06;
+export const POV_NEAR_PLANE = 0.035;
+const NEAR_PLANE = POV_NEAR_PLANE;
 const FAR_PLANE = 260;
 
 /** Builds column-major 4x4 perspective projection matrix. */
@@ -252,6 +268,8 @@ float hash21(vec2 p) {
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamEye - vWorldPos);
+  // Orient double-sided procedural mesh faces cleanly toward the camera
+  if (dot(N, V) < 0.0) N = -N;
   float dist = length(uCamEye - vWorldPos);
 
   vec3 sunDayDir = normalize(vec3(0.55, 0.68, -0.48));
@@ -259,6 +277,11 @@ void main() {
   vec3 L = normalize(mix(sunDayDir, sunGhDir, uGolden));
 
   vec3 albedo = vColor;
+  bool isEmissive = (vMat > 6.5 && vMat < 7.5);
+  bool isFoliage = (vMat > 7.5 && vMat < 8.5);
+  bool isGlass = (vMat > 8.5 && vMat < 9.5);
+  bool isMasonry = (vMat > 9.5 && vMat < 10.5);
+  bool isPaint = (vMat > 10.5);
 
   // Crisp procedural surface micro-detail by material
   if (vMat < 0.5) {
@@ -279,53 +302,89 @@ void main() {
     // Timber wood grain
     float wood = sin((vWorldPos.x + vWorldPos.y * 2.5 + vWorldPos.z) * 26.0) * 0.05;
     albedo *= (1.0 + wood);
-  } else if (vMat > 5.5) {
+  } else if (vMat > 5.5 && vMat < 6.5) {
     // Water flume channel shimmer
     float rip = sin(vWorldPos.x * 12.0 + uTime * 5.0) * cos(vWorldPos.z * 12.0 - uTime * 4.0);
     albedo += vec3(0.06, 0.08, 0.10) * rip;
+  } else if (isFoliage) {
+    // Lush organic foliage dapple
+    float leafGrain = (hash21(floor(vWorldPos.xz * 12.0 + vWorldPos.y * 10.0)) - 0.5) * 0.075;
+    albedo *= (1.0 + leafGrain);
+  } else if (isMasonry) {
+    // Subtle dressed stone/brick micro-variation
+    float stoneGrain = (hash21(floor(vWorldPos.xz * 10.0 + vWorldPos.y * 12.0)) - 0.5) * 0.045;
+    albedo *= (1.0 + stoneGrain);
   }
 
-  float NdotL = max(0.0, dot(N, L));
-  float wrapDiff = max(0.0, (dot(N, L) + 0.25) / 1.25);
-
-  // Day vs Golden Hour sun & hemisphere fill lighting
+  vec3 viewDir = normalize(vWorldPos - uCamEye);
   vec3 sunColor = mix(vec3(1.02, 0.98, 0.90), vec3(1.18, 0.62, 0.28), uGolden);
-  vec3 skyFill = mix(vec3(0.42, 0.56, 0.78), vec3(0.22, 0.16, 0.34), uGolden);
-  vec3 groundFill = mix(vec3(0.24, 0.28, 0.20), vec3(0.16, 0.10, 0.12), uGolden);
+  vec3 skyFill = mix(vec3(0.46, 0.60, 0.80), vec3(0.24, 0.18, 0.36), uGolden);
+  vec3 groundFill = mix(vec3(0.26, 0.30, 0.22), vec3(0.18, 0.11, 0.13), uGolden);
   vec3 hemi = mix(groundFill, skyFill, N.y * 0.5 + 0.5);
 
-  vec3 color = albedo * (hemi * mix(0.68, 0.52, uGolden) + sunColor * wrapDiff * mix(0.76, 0.92, uGolden));
+  vec3 color;
+  if (isEmissive) {
+    // Self-illuminated warm lantern glass, fairground chasing bulbs, beacons & lit windows
+    color = albedo * mix(1.08, 1.48, uGolden) + vec3(0.24, 0.15, 0.04) * uGolden;
+  } else {
+    float wrapAmt = isFoliage ? 0.42 : 0.26;
+    float wrapDiff = max(0.0, (dot(N, L) + wrapAmt) / (1.0 + wrapAmt));
+    color = albedo * (hemi * mix(0.68, 0.52, uGolden) + sunColor * wrapDiff * mix(0.76, 0.94, uGolden));
 
-  // Specular highlights on steel rails, glossy cars, and water channels
-  float specPower = (vMat > 2.5 && vMat < 4.5) ? 44.0 : (vMat > 5.5 ? 28.0 : 12.0);
-  float specStrength = (vMat > 3.5 && vMat < 4.5) ? 0.65 : (vMat > 2.5 && vMat < 3.5 ? 0.52 : (vMat > 5.5 ? 0.38 : 0.04));
-  vec3 H = normalize(L + V);
-  float spec = pow(max(0.0, dot(N, H)), specPower) * specStrength;
-  color += sunColor * spec;
+    // Specular highlights on steel rails, glossy cars, glass panes, water channels & painted rides
+    float specPower = isGlass ? 64.0 : ((vMat > 2.5 && vMat < 4.5) ? 44.0 : (isPaint ? 24.0 : 14.0));
+    float specStrength = isGlass
+      ? 0.82
+      : (vMat > 3.5 && vMat < 4.5)
+        ? 0.65
+        : (vMat > 2.5 && vMat < 3.5)
+          ? 0.52
+          : (vMat > 5.5 && vMat < 6.5)
+            ? 0.38
+            : isPaint
+              ? 0.20
+              : 0.05;
+    vec3 H = normalize(L + V);
+    float spec = pow(max(0.0, dot(N, H)), specPower) * specStrength;
+    color += sunColor * spec;
 
-  // Golden Hour warm backlit rim lighting on tracks, supports, and car hood
-  if (uGolden > 0.01 && vMat > 2.5) {
-    float rim = pow(1.0 - max(0.0, dot(N, V)), 2.8);
-    float sunAlign = max(0.0, dot(-V, L)) * 0.65 + 0.35;
-    color += vec3(1.0, 0.64, 0.28) * rim * sunAlign * 0.42 * uGolden;
+    // Sky/sunset Fresnel reflections on glass panels & observation cabin windows
+    if (isGlass) {
+      float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.6);
+      vec3 reflSky = mix(vec3(0.56, 0.80, 0.98), vec3(1.0, 0.62, 0.30), uGolden);
+      color = mix(color, reflSky, clamp(fresnel * 0.52, 0.0, 0.65));
+    }
+
+    // Golden Hour warm backlit rim lighting & foliage sun translucency
+    if (uGolden > 0.01) {
+      float rim = pow(1.0 - max(0.0, dot(N, V)), 2.8);
+      float sunAlign = max(0.0, dot(-V, L)) * 0.65 + 0.35;
+      if (isFoliage) {
+        float backLight = pow(max(0.0, dot(viewDir, L)), 3.0);
+        color += vec3(0.36, 0.20, 0.05) * backLight * uGolden;
+        color += vec3(0.95, 0.55, 0.22) * rim * sunAlign * 0.24 * uGolden;
+      } else if (vMat > 2.5) {
+        color += vec3(1.0, 0.64, 0.28) * rim * sunAlign * 0.36 * uGolden;
+      }
+    }
   }
 
   // Aerial perspective / sunset horizon silhouette fog
-  vec3 viewDir = normalize(vWorldPos - uCamEye);
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
   vec3 dayFog = vec3(0.76, 0.88, 0.98);
   vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15);
   vec3 fogCol = mix(dayFog, ghFog, uGolden);
 
-  // Darken distant coasters slightly in Golden Hour for rich sunset silhouettes before fogging
-  float silhouetteFade = smoothstep(14.0, 52.0, dist) * uGolden;
-  if (vMat > 2.5 && vMat < 5.5) {
-    color = mix(color, color * vec3(0.32, 0.24, 0.34), silhouetteFade * 0.55);
+  // Darken distant coasters, rides & conifer silhouettes slightly in Golden Hour before fogging
+  float silhouetteFade = smoothstep(16.0, 56.0, dist) * uGolden;
+  if (!isEmissive && (vMat > 2.5 || isFoliage)) {
+    color = mix(color, color * vec3(0.34, 0.25, 0.36), silhouetteFade * (isFoliage ? 0.58 : 0.48));
   }
 
   float fogDensity = mix(0.0085, 0.0125, uGolden);
   float fogFactor = 1.0 - exp(-dist * fogDensity);
-  color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.92));
+  float maxFog = isEmissive ? 0.55 : 0.92;
+  color = mix(color, fogCol, clamp(fogFactor, 0.0, maxFog));
 
   outColor = vec4(color, 1.0);
 }`;
@@ -540,11 +599,15 @@ export class CoasterPovWebGL2Renderer {
 
   private readonly emptyVao: WebGLVertexArrayObject;
   private terrainBuf: StaticBuffer | null = null;
+  private terrainHasFallbackBarriers = true;
   private waterBuf: StaticBuffer | null = null;
   private trackBuf: StaticBuffer | null = null;
+  private worldPropsBuf: StaticBuffer | null = null;
 
   private readonly dynamicVao: WebGLVertexArrayObject;
   private readonly dynamicVbo: WebGLBuffer;
+  private readonly dynamicPropsVao: WebGLVertexArrayObject;
+  private readonly dynamicPropsVbo: WebGLBuffer;
   private readonly billboardVao: WebGLVertexArrayObject;
   private readonly billboardVbo: WebGLBuffer;
   private readonly lightVao: WebGLVertexArrayObject;
@@ -554,9 +617,14 @@ export class CoasterPovWebGL2Renderer {
   private lastPagesVersion = -1;
   private cachedMap: MapData | null = null;
   private cachedTrackFingerprint = '';
+  private cachedPropsFingerprint = '';
+  private cachedDynamicPropsKey = '';
+  private cachedDynamicPropsCount = 0;
   private cachedSplines: Map<number, PovTrackSpline> = new Map();
   private cachedLights: PovLightPoint[] = [];
   private cachedLightsTick = -1;
+  private worldModels: PovWorldModelProvider | null = cachedModelsModule;
+  private readonly modelsReadyPromise: Promise<void>;
   private disposed = false;
 
   // Cached uniform locations
@@ -566,7 +634,10 @@ export class CoasterPovWebGL2Renderer {
   private readonly bbLoc: Record<string, WebGLUniformLocation | null>;
   private readonly lightLoc: Record<string, WebGLUniformLocation | null>;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    onModelsReady?: () => void,
+  ) {
     const gl = canvas.getContext('webgl2', {
       antialias: true,
       alpha: false,
@@ -576,6 +647,20 @@ export class CoasterPovWebGL2Renderer {
     });
     if (!gl) throw new Error('WebGL2 unavailable');
     this.gl = gl;
+
+    // Code-split lazy load of OpenCoaster's pure 3D world model registry (zero startup bundle cost)
+    this.modelsReadyPromise = loadPovWorldModels()
+      .then((models) => {
+        if (this.disposed) return;
+        this.worldModels = models;
+        this.cachedPropsFingerprint = '';
+        this.cachedDynamicPropsKey = '';
+        this.cachedLightsTick = -1;
+        onModelsReady?.();
+      })
+      .catch(() => {
+        // Fallback gracefully to sprite billboards if lazy chunk fails to load
+      });
 
     this.skyProg = linkProgram(gl, SKY_VS, SKY_FS);
     this.litProg = linkProgram(gl, LIT_VS, LIT_FS);
@@ -623,6 +708,11 @@ export class CoasterPovWebGL2Renderer {
     this.dynamicVao = gl.createVertexArray()!;
     this.dynamicVbo = gl.createBuffer()!;
     this.configureLitVao(this.dynamicVao, this.dynamicVbo);
+
+    // Dynamic 3D animated rides, tower cabins & live zoo animals VAO
+    this.dynamicPropsVao = gl.createVertexArray()!;
+    this.dynamicPropsVbo = gl.createBuffer()!;
+    this.configureLitVao(this.dynamicPropsVao, this.dynamicPropsVbo);
 
     // Dynamic billboard VAO
     this.billboardVao = gl.createVertexArray()!;
@@ -721,6 +811,16 @@ export class CoasterPovWebGL2Renderer {
     }
   }
 
+  /** Resolves once the lazy-loaded 3D park model registry is ready. */
+  awaitModels(): Promise<void> {
+    return this.modelsReadyPromise;
+  }
+
+  /** Whether the lazy-loaded 3D park models have finished loading. */
+  get modelsLoaded(): boolean {
+    return this.worldModels !== null;
+  }
+
   /** Returns cached splines for all tracked rides in the snapshot (rebuilt only on track edit). */
   getSplines(snapshot: Snapshot, map: MapData): Map<number, PovTrackSpline> {
     const fp = trackLayoutFingerprint(snapshot);
@@ -748,15 +848,37 @@ export class CoasterPovWebGL2Renderer {
     } = params;
     const gl = this.gl;
 
-    // Rebuild static terrain & water meshes only when MapData changes
-    if (map !== this.cachedMap) {
+    const wantFallbackBarriers = this.worldModels === null;
+
+    // Rebuild static terrain & water meshes only when MapData or barrier fallback mode changes
+    if (map !== this.cachedMap || wantFallbackBarriers !== this.terrainHasFallbackBarriers) {
       this.deleteStaticBuffer(this.terrainBuf);
-      this.deleteStaticBuffer(this.waterBuf);
-      this.terrainBuf = this.uploadStaticLitMesh(buildTerrainAndPathsMesh(map));
-      this.waterBuf = this.uploadStaticWaterMesh(buildWaterMesh(map));
-      this.cachedMap = map;
-      this.cachedTrackFingerprint = '';
-      this.cachedLightsTick = -1;
+      this.terrainBuf = this.uploadStaticLitMesh(
+        buildTerrainAndPathsMesh(map, wantFallbackBarriers),
+      );
+      this.terrainHasFallbackBarriers = wantFallbackBarriers;
+      if (map !== this.cachedMap) {
+        this.deleteStaticBuffer(this.waterBuf);
+        this.waterBuf = this.uploadStaticWaterMesh(buildWaterMesh(map));
+        this.cachedMap = map;
+        this.cachedTrackFingerprint = '';
+        this.cachedPropsFingerprint = '';
+        this.cachedDynamicPropsKey = '';
+        this.cachedLightsTick = -1;
+      }
+    }
+
+    // Rebuild cached static 3D park models (trees, landmarks, stalls, huts, lamps, barriers)
+    // ONLY when park layout changes — never per frame!
+    const models = this.worldModels;
+    if (models) {
+      const propsFp = models.staticPropsFingerprint(map, snapshot);
+      if (propsFp !== this.cachedPropsFingerprint) {
+        this.cachedPropsFingerprint = propsFp;
+        this.deleteStaticBuffer(this.worldPropsBuf);
+        const propsMesh = models.buildStaticPropsMesh(map, snapshot);
+        this.worldPropsBuf = propsMesh.vertexCount > 0 ? this.uploadStaticLitMesh(propsMesh) : null;
+      }
     }
 
     const splines = this.getSplines(snapshot, map);
@@ -822,6 +944,34 @@ export class CoasterPovWebGL2Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, this.trackBuf.vertexCount);
     }
 
+    // Cached static 3D park models (trees, landmarks, stalls, huts, lamps, benches, zoo barriers)
+    if (this.worldPropsBuf && this.worldPropsBuf.vertexCount > 0) {
+      gl.bindVertexArray(this.worldPropsBuf.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.worldPropsBuf.vertexCount);
+    }
+
+    // Dynamic 3D animated flat rides, rising tower cabins & live 3D zoo animals
+    if (models) {
+      const animBucket = Math.floor(timeSec * 4);
+      const camCellX = Math.floor(frame.eye.x / 6);
+      const camCellZ = Math.floor(frame.eye.z / 6);
+      const dynKey = `${snapshot.tick}|${snapshot.rides.count}|${snapshot.animals.count}|${animBucket}|${camCellX}|${camCellZ}`;
+      if (dynKey !== this.cachedDynamicPropsKey) {
+        this.cachedDynamicPropsKey = dynKey;
+        const dynProps = models.buildDynamicPropsMesh(snapshot, map, frame.eye, timeSec);
+        this.cachedDynamicPropsCount = dynProps.vertexCount;
+        if (dynProps.vertexCount > 0) {
+          gl.bindVertexArray(this.dynamicPropsVao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.dynamicPropsVbo);
+          gl.bufferData(gl.ARRAY_BUFFER, dynProps.vertices, gl.DYNAMIC_DRAW);
+        }
+      }
+      if (this.cachedDynamicPropsCount > 0) {
+        gl.bindVertexArray(this.dynamicPropsVao);
+        gl.drawArrays(gl.TRIANGLES, 0, this.cachedDynamicPropsCount);
+      }
+    }
+
     // Dynamic cars across park + toggleable sculpted Front-Car Nose & Lap-Bar
     const carsMesh = buildDynamicCarsAndCockpitMesh(
       snapshot,
@@ -839,9 +989,9 @@ export class CoasterPovWebGL2Renderer {
     }
 
     // ------------------------------------------------------------------------
-    // Pass 3: 3D Perspective Atlas Billboards (Trees, Rides, Stalls, Animals, Guests)
+    // Pass 3: 3D Perspective Atlas Billboards (Guests, Staff, Balloons + unmapped fallbacks)
     // ------------------------------------------------------------------------
-    const batches = collectPovBillboards(snapshot, map, pages, frame.eye, frame.camForward);
+    const batches = collectPovBillboards(snapshot, map, pages, frame.eye, frame.camForward, models);
     if (batches.length > 0) {
       gl.useProgram(this.billboardProg);
       gl.uniformMatrix4fv(this.bbLoc.uViewProj!, false, viewProj);
@@ -885,7 +1035,7 @@ export class CoasterPovWebGL2Renderer {
     if (golden > 0.01) {
       if (this.cachedLightsTick !== Math.floor(snapshot.tick / 20)) {
         this.cachedLightsTick = Math.floor(snapshot.tick / 20);
-        this.cachedLights = collectPovLights(snapshot, map);
+        this.cachedLights = collectPovLights(snapshot, map, models !== null);
       }
       if (this.cachedLights.length > 0) {
         const lightData = new Float32Array(this.cachedLights.length * 6 * 7);
@@ -943,13 +1093,17 @@ export class CoasterPovWebGL2Renderer {
     this.deleteStaticBuffer(this.terrainBuf);
     this.deleteStaticBuffer(this.waterBuf);
     this.deleteStaticBuffer(this.trackBuf);
+    this.deleteStaticBuffer(this.worldPropsBuf);
     this.terrainBuf = null;
     this.waterBuf = null;
     this.trackBuf = null;
+    this.worldPropsBuf = null;
 
     gl.deleteVertexArray(this.emptyVao);
     gl.deleteVertexArray(this.dynamicVao);
     gl.deleteBuffer(this.dynamicVbo);
+    gl.deleteVertexArray(this.dynamicPropsVao);
+    gl.deleteBuffer(this.dynamicPropsVbo);
     gl.deleteVertexArray(this.billboardVao);
     gl.deleteBuffer(this.billboardVbo);
     gl.deleteVertexArray(this.lightVao);

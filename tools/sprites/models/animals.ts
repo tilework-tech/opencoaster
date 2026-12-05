@@ -764,14 +764,19 @@ function rasterAnimal(mesh: Mesh, direction: number, scale: number) {
 
 const POSES = Object.entries(ANIMAL_POSES) as [AnimalPose, (typeof ANIMAL_POSES)[AnimalPose]][];
 
+/** Pure 3D mesh for a zoo animal species in physical tile units (facing +x, ground at z = 0). */
+export function animalMesh(species: AnimalSpriteKey, pose: AnimalPose, frame: number): Mesh {
+  return species === 'ostrich' || species === 'penguin'
+    ? birdMesh(species, pose, frame)
+    : mammalMesh(species, MAMMALS[species], pose, frame);
+}
+
 export function animalSprites(): SpriteDef[] {
   const sprites: SpriteDef[] = [];
   for (const { spriteKey } of ANIMAL_PRESENTATIONS)
     for (const [pose, { frames }] of POSES) {
       const meshes = Array.from({ length: frames }, (_, frame) =>
-        spriteKey === 'ostrich' || spriteKey === 'penguin'
-          ? birdMesh(spriteKey, pose, frame)
-          : mammalMesh(spriteKey, MAMMALS[spriteKey], pose, frame),
+        animalMesh(spriteKey, pose, frame),
       );
       for (const juvenile of [false, true])
         for (let direction = 0; direction < 4; direction++)

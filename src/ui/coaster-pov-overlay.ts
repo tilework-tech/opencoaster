@@ -45,6 +45,7 @@ export interface CoasterPovState {
   trackProgress: number;
   fps: number;
   backend: 'webgl2' | 'canvas2d' | 'none';
+  modelsLoaded: boolean;
 }
 
 export interface CoasterPovLookInput {
@@ -61,6 +62,7 @@ export interface CoasterPovApi {
   setLighting(preset: PovLightingPreset): void;
   setHudVisible(visible: boolean): void;
   setCarOverlayVisible(visible: boolean): void;
+  awaitModels(): Promise<void>;
   getState(): CoasterPovState;
 }
 
@@ -255,6 +257,7 @@ export class CoasterPovOverlay {
       setLighting: (preset) => this.setLighting(preset),
       setHudVisible: (visible) => this.setHudVisible(visible),
       setCarOverlayVisible: (visible) => this.setCarOverlayVisible(visible),
+      awaitModels: () => this.awaitModels(),
       getState: () => this.getState(),
     };
   }
@@ -383,6 +386,13 @@ export class CoasterPovOverlay {
     this.syncControlsUi();
   }
 
+  async awaitModels(): Promise<void> {
+    if (this.webglRenderer) {
+      await this.webglRenderer.awaitModels();
+      if (this.active) this.draw(performance.now());
+    }
+  }
+
   getState(): CoasterPovState {
     const f = this.lastFrame;
     const pitchDeg = f ? Math.round(f.pitchDeg * 10) / 10 : 0;
@@ -408,6 +418,7 @@ export class CoasterPovOverlay {
       trackProgress: progress,
       fps: Math.round(this.fps),
       backend: this.backend,
+      modelsLoaded: this.webglRenderer?.modelsLoaded ?? false,
     };
   }
 
@@ -495,7 +506,9 @@ export class CoasterPovOverlay {
     this.canvas = canvas;
 
     try {
-      this.webglRenderer = new CoasterPovWebGL2Renderer(canvas);
+      this.webglRenderer = new CoasterPovWebGL2Renderer(canvas, () => {
+        if (this.active) this.draw(performance.now());
+      });
       this.fallbackRenderer = null;
       this.backend = 'webgl2';
       this.fallbackBanner.hidden = true;
