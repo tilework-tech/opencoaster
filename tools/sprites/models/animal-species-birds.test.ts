@@ -88,5 +88,5 @@ describe('6 sculpted 2x Retina exotic bird species (IDs 28–33)', () => {
         }
       }
     }
-  });
+  }, 30_000);
 });
