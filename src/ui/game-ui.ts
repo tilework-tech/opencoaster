@@ -61,10 +61,20 @@ import { openClearWindow, openWaterWindow } from './windows/area-windows';
 import { openPathWindow } from './windows/path-window';
 import { openViewportWindow } from './windows/viewport-window';
 import { openCheatsWindow } from './windows/cheats-window';
+import { openViewWindow } from './windows/view-window';
 import { displayOptionEnabled, setDisplayOption } from './display-options';
 import type { DisplayOption } from './display-options';
 import { shortcutFor } from './shortcuts';
 import type { KeyLike } from './shortcuts';
+import {
+  activeViewFilterSummaries,
+  clampCutAwayHeight,
+  cloneViewVisibility,
+  defaultCutAwayHeightForMap,
+  defaultViewVisibility,
+  type ViewVisibility,
+} from '../render/view-visibility';
+import type { GiantScreenshotProgress } from '../render/giant-screenshot';
 
 export type { FootpathControls, GameUIActions, GuestSelection, ToolMode } from './ui-types';
 export { guestDetailsText, guestSelectionText } from './windows/guest-window';
@@ -158,6 +168,15 @@ export class GameUI {
   private readonly zeroClearanceBadge: HTMLButtonElement;
   private readonly undoToast: HTMLElement;
   private undoToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly viewFilterHud: HTMLElement;
+  private readonly viewFilterText: HTMLElement;
+  private readonly giantShotHud: HTMLElement;
+  private readonly giantShotLabel: HTMLElement;
+  private readonly giantShotFill: HTMLElement;
+  private giantShotTimer: ReturnType<typeof setTimeout> | null = null;
+  private giantScreenshotBusy = false;
+  private viewVisibility: ViewVisibility = defaultViewVisibility();
+  private cutAwayInitialized = false;
   private readonly objective: HTMLElement;
   readonly parkNotices = element('div', 'park-notices');
   private readonly hints: ControlHint;
@@ -232,6 +251,33 @@ export class GameUI {
     this.undoToast.setAttribute('role', 'status');
     this.undoToast.setAttribute('aria-live', 'polite');
     this.undoToast.hidden = true;
+
+    this.viewFilterHud = element('div', 'view-filter-hud');
+    this.viewFilterHud.setAttribute('role', 'status');
+    this.viewFilterHud.setAttribute('aria-label', 'Active view filters');
+    this.viewFilterHud.hidden = true;
+    const filterOpenBtn = button('', () => this.openWindow('view'), 'view-filter-hud-open');
+    filterOpenBtn.append(icon('view', 16));
+    this.viewFilterText = element('span', 'view-filter-hud-text');
+    filterOpenBtn.append(this.viewFilterText);
+    const filterResetBtn = button(
+      'Reset',
+      () => this.resetAllViewToggles(),
+      'view-filter-hud-reset',
+    );
+    filterResetBtn.setAttribute('aria-label', 'Reset active view filters');
+    this.viewFilterHud.append(filterOpenBtn, filterResetBtn);
+
+    this.giantShotHud = element('div', 'giant-shot-hud');
+    this.giantShotHud.setAttribute('role', 'status');
+    this.giantShotHud.setAttribute('aria-live', 'polite');
+    this.giantShotHud.hidden = true;
+    this.giantShotLabel = element('span', 'giant-shot-hud-label');
+    const barTrack = element('div', 'giant-shot-hud-track');
+    this.giantShotFill = element('div', 'giant-shot-hud-fill');
+    barTrack.append(this.giantShotFill);
+    this.giantShotHud.append(this.giantShotLabel, barTrack);
+
     this.objective = element('div', 'objective-strip');
     this.objective.hidden = true;
 
@@ -327,9 +373,17 @@ export class GameUI {
       this.hints,
     );
     this.parkNotices.append(this.objective);
-    parent.append(this.status, this.zeroClearanceBadge, this.undoToast, this.parkNotices);
+    parent.append(
+      this.status,
+      this.zeroClearanceBadge,
+      this.undoToast,
+      this.viewFilterHud,
+      this.giantShotHud,
+      this.parkNotices,
+    );
     this.statusBar.setMessage(null);
     this.chooseTool('select');
+    this.syncViewFilterIndicators();
   }
 
   update(
@@ -626,6 +680,13 @@ export class GameUI {
       case 'undergroundView':
         this.toggleUndergroundView();
         return true;
+      case 'cutAwayToggle':
+        this.toggleCutAwayView();
+        return true;
+      case 'cutAwayHeight':
+        if (!this.viewVisibility.cutAwayEnabled) return false;
+        this.stepCutAwayHeight(action.direction);
+        return true;
       case 'zoom':
         this.actions.zoom(action.direction);
         return true;
@@ -720,9 +781,15 @@ export class GameUI {
       clearTimeout(this.undoToastTimer);
       this.undoToastTimer = null;
     }
+    if (this.giantShotTimer !== null) {
+      clearTimeout(this.giantShotTimer);
+      this.giantShotTimer = null;
+    }
     this.status.remove();
     this.zeroClearanceBadge.remove();
     this.undoToast.remove();
+    this.viewFilterHud.remove();
+    this.giantShotHud.remove();
     this.parkNotices.remove();
     this.windows.dispose();
     this.controllers.clear();
@@ -851,64 +918,32 @@ export class GameUI {
       case 'cheats':
         return openCheatsWindow(this.ctx);
       case 'view':
-        return this.openNotice(
-          'view',
-          'View options',
-          'Underground view shows track below the terrain through the land (U).',
-          'map',
-        );
+        return openViewWindow(this.ctx, {
+          getVisibility: () => this.viewVisibility,
+          setVisibility: (patch) => this.updateViewVisibility(patch),
+          toggleCutAway: () => this.toggleCutAwayView(),
+          stepCutAwayHeight: (delta) => this.stepCutAwayHeight(delta),
+          getUndergroundView: () => displayOptionEnabled('underground-view'),
+          toggleUndergroundView: () => this.toggleUndergroundView(),
+          toggleUndergroundInsidePreset: () => this.toggleUndergroundInsidePreset(),
+          resetAllViewToggles: () => this.resetAllViewToggles(),
+          getPerformanceOverlay: () => this.parent.classList.contains('hud-visible'),
+          togglePerformanceOverlay: () =>
+            this.setPerformanceOverlay(!this.parent.classList.contains('hud-visible')),
+          openNewViewport: () => {
+            this.openWindow(`viewport-${this.nextViewportId++}`);
+          },
+          openTileInspector: () => {
+            this.openWindow('tile-inspector');
+          },
+          captureGiantScreenshot: () => {
+            void this.actions.captureGiantScreenshot?.();
+          },
+          getGiantScreenshotBusy: () => this.giantScreenshotBusy,
+        });
       default:
         return null;
     }
-  }
-
-  private openNotice(
-    id: string,
-    title: string,
-    text: string,
-    kind: 'tool' | 'map',
-  ): WindowController {
-    const { window: win, created } = this.windows.open({
-      id,
-      title,
-      kind,
-      width: 300,
-      onClose: () => {
-        if (id === 'clear') this.chooseTool('select');
-      },
-    });
-    if (created) win.pane().append(element('p', 'ui-help', text));
-    if (id === 'view' && created) {
-      const hud = button(
-        'Performance overlay',
-        () => this.setPerformanceOverlay(!this.parent.classList.contains('hud-visible')),
-        'ui-button performance-overlay-toggle',
-      );
-      hud.setAttribute('aria-pressed', String(this.parent.classList.contains('hud-visible')));
-      const underground = button(
-        'Underground view',
-        () => this.toggleUndergroundView(),
-        'ui-button',
-      );
-      underground.classList.add('underground-view-toggle');
-      underground.setAttribute('aria-pressed', String(displayOptionEnabled('underground-view')));
-      const newViewport = button(
-        'New viewport',
-        () => {
-          this.openWindow(`viewport-${this.nextViewportId++}`);
-        },
-        'ui-button',
-      );
-      const tileInspector = button(
-        'Tile inspector',
-        () => {
-          this.openWindow('tile-inspector');
-        },
-        'ui-button',
-      );
-      win.pane().append(hud, underground, newViewport, tileInspector);
-    }
-    return { update() {} };
   }
 
   private openOptions(): WindowController {
@@ -1015,8 +1050,11 @@ export class GameUI {
           ['WASD / Arrows', 'Pan camera'],
           ['Z / X', 'Rotate camera right / left'],
           ['PgUp / PgDn', 'Zoom out / in'],
+          ['C', 'Toggle Cut-Away View'],
+          [', / .', 'Lower / raise Cut-Away height'],
           ['U', 'Toggle underground view'],
-          ['Ctrl+S', 'Save screenshot'],
+          ['Ctrl+S', 'Save viewport screenshot'],
+          ['Ctrl+Shift+S', 'Giant Park Screenshot (full map PNG)'],
         ]),
         shortcutGroup('Simulation & Windows', [
           ['Space', 'Pause or resume'],
@@ -1048,6 +1086,122 @@ export class GameUI {
     };
   }
 
+  getViewVisibility(): ViewVisibility {
+    return cloneViewVisibility(this.viewVisibility);
+  }
+
+  updateViewVisibility(patch: Partial<ViewVisibility>): void {
+    const next: ViewVisibility = {
+      ...this.viewVisibility,
+      ...patch,
+      cutAwayHeight: clampCutAwayHeight(patch.cutAwayHeight ?? this.viewVisibility.cutAwayHeight),
+    };
+    if (patch.cutAwayHeight !== undefined) this.cutAwayInitialized = true;
+    this.viewVisibility = next;
+    this.actions.setViewVisibility?.(cloneViewVisibility(next));
+    this.syncViewFilterIndicators();
+    this.controllers.get('view')?.update(null, null);
+  }
+
+  toggleCutAwayView(): void {
+    const enabling = !this.viewVisibility.cutAwayEnabled;
+    let height = this.viewVisibility.cutAwayHeight;
+    if (enabling && !this.cutAwayInitialized) {
+      height = defaultCutAwayHeightForMap(this.actions.map());
+      this.cutAwayInitialized = true;
+    }
+    this.updateViewVisibility({ cutAwayEnabled: enabling, cutAwayHeight: height });
+    this.setToolStatus(enabling ? `Cut-Away View ON (H = ${height}).` : 'Cut-Away View OFF.');
+  }
+
+  stepCutAwayHeight(delta: number): void {
+    const nextHeight = clampCutAwayHeight(this.viewVisibility.cutAwayHeight + delta);
+    this.cutAwayInitialized = true;
+    this.updateViewVisibility({ cutAwayEnabled: true, cutAwayHeight: nextHeight });
+    this.setToolStatus(`Cut-Away height: H = ${nextHeight}.`);
+  }
+
+  toggleUndergroundInsidePreset(): void {
+    const underground = displayOptionEnabled('underground-view');
+    const active = underground && this.viewVisibility.cutAwayEnabled;
+    if (active) {
+      setDisplayOption('underground-view', false);
+      this.updateViewVisibility({ cutAwayEnabled: false });
+      this.syncUndergroundControls();
+      this.setToolStatus('Underground / Inside View OFF.');
+      return;
+    }
+    let height = this.viewVisibility.cutAwayHeight;
+    if (!this.cutAwayInitialized) {
+      height = defaultCutAwayHeightForMap(this.actions.map());
+      this.cutAwayInitialized = true;
+    }
+    setDisplayOption('underground-view', true);
+    this.updateViewVisibility({ cutAwayEnabled: true, cutAwayHeight: height });
+    this.syncUndergroundControls();
+    this.setToolStatus(`Underground / Inside View ON (H = ${height}).`);
+  }
+
+  resetAllViewToggles(): void {
+    const height = this.viewVisibility.cutAwayHeight;
+    setDisplayOption('underground-view', false);
+    this.viewVisibility = { ...defaultViewVisibility(), cutAwayHeight: height };
+    this.actions.setViewVisibility?.(cloneViewVisibility(this.viewVisibility));
+    this.syncUndergroundControls();
+    this.controllers.get('view')?.update(null, null);
+    this.setToolStatus('All view filters reset.');
+  }
+
+  setGiantScreenshotProgress(progress: GiantScreenshotProgress | null, doneMessage?: string): void {
+    if (this.giantShotTimer !== null) {
+      clearTimeout(this.giantShotTimer);
+      this.giantShotTimer = null;
+    }
+    if (progress) {
+      this.giantScreenshotBusy = true;
+      this.giantShotHud.hidden = false;
+      this.giantShotHud.classList.remove('done');
+      this.giantShotLabel.textContent =
+        progress.phase === 'encoding'
+          ? 'Encoding giant park PNG…'
+          : `Capturing giant screenshot… ${progress.completed}/${progress.total} tiles (${progress.percent}%)`;
+      this.giantShotFill.style.width = `${Math.max(4, Math.min(100, progress.percent))}%`;
+      this.controllers.get('view')?.update(null, null);
+      return;
+    }
+    this.giantScreenshotBusy = false;
+    this.controllers.get('view')?.update(null, null);
+    if (doneMessage) {
+      this.giantShotHud.hidden = false;
+      this.giantShotHud.classList.add('done');
+      this.giantShotLabel.textContent = doneMessage;
+      this.giantShotFill.style.width = '100%';
+      this.giantShotTimer = setTimeout(() => {
+        this.giantShotHud.hidden = true;
+        this.giantShotHud.classList.remove('done');
+        this.giantShotTimer = null;
+      }, 2800);
+    } else {
+      this.giantShotHud.hidden = true;
+    }
+  }
+
+  private syncViewFilterIndicators(): void {
+    const underground = displayOptionEnabled('underground-view');
+    const summaries = activeViewFilterSummaries(this.viewVisibility, underground);
+    const count = summaries.length;
+    const baseSpec = toolbarButtonSpec('view');
+    const tooltip =
+      count > 0 ? `${baseSpec.label} — Active: ${summaries.join(', ')}` : toolbarTooltip(baseSpec);
+    this.toolbar.setBadge('view', count > 0 ? 'warn' : 'idle', tooltip, count);
+    this.viewFilterHud.hidden = count === 0;
+    if (count > 0) {
+      this.viewFilterText.textContent =
+        count <= 2 ? summaries.join(' · ') : `${summaries[0]} +${count - 1} filters`;
+      this.viewFilterHud.title = summaries.join(', ');
+    }
+  }
+
   private toggleUndergroundView(): void {
     setDisplayOption('underground-view', !displayOptionEnabled('underground-view'));
     this.syncUndergroundControls();
@@ -1066,12 +1220,12 @@ export class GameUI {
 
   private syncUndergroundControls(): void {
     const on = displayOptionEnabled('underground-view');
-    for (const control of this.parent.querySelectorAll('.underground-view-toggle'))
-      control.setAttribute('aria-pressed', String(on));
     for (const input of this.parent.querySelectorAll<HTMLInputElement>(
       'input[data-option="underground-view"]',
     ))
       input.checked = on;
+    this.syncViewFilterIndicators();
+    this.controllers.get('view')?.update(null, null);
   }
 
   private optionToggle(

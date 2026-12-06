@@ -118,12 +118,18 @@ export class Toolbar {
     this.buttons.get(id)?.setAttribute('aria-pressed', String(pressed));
   }
 
-  /** Shows or clears a live status indicator badge on a toolbar button (e.g. Multiplayer live dot). */
-  setBadge(id: string, state: 'idle' | 'live' | 'warn', tooltip?: string): void {
+  /** Shows or clears a live status indicator badge on a toolbar button (e.g. Multiplayer live dot or View filter count). */
+  setBadge(id: string, state: 'idle' | 'live' | 'warn', tooltip?: string, count?: number): void {
     const b = this.buttons.get(id);
     if (!b) return;
-    if (state === 'idle') delete b.dataset.badge;
-    else b.dataset.badge = state;
+    if (state === 'idle') {
+      delete b.dataset.badge;
+      delete b.dataset.badgeCount;
+    } else {
+      b.dataset.badge = state;
+      if (count !== undefined && count > 0) b.dataset.badgeCount = String(count);
+      else delete b.dataset.badgeCount;
+    }
     if (tooltip) this.hints.setText(b, tooltip);
   }
 

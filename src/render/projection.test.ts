@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { defaultViewVisibility } from './view-visibility';
 import {
   pickTile,
   project,
@@ -221,6 +222,31 @@ describe('projection', () => {
         `tall cliff rot=${rotation}`,
       ).toEqual([6, 6]);
     }
+  });
+
+  it('ignores terrain above Cut-Away height so hidden hills never steal clicks from lower tiles', () => {
+    const map = {
+      width: 12,
+      height: 12,
+      heights: new Uint8Array(144).fill(2),
+      slope: new Uint8Array(144),
+    };
+    // Foreground hill at (6, 6) height 10 projects directly over background tile (2, 2) height 2
+    map.heights[6 * map.width + 6] = 10;
+    const viewport = { width: 800, height: 600 };
+    const pt = new Float64Array(2);
+    project(2.5 * 256, 2.5 * 256, 2 * 64, map.width, map.height, 0, pt);
+    const baseCamera = { x: 0, y: 128, zoom: 1, rotation: 0 as Rotation };
+    const sx = viewport.width / 2 + (pt[0]! - baseCamera.x) * baseCamera.zoom;
+    const sy = viewport.height / 2 + (pt[1]! - baseCamera.y) * baseCamera.zoom;
+    // Without Cut-Away, the foreground hill at (6, 6) occludes (2, 2)
+    expect(pickTile(sx, sy, map, baseCamera, viewport)).toEqual([6, 6]);
+    // With Cut-Away at H = 4, the hill at height 10 is sliced away, exposing (2, 2)
+    const cutCamera = {
+      ...baseCamera,
+      viewVisibility: { ...defaultViewVisibility(), cutAwayEnabled: true, cutAwayHeight: 4 },
+    };
+    expect(pickTile(sx, sy, map, cutCamera, viewport)).toEqual([2, 2]);
   });
 });
 

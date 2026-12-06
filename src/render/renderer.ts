@@ -4,6 +4,7 @@ import type { TrackHeatmap } from './track-heatmap';
 import type { Snapshot } from '../worker/snapshot';
 import type { Rotation } from './projection';
 import type { ObjectPickTarget } from '../input/object-picking';
+import type { ViewVisibility } from './view-visibility';
 
 export interface MapData {
   width: number;
@@ -83,6 +84,8 @@ export interface Camera {
   frozenHour?: number;
   /** Lights lamps, open ride stations and stalls at dusk and night. */
   lampLights?: boolean;
+  /** Active Cut-Away height-slice and See-Through visibility filters. */
+  viewVisibility?: ViewVisibility;
 }
 
 export interface RenderViewport {
@@ -122,6 +125,8 @@ export interface Renderer {
   setTrackHeatmap?(heatmap: TrackHeatmap | null): void;
   /** Shows track hidden below the terrain as a translucent overlay. */
   setUndergroundView(visible: boolean): void;
+  /** Sets active Cut-Away height-slice and See-Through / Hide visibility toggles. */
+  setViewVisibility(visibility: ViewVisibility): void;
   /** Selects the individual worker whose patrol blocks are shown; null hides them. */
   setPatrolStaff(staffId: number | null): void;
   /** Hides one guest or staff member from the park while the player holds them. */
@@ -142,6 +147,19 @@ export interface Renderer {
     viewports: readonly RenderViewport[],
     refreshIds: readonly string[],
   ): void;
+  /**
+   * Renders one offscreen 1x tile centered on `camera` and copies it into `target` at
+   * `(destX, destY)`. Used for tiled Giant Park Screenshots without flickering the main canvas.
+   */
+  renderTile(
+    snapshot: Snapshot | null,
+    camera: Camera,
+    width: number,
+    height: number,
+    target: CanvasRenderingContext2D,
+    destX: number,
+    destY: number,
+  ): boolean;
   /** Every pickable atlas sprite, in back-to-front order, in viewport-local coordinates. */
   objectTargets(
     snapshot: Snapshot | null,

@@ -48,6 +48,17 @@ import type {
   RenderViewport,
   SpriteGhost,
 } from './renderer';
+import {
+  cloneViewVisibility,
+  cutAwayLimit,
+  defaultViewVisibility,
+  isBaseAboveCutAway,
+  isLevelAboveCutAway,
+  isScenerySeeThrough,
+  SEE_THROUGH_ALPHA,
+  viewVisibilitySignature,
+  type ViewVisibility,
+} from './view-visibility';
 import { FLOWER_BED_BOX, GUEST_BOX, PARK_GATE_BOX } from './sprite-layout';
 import {
   PATH_SURFACE_Z,
@@ -219,6 +230,8 @@ const PASS_GROUND_SHADOW = 3;
 const TILE_EDGE_PIXELS = Math.hypot(TILE_W / 2, TILE_H / 2);
 /** Opacity of footpath placement previews drawn in the world. */
 const GHOST_ALPHA = 0.55;
+/** Ghost mode flag for depth-tested See-Through visibility filters. */
+const SEE_THROUGH_GHOST_MODE = 5;
 /** Atlas pages sampled by one draw call; a frame needing more splits into several draws. */
 const TEXTURE_SLOTS = 8;
 /** Resident WebGL2 atlas page pairs before LRU eviction deletes unused GPU textures. */
@@ -617,7 +630,7 @@ void main() {
     if (baked.r > 0.0 || baked.g > 0.0) height = vAnchorZ + decodeHeight(baked) * vHeightScale;
   }
   gl_FragDepth = clamp(0.5 - height * ${glslFloat(DEPTH_PER_LEVEL)}, 0.0, 1.0);
-  if (vGhost > 2.5) gl_FragDepth = 0.0;
+  if (vGhost > 2.5 && vGhost < 4.5) gl_FragDepth = 0.0;
   if (vMeshMode > 1.4 && vMeshMode < 2.0) outColor = vec4(0.26, 0.53, 1.0, 0.32);
   if (vMeshMode > 1.9 && vMeshMode < 2.2) outColor = vec4(0.96, 0.2, 0.16, 0.38);
   if (vMeshMode > 2.2 && vMeshMode < 2.35) outColor = landOverlay();
@@ -675,7 +688,9 @@ void main() {
       outColor.rgb *= vec3(1.0 - dim * 1.24, 1.0 - dim * 0.86, 1.0 - dim * 0.52);
     }
   }
-  if (vGhost > 0.5) {
+  if (vGhost > 4.5) {
+    outColor.a *= ${glslFloat(SEE_THROUGH_ALPHA)};
+  } else if (vGhost > 0.5) {
     outColor.a *= ${glslFloat(GHOST_ALPHA)};
     if (vGhost == 2.0 || vGhost == 4.0) outColor.rgb = mix(outColor.rgb, vec3(0.9, 0.16, 0.14), 0.6);
   }
@@ -932,6 +947,8 @@ export class WebGL2Renderer implements Renderer {
   } | null = null;
   private groundFramebuffer: WebGLFramebuffer | null = null;
   private readonly viewportTargets = new Map<string, ViewportTarget>();
+  private tileCaptureTarget: ViewportTarget | null = null;
+  private tileCapturePixels: Uint8Array | null = null;
   private readonly groundChunks = new LruCache<WebGLTexture>(GROUND_CHUNK_CAPACITY, (texture) =>
     this.gl?.deleteTexture(texture),
   );
@@ -940,6 +957,7 @@ export class WebGL2Renderer implements Renderer {
   private groundStamp = 0;
   private groundIndex: GroundIndex | null = null;
   private groundRotation: Rotation = 0;
+  private groundCutHeight: number | null = null;
   private groundArtReady = false;
   private buildingGroundChunk = false;
   private groundChunkMissingWorldPage = false;
@@ -957,6 +975,9 @@ export class WebGL2Renderer implements Renderer {
   private trackHeatmap: TrackHeatmap | null = null;
   private trackHeatmapPass: WebGLTrackHeatmapPass | null = null;
   private undergroundView = false;
+  private viewVisibility: ViewVisibility = defaultViewVisibility();
+  private activeVisibility: ViewVisibility = defaultViewVisibility();
+  private activeCutHeight: number | null = null;
   private visibleCount = 0;
   private gridlinesActive = false;
   private dpr = 1;
@@ -1000,9 +1021,17 @@ export class WebGL2Renderer implements Renderer {
     viewport: { width: number; height: number },
   ): readonly ObjectPickTarget[] {
     if (!this.map) return [];
-    const key = `${snapshot?.revision ?? -1}:${camera.x}:${camera.y}:${camera.zoom}:${camera.rotation}:${viewport.width}:${viewport.height}:${spritePages.version}`;
+    const vis = camera.viewVisibility ?? this.viewVisibility;
+    const effectiveCamera = camera.viewVisibility ? camera : { ...camera, viewVisibility: vis };
+    const key = `${snapshot?.revision ?? -1}:${camera.x}:${camera.y}:${camera.zoom}:${camera.rotation}:${viewport.width}:${viewport.height}:${spritePages.version}:${viewVisibilitySignature(vis)}`;
     if (key !== this.pickCacheKey || snapshot !== this.pickCacheSnapshot) {
-      this.pickTargets = buildObjectPickTargets(snapshot, this.map, camera, viewport, spritePages);
+      this.pickTargets = buildObjectPickTargets(
+        snapshot,
+        this.map,
+        effectiveCamera,
+        viewport,
+        spritePages,
+      );
       this.pickCacheKey = key;
       this.pickCacheSnapshot = snapshot;
     }
@@ -1047,6 +1076,10 @@ export class WebGL2Renderer implements Renderer {
 
   setUndergroundView(visible: boolean): void {
     this.undergroundView = visible;
+  }
+
+  setViewVisibility(visibility: ViewVisibility): void {
+    this.viewVisibility = cloneViewVisibility(visibility);
   }
 
   setHabitatHeatmap(heatmap: HabitatHeatmap | null): void {
@@ -1178,6 +1211,64 @@ export class WebGL2Renderer implements Renderer {
     gl.viewport(0, 0, canvas.width, canvas.height);
   }
 
+  renderTile(
+    snapshot: Snapshot | null,
+    camera: Camera,
+    width: number,
+    height: number,
+    target: CanvasRenderingContext2D,
+    destX: number,
+    destY: number,
+  ): boolean {
+    const gl = this.gl;
+    const canvas = this.canvas;
+    if (!gl || !canvas || !this.map || this.lost) return false;
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round(height));
+    if (
+      !this.tileCaptureTarget ||
+      this.tileCaptureTarget.width !== w ||
+      this.tileCaptureTarget.height !== h
+    ) {
+      if (this.tileCaptureTarget) {
+        gl.deleteFramebuffer(this.tileCaptureTarget.framebuffer);
+        gl.deleteTexture(this.tileCaptureTarget.texture);
+        gl.deleteRenderbuffer(this.tileCaptureTarget.depth);
+      }
+      this.tileCaptureTarget = this.createViewportTarget(w, h);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    const ok = this.renderFrame(
+      snapshot,
+      camera,
+      this.tileCaptureTarget.framebuffer,
+      { width: w, height: h, cssWidth: w, cssHeight: h },
+      false,
+      true,
+    );
+    if (!ok) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      return false;
+    }
+    const byteLength = w * h * 4;
+    if (!this.tileCapturePixels || this.tileCapturePixels.length !== byteLength) {
+      this.tileCapturePixels = new Uint8Array(byteLength);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.tileCaptureTarget.framebuffer);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, this.tileCapturePixels);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    const image = target.createImageData(w, h);
+    const rowBytes = w * 4;
+    for (let y = 0; y < h; y++) {
+      const srcStart = (h - 1 - y) * rowBytes;
+      image.data.set(this.tileCapturePixels.subarray(srcStart, srcStart + rowBytes), y * rowBytes);
+    }
+    target.putImageData(image, destX, destY);
+    return true;
+  }
+
   private createViewportTarget(width: number, height: number): ViewportTarget {
     const gl = this.gl;
     if (!gl) throw new Error('WebGL2 renderer has no context');
@@ -1296,6 +1387,7 @@ export class WebGL2Renderer implements Renderer {
     target: WebGLFramebuffer | null,
     output?: { width: number; height: number; cssWidth: number; cssHeight: number },
     forcedIdMode?: boolean,
+    unlimitedUploads = false,
   ): boolean {
     this.resolveHeldSlots(snapshot);
     const gl = this.gl;
@@ -1304,11 +1396,14 @@ export class WebGL2Renderer implements Renderer {
     if (!gl || !canvas || !map || this.lost || !this.program || !this.vao || !this.fallbackTexture)
       return false;
     const idMode = forcedIdMode ?? target !== null;
+    this.activeVisibility = camera.viewVisibility ?? this.viewVisibility;
+    this.activeCutHeight = cutAwayLimit(this.activeVisibility);
     if (target === null || idMode) {
       this.frameCounter++;
     }
     this.uploadsThisFrame = 0;
-    this.frameUploadLimit = idMode ? Number.POSITIVE_INFINITY : MAX_PAGE_UPLOADS_PER_FRAME;
+    this.frameUploadLimit =
+      idMode || unlimitedUploads ? Number.POSITIVE_INFINITY : MAX_PAGE_UPLOADS_PER_FRAME;
     this.uploadStartMs = performance.now();
 
     this.syncPageTextures();
@@ -1456,7 +1551,7 @@ export class WebGL2Renderer implements Renderer {
       this.groundShadows.draw(
         snapshot,
         map,
-        camera,
+        camera.viewVisibility ? camera : { ...camera, viewVisibility: this.activeVisibility },
         viewportWidth,
         viewportHeight,
         atmosphere.light,
@@ -1491,13 +1586,14 @@ export class WebGL2Renderer implements Renderer {
         camera.lampLights && atmosphere.light > 0
           ? collectParkLights(snapshot, map, camera, viewportWidth, viewportHeight, this.lampLights)
           : 0;
+      const effectiveDpr = output ? output.width / output.cssWidth : this.dpr;
       this.nightPass ??= new WebGLNightPass(gl);
       this.nightPass.draw(
         atmosphere,
         this.lampLights,
         lightCount,
         camera.zoom,
-        this.dpr,
+        effectiveDpr,
         width,
         height,
       );
@@ -1587,6 +1683,13 @@ export class WebGL2Renderer implements Renderer {
         gl.deleteRenderbuffer(target.depth);
       }
       this.viewportTargets.clear();
+      if (this.tileCaptureTarget) {
+        gl.deleteFramebuffer(this.tileCaptureTarget.framebuffer);
+        gl.deleteTexture(this.tileCaptureTarget.texture);
+        gl.deleteRenderbuffer(this.tileCaptureTarget.depth);
+        this.tileCaptureTarget = null;
+      }
+      this.tileCapturePixels = null;
       if (this.groundProgram) gl.deleteProgram(this.groundProgram);
       if (this.groundFramebuffer) gl.deleteFramebuffer(this.groundFramebuffer);
       this.deleteTextures();
@@ -2024,6 +2127,10 @@ export class WebGL2Renderer implements Renderer {
       this.groundRotation = camera.rotation;
       this.groundChunks.clear();
     }
+    if (this.activeCutHeight !== this.groundCutHeight) {
+      this.groundCutHeight = this.activeCutHeight;
+      this.groundChunks.clear();
+    }
     if (
       this.groundIndex &&
       (this.groundIndex.map !== map || this.groundIndex.rotation !== camera.rotation)
@@ -2341,7 +2448,7 @@ export class WebGL2Renderer implements Renderer {
     if (!gl || !this.depthProgram || !uniforms || !this.groundDepthVao || !this.groundDepthBuffer)
       return;
     const range = this.visibleChunkRange(camera, viewportWidth, viewportHeight);
-    const key = `${camera.rotation}:${this.trenches.signature}:${range.x0}:${range.y0}:${range.x1}:${range.y1}`;
+    const key = `${camera.rotation}:${this.trenches.signature}:${this.activeCutHeight ?? -1}:${range.x0}:${range.y0}:${range.x1}:${range.y1}`;
     if (key !== this.groundDepthKey) {
       this.buildGroundDepth(map, camera.rotation, range);
       this.groundDepthKey = key;
@@ -2448,10 +2555,11 @@ export class WebGL2Renderer implements Renderer {
       const dy = lists.waterY[i] - camera.y;
       if (dy < -top || dy > bottom) continue;
       const index = lists.water[i];
+      const level = map.waterLevel![index];
+      if (isBaseAboveCutAway(level, this.activeCutHeight)) continue;
       const x = index % map.width;
       const y = (index - x) / map.width;
       rotateForDraw(x, y, map.width, map.height, camera.rotation, this.tileCoordinates);
-      const level = map.waterLevel![index];
       const mask = map.slope[index];
       const height = map.heights[index];
       const corners = viewTerrainCornerHeights(
@@ -2584,10 +2692,11 @@ export class WebGL2Renderer implements Renderer {
     data = 0,
   ): void {
     const index = y * map.width + x;
+    const height = map.heights[index]!;
+    if (isBaseAboveCutAway(height, this.activeCutHeight)) return;
     rotateForDraw(x, y, map.width, map.height, camera.rotation, this.tileCoordinates);
     const rx = this.tileCoordinates[0];
     const ry = this.tileCoordinates[1];
-    const height = map.heights[index]!;
     project(
       (x + 0.5) * TILE_UNITS,
       (y + 0.5) * TILE_UNITS,
@@ -2653,54 +2762,58 @@ export class WebGL2Renderer implements Renderer {
       (height + ((mask >> 3) & 1)) * 64,
     ] as const;
     const corners = viewTerrainCornerHeights(worldCorners, rotation);
-    if (meshesOnly) {
-      const trench = this.trenches.tiles.get(index);
-      this.appendDepthInstance(
-        rx * TILE_UNITS,
-        ry * TILE_UNITS,
-        height * 64,
-        TILE_W,
-        TILE_H,
-        corners,
-        1,
-        trench ? 1 + ((trench.axis + rotation) & 1) : 0,
-      );
-    } else {
-      // Ground chunks paint back-to-front with depth testing off, so order strictly by view
-      // diagonal (rx + ry) so raised mesas and front cliff rims always paint over tiles and
-      // vertical cliff faces behind them regardless of sheer height drops.
-      const depth = (rx + ry) * 4;
-      const shade = terrainLightFactor(corners) * terrainMowFactor(terrainSurface, x, y);
-      const contours = this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0;
-      this.append(
-        rx * TILE_UNITS,
-        ry * TILE_UNITS,
-        height * Z_STEP,
-        TILE_W,
-        TILE_H,
-        terrainSurfaceSpriteName(terrainSurface),
-        depth,
-        1,
-        corners,
-        shade,
-        contours,
-      );
-      for (let edge = 0; edge < 4; edge++) {
-        const blend = terrainBlendMaterial(map, x, y, edge, terrainSurface);
-        if (!blend) continue;
+    const cutHeight = this.activeCutHeight;
+    const hideTop = isBaseAboveCutAway(height, cutHeight);
+    if (!hideTop) {
+      if (meshesOnly) {
+        const trench = this.trenches.tiles.get(index);
+        this.appendDepthInstance(
+          rx * TILE_UNITS,
+          ry * TILE_UNITS,
+          height * 64,
+          TILE_W,
+          TILE_H,
+          corners,
+          1,
+          trench ? 1 + ((trench.axis + rotation) & 1) : 0,
+        );
+      } else {
+        // Ground chunks paint back-to-front with depth testing off, so order strictly by view
+        // diagonal (rx + ry) so raised mesas and front cliff rims always paint over tiles and
+        // vertical cliff faces behind them regardless of sheer height drops.
+        const depth = (rx + ry) * 4;
+        const shade = terrainLightFactor(corners) * terrainMowFactor(terrainSurface, x, y);
+        const contours = this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0;
         this.append(
           rx * TILE_UNITS,
           ry * TILE_UNITS,
           height * Z_STEP,
           TILE_W,
           TILE_H,
-          terrainFeatherSprite(blend, (edge + rotation) & 3),
-          depth + 0.5,
-          TERRAIN_FEATHER_MODE,
+          terrainSurfaceSpriteName(terrainSurface),
+          depth,
+          1,
           corners,
           shade,
           contours,
         );
+        for (let edge = 0; edge < 4; edge++) {
+          const blend = terrainBlendMaterial(map, x, y, edge, terrainSurface);
+          if (!blend) continue;
+          this.append(
+            rx * TILE_UNITS,
+            ry * TILE_UNITS,
+            height * Z_STEP,
+            TILE_W,
+            TILE_H,
+            terrainFeatherSprite(blend, (edge + rotation) & 3),
+            depth + 0.5,
+            TERRAIN_FEATHER_MODE,
+            corners,
+            shade,
+            contours,
+          );
+        }
       }
     }
     const tileCorners = terrainTileCorners(x, y, height, mask);
@@ -2709,10 +2822,18 @@ export class WebGL2Renderer implements Renderer {
       const neighborHeights = terrainNeighborEdgeHeights(map, x, y, direction);
       const face = terrainEdgeFace(tileCorners, direction, neighborHeights);
       if (!face) continue;
+      let topStartH = face.start.height;
+      let topEndH = face.end.height;
+      if (cutHeight !== null) {
+        if (face.bottomStart >= cutHeight && face.bottomEnd >= cutHeight) continue;
+        topStartH = Math.min(topStartH, cutHeight);
+        topEndH = Math.min(topEndH, cutHeight);
+        if (topStartH <= face.bottomStart && topEndH <= face.bottomEnd) continue;
+      }
       const bottom = Math.min(face.bottomStart, face.bottomEnd);
       const cliffCorners = [
-        face.start.height * Z_STEP,
-        face.end.height * Z_STEP,
+        topStartH * Z_STEP,
+        topEndH * Z_STEP,
         face.bottomEnd * Z_STEP,
         face.bottomStart * Z_STEP,
       ];
@@ -2746,6 +2867,7 @@ export class WebGL2Renderer implements Renderer {
     }
     const waterLevel = map.waterLevel?.[index] ?? 0;
     if (
+      !hideTop &&
       !meshesOnly &&
       map.pathElements === undefined &&
       !waterIntersectsTerrainTile(waterLevel, mask, height) &&
@@ -2774,6 +2896,7 @@ export class WebGL2Renderer implements Renderer {
       const x = trench.index % map.width;
       const y = (trench.index - x) / map.width;
       const base = map.heights[trench.index]!;
+      if (isBaseAboveCutAway(base, this.activeCutHeight)) continue;
       project(
         (x + 0.5) * TILE_UNITS,
         (y + 0.5) * TILE_UNITS,
@@ -2927,6 +3050,7 @@ export class WebGL2Renderer implements Renderer {
       const x = index % map.width;
       const y = Math.floor(index / map.width);
       const baseHeight = map.heights[index]!;
+      if (isBaseAboveCutAway(baseHeight, this.activeCutHeight)) continue;
       const z = flowerBedGroundZ(baseHeight, map.slope[index]!, camera.rotation);
       const worldX = x * TILE_UNITS + TILE_UNITS / 2;
       const worldY = y * TILE_UNITS + TILE_UNITS / 2;
@@ -2942,7 +3066,8 @@ export class WebGL2Renderer implements Renderer {
           FLOWER_BED_BOX.width,
           FLOWER_BED_BOX.height,
         )
-      )
+      ) {
+        this.ghostMode = this.activeVisibility.seeThroughTrees ? SEE_THROUGH_GHOST_MODE : 0;
         this.append(
           worldX,
           worldY,
@@ -2952,6 +3077,8 @@ export class WebGL2Renderer implements Renderer {
           flowerBedSpriteName(x, y, camera.rotation, map.slope[index]!),
           depth,
         );
+        this.ghostMode = 0;
+      }
     }
   }
 
@@ -2964,7 +3091,9 @@ export class WebGL2Renderer implements Renderer {
   ): void {
     const { entranceX, entranceY } = snapshot.park;
     if (entranceX < 0 || entranceY < 0 || entranceX >= map.width || entranceY >= map.height) return;
-    const z = map.heights[entranceY * map.width + entranceX] * Z_STEP + 1;
+    const gateLevel = map.heights[entranceY * map.width + entranceX]!;
+    if (isBaseAboveCutAway(gateLevel, this.activeCutHeight)) return;
+    const z = gateLevel * Z_STEP + 1;
     const worldX = entranceX * TILE_UNITS + TILE_UNITS / 2;
     const worldY = entranceY * TILE_UNITS + TILE_UNITS / 2;
     const depth = anchorKey(map, camera.rotation, worldX, worldY, z);
@@ -2979,7 +3108,8 @@ export class WebGL2Renderer implements Renderer {
         PARK_GATE_BOX.width,
         PARK_GATE_BOX.height,
       )
-    )
+    ) {
+      this.ghostMode = this.activeVisibility.seeThroughScenery ? SEE_THROUGH_GHOST_MODE : 0;
       this.append(
         worldX,
         worldY,
@@ -2989,6 +3119,8 @@ export class WebGL2Renderer implements Renderer {
         parkEntranceSpriteKey(map, entranceX, entranceY, camera.rotation),
         depth,
       );
+      this.ghostMode = 0;
+    }
   }
 
   private appendPathGhosts(
@@ -3145,13 +3277,19 @@ export class WebGL2Renderer implements Renderer {
       const x = paths[o];
       const y = paths[o + 1];
       const baseHeight = paths[o + 2]!;
+      if (isBaseAboveCutAway(baseHeight, this.activeCutHeight)) continue;
+      const groundHeight = map.heights[y * map.width + x]!;
+      const elevated = baseHeight > groundHeight;
+      const seeThroughSupports = this.activeVisibility.seeThroughPathsAndSupports;
+      const seeThroughPath = elevated && seeThroughSupports;
       const z = baseHeight * Z_STEP;
       for (const support of pathSupports(
-        map.heights[y * map.width + x]!,
+        groundHeight,
         baseHeight,
         lowest[y * map.width + x]!,
         pathElementSurface(paths[o + 3]!, paths[o + 5]!),
       )) {
+        if (isBaseAboveCutAway(support.level, this.activeCutHeight)) continue;
         const entry = spritePages.resolve(support.sprite);
         const frame = entry?.frames[0];
         if (!entry || !frame) continue;
@@ -3182,6 +3320,7 @@ export class WebGL2Renderer implements Renderer {
           )
         )
           continue;
+        this.ghostMode = seeThroughSupports ? SEE_THROUGH_GHOST_MODE : 0;
         this.append(
           supportX,
           supportY,
@@ -3191,6 +3330,7 @@ export class WebGL2Renderer implements Renderer {
           support.sprite,
           anchorKey(map, camera.rotation, supportX, supportY, supportZ) - 0.01,
         );
+        this.ghostMode = 0;
       }
       const flags = paths[o + 3];
       const sprite = pathElementSprite(flags, paths[o + 5]!, camera.rotation);
@@ -3198,6 +3338,7 @@ export class WebGL2Renderer implements Renderer {
       const worldY = y * TILE_UNITS + 128;
       const depth = anchorKey(map, camera.rotation, worldX, worldY, z);
       project(worldX, worldY, z, map.width, map.height, camera.rotation, this.projected);
+      this.ghostMode = seeThroughPath ? SEE_THROUGH_GHOST_MODE : 0;
       if (
         inViewport(
           this.projected[0],
@@ -3248,6 +3389,7 @@ export class WebGL2Renderer implements Renderer {
             );
           }
       }
+      this.ghostMode = 0;
     }
   }
 
@@ -3271,6 +3413,7 @@ export class WebGL2Renderer implements Renderer {
       if (!item) continue;
       const ground = map.heights[tile]!;
       const base = items[offset + 2]!;
+      if (isBaseAboveCutAway(base, this.activeCutHeight)) continue;
       const groundSlope = map.slope[tile]!;
       const z = sceneryDrawZ(item, ground, groundSlope, base, camera.rotation);
       const box = sceneryBox(item);
@@ -3301,6 +3444,9 @@ export class WebGL2Renderer implements Renderer {
       );
       const key = placedSceneryKey(item, x, y, flags, slope, camera.rotation);
       const frame = scenerySpriteFrame(tick, spritePages.resolve(key, 'high')?.frames.length ?? 0);
+      this.ghostMode = isScenerySeeThrough(item, this.activeVisibility)
+        ? SEE_THROUGH_GHOST_MODE
+        : 0;
       if (item.id >= 0)
         this.appendFoundation(map, camera, x, y, base, { item: item.id, facing: flags }, depth);
       this.spriteTint = packedSceneryColourRgb(map.sceneryColours?.[i] ?? 0);
@@ -3314,6 +3460,7 @@ export class WebGL2Renderer implements Renderer {
         depth,
       );
       this.spriteTint = 0;
+      this.ghostMode = 0;
     }
   }
 
@@ -3325,11 +3472,14 @@ export class WebGL2Renderer implements Renderer {
     viewportHeight: number,
   ): void {
     const edges = parkBoundaryEdges(map);
+    const fenceGhost = this.activeVisibility.seeThroughScenery ? SEE_THROUGH_GHOST_MODE : 0;
     for (let i = 0; i < edges.length; i += 3) {
       const x = edges[i]!;
       const y = edges[i + 1]!;
       const tile = y * map.width + x;
-      const z = map.heights[tile]! * Z_STEP;
+      const height = map.heights[tile]!;
+      if (isBaseAboveCutAway(height, this.activeCutHeight)) continue;
+      const z = height * Z_STEP;
       const worldX = x * TILE_UNITS + TILE_UNITS / 2;
       const worldY = y * TILE_UNITS + TILE_UNITS / 2;
       project(worldX, worldY, z, map.width, map.height, camera.rotation, this.projected);
@@ -3345,6 +3495,7 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      this.ghostMode = fenceGhost;
       this.append(
         worldX,
         worldY,
@@ -3354,6 +3505,7 @@ export class WebGL2Renderer implements Renderer {
         wallSpriteName(PARK_FENCE, edges[i + 2]!, map.slope[tile]!, camera.rotation),
         anchorKey(map, camera.rotation, worldX, worldY, z),
       );
+      this.ghostMode = 0;
     }
   }
 
@@ -3409,6 +3561,7 @@ export class WebGL2Renderer implements Renderer {
           type === RideType.TerraceLift
             ? hut.level
             : Math.max(hut.level, snapshot.rideInfo[o + levelField]!, map.heights[index]!);
+        if (isBaseAboveCutAway(hutLevel, this.activeCutHeight)) continue;
         const z = hutLevel * Z_STEP + 1;
         const centerX = x * TILE_UNITS + 128;
         const centerY = y * TILE_UNITS + 128;
@@ -3426,6 +3579,11 @@ export class WebGL2Renderer implements Renderer {
           )
         ) {
           if (hutLevel > map.heights[index]! && !hasPathSupportAt(map, x, y, hutLevel)) {
+            this.ghostMode =
+              this.activeVisibility.seeThroughRides ||
+              this.activeVisibility.seeThroughPathsAndSupports
+                ? SEE_THROUGH_GHOST_MODE
+                : 0;
             this.appendFoundationFaces(
               placedRideScaffolding(
                 map,
@@ -3437,7 +3595,9 @@ export class WebGL2Renderer implements Renderer {
               ),
               depth - 0.5,
             );
+            this.ghostMode = 0;
           }
+          this.ghostMode = this.activeVisibility.seeThroughRides ? SEE_THROUGH_GHOST_MODE : 0;
           this.append(
             centerX,
             centerY,
@@ -3453,6 +3613,7 @@ export class WebGL2Renderer implements Renderer {
             ),
             depth,
           );
+          this.ghostMode = 0;
         }
       }
     }
@@ -3467,10 +3628,12 @@ export class WebGL2Renderer implements Renderer {
     viewportWidth: number,
     viewportHeight: number,
   ): void {
+    if (this.activeVisibility.hideGuestsAndStaff) return;
     const { guests: layer, tick, guestDetails } = snapshot;
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
       const metadata = layer.data[offset + 3];
       if (isRidingGuestRow(metadata) || i === this.heldGuestSlot) continue;
+      if (isLevelAboveCutAway(layer.data[offset + 2]! / Z_STEP, this.activeCutHeight)) continue;
       if (isDrowningGuestRow(metadata)) {
         const gx = layer.data[offset]!;
         const gy = layer.data[offset + 1]!;
@@ -3564,12 +3727,14 @@ export class WebGL2Renderer implements Renderer {
     viewportWidth: number,
     viewportHeight: number,
   ): void {
+    if (this.activeVisibility.hideGuestsAndStaff) return;
     const fallbackEntry = spritePages.resolve('people/carried');
     forEachReleasedBalloon(
       snapshot.releasedBalloons,
       snapshot.tick,
       this.reducedMotion?.matches ?? false,
       (x, y, z, _id, color) => {
+        if (isLevelAboveCutAway(z / Z_STEP, this.activeCutHeight)) return;
         const spriteKey = releasedBalloonSprite(color);
         const sheetName = spriteKey.split('#')[0]!;
         const resolved = spritePages.resolve(sheetName);
@@ -3629,14 +3794,21 @@ export class WebGL2Renderer implements Renderer {
     if (!hasSprite) return false;
     for (let i = 0; i < scene.length; i++) {
       const item = scene.items[i];
+      if (isLevelAboveCutAway(item.z / Z_STEP, this.activeCutHeight)) continue;
       const hash = item.key.lastIndexOf('#');
       const spriteName = hash < 0 ? item.key : item.key.slice(0, hash);
       const entry = spritePages.resolve(spriteName);
       const frameIndex = hash < 0 ? 0 : Number(item.key.slice(hash + 1));
       const frame = entry?.frames[frameIndex] ?? entry?.frames[0];
+      const seeThrough =
+        this.activeVisibility.seeThroughRides ||
+        (item.part === 'support' && this.activeVisibility.seeThroughPathsAndSupports);
       if (!frame) {
-        if (item.key.includes('/track/') || item.key.startsWith('track/'))
+        if (item.key.includes('/track/') || item.key.startsWith('track/')) {
+          this.ghostMode = item.xray ? 3 : seeThrough ? SEE_THROUGH_GHOST_MODE : 0;
           this.append(item.x, item.y, item.z, 12, 12, 27, item.depth);
+          this.ghostMode = 0;
+        }
         continue;
       }
       const pixelScale = entry!.pixelScale ?? 1;
@@ -3654,7 +3826,7 @@ export class WebGL2Renderer implements Renderer {
           logicalHeight,
         )
       ) {
-        this.ghostMode = item.xray ? 3 : 0;
+        this.ghostMode = item.xray ? 3 : seeThrough ? SEE_THROUGH_GHOST_MODE : 0;
         this.spriteTint = scene.colourOf(item);
         this.append(item.x, item.y, item.z, logicalWidth, logicalHeight, item.key, item.depth);
         this.ghostMode = 0;
@@ -3714,6 +3886,7 @@ export class WebGL2Renderer implements Renderer {
     const scene = this.rideCells;
     for (let i = 0; i < scene.length; i++) {
       const item = scene.items[i];
+      if (isLevelAboveCutAway(item.z / Z_STEP, this.activeCutHeight)) continue;
       const entry = spritePages.resolve(item.key);
       if (!entry) continue;
       const frameIndex = rideSpriteFrame(
@@ -3739,6 +3912,7 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      this.ghostMode = this.activeVisibility.seeThroughRides ? SEE_THROUGH_GHOST_MODE : 0;
       this.spriteTint = item.colour;
       this.append(
         item.x,
@@ -3749,6 +3923,7 @@ export class WebGL2Renderer implements Renderer {
         `${item.key}#${frameIndex}`,
         item.depth,
       );
+      this.ghostMode = 0;
       this.spriteTint = 0;
     }
   }
@@ -3768,7 +3943,7 @@ export class WebGL2Renderer implements Renderer {
       const definition = RIDE_CATALOG[type];
       if (!definition) continue;
       const base = info[o + RideInfo.BaseLevel]!;
-      if (base <= 0) continue;
+      if (base <= 0 || isBaseAboveCutAway(base, this.activeCutHeight)) continue;
       const rideId = info[o + RideInfo.Id]!;
       const rx = info[o + RideInfo.RideX]!;
       const ry = info[o + RideInfo.RideY]!;
@@ -3826,7 +4001,14 @@ export class WebGL2Renderer implements Renderer {
         camera.rotation,
         type === RideType.Maze ? 'timber' : 'steel',
       );
-      if (faces.length > 0) this.appendFoundationFaces(faces, maxDepth - 0.5);
+      if (faces.length > 0) {
+        this.ghostMode =
+          this.activeVisibility.seeThroughRides || this.activeVisibility.seeThroughPathsAndSupports
+            ? SEE_THROUGH_GHOST_MODE
+            : 0;
+        this.appendFoundationFaces(faces, maxDepth - 0.5);
+        this.ghostMode = 0;
+      }
     }
   }
 
@@ -3864,6 +4046,7 @@ export class WebGL2Renderer implements Renderer {
         snapshot.rideInfo[offset + RideInfo.BaseLevel]!,
         isFacility ? stallFloorLevel(map.heights[tile]!, map.slope[tile]!) : map.heights[tile]!,
       );
+      if (isBaseAboveCutAway(level, this.activeCutHeight)) continue;
       const z = level * Z_STEP;
       const key = isFacility
         ? facilitySpriteKey(type, snapshot.rideInfo[offset + RideInfo.Dir], camera.rotation)
@@ -3893,8 +4076,14 @@ export class WebGL2Renderer implements Renderer {
       )
         continue;
       if (isFacility) {
+        this.ghostMode = this.activeVisibility.seeThroughRides ? SEE_THROUGH_GHOST_MODE : 0;
         this.appendFoundation(map, camera, tileX, tileY, level, { facing: 0 }, depth);
+        this.ghostMode = 0;
       } else if (level > map.heights[tile]!) {
+        this.ghostMode =
+          this.activeVisibility.seeThroughRides || this.activeVisibility.seeThroughPathsAndSupports
+            ? SEE_THROUGH_GHOST_MODE
+            : 0;
         this.appendFoundationFaces(
           placedRideScaffolding(
             map,
@@ -3905,11 +4094,14 @@ export class WebGL2Renderer implements Renderer {
           ),
           depth - 0.5,
         );
+        this.ghostMode = 0;
       }
+      this.ghostMode = this.activeVisibility.seeThroughRides ? SEE_THROUGH_GHOST_MODE : 0;
       this.spriteTint = isFacility
         ? 0
         : rideColourRgb(snapshot.rideInfo[offset + RideInfo.VehicleColour]);
       this.append(worldX, worldY, z, width, height, entry ? `${key}#${frameIndex}` : 26, depth);
+      this.ghostMode = 0;
       this.spriteTint = 0;
     }
   }
@@ -3958,6 +4150,7 @@ export class WebGL2Renderer implements Renderer {
     viewportWidth: number,
     viewportHeight: number,
   ): void {
+    if (this.activeVisibility.hideGuestsAndStaff) return;
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
       if (i === this.heldStaffSlot) continue;
       const metadata = layer.data[offset + 3];
@@ -3965,6 +4158,7 @@ export class WebGL2Renderer implements Renderer {
       const x = layer.data[offset];
       const y = layer.data[offset + 1];
       const z = layer.data[offset + 2] + PATH_SURFACE_Z;
+      if (isLevelAboveCutAway(z / Z_STEP, this.activeCutHeight)) continue;
       const key = staffRowSpriteKey(metadata, camera.rotation);
       const entry = spritePages.resolve(key);
       const frame = entry?.frames[0];
@@ -4048,6 +4242,7 @@ export class WebGL2Renderer implements Renderer {
     const x = layer.data[offset];
     const y = layer.data[offset + 1];
     const z = layer.data[offset + 2] + lift;
+    if (isLevelAboveCutAway(z / Z_STEP, this.activeCutHeight)) return;
     project(x, y, z, map.width, map.height, camera.rotation, this.projected);
     if (
       !inViewport(

@@ -98,6 +98,15 @@ describe('default shortcuts', () => {
     expect(key('Q', { shiftKey: true })).toEqual({ type: 'dismissMessage' });
   });
 
+  it('maps Cut-Away toggle and height stepper keys', () => {
+    expect(key('c')).toEqual({ type: 'cutAwayToggle' });
+    expect(key('C')).toEqual({ type: 'cutAwayToggle' });
+    expect(key(',')).toEqual({ type: 'cutAwayHeight', direction: -1 });
+    expect(key('.')).toEqual({ type: 'cutAwayHeight', direction: 1 });
+    expect(key('{', { shiftKey: true })).toEqual({ type: 'cutAwayHeight', direction: -1 });
+    expect(key('}', { shiftKey: true })).toEqual({ type: 'cutAwayHeight', direction: 1 });
+  });
+
   it('ignores browser shortcuts with modifiers', () => {
     expect(key('r', { ctrlKey: true })).toBeNull();
     expect(key('p', { metaKey: true })).toBeNull();

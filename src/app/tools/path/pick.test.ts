@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { project, type Rotation } from '../../../render/projection';
+import { defaultViewVisibility } from '../../../render/view-visibility';
 import { TILE_UNITS, Z_STEP } from '../../../sim/core/constants';
 import { PathFlag, SLOPE_DIR_SHIFT } from '../../../sim/map/tile-map';
 import { pickPathElement, pickTileAtLevel } from './pick';
@@ -116,6 +117,17 @@ describe('pickPathElement', () => {
       y: 8,
       base: 6,
       elevated: true,
+    });
+    // Under Cut-Away at H = 4, the elevated bridge at z=6 is sliced away and the lower path wins
+    const cutCamera = {
+      ...camera,
+      viewVisibility: { ...defaultViewVisibility(), cutAwayEnabled: true, cutAwayHeight: 4 },
+    };
+    expect(pickPathElement(sx, sy, map, cutCamera, viewport)).toMatchObject({
+      x: 6,
+      y: 6,
+      base: 2,
+      elevated: false,
     });
   });
 });
