@@ -24,6 +24,12 @@ describe('scenery through commands and saves', () => {
       const item = definition.id;
       if (isWallScenery(item)) return;
       const sim = decoratedSim();
+      if (definition.aquatic) {
+        for (const [dx, dy] of sceneryFootprint(definition, 1)) {
+          const tile = sim.world.map.index(7 + dx, 7 + dy);
+          sim.world.map.waterLevel[tile] = sim.world.map.heights[tile] + 2;
+        }
+      }
       const cash = sim.world.economy.cash;
       sim.enqueue({ type: 'placeScenery', x: 7, y: 7, item, rotation: 1 });
       sim.step();
@@ -76,7 +82,16 @@ describe('scenery through commands and saves', () => {
       item,
       rotation: item % 4,
     }));
-    for (const placement of placements) sim.enqueue(placement);
+    for (const placement of placements) {
+      const definition = SCENERY_BY_ID[placement.item]!;
+      if (definition.aquatic) {
+        for (const [dx, dy] of sceneryFootprint(definition, placement.rotation)) {
+          const tile = sim.world.map.index(placement.x + dx, placement.y + dy);
+          sim.world.map.waterLevel[tile] = sim.world.map.heights[tile] + 2;
+        }
+      }
+      sim.enqueue(placement);
+    }
     sim.step();
     for (const { x, y, item } of placements) {
       const map = sim.world.map;
