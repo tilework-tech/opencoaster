@@ -15,7 +15,7 @@ import {
   MIN_LIFT_RISE_LEVELS,
 } from '../sim/rides/observation-tower';
 import { RidePhase } from '../sim/rides/ride-store';
-import { Bank, PieceMode, Slope } from '../sim/track/track-types';
+import { Bank, PieceFlag, PieceMode, Slope } from '../sim/track/track-types';
 import { TrackResult } from '../sim/track/track-types';
 import type { TrackPieceDef } from '../sim/track/track-types';
 import {
@@ -43,8 +43,9 @@ import {
   resolvePiece,
 } from './track-tool';
 import type { PieceChoice, Placement, TurnKind } from './track-tool';
-import { PIECES_BY_ID } from '../sim/track/catalog';
+import { PIECES, PIECES_BY_ID } from '../sim/track/catalog';
 import { pieceExit } from '../sim/track/construction';
+import { rulesAllowPiece } from '../sim/track/piece-rules';
 import { RideState } from '../sim/rides/ride-store';
 import {
   buildPointAt,
@@ -187,7 +188,53 @@ const GOLF_HOLE_TURNS: ReadonlyArray<readonly [TurnKind, string]> = [
   ['golfHoleD', 'Hole D · Windmill'],
   ['golfHoleE', 'Hole E · Bridge'],
 ];
-const SPECIAL_TURNS = TURN_LABELS.filter(([turn]) => !MAIN_TURNS.includes(turn));
+const GOLF_HOLE_TURN_SET: ReadonlySet<TurnKind> = new Set(GOLF_HOLE_TURNS.map(([turn]) => turn));
+const SPECIAL_TURNS = TURN_LABELS.filter(
+  ([turn]) => turn !== 'station' && !MAIN_TURNS.includes(turn) && !GOLF_HOLE_TURN_SET.has(turn),
+);
+const START_DIR_COMPASS = ['E', 'S', 'W', 'N'] as const;
+
+export interface RideTrackPalette {
+  turns: ReadonlySet<TurnKind>;
+  slopes: ReadonlySet<Slope>;
+  banks: ReadonlySet<Bank>;
+  specialTurns: ReadonlyArray<readonly [TurnKind, string]>;
+  modes: ReadonlySet<PieceMode>;
+}
+
+const rideTrackPaletteCache = new Map<RideType, RideTrackPalette>();
+
+/** Catalog-derived piece, slope, bank, special-element and drive palette allowed for `rideType`. */
+export function rideTrackPalette(rideType: RideType): RideTrackPalette {
+  const cached = rideTrackPaletteCache.get(rideType);
+  if (cached) return cached;
+  const def = RIDE_CATALOG[rideType];
+  const rules = def?.trackRules;
+  const allowsWaterSplash = Boolean(def?.allowsWater || rules?.waterCurrent);
+  const turns = new Set<TurnKind>();
+  const slopes = new Set<Slope>();
+  const banks = new Set<Bank>();
+  const modes = new Set<PieceMode>([PieceMode.Normal]);
+  for (const piece of PIECES) {
+    if (!rulesAllowPiece(rules, piece)) continue;
+    if ((piece.flags & PieceFlag.WaterSplash) !== 0 && !allowsWaterSplash) continue;
+    turns.add(piece.shape);
+    slopes.add(piece.entrySlope);
+    slopes.add(piece.exitSlope);
+    banks.add(piece.entryBank);
+    banks.add(piece.exitBank);
+    for (const mode of allowedModes(piece, rideType)) modes.add(mode);
+  }
+  const palette: RideTrackPalette = {
+    turns,
+    slopes,
+    banks,
+    specialTurns: SPECIAL_TURNS.filter(([turn]) => turns.has(turn)),
+    modes,
+  };
+  rideTrackPaletteCache.set(rideType, palette);
+  return palette;
+}
 
 /** RCT2-style circuit wording, kept apart from the ride's Open/Closed status. */
 export function circuitLabel(
@@ -218,6 +265,7 @@ export class CoasterPanel {
   private readonly root: HTMLElement;
   private window: UiWindow | null = null;
   private readonly specialSelect: HTMLSelectElement;
+  private readonly stationButton: HTMLButtonElement;
   private readonly golfHoleSection: HTMLElement;
   private readonly golfHoleButtons = new Map<TurnKind, HTMLButtonElement>();
   private readonly slopesRow: HTMLElement;
@@ -227,10 +275,12 @@ export class CoasterPanel {
   private readonly bankButtons = new Map<Bank, HTMLButtonElement>();
   private readonly rideSelect: HTMLSelectElement;
   private readonly trackControls: HTMLElement;
+  private readonly driveRow: HTMLElement;
   private readonly modeSelect: HTMLSelectElement;
   private readonly placeButton: HTMLButtonElement;
   private rideTypeValue: RideType = RideType.WoodenCoaster;
   private readonly directionButton: HTMLButtonElement;
+  private readonly directionLabel: HTMLSpanElement;
   private readonly startHeightRow: HTMLElement;
   private readonly startHeightLabel: HTMLElement;
   private readonly liftHeightRow: HTMLElement;
@@ -264,6 +314,9 @@ export class CoasterPanel {
   /** Land levels the first piece sits above the ground under it, for the ride it was set on. */
   private startRaise = 0;
   private startRaiseRide = -1;
+  private lastChoiceRideId = -1;
+  private lastChoiceHasTrack = false;
+  private awaitingStarterTrackRideId = -1;
   private rides: RideSummary[] = [];
   private activeRideId = -1;
   private hover: [number, number] | null = null;
@@ -290,6 +343,18 @@ export class CoasterPanel {
     const rideRow = this.row('Coaster', this.rideSelect);
 
     const turns = el('div', 'build-grid turn-grid');
+    this.stationButton = this.button('', () => {
+      this.choice.turn = 'station';
+      this.choice.slope = Slope.Flat;
+      this.choice.bank = Bank.None;
+    });
+    this.stationButton.classList.add('coaster-station-button');
+    this.stationButton.title = 'Station platform';
+    this.stationButton.setAttribute('aria-label', 'Station');
+    const stationText = document.createElement('span');
+    stationText.textContent = 'Station';
+    this.stationButton.append(icon('station', 16), stationText);
+    turns.append(this.stationButton);
     for (const turn of MAIN_TURNS) {
       const label = TURN_LABELS.find(([t]) => t === turn)?.[1] ?? turn;
       const choose = () => (this.choice.turn = turn);
@@ -347,9 +412,15 @@ export class CoasterPanel {
       this.bankButtons.get(bank)!.setAttribute('aria-keyshortcuts', 'V');
     }
 
-    this.directionButton = this.button('Start direction: +x', () => {
+    this.directionLabel = document.createElement('span');
+    this.directionLabel.textContent = `Rotate station (Z) · ${START_DIR_COMPASS[0]}`;
+    this.directionButton = this.button('', () => {
       this.startDir = (this.startDir + 1) & 3;
     });
+    this.directionButton.classList.add('coaster-rotate-button');
+    this.directionButton.title = 'Rotate starting direction (Z / R)';
+    this.directionButton.setAttribute('aria-keyshortcuts', 'Z R');
+    this.directionButton.append(icon('rotateRight', 16), this.directionLabel);
     this.startHeightLabel = document.createElement('span');
     this.startHeightRow = document.createElement('div');
     this.startHeightRow.className = 'coaster-row';
@@ -443,6 +514,7 @@ export class CoasterPanel {
     const buildRow = document.createElement('div');
     buildRow.className = 'coaster-row coaster-build-row';
     buildRow.append(this.placeButton, this.removeButton);
+    this.driveRow = this.row('Drive', this.modeSelect);
     this.trackControls.append(
       selection,
       turns,
@@ -450,7 +522,7 @@ export class CoasterPanel {
       this.specialSelect,
       slopes,
       banks,
-      this.row('Drive', this.modeSelect),
+      this.driveRow,
       this.directionButton,
       this.startHeightRow,
       this.liftHeightRow,
@@ -522,6 +594,28 @@ export class CoasterPanel {
   setActiveRide(rideId: number): void {
     if (rideId !== this.activeRideId) this.clearSelection();
     this.activeRideId = rideId;
+  }
+
+  /** Sets the starting station direction (0..3) used before the first piece is placed. */
+  setStartDir(dir: number): void {
+    this.startDir = ((dir % 4) + 4) % 4;
+  }
+
+  /** Current starting station direction (0..3). */
+  getStartDir(): number {
+    return this.startDir;
+  }
+
+  /**
+   * Readies the piece palette to continue building straight track from a newly auto-placed
+   * starter station on `rideId`.
+   */
+  prepareForTrackContinuation(rideId: number): void {
+    this.activeRideId = rideId;
+    this.lastChoiceRideId = rideId;
+    this.lastChoiceHasTrack = true;
+    this.awaitingStarterTrackRideId = rideId;
+    this.choice = { turn: 'straight', slope: Slope.Flat, bank: Bank.None };
   }
 
   /**
@@ -734,7 +828,14 @@ export class CoasterPanel {
       if (!repeat) this.removeLast();
       return true;
     }
-    if (this.buildMode !== 'track' || !['b', 'l', 'v'].includes(key)) return false;
+    if (this.buildMode !== 'track') return false;
+    if (key === 'z' || key === 'r') {
+      const cursor = decodeCursor(this.infoAt(ride)[RideInfo.Cursor]);
+      if (cursor.hasTrack) return false;
+      if (!repeat) this.startDir = (this.startDir + 1) & 3;
+      return true;
+    }
+    if (!['b', 'l', 'v'].includes(key)) return false;
     if (repeat) return true;
     if (key === 'b') {
       this.placeAtCursor();
@@ -1089,21 +1190,20 @@ export class CoasterPanel {
   }
 
   private refreshControls(ride: RideSummary | undefined, snapshot: Snapshot): void {
-    for (const [mode, button] of this.modeButtons) {
-      button.setAttribute('aria-pressed', String(mode === this.buildMode));
-    }
-    for (const [turn, button] of this.turnButtons)
-      button.setAttribute('aria-pressed', String(turn === this.choice.turn));
-    for (const [turn, button] of this.golfHoleButtons)
-      button.setAttribute('aria-pressed', String(turn === this.choice.turn));
-    for (const [slope, button] of this.slopeButtons)
-      button.setAttribute('aria-pressed', String(slope === this.choice.slope));
-    for (const [bank, button] of this.bankButtons)
-      button.setAttribute('aria-pressed', String(bank === this.choice.bank));
-    this.specialSelect.value = MAIN_TURNS.includes(this.choice.turn) ? '' : this.choice.turn;
-    this.directionButton.textContent = `Start direction: ${['+x', '+y', '-x', '-y'][this.startDir]}`;
+    this.directionLabel.textContent = `Rotate station (Z) · ${START_DIR_COMPASS[this.startDir & 3]}`;
     this.refreshSelectionControls(ride, snapshot);
     if (!ride) {
+      for (const [mode, button] of this.modeButtons)
+        button.setAttribute('aria-pressed', String(mode === this.buildMode));
+      this.stationButton.setAttribute('aria-pressed', String(this.choice.turn === 'station'));
+      for (const [turn, button] of this.turnButtons)
+        button.setAttribute('aria-pressed', String(turn === this.choice.turn));
+      for (const [turn, button] of this.golfHoleButtons)
+        button.setAttribute('aria-pressed', String(turn === this.choice.turn));
+      for (const [slope, button] of this.slopeButtons)
+        button.setAttribute('aria-pressed', String(slope === this.choice.slope));
+      for (const [bank, button] of this.bankButtons)
+        button.setAttribute('aria-pressed', String(bank === this.choice.bank));
       this.costLine.textContent = '';
       this.placeButton.disabled = true;
       return;
@@ -1141,6 +1241,65 @@ export class CoasterPanel {
       this.actions.status('Ride setup complete.');
     }
     const cursor = decodeCursor(info[RideInfo.Cursor]);
+    const palette = rideTrackPalette(ride.type);
+    if (ride.id === this.awaitingStarterTrackRideId) {
+      if (cursor.hasTrack) {
+        this.awaitingStarterTrackRideId = -1;
+        this.lastChoiceRideId = ride.id;
+        this.lastChoiceHasTrack = true;
+      }
+    } else {
+      this.awaitingStarterTrackRideId = -1;
+      if (!cursor.hasTrack && (ride.id !== this.lastChoiceRideId || this.lastChoiceHasTrack)) {
+        this.choice = { turn: 'station', slope: Slope.Flat, bank: Bank.None };
+      }
+      this.lastChoiceRideId = ride.id;
+      this.lastChoiceHasTrack = cursor.hasTrack;
+    }
+    if (!palette.slopes.has(this.choice.slope)) {
+      this.choice.slope = palette.slopes.has(Slope.Flat)
+        ? Slope.Flat
+        : ([...palette.slopes][0] ?? Slope.Flat);
+    }
+    if (!palette.banks.has(this.choice.bank)) {
+      this.choice.bank = palette.banks.has(Bank.None)
+        ? Bank.None
+        : ([...palette.banks][0] ?? Bank.None);
+    }
+    if (!palette.turns.has(this.choice.turn)) {
+      this.choice.turn =
+        !cursor.hasTrack && palette.turns.has('station')
+          ? 'station'
+          : palette.turns.has('straight')
+            ? 'straight'
+            : ([...palette.turns][0] ?? 'station');
+    }
+
+    for (const [mode, button] of this.modeButtons) {
+      button.setAttribute('aria-pressed', String(mode === this.buildMode));
+    }
+    this.stationButton.setAttribute('aria-pressed', String(this.choice.turn === 'station'));
+    for (const [turn, button] of this.turnButtons)
+      button.setAttribute('aria-pressed', String(turn === this.choice.turn));
+    for (const [turn, button] of this.golfHoleButtons)
+      button.setAttribute('aria-pressed', String(turn === this.choice.turn));
+    for (const [slope, button] of this.slopeButtons)
+      button.setAttribute('aria-pressed', String(slope === this.choice.slope));
+    for (const [bank, button] of this.bankButtons)
+      button.setAttribute('aria-pressed', String(bank === this.choice.bank));
+
+    if (this.specialSelect.dataset.rideType !== String(ride.type)) {
+      this.specialSelect.dataset.rideType = String(ride.type);
+      this.specialSelect.replaceChildren(
+        new Option('Special elements…', ''),
+        ...palette.specialTurns.map(([turn, label]) => new Option(label, turn)),
+      );
+    }
+    this.specialSelect.hidden = palette.specialTurns.length === 0;
+    this.specialSelect.value = palette.specialTurns.some(([turn]) => turn === this.choice.turn)
+      ? this.choice.turn
+      : '';
+
     this.directionButton.hidden = cursor.hasTrack;
     this.startHeightRow.hidden = cursor.hasTrack;
     const isLift = course === 'lift';
@@ -1160,21 +1319,18 @@ export class CoasterPanel {
       this.startRaise === 0 ? 'Start on the ground' : `Start ${this.startRaise} above ground`;
     const isGolf = course === 'golf';
     this.golfHoleSection.hidden = !isGolf;
-    this.slopesRow.hidden = isGolf;
-    this.banksRow.hidden = isGolf;
+    this.slopesRow.hidden = palette.slopes.size <= 1;
+    this.banksRow.hidden = palette.banks.size <= 1;
     const point = this.selection ? this.selectionBuildPoint() : null;
     const heading = point?.dir ?? cursor.dir;
     const diagonal = isDiagonal(heading);
+    this.stationButton.hidden = !palette.turns.has('station');
+    this.stationButton.disabled = diagonal;
     for (const [turn, button] of this.turnButtons) {
       const eighth = turn === 'eighthLeft' || turn === 'eighthRight';
-      const golfHidden =
-        isGolf &&
-        (turn === 'mediumLeft' ||
-          turn === 'largeLeft' ||
-          turn === 'mediumRight' ||
-          turn === 'largeRight');
+      const supported = palette.turns.has(turn);
       button.hidden =
-        golfHidden || (eighth ? !ride.def.trackRules?.diagonal : diagonal && turn !== 'straight');
+        !supported || (eighth ? !ride.def.trackRules?.diagonal : diagonal && turn !== 'straight');
       if (eighth) button.disabled = !(point || cursor.hasTrack);
     }
     this.specialSelect.disabled = diagonal;
@@ -1182,11 +1338,14 @@ export class CoasterPanel {
       point
         ? Boolean(resolveBuild(point, choice, ride.type))
         : Boolean(resolvePiece(cursor, choice, ride.type));
-    for (const [slope, button] of this.slopeButtons)
+    for (const [slope, button] of this.slopeButtons) {
+      button.hidden = !palette.slopes.has(slope);
       button.disabled = diagonal && !canChoose({ ...this.choice, slope });
-    for (const [bank, button] of this.bankButtons)
+    }
+    for (const [bank, button] of this.bankButtons) {
+      button.hidden = !palette.banks.has(bank);
       button.disabled = diagonal && !canChoose({ ...this.choice, bank });
-    const build = point ? resolveBuild(point, this.choice, ride.type) : undefined;
+    }
     this.heightLine.textContent = point
       ? `Building ${point.end} the selected piece at height ${point.z / TRACK_STEPS_PER_LEVEL}`
       : this.selection
@@ -1194,8 +1353,10 @@ export class CoasterPanel {
         : cursor.hasTrack
           ? `Track end at height ${info[RideInfo.CursorZ] / TRACK_STEPS_PER_LEVEL}`
           : '';
+    const build = point ? resolveBuild(point, this.choice, ride.type) : undefined;
     const piece = this.selection ? build?.piece : resolvePiece(cursor, this.choice, ride.type);
     this.placeButton.disabled = !piece || singlePlatform || (closed && !this.selection);
+    this.driveRow.hidden = palette.modes.size <= 1;
     const modes = piece ? allowedModes(piece, ride.type) : [PieceMode.Normal];
     const current = this.modeSelect.dataset.options;
     if (current !== modes.join(',')) {
@@ -1239,13 +1400,26 @@ export class CoasterPanel {
         this.buildMode === 'track'
           ? `${ride.def.name} ${ride.id + 1}`
           : `Place ${this.buildMode} · Tap station`;
-      const pillSig = `${this.buildMode}:${summary}:${this.placeButton.disabled}`;
+      const pillSig = `${this.buildMode}:${summary}:${this.placeButton.disabled}:${cursor.hasTrack}`;
       if (pillSig !== this.mobilePillSignature) {
         this.mobilePillSignature = pillSig;
         win.setCollapsedSummary(summary);
         win.setMobileQuickActions(
           this.buildMode === 'track'
             ? [
+                ...(!cursor.hasTrack
+                  ? [
+                      {
+                        id: 'coaster-rotate',
+                        label: 'Rotate station',
+                        icon: 'rotateRight' as IconName,
+                        text: 'Rotate',
+                        onClick: () => {
+                          this.startDir = (this.startDir + 1) & 3;
+                        },
+                      },
+                    ]
+                  : []),
                 {
                   id: 'coaster-build',
                   label: 'Build piece',
@@ -1286,7 +1460,7 @@ export class CoasterPanel {
     } else {
       this.selectionLine.textContent = hasTrack
         ? 'Building from the end of the track. Click a piece of track to edit from it.'
-        : 'Building from the end of the track.';
+        : 'Click a tile to place the station (Z or R to rotate).';
     }
     this.selectionBox.classList.toggle('is-idle', !piece);
     this.previousButton.disabled = piece ? piece.prev < 0 : !hasTrack;

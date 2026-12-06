@@ -100,9 +100,13 @@ test('desktop construction controls fit above the fold', async ({ page }, testIn
   await docsScreenshot(page, 'docs/playtest/assets/p1-after-coaster-controls.png');
 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('.coaster-info')).toContainText(/Track [1-3] pieces/);
+  const initialCount = Number(
+    (await page.locator('.coaster-info').innerText()).match(/Track (\d+) pieces/)?.[1] ?? 0,
+  );
   await expect(panel.getByRole('button', { name: 'Build piece' })).toBeEnabled();
   await panel.getByRole('button', { name: 'Build piece' }).click();
-  await expect(page.locator('.coaster-info')).toContainText('Track 1 pieces');
+  await expect(page.locator('.coaster-info')).toContainText(`Track ${initialCount + 1} pieces`);
 
   await page.getByRole('button', { name: 'Game speed 4×', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Game speed 2×', exact: true })).toHaveAttribute(

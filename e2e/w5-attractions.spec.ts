@@ -37,9 +37,6 @@ test('new attraction tabs offer W5 rides and the builder tests a shore dock with
   await page.mouse.click(x, y);
   const construction = page.locator('[data-panel="construction"]');
   await expect(construction).toBeVisible();
-  await construction.getByLabel('Special elements').selectOption({ label: 'Station' });
-  await page.mouse.move(x, y);
-  await construction.getByRole('button', { name: 'Build piece' }).click();
   await expect(construction.locator('.coaster-info')).toContainText('Dock ready');
   await expect(construction.locator('.coaster-info')).toContainText('Track 1 pieces');
   await construction.getByRole('button', { name: 'Test', exact: true }).click();

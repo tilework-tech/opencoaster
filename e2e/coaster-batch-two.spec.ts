@@ -36,14 +36,11 @@ test('Sandbox offers W3 Batch 2 and the builder lays a cable lift', async ({ pag
   const [x, y] = await tileScreenPoint(page, world, site);
   await page.mouse.click(x, y);
   const construction = page.getByRole('group', { name: 'Ride construction', exact: true });
-  await construction.getByLabel('Special elements').selectOption({ label: 'Station' });
-  await page.mouse.move(x, y);
-  await construction.getByRole('button', { name: 'Build piece' }).click();
-  await expect(construction.getByText(/Track 1 pieces/)).toBeVisible();
+  await expect(construction.getByText(/Track 3 pieces/)).toBeVisible();
   await construction.getByRole('button', { name: 'Straight', exact: true }).click();
   await construction.getByRole('button', { name: 'Up', exact: true }).click();
   await construction.getByLabel('Drive').selectOption({ label: 'Cable lift' });
   await construction.getByRole('button', { name: 'Build piece' }).click();
-  await expect(construction.getByText(/Track 2 pieces/)).toBeVisible();
+  await expect(construction.getByText(/Track 4 pieces/)).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('horizon-giant-cable-lift.png') });
 });

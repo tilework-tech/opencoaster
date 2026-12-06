@@ -761,6 +761,7 @@ export async function bootstrap(): Promise<void> {
     land: landController,
     areaTools,
     keepPlacementHover: (target) => rideSetupState.current.keepPlacementHover(target),
+    rotateStationHover: () => rideSetupState.current.rotateTrackPlacement(),
     setPlacementHover: (hover) => (placementHover = hover),
     setBuildHover: (tile, x, y, shiftKey) => {
       buildHoverTile = tile;

@@ -50,8 +50,5 @@ test('Sandbox offers the new coasters and the new ride tool builds an Alpine Sle
   const [x, y] = await tileScreenPoint(page, world, { x: 24, y: 24 });
   await page.mouse.click(x, y);
   const construction = page.getByRole('group', { name: 'Ride construction', exact: true });
-  await construction.getByLabel('Special elements').selectOption({ label: 'Station' });
-  await page.mouse.move(x, y);
-  await construction.getByRole('button', { name: 'Build piece' }).click();
-  await expect(construction.getByText(/Track 1 pieces/)).toBeVisible();
+  await expect(construction.getByText(/Track 3 pieces/)).toBeVisible();
 });

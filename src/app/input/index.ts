@@ -91,6 +91,7 @@ export interface CameraInputDependencies {
   land: LandController;
   areaTools: Record<'clear' | 'water', AreaController>;
   keepPlacementHover: (target: EventTarget | null) => boolean;
+  rotateStationHover?: () => boolean;
   setPlacementHover: (hover: PlacementHover | null) => void;
   setBuildHover: (
     tile: [number, number] | null,
@@ -213,7 +214,8 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       !event.metaKey &&
       !event.altKey &&
       !event.shiftKey &&
-      coasterPanel.handleShortcut(key, event.repeat)
+      (coasterPanel.handleShortcut(key, event.repeat) ||
+        (key === 'z' && !event.repeat && Boolean(deps.rotateStationHover?.())))
     ) {
       event.preventDefault();
       return;

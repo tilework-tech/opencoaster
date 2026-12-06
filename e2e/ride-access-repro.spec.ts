@@ -234,9 +234,21 @@ test('builds, tests, and opens a completed looping coaster through the UI', asyn
   await page.mouse.down();
   await page.mouse.move(80, 52);
   await page.mouse.up();
-  let trackPieces = 0;
+  await expect(page.locator('.coaster-info')).toContainText(/Track [1-3] pieces/);
+  while (
+    Number(
+      (await page.locator('.coaster-info').innerText()).match(/Track (\d+) pieces/)?.[1] ?? 0,
+    ) > 1
+  ) {
+    const before = await page.locator('.coaster-info').innerText();
+    await construction.getByRole('button', { name: 'Demolish last piece' }).click();
+    await expect(page.locator('.coaster-info')).not.toHaveText(before);
+  }
+  let trackPieces = 1;
   const placePiece = async (shape: string, slope: string, drive = 'Normal') => {
-    if (['Station', 'Loop right'].includes(shape))
+    if (shape === 'Station')
+      await construction.getByRole('button', { name: 'Station', exact: true }).click();
+    else if (shape === 'Loop right')
       await construction.getByLabel('Special elements').selectOption({ label: shape });
     else await construction.getByRole('button', { name: shape, exact: true }).click();
     await construction.getByRole('button', { name: slope, exact: true }).click();
@@ -249,7 +261,6 @@ test('builds, tests, and opens a completed looping coaster through the UI', asyn
     ).toContainText(`Track ${trackPieces} pieces`);
   };
   for (const [shape, slope, drive] of [
-    ['Station', 'Level', 'Normal'],
     ['Straight', 'Up', 'Chain lift'],
     ['Straight', 'Up', 'Chain lift'],
     ['Straight', 'Level', 'Chain lift'],

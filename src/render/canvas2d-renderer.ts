@@ -83,6 +83,7 @@ import {
   RIDE_HUT_SPRITE_BOUNDS,
   rideHutFacingForFootprint,
   rideHutSpriteKey,
+  rideStationTiles,
   waterFrameIndex,
   terrainTileAppearance,
   terrainTileCliffSprite,
@@ -1898,6 +1899,7 @@ export class Canvas2DRenderer implements Renderer {
         this.enqueue(map, cam, worldX, worldY, z, () => {
           this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);
           if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, RIDE_HUT_SPRITE_BOUNDS.y)) return;
+          const rideId = snapshot.rideInfo[o + RideInfo.Id]!;
           const facing = rideHutFacingForFootprint(
             type,
             snapshot.rideInfo[o + RideInfo.RideX]!,
@@ -1907,9 +1909,9 @@ export class Canvas2DRenderer implements Renderer {
             y,
             snapshot.rideInfo[o + RideInfo.MazeSize],
             type === RideType.Maze
-              ? snapshot.mazeLayouts?.find((m) => m.rideId === snapshot.rideInfo[o + RideInfo.Id])
-                  ?.tiles
+              ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
               : undefined,
+            RIDE_CATALOG[type]?.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined,
           );
           if (
             !this.atlas ||

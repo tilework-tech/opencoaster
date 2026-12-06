@@ -4,10 +4,16 @@ import { designGhostSprites } from '../../render/design-ghost';
 import { project } from '../../render/projection';
 import type { Rotation } from '../../render/projection';
 import type { GameUI, ToolMode } from '../../ui/game-ui';
-import { rideGhostSprites } from '../../ui/track-preview';
+import {
+  drawDirectionArrow,
+  rideGhostSprites,
+  starterStationMaxCount,
+  starterStationPieceId,
+} from '../../ui/track-preview';
 import type { PlacementHover } from '../input';
 import type { CoasterPanel } from '../../ui/coaster-panel';
 import { ridePlacementLevel, ridePlacementValid } from '../../render/placement-art';
+import { hireWaterSnapLevel } from '../../sim/rides/boat-hire';
 import { RIDE_CATALOG, RideType } from '../../sim/rides/ride-types';
 import {
   DEFAULT_TOWER_HEIGHT,
@@ -24,11 +30,11 @@ import { DIR_DX, DIR_DY, Surface } from '../../sim/map/tile-map';
 import { RIDE_INFO_STRIDE, RideFlag, RideInfo } from '../../worker/snapshot';
 import type { SimClient } from '../../worker/sim-client';
 import { PIECES_BY_ID } from '../../sim/track/catalog';
-import { PieceFlag } from '../../sim/track/track-types';
+import { PieceFlag, PieceMode, TrackResult } from '../../sim/track/track-types';
 import { rotateTile } from '../../sim/track/construction';
-import { TILE_UNITS, Z_STEP } from '../../sim/core/constants';
+import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, Z_STEP } from '../../sim/core/constants';
 import { capDevicePixelRatio } from '../../input/camera-controls';
-import { feedbackMessage } from '../../ui/track-tool';
+import { feedbackMessage, previewStatus } from '../../ui/track-tool';
 import { isShopCategory } from '../../sim/rides/ride-operations';
 import { RideResult } from '../../sim/rides/ride-results';
 import {
@@ -63,11 +69,25 @@ interface StallGhost {
   buildable: boolean;
 }
 
+interface StarterStationPlan {
+  pieceId: number;
+  tiles: Array<[number, number]>;
+  level: number;
+  dir: number;
+  valid: boolean;
+}
+
 interface PendingRideCreation {
   rideIds: number[];
   rideType: number;
   receipt: number;
   design?: { name: string; plan: DesignPlan };
+  starterStation?: {
+    pieceId: number;
+    tiles: Array<[number, number]>;
+    z: number;
+    dir: number;
+  };
 }
 
 interface DesignHover {
@@ -133,6 +153,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
   /** Whether `stallGhost` was measured for the frame being drawn. */
   let stallGhostFresh = false;
   let stallGhostSignature = '';
+  /** The starter station preview under the cursor this frame for custom tracked rides. */
+  let trackStartGhost: StarterStationPlan | null = null;
+  let trackStartGhostFresh = false;
   /** True once the player turns the stall being placed; until then it faces a usable path itself. */
   let placementDirChosen = false;
   let rideSetupNotice: string | null = null;
@@ -266,12 +289,15 @@ export function createRideSetup(deps: RideSetupDependencies) {
     designHover = null;
     gameUi.selectTool('ride', keepRidePicker);
     const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
+    if (def.usesTrack) coasterPanel.setStartDir(0);
     gameUi.setToolStatus(
       isShopCategory(def.category)
         ? `${def.name} selected. Its service window faces the highlighted edge; press R or Rotate to turn it, then tap a tile you own.`
-        : `${def.name} selected. Tap a tile you own to build it${
-            def.footprint.length > 1 ? '; press R to rotate it' : ''
-          }.`,
+        : def.usesTrack
+          ? `${def.name} selected. Click a tile you own to place the starter station; press Z or R to rotate it.`
+          : `${def.name} selected. Tap a tile you own to build it${
+              def.footprint.length > 1 ? '; press R to rotate it' : ''
+            }.`,
     );
   }
 
@@ -314,17 +340,84 @@ export function createRideSetup(deps: RideSetupDependencies) {
       );
       return true;
     }
-    if (!stall && def.footprint.length <= 1) return false;
+    const customTrack = def.usesTrack;
+    if (!stall && !customTrack && def.footprint.length <= 1) return false;
     if (stall && !placementDirChosen && stallGhost) placementDir = stallGhost.facing;
     placementDir = (placementDir + 1) & 3;
     placementDirChosen = true;
     stallGhostSignature = '';
+    if (customTrack) {
+      coasterPanel.setStartDir(placementDir);
+      gameUi.setToolStatus(
+        `${def.name} turned: its station faces ${screenDirectionName(placementDir)}.`,
+      );
+      return true;
+    }
     gameUi.setToolStatus(
       stall
         ? `${def.name} turned: its window faces ${screenDirectionName(placementDir)}.`
         : `${def.name} rotated.`,
     );
     return true;
+  }
+
+  /** Rotates only when hovering a custom tracked ride starter station (bound to `Z`). */
+  function rotateTrackPlacement(): boolean {
+    if (ridePlacement || pendingDesign || deps.selectedTool() !== 'ride') return false;
+    const def = RIDE_CATALOG[coasterPanel.rideType];
+    return Boolean(def?.usesTrack) && rotatePlacement();
+  }
+
+  /**
+   * Computes the starter station tiles (1 for single-platform/dock/golf rides, up to 3 for
+   * standard tracked rides) that fit from (`x`, `y`) facing `dir`.
+   */
+  function starterStationPlan(
+    type: RideType,
+    x: number,
+    y: number,
+    dir: number,
+    map: MapData,
+    snapshot: Snapshot,
+  ): StarterStationPlan {
+    const def = RIDE_CATALOG[type];
+    const d = dir & 3;
+    const pieceId = starterStationPieceId(type);
+    const piece = PIECES_BY_ID[pieceId]!;
+    const course = def.trackRules?.course;
+    const level =
+      course === 'hire' ? hireWaterSnapLevel(map, x, y, d) : (map.heights[y * map.width + x] ?? 0);
+    const liftRise = type === RideType.TerraceLift ? placementTowerHeight : undefined;
+    const baseCost = isVariableHeightRide(type)
+      ? variableHeightRideCost(type, def.cost, placementTowerHeight)
+      : def.cost;
+    let remainingCash = snapshot.park.cash - baseCost;
+    const maxCount = starterStationMaxCount(type);
+    const maxHeight = snapshot.scenario.restrictions.maxConstructionHeight;
+    const tiles: Array<[number, number]> = [];
+    for (let step = 0; step < maxCount; step++) {
+      const tx = x + DIR_DX[d]! * step;
+      const ty = y + DIR_DY[d]! * step;
+      const status = previewStatus(
+        map,
+        snapshot.buildable,
+        piece,
+        { x: tx, y: ty, dir: d },
+        remainingCash,
+        level,
+        snapshot.occupancies,
+        type,
+        maxHeight,
+        liftRise,
+      );
+      if (status !== TrackResult.Ok) break;
+      tiles.push([tx, ty]);
+      remainingCash -= piece.cost;
+    }
+    if (tiles.length === 0) {
+      return { pieceId, tiles: [[x, y]], level, dir: d, valid: false };
+    }
+    return { pieceId, tiles, level, dir: d, valid: true };
   }
 
   /** Screen direction, in the current view, of world direction `dir` (0 = +x … 3 = -y). */
@@ -417,12 +510,12 @@ export function createRideSetup(deps: RideSetupDependencies) {
     }
   }
 
-  function drawQueuePrompt(context: CanvasRenderingContext2D): void {
+  function drawQueuePrompt(context: CanvasRenderingContext2D): boolean {
     const snapshot = sim.latest;
     const map = sim.map;
-    if (queuePromptRideId === null || !snapshot || !map) return;
+    if (queuePromptRideId === null || !snapshot || !map) return false;
     const row = rideRow(snapshot, undefined, queuePromptRideId);
-    if (row === null) return;
+    if (row === null) return false;
     const offset = row * RIDE_INFO_STRIDE;
     const tileX = snapshot.rideInfo[offset + RideInfo.EntranceX];
     const tileY = snapshot.rideInfo[offset + RideInfo.EntranceY];
@@ -456,6 +549,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     context.closePath();
     context.fill();
     context.stroke();
+    return true;
   }
 
   function rideTileClick(x: number, y: number): void {
@@ -490,8 +584,25 @@ export function createRideSetup(deps: RideSetupDependencies) {
         }
         design = { name: pendingDesign.name, plan: preview.plan };
       }
+      const rideType = coasterPanel.rideType as RideType;
+      const rideDef = RIDE_CATALOG[rideType];
+      const map = sim.map;
+      const starterPlan =
+        !design && rideDef?.usesTrack && map && latest
+          ? starterStationPlan(rideType, x, y, placementDir, map, latest)
+          : null;
+      if (rideDef?.usesTrack) coasterPanel.setStartDir(placementDir);
       pendingRideCreation = {
         design,
+        starterStation:
+          starterPlan && starterPlan.valid
+            ? {
+                pieceId: starterPlan.pieceId,
+                tiles: starterPlan.tiles,
+                z: Math.round(starterPlan.level * TRACK_STEPS_PER_LEVEL),
+                dir: starterPlan.dir,
+              }
+            : undefined,
         rideIds: latest
           ? Array.from(
               { length: latest.rides.count },
@@ -560,7 +671,27 @@ export function createRideSetup(deps: RideSetupDependencies) {
         const type = snapshot.rideInfo[created * RIDE_INFO_STRIDE + RideInfo.Type];
         const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
         const rideId = snapshot.rideInfo[created * RIDE_INFO_STRIDE + RideInfo.Id];
-        if (def?.usesTrack && pending.design) placeDesign(pending.design, rideId);
+        if (def?.usesTrack && pending.design) {
+          placeDesign(pending.design, rideId);
+        } else if (def?.usesTrack && pending.starterStation) {
+          const { pieceId, tiles, z, dir } = pending.starterStation;
+          coasterPanel.setStartDir(dir);
+          for (const [tx, ty] of tiles) {
+            sim.command({
+              type: 'placeTrack',
+              rideId,
+              pieceType: pieceId,
+              x: tx,
+              y: ty,
+              z,
+              dir,
+              mode: PieceMode.Normal,
+            });
+          }
+          coasterPanel.prepareForTrackContinuation(rideId);
+        } else if (def?.usesTrack) {
+          coasterPanel.setStartDir(placementDir);
+        }
         if (def?.usesTrack && sim.sharedPark) {
           coasterPanel.setActiveRide(rideId);
           gameUi.selectTool('track');
@@ -778,21 +909,27 @@ export function createRideSetup(deps: RideSetupDependencies) {
     if (!context) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
-    drawQueuePrompt(context);
+    let hasPreviewArt = drawQueuePrompt(context);
     const snapshot = sim.latest;
     const map = sim.map;
     const selectedDef = RIDE_CATALOG[coasterPanel.rideType];
     const placingStall = isShopCategory(selectedDef.category);
     const placingDesign = pendingDesign !== null && deps.selectedTool() === 'ride';
-    const rotateName = placingStall ? 'Rotate stall' : 'Rotate ride';
+    const placingCustomTrack = selectedDef.usesTrack && !placingDesign;
+    const rotateName = placingStall
+      ? 'Rotate stall'
+      : placingCustomTrack
+        ? 'Rotate station'
+        : 'Rotate ride';
     rotateButton.hidden =
       ridePlacement !== null ||
       deps.selectedTool() !== 'ride' ||
       placingDesign ||
-      (!placingStall && selectedDef.footprint.length <= 1);
-    const rotateLabel = `${rotateName} (R)`;
+      (!placingStall && !placingCustomTrack && selectedDef.footprint.length <= 1);
+    const rotateLabel = placingCustomTrack ? 'Rotate station (Z / R)' : `${rotateName} (R)`;
     if (rotateButton.getAttribute('aria-label') !== rotateLabel) {
       rotateButton.setAttribute('aria-label', rotateLabel);
+      rotateButton.setAttribute('aria-keyshortcuts', placingCustomTrack ? 'Z R' : 'R');
       rotateButton.textContent = rotateName;
     }
     designHeightControl.hidden = !placingDesign;
@@ -804,6 +941,60 @@ export function createRideSetup(deps: RideSetupDependencies) {
       if (designHeightLabel.textContent !== heightText) designHeightLabel.textContent = heightText;
       lowerDesign.disabled = designRaise === 0 || pendingRideCreation !== null;
       raiseDesign.disabled = designRaise === MAX_TRACK_LEVEL || pendingRideCreation !== null;
+    }
+    const trackStart =
+      deps.selectedTool() === 'ride' && !ridePlacement && !placingDesign && trackStartGhostFresh
+        ? trackStartGhost
+        : null;
+    trackStartGhostFresh = false;
+    if (map && trackStart) {
+      hasPreviewArt = true;
+      const point = new Float64Array(2);
+      const z = trackStart.level * Z_STEP;
+      context.fillStyle = trackStart.valid ? 'rgba(90, 225, 130, 0.32)' : 'rgba(235, 80, 70, 0.42)';
+      context.strokeStyle = 'rgba(255, 245, 200, 0.92)';
+      context.lineWidth = 1.5;
+      for (const [tx, ty] of trackStart.tiles) {
+        if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
+        context.beginPath();
+        for (const [dx, dy, first] of [
+          [0, 0, true],
+          [1, 0, false],
+          [1, 1, false],
+          [0, 1, false],
+        ] as const) {
+          project(
+            (tx + dx) * TILE_UNITS,
+            (ty + dy) * TILE_UNITS,
+            z,
+            map.width,
+            map.height,
+            camera.rotation as Rotation,
+            point,
+          );
+          const px = width / 2 + (point[0]! - camera.x) * camera.zoom;
+          const py = height / 2 + (point[1]! - camera.y) * camera.zoom;
+          if (first) context.moveTo(px, py);
+          else context.lineTo(px, py);
+        }
+        context.closePath();
+        context.fill();
+        context.stroke();
+      }
+      const lead = trackStart.tiles[trackStart.tiles.length - 1];
+      if (lead) {
+        drawDirectionArrow(
+          context,
+          lead[0],
+          lead[1],
+          trackStart.level,
+          trackStart.dir,
+          map,
+          camera,
+          { width, height },
+          trackStart.valid,
+        );
+      }
     }
     let ghost =
       deps.selectedTool() === 'ride' && !ridePlacement && stallGhostFresh ? stallGhost : null;
@@ -855,6 +1046,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       }
     }
     canvas.classList.toggle('ride-stall-front-preview', stallFrontShown);
+    if (stallFrontShown) hasPreviewArt = true;
     mazeSizeControl.hidden =
       coasterPanel.rideType !== RideType.Maze ||
       ridePlacement !== null ||
@@ -883,6 +1075,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
         ridePlacementTargets.replaceChildren();
         ridePlacementTargetSignature = '';
       }
+      canvas.hidden = !hasPreviewArt;
       return;
     }
     const targetNodes: SVGPolygonElement[] = [];
@@ -1106,6 +1299,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       context.closePath();
       context.fill();
       context.stroke();
+      hasPreviewArt = true;
       if (placement) {
         const target = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
         target.classList.add('ride-placement-target');
@@ -1163,6 +1357,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       ridePlacementTargets.replaceChildren(...targetNodes);
       ridePlacementTargetSignature = signature;
     }
+    canvas.hidden = !hasPreviewArt;
   }
 
   /** Why the stall at `offset` could not serve if turned toward the adjacent tile (`x`, `y`). */
@@ -1305,6 +1500,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     selectedDesign: () => pendingDesign,
     attachDesignControls,
     rotatePlacement,
+    rotateTrackPlacement,
     rotateDesign: () => pendingDesign !== null && rotatePlacement(),
     adjustDesignHeight,
     keepPlacementHover: (target: EventTarget | null) =>
@@ -1319,12 +1515,45 @@ export function createRideSetup(deps: RideSetupDependencies) {
     drawPreview: drawRidePlacementPreview,
     createRideGhosts(x: number, y: number): readonly SpriteGhost[] {
       if (pendingDesign) {
+        trackStartGhost = null;
+        trackStartGhostFresh = false;
         if (pendingRideCreation) return [];
         return previewDesign(pendingDesign, x, y)?.sprites ?? [];
       }
       const map = sim.map;
       const snapshot = sim.latest;
       if (!map || !snapshot) throw new Error('Ride placement requires a current map snapshot.');
+      const def = RIDE_CATALOG[coasterPanel.rideType];
+      if (def?.usesTrack) {
+        stallGhost = null;
+        stallGhostFresh = false;
+        trackStartGhost = starterStationPlan(
+          coasterPanel.rideType,
+          x,
+          y,
+          placementDir,
+          map,
+          snapshot,
+        );
+        trackStartGhostFresh = true;
+        return rideGhostSprites(
+          {
+            type: coasterPanel.rideType,
+            x,
+            y,
+            facing: placementDir,
+            dir: placementDir,
+            baseLevel: trackStartGhost.level,
+            valid: trackStartGhost.valid,
+            towerHeight: placementTowerHeight,
+            starterCount: trackStartGhost.tiles.length,
+          },
+          map,
+          camera.rotation,
+        );
+      }
+      trackStartGhost = null;
+      trackStartGhostFresh = false;
       stallGhost = stallPlacement(x, y);
       stallGhostFresh = true;
       return rideGhostSprites(

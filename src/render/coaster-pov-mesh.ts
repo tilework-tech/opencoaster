@@ -12,8 +12,7 @@ import { rideColourRgb } from '../sim/rides/ride-colours';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RideState } from '../sim/rides/ride-store';
 import { isModularTowerRide } from '../sim/rides/observation-tower';
-import { RIDE_CATALOG } from '../sim/rides/ride-types';
-import type { RideType } from '../sim/rides/ride-types';
+import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { BarrierId, barrierDefinition } from '../sim/zoo/barriers';
 import { PieceFlag, PieceMode } from '../sim/track/track-types';
 import { decodeCarPose } from '../worker/car-poses';
@@ -55,6 +54,7 @@ import {
   placedSceneryKey,
   rideHutFacingForFootprint,
   rideHutSpriteKey,
+  rideStationTiles,
   ridePreviewSpriteKey,
   rideSpriteFrame,
   rideSpriteKey,
@@ -2201,11 +2201,27 @@ export function collectPovBillboards(
 
     // Entrance & Exit Huts (all rendered in true 3D once models load; never on stalls/facilities)
     if (!coverage && !isService) {
+      const rideId = info[o + RideInfo.Id]!;
+      const mazeTiles =
+        type === RideType.Maze
+          ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
+          : undefined;
+      const stationTiles = def.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined;
       if (flags & RideFlag.EntrancePlaced) {
         const ex = info[o + RideInfo.EntranceX]!;
         const ey = info[o + RideInfo.EntranceY]!;
         if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
-          const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
+          const facing = rideHutFacingForFootprint(
+            type,
+            rx,
+            ry,
+            dir,
+            ex,
+            ey,
+            mazeSize,
+            mazeTiles,
+            stationTiles,
+          );
           const key = rideHutSpriteKey(type, 'entrance', facing, viewRot, style);
           const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
           builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);
@@ -2215,7 +2231,17 @@ export function collectPovBillboards(
         const ex = info[o + RideInfo.ExitX]!;
         const ey = info[o + RideInfo.ExitY]!;
         if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
-          const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
+          const facing = rideHutFacingForFootprint(
+            type,
+            rx,
+            ry,
+            dir,
+            ex,
+            ey,
+            mazeSize,
+            mazeTiles,
+            stationTiles,
+          );
           const key = rideHutSpriteKey(type, 'exit', facing, viewRot, style);
           const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
           builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);

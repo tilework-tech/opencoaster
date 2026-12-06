@@ -32,6 +32,7 @@ import {
   pathAdditionSpriteName,
   rideHutFacingForFootprint,
   rideHutSpriteKey,
+  rideStationTiles,
   rideSpriteFrame,
   rideSpriteKey,
   placedSceneryKey,
@@ -266,6 +267,10 @@ export function buildObjectPickTargets(
           px,
           py,
           snapshot.rideInfo[offset + RideInfo.MazeSize],
+          type === RideType.Maze
+            ? snapshot.mazeLayouts?.find((m) => m.rideId === id)?.tiles
+            : undefined,
+          definition.usesTrack ? rideStationTiles(snapshot.tracks, id) : undefined,
         );
         const key = rideHutSpriteKey(
           type,

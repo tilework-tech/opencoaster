@@ -80,7 +80,13 @@ test('the builder raises the start and closes a circuit whose ends sit one land 
 
   const construction = page.locator('[data-panel="construction"]');
   await expect(construction).toBeVisible();
-  await construction.getByLabel('Special elements').selectOption({ label: 'Station' });
+  const info = page.locator('.coaster-info');
+  await expect(info).toContainText('Track 3 pieces');
+  for (let i = 2; i >= 0; i--) {
+    await construction.getByRole('button', { name: 'Demolish last piece' }).click();
+    await expect(info).toContainText(`Track ${i} pieces`);
+  }
+  await construction.getByRole('button', { name: 'Station', exact: true }).click();
   await page.mouse.move(sx, sy);
   await construction.getByRole('button', { name: 'Level', exact: true }).click();
   await construction.getByRole('button', { name: 'Raise start' }).click();
@@ -88,7 +94,6 @@ test('the builder raises the start and closes a circuit whose ends sit one land 
   await construction.getByRole('button', { name: 'Lower start' }).click();
   await expect(construction.getByText('Start 1 above ground')).toBeVisible();
   await construction.getByRole('button', { name: 'Build piece' }).click();
-  const info = page.locator('.coaster-info');
   await expect(info).toContainText('Track 1 pieces');
   await expect(construction.locator('.coaster-height')).toHaveText(
     `Track end at height ${STATION}`,

@@ -76,11 +76,16 @@ test('the builder lays an Immelmann: a half loop, upside-down track and a twist 
 
   const construction = page.locator('[data-panel="construction"]');
   await expect(construction).toBeVisible();
-  await construction.getByLabel('Special elements').selectOption({ label: 'Station' });
+  const info = page.locator('.coaster-info');
+  await expect(info).toContainText('Track 3 pieces');
+  for (let i = 2; i >= 0; i--) {
+    await construction.getByRole('button', { name: 'Demolish last piece' }).click();
+    await expect(info).toContainText(`Track ${i} pieces`);
+  }
+  await construction.getByRole('button', { name: 'Station', exact: true }).click();
   await page.mouse.move(sx, sy);
   await construction.getByRole('button', { name: 'Raise start' }).click();
   await construction.getByRole('button', { name: 'Build piece' }).click();
-  const info = page.locator('.coaster-info');
   await expect(info).toContainText('Track 1 pieces');
 
   await construction.getByRole('button', { name: 'Straight', exact: true }).click();
