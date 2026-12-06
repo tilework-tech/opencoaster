@@ -78,13 +78,13 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
       'A tightly braided inverted coaster packing two loops, a zero-G roll and twin corkscrews into a compact footprint.',
     pieces: circuit(`
       station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25:lift up25:lift up25ToFlat:lift flat:block flatToLeftBank mediumLeftBanked
-      mediumLeftBanked leftBankToFlat flatToDown25 down25ToDown60 down60ToDown25 down25 down25
+      up25:lift up25:lift up25ToFlat:lift flat flatToLeftBank mediumLeftBanked
+      mediumLeftBanked leftBankToFlat flat:block flatToDown25 down25ToDown60 down60ToDown25 down25 down25
       down25ToFlat verticalLoopRight twistLeftToInverted twistLeftFromInverted
       verticalLoopLeft flatToRightBank mediumRightBanked mediumRightBanked rightBankToFlat
       flatToDown25 down25 down25ToFlat corkscrewRight corkscrewLeft onRidePhoto
       flatToRightBank smallRightBanked smallRightBanked rightBankToFlat flatToDown25 down25
-      down25ToFlat flat flat flat flat flat flat flat flat flat flatToLeftBank smallLeftBanked
+      down25ToFlat flat flat flat flat flat flat flat flat flatToLeftBank smallLeftBanked
       leftBankToFlat flat flat flatToLeftBank smallLeftBanked leftBankToFlat flat:block
     `),
   },
@@ -95,12 +95,12 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
       'A knotted inverted twister pairing back-to-back vertical loops with a sweeping banked turnaround and double corkscrew.',
     pieces: circuit(`
       station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25:lift up25:lift up25ToFlat:lift flat:block flatToRightBank mediumRightBanked
-      mediumRightBanked rightBankToFlat flatToDown25 down25 down25 down25 down25 down25 down25
+      up25:lift up25:lift up25ToFlat:lift flat flatToRightBank mediumRightBanked
+      mediumRightBanked rightBankToFlat flat:block flatToDown25 down25 down25 down25 down25 down25 down25
       down25ToFlat verticalLoopRight verticalLoopLeft flatToLeftBank largeLeftBanked
       largeLeftBanked leftBankToFlat corkscrewRight corkscrewLeft onRidePhoto flatToLeftBank
       smallLeftBanked smallLeftBanked leftBankToFlat flatToDown25 down25 down25 down25
-      down25ToFlat flat flat flat flat flat flat flat flat flatToRightBank smallRightBanked
+      down25ToFlat flat flat flat flat flat flat flat flatToRightBank smallRightBanked
       rightBankToFlat flat flat flat flat flatToRightBank smallRightBanked rightBankToFlat
       flat:block
     `),
@@ -156,8 +156,8 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
       'A classic compact corkscrew coaster with a steep first plunge, opposite-handed corkscrews and banked turnarounds.',
     pieces: circuit(`
       station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25:lift up25ToFlat:lift flat:block flatToRightBank mediumRightBanked mediumRightBanked
-      rightBankToFlat flatToDown25 down25ToDown60 down60 down60ToDown25 down25ToFlat
+      up25:lift up25ToFlat:lift flat flat flatToRightBank mediumRightBanked mediumRightBanked
+      rightBankToFlat flat:block flatToDown25 down25ToDown60 down60 down60ToDown25 down25ToFlat
       corkscrewRight flatToLeftBank smallLeftBanked smallLeftBanked leftBankToFlat
       corkscrewLeft flatToDown25 down25ToFlat flatToRightBank smallRightBanked
       smallRightBanked rightBankToFlat flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat
@@ -172,12 +172,12 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
       'A dense multi-looper weaving twin vertical loops, a high-speed corkscrew and an on-ride photo into a tight parcel.',
     pieces: circuit(`
       station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25:lift up25ToFlat:lift flat:block flat flat flatToRightBank mediumRightBanked
-      mediumRightBanked rightBankToFlat flatToDown25 down25 down25 down25 down25 down25
+      up25:lift up25ToFlat:lift flat flat flat flatToRightBank mediumRightBanked
+      mediumRightBanked rightBankToFlat flat:block flatToDown25 down25 down25 down25 down25 down25
       down25ToFlat verticalLoopRight verticalLoopLeft flatToLeftBank largeLeftBanked
       largeLeftBanked leftBankToFlat corkscrewRight onRidePhoto flatToLeftBank smallLeftBanked
       smallLeftBanked leftBankToFlat flatToDown25 down25 down25 down25 down25ToFlat flat flat
-      flat flat flat flatToRightBank mediumRightBanked rightBankToFlat flat flat
+      flat flat flatToRightBank mediumRightBanked rightBankToFlat flat flat
       flatToRightBank mediumRightBanked rightBankToFlat flat:block
     `),
   },
@@ -188,14 +188,14 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
       'A park-sized hypercoaster delivering a towering 60-degree plunge, soaring camelbacks and a sweeping helix.',
     pieces: circuit(`
       station station station station flatToUp25:lift up25ToUp60:lift up60:lift up60:lift
-      up60:lift up60ToUp25:lift up25ToFlat:lift flat:block flat flat flat flat flatToRightBank
-      smallRightBanked smallRightBanked rightBankToFlat flatToDown25 down25ToDown60 down60
+      up60:lift up60ToUp25:lift up25ToFlat:lift flat flat flat flat flat flatToRightBank
+      smallRightBanked smallRightBanked rightBankToFlat flat:block flatToDown25 down25ToDown60 down60
       down60 down60ToDown25 down25 down25ToFlat flatToUp25 up25 up25 up25ToFlat flatToDown25
       down25 down25 down25ToFlat flatToLeftBank smallLeftBanked smallLeftBanked leftBankToFlat
       flatToUp25 up25 up25ToFlat flatToDown25 down25 down25ToFlat onRidePhoto flat flat flat
       flat flat flat flatToRightBank smallRightBanked smallRightBanked rightBankToFlat
       flatToLeftBank largeHelixLeftDown leftBankToFlat flatToDown25 down25ToFlat flatToUp25
-      up25 up25ToFlat flatToDown25 down25 down25ToFlat flat flatToRightBank smallRightBanked
+      up25 up25ToFlat flatToDown25 down25 down25ToFlat flatToRightBank smallRightBanked
       rightBankToFlat flat flat flat flat flatToRightBank smallRightBanked rightBankToFlat
       flat:block
     `),
@@ -207,11 +207,11 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
       'A swooping suspended coaster built for wide lateral swings through a steep drop, S-bend and tight switchbacks.',
     pieces: circuit(`
       station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25ToFlat:lift flat:block flat flat flat mediumLeft mediumLeft flatToDown25
+      up25ToFlat:lift flat flat flat flat mediumLeft mediumLeft flat:block flatToDown25
       down25ToDown60 down60ToDown25 down25 down25 down25ToFlat sBendRight smallRight
       smallRight flatToDown25 down25 down25ToFlat flatToUp25 up25ToFlat flatToDown25
       down25ToFlat smallLeft smallLeft flatToUp25 up25ToFlat flatToDown25 down25ToFlat flat
-      flat flat flat flat smallLeft flat flat flat flat flat flat flat flat flat smallLeft
+      flat flat flat smallLeft flat flat flat flat flat flat flat flat flat smallLeft
       flat:block
     `),
   },
@@ -222,11 +222,11 @@ export const BUILTIN_DESIGNS: readonly BuiltInDesign[] = [
       'A punchy stand-up looper combining a vertical loop, sweeping banked horseshoe and corkscrew photo run.',
     pieces: circuit(`
       station station station flatToUp25:lift up25ToUp60:lift up60:lift up60ToUp25:lift
-      up25:lift up25ToFlat:lift flat:block flatToRightBank mediumRightBanked mediumRightBanked
-      rightBankToFlat flatToDown25 down25 down25 down25 down25 down25 down25ToFlat
+      up25:lift up25:lift up25ToFlat:lift flat flatToRightBank mediumRightBanked mediumRightBanked
+      rightBankToFlat flat:block flatToDown25 down25 down25 down25 down25 down25 down25 down25ToFlat
       verticalLoopRight flatToLeftBank largeLeftBanked largeLeftBanked leftBankToFlat
       corkscrewLeft onRidePhoto flatToLeftBank smallLeftBanked smallLeftBanked leftBankToFlat
-      flatToDown25 down25 down25 down25 down25ToFlat flat flat flat flat flatToRightBank
+      flatToDown25 down25 down25 down25 down25ToFlat flat flat flat flatToRightBank
       mediumRightBanked rightBankToFlat flat flatToRightBank mediumRightBanked rightBankToFlat
       flat:block
     `),
@@ -334,16 +334,16 @@ export const BUILTIN_RATINGS: Readonly<Partial<Record<string, TrackedRideRatings
   'Sawmill Figure-8': { excitement: 527, intensity: 576, nausea: 226 },
   'Cobalt Twin-Loop': { excitement: 691, intensity: 914, nausea: 331 },
   'Flashpoint Shuttle': { excitement: 667, intensity: 926, nausea: 308 },
-  Shadowbraid: { excitement: 908, intensity: 846, nausea: 512 },
-  'Talon Knot': { excitement: 828, intensity: 913, nausea: 439 },
+  Shadowbraid: { excitement: 907, intensity: 850, nausea: 515 },
+  'Talon Knot': { excitement: 830, intensity: 920, nausea: 443 },
   'Ratchet Tower': { excitement: 589, intensity: 695, nausea: 298 },
   'Canyon Bore': { excitement: 608, intensity: 605, nausea: 239 },
   'Acorn Figure-8': { excitement: 487, intensity: 432, nausea: 172 },
-  'Copper Twist': { excitement: 708, intensity: 851, nausea: 340 },
-  'Anvil Braid': { excitement: 805, intensity: 929, nausea: 361 },
-  'Apex Crest': { excitement: 799, intensity: 821, nausea: 275 },
-  'Pendulum Glade': { excitement: 634, intensity: 605, nausea: 267 },
-  'Piston Standup': { excitement: 693, intensity: 937, nausea: 366 },
+  'Copper Twist': { excitement: 711, intensity: 865, nausea: 344 },
+  'Anvil Braid': { excitement: 798, intensity: 941, nausea: 362 },
+  'Apex Crest': { excitement: 802, intensity: 830, nausea: 278 },
+  'Pendulum Glade': { excitement: 636, intensity: 637, nausea: 279 },
+  'Piston Standup': { excitement: 677, intensity: 959, nausea: 368 },
   'Glacier Chute': { excitement: 613, intensity: 516, nausea: 236 },
   'Timber Chute Flume': { excitement: 969, intensity: 775, nausea: 445 },
   'Whitewater Basin': { excitement: 1068, intensity: 860, nausea: 621 },

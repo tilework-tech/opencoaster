@@ -23,6 +23,8 @@ import { FLOWER_BED } from '../staff/grounds';
 import { MazeWallStyle } from '../rides/maze-store';
 import { SimRunner } from '../../worker/sim-runner';
 import type { FromWorker, UndoResultMessage } from '../../worker/protocol';
+import { BUILTIN_DESIGNS } from '../../designs/builtin';
+import { planDesign } from '../../designs/planner';
 
 function createOwnedSim(width = 32, height = 32): { sim: Simulation; undo: UndoManager } {
   const sim = new Simulation({ seed: 42, width, height });
@@ -662,5 +664,44 @@ describe('Global Undo / Redo engine', () => {
       message: 'Undo is not available in multiplayer.',
     });
     expect(posted.filter((m) => m.type === 'map').at(-1)!.sceneryCount).toBe(sceneryBefore);
+  });
+
+  it('undoes and redoes a placed built-in coaster that automatically entered Testing with 0 riders', () => {
+    const { sim, undo } = createOwnedSim(48, 48);
+    const { world } = sim;
+    const design = BUILTIN_DESIGNS.find((d) => d.name === 'Shadowbraid')!;
+    world.research.unlocked.add(design.rideType);
+    const startCash = world.economy.cash;
+
+    run(sim, { type: 'createRide', rideType: design.rideType, x: 20, y: 26, dir: 0 });
+    const rideId = world.rides.slotToId[0]!;
+    const afterCreateCash = world.economy.cash;
+
+    for (const cmd of planDesign(design, rideId, { x: 20, y: 26, level: 2, dir: 0 }).commands) {
+      run(sim, cmd, 404, design.name);
+    }
+    const slot = world.rides.idToSlot[rideId]!;
+    expect(world.rides.cols.state[slot]).toBe(RideState.Testing);
+    expect(world.track.count[rideId]).toBe(design.pieces.length);
+    const afterDesignCash = world.economy.cash;
+
+    // Undo aborts the empty test train and removes the entire placed design in one step
+    expect(undo.undo(world)).toEqual({ ok: true, message: `Undid ${design.name}` });
+    expect(world.rides.cols.state[slot]).toBe(RideState.Closed);
+    expect(world.track.count[rideId]).toBe(0);
+    expect(world.vehicles.count).toBe(0);
+    expect(world.economy.cash).toBe(afterCreateCash);
+
+    // Undo createRide removes the ride cleanly and restores exact starting cash
+    expect(undo.undo(world).ok).toBe(true);
+    expect(world.rides.count).toBe(0);
+    expect(world.economy.cash).toBe(startCash);
+
+    // Redo restores the ride and full placed design
+    expect(undo.redo(world).ok).toBe(true);
+    expect(undo.redo(world)).toEqual({ ok: true, message: `Redid ${design.name}` });
+    expect(world.rides.count).toBe(1);
+    expect(world.track.count[rideId]).toBe(design.pieces.length);
+    expect(world.economy.cash).toBe(afterDesignCash);
   });
 });

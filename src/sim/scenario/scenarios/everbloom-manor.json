@@ -441,12 +441,12 @@
     },
     {
       "type": "coffeeStall",
-      "row": 4,
+      "row": 2,
       "lateral": -2
     },
     {
       "type": "iceCreamStall",
-      "row": 4,
+      "row": 2,
       "lateral": 2
     },
     {
