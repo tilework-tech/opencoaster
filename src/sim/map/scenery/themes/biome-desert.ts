@@ -75,6 +75,7 @@ export const DESERT_BIOME_SCENERY: readonly SceneryDefinition[] = [
     footprint: [2, 1],
     native: true,
     directional: true,
+    passThrough: true,
     biome: Biome.Desert,
     habitat: 'rock',
   },
