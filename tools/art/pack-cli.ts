@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 import { packSprites } from './pack';
+import { bakeRideThumbnails } from './ride-thumbs';
 
 const spriteDirectory = resolve('public/sprites');
-await packSprites(spriteDirectory, spriteDirectory);
+const manifest = await packSprites(spriteDirectory, spriteDirectory);
+await bakeRideThumbnails(spriteDirectory, manifest);

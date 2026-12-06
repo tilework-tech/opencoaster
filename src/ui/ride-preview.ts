@@ -24,6 +24,7 @@ import {
 } from '../render/coaster-art';
 import { trackArtByRide } from '../render/ride-modules';
 import { isSlicedRide } from '../render/ride-scene';
+import { rideThumbSpriteKey } from '../render/ride-thumb-keys';
 import type { SpritePages } from '../render/sprite-pages';
 import {
   facilitySpriteKey,
@@ -735,7 +736,35 @@ function previewCacheKey(req: RidePreviewRequest, width: number, height: number)
   return `${req.type}:${req.dir & 3}:${rot}:p${req.phase}:${progressBucket}:t${trainStep}:${width}x${height}`;
 }
 
-/** True when a rendered thumbnail bitmap for `req` is already in the LRU cache. */
+/** True when `req` matches the canonical idle/rotation-0 pre-baked menu thumbnail. */
+function canUsePrebakedRideThumb(req: RidePreviewRequest): boolean {
+  return (
+    (req.dir & 3) === 0 &&
+    (((req.rotation % 4) + 4) & 3) === 0 &&
+    req.phase === 0 &&
+    (req.trainOffset ?? 0) === 0 &&
+    req.towerHeight === undefined &&
+    req.towerCabinLevel === undefined
+  );
+}
+
+/**
+ * Non-triggering check: returns true when every live sprite page needed to render `req` is already
+ * resident in `atlas`, without initiating any network fetches.
+ */
+export function isRidePreviewLoaded(atlas: SpritePages, req: RidePreviewRequest): boolean {
+  if (typeof atlas.peek !== 'function') return false;
+  const items = ridePreviewItems(req);
+  if (items.length === 0) return false;
+  for (const item of items) {
+    const hash = item.key.lastIndexOf('#');
+    const name = hash < 0 ? item.key : item.key.slice(0, hash);
+    if (!atlas.peek(name)) return false;
+  }
+  return true;
+}
+
+/** True when a rendered thumbnail bitmap (or pre-baked eager sheet frame) for `req` is ready. */
 export function hasCachedRidePreview(
   atlas: SpritePages,
   req: RidePreviewRequest,
@@ -744,6 +773,9 @@ export function hasCachedRidePreview(
   pixelRatio = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
 ): boolean {
   if (cssWidth === 0 || cssHeight === 0) return false;
+  if (canUsePrebakedRideThumb(req) && atlas.peek?.(rideThumbSpriteKey(req.type))) {
+    return true;
+  }
   const key = previewCacheKey(
     req,
     Math.round(cssWidth * pixelRatio),
@@ -754,10 +786,11 @@ export function hasCachedRidePreview(
 
 /**
  * Draws a ride preview centred in `canvas` at an integer scale with crisp sampling, sizing the
- * canvas backing store to its on-screen size. Static thumbnails are cached in an in-memory LRU
- * bitmap cache so reopening menus or switching tabs blits in ~0 ms without touching atlas pages.
- * Returns `pending` while atlas pages are still loading (the lookups themselves start the load)
- * and `hidden` while the canvas has no layout.
+ * canvas backing store to its on-screen size. Canonical menu thumbnails draw directly from the
+ * eager pre-baked `ride-thumbs` atlas sheet in a single `drawImage()` call with zero lazy atlas
+ * fetches; animated/rotated previews and mock manifests fall back seamlessly to live composition
+ * cached in an in-memory LRU bitmap cache.
+ * Returns `pending` while atlas pages are still loading and `hidden` while the canvas has no layout.
  */
 export function drawRidePreview(
   canvas: HTMLCanvasElement,
@@ -770,6 +803,43 @@ export function drawRidePreview(
   if (cssWidth === 0 || cssHeight === 0) return 'hidden';
   const width = Math.round(cssWidth * pixelRatio);
   const height = Math.round(cssHeight * pixelRatio);
+  if (canUsePrebakedRideThumb(req)) {
+    const thumbKey = rideThumbSpriteKey(req.type);
+    if (atlas.hasSprite?.(thumbKey)) {
+      const entry = atlas.resolve(thumbKey, 'high');
+      const sprite = entry?.frames[0];
+      const image = sprite && atlas.pageImage(sprite.page);
+      if (!entry || !sprite || !image) return 'pending';
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) return 'hidden';
+      const margin = PREVIEW_MARGIN * pixelRatio;
+      const availW = Math.max(1, width - 2 * margin);
+      const availH = Math.max(1, height - 2 * margin);
+      const scale = Math.min(availW / sprite.width, availH / sprite.height);
+      const drawW = Math.max(1, Math.round(sprite.width * scale));
+      const drawH = Math.max(1, Math.round(sprite.height * scale));
+      const drawX = Math.round((width - drawW) / 2);
+      const drawY = Math.round((height - drawH) / 2);
+      context.clearRect(0, 0, width, height);
+      const smooth = scale !== 1 && (!Number.isInteger(scale) || scale < 1);
+      context.imageSmoothingEnabled = smooth;
+      if (smooth) context.imageSmoothingQuality = 'high';
+      context.drawImage(
+        image,
+        sprite.x,
+        sprite.y,
+        sprite.width,
+        sprite.height,
+        drawX,
+        drawY,
+        drawW,
+        drawH,
+      );
+      return 'drawn';
+    }
+  }
   const cacheKey = previewCacheKey(req, width, height);
   const cache = cacheKey ? previewCacheFor(atlas) : null;
   if (cacheKey && cache) {

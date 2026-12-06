@@ -350,6 +350,7 @@ export class DepthSurface {
     this.framePixelScale.clear();
     const manifest = this.pages.spriteEntries;
     for (const [name, entry] of manifest) {
+      if (entry.category === 'ride-thumbs') continue;
       const pixelScale = entry.pixelScale ?? 1;
       entry.frames.forEach((frame, index) => {
         const key = `${frame.page}:${frame.x}:${frame.y}`;

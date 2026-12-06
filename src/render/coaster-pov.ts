@@ -1350,6 +1350,7 @@ export class CoasterPovWebGL2Renderer {
     const gl = this.gl;
     for (const [pageIdx, image] of pages.loadedPages) {
       if (this.pageTextures.has(pageIdx)) continue;
+      if (pages.pageInfos[pageIdx]?.category === 'ride-thumbs') continue;
       const tex = gl.createTexture();
       if (!tex) continue;
       gl.bindTexture(gl.TEXTURE_2D, tex);

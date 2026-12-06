@@ -11,7 +11,13 @@ import { isAnyWindowDragging } from '../window-manager';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
 import { spritePages } from '../../render/sprite-pages';
-import { drawRidePreview, hasCachedRidePreview, previewLoop } from '../ride-preview';
+import { rideThumbSpriteKey } from '../../render/ride-thumb-keys';
+import {
+  drawRidePreview,
+  hasCachedRidePreview,
+  isRidePreviewLoaded,
+  previewLoop,
+} from '../ride-preview';
 import { designsPane } from '../../designs/designs-pane';
 import type { Snapshot } from '../../worker/snapshot';
 
@@ -241,6 +247,9 @@ export function openRideSelect(ctx: UiContext): WindowController {
     }
   };
 
+  const thumbRotationFor = (type: RideType): number =>
+    spritePages.hasSprite(rideThumbSpriteKey(type)) ? 0 : rotationOf();
+
   function drawThumbnail(card: CardEntry, tick: number): boolean {
     if (card.button.hidden) return false;
     const width = card.canvas.clientWidth || card.cssWidth;
@@ -248,7 +257,7 @@ export function openRideSelect(ctx: UiContext): WindowController {
     if (width === 0 || height === 0) return false;
     card.cssWidth = width;
     card.cssHeight = height;
-    const rot = rotationOf();
+    const rot = thumbRotationFor(card.rideType);
     const drawnStamp = `${rot}:${width}x${height}`;
     if (card.canvas.dataset.preview === drawnStamp) return false;
     const pendingStamp = `pending:${rot}:${spritePages.version}:${width}x${height}`;
@@ -283,11 +292,7 @@ export function openRideSelect(ctx: UiContext): WindowController {
     if (width === 0 || height === 0) return;
     const rotation = (rotationOf() + panel.rotationOffset) & 3;
     const animStep = def.usesTrack ? Math.floor(tick / 12) % 24 : Math.floor(tick / 8) % 8;
-    const drawnStamp = `${panel.selectedType}:${rotation}:${width}x${height}:${animStep}`;
-    if (panel.canvas.dataset.preview === drawnStamp) return;
-    const pendingStamp = `pending:${panel.selectedType}:${rotation}:${spritePages.version}:${width}x${height}:${animStep}`;
-    if (panel.canvas.dataset.preview === pendingStamp) return;
-    const result = drawRidePreview(panel.canvas, spritePages, {
+    const liveReq = {
       type: panel.selectedType,
       dir: 0,
       rotation,
@@ -295,7 +300,21 @@ export function openRideSelect(ctx: UiContext): WindowController {
       phaseProgress: ((tick % 120) / 120) * 1000,
       trainOffset: def.usesTrack ? animStep * 0.25 : 0,
       tick,
-    });
+    };
+    const usePrebakedThumb =
+      panel.rotationOffset === 0 &&
+      spritePages.hasSprite(rideThumbSpriteKey(panel.selectedType)) &&
+      !isRidePreviewLoaded(spritePages, liveReq);
+    const req = usePrebakedThumb
+      ? { type: panel.selectedType, dir: 0, rotation: 0, phase: 0, tick: 0 }
+      : liveReq;
+    const stampRot = usePrebakedThumb ? 0 : rotation;
+    const stampStep = usePrebakedThumb ? 'thumb' : String(animStep);
+    const drawnStamp = `${panel.selectedType}:${stampRot}:${width}x${height}:${stampStep}`;
+    if (panel.canvas.dataset.preview === drawnStamp) return;
+    const pendingStamp = `pending:${panel.selectedType}:${stampRot}:${spritePages.version}:${width}x${height}:${stampStep}`;
+    if (panel.canvas.dataset.preview === pendingStamp) return;
+    const result = drawRidePreview(panel.canvas, spritePages, req);
     if (result === 'drawn') {
       panel.canvas.dataset.preview = drawnStamp;
       panel.root.classList.add('has-preview');
@@ -325,7 +344,6 @@ export function openRideSelect(ctx: UiContext): WindowController {
     if (!win.root.isConnected) return;
     const tabState = targetState.tabs.get(win.activeTab);
     if (!tabState) return;
-    const rot = rotationOf();
     let hasObservedForTab = false;
     if (targetState.observer !== null && targetState.observerReady) {
       for (const card of targetState.visibleCards) {
@@ -343,23 +361,28 @@ export function openRideSelect(ctx: UiContext): WindowController {
     }
     for (const card of tabState.cards) {
       if (card.button.hidden) continue;
+      const cardRot = thumbRotationFor(card.rideType);
       if (card.cssWidth > 0 && card.cssHeight > 0) {
-        if (card.canvas.dataset.preview === `${rot}:${card.cssWidth}x${card.cssHeight}`) continue;
+        if (card.canvas.dataset.preview === `${cardRot}:${card.cssWidth}x${card.cssHeight}`)
+          continue;
         if (
           card.canvas.dataset.preview ===
-          `pending:${rot}:${spritePages.version}:${card.cssWidth}x${card.cssHeight}`
+          `pending:${cardRot}:${spritePages.version}:${card.cssWidth}x${card.cssHeight}`
         )
           continue;
       }
-      let visible = false;
-      if (useObserver) {
-        visible = targetState.visibleCards.has(card);
-      } else if (bodyRect && bodyRect.height > 0) {
-        const rect = card.button.getBoundingClientRect();
-        visible =
-          rect.height > 0 &&
-          rect.bottom >= bodyRect.top - VIEWPORT_OVERSCAN_PX &&
-          rect.top <= bodyRect.bottom + VIEWPORT_OVERSCAN_PX;
+      const hasPrebaked = spritePages.peek(rideThumbSpriteKey(card.rideType)) !== undefined;
+      let visible = hasPrebaked;
+      if (!visible) {
+        if (useObserver) {
+          visible = targetState.visibleCards.has(card);
+        } else if (bodyRect && bodyRect.height > 0) {
+          const rect = card.button.getBoundingClientRect();
+          visible =
+            rect.height > 0 &&
+            rect.bottom >= bodyRect.top - VIEWPORT_OVERSCAN_PX &&
+            rect.top <= bodyRect.bottom + VIEWPORT_OVERSCAN_PX;
+        }
       }
       if (visible) targetState.pendingQueue.add(card);
     }
@@ -379,7 +402,6 @@ export function openRideSelect(ctx: UiContext): WindowController {
     const start = performance.now();
     let drawn = 0;
     const activeTab = win.activeTab;
-    const rot = rotationOf();
     const fresh: CardEntry[] = [];
 
     // Pass 1: Always draw cached or previously-requested ('pending:*') cards FIRST so newly
@@ -393,7 +415,13 @@ export function openRideSelect(ctx: UiContext): WindowController {
       const height = card.cssHeight || card.canvas.clientHeight;
       const cached = hasCachedRidePreview(
         spritePages,
-        { type: card.rideType, dir: 0, rotation: rot, phase: 0, tick: 0 },
+        {
+          type: card.rideType,
+          dir: 0,
+          rotation: thumbRotationFor(card.rideType),
+          phase: 0,
+          tick: 0,
+        },
         width,
         height,
       );
@@ -471,7 +499,11 @@ export function openRideSelect(ctx: UiContext): WindowController {
 
     scheduleActiveTabRef = () => {
       createdState.pendingQueue.clear();
-      queueActiveTabVisible(createdState);
+      if (win.activeTab === 'designs') {
+        createdState.designs.onShow?.();
+        return;
+      }
+      queueActiveTabVisible(createdState, true);
       const tabState = createdState.tabs.get(win.activeTab);
       if (tabState) drawDetail(tabState.detail, createdState.lastTick);
     };
@@ -735,13 +767,13 @@ export function openRideSelect(ctx: UiContext): WindowController {
             }
           }
         }
-        queueActiveTabVisible(state);
+        queueActiveTabVisible(state, true);
       }
 
       const rot = rotationOf();
       if (rot !== state.lastRotation) {
         state.lastRotation = rot;
-        queueActiveTabVisible(state);
+        queueActiveTabVisible(state, true);
       }
 
       const activeTabState = state.tabs.get(win.activeTab);

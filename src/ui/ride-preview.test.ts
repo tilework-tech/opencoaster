@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
+import { SpritePages } from '../render/sprite-pages';
+import type { PageImage, SpritePageManifest } from '../render/sprite-pages';
+import { RIDE_THUMB_CATEGORY, rideThumbSpriteKey } from '../render/ride-thumb-keys';
 import { PIECES } from '../sim/track/catalog';
 import { pieceExit } from '../sim/track/construction';
 import {
@@ -7,6 +10,7 @@ import {
   drawRidePreview,
   fitPreview,
   hasCachedRidePreview,
+  isRidePreviewLoaded,
   previewLoop,
   ridePreviewCacheSize,
   ridePreviewItems,
@@ -224,6 +228,105 @@ describe('ride preview LRU cache', () => {
       expect(ridePreviewCacheSize(atlas)).toBe(0);
     } finally {
       (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { window: unknown }).window = origWindow;
+    }
+  });
+
+  it('draws pre-baked ride-thumbs in a single drawImage() call and falls back when rotated or missing', () => {
+    const drawImage = vi.fn();
+    const clearRect = vi.fn();
+    const fakeCtx = {
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: 'high',
+      clearRect,
+      drawImage,
+    } as unknown as CanvasRenderingContext2D;
+    const makeCanvas = () =>
+      ({
+        clientWidth: 100,
+        clientHeight: 50,
+        width: 0,
+        height: 0,
+        getContext: () => fakeCtx,
+      }) as unknown as HTMLCanvasElement;
+
+    const origWindow = globalThis.window;
+    (globalThis as unknown as { window: unknown }).window = { devicePixelRatio: 2 };
+    try {
+      const thumbKey = rideThumbSpriteKey(RideType.WoodenCoaster);
+      const thumbImg = { width: 512, height: 512, close: vi.fn() } as unknown as PageImage;
+      const manifest: SpritePageManifest = {
+        pages: [
+          {
+            file: 'atlas/ride-thumbs-0.webp',
+            depthFile: '',
+            width: 512,
+            height: 512,
+            category: RIDE_THUMB_CATEGORY,
+          },
+          {
+            file: 'atlas/coaster-wood-0.png',
+            depthFile: 'atlas/coaster-wood-0.depth.png',
+            width: 512,
+            height: 512,
+            category: 'coaster-wood',
+          },
+        ],
+        categories: {
+          [RIDE_THUMB_CATEGORY]: { lazy: false, pages: [0] },
+          'coaster-wood': { lazy: true, pages: [1] },
+        },
+        sprites: {
+          [thumbKey]: {
+            category: RIDE_THUMB_CATEGORY,
+            frames: [{ page: 0, x: 4, y: 6, width: 180, height: 88 }],
+            anchor: { x: 90, y: 44 },
+            footprint: { width: 1, height: 1 },
+            pixelScale: 2,
+          },
+        },
+      };
+      const store = new SpritePages('/sprites/', {
+        manifest: async () => manifest,
+        image: vi.fn(async () => thumbImg),
+      });
+      const requestPageSpy = vi.spyOn(store, 'requestPageColor');
+
+      // When ride-thumbs page is not loaded yet: returns pending and requests ONLY page 0 (no coaster pages).
+      store.install(manifest, new Map());
+      const req = request(RideType.WoodenCoaster, 0);
+      expect(hasCachedRidePreview(store, req, 100, 50, 2)).toBe(false);
+      expect(drawRidePreview(makeCanvas(), store, req, 2)).toBe('pending');
+      expect(requestPageSpy).toHaveBeenCalledWith(0, 'high');
+      expect(requestPageSpy).not.toHaveBeenCalledWith(1, expect.anything());
+
+      // Once ride-thumbs page is resident: draws in ONE drawImage() call with zero gameplay requests.
+      requestPageSpy.mockClear();
+      store.install(manifest, new Map([[0, thumbImg]]));
+      expect(hasCachedRidePreview(store, req, 100, 50, 2)).toBe(true);
+      expect(isRidePreviewLoaded(store, req)).toBe(false);
+      expect(drawRidePreview(makeCanvas(), store, req, 2)).toBe('drawn');
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(drawImage).toHaveBeenCalledWith(
+        thumbImg,
+        4,
+        6,
+        180,
+        88,
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+      );
+      expect(requestPageSpy).not.toHaveBeenCalled();
+
+      // Rotated request skips pre-baked thumb and falls back to live sprite composition.
+      drawImage.mockClear();
+      expect(drawRidePreview(makeCanvas(), store, request(RideType.WoodenCoaster, 1), 2)).toBe(
+        'pending',
+      );
+      expect(drawImage).not.toHaveBeenCalled();
+    } finally {
       (globalThis as unknown as { window: unknown }).window = origWindow;
     }
   });

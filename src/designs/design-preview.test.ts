@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SpritePages } from '../render/sprite-pages';
 import type { PageImage, SpriteEntry, SpritePageManifest } from '../render/sprite-pages';
+import { RIDE_THUMB_CATEGORY, designThumbSpriteKey } from '../render/ride-thumb-keys';
 import { BUILTIN_DESIGNS } from './builtin';
 import {
   clearDesignPreviewCache,
@@ -8,6 +9,7 @@ import {
   designPreviewScene,
   designPreviewCacheSize,
   drawDesignPreview,
+  hasCachedDesignPreview,
 } from './design-preview';
 
 interface MockCanvasState {
@@ -99,7 +101,7 @@ function manifestForItems(
     manifest: vi.fn(async () => manifest),
     image: vi.fn(async () => ({ width: 512, height: 512, close: vi.fn() }) as unknown as PageImage),
   });
-  const requestSpy = vi.spyOn(pages, 'requestCategory').mockImplementation(() => {});
+  const requestSpy = vi.spyOn(pages, 'requestPageColor').mockImplementation(() => {});
   const images = loaded
     ? new Map<number, PageImage>([
         [0, { width: 512, height: 512, close: vi.fn() } as unknown as PageImage],
@@ -198,9 +200,9 @@ describe('drawDesignPreview caching and lazy atlas re-render', () => {
     );
     const target = makeMockCanvas(160, 120);
 
-    // First call while category is unloaded: returns pending, triggers load, does not cache.
+    // First call while page is unloaded: returns pending, triggers per-page load, does not cache.
     expect(drawDesignPreview(target.canvas, pages, sampleDesign, 0, 1)).toBe('pending');
-    expect(requestSpy).toHaveBeenCalledWith('coaster-test');
+    expect(requestSpy).toHaveBeenCalledWith(0, 'normal');
     expect(target.fillRect).toHaveBeenCalled();
     expect(target.stroke).toHaveBeenCalled();
     expect(designPreviewCacheSize()).toBe(0);
@@ -277,5 +279,48 @@ describe('drawDesignPreview caching and lazy atlas re-render', () => {
   it('generates stable distinct cache keys for different designs', () => {
     const keys = new Set(BUILTIN_DESIGNS.map((d) => designCacheKey(d)));
     expect(keys.size).toBe(BUILTIN_DESIGNS.length);
+  });
+
+  it('blits pre-baked design thumbnails in a single drawImage() call at rotation 0 and falls back when rotated', () => {
+    const thumbKey = designThumbSpriteKey(designCacheKey(sampleDesign));
+    const thumbImg = { width: 512, height: 512, close: vi.fn() } as unknown as PageImage;
+    const manifest: SpritePageManifest = {
+      pages: [
+        {
+          file: 'atlas/ride-thumbs-0.webp',
+          depthFile: '',
+          width: 512,
+          height: 512,
+          category: RIDE_THUMB_CATEGORY,
+        },
+      ],
+      categories: { [RIDE_THUMB_CATEGORY]: { lazy: false, pages: [0] } },
+      sprites: {
+        [thumbKey]: {
+          category: RIDE_THUMB_CATEGORY,
+          frames: [{ page: 0, x: 10, y: 12, width: 256, height: 176 }],
+          anchor: { x: 128, y: 88 },
+          footprint: { width: 1, height: 1 },
+          pixelScale: 2,
+        },
+      },
+    };
+    const pages = new SpritePages('/sprites/', {
+      manifest: async () => manifest,
+      image: vi.fn(async () => thumbImg),
+    });
+    pages.install(manifest, new Map([[0, thumbImg]]));
+
+    const target = makeMockCanvas(144, 99);
+    expect(hasCachedDesignPreview(sampleDesign, 0, 144, 99, 2, pages)).toBe(true);
+    expect(hasCachedDesignPreview(sampleDesign, 1, 144, 99, 2, pages)).toBe(false);
+    expect(drawDesignPreview(target.canvas, pages, sampleDesign, 0, 2)).toBe('drawn');
+    expect(target.drawImage).toHaveBeenCalledTimes(1);
+    expect(target.drawImage).toHaveBeenCalledWith(thumbImg, 10, 12, 256, 176, 0, 0, 288, 198);
+
+    // Rotation 1 falls back to live sprite scene (returns pending since coaster sprites aren't installed).
+    target.drawImage.mockClear();
+    expect(drawDesignPreview(target.canvas, pages, sampleDesign, 1, 2)).toBe('pending');
+    expect(target.drawImage).not.toHaveBeenCalled();
   });
 });

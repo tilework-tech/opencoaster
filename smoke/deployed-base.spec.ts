@@ -58,7 +58,8 @@ test('loads every asset, the manifest and the service worker from the deployed b
     expect(workerSource).toContain(`${spritePath}manifest.json`);
     for (const atlasPage of spriteManifest.pages) {
       expect(workerSource).toContain(`${spritePath}${atlasPage.file}`);
-      expect(workerSource).toContain(`${spritePath}${atlasPage.depthFile}`);
+      if (atlasPage.depthFile)
+        expect(workerSource).toContain(`${spritePath}${atlasPage.depthFile}`);
     }
     const icon = await page.locator('.game-toolbar img.ui-icon').first().getAttribute('src');
     expect(new URL(icon!, base).pathname).toContain(`/${spritePath}ui-icons/`);

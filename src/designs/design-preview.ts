@@ -12,6 +12,7 @@ import { designHutLevel } from '../render/design-ghost';
 import { rotateDirection, viewDepth, worldToScreen } from '../render/projection';
 import type { MapExtent, Rotation } from '../render/projection';
 import { trackArtByRide } from '../render/ride-modules';
+import { designThumbSpriteKey } from '../render/ride-thumb-keys';
 import type { SpritePages } from '../render/sprite-pages';
 import {
   designStationTiles,
@@ -62,18 +63,22 @@ export function designPreviewCacheSize(): number {
   return renderedCache.size;
 }
 
-/** True when the rendered isometric preview for `design` is already cached. */
+/** True when the rendered isometric preview (or pre-baked eager sheet frame) for `design` is ready. */
 export function hasCachedDesignPreview(
   design: TrackDesign,
   rotation: number,
   cssWidth: number,
   cssHeight: number,
   pixelRatio = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+  atlas?: SpritePages,
 ): boolean {
   if (cssWidth === 0 || cssHeight === 0) return false;
+  const rot = (((rotation % 4) + 4) % 4) as Rotation;
+  if (rot === 0 && atlas?.peek?.(designThumbSpriteKey(designCacheKey(design)))) {
+    return true;
+  }
   const width = Math.max(1, Math.round(cssWidth * pixelRatio));
   const height = Math.max(1, Math.round(cssHeight * pixelRatio));
-  const rot = (((rotation % 4) + 4) % 4) as Rotation;
   return renderedCache.has(`${designCacheKey(design)}|r${rot}|${width}x${height}`);
 }
 
@@ -560,6 +565,48 @@ export function drawDesignPreview(
     context.clearRect(0, 0, width, height);
     context.drawImage(cached, 0, 0);
     return 'drawn';
+  }
+
+  if (rot === 0) {
+    const thumbKey = designThumbSpriteKey(designCacheKey(design));
+    if (atlas.hasSprite?.(thumbKey)) {
+      const entry = atlas.resolve(thumbKey, 'high');
+      const sprite = entry?.frames[0];
+      const image = sprite && atlas.pageImage(sprite.page);
+      if (!entry || !sprite || !image) {
+        const scene = designPreviewScene(design, rot);
+        const fallbackBounds = mergeBounds(
+          { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
+          [...scene.lawnCorners, ...scene.fallbackPath.map((pt): [number, number] => [pt.x, pt.y])],
+          10,
+        );
+        const fit = fitPreview(
+          fallbackBounds,
+          { width, height },
+          DESIGN_PREVIEW_MARGIN * pixelRatio,
+          Math.max(1, DESIGN_PREVIEW_MAX_SCALE * pixelRatio),
+        );
+        drawParkGrassBackdrop(context, scene, fit, width, height);
+        drawLoadingRibbon(context, scene, fit);
+        return 'pending';
+      }
+      context.clearRect(0, 0, width, height);
+      const smooth = sprite.width !== width || sprite.height !== height;
+      context.imageSmoothingEnabled = smooth;
+      if (smooth) context.imageSmoothingQuality = 'high';
+      context.drawImage(
+        image,
+        sprite.x,
+        sprite.y,
+        sprite.width,
+        sprite.height,
+        0,
+        0,
+        width,
+        height,
+      );
+      return 'drawn';
+    }
   }
 
   const scene = designPreviewScene(design, rot);
