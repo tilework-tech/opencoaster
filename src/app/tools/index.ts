@@ -9,6 +9,7 @@ import { SCENERY_BY_ID, isWallScenery, sceneryFootprint } from '../../sim/map/sc
 import { elevatedSceneryBase } from './scenery-placement';
 import { nearestWallEdge } from '../../input/wall-edge';
 import {
+  mazeHasTile,
   mazeHoverGhosts,
   mazeToolClickCommand,
   mazeToolDragStepCommand,
@@ -128,6 +129,8 @@ export function createToolController(deps: ToolControllerDependencies) {
   let brushPreview: { key: string; map: MapData; brush: SceneryBrush } | null = null;
   let wallDragTool: ToolMode | null = null;
   let mazeDragLast: Tile | null = null;
+  let mazeDragStartEdge = 0;
+  let mazeDragStepped = false;
   let wallHover: PlacementHover | null = null;
   let wallHoverEdge = 0;
   let cachedWallPreview: { key: string; map: MapData; placements: WallPlacement[] } | null = null;
@@ -662,11 +665,17 @@ export function createToolController(deps: ToolControllerDependencies) {
         const rideId = deps.mazeRideId();
         const tile = tileAt(clientX, clientY);
         if (rideId === null || !tile) return false;
+        const edge = wallEdgeAt(tile, clientX, clientY);
         mazeDragLast = tile;
+        mazeDragStartEdge = edge;
+        mazeDragStepped = false;
         wallDragTool = 'maze';
         const mode = deps.mazeMode();
-        if (mode === 'build' || mode === 'bulldoze') {
-          const edge = wallEdgeAt(tile, clientX, clientY);
+        if (
+          mode === 'build' ||
+          mode === 'bulldoze' ||
+          (mode === 'fill' && !mazeHasTile(deps.sim.latest, map.width, rideId, tile.x, tile.y))
+        ) {
           const cmd = mazeToolClickCommand(
             deps.sim.latest,
             map,
@@ -718,6 +727,7 @@ export function createToolController(deps: ToolControllerDependencies) {
         const mode = deps.mazeMode();
         let prev = mazeDragLast;
         for (const next of orthogonalStepsBetween(prev, tile)) {
+          mazeDragStepped = true;
           const cmd = mazeToolDragStepCommand(
             deps.sim.latest,
             map,
@@ -764,6 +774,26 @@ export function createToolController(deps: ToolControllerDependencies) {
         sendZoo(biomeAction(biomeDrag.start, biomeDrag.end, deps.gameUi.zooTools.material));
       const tool = deps.selectedTool();
       if (wallDragTool === 'maze') {
+        if (!mazeDragStepped && mazeDragLast && deps.mazeMode() === 'fill') {
+          const rideId = deps.mazeRideId();
+          const map = deps.sim.map;
+          if (
+            rideId !== null &&
+            map &&
+            mazeHasTile(deps.sim.latest, map.width, rideId, mazeDragLast.x, mazeDragLast.y)
+          ) {
+            const cmd = mazeToolClickCommand(
+              deps.sim.latest,
+              map,
+              rideId,
+              'fill',
+              mazeDragLast.x,
+              mazeDragLast.y,
+              mazeDragStartEdge,
+            );
+            if (cmd) deps.sim.command(cmd);
+          }
+        }
         wallDrag.cancel();
         return;
       }
@@ -787,6 +817,7 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDragLast = null;
       wallDragTool = null;
       mazeDragLast = null;
+      mazeDragStepped = false;
       cachedWallPreview = null;
       removeBarrierDrag = false;
     },

@@ -217,16 +217,21 @@ export function createRideSetup(deps: RideSetupDependencies) {
   const mazeSizeLabel = document.createElement('label');
   mazeSizeLabel.textContent = 'Maze size ';
   const mazeSizePicker = document.createElement('select');
-  mazeSizePicker.add(new Option('1 × 1 (Freeform)', '1'));
-  for (let size = MIN_MAZE_SIZE; size <= MAX_MAZE_SIZE; size++)
-    mazeSizePicker.add(new Option(`${size} × ${size}`, String(size)));
+  mazeSizePicker.add(new Option('Freeform (1 × 1 — drag to build any size)', '1'));
+  for (let size = MIN_MAZE_SIZE; size <= MAX_MAZE_SIZE; size++) {
+    if (size > 8 && size !== 10 && size !== 12 && size !== 16) continue;
+    mazeSizePicker.add(new Option(`${size} × ${size} starter`, String(size)));
+  }
   mazeSizePicker.value = String(placementMazeSize);
   mazeSizePicker.addEventListener('change', () => {
     placementMazeSize = Number(mazeSizePicker.value);
     drawRidePlacementPreview(ridePlacementPreview.clientWidth, ridePlacementPreview.clientHeight);
   });
   mazeSizeLabel.append(mazeSizePicker);
-  mazeSizeControl.append(mazeSizeLabel);
+  const mazeStarterNote = document.createElement('span');
+  mazeStarterNote.className = 'maze-starter-note';
+  mazeStarterNote.textContent = 'Starter size — expand freely to any size after placing!';
+  mazeSizeControl.append(mazeSizeLabel, mazeStarterNote);
   ridePlacementPreview.parentElement?.append(mazeSizeControl);
 
   const designHeightControl = document.createElement('div');
@@ -291,13 +296,15 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
     if (def.usesTrack) coasterPanel.setStartDir(0);
     gameUi.setToolStatus(
-      isShopCategory(def.category)
-        ? `${def.name} selected. Its service window faces the highlighted edge; press R or Rotate to turn it, then tap a tile you own.`
-        : def.usesTrack
-          ? `${def.name} selected. Click a tile you own to place the starter station; press Z or R to rotate it.`
-          : `${def.name} selected. Tap a tile you own to build it${
-              def.footprint.length > 1 ? '; press R to rotate it' : ''
-            }.`,
+      def.id === RideType.Maze
+        ? 'Hedge Maze selected. Choose Freeform (1×1) or a starter size, tap land to place, then drag to expand freely to any size.'
+        : isShopCategory(def.category)
+          ? `${def.name} selected. Its service window faces the highlighted edge; press R or Rotate to turn it, then tap a tile you own.`
+          : def.usesTrack
+            ? `${def.name} selected. Click a tile you own to place the starter station; press Z or R to rotate it.`
+            : `${def.name} selected. Tap a tile you own to build it${
+                def.footprint.length > 1 ? '; press R to rotate it' : ''
+              }.`,
     );
   }
 
@@ -714,17 +721,29 @@ export function createRideSetup(deps: RideSetupDependencies) {
                     feedbackMessage(FeedbackDomain.Ride, problem).text
                   }`;
             gameUi.setToolStatus(rideSetupNotice);
+          } else if (def.id === RideType.Maze) {
+            ridePlacement = null;
+            ridePlacementCommandPending = false;
+            deps.editMaze(rideId);
+            rideSetupNotice =
+              'Maze Builder ready: drag to expand freely to any size, or place entrance & exit from the Maze Builder.';
+            gameUi.setToolStatus(rideSetupNotice);
           } else {
             ridePlacement = { rideId, part: 'entrance' };
             ridePlacementCommandPending = false;
             gameUi.selectTool('ride');
-            if (def.id === RideType.Maze) gameUi.openMazeConstruction(rideId);
             gameUi.setToolStatus(`Place entrance next to ${def.name}.`);
           }
         }
       }
     }
 
+    if (ridePlacement && deps.selectedTool() !== 'ride') {
+      ridePlacement = null;
+      ridePlacementCommandPending = false;
+      ridePlacementFeedbackMessage = null;
+      return;
+    }
     if (!ridePlacement) return;
     const row = rideRow(snapshot, undefined, ridePlacement.rideId);
     if (row === null) return;
@@ -777,9 +796,15 @@ export function createRideSetup(deps: RideSetupDependencies) {
     }
     if (ridePlacement.part === 'entrance' && flags & RideFlag.EntrancePlaced) {
       ridePlacementCommandPending = false;
-      ridePlacement = { rideId: ridePlacement.rideId, part: 'exit' };
       ridePlacementFeedbackMessage = null;
-      gameUi.setToolStatus('Place exit next to the ride.');
+      if (def?.id === RideType.Maze && flags & RideFlag.ExitPlaced) {
+        const rideId = ridePlacement.rideId;
+        ridePlacement = null;
+        deps.editMaze(rideId);
+      } else {
+        ridePlacement = { rideId: ridePlacement.rideId, part: 'exit' };
+        gameUi.setToolStatus('Place exit next to the ride.');
+      }
     } else if (ridePlacement.part === 'exit' && flags & RideFlag.ExitPlaced) {
       const rideId = ridePlacement.rideId;
       gameUi.openRide(rideId);
@@ -1068,6 +1093,11 @@ export function createRideSetup(deps: RideSetupDependencies) {
     ridePlacementTargets.setAttribute('viewBox', `0 0 ${width} ${height}`);
     ridePlacementTargets.setAttribute('width', String(width));
     ridePlacementTargets.setAttribute('height', String(height));
+    if (ridePlacement && deps.selectedTool() !== 'ride') {
+      ridePlacement = null;
+      ridePlacementCommandPending = false;
+      ridePlacementFeedbackMessage = null;
+    }
     const placement =
       ridePlacement ?? (deps.selectedTool() === 'track' ? coasterPanel.boardingPlacement() : null);
     if (!placement || !snapshot || !map) {
@@ -1129,7 +1159,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
           );
         const ownTiles = def?.usesTrack
           ? null
-          : new Set(boardingCells.map(([cellX, cellY]) => `${cellX},${cellY}`));
+          : new Set(boardingCells.map(([cellX, cellY]) => cellY * map.width + cellX));
+        const seenCandidates = new Set<number>();
         for (const [cellX, cellY] of boardingCells) {
           for (const [dx, dy] of [
             [1, 0],
@@ -1137,10 +1168,13 @@ export function createRideSetup(deps: RideSetupDependencies) {
             [-1, 0],
             [0, -1],
           ]) {
-            const candidate = { x: cellX + dx, y: cellY + dy };
-            if (ownTiles?.has(`${candidate.x},${candidate.y}`)) continue;
-            if (!allCandidates.some((cell) => cell.x === candidate.x && cell.y === candidate.y))
-              allCandidates.push(candidate);
+            const cx = cellX + dx!;
+            const cy = cellY + dy!;
+            if (cx < 0 || cy < 0 || cx >= map.width || cy >= map.height) continue;
+            const key = cy * map.width + cx;
+            if (ownTiles?.has(key) || seenCandidates.has(key)) continue;
+            seenCandidates.add(key);
+            allCandidates.push({ x: cx, y: cy });
           }
         }
       }

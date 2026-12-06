@@ -937,11 +937,18 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   const mazeLayouts: SnapshotMazeLayout[] = [];
   if (world.mazes.size > 0) {
     const mapWidth = world.map.width;
-    for (const [rideId, layout] of Array.from(world.mazes.entries()).sort(([a], [b]) => a - b)) {
+    const rideIds = Array.from(world.mazes.keys()).sort((a, b) => a - b);
+    for (let r = 0; r < rideIds.length; r++) {
+      const rideId = rideIds[r]!;
       if (!world.rides.isAlive(rideId)) continue;
-      const flat: number[] = [];
-      for (const [tile, mask] of Array.from(layout.tiles.entries()).sort(([a], [b]) => a - b)) {
-        flat.push(tile % mapWidth, (tile / mapWidth) | 0, mask & 0xf);
+      const layout = world.mazes.get(rideId)!;
+      const keys = Array.from(layout.tiles.keys()).sort((a, b) => a - b);
+      const flat = new Array<number>(keys.length * 3);
+      for (let i = 0, o = 0; i < keys.length; i++, o += 3) {
+        const tile = keys[i]!;
+        flat[o] = tile % mapWidth;
+        flat[o + 1] = (tile / mapWidth) | 0;
+        flat[o + 2] = (layout.tiles.get(tile) ?? 0) & 0xf;
       }
       mazeLayouts.push({ rideId, style: layout.style, tiles: flat });
     }

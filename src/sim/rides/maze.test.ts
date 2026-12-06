@@ -14,8 +14,13 @@ import { createRide, getRideRatings, setRideMode } from './ride-operations';
 import { RideMode } from './ride-modes';
 import { RideResult } from './ride-results';
 import { RideType } from './ride-types';
-import { hasMazeHedge, mazeOccupiedTiles, mazeRoute } from './maze';
-import { MAZE_TILE_COST_CENTS, MazeWallStyle } from './maze-store';
+import { currentMazeRoute, hasMazeHedge, mazeOccupiedTiles, mazeRoute } from './maze';
+import {
+  isMazeWallScenery,
+  MAZE_TILE_COST_CENTS,
+  MAX_MAZE_TILES,
+  MazeWallStyle,
+} from './maze-store';
 import { readCommand } from '../../multiplayer/commands';
 
 /** A 5 x 5 maze covering tiles 8..12 on both axes, entrance below it and exit above it. */
@@ -446,6 +451,7 @@ describe('interactive per-tile editable hedge maze', () => {
         y: 10,
         carveFromX: 9,
         carveFromY: 10,
+        solid: true,
       }),
     ).not.toBeNull();
     expect(readCommand({ type: 'mazeRemoveTile', rideId: 0, x: 10, y: 10 })).not.toBeNull();
@@ -454,5 +460,154 @@ describe('interactive per-tile editable hedge maze', () => {
     ).not.toBeNull();
     expect(readCommand({ type: 'setMazeStyle', rideId: 0, style: 9 })).toBeNull();
     expect(readCommand({ type: 'autoCarveMaze', rideId: 0, seed: 123 })).not.toBeNull();
+  });
+
+  it('expands past 256 tiles into a 420-tile irregular U-shape, solves route & ratings, deduplicates interior walls, and round-trips bit-for-bit', () => {
+    expect(MAX_MAZE_TILES).toBeGreaterThanOrEqual(16_384);
+    const world = flatWorld(48);
+    world.economy.cash = 100_000_000;
+    // Start freeform 1x1 at (4, 4)
+    const rideId = createRide(world, RideType.Maze, 4, 4, 0, undefined, 1);
+    const apply = (c: RideCommand) => applyRideCommand(world, c);
+    const slot = world.rides.idToSlot[rideId]!;
+
+    // Build a huge 420-tile irregular U-shaped labyrinth:
+    // - West wing: x=4..11, y=4..29 (8 * 26 = 208 tiles)
+    // - South bridge: x=12..25, y=24..29 (14 * 6 = 84 tiles)
+    // - East wing: x=26..33, y=14..29 (8 * 16 = 128 tiles)
+    // Total = 420 tiles (well above the old 256 cap!), non-rectangular U-shape leaving a huge inner courtyard.
+    const buildRect = (x0: number, y0: number, x1: number, y1: number, solid = false): void => {
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (x === 4 && y === 4) continue;
+          const res = apply({ type: 'mazeBuildTile', rideId, x, y, solid });
+          expect(res, `build (${x},${y})`).toBe(RideResult.Ok);
+        }
+      }
+    };
+    buildRect(4, 4, 11, 29, false);
+    buildRect(12, 24, 25, 29, true); // Exercise Fill-mode solid expansion across the south bridge!
+    // Grow east wing northwards from the south bridge (y=29 down to y=14)
+    for (let y = 29; y >= 14; y--) {
+      for (let x = 26; x <= 33; x++) {
+        expect(apply({ type: 'mazeBuildTile', rideId, x, y }), `build (${x},${y})`).toBe(
+          RideResult.Ok,
+        );
+      }
+    }
+
+    const layout = world.mazes.get(rideId)!;
+    expect(layout.tiles.size).toBe(420);
+    // Verify the courtyard interior (e.g. (18, 12)) is NOT occupied
+    expect(layout.tiles.has(world.map.index(18, 12))).toBe(false);
+
+    // Place Entrance on the west wing's north face and Exit on the east wing's north face
+    expect(apply({ type: 'placeRideEntrance', rideId, x: 6, y: 3 })).toBe(RideResult.Ok);
+    expect(apply({ type: 'placeRideExit', rideId, x: 30, y: 13 })).toBe(RideResult.Ok);
+    expect(placePath(world.map, { x: 6, y: 2, queue: true })).toBe(true);
+    expect(placePath(world.map, { x: 6, y: 1 })).toBe(true);
+
+    // Auto-carve a solvable labyrinth across all 420 tiles
+    expect(apply({ type: 'autoCarveMaze', rideId, seed: 2026 })).toBe(RideResult.Ok);
+
+    // Verify route solver finds a valid route from Entrance to Exit across the huge U-shape
+    const route = currentMazeRoute(world, slot);
+    expect(route).not.toBeNull();
+    expect(route!.cells.length).toBeGreaterThan(40);
+    expect(route!.deadEnds).toBeGreaterThan(0);
+
+    // Verify ratings and walk duration are valid and bounded
+    const ratings = getRideRatings(world, rideId);
+    expect(ratings.excitement).toBeGreaterThan(100);
+    expect(ratings.intensity).toBeGreaterThan(0);
+    expect(runTicks(world, rideId)).toBeGreaterThan(0);
+    expect(runTicks(world, rideId)).toBeLessThanOrEqual(0xffff);
+
+    // Verify opening the 420-tile maze succeeds
+    expect(apply({ type: 'setRideStatus', rideId, status: 'open' })).toBe(RideResult.Ok);
+
+    // Verify shared interior walls are strictly deduplicated:
+    // 0 wall elements on non-canonical interior edges (2 = -x, 3 = -y), at most 1 on canonical (0 = +x, 1 = +y).
+    const DX = [1, 0, -1, 0];
+    const DY = [0, 1, 0, -1];
+    let interiorElements = 0;
+    let expectedInteriorWalls = 0;
+    for (const [tile, mask] of layout.tiles) {
+      const x = tile % world.map.width;
+      const y = (tile / world.map.width) | 0;
+      const edgeCounts = [0, 0, 0, 0];
+      for (let e = world.map.firstElement(tile); e >= 0; e = world.map.nextElement(e)) {
+        if (
+          world.map.elType[e] === ElementType.SmallScenery &&
+          isMazeWallScenery(world.map.elData[e]!)
+        ) {
+          edgeCounts[world.map.elFlags[e] & 3]!++;
+        }
+      }
+      for (let edge = 0; edge < 4; edge++) {
+        const nx = x + DX[edge]!;
+        const ny = y + DY[edge]!;
+        const interior = world.map.inBounds(nx, ny) && layout.tiles.has(world.map.index(nx, ny));
+        if (!interior) continue;
+        if (edge === 0 || edge === 1) {
+          const walled = (mask & (1 << edge)) !== 0;
+          expect(edgeCounts[edge]).toBe(walled ? 1 : 0);
+          interiorElements += edgeCounts[edge]!;
+          if (walled) expectedInteriorWalls++;
+        } else {
+          // Opposite side of a shared interior edge must NEVER store a duplicate wall element!
+          expect(edgeCounts[edge]).toBe(0);
+        }
+      }
+    }
+    expect(expectedInteriorWalls).toBeGreaterThan(200);
+    expect(interiorElements).toBe(expectedInteriorWalls);
+
+    // Verify bit-for-bit save/load roundtrip on the 420-tile maze
+    const beforeHash = hashWorld(world);
+    const restored = deserialize(serialize(world));
+    expect(hashWorld(restored)).toBe(beforeHash);
+    expect(restored.mazes.get(rideId)?.tiles.size).toBe(420);
+  });
+
+  it('deduplicates shared interior walls when expanding with solid fill walls and toggling hedges', () => {
+    const world = flatWorld(24);
+    world.economy.cash = 10_000_000;
+    const rideId = createRide(world, RideType.Maze, 10, 10, 0, undefined, 1);
+    const apply = (c: RideCommand) => applyRideCommand(world, c);
+
+    // Expand in Fill (solid) mode to form a 2x2 solid-walled cluster: (10,10), (11,10), (10,11), (11,11)
+    expect(apply({ type: 'mazeBuildTile', rideId, x: 11, y: 10, solid: true })).toBe(RideResult.Ok);
+    expect(apply({ type: 'mazeBuildTile', rideId, x: 10, y: 11, solid: true })).toBe(RideResult.Ok);
+    expect(apply({ type: 'mazeBuildTile', rideId, x: 11, y: 11, solid: true })).toBe(RideResult.Ok);
+
+    // Count total raw maze wall elements across the map:
+    // 2x2 outer perimeter = 8 edges + 4 shared interior edges = 12 elements (NOT 16!).
+    let rawWallElements = 0;
+    for (let t = 0; t < world.map.width * world.map.height; t++) {
+      for (let e = world.map.firstElement(t); e >= 0; e = world.map.nextElement(e)) {
+        if (
+          world.map.elType[e] === ElementType.SmallScenery &&
+          isMazeWallScenery(world.map.elData[e]!)
+        ) {
+          rawWallElements++;
+        }
+      }
+    }
+    expect(rawWallElements).toBe(12);
+
+    // Drag-fill across existing tiles keeps them walled with zero duplication
+    expect(
+      apply({
+        type: 'mazeBuildTile',
+        rideId,
+        x: 11,
+        y: 10,
+        carveFromX: 10,
+        carveFromY: 10,
+        solid: true,
+      }),
+    ).toBe(RideResult.Ok);
+    expect(hasMazeHedge(world.map, 10, 10, 0)).toBe(true);
   });
 });

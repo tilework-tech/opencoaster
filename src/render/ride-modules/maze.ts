@@ -12,10 +12,10 @@ import type { RendererMapDimensions, RideCellRenderer } from './types';
 
 const DX = [1, 0, -1, 0] as const;
 const DY = [0, 1, 0, -1] as const;
-/** Base walkers drawn through an open maze, scaled gently for larger custom labyrinths. */
+/** Base walkers drawn through an open maze, scaled smoothly for sprawling custom labyrinths. */
 const MIN_WALKERS = 4;
-const MAX_WALKERS = 8;
-/** Share of the route (in permille) between one walker and the next. */
+const MAX_WALKERS = 24;
+/** Default share of the route (in permille) between walkers on compact mazes. */
 const WALKER_SPACING = 125;
 const PROGRESS_MAX = 1000;
 
@@ -27,12 +27,23 @@ interface SolvedMaze {
 interface RouteCacheEntry {
   elements: Int32Array | undefined;
   count: number;
-  layoutKey: string;
+  headerKey: string;
+  tilesRef: readonly number[] | undefined;
+  tilesLen: number;
+  tilesHash: number;
   route: SolvedMaze | null;
 }
 
 /** Last solved route per maze; reused until the map's scenery, tiles, or gates change. */
 const routeCache = new Map<number, RouteCacheEntry>();
+
+function hashMazeTiles(tiles: readonly number[]): number {
+  let h = 2166136261 ^ tiles.length;
+  for (let i = 0; i < tiles.length; i++) {
+    h = Math.imul(h ^ tiles[i]!, 16777619);
+  }
+  return h >>> 0;
+}
 
 function cachedRoute(
   snapshot: Snapshot,
@@ -42,30 +53,28 @@ function cachedRoute(
   const info = snapshot.rideInfo;
   const rideId = info[offset + RideInfo.Id]!;
   const custom = snapshotMazeLayout(snapshot, rideId);
-  const layoutKey = [
-    info[offset + RideInfo.RideX],
-    info[offset + RideInfo.RideY],
-    info[offset + RideInfo.Dir],
-    info[offset + RideInfo.MazeSize],
-    info[offset + RideInfo.EntranceX],
-    info[offset + RideInfo.EntranceY],
-    info[offset + RideInfo.ExitX],
-    info[offset + RideInfo.ExitY],
-    custom ? `${custom.style}:${custom.tiles.join(',')}` : 'legacy',
-  ].join('|');
+  const headerKey = `${info[offset + RideInfo.RideX]}|${info[offset + RideInfo.RideY]}|${info[offset + RideInfo.Dir]}|${info[offset + RideInfo.MazeSize]}|${info[offset + RideInfo.EntranceX]}|${info[offset + RideInfo.EntranceY]}|${info[offset + RideInfo.ExitX]}|${info[offset + RideInfo.ExitY]}|${custom ? custom.style : -1}`;
   const cached = routeCache.get(rideId);
-  if (
+  const sameMeta =
     cached &&
     cached.elements === map.sceneryElements &&
     cached.count === (map.sceneryCount ?? 0) &&
-    cached.layoutKey === layoutKey
-  )
+    cached.headerKey === headerKey;
+  if (sameMeta && cached.tilesRef === custom?.tiles) return cached.route;
+  const tilesLen = custom?.tiles.length ?? 0;
+  const tilesHash = custom ? hashMazeTiles(custom.tiles) : 0;
+  if (sameMeta && cached.tilesLen === tilesLen && cached.tilesHash === tilesHash) {
+    cached.tilesRef = custom?.tiles;
     return cached.route;
+  }
   const route = solve(snapshot, offset, map);
   routeCache.set(rideId, {
     elements: map.sceneryElements,
     count: map.sceneryCount ?? 0,
-    layoutKey,
+    headerKey,
+    tilesRef: custom?.tiles,
+    tilesLen,
+    tilesHash,
     route,
   });
   return route;
@@ -214,8 +223,9 @@ export const renderMaze: RideCellRenderer = (snapshot, offset, map, rotation, ap
   const steps = route.steps;
   const progress = info[offset + RideInfo.PhaseProgress]!;
   const walkerCount = Math.min(MAX_WALKERS, Math.max(MIN_WALKERS, Math.floor(steps.length / 2)));
+  const spacing = walkerCount > 8 ? Math.floor(PROGRESS_MAX / walkerCount) : WALKER_SPACING;
   for (let walker = 0; walker < walkerCount; walker++) {
-    const share = progress - walker * WALKER_SPACING;
+    const share = progress - walker * spacing;
     if (share < 0) break;
     const along = (Math.min(share, PROGRESS_MAX) / PROGRESS_MAX) * Math.max(0, steps.length - 1);
     const step = Math.min(Math.max(0, steps.length - 2), Math.floor(along));

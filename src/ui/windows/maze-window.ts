@@ -18,13 +18,13 @@ const MODES: ReadonlyArray<{
     mode: 'build',
     label: 'Build / Carve',
     icon: 'build',
-    tip: 'Click or drag to expand maze tiles and carve open corridors',
+    tip: 'Click or drag to expand freely onto adjacent flat land and carve open corridors',
   },
   {
     mode: 'fill',
     label: 'Fill Walls',
     icon: 'barrier',
-    tip: 'Click or drag between maze tiles to restore walls and dead ends',
+    tip: 'Click or drag to expand with solid walls or restore walls and dead ends',
   },
   {
     mode: 'bulldoze',
@@ -35,23 +35,23 @@ const MODES: ReadonlyArray<{
 ];
 
 /**
- * Classic RCT2-inspired compact Maze Construction window: beveled forest-green/terracotta chrome
- * with icon-tile mode toggles (Build/Carve, Fill Walls, Bulldoze), 4 wall material styles
- * (Hedges, Brick, Ice, Wooden Fence), Entrance/Exit placement, and one-click Auto-Carve Maze.
+ * Compact Maze Builder window: beveled forest-green/terracotta chrome with icon-tile mode toggles
+ * (Build/Carve, Fill Walls, Bulldoze), 4 wall material styles (Hedges, Brick, Ice, Wooden Fence),
+ * Entrance/Exit placement, and one-click Auto-Carve Maze.
  */
 export function openMazeWindow(ctx: UiContext, rideId: number): WindowController {
   const { window: win, created } = ctx.windows.open({
     id: 'maze-construction',
-    title: `Maze Construction — Hedge Maze ${rideId + 1}`,
+    title: `Maze Builder — Hedge Maze ${rideId + 1}`,
     kind: 'zoo',
-    width: 276,
+    width: 300,
     onClose: () => {
       if (ctx.currentTool() === 'maze') ctx.chooseTool('select');
     },
   });
 
   win.root.classList.add('maze-construction-window');
-  win.setTitle(`Maze Construction — Hedge Maze ${rideId + 1}`);
+  win.setTitle(`Maze Builder — Hedge Maze ${rideId + 1}`);
   win.root.dataset.rideId = String(rideId);
 
   const pane = win.pane();
@@ -174,7 +174,14 @@ export function openMazeWindow(ctx: UiContext, rideId: number): WindowController
 
   // 4. Compact recessed layout stats & contextual hint
   const statsWell = element('div', 'maze-stats-well');
-  const tilesReadout = element('span', 'maze-stat', 'Tiles: —');
+  statsWell.style.flexDirection = 'column';
+  statsWell.style.alignItems = 'stretch';
+  statsWell.style.gap = '2px';
+  const tilesReadout = element(
+    'span',
+    'maze-stat',
+    '— tiles · Expand freely on any adjacent flat land',
+  );
   const routeReadout = element('span', 'maze-stat', 'Route: —');
   statsWell.append(tilesReadout, routeReadout);
 
@@ -212,7 +219,7 @@ export function openMazeWindow(ctx: UiContext, rideId: number): WindowController
       statusBadge.textContent = isOpen ? 'Maze open — close to edit walls' : 'Editing closed maze';
       statusStrip.dataset.open = String(isOpen);
 
-      tilesReadout.textContent = `Tiles: ${stats.tileCount}`;
+      tilesReadout.textContent = `${stats.tileCount} tile${stats.tileCount === 1 ? '' : 's'} · Expand freely on any adjacent flat land`;
       if (!stats.hasEntrance || !stats.hasExit) {
         routeReadout.textContent = !stats.hasEntrance ? 'Place Entrance' : 'Place Exit';
         routeReadout.dataset.state = 'warn';

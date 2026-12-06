@@ -3,10 +3,10 @@ import { rectFootprint } from './ride-types/shared';
 import type { RideTypeDef } from './ride-types/shared';
 
 export const MIN_MAZE_SIZE = 3;
-export const MAX_MAZE_SIZE = 8;
+export const MAX_MAZE_SIZE = 16;
 export const DEFAULT_MAZE_SIZE = 5;
 
-/** Accepts 1 (single-tile starter for freeform building) as well as 3..8 starter squares. */
+/** Accepts 1 (single-tile starter for freeform building) as well as 3..16 starter squares. */
 export function isValidMazeSize(size: unknown): size is number {
   return (
     typeof size === 'number' &&

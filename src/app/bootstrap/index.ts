@@ -422,7 +422,7 @@ export async function bootstrap(): Promise<void> {
     gameUi.openMazeConstruction(rideId);
     gameUi.selectTool('maze');
     gameUi.setToolStatus(
-      'Maze Construction: click or drag to expand & carve passages, fill walls, or bulldoze tiles.',
+      'Maze Construction: click or drag to expand freely to any size, fill walls, bulldoze, or place entrance & exit.',
     );
   }
 

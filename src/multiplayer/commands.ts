@@ -228,7 +228,8 @@ function allowed(command: Record<string, unknown>): boolean {
         integer(rideId) &&
         position(command) &&
         optional(command.carveFromX, tile) &&
-        optional(command.carveFromY, tile)
+        optional(command.carveFromY, tile) &&
+        optional(command.solid, bool)
       );
     case 'mazeRemoveTile':
       return integer(rideId) && position(command);

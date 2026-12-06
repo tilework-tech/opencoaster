@@ -107,3 +107,37 @@ test('selects a 3 × 3 maze in the build tool and saves its smaller perimeter', 
   await expect(page.locator('.tool-status')).toContainText('entrance');
   await expect.poll(async () => mazeHedges(await savedWorld(page))).toBe(12);
 });
+
+test('places a freeform 1 × 1 maze, immediately arms Maze Builder, and drag-expands tiles', async ({
+  page,
+}, testInfo) => {
+  await startStarterPark(page);
+  await unlockRides(page, testInfo, [RideType.Maze]);
+  await centerMapOnTile(page, MAZE_ANCHOR);
+  await chooseRide(page, 'Gentle rides', RideType.Maze);
+  const footprint = page.getByRole('combobox', { name: 'Maze size' });
+  await expect(page.locator('.maze-starter-note')).toContainText('expand freely');
+  await footprint.selectOption('1');
+  const startPoint = await tilePickPoint(page, MAZE_ANCHOR);
+  await page.mouse.click(startPoint.x, startPoint.y);
+
+  // Maze Builder opens and arms immediately with 1 tile and freeform readout.
+  const mazePanel = page.locator('[data-panel="maze-construction"]');
+  await expect(mazePanel).toBeVisible();
+  await expect(mazePanel.locator('.maze-stats-well')).toContainText('1 tile · Expand freely');
+
+  // Drag across three adjacent clear tiles westwards to expand in one smooth stroke.
+  const endPoint = await tilePickPoint(page, [MAZE_ANCHOR[0] - 3, MAZE_ANCHOR[1]]);
+  await page.mouse.move(startPoint.x, startPoint.y);
+  await page.mouse.down();
+  await page.mouse.move(endPoint.x, endPoint.y, { steps: 12 });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => {
+      const world = await savedWorld(page);
+      const rideId = world.rides.slotToId[0]!;
+      return world.mazes.get(rideId)?.tiles.size ?? 0;
+    })
+    .toBeGreaterThanOrEqual(3);
+});

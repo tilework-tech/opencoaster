@@ -89,7 +89,7 @@ export type RideCommand =
   | { type: 'setObservationTowerHeight'; rideId: number; height: number }
   /** Adds (`on`) or removes the wall on edge `edge` (0 = +x .. 3 = -y) of a maze tile. */
   | { type: 'setMazeWall'; rideId: number; x: number; y: number; edge: number; on: boolean }
-  /** Places a new tile into a maze (auto-carving a passage) or carves between adjacent tiles. */
+  /** Places a new tile into a maze (carving a passage or filling solid walls) or edits the shared wall with `carveFrom`. */
   | {
       type: 'mazeBuildTile';
       rideId: number;
@@ -97,6 +97,7 @@ export type RideCommand =
       y: number;
       carveFromX?: number;
       carveFromY?: number;
+      solid?: boolean;
     }
   /** Removes a tile from an editable maze, refunding its cost and cleaning orphaned gates. */
   | { type: 'mazeRemoveTile'; rideId: number; x: number; y: number }
@@ -584,7 +585,7 @@ export function applyRideCommand(world: World, c: RideCommand): RideResult {
         const slot = world.rides.idToSlot[c.rideId]!;
         if (!isMaze(world, slot)) result = RideResult.Blocked;
         else if (isBusy(world, slot)) result = RideResult.MazeOpen;
-        else result = buildMazeTile(world, slot, c.x, c.y, c.carveFromX, c.carveFromY);
+        else result = buildMazeTile(world, slot, c.x, c.y, c.carveFromX, c.carveFromY, c.solid);
       }
       break;
     }
