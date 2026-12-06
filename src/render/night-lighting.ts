@@ -1,5 +1,5 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { SCENERY_BY_ID } from '../sim/map/scenery';
+import { SCENERY_BY_ID, sceneryFootprintCenter } from '../sim/map/scenery';
 import { SCENERY_LANTERNS } from './park-effects';
 import { TICKS_PER_MONTH } from '../sim/economy/calendar';
 import { DIR_DX, DIR_DY, PATH_ADDITION_BROKEN, PathFlag } from '../sim/map/tile-map';
@@ -200,9 +200,10 @@ function themedLights(map: MapData): readonly ThemedLight[] {
       const definition = SCENERY_BY_ID[data[i + 4]!];
       const height = definition && SCENERY_LANTERNS.get(definition.sprite);
       if (!height) continue;
+      const [cx, cy] = sceneryFootprintCenter(definition, data[i + 3]! & 3);
       lights.push({
-        x: (data[i]! + 0.5) * TILE_UNITS,
-        y: (data[i + 1]! + 0.5) * TILE_UNITS,
+        x: (data[i]! + 0.5 + cx) * TILE_UNITS,
+        y: (data[i + 1]! + 0.5 + cy) * TILE_UNITS,
         z: data[i + 2]! * Z_STEP,
         height,
       });

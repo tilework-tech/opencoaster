@@ -2,7 +2,7 @@ import { BALLOON_COLOR_COUNT } from '../sim/guests/balloon-releases';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import type { VisualEvent } from '../sim/core/visual-events';
 import { DIR_DX, DIR_DY, MAX_HEIGHT } from '../sim/map/tile-map';
-import { SCENERY_BY_ID } from '../sim/map/scenery';
+import { SCENERY_BY_ID, sceneryFootprintCenter } from '../sim/map/scenery';
 import type { Snapshot } from '../worker/snapshot';
 import { CASH_GLYPHS, EFFECT_FRAMES, EffectArt } from './park-effect-art';
 import { BALLOON_BULB_OFFSET_Y } from './people-art';
@@ -149,6 +149,7 @@ const SCENERY_ACCENTS = new Map<string, readonly [EffectArt, number, number, num
   ['dune-archive-scarab', [EffectArt.Fountain, 0.88, 41]],
   ['tideglass-reef-clam', [EffectArt.Fountain, 0.56, 36, 0.7]],
   ['juniper-ridge-fountain', [EffectArt.Fountain, 0.9, 39]],
+  ['grand-marble-fountain', [EffectArt.Fountain, 2.35, 48, 0.9]],
 ]);
 
 export const SCENERY_LANTERNS = new Map<string, number>([
@@ -165,6 +166,7 @@ export const SCENERY_LANTERNS = new Map<string, number>([
   ['moonseed-station-small', 29],
   ['tiki-torch-stand', 27],
   ['frozen-lantern-post', 24],
+  ['grand-clock-tower', 61],
 ]);
 
 interface AmbientAccent {
@@ -192,9 +194,10 @@ function ambientAccents(map: MapData): AmbientChunks {
     const art = definition && SCENERY_ACCENTS.get(definition.sprite);
     if (!art) continue;
     const [frame, lift, size, alpha = 0.94] = art;
+    const [cx, cy] = sceneryFootprintCenter(definition, data[o + 3]! & 3);
     scenery.push({
-      x: (data[o]! + 0.5) * TILE_UNITS,
-      y: (data[o + 1]! + 0.5) * TILE_UNITS,
+      x: (data[o]! + 0.5 + cx) * TILE_UNITS,
+      y: (data[o + 1]! + 0.5 + cy) * TILE_UNITS,
       z: (data[o + 2]! + lift) * Z_STEP,
       art: frame,
       width: size,

@@ -1,5 +1,5 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { SCENERY_BY_ID } from '../sim/map/scenery';
+import { SCENERY_BY_ID, sceneryFootprintCenter } from '../sim/map/scenery';
 import {
   PathRailing,
   pathRailingAppearance,
@@ -3500,9 +3500,10 @@ export function collectPovLights(
     const o = i * 5;
     const def = SCENERY_BY_ID[scData![o + 4]!];
     const headHeight = def ? SCENERY_LANTERNS.get(def.sprite) : undefined;
-    if (!headHeight) continue;
-    const lx = scData![o]! + 0.5;
-    const lz = scData![o + 1]! + 0.5;
+    if (!headHeight || !def) continue;
+    const [cx, cy] = sceneryFootprintCenter(def, scData![o + 3]! & 3);
+    const lx = scData![o]! + 0.5 + cx;
+    const lz = scData![o + 1]! + 0.5 + cy;
     const ly =
       scData![o + 2]! * LEVEL_TO_Y +
       (has3dModels ? headHeight / 39.19 : headHeight * LOGICAL_PX_TO_WORLD_Y);
