@@ -4,7 +4,12 @@ import { SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
 
 import type { ZooView } from '../worker/zoo-snapshot';
-export type { ZooExhibitView, ZooSpecies, ZooView } from '../worker/zoo-snapshot';
+export type {
+  ExhibitBarrierSummary,
+  ZooExhibitView,
+  ZooSpecies,
+  ZooView,
+} from '../worker/zoo-snapshot';
 
 export function zooView(snapshot: Snapshot | null): ZooView | undefined {
   return snapshot?.scenario.zooEnabled ? snapshot.zoo : undefined;

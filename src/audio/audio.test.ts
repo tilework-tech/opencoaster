@@ -658,9 +658,18 @@ it('plays wooden vs steel track roar, cycles scream variations, and plays balloo
   context.currentTime = 4.05;
   expect(engine.playBalloonPop(-0.5)).toBe(true);
   expect(shots()).toHaveLength(7);
+  // Positional predation roar + scream plays and respects mute
+  snapshot.audioEvents = [{ type: 'predation', id: 6, x: 128, y: 128, z: 0, intensity: 100 }];
+  context.currentTime = 4.5;
+  engine.update(snapshot, viewport, camera);
+  expect(shots()).toHaveLength(8);
   // Respects mute
   engine.setSettings({ ...DEFAULT_SETTINGS, muted: true });
   context.currentTime = 5;
   expect(engine.playBalloonPop(0)).toBe(false);
+  snapshot.audioEvents = [{ type: 'predation', id: 7, x: 128, y: 128, z: 0, intensity: 100 }];
+  context.currentTime = 5.5;
+  engine.update(snapshot, viewport, camera);
+  expect(shots()).toHaveLength(8);
   engine.dispose();
 });

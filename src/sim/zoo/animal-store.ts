@@ -1,6 +1,22 @@
 import { EntityStore } from '../core/entity-store';
 
 export const MAX_ANIMALS = 1024;
+/** Low 11 bits of `stateTimer` store `sireId + 1` during gestation (MAX_ANIMALS = 1024). */
+export const ANIMAL_SIRE_MASK = 0x07ff;
+const MEAL_COOLDOWN_SHIFT = 11;
+/** 31 eight-tick animal updates = 248 ticks (~6.2s at 40 Hz). */
+export const MEAL_COOLDOWN_MAX = 31;
+/** First 7 eight-tick updates (~1.4s) hold the predator in Eating pose after a kill. */
+export const MEAL_EATING_HOLD = 7;
+
+export function animalMealCooldown(stateTimer: number): number {
+  return (stateTimer >>> MEAL_COOLDOWN_SHIFT) & 0x1f;
+}
+
+export function withAnimalMealCooldown(stateTimer: number, updates: number): number {
+  const clamped = Math.max(0, Math.min(MEAL_COOLDOWN_MAX, updates));
+  return (stateTimer & ANIMAL_SIRE_MASK) | ((clamped & 0x1f) << MEAL_COOLDOWN_SHIFT);
+}
 
 export const enum AnimalSex {
   Female,
@@ -72,7 +88,9 @@ export class AnimalStore extends EntityStore<typeof ANIMAL_SCHEMA> {
     for (let other = 0; other < this.count; other++) {
       if (parentA[other] === id) parentA[other] = -1;
       if (parentB[other] === id) parentB[other] = -1;
-      if (pregnancyTicks[other] && stateTimer[other] === id + 1) stateTimer[other] = 0;
+      if (pregnancyTicks[other] && (stateTimer[other] & ANIMAL_SIRE_MASK) === id + 1) {
+        stateTimer[other] &= ~ANIMAL_SIRE_MASK;
+      }
     }
   }
 }

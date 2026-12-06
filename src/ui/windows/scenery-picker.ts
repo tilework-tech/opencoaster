@@ -193,8 +193,12 @@ function drawThumbnail(canvas: HTMLCanvasElement, key: string): boolean {
 export function buildSceneryPicker(
   ctx: UiContext,
   pane: HTMLElement,
-  habitatOnly = false,
+  mode: 'all' | 'habitat' | 'zoo-viewing' | boolean = 'all',
 ): { update(snapshot?: Snapshot | null): void } {
+  const pickerMode: 'all' | 'habitat' | 'zoo-viewing' =
+    typeof mode === 'boolean' ? (mode ? 'habitat' : 'all') : mode;
+  const habitatOnly = pickerMode === 'habitat';
+  const zooRestricted = pickerMode !== 'all';
   pane.classList.add('scenery-pane');
   const brush = buildSceneryBrushSize(ctx, 'scenery');
   const groups = element('div', 'scenery-groups');
@@ -251,7 +255,14 @@ export function buildSceneryPicker(
   const groupButtons = new Map<SceneryCategory, HTMLButtonElement>();
   let stamp = '';
 
-  const parentWindow = () => ctx.windows.get(habitatOnly ? 'habitat-features' : 'scenery');
+  const parentWindow = () =>
+    ctx.windows.get(
+      pickerMode === 'habitat'
+        ? 'habitat-features'
+        : pickerMode === 'zoo-viewing'
+          ? 'zoo-viewing'
+          : 'scenery',
+    );
   const choose = (entry: SceneryEntry): void => {
     if (entry.index !== selected) {
       height.value = entry.definition.roof ? '3' : '0';
@@ -279,7 +290,9 @@ export function buildSceneryPicker(
     rotate.title = turns ? 'Turn the piece before placing it.' : 'Looks the same from every side.';
     const win = parentWindow();
     if (win) {
-      win.setCollapsedSummary(`${habitatOnly ? 'Habitat' : 'Scenery'} · ${definition.name}`);
+      const prefix =
+        pickerMode === 'habitat' ? 'Habitat' : pickerMode === 'zoo-viewing' ? 'Viewing' : 'Scenery';
+      win.setCollapsedSummary(`${prefix} · ${definition.name}`);
       win.setMobileQuickActions(
         turns
           ? [
@@ -325,13 +338,19 @@ export function buildSceneryPicker(
       showUnavailable(`Research ${theme.label} to build these pieces.`);
       return;
     }
-    const entries = habitatOnly
-      ? sceneryInHabitatPicker(biomeFilter)
-      : theme
-        ? sceneryInTheme(theme.id)
-        : category === SceneryCategory.Habitat
-          ? sceneryInHabitat(biomeFilter)
-          : sceneryInGroup(category);
+    const entries =
+      pickerMode === 'habitat'
+        ? sceneryInHabitatPicker(biomeFilter)
+        : pickerMode === 'zoo-viewing'
+          ? [SceneryItem.DonationBox, SceneryItem.ExhibitInfoSign]
+              .map((id) => SCENERY_BY_ID[id])
+              .filter((definition): definition is SceneryDefinition => !!definition)
+              .map((definition) => ({ index: definition.id, definition }))
+          : theme
+            ? sceneryInTheme(theme.id)
+            : category === SceneryCategory.Habitat
+              ? sceneryInHabitat(biomeFilter)
+              : sceneryInGroup(category);
     for (const entry of entries) {
       const card = element('button', 'ride-card scenery-card');
       card.type = 'button';
@@ -352,7 +371,7 @@ export function buildSceneryPicker(
         element('span', 'ride-card-cost', formatMoney(entry.definition.priceCents)),
       );
       card.addEventListener('click', () => {
-        if (habitatOnly) ctx.chooseTool('scenery');
+        if (zooRestricted) ctx.chooseTool('scenery');
         choose(entry);
         if (ctx.windows.mobile) parentWindow()?.setCollapsed(true);
       });
@@ -373,7 +392,7 @@ export function buildSceneryPicker(
       a.label.localeCompare(b.label),
     ),
   ];
-  if (!habitatOnly) {
+  if (!zooRestricted) {
     for (const { id, label } of [{ id: '', label: 'General' }, ...browseThemes]) {
       const button = element('button', 'ui-button scenery-theme', label);
       button.type = 'button';
@@ -413,8 +432,8 @@ export function buildSceneryPicker(
   }
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
-  if (!habitatOnly) pane.prepend(themes);
-  if (!habitatOnly) pane.append(groups);
+  if (!zooRestricted) pane.prepend(themes);
+  if (!zooRestricted) pane.append(groups);
   pane.append(biomes, grid, footer, brush.row, heightRow, textRow);
   showPieces();
 

@@ -2,7 +2,13 @@ import type { World } from '../sim/core/world';
 import { SceneryItem } from '../sim/map/scenery';
 import { ElementType } from '../sim/map/tile-map';
 import { StaffKind } from '../sim/staff/staff-store';
-import { barrierIssue, type BarrierIssue } from '../sim/zoo/barriers';
+import {
+  barrierIsGate,
+  barrierIssue,
+  FULL_BARRIER_CONDITION,
+  type BarrierIssue,
+} from '../sim/zoo/barriers';
+import { barrierRepairCost, collectExhibitPerimeterBarriers } from '../sim/zoo/barrier-actions';
 import type { BarrierLocation } from '../sim/zoo/exhibits';
 import { scoreHabitatValue, type HabitatComposition } from '../sim/zoo/habitat';
 import { exhibitWaste, feederStock } from '../sim/zoo/keeper-state';
@@ -24,6 +30,20 @@ export type ZooSpecies = Pick<
   | 'maturityAgeDays'
 >;
 
+export interface ExhibitBarrierSummary {
+  readonly barrierId: number;
+  readonly name: string;
+  readonly strength: number;
+  readonly effectiveStrength: number;
+  readonly height: number;
+  readonly climbProof: boolean;
+  readonly seeThrough: boolean;
+  readonly condition: number;
+  readonly isGate: boolean;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface ZooExhibitView {
   readonly id: number;
   readonly name: string;
@@ -37,6 +57,10 @@ export interface ZooExhibitView {
   readonly healthCheck?: { readonly tick: number; readonly lowestHealth: number };
   readonly feederCount?: number;
   readonly barrierRisks?: readonly (BarrierRisk & { readonly speciesId: number })[];
+  readonly weakestBarrier?: ExhibitBarrierSummary;
+  readonly perimeterBarriers?: readonly ExhibitBarrierSummary[];
+  readonly damagedBarrierCount?: number;
+  readonly repairCost?: number;
   readonly waste?: number;
   readonly food?: number;
   readonly donations?: number;
@@ -67,6 +91,13 @@ interface BarrierRisk {
   readonly edge: BarrierLocation;
 }
 
+interface PerimeterSnapshot {
+  readonly weakestBarrier?: ExhibitBarrierSummary;
+  readonly perimeterBarriers: readonly ExhibitBarrierSummary[];
+  readonly damagedBarrierCount: number;
+  readonly repairCost: number;
+}
+
 interface Geometry {
   readonly index: World['exhibits'];
   readonly indexRevision: number | undefined;
@@ -74,11 +105,65 @@ interface Geometry {
   readonly membership: Uint16Array;
   feeders: Map<number, number[]>;
   barrierIssues: Map<number, Map<number, BarrierRisk | undefined>>;
+  perimeters: Map<number, PerimeterSnapshot>;
   mapRevision: number;
 }
 
 const geometryByWorld = new WeakMap<World, Geometry>();
 let nextGeometryRevision = 1;
+
+function summarizePerimeter(world: World, id: number): PerimeterSnapshot {
+  const segments = collectExhibitPerimeterBarriers(world, id);
+  const worstByMaterial = new Map<number, ExhibitBarrierSummary>();
+  let weakest: ExhibitBarrierSummary | undefined;
+  let damagedBarrierCount = 0;
+  let repairCost = 0;
+  const width = world.map.width;
+  for (const { tile, data, def, condition } of segments) {
+    if (condition < FULL_BARRIER_CONDITION) {
+      damagedBarrierCount++;
+      repairCost += barrierRepairCost(def, condition);
+    }
+    const effectiveStrength = Math.floor((def.strength * condition) / FULL_BARRIER_CONDITION);
+    const summary: ExhibitBarrierSummary = {
+      barrierId: def.id,
+      name: def.name,
+      strength: def.strength,
+      effectiveStrength,
+      height: def.height,
+      climbProof: def.climbProof,
+      seeThrough: def.seeThrough,
+      condition,
+      isGate: barrierIsGate(data),
+      x: tile % width,
+      y: Math.floor(tile / width),
+    };
+    const prev = worstByMaterial.get(def.id);
+    if (
+      !prev ||
+      condition < prev.condition ||
+      (condition === prev.condition && summary.isGate && !prev.isGate)
+    ) {
+      worstByMaterial.set(def.id, summary);
+    }
+    if (
+      !weakest ||
+      summary.effectiveStrength < weakest.effectiveStrength ||
+      (summary.effectiveStrength === weakest.effectiveStrength &&
+        ((!summary.climbProof && weakest.climbProof) ||
+          summary.height < weakest.height ||
+          (summary.height === weakest.height && summary.isGate && !weakest.isGate)))
+    ) {
+      weakest = summary;
+    }
+  }
+  return {
+    weakestBarrier: weakest,
+    perimeterBarriers: [...worstByMaterial.values()],
+    damagedBarrierCount,
+    repairCost,
+  };
+}
 
 function geometryOf(world: World): Geometry {
   const { exhibits, map } = world;
@@ -93,6 +178,7 @@ function geometryOf(world: World): Geometry {
       ),
       feeders: new Map(),
       barrierIssues: new Map(),
+      perimeters: new Map(),
       mapRevision: -1,
     };
     geometryByWorld.set(world, geometry);
@@ -100,6 +186,7 @@ function geometryOf(world: World): Geometry {
   if (geometry.mapRevision !== map.revision) {
     geometry.feeders.clear();
     geometry.barrierIssues.clear();
+    geometry.perimeters.clear();
     for (const id of world.exhibitMetadata.keys()) {
       for (const tile of exhibits.tiles?.(id) ?? []) {
         for (let el = map.firstElement(tile); el >= 0; el = map.nextElement(el)) {
@@ -114,6 +201,7 @@ function geometryOf(world: World): Geometry {
           break;
         }
       }
+      geometry.perimeters.set(id, summarizePerimeter(world, id));
     }
     geometry.mapRevision = map.revision;
   }
@@ -185,6 +273,7 @@ export function projectZoo(world: World): ZooView {
         if (risk) barrierRisks.push({ speciesId: species.id, ...risk });
       }
     }
+    const perimeter = geometry.perimeters.get(id);
     exhibits.push({
       id,
       name: metadata.name ?? `Exhibit ${id}`,
@@ -198,6 +287,16 @@ export function projectZoo(world: World): ZooView {
       food: open ? undefined : feeders.reduce((sum, tile) => sum + feederStock(world, tile), 0),
       feederCount: open ? undefined : feeders.length,
       ...(barrierRisks.length ? { barrierRisks } : {}),
+      ...(perimeter?.weakestBarrier ? { weakestBarrier: perimeter.weakestBarrier } : {}),
+      ...(perimeter?.perimeterBarriers.length
+        ? { perimeterBarriers: perimeter.perimeterBarriers }
+        : {}),
+      ...(perimeter && perimeter.damagedBarrierCount > 0
+        ? {
+            damagedBarrierCount: perimeter.damagedBarrierCount,
+            repairCost: perimeter.repairCost,
+          }
+        : {}),
       healthCheck: world.keepers.healthChecks.get(id),
       donations: metadata.donationTotal ?? 0,
       keeperIds: assignments.get(id) ?? [],

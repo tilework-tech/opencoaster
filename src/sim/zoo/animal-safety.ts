@@ -11,6 +11,11 @@ export function animalDistance(ax: number, ay: number, bx: number, by: number): 
 }
 
 export function exposedGuestTile(world: World, slot: number): number {
+  return huntableGuestTile(world, slot, 0);
+}
+
+/** Ground-level non-riding guest tile matching `exhibit` (0 = outside exhibits, >0 = dropped inside exhibit). */
+export function huntableGuestTile(world: World, slot: number, exhibit: number): number {
   const g = world.guests.cols;
   const x = g.x[slot];
   const y = g.y[slot];
@@ -23,7 +28,7 @@ export function exposedGuestTile(world: World, slot: number): number {
     return -1;
   }
   const tile = world.map.index(x >> TILE_SHIFT, y >> TILE_SHIFT);
-  return world.exhibits.exhibitOf(tile) === 0 ? tile : -1;
+  return world.exhibits.exhibitOf(tile) === exhibit ? tile : -1;
 }
 
 export class EscapedAnimals {

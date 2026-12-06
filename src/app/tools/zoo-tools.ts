@@ -1,4 +1,5 @@
 import { MAX_EDIT_SIZE } from '../../sim/map/land';
+import { BARRIER_CATALOG } from '../../sim/zoo/barriers';
 import type { BarrierAction } from '../../sim/zoo/barrier-actions';
 import type { HabitatAction } from '../../sim/zoo/habitat-actions';
 import type { Tile } from './path/run';
@@ -31,8 +32,21 @@ export function gateAction(
   tile: Tile,
   edge: number,
   gate: ZooToolSettings['gate'],
+  barrierId?: number | null,
 ): Extract<BarrierAction, { type: 'setGate' }> {
-  return { type: 'setGate', ...tile, edge, gate: gate !== 'remove', open: gate === 'open' };
+  const usable =
+    barrierId !== undefined &&
+    barrierId !== null &&
+    BARRIER_CATALOG[barrierId] &&
+    !BARRIER_CATALOG[barrierId].guestOnly;
+  return {
+    type: 'setGate',
+    ...tile,
+    edge,
+    gate: gate !== 'remove',
+    open: gate === 'open',
+    ...(usable ? { barrierId } : {}),
+  };
 }
 
 export function biomeAction(start: Tile, end: Tile, material: number): HabitatAction {

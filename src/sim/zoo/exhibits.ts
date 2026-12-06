@@ -7,6 +7,7 @@ import { refreshRideQueueConnections } from '../rides/ride-commands';
 import {
   barrierCondition,
   barrierDefinition,
+  barrierIsGate,
   FULL_BARRIER_CONDITION,
   wallBlocksCrossing,
   withBarrierCondition,
@@ -36,6 +37,8 @@ export interface ExhibitBoundary {
   readonly climbProof: boolean;
   /** Current condition from 0 (broken) to 255 (intact). */
   readonly condition: number;
+  readonly barrierName?: string;
+  readonly isGate?: boolean;
   readonly outsideTile: number;
   /** Map element location, which can be on either side of the crossing. */
   readonly edge: BarrierLocation;
@@ -269,11 +272,13 @@ class MapExhibits implements ExhibitIndex {
     }
     if (bestElement < 0) return undefined;
     const data = map.elData[bestElement];
-    const { strength, height, climbProof } = barrierDefinition(data)!;
+    const { name: barrierName, strength, height, climbProof } = barrierDefinition(data)!;
     return {
       strength,
       height,
       climbProof,
+      barrierName,
+      isGate: barrierIsGate(data),
       outsideTile,
       condition: barrierCondition(data),
       edge: {

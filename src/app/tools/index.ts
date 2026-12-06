@@ -509,7 +509,7 @@ export function createToolController(deps: ToolControllerDependencies) {
   ): WallPlacement | Extract<BarrierAction, { type: 'removeBarrier' }> | null {
     const settings = deps.gameUi.zooTools;
     if (tool === 'zoo-barrier') return barrierAction(tile, edge, settings, remove);
-    if (tool === 'zoo-gate') return gateAction(tile, edge, settings.gate);
+    if (tool === 'zoo-gate') return gateAction(tile, edge, settings.gate, settings.barrierId);
     const item = deps.sceneryItem();
     return {
       type: 'placeScenery',

@@ -15,9 +15,10 @@ import { beginSitting } from '../guests/resting';
 import { flatWorld, layPath, row } from '../integration/fixtures';
 import { PathAddition, setPathAddition } from '../map/paths';
 import { placeAnimal, spawnAnimal } from './animal-placement';
+import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag, AnimalSex } from './animal-store';
 import { animalSystem } from './animal-system';
-import { BarrierId } from './barriers';
+import { BarrierId, withBarrierCondition } from './barriers';
 import { ZooResult } from './commands';
 import type { ExhibitIndex } from './exhibits';
 import { SPECIES_BY_ID } from './species';
@@ -260,9 +261,8 @@ describe('zoo animal commands and simulation', () => {
     const rng = [...world.rng.state];
     const action = { type: 'captureAnimal', animalId: id };
     expect(send(loaded, action)).not.toBe(ZooResult.Ok);
+    // Closing the exhibit allows recapture even if its barriers are weak for the species.
     world.exhibits = habitat({ weak: true }).exhibitIndex;
-    expect(send(loaded, action)).not.toBe(ZooResult.Ok);
-    world.exhibits = habitat().exhibitIndex;
     expect(send(loaded, action)).toBe(ZooResult.Ok);
     expect(world.animals.cols.exhibit[world.animals.idToSlot[id]]).toBe(PEN);
     expect(send(loaded, action)).not.toBe(ZooResult.Ok);
@@ -364,6 +364,14 @@ describe('zoo animal commands and simulation', () => {
       );
     }
     const weakTile = world.map.index(3, 3);
+    // Wear the outside wooden barrier below the fox's escape power so it breaches on month boundary.
+    const outsideWoodTile = world.map.index(3, 2);
+    const woodEl = world.map.firstElement(outsideWoodTile);
+    world.map.setBarrierData(
+      outsideWoodTile,
+      woodEl,
+      withBarrierCondition(world.map.elData[woodEl]!, 60),
+    );
     const weak = world.exhibits.exhibitOf(weakTile);
     const strong = world.exhibits.exhibitOf(world.map.index(9, 3));
     expect(weak).toBeGreaterThan(0);
@@ -590,5 +598,194 @@ describe('zoo predation and escapes', () => {
     expect(dormant.guests.arrays()).toEqual(ordinary.guests.arrays());
     expect(dormant.rng.state).toEqual(ordinary.rng.state);
     expect(dormant.economy.parkNews).toEqual(ordinary.economy.parkNews);
+  });
+
+  it('allows recapturing an escaped Lion back into a closed all-wood exhibit', () => {
+    const world = flatWorld(WIDTH, 7, 4);
+    world.scenario.zoo = { enabled: true };
+    const sim = new Simulation(world);
+    for (let x = 3; x <= 7; x++) {
+      expect(send(sim, { type: 'placeBarrier', x, y: 3, edge: 3, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+      expect(send(sim, { type: 'placeBarrier', x, y: 7, edge: 1, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+    }
+    for (let y = 3; y <= 7; y++) {
+      expect(send(sim, { type: 'placeBarrier', x: 3, y, edge: 2, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+      expect(send(sim, { type: 'placeBarrier', x: 7, y, edge: 0, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+    }
+    layPath(world, [[5, 8]]);
+    expect(send(sim, { type: 'setGate', x: 5, y: 7, edge: 1, gate: true, open: false })).toBe(
+      ZooResult.Ok,
+    );
+    const exhibitId = world.exhibits.exhibitOf(world.map.index(5, 5));
+    expect(exhibitId).toBeGreaterThan(0);
+    expect(send(sim, { type: 'buyAnimal', speciesId: LION, exhibitId })).toBe(ZooResult.Ok);
+    const lionId = world.feedback.subject;
+    world.tick = TICKS_PER_MONTH;
+    sim.step();
+    expect(world.animals.cols.exhibit[world.animals.idToSlot[lionId]]).toBe(0);
+    expect(world.exhibits.isOpen?.(exhibitId)).toBe(true);
+    // Repair the breached wood fence in 1 click -> still all-wood, now closed!
+    expect(send(sim, { type: 'repairExhibitBarriers', exhibitId })).toBe(ZooResult.Ok);
+    expect(world.exhibits.isOpen?.(exhibitId)).toBe(false);
+    // Recapture into the closed all-wood exhibit succeeds!
+    expect(send(sim, { type: 'captureAnimal', animalId: lionId })).toBe(ZooResult.Ok);
+    expect(world.animals.cols.exhibit[world.animals.idToSlot[lionId]]).toBe(exhibitId);
+  });
+
+  it('hunts and eats a guest dropped into a Lion exhibit via setPersonPosition and emits predation event + news', () => {
+    const { sim } = park({ food: true });
+    const { world } = sim;
+    const lionId = buy(sim, 0, LION);
+    const lionSlot = world.animals.idToSlot[lionId];
+    // Lion is completely full (hunger = 255) — still hunts guests dropped in its exhibit!
+    world.animals.cols.hunger[lionSlot] = 255;
+    layPath(world, [[0, 1]]);
+    const guestId = guestOnPath(sim, 0, 1);
+    // Drop guest inside the Lion's exhibit 3 tiles away from the Lion
+    sim.enqueue({ type: 'setPersonPosition', person: 'guest', personId: guestId, x: 4, y: 1 });
+    sim.applyPendingCommands();
+    expect(world.exhibits.exhibitOf(world.map.index(4, 1))).toBe(PEN);
+
+    let predationVisual = false;
+    let predationAudio = false;
+    for (let i = 0; i < 160 && world.guests.isAlive(guestId); i++) {
+      sim.step();
+      if (world.visualEvents.recent(world.tick).some((ev) => ev.kind === 'predation')) {
+        predationVisual = true;
+      }
+      if (world.audioEvents.some((ev) => ev.type === 'predation')) {
+        predationAudio = true;
+      }
+    }
+    expect(world.guests.isAlive(guestId)).toBe(false);
+    expect(predationVisual).toBe(true);
+    expect(predationAudio).toBe(true);
+    expect(world.animals.cols.state[world.animals.idToSlot[lionId]]).toBe(AnimalPoseState.Eating);
+    expect(world.economy.parkNews).toContainEqual(
+      expect.objectContaining({
+        text: expect.stringMatching(/Emergency! Lion #\d+ ate Guest \d+!/),
+        positive: false,
+      }),
+    );
+  });
+
+  it('escaped Lion reliably catches and eats nearby guests even when freshly fed', () => {
+    const { sim } = park({ weak: true });
+    const { world } = sim;
+    const lionId = buy(sim, 0, LION);
+    // Freshly fed Lion (hunger = 255) — must still aggressively hunt guests on escape!
+    world.animals.cols.hunger[world.animals.idToSlot[lionId]] = 255;
+    layPath(world, row(1, 0, 10));
+    const guestId = guestOnPath(sim, 5, 1);
+    world.tick = TICKS_PER_MONTH;
+
+    let predationVisual = false;
+    for (let i = 0; i < 320 && world.guests.isAlive(guestId); i++) {
+      sim.step();
+      if (world.visualEvents.recent(world.tick).some((ev) => ev.kind === 'predation')) {
+        predationVisual = true;
+      }
+    }
+    expect(world.guests.isAlive(guestId)).toBe(false);
+    expect(predationVisual).toBe(true);
+    expect(world.economy.parkNews).toContainEqual(
+      expect.objectContaining({
+        text: expect.stringMatching(/Emergency! An escaped Lion #\d+ ate Guest \d+!/),
+        positive: false,
+      }),
+    );
+  });
+
+  it('keeps Red Fox safely contained in an intact all-wood exhibit across a month boundary', () => {
+    const world = flatWorld(WIDTH, 7, 4);
+    world.scenario.zoo = { enabled: true };
+    const sim = new Simulation(world);
+    for (let x = 3; x <= 6; x++) {
+      expect(send(sim, { type: 'placeBarrier', x, y: 3, edge: 3, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+      expect(send(sim, { type: 'placeBarrier', x, y: 6, edge: 1, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+    }
+    for (let y = 3; y <= 6; y++) {
+      expect(send(sim, { type: 'placeBarrier', x: 3, y, edge: 2, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+      expect(send(sim, { type: 'placeBarrier', x: 6, y, edge: 0, barrierId: BarrierId.Wood })).toBe(
+        ZooResult.Ok,
+      );
+    }
+    layPath(world, [[4, 7]]);
+    expect(send(sim, { type: 'setGate', x: 4, y: 6, edge: 1, gate: true, open: false })).toBe(
+      ZooResult.Ok,
+    );
+    const exhibitId = world.exhibits.exhibitOf(world.map.index(4, 4));
+    expect(send(sim, { type: 'buyAnimal', speciesId: FOX, exhibitId })).toBe(ZooResult.Ok);
+    const foxId = world.feedback.subject;
+    world.tick = TICKS_PER_MONTH;
+    sim.step();
+    expect(world.animals.cols.exhibit[world.animals.idToSlot[foxId]]).toBe(exhibitId);
+    expect(world.exhibits.isOpen?.(exhibitId)).toBe(false);
+  });
+
+  it('re-adopts an animal still inside an exhibit as soon as a broken barrier is repaired and resumes movement', () => {
+    const world = flatWorld(WIDTH, 7, 4);
+    world.scenario.zoo = { enabled: true };
+    const sim = new Simulation(world);
+    for (let x = 3; x <= 6; x++) {
+      expect(
+        send(sim, { type: 'placeBarrier', x, y: 3, edge: 3, barrierId: BarrierId.Glass }),
+      ).toBe(ZooResult.Ok);
+      expect(
+        send(sim, { type: 'placeBarrier', x, y: 6, edge: 1, barrierId: BarrierId.Glass }),
+      ).toBe(ZooResult.Ok);
+    }
+    for (let y = 3; y <= 6; y++) {
+      expect(
+        send(sim, { type: 'placeBarrier', x: 3, y, edge: 2, barrierId: BarrierId.Glass }),
+      ).toBe(ZooResult.Ok);
+      expect(
+        send(sim, { type: 'placeBarrier', x: 6, y, edge: 0, barrierId: BarrierId.Glass }),
+      ).toBe(ZooResult.Ok);
+    }
+    layPath(world, [[4, 7]]);
+    expect(send(sim, { type: 'setGate', x: 4, y: 6, edge: 1, gate: true, open: false })).toBe(
+      ZooResult.Ok,
+    );
+    const exhibitId = world.exhibits.exhibitOf(world.map.index(4, 4));
+    expect(send(sim, { type: 'buyAnimal', speciesId: ZEBRA, exhibitId })).toBe(ZooResult.Ok);
+    const zebraId = world.feedback.subject;
+    // Break a barrier while the zebra is still standing inside the enclosure
+    const wallTile = world.map.index(3, 3);
+    const wallEl = world.map.firstElement(wallTile);
+    world.map.setBarrierData(wallTile, wallEl, withBarrierCondition(world.map.elData[wallEl]!, 0));
+    sim.step();
+    expect(world.exhibits.isOpen?.(exhibitId)).toBe(true);
+    // Zebra is immediately flagged as escaped because the enclosure opened
+    expect(world.animals.cols.exhibit[world.animals.idToSlot[zebraId]]).toBe(0);
+    // Repair the barrier while the zebra is still inside
+    expect(send(sim, { type: 'repairExhibitBarriers', exhibitId })).toBe(ZooResult.Ok);
+    expect(world.exhibits.isOpen?.(exhibitId)).toBe(false);
+    // Zebra is immediately re-adopted into exhibitId (no longer Escaped!)
+    const slot = world.animals.idToSlot[zebraId];
+    expect(world.animals.cols.exhibit[slot]).toBe(exhibitId);
+    expect(world.animals.cols.escapeExhibit[slot]).toBe(0);
+    // And resumes moving normally!
+    const startX = world.animals.cols.x[slot];
+    const startY = world.animals.cols.y[slot];
+    for (let i = 0; i < 64; i++) sim.step();
+    const moved =
+      world.animals.cols.x[world.animals.idToSlot[zebraId]] !== startX ||
+      world.animals.cols.y[world.animals.idToSlot[zebraId]] !== startY;
+    expect(moved).toBe(true);
   });
 });

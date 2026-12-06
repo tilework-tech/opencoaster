@@ -285,39 +285,65 @@ function existingBarrierAt(map: TileMap, tile: number, edge: number) {
 }
 
 function applyOptimisticBarrier(map: TileMap, action: BarrierAction): boolean {
-  if (action.type === 'renameExhibit') return false;
+  if (
+    action.type === 'renameExhibit' ||
+    action.type === 'repairExhibitBarriers' ||
+    action.type === 'deleteExhibit'
+  )
+    return false;
   const { x, y, edge } = action;
   if (!map.inBounds(x, y)) return false;
   const tile = map.index(x, y);
 
-  const place = (barrierId: number, gate: boolean, open: boolean): boolean => {
+  const place = (
+    targetTile: number,
+    targetEdge: number,
+    barrierId: number,
+    gate: boolean,
+    open: boolean,
+    replacing?: { tile: number; element: number; edge: number },
+  ): boolean => {
     const def = BARRIER_CATALOG[barrierId];
-    if (!def || !map.canBuild(tile)) return false;
-    const [a, b] = EDGE_CORNERS[edge as 0 | 1 | 2 | 3]!;
-    const h0 = map.cornerHeight(x, y, a);
-    const h1 = map.cornerHeight(x, y, b);
+    if (!def || !map.canBuild(targetTile)) return false;
+    const tx = targetTile % map.width;
+    const ty = Math.floor(targetTile / map.width);
+    const [a, b] = EDGE_CORNERS[targetEdge as 0 | 1 | 2 | 3]!;
+    const h0 = map.cornerHeight(tx, ty, a);
+    const h1 = map.cornerHeight(tx, ty, b);
     const base = Math.min(h0, h1);
     const clear = Math.max(h0, h1) + def.height;
-    if (map.wallOnEdge(tile, edge, base, clear)) return false;
-    const neighbor = map.neighbor(tile, edge);
-    if (neighbor >= 0 && map.wallOnEdge(neighbor, edge ^ 2, base, clear)) return false;
+    if (!replacing && map.wallOnEdge(targetTile, targetEdge, base, clear)) return false;
+    const neighbor = map.neighbor(targetTile, targetEdge);
+    if (neighbor >= 0 && map.wallOnEdge(neighbor, targetEdge ^ 2, base, clear)) return false;
+    if (replacing) map.removeElement(replacing.tile, replacing.element);
     const added = map.addElement(
-      tile,
+      targetTile,
       ElementType.Wall,
       base,
       clear,
-      edge | (map.slope[tile]! << 2),
+      targetEdge | (map.slope[targetTile]! << 2),
       newBarrierData(def.id, gate, open),
     );
     return added >= 0;
   };
 
-  if (action.type === 'placeBarrier') {
-    return place(action.barrierId, false, false);
-  }
   const existing = existingBarrierAt(map, tile, edge);
+  if (action.type === 'placeBarrier') {
+    const def = BARRIER_CATALOG[action.barrierId];
+    if (!def) return false;
+    if (existing) {
+      const data = map.elData[existing.element]!;
+      const existingDef = barrierDefinition(data);
+      const condition = (data >>> 8) & 0xff;
+      if (!existingDef || (condition > 0 && existingDef.id === def.id)) return false;
+      const keepGate = barrierIsGate(data) && !def.guestOnly;
+      const keepOpen = keepGate && (data & (1 << 17)) !== 0;
+      return place(existing.tile, existing.edge, action.barrierId, keepGate, keepOpen, existing);
+    }
+    return place(tile, edge, action.barrierId, false, false);
+  }
   if (!existing && action.type === 'setGate' && action.gate && !action.open) {
-    return place(BarrierId.Wood, true, false);
+    return place(tile, edge, action.barrierId ?? BarrierId.Wood, true, false);
   }
   if (!existing) return false;
   const { tile: owner, element } = existing;

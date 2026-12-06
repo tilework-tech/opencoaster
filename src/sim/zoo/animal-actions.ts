@@ -4,16 +4,9 @@ import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { actionHandler, exhibitId, integer, isRecord, ZooResult } from './action';
 import type { ZooActionResult } from './action';
-import {
-  animalEscapePower,
-  arrivalTile,
-  availableAnimalSpace,
-  placeAnimal,
-  spawnAnimal,
-} from './animal-placement';
+import { arrivalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
 import { AnimalNews, reportAnimalNews } from './animal-news';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
-import { barrierIssue } from './barriers';
 import { keeperAccessFor } from './map-keeper-access';
 import { SPECIES_BY_ID, speciesPairing } from './species';
 import type { SpeciesDef } from './species';
@@ -157,14 +150,6 @@ function apply(world: World, action: AnimalAction): ZooActionResult {
     }
     const tile = acceptIntoExhibit(world, species, exhibit);
     if (typeof tile !== 'number') return tile;
-    const requirements = { ...species.barrier, strength: animalEscapePower(world, slot) };
-    const barrier = world.exhibits.weakestBarrier?.(exhibit, requirements);
-    if (barrier && barrierIssue(barrier, requirements)) {
-      return {
-        code: AnimalResult.ExhibitUnavailable,
-        detail: 'Repair or replace unsafe barriers before recapturing this animal.',
-      };
-    }
     placeAnimal(world, slot, exhibit, tile);
     const destination = world.exhibitMetadata.get(exhibit)?.name ?? `Exhibit ${exhibit}`;
     reportAnimalNews(
