@@ -1,6 +1,7 @@
 import { viewTerrainCornerHeights } from '../../render/terrain-geometry';
 import type { Rotation } from '../../render/projection';
 import type { LandMode, ToolMode } from '../../ui/ui-types';
+import { positionTooltip } from './tooltip-position';
 
 export interface ReadoutMap {
   width: number;
@@ -90,6 +91,15 @@ const TIP_OFFSET_X = 14;
 const TIP_OFFSET_Y = 40;
 const TIP_HEIGHT = 26;
 
+const PRIMARY_TOOLTIPS = [
+  '.land-tip',
+  '.area-tip',
+  '.path-ghost-label',
+  '.placement-label',
+  '.path-tip',
+  '.biome-brush-tip',
+] as const;
+
 /** Small tooltip beside the cursor that carries the height readout of the tile under it. */
 export class HeightReadoutTip {
   private readonly tip: HTMLElement;
@@ -104,10 +114,14 @@ export class HeightReadoutTip {
 
   show(text: string, clientX: number, clientY: number): void {
     if (this.tip.textContent !== text) this.tip.textContent = text;
-    const below = clientY + TIP_OFFSET_Y + TIP_HEIGHT <= window.innerHeight;
-    this.tip.style.left = `${clientX + TIP_OFFSET_X}px`;
-    this.tip.style.top = `${below ? clientY + TIP_OFFSET_Y : clientY - TIP_OFFSET_Y}px`;
     this.tip.hidden = false;
+    positionTooltip(this.tip, clientX, clientY, {
+      offsetX: TIP_OFFSET_X,
+      offsetY: TIP_OFFSET_Y,
+      fallbackWidth: 170,
+      fallbackHeight: TIP_HEIGHT,
+      belowVisible: PRIMARY_TOOLTIPS,
+    });
   }
 
   hide(): void {

@@ -1,5 +1,6 @@
 import type { ToolMode } from '../../ui/ui-types';
 import type { TileGhost } from '../../ui/track-preview';
+import { positionTooltip } from './tooltip-position';
 
 const BUILD_TOOLS = new Set<ToolMode>([
   'land',
@@ -53,8 +54,11 @@ export class BuildHoverFeedback {
     if (!ghost) return;
     if (this.tip.textContent !== 'Land not owned by park')
       this.tip.textContent = 'Land not owned by park';
-    this.tip.style.left = `${Math.max(4, Math.min(window.innerWidth - 268, this.x + 14))}px`;
-    this.tip.style.top = `${Math.max(4, Math.min(window.innerHeight - 32, this.y + 14))}px`;
+    positionTooltip(this.tip, this.x, this.y, {
+      above: true,
+      fallbackWidth: 196,
+      fallbackHeight: 28,
+    });
   }
 
   dispose(): void {

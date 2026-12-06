@@ -274,7 +274,7 @@ export function openZooTools(
   settings: ZooToolSettings,
   overlay: { enabled: boolean },
 ): WindowController {
-  const { window: win } = ctx.windows.open({
+  const { window: win, created } = ctx.windows.open({
     id: 'zoo',
     title: 'Zoo tools',
     kind: 'zoo',
@@ -285,6 +285,7 @@ export function openZooTools(
     },
   });
   const pane = win.pane();
+  if (!created) pane.replaceChildren();
   const tools = element('div', 'zoo-tool-grid');
   const controls = element('div', 'zoo-tool-settings');
   const toolButtons = BUILD_TOOLS.map(([tool, label, caption, picture, hint]) =>
@@ -376,6 +377,7 @@ export function openZooTools(
   );
   pane.append(tools, steps, controls);
   const barrier = picker(controls, 'Barrier type');
+  barrier.parentElement?.classList.add('zoo-picker-stack');
   const barrierChoices = BARRIER_CATALOG.map((def) => {
     const { id, name, cost, strength, height, climbProof, seeThrough, guestOnly } = def;
     const climb = climbProof ? 'Climb-proof' : 'Climbable';
@@ -390,8 +392,8 @@ export function openZooTools(
         ? `${name} · Guests only · ${formatMoney(cost)}`
         : `${name} · Strength ${strength} · H${height} · ${climb} · ${view} · ${formatMoney(cost)}`,
       details: guestOnly
-        ? `${barrierHeldTiers(def)} Pair with a 2+ level sheer-cliff sunken pit so guests can safely view down into the exhibit.`
-        : `Strength ${strength} · Height ${height} · ${climb} · ${view}. ${barrierHeldTiers(def)}${solidHint} Barriers lose strength as they wear.`,
+        ? `${barrierHeldTiers(def)} Pair with a 2+ level sheer-cliff sunken pit so guests can safely view down into the exhibit. Click or drag edges; Shift removes.`
+        : `Strength ${strength} · Height ${height} · ${climb} · ${view}. ${barrierHeldTiers(def)}${solidHint} Click or drag edges; Shift removes.`,
     };
   });
   const barrierDetails = element('p', 'ui-help');
@@ -650,10 +652,17 @@ export function openBuyAnimal(
   id: string,
   initialExhibit?: number,
 ): WindowController {
-  const { window: win } = ctx.windows.open({ id, title: 'Buy animal', kind: 'zoo', width: 384 });
+  const { window: win, created } = ctx.windows.open({
+    id,
+    title: 'Buy animal',
+    kind: 'zoo',
+    width: 384,
+  });
   const pane = win.pane();
+  if (!created) pane.replaceChildren();
   const species = picker(pane, 'Species');
-  species.size = 6;
+  species.parentElement?.classList.add('zoo-picker-stack');
+  species.size = 5;
   const card = element('div', 'species-card');
   const name = element('h3', 'species-name');
   const facts = element('div', 'species-facts');

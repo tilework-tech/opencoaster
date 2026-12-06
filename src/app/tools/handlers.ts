@@ -5,6 +5,7 @@ import type { SceneryItem } from '../../sim/map/scenery';
 import { SCENERY_BY_ID, isWallScenery } from '../../sim/map/scenery';
 import { elevatedSceneryBase } from './scenery-placement';
 import type { PathTool } from './path/controller';
+import type { PickedPathElement } from './path/pick';
 import {
   LAND_PRICE_CENTS,
   OWNED,
@@ -28,13 +29,23 @@ export interface ToolHandlerDependencies {
   patrolStaffId: () => number | null;
 }
 
-export function handlePathTool(deps: ToolHandlerDependencies, x: number, y: number): void {
+export function handlePathTool(
+  deps: ToolHandlerDependencies,
+  x: number,
+  y: number,
+  pickedPath?: PickedPathElement | null,
+): void {
   if (deps.alternate()) {
-    deps.sim.command({ type: 'removePath', x, y });
+    deps.sim.command({
+      type: 'removePath',
+      x,
+      y,
+      ...(pickedPath ? { z: pickedPath.base } : {}),
+    });
     deps.gameUi.setToolStatus(`Path removal requested at ${x}, ${y}.`);
     return;
   }
-  deps.pathTool.tap({ x, y });
+  deps.pathTool.tap({ x, y }, pickedPath);
 }
 
 export function handleSceneryTool(

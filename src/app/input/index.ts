@@ -13,6 +13,7 @@ import type { SimClient } from '../../worker/sim-client';
 import type { CoasterPanel } from '../../ui/coaster-panel';
 import type { LandController } from '../tools/land-controller';
 import type { AreaController } from '../tools/area-controller';
+import { pickPathElement } from '../tools/path/pick';
 import { TILE_UNITS } from '../../sim/core/constants';
 
 export function centreOnTile(x: number, y: number, sim: SimClient, camera: Camera): void {
@@ -398,15 +399,19 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     if (mouse) deps.hoverObject(clientX, clientY);
     if (deps.selectedTool() === 'path' && mouse) deps.pathDrag.hover(clientX, clientY);
     const map = sim.map;
+    const tool = deps.selectedTool();
     let tile: [number, number] | null = null;
     if (map) {
       const rect = cachedCanvasRect;
-      tile = pickTile(clientX - rect.left, clientY - rect.top, map, camera, {
-        width: rect.width,
-        height: rect.height,
-      });
+      const localX = clientX - rect.left;
+      const localY = clientY - rect.top;
+      const view = { width: rect.width, height: rect.height };
+      const pickedPath =
+        tool === 'path' ? pickPathElement(localX, localY, map, camera, view) : null;
+      tile = pickedPath
+        ? [pickedPath.x, pickedPath.y]
+        : pickTile(localX, localY, map, camera, view);
     }
-    const tool = deps.selectedTool();
     if (mouse) {
       if (tool === 'land') deps.land.hover(clientX, clientY);
       else if (tool === 'clear' || tool === 'water') deps.areaTools[tool].hover(clientX, clientY);

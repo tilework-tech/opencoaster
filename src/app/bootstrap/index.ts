@@ -265,7 +265,9 @@ export async function bootstrap(): Promise<void> {
       sceneryWallEdge = null;
     },
     rotatePiece() {
-      if (rideSetupState.current.rotatePlacement() || selectedTool !== 'scenery') return;
+      if (rideSetupState.current.rotatePlacement()) return;
+      if (selectedTool === 'path' && pathTool.rotateDirection()) return;
+      if (selectedTool !== 'scenery') return;
       if (isWallScenery(sceneryItem)) {
         let edge = sceneryWallEdge;
         if (edge === null && placementHover && sim.map) {
@@ -769,7 +771,9 @@ export async function bootstrap(): Promise<void> {
     land: landController,
     areaTools,
     keepPlacementHover: (target) => rideSetupState.current.keepPlacementHover(target),
-    rotateStationHover: () => rideSetupState.current.rotateTrackPlacement(),
+    rotateStationHover: () =>
+      rideSetupState.current.rotateTrackPlacement() ||
+      (selectedTool === 'path' && pathTool.rotateDirection()),
     setPlacementHover: (hover) => (placementHover = hover),
     setBuildHover: (tile, x, y, shiftKey) => {
       buildHoverTile = tile;

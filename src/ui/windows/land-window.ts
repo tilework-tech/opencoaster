@@ -125,7 +125,12 @@ export function openLandWindow(ctx: UiContext): WindowController {
       smaller.disabled = settings.size <= LAND_SIZE_RANGE.min;
       larger.disabled = settings.size >= LAND_SIZE_RANGE.max;
       cornerToggle.disabled =
-        Boolean(settings.sheer) || (settings.mode !== 'raise' && settings.mode !== 'lower');
+        Boolean(settings.sheer) ||
+        settings.size > 1 ||
+        (settings.mode !== 'raise' && settings.mode !== 'lower');
+      cornerLabel.title = cornerToggle.disabled
+        ? 'Corner and edge picking is available at size 1×1 with Sloped ramps in Raise or Lower mode.'
+        : 'Pick individual tile corners and edges when raising or lowering a 1×1 tile.';
       paintOptions.hidden = settings.mode !== 'paint';
       const activeLabel = MODES.find((m) => m.mode === settings.mode)?.label ?? 'Land';
       win.setCollapsedSummary(

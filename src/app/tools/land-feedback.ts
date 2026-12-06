@@ -37,5 +37,7 @@ const VERB: Record<LandMode, string> = {
 /** Cursor tooltip for a preview: the price of the change, or why it is refused. */
 export function landPreviewText(mode: LandMode, result: LandResult, costCents: number): string {
   if (result === LandResult.Ok) return `${VERB[mode]}: ${formatMoney(costCents)}`;
+  if (mode === 'paint' && result === LandResult.InvalidEdit)
+    return 'Choose a terrain surface or cliff edge to paint.';
   return landRefusalText(result);
 }

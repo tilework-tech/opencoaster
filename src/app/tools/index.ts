@@ -29,6 +29,8 @@ import type { PathFeedback } from './path-feedback';
 import type { LandController } from './land-controller';
 import type { AreaController } from './area-controller';
 import type { PathTool } from './path/controller';
+import { pickPathElement, pickTileAtLevel } from './path/pick';
+import type { PickedPathElement } from './path/pick';
 import type { Tile } from './path/run';
 import { project } from '../../render/projection';
 import { OWNED } from '../../sim/map/tile-map';
@@ -165,6 +167,22 @@ export function createToolController(deps: ToolControllerDependencies) {
     return tile ? { x: tile[0], y: tile[1] } : null;
   }
 
+  function pathTargetAt(
+    clientX: number,
+    clientY: number,
+  ): { tile: Tile; picked: PickedPathElement | null } | null {
+    const rect = deps.canvas.getBoundingClientRect();
+    const map = deps.sim.map;
+    if (!map) return null;
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    const viewport = { width: rect.width, height: rect.height };
+    const picked = pickPathElement(localX, localY, map, deps.camera, viewport);
+    if (picked) return { tile: { x: picked.x, y: picked.y }, picked };
+    const tile = pickTile(localX, localY, map, deps.camera, viewport);
+    return tile ? { tile: { x: tile[0], y: tile[1] }, picked: null } : null;
+  }
+
   function dropCheck(tile: Tile | null): { ok: boolean; reason: string } {
     const map = deps.sim.map;
     if (!tile || !map) return { ok: false, reason: 'choose a tile inside the park map.' };
@@ -261,10 +279,15 @@ export function createToolController(deps: ToolControllerDependencies) {
   }
 
   function removePathAt(clientX: number, clientY: number): void {
-    const tile = tileAt(clientX, clientY);
-    if (!tile) return;
-    deps.sim.command({ type: 'removePath', x: tile.x, y: tile.y });
-    deps.gameUi.setToolStatus(`Path removal requested at ${tile.x}, ${tile.y}.`);
+    const target = pathTargetAt(clientX, clientY);
+    if (!target) return;
+    deps.sim.command({
+      type: 'removePath',
+      x: target.tile.x,
+      y: target.tile.y,
+      ...(target.picked ? { z: target.picked.base } : {}),
+    });
+    deps.gameUi.setToolStatus(`Path removal requested at ${target.tile.x}, ${target.tile.y}.`);
   }
 
   function pickBalloonAt(clientX: number, clientY: number) {
@@ -458,13 +481,28 @@ export function createToolController(deps: ToolControllerDependencies) {
   const pathDrag = {
     start(clientX: number, clientY: number): boolean {
       if (deps.alternate()) return false;
-      const tile = tileAt(clientX, clientY);
-      if (!tile) return false;
+      const target = pathTargetAt(clientX, clientY);
+      if (!target) return false;
       deps.pathTool.pointAt(clientX, clientY);
-      return deps.pathTool.dragStart(tile);
+      return deps.pathTool.dragStart(target.tile, target.picked);
     },
     move(clientX: number, clientY: number): void {
       deps.pathTool.pointAt(clientX, clientY);
+      const dragLevel = deps.pathTool.activeDragLevel();
+      const map = deps.sim.map;
+      if (dragLevel !== null && map) {
+        const rect = deps.canvas.getBoundingClientRect();
+        const tile = pickTileAtLevel(
+          clientX - rect.left,
+          clientY - rect.top,
+          dragLevel,
+          map,
+          deps.camera,
+          { width: rect.width, height: rect.height },
+        );
+        if (tile) deps.pathTool.dragMove(tile);
+        return;
+      }
       const tile = tileAt(clientX, clientY);
       if (tile) deps.pathTool.dragMove(tile);
     },
@@ -473,7 +511,15 @@ export function createToolController(deps: ToolControllerDependencies) {
     },
     hover(clientX: number, clientY: number): void {
       deps.pathTool.pointAt(clientX, clientY);
-      deps.pathTool.hover(deps.alternate() ? null : tileAt(clientX, clientY));
+      if (deps.alternate()) {
+        deps.pathTool.hover(null);
+        return;
+      }
+      const target = pathTargetAt(clientX, clientY);
+      deps.pathTool.hover(
+        target?.tile ?? null,
+        target?.picked?.elevated ? target.picked.base : null,
+      );
     },
     hoverEnd(): void {
       deps.pathTool.hoverEnd();
@@ -911,10 +957,19 @@ export function createToolController(deps: ToolControllerDependencies) {
       }
     }
     const selectedTool = deps.selectedTool();
-    const tile = pickTile(localX, localY, map, deps.camera, {
-      width: rect.width,
-      height: rect.height,
-    });
+    const pickedPath =
+      selectedTool === 'path' && !forceSelect
+        ? pickPathElement(localX, localY, map, deps.camera, {
+            width: rect.width,
+            height: rect.height,
+          })
+        : null;
+    const tile: [number, number] | null = pickedPath
+      ? [pickedPath.x, pickedPath.y]
+      : pickTile(localX, localY, map, deps.camera, {
+          width: rect.width,
+          height: rect.height,
+        });
     const zoo = zooView(deps.sim.latest);
     const exhibitId =
       tile && zoo?.exhibitOf.length === map.width * map.height
@@ -980,7 +1035,7 @@ export function createToolController(deps: ToolControllerDependencies) {
         deps.areaTools[selectedTool].tap(clientX, clientY, shiftKey || deps.alternate());
       else if (selectedTool === 'buy-land') handleLandPurchase(handlerDeps, x, y, false);
       else if (selectedTool === 'buy-rights') handleLandPurchase(handlerDeps, x, y, true);
-      else if (selectedTool === 'path') handlePathTool(handlerDeps, x, y);
+      else if (selectedTool === 'path') handlePathTool(handlerDeps, x, y, pickedPath);
       else if (selectedTool === 'scenery') {
         const edge = isWallScenery(deps.sceneryItem())
           ? (deps.sceneryEdge() ??

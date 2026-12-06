@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PathFlag, PathStyle, SLOPE_DIR_SHIFT } from '../../../sim/map/tile-map';
 import { PathResult } from '../../../sim/map/paths';
 import type { PathPiecePreview } from '../../../sim/map/map-commands';
-import { pathPieceGhosts, pieceCornerLevels } from './ghost';
+import { directionArrowLevel, pathPieceGhosts, pieceCornerLevels } from './ghost';
 
 describe('pieceCornerLevels', () => {
   it('keeps a flat piece on one level', () => {
@@ -88,5 +88,49 @@ describe('pathPieceGhosts', () => {
         PathStyle.Tarmac,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('directionArrowLevel', () => {
+  const map = { width: 4, height: 4, heights: new Uint8Array(16).fill(4) };
+
+  it('uses the accepted piece height when valid, and ground height otherwise', () => {
+    expect(
+      directionArrowLevel(
+        {
+          tile: { x: 1, y: 1 },
+          tone: 'ok',
+          piece: {
+            result: PathResult.Ok,
+            z: 6,
+            dir: -1,
+            queue: false,
+            style: PathStyle.Tarmac,
+            edges: 0,
+            link: 0,
+          },
+        },
+        map,
+      ),
+    ).toBe(6);
+    expect(directionArrowLevel({ tile: { x: 1, y: 1 }, tone: 'pending' }, map)).toBe(4);
+    expect(
+      directionArrowLevel(
+        {
+          tile: { x: 1, y: 1 },
+          tone: 'refused',
+          piece: {
+            result: PathResult.NotOwned,
+            z: 0,
+            dir: -1,
+            queue: false,
+            style: PathStyle.Tarmac,
+            edges: 0,
+            link: 0,
+          },
+        },
+        map,
+      ),
+    ).toBe(4);
   });
 });
