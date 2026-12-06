@@ -1,7 +1,7 @@
 import { liftExitPath, liftLandingLevel } from '../rides/special-courses';
 import type { System } from '../core/system';
 import type { World } from '../core/world';
-import { TILE_UNITS } from '../core/constants';
+import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { PATH_QUEUE_TV, PathFlag } from '../map/tile-map';
 import { cashAtTile } from '../core/visual-events';
 import { earn, gateAdmissionCents } from '../economy/api';
@@ -103,6 +103,7 @@ import { recountRideLines, releaseBoardingPlace } from './ride-lines';
 import { animalDistance, EscapedAnimals, startleGuest } from '../zoo/animal-safety';
 import { WeatherKind } from '../weather/weather';
 import { updateGuestSurroundings } from './surroundings';
+import { startDrowning, updateDrowningGuest } from './drowning';
 import {
   abortViewing,
   aimForViewing,
@@ -1336,6 +1337,25 @@ function updateGuest(
   escapedAnimals: EscapedAnimals,
 ): boolean {
   const g = world.guests.cols;
+  if (g.state[slot] === GuestState.Drowning) {
+    return updateDrowningGuest(world, slot);
+  }
+  if (
+    g.state[slot] !== GuestState.Riding &&
+    g.state[slot] !== GuestState.Queuing &&
+    g.state[slot] !== GuestState.Waiting
+  ) {
+    const tx = g.x[slot] >> 8;
+    const ty = g.y[slot] >> 8;
+    if (world.map.inBounds(tx, ty)) {
+      const tile = world.map.index(tx, ty);
+      const waterLevel = world.map.waterLevel[tile]!;
+      if (waterLevel > world.map.heights[tile]! && g.z[slot] < waterLevel * Z_STEP) {
+        startDrowning(world, slot, waterLevel * Z_STEP);
+        return false;
+      }
+    }
+  }
   updateGuestSurroundings(world, slot);
   tickLost(world, slot, UPDATE_STRIDE);
   g.visitTicks[slot] = Math.min(0x7fffffff, g.visitTicks[slot] + UPDATE_STRIDE);

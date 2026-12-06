@@ -19,13 +19,14 @@ import { GroundShadows } from './ground-shadows';
 import { paintGroundShadow } from './ground-shadows-canvas';
 import { CanvasNightPass } from './night-pass-canvas';
 import { ParkEffects } from './park-effects';
-import { canvasEffectFrame } from './park-effect-art';
+import { EffectArt, canvasEffectFrame, paintEffectCell } from './park-effect-art';
 import { CanvasTerrainBlend } from './terrain-blend-canvas';
 import { TILE_H, TILE_W, Z_PIXELS, project, unrotateTile, viewSize } from './projection';
 import {
   GUEST_DETAIL_STRIDE,
   GUEST_INVENTORY_OFFSET,
   SNAPSHOT_STRIDE,
+  isDrowningGuestRow,
   isRidingGuestRow,
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
@@ -99,7 +100,10 @@ import { staffSpriteName } from './webgl2-renderer';
 import { anchorKey } from './depth-key';
 import { animalSprite } from './animal-art';
 import {
+  DROWNING_GUEST_LIFT_PX,
+  DROWNING_GUEST_SIZE,
   RELEASED_BALLOON_SPRITE,
+  drowningGuestOffset,
   guestOverlaySprites,
   guestSpriteName,
   forEachReleasedBalloon,
@@ -2209,9 +2213,40 @@ export class Canvas2DRenderer implements Renderer {
     for (let i = 0, o = 0; i < layer.count; i++, o += SNAPSHOT_STRIDE) {
       const x = d[o]!;
       const y = d[o + 1]!;
-      const z = d[o + 2]! + PATH_SURFACE_Z;
       const metadata = d[o + 3]!;
       if (isRidingGuestRow(metadata) || i === this.heldGuestSlot) continue;
+      if (isDrowningGuestRow(metadata)) {
+        const drownZ =
+          d[o + 2]! - WATER_BANK.surfaceInset + DROWNING_GUEST_LIFT_PX * (Z_STEP / Z_PIXELS);
+        const art =
+          EffectArt.DrowningGuest +
+          drowningGuestOffset(metadata, tick, this.reducedMotion?.matches ?? false);
+        this.enqueue(map, cam, x, y, drownZ, () => {
+          this.anchor(x, y, drownZ, map.width, map.height, cam.rotation, t);
+          if (!this.isVisible(t[0]!, t[1]!, cam, DROWNING_GUEST_SIZE)) return;
+          if (this.surface && !this.recordIds) {
+            this.surface.effectSprite(
+              canvasEffectFrame(art),
+              t[0]!,
+              t[1]!,
+              DROWNING_GUEST_SIZE,
+              DROWNING_GUEST_SIZE,
+              drownZ / Z_STEP,
+              DROWNING_GUEST_SIZE / Z_PIXELS,
+              1,
+            );
+          } else {
+            ctx.save();
+            ctx.translate(t[0]! - DROWNING_GUEST_SIZE / 2, t[1]! - DROWNING_GUEST_SIZE / 2);
+            ctx.scale(DROWNING_GUEST_SIZE / 64, DROWNING_GUEST_SIZE / 64);
+            paintEffectCell(ctx, art, 0, 0);
+            ctx.restore();
+          }
+          this.visibleCount++;
+        });
+        continue;
+      }
+      const z = d[o + 2]! + PATH_SURFACE_Z;
       const inventory = guestDetails[i * GUEST_DETAIL_STRIDE + GUEST_INVENTORY_OFFSET] ?? 0;
       this.enqueue(map, cam, x, y, z, () => {
         this.anchor(x, y, z, map.width, map.height, cam.rotation, t);

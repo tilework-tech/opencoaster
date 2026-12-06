@@ -3,7 +3,13 @@ import { SCENERY_BY_ID, SceneryCategory } from '../sim/map/scenery';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { WeatherKind } from '../sim/weather/weather';
-import { isRidingGuestRow, RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../worker/snapshot';
+import {
+  isDrowningGuestRow,
+  isRidingGuestRow,
+  RideInfo,
+  RIDE_INFO_STRIDE,
+  SNAPSHOT_STRIDE,
+} from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import type { CoasterScene } from './coaster-scene';
 import { PATH_SURFACE_Z } from './ground-anchor';
@@ -312,7 +318,13 @@ export class GroundShadows {
     seen.clear();
     const people = (layer: SnapshotLayer, radius: number, rise: number, guests: boolean) => {
       for (let i = 0, o = 0; i < layer.count; i++, o += SNAPSHOT_STRIDE) {
-        if (guests && (i === heldGuest || isRidingGuestRow(layer.data[o + 3]!))) continue;
+        if (
+          guests &&
+          (i === heldGuest ||
+            isRidingGuestRow(layer.data[o + 3]!) ||
+            isDrowningGuestRow(layer.data[o + 3]!))
+        )
+          continue;
         const x = layer.data[o]! / TILE_UNITS;
         const y = layer.data[o + 1]! / TILE_UNITS;
         const z = layer.data[o + 2]! / Z_STEP;

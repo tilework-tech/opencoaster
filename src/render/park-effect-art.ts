@@ -1,4 +1,11 @@
 import { BALLOON_COLOR_COUNT } from '../sim/guests/balloon-releases';
+import {
+  DROWNING_GUEST_FRAMES,
+  DROWNING_GUEST_TINTS,
+  paintDrowningGuest,
+  paintExplosionFire,
+  paintExplosionSmoke,
+} from './chaos-effect-art';
 import type { CompositeFrame } from './depth-composite';
 import { BALLOON_POP_COLORS } from './people-art';
 
@@ -19,7 +26,10 @@ export enum EffectArt {
   Credit = Sparkle + EFFECT_FRAMES,
   Debit = Credit + CASH_GLYPHS.length,
   BalloonPop = Debit + CASH_GLYPHS.length,
-  Count = BalloonPop + BALLOON_COLOR_COUNT * EFFECT_FRAMES,
+  ExplosionFire = BalloonPop + BALLOON_COLOR_COUNT * EFFECT_FRAMES,
+  ExplosionSmoke = ExplosionFire + EFFECT_FRAMES,
+  DrowningGuest = ExplosionSmoke + EFFECT_FRAMES,
+  Count = DrowningGuest + DROWNING_GUEST_TINTS * DROWNING_GUEST_FRAMES,
 }
 
 const FOAM = '#e9ffff';
@@ -264,7 +274,16 @@ export function paintEffectCell(
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  if (frame >= EffectArt.BalloonPop) {
+  if (frame >= EffectArt.DrowningGuest) {
+    const local = frame - EffectArt.DrowningGuest;
+    const colorIndex = Math.floor(local / DROWNING_GUEST_FRAMES);
+    const step = local % DROWNING_GUEST_FRAMES;
+    paintDrowningGuest(ctx, colorIndex, step);
+  } else if (frame >= EffectArt.ExplosionSmoke) {
+    paintExplosionSmoke(ctx, frame - EffectArt.ExplosionSmoke);
+  } else if (frame >= EffectArt.ExplosionFire) {
+    paintExplosionFire(ctx, frame - EffectArt.ExplosionFire);
+  } else if (frame >= EffectArt.BalloonPop) {
     const local = frame - EffectArt.BalloonPop;
     const colorIndex = Math.floor(local / EFFECT_FRAMES);
     const step = local % EFFECT_FRAMES;

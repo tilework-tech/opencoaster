@@ -14,6 +14,7 @@ import {
   SNAPSHOT_STRIDE,
   GUEST_DETAIL_STRIDE,
   GUEST_INVENTORY_OFFSET,
+  isDrowningGuestRow,
   isRidingGuestRow,
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
@@ -77,7 +78,10 @@ import { SPRITE_TINT_SHADER } from './sprite-tint';
 import { PARK_FENCE, landOverlayTiles, parkBoundaryEdges } from './park-boundary';
 import { animalSprite } from './animal-art';
 import {
+  DROWNING_GUEST_LIFT_PX,
+  DROWNING_GUEST_SIZE,
   RELEASED_BALLOON_SPRITE,
+  drowningGuestOffset,
   guestOverlaySprites,
   guestSpriteName,
   forEachReleasedBalloon,
@@ -3384,6 +3388,46 @@ export class WebGL2Renderer implements Renderer {
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
       const metadata = layer.data[offset + 3];
       if (isRidingGuestRow(metadata) || i === this.heldGuestSlot) continue;
+      if (isDrowningGuestRow(metadata)) {
+        const gx = layer.data[offset]!;
+        const gy = layer.data[offset + 1]!;
+        const gz =
+          layer.data[offset + 2]! -
+          WATER_BANK.surfaceInset +
+          DROWNING_GUEST_LIFT_PX * (Z_STEP / Z_PIXELS);
+        project(gx, gy, gz, map.width, map.height, camera.rotation, this.projected);
+        if (
+          !inViewport(
+            this.projected[0]!,
+            this.projected[1]!,
+            camera,
+            viewportWidth,
+            viewportHeight,
+            DROWNING_GUEST_SIZE,
+            DROWNING_GUEST_SIZE,
+          )
+        )
+          continue;
+        const art =
+          EffectArt.DrowningGuest +
+          drowningGuestOffset(metadata, tick, this.reducedMotion?.matches ?? false);
+        this.append(
+          gx,
+          gy,
+          gz,
+          DROWNING_GUEST_SIZE,
+          DROWNING_GUEST_SIZE,
+          FIRST_EFFECT_CELL + art,
+          anchorKey(map, camera.rotation, gx, gy, gz),
+          UPRIGHT_EFFECT_MODE,
+          undefined,
+          1,
+          0,
+          NO_MESH_EXTRAS,
+          0,
+        );
+        continue;
+      }
       const inventory = guestDetails[i * GUEST_DETAIL_STRIDE + GUEST_INVENTORY_OFFSET] ?? 0;
       const depth = anchorKey(
         map,

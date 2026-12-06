@@ -16,6 +16,7 @@ import { circuitStatus } from '../track/construction';
 import {
   abortCycle,
   abortRideTest,
+  canOpenUntestedOpenShuttle,
   invalidateRideTest,
   isTrackRide,
   startRideTest,
@@ -298,11 +299,13 @@ function openRide(world: World, rideId: number): RideResult {
   if (ride.state[slot] === RideState.Broken) return RideResult.Broken;
   if (isBusy(world, slot)) return RideResult.Busy;
   const tracked = isTrackRide(world, rideId);
-  if (tracked && !circuitStatus(world, rideId).complete)
+  const status = tracked ? circuitStatus(world, rideId) : null;
+  if (tracked && !status!.complete)
     return def.trackRules?.course === 'hire'
       ? RideResult.DockNeedsWater
       : RideResult.TrackIncomplete;
-  if (tracked && !ride.tested[slot]) return RideResult.NotTested;
+  if (tracked && !ride.tested[slot] && !canOpenUntestedOpenShuttle(world, rideId, status!))
+    return RideResult.NotTested;
   if (!isShopCategory(def.category)) {
     if (!ride.entrancePlaced[slot]) return RideResult.NoEntrance;
     if (!ride.exitPlaced[slot]) return RideResult.NoExit;
@@ -371,12 +374,14 @@ export function closeInvalidOpenRides(world: World): void {
     const rideId = world.rides.slotToId[slot];
     let reason = RideResult.Ok;
     if (isTrackRide(world, rideId)) {
-      if (!circuitStatus(world, rideId).complete)
+      const status = circuitStatus(world, rideId);
+      if (!status.complete)
         reason =
           rideCourse(world, rideId) === 'hire'
             ? RideResult.DockNeedsWater
             : RideResult.TrackIncomplete;
-      else if (!ride.tested[slot]) reason = RideResult.NotTested;
+      else if (!ride.tested[slot] && !canOpenUntestedOpenShuttle(world, rideId, status))
+        reason = RideResult.NotTested;
     }
     const shop = isShopCategory(RIDE_CATALOG[ride.typeId[slot] as RideType]?.category ?? '');
     if (reason === RideResult.Ok && !shop && !ride.entrancePlaced[slot])

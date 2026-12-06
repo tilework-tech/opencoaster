@@ -36,6 +36,7 @@ import {
   worldOccupancies,
 } from '../map/occupancy';
 import { exceedsHeightCap } from '../scenario/restrictions';
+import { canOpenUntestedOpenShuttle } from './coaster';
 import { liftExitPath } from './special-courses';
 import {
   TOWER_LOAD_TICKS,
@@ -403,7 +404,7 @@ export function setRideOpen(world: World, rideId: number, open: boolean): boolea
       (ride.entrancePlaced[slot] === 0 ||
         ride.exitPlaced[slot] === 0 ||
         ride.queueConnected[slot] === 0)) ||
-    (definition.usesTrack && ride.tested[slot] === 0)
+    (definition.usesTrack && ride.tested[slot] === 0 && !canOpenUntestedOpenShuttle(world, rideId))
   ) {
     return false;
   }

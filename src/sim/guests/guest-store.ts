@@ -14,6 +14,8 @@ export const enum GuestState {
   /** Walking to, resting on, or rising from a bench seat; see `benches.ts`. */
   Sitting = 6,
   Viewing = 7,
+  /** Dropped into or submerged by water; flailing at the surface until rescued or drowned. */
+  Drowning = 8,
 }
 
 /** Ticks between a guest's updates: each guest is updated on every fourth tick. */

@@ -143,12 +143,10 @@ describe('W3 Batch 2 coaster families', () => {
       ['station', PieceMode.Normal],
       ['flat', PieceMode.Launch],
       ['flat', PieceMode.Launch],
-      ['flat', PieceMode.Launch],
-      ['flatToUp25', PieceMode.Launch],
+      ['flatToUp25', PieceMode.Normal],
       ['up25ToUp60', PieceMode.Normal],
       ['up60ToUp90', PieceMode.Normal],
-      ['up90', PieceMode.Normal],
-      ['up90', PieceMode.Normal],
+      ...Array.from({ length: 14 }, () => ['up90', PieceMode.Normal] as const),
     ] as const;
     buildCircuit(sim, rideId, layout);
     const status = circuitStatus(sim.world, rideId);

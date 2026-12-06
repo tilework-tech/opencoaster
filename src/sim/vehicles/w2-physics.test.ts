@@ -309,20 +309,16 @@ describe('W2 track elements on the vehicle path', () => {
 describe('shuttle mode', () => {
   /** A launched shuttle: drop from a rear spike into the station, launch, climb a front spike. */
   const SHUTTLE: ReadonlyArray<readonly [string, PieceMode]> = [
-    ['down60', PieceMode.Normal],
-    ['down60', PieceMode.Normal],
+    ...Array.from({ length: 12 }, () => ['down60', PieceMode.Normal] as const),
     ['down60ToDown25', PieceMode.Normal],
     ['down25ToFlat', PieceMode.Normal],
     ['station', PieceMode.Normal],
     ['flat', PieceMode.Launch],
     ['flat', PieceMode.Launch],
-    ['flat', PieceMode.Launch],
     ['flatToUp25', PieceMode.Normal],
     ['up25ToUp60', PieceMode.Normal],
     ['up60ToUp90', PieceMode.Normal],
-    ['up90', PieceMode.Normal],
-    ['up90', PieceMode.Normal],
-    ['up90', PieceMode.Normal],
+    ...Array.from({ length: 12 }, () => ['up90', PieceMode.Normal] as const),
   ];
 
   function shuttleSim(layout = SHUTTLE) {
@@ -331,6 +327,8 @@ describe('shuttle mode', () => {
     sim.enqueue({ type: 'setRideMode', rideId, mode: RideMode.Shuttle });
     sim.step();
     const station = layout.findIndex(([name]) => name === 'station');
+    const startX =
+      STATION_X - layout.slice(0, station).reduce((x, [name]) => x + pieceByName(name)!.dx, 0);
     const startZ =
       GROUND * TRACK_STEPS_PER_LEVEL -
       layout.slice(0, station).reduce((z, [name]) => z + pieceByName(name)!.dz, 0);
@@ -340,7 +338,7 @@ describe('shuttle mode', () => {
         type: 'placeTrack',
         rideId,
         pieceType: pieceByName(name)!.id,
-        x: cursor.hasTrack ? cursor.x : STATION_X - 4,
+        x: cursor.hasTrack ? cursor.x : startX,
         y: cursor.hasTrack ? cursor.y : STATION_Y,
         z: cursor.hasTrack ? cursor.z : startZ,
         dir: cursor.hasTrack ? cursor.dir : 0,

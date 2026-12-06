@@ -53,6 +53,14 @@ export class NewsTracker {
       fresh.push({ id: this.nextId++, category, tick: snapshot.tick, text, target });
     };
 
+    const crashedRideIds = new Set<number>();
+    for (const award of snapshot.parkNews) {
+      const key = `${award.tick}:${award.awardId}:${award.text}`;
+      if (this.primed && !this.awardKeys.has(key) && award.awardId >= 20_000) {
+        crashedRideIds.add(award.awardId - 20_000);
+      }
+    }
+
     const seen = new Map<number, number>();
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
@@ -68,7 +76,7 @@ export class NewsTracker {
       };
       const before = this.rides.get(id);
       if (before === undefined) say('ride', `${name} has been built`, target);
-      else if (before !== RideState.Broken && state === RideState.Broken)
+      else if (before !== RideState.Broken && state === RideState.Broken && !crashedRideIds.has(id))
         say('ride', `${name} has broken down`, target);
       else if (before === RideState.Broken && state !== RideState.Broken)
         say('ride', `${name} is back in service`, target);
@@ -130,10 +138,19 @@ export class NewsTracker {
 
     const awardKeys = new Set<string>();
     for (const award of snapshot.parkNews) {
-      const key = `${award.tick}:${award.awardId}`;
+      const key = `${award.tick}:${award.awardId}:${award.text}`;
       awardKeys.add(key);
-      if (this.primed && !this.awardKeys.has(key))
-        say(award.awardId < 0 ? 'park' : 'award', award.text);
+      if (this.primed && !this.awardKeys.has(key)) {
+        const category: MessageCategory =
+          award.awardId >= 20_000
+            ? 'ride'
+            : award.awardId >= 10_000
+              ? 'guest'
+              : award.awardId < 0
+                ? 'park'
+                : 'award';
+        say(category, award.text);
+      }
     }
     this.awardKeys = awardKeys;
 

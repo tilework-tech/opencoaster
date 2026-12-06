@@ -147,6 +147,11 @@ export function isRidingGuestRow(word: number): boolean {
   return guestRowState(word) === GuestState.Riding;
 }
 
+/** Guests dropped into or submerged by water render with the animated drowning sprite. */
+export function isDrowningGuestRow(word: number): boolean {
+  return guestRowState(word) === GuestState.Drowning;
+}
+
 export const enum RideInfo {
   Id = 0,
   Type = 1,

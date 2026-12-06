@@ -12,6 +12,7 @@ import { GO_KART_LANE_SWING, GO_KART_LATERAL_WORLD, GO_KART_LIVERIES } from '../
 import { CAR_LENGTH_Q8 } from '../sim/vehicles/vehicle-system';
 import type { VehicleTrack } from '../sim/vehicles/vehicle-system';
 import { VehicleKind } from '../sim/vehicles/vehicle-kind';
+import { VehicleState } from '../sim/vehicles/vehicle-store';
 import type { SnapshotLayer } from './snapshot';
 
 /** Roll class of a published car. */
@@ -152,6 +153,45 @@ export function writeCarPoses(world: World, out: SnapshotLayer): void {
     const carCount = Math.max(1, cols.carCount[slot]);
     const passengersPerCar = Math.floor(cols.passengers[slot] / carCount);
     const extraPassengers = cols.passengers[slot] % carCount;
+    if (cols.state[slot] === VehicleState.FlyingOff) {
+      const vx = cols.carMotion2[slot] / 256;
+      const vy = cols.carMotion3[slot] / 256;
+      const vz = cols.carMotion4[slot] / 256;
+      const horiz = Math.hypot(vx, vy);
+      const speed = Math.hypot(horiz, vz) || 1;
+      const ux = vx / speed;
+      const uy = vy / speed;
+      const uz = vz / speed;
+      const reversed = (cols.carMotion5[slot] & 2) !== 0;
+      const turn = Math.atan2(vy, vx) / (Math.PI * 2);
+      const rawHeading =
+        ((Math.round(turn * CAR_HEADINGS) % CAR_HEADINGS) + CAR_HEADINGS) % CAR_HEADINGS;
+      const pitchDeg = (Math.atan2(Math.abs(vz), Math.max(0.01, horiz)) * 180) / Math.PI;
+      const pitchMag = pitchDeg < 13 ? 0 : pitchDeg < 45 ? 1 : pitchDeg < 77 ? 2 : 3;
+      const rawPitch = vz < 0 ? -pitchMag : pitchMag;
+      const spacing = CAR_LENGTH_Q8 / 256;
+      for (let car = 0; car < carCount; car++) {
+        if (count === capacity) break;
+        const o = count * 4;
+        const backDist = car * spacing;
+        const dt = backDist / Math.max(4, speed);
+        out.data[o] = Math.round(cols.x[slot] - ux * backDist);
+        out.data[o + 1] = Math.round(cols.y[slot] - uy * backDist);
+        // Trailing cars sit slightly earlier along the parabolic arc under gravity (0.5 units/tick^2)
+        out.data[o + 2] = Math.round(cols.z[slot] - uz * backDist - 0.25 * dt * dt);
+        out.data[o + 3] = encodeCarPose({
+          rideId: cols.rideId[slot],
+          heading: (rawHeading + (reversed ? CAR_HEADINGS / 2 : 0)) % CAR_HEADINGS,
+          pitch: reversed ? -rawPitch : rawPitch,
+          bank: CarBank.Level,
+          passengers: Math.min(7, passengersPerCar + Number(car < extraPassengers)),
+          trailing: car > 0,
+          action: GOLF_ACTION_WALK,
+        });
+        count++;
+      }
+      continue;
+    }
     for (let car = 0; car < carCount; car++) {
       if (count === capacity) break;
       let at = cols.trackPos[slot] - Math.round((car + 0.5) * CAR_LENGTH_Q8);
