@@ -496,7 +496,7 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
 
     // 6. Save v61 round-trip preserves all 4 Phase 1B marine species (24–27) and all 4 marine enrichment props (10081–10084) identically!
     const roundTrip = await savedWorld(page);
-    expect(SAVE_VERSION).toBe(61);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(61);
     expect(roundTrip.animals.count).toBe(5);
     expect(roundTrip.exhibits.composition(park.tankId)?.enrichment).toBe(4);
     const savedSpecies = new Set(

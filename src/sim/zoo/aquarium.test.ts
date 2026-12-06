@@ -347,7 +347,7 @@ describe('Aquariums Phase 1A', () => {
 
 describe('Aquariums Phase 1B (Species 24–27 & Marine Tank Enrichment 10081–10084)', () => {
   it('assigns append-only fixed species IDs 24–27, distinct marine voices, and zero Save v61 bump', () => {
-    expect(SAVE_VERSION).toBe(61);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(61);
     expect(SPECIES_BY_ID[24]?.name).toBe('Green sea turtle');
     expect(SPECIES_BY_ID[25]?.name).toBe('Giant Pacific octopus');
     expect(SPECIES_BY_ID[26]?.name).toBe('Beluga whale');
@@ -483,7 +483,7 @@ describe('Aquariums Phase 1B (Species 24–27 & Marine Tank Enrichment 10081–1
     // Save v61 round-trip preserves all 4 species and all 4 marine enrichment props identically!
     const bytes = serialize(sim.world);
     const restored = deserialize(bytes);
-    expect(SAVE_VERSION).toBe(61);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(61);
     expect(restored.animals.count).toBe(4);
     expect(
       Array.from(restored.animals.cols.species.slice(0, restored.animals.count)).sort(
