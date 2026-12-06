@@ -365,6 +365,8 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const tool = deps.selectedTool();
+    if (tool !== 'select' && tool !== 'track') gameUi.collapseForPlacement();
     lastPaintTile = null;
     pointerInput.pointerDown(pointerSample(event));
     canvas.setPointerCapture(event.pointerId);

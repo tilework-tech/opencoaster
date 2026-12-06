@@ -242,7 +242,9 @@ export class CoasterPanel {
   private readonly costLine: HTMLElement;
   private readonly rideInfo: HTMLElement;
   private readonly feedbackLine: HTMLElement;
+  private readonly selectionBox: HTMLElement;
   private readonly selectionLine: HTMLElement;
+  private mobilePillSignature = '';
   private readonly previousButton: HTMLButtonElement;
   private readonly nextButton: HTMLButtonElement;
   private readonly trackEndButton: HTMLButtonElement;
@@ -408,7 +410,7 @@ export class CoasterPanel {
     });
     const selectionRow = el('div', 'coaster-row');
     selectionRow.append(this.previousButton, this.nextButton, this.trackEndButton);
-    const selection = el('div', 'coaster-selection');
+    const selection = (this.selectionBox = el('div', 'coaster-selection'));
     selection.append(this.selectionLine, selectionRow, this.buildBeforeButton);
     this.costLine = document.createElement('div');
     this.costLine.className = 'coaster-cost';
@@ -422,6 +424,7 @@ export class CoasterPanel {
     ] as const) {
       const button = this.button(label, () => {
         this.buildMode = mode;
+        if (this.windows.mobile && mode !== 'track') this.window?.setCollapsed(true);
       });
       this.modeButtons.set(mode, button);
       modes.append(button);
@@ -506,6 +509,7 @@ export class CoasterPanel {
       });
       win.pane().append(this.root);
       this.window = win;
+      this.mobilePillSignature = '';
       this.windows.close('ride-select');
     } else if (tool !== 'track' && this.window) {
       const win = this.window;
@@ -1116,6 +1120,7 @@ export class CoasterPanel {
     if (closed && !hasEntrance && this.buildMode !== 'entrance') {
       this.buildMode = 'entrance';
       this.actions.status(`${layout}. Place entrance next to the station.`);
+      if (this.windows.mobile) this.window?.setCollapsed(true);
     } else if (closed && hasEntrance && !hasExit && this.buildMode !== 'exit') {
       this.buildMode = 'exit';
       this.actions.status(
@@ -1123,6 +1128,7 @@ export class CoasterPanel {
           ? 'Place the upper exit beside the shaft.'
           : 'Place exit next to the station.',
       );
+      if (this.windows.mobile) this.window?.setCollapsed(true);
     } else if (closed && hasEntrance && hasExit && !tested && this.buildMode !== 'track') {
       this.buildMode = 'track';
       this.actions.status(
@@ -1227,6 +1233,37 @@ export class CoasterPanel {
             : piece
               ? `${circuitLabel(flags, course)}. ${piece.name}: ${dollars(piece.cost)} of ${dollars(snapshot.park.cash)} cash`
               : 'No piece fits those controls here.');
+    const win = this.window;
+    if (win) {
+      const summary =
+        this.buildMode === 'track'
+          ? `${ride.def.name} ${ride.id + 1}`
+          : `Place ${this.buildMode} · Tap station`;
+      const pillSig = `${this.buildMode}:${summary}:${this.placeButton.disabled}`;
+      if (pillSig !== this.mobilePillSignature) {
+        this.mobilePillSignature = pillSig;
+        win.setCollapsedSummary(summary);
+        win.setMobileQuickActions(
+          this.buildMode === 'track'
+            ? [
+                {
+                  id: 'coaster-build',
+                  label: 'Build piece',
+                  icon: 'build',
+                  text: 'Build',
+                  onClick: () => this.placeAtCursor(),
+                },
+                {
+                  id: 'coaster-undo',
+                  label: 'Demolish last piece',
+                  icon: 'demolish',
+                  onClick: () => this.removeLast(),
+                },
+              ]
+            : [],
+        );
+      }
+    }
   }
 
   private rideBusy(info: Int32Array): boolean {
@@ -1251,6 +1288,7 @@ export class CoasterPanel {
         ? 'Building from the end of the track. Click a piece of track to edit from it.'
         : 'Building from the end of the track.';
     }
+    this.selectionBox.classList.toggle('is-idle', !piece);
     this.previousButton.disabled = piece ? piece.prev < 0 : !hasTrack;
     this.nextButton.disabled = !piece || piece.next < 0;
     this.trackEndButton.disabled = !piece;

@@ -27,6 +27,8 @@ export class Toolbar {
   private readonly actionsButton: HTMLButtonElement;
   private readonly menu: HTMLElement;
   private readonly compass: HTMLElement;
+  private readonly scrollObserver: ResizeObserver;
+  private readonly onScroll = (): void => this.syncScrollFade();
 
   constructor(
     parent: HTMLElement,
@@ -88,6 +90,17 @@ export class Toolbar {
     );
     this.root.append(this.actionsButton, this.menu, this.compass);
     parent.append(this.root);
+    this.menu.addEventListener('scroll', this.onScroll, { passive: true });
+    this.scrollObserver = new ResizeObserver(this.onScroll);
+    this.scrollObserver.observe(this.menu);
+    this.syncScrollFade();
+  }
+
+  private syncScrollFade(): void {
+    const left = this.menu.scrollLeft > 4;
+    const right = this.menu.scrollLeft + this.menu.clientWidth < this.menu.scrollWidth - 4;
+    this.root.classList.toggle('can-scroll-left', left);
+    this.root.classList.toggle('can-scroll-right', right);
   }
 
   private toggleMenu(): void {
@@ -125,6 +138,8 @@ export class Toolbar {
   }
 
   dispose(): void {
+    this.menu.removeEventListener('scroll', this.onScroll);
+    this.scrollObserver.disconnect();
     this.root.remove();
   }
 }

@@ -83,12 +83,12 @@ test.describe('phone speed controls', () => {
     hasTouch: true,
   });
 
-  test('Actions menu speed buttons change the simulation rate', async ({ page }) => {
+  test('scrollable toolbar speed buttons change the simulation rate', async ({ page }) => {
     await startSandbox(page);
     const toolbar = page.locator('.game-toolbar');
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
     const speed = (value: number) => toolbar.getByRole('button', { name: `Game speed ${value}×` });
 
+    await speed(4).scrollIntoViewIfNeeded();
     await expect(speed(4)).toBeVisible();
     for (const value of [1, 4]) {
       const size = await speed(value).evaluate((element) => {

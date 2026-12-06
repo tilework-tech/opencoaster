@@ -177,8 +177,13 @@ export function openZooTools(
   const controls = element('div', 'zoo-tool-settings');
   const toolButtons = BUILD_TOOLS.map(([tool, label, caption, picture, hint]) =>
     toolTile(picture, label, caption, hint, () => {
-      ctx.chooseTool(ctx.currentTool() === tool ? 'select' : tool);
+      const next = ctx.currentTool() === tool ? 'select' : tool;
+      ctx.chooseTool(next);
       updateTool();
+      if (ctx.windows.mobile && next !== 'select') {
+        win.setCollapsedSummary(`Zoo · ${label}`);
+        win.setCollapsed(true);
+      }
     }),
   );
   const steps = element('ol', 'zoo-steps');

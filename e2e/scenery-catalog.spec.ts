@@ -128,12 +128,13 @@ test.describe('on a phone', () => {
     await startStarterPark(page);
     const toolbar = page.locator('.game-toolbar');
     const scenery = toolbar.getByRole('button', { name: 'Scenery', exact: true });
-    if (!(await scenery.isVisible()))
-      await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
+    await scenery.scrollIntoViewIfNeeded();
     await scenery.tap();
     for (const item of SCENERY_CATALOG.filter(
       ({ id }) => id >= FIRST_NEW && id <= SceneryItem.WishingWell,
     )) {
+      const expand = page.getByRole('button', { name: 'Expand Scenery', exact: true });
+      if (await expand.isVisible()) await expand.tap();
       const group = SCENERY_GROUPS.find((entry) => entry.category === item.category)!;
       await page.getByRole('button', { name: group.label, exact: true }).tap();
       const card = page.getByRole('button', {
@@ -141,6 +142,8 @@ test.describe('on a phone', () => {
         exact: true,
       });
       await card.tap();
+      await expect(page.locator('[data-panel="scenery"]')).toHaveClass(/collapsed/);
+      await page.getByRole('button', { name: 'Expand Scenery', exact: true }).tap();
       await expect(card).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('.scenery-detail')).toContainText(item.name);
     }

@@ -231,6 +231,15 @@ export function openRideSelect(ctx: UiContext): WindowController {
     },
   });
   const rotationOf = (): number => ctx.actions.camera().rotation;
+  const armRidePlacement = (type: RideType): void => {
+    const def = RIDE_CATALOG[type];
+    ctx.actions.chooseRideType(type);
+    if (ctx.windows.mobile && def) {
+      win.setCollapsedSummary(`${def.name} · Tap park`);
+      win.setMobileQuickActions([]);
+      win.setCollapsed(true);
+    }
+  };
 
   function drawThumbnail(card: CardEntry, tick: number): boolean {
     if (card.button.hidden) return false;
@@ -526,7 +535,7 @@ export function openRideSelect(ctx: UiContext): WindowController {
         () => {
           const panel = tabs.get(tab.id)?.detail;
           if (panel?.selectedType !== null && panel?.selectedType !== undefined) {
-            ctx.actions.chooseRideType(panel.selectedType);
+            armRidePlacement(panel.selectedType);
           }
         },
         'ui-button ride-detail-build',
@@ -574,7 +583,7 @@ export function openRideSelect(ctx: UiContext): WindowController {
           '',
           () => {
             selectDetailRide(tab.id, def.id, createdState.lastTick);
-            ctx.actions.chooseRideType(def.id);
+            armRidePlacement(def.id);
           },
           'ride-card',
         );

@@ -113,7 +113,15 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
     kind: spec === HABITAT_FEATURES_WINDOW || spec === SCENERY_WINDOW ? 'zoo' : 'tool',
     width: spec === SCENERY_WINDOW ? 392 : 300,
     tabs: spec.tabs.length > 1 ? spec.tabs : undefined,
-    onTab: (id) => select(byId.get(id)),
+    onTab: (id) => {
+      const tab = byId.get(id);
+      select(tab);
+      if (tab && !tab.scenery) {
+        const current = ctx.windows.get(spec.id);
+        current?.setCollapsedSummary(`${spec.title} · ${tab.label}`);
+        current?.setMobileQuickActions([]);
+      }
+    },
     onClose: () => {
       ctx.actions.setAlternate(false);
       ctx.chooseTool('select');

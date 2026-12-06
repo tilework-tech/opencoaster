@@ -10,7 +10,7 @@ async function undersizedTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const small: string[] = [];
     for (const node of document.querySelectorAll<HTMLElement>(
-      '.game-toolbar button, .status-bar button, .ui-window button, .ui-window select, .ui-window input, .ui-window .check-row',
+      '.game-toolbar button, .ui-window button, .ui-window select, .ui-window input, .ui-window .check-row',
     )) {
       if (node.closest('.collapsed') || node.closest('[hidden]')) continue;
       const rect = node.getBoundingClientRect();
@@ -27,7 +27,7 @@ async function undersizedTargets(page: Page): Promise<string[]> {
   });
 }
 
-test('is playable on a phone: labeled actions menu, bottom sheets, 44px targets, tap to build', async ({
+test('is playable on a phone: scrollable toolbar, single bottom sheet, auto-collapse, 44px targets, tap to build', async ({
   page,
 }, testInfo) => {
   const screenshot = async (name: string) => {
@@ -51,13 +51,14 @@ test('is playable on a phone: labeled actions menu, bottom sheets, 44px targets,
   expect(await undersizedTargets(page)).toEqual([]);
 
   const action = async (name: string) => {
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
-    await toolbar.getByRole('button', { name, exact: true }).tap();
+    const btn = toolbar.getByRole('button', { name, exact: true });
+    await btn.scrollIntoViewIfNeeded();
+    await btn.tap();
   };
 
   await action('Finances');
   await expect(page.locator('[data-panel="finance"]')).toBeVisible();
-  await expect(page.locator('[data-panel="park"]')).toHaveClass(/collapsed/);
+  await expect(page.locator('[data-panel="park"]')).toHaveCount(0);
   expect(await undersizedTargets(page)).toEqual([]);
   await page.locator('[data-panel="finance"]').getByRole('tab', { name: 'Research' }).tap();
   expect(await undersizedTargets(page)).toEqual([]);
@@ -67,7 +68,10 @@ test('is playable on a phone: labeled actions menu, bottom sheets, 44px targets,
   await page.locator('#game').tap({ position: { x: 190, y: 200 } });
   await expect(page.locator('.tool-status')).toContainText('Laid footpath at');
   const paths = page.locator('[data-panel="paths"]');
-  await paths.locator('.ui-titlebar').tap();
+  await expect(paths).toHaveClass(/collapsed/);
+  await paths.getByRole('button', { name: 'Expand Footpaths' }).tap();
+  await expect(paths).not.toHaveClass(/collapsed/);
+  await paths.getByRole('button', { name: 'Collapse Footpaths' }).tap();
   await expect(paths).toHaveClass(/collapsed/);
   await paths.getByRole('button', { name: 'Close Footpaths' }).tap();
   await expect(paths).toHaveCount(0);
@@ -76,6 +80,11 @@ test('is playable on a phone: labeled actions menu, bottom sheets, 44px targets,
   await page.getByRole('tab', { name: 'Shops & Stalls' }).tap();
   expect(await undersizedTargets(page)).toEqual([]);
   await screenshot('m3-ride-select');
+  await page
+    .locator('[data-panel="ride-select"] .ui-pane.active .ride-card:not([hidden])')
+    .first()
+    .tap();
+  await expect(page.locator('[data-panel="ride-select"]')).toHaveClass(/collapsed/);
 });
 
 test('guest and footpath controls stay reachable on a phone', async ({ page }) => {
@@ -83,8 +92,12 @@ test('guest and footpath controls stay reachable on a phone', async ({ page }) =
   await page.getByRole('button', { name: 'Sandbox' }).click();
 
   const toolbar = page.locator('.game-toolbar');
-  await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
-  await toolbar.getByRole('button', { name: 'Guests', exact: true }).tap();
+  const tapAction = async (name: string) => {
+    const btn = toolbar.getByRole('button', { name, exact: true });
+    await btn.scrollIntoViewIfNeeded();
+    await btn.tap();
+  };
+  await tapAction('Guests');
   const guests = page.locator('[data-panel="guests"]');
   const locationTab = guests.getByRole('tab', { name: 'By location' });
   await locationTab.tap();
@@ -101,8 +114,7 @@ test('guest and footpath controls stay reachable on a phone', async ({ page }) =
   await expect(page.locator('[data-panel^="guest-"]')).toBeVisible();
   expect(await undersizedTargets(page)).toEqual([]);
 
-  await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
-  await toolbar.getByRole('button', { name: 'Footpaths', exact: true }).tap();
+  await tapAction('Footpaths');
   const paths = page.locator('[data-panel="paths"]');
   await expect(paths.getByRole('button', { name: 'Queue line' })).toBeVisible();
   await expect(paths.getByRole('button', { name: 'Remove footpath' })).toBeVisible();
@@ -113,4 +125,9 @@ test('guest and footpath controls stay reachable on a phone', async ({ page }) =
   await remove.tap();
   await expect(remove).toHaveAttribute('aria-pressed', 'true');
   expect(await undersizedTargets(page)).toEqual([]);
+  // Picking a footpath surface swatch auto-collapses the sheet on mobile so the park is clear.
+  await paths.getByRole('button', { name: 'Tarmac' }).tap();
+  await expect(paths).toHaveClass(/\bcollapsed\b/);
+  await paths.getByRole('button', { name: 'Expand Footpaths' }).tap();
+  await expect(paths).not.toHaveClass(/\bcollapsed\b/);
 });

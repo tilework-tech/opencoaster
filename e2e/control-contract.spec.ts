@@ -120,10 +120,8 @@ async function clickAndObserve(page: Page, control: Locator, mobile = false): Pr
 
 async function setSimulationPaused(page: Page, mobile: boolean, paused: boolean): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
-  const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-  if (mobile && (await actions.getAttribute('aria-expanded')) !== 'true')
-    await actions.tap({ timeout: 5_000 });
   const control = toolbar.getByRole('button', { name: paused ? 'Pause' : 'Resume', exact: true });
+  await control.scrollIntoViewIfNeeded();
   if (mobile) await control.tap({ timeout: 5_000 });
   else await control.click();
 }
@@ -642,17 +640,11 @@ async function startSandbox(page: Page, mobile = false): Promise<void> {
   await expect(page.locator('.hud')).toContainText('WebGL2');
   await expect(page.locator('.hud')).toContainText(/\btick \d+/);
   const toolbar = page.locator('.game-toolbar');
-  if (mobile)
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap({ timeout: 5_000 });
   await toolbar.getByRole('button', { name: 'Pause' }).click();
   if (mobile) {
-    const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-    await actions.tap({ timeout: 5_000 });
     await expect(toolbar.getByRole('button', { name: 'Resume' })).toBeVisible();
     await toolbar.getByRole('button', { name: 'Resume' }).tap({ timeout: 5_000 });
-    await actions.tap({ timeout: 5_000 });
     await toolbar.getByRole('button', { name: 'Pause' }).tap({ timeout: 5_000 });
-    await actions.tap({ timeout: 5_000 });
   } else {
     await expect(toolbar.getByRole('button', { name: 'Resume' })).toBeVisible();
   }
@@ -662,35 +654,24 @@ async function startSandbox(page: Page, mobile = false): Promise<void> {
 
 async function auditToolbar(page: Page, mobile = false): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
-  const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-  if (mobile && (await actions.getAttribute('aria-expanded')) !== 'true')
-    await actions.tap({ timeout: 5_000 });
   const tick = async () =>
     Number((await page.locator('.hud').innerText()).match(/tick (\d+)/)?.[1] ?? -1);
   await expect(toolbar.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
   const beforeResume = await tick();
   await setSimulationPaused(page, mobile, false);
   await expect.poll(tick).toBeGreaterThan(beforeResume);
-  if (mobile && (await actions.getAttribute('aria-expanded')) !== 'true')
-    await actions.tap({ timeout: 5_000 });
   await expect(toolbar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await setSimulationPaused(page, mobile, true);
   await page.waitForTimeout(1_000);
   const pausedAt = await tick();
   await page.waitForTimeout(300);
   expect(await tick()).toBe(pausedAt);
-  if (mobile && (await actions.getAttribute('aria-expanded')) !== 'true')
-    await actions.tap({ timeout: 5_000 });
   await expect(toolbar.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
 
   for (const label of toolbarActions) {
     console.log(`toolbar ${mobile ? 'Pixel 8' : 'desktop'}: ${label}`);
-    if (mobile) {
-      const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-      if ((await actions.getAttribute('aria-expanded')) !== 'true')
-        await actions.tap({ timeout: 5_000 });
-    }
     const action = toolbar.getByRole('button', { name: label, exact: true });
+    await action.scrollIntoViewIfNeeded();
     if (await action.isDisabled()) {
       await expect(action).toHaveAttribute('title', /not available/i);
       continue;
@@ -735,8 +716,6 @@ async function auditToolbar(page: Page, mobile = false): Promise<void> {
     if (expectedPanel) {
       const panel = page.locator(`.ui-window[data-panel="${expectedPanel}"]:visible`);
       await expect(panel).toBeVisible();
-      if (mobile && (await actions.getAttribute('aria-expanded')) === 'true')
-        await actions.tap({ timeout: 5_000 });
       await exerciseWindow(page, panel, mobile);
     }
   }
@@ -744,10 +723,8 @@ async function auditToolbar(page: Page, mobile = false): Promise<void> {
 
 async function toolbarClick(page: Page, name: string, mobile: boolean): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
-  const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-  if (mobile && (await actions.getAttribute('aria-expanded')) !== 'true')
-    await actions.tap({ timeout: 5_000 });
   const action = toolbar.getByRole('button', { name, exact: true });
+  await action.scrollIntoViewIfNeeded();
   if (mobile) await action.tap({ timeout: 5_000 });
   else await action.click();
 }

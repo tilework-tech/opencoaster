@@ -372,8 +372,14 @@ export class GameUI {
 
   /** Switches tools as if the player had pressed the toolbar button. */
   selectTool(tool: ToolMode, keepRidePicker = false): void {
-    if (tool === 'ride') this.closeConstruction(keepRidePicker ? 'ride-select' : undefined);
+    if (tool === 'ride')
+      this.closeConstruction(keepRidePicker || this.windows.mobile ? 'ride-select' : undefined);
     this.chooseTool(tool);
+  }
+
+  /** Collapses any expanded mobile build/tool sheet so park canvas interaction is unobstructed. */
+  collapseForPlacement(exclude?: ReadonlySet<string>): void {
+    this.windows.collapseForPlacement(exclude);
   }
 
   get selectedTool(): ToolMode {
@@ -422,7 +428,7 @@ export class GameUI {
       'pause',
       pauseLabel,
       icon(paused ? 'play' : 'pause'),
-      undefined,
+      pauseLabel,
       toolbarTooltip(toolbarButtonSpec('pause'), pauseLabel),
     );
   }
@@ -539,7 +545,13 @@ export class GameUI {
   }
 
   toggleWindow(id: string): void {
-    if (this.windows.get(id)) {
+    const existing = this.windows.get(id);
+    if (existing) {
+      if (this.windows.mobile && existing.collapsed) {
+        this.actions.playUiSound('open');
+        existing.setCollapsed(false);
+        return;
+      }
       this.actions.playUiSound('close');
       this.windows.close(id);
     } else this.openWindow(id);
@@ -981,6 +993,7 @@ export class GameUI {
   private chooseTool(tool: ToolMode): void {
     if ((isZooTool(tool) || tool === 'zoo-inspect') && !this.zooSnapshot) return;
     this.tool = tool;
+    this.parent.classList.toggle('tool-active', tool !== 'select');
     this.actions.setTool(tool);
     this.applySpeed();
     if (tool === 'zoo-inspect') {

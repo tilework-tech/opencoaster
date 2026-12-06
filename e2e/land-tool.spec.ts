@@ -177,6 +177,8 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
         expect(lowering.vertices.size).toBeGreaterThan(0);
         expect([...lowering.vertices.values()].every((d) => d < 0)).toBe(true);
       });
+      const expandLand = page.getByRole('button', { name: 'Expand Land', exact: true });
+      if (await expandLand.isVisible()) await expandLand.click();
       await page.getByRole('button', { name: 'Smooth', exact: true }).click();
       await hoverUntil(page, [x + 1, y], () =>
         expect(tip(page)).toHaveText('Nothing to change here.', { timeout: 1500 }),
@@ -256,7 +258,10 @@ for (const profile of ['desktop', 'pixel-8'] as const) {
       }
       await expect(page.locator('.tool-status')).toContainText('Raising land at');
       await page.waitForTimeout(1200);
+      const expandLand = page.getByRole('button', { name: 'Expand Land', exact: true });
+      if (await expandLand.isVisible()) await expandLand.click();
       await page.getByRole('button', { name: 'Flatten', exact: true }).click();
+      if (await expandLand.isVisible()) await expandLand.click();
       await page.getByRole('button', { name: 'Larger tool size' }).click();
       await page.getByRole('button', { name: 'Larger tool size' }).click();
       const [x, y] = point(cal, FAR.x - 1, FAR.y - 1);

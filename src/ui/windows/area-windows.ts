@@ -74,6 +74,11 @@ function openAreaWindow(ctx: UiContext, spec: AreaWindowSpec): WindowController 
       larger.disabled = settings.size >= LAND_SIZE_RANGE.max;
       raise.setAttribute('aria-pressed', String(!settings.lower));
       lower.setAttribute('aria-pressed', String(settings.lower));
+      win.setCollapsedSummary(
+        spec.modes
+          ? `${spec.title} · ${settings.lower ? 'Lower' : 'Raise'} ${settings.size}×${settings.size}`
+          : `${spec.title} · ${settings.size}×${settings.size}`,
+      );
       spec.apply(ctx, { ...settings });
     };
     const resize = (delta: number): void => {
@@ -86,6 +91,7 @@ function openAreaWindow(ctx: UiContext, spec: AreaWindowSpec): WindowController 
     const setLower = (on: boolean): void => {
       settings.lower = on;
       sync();
+      if (ctx.windows.mobile) win.setCollapsed(true);
     };
     const sizeRow = element('div', 'land-size-row');
     const stepper = element('div', 'stepper-group');

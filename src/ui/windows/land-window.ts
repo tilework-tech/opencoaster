@@ -88,6 +88,8 @@ export function openLandWindow(ctx: UiContext): WindowController {
       larger.disabled = settings.size >= LAND_SIZE_RANGE.max;
       cornerToggle.disabled = settings.mode !== 'raise' && settings.mode !== 'lower';
       paintOptions.hidden = settings.mode !== 'paint';
+      const activeLabel = MODES.find((m) => m.mode === settings.mode)?.label ?? 'Land';
+      win.setCollapsedSummary(`Land · ${activeLabel} ${settings.size}×${settings.size}`);
       ctx.actions.setLand({ ...settings });
     };
     const resize = (delta: number): void => {
@@ -108,6 +110,7 @@ export function openLandWindow(ctx: UiContext): WindowController {
         () => {
           settings.mode = mode;
           sync();
+          if (ctx.windows.mobile && mode !== 'paint') win.setCollapsed(true);
         },
         'ui-button icon-tile',
       );

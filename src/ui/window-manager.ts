@@ -1,4 +1,5 @@
 import { button, element, iconButton } from './dom';
+import { icon } from './icons';
 import type { IconName } from './icons';
 import {
   MOBILE_QUERY,
@@ -46,6 +47,32 @@ export interface WindowSpec {
   onTab?(tabId: string): void;
 }
 
+export interface MobileQuickAction {
+  id: string;
+  label: string;
+  icon?: IconName;
+  text?: string;
+  onClick(): void;
+}
+
+function chevronSvg(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('ui-collapse-chevron');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M2 4l4 4 4-4');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '2');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+
 /** A floating window: bevelled title bar with pin and close, optional tab strip, one pane per tab. */
 export class UiWindow {
   readonly root: HTMLElement;
@@ -54,7 +81,12 @@ export class UiWindow {
   readonly panes = new Map<string, HTMLElement>();
   private readonly titleText: HTMLElement;
   private readonly pinButton: HTMLButtonElement;
+  private readonly collapseButton: HTMLButtonElement;
+  private readonly quickActions: HTMLElement;
   private readonly tabButtons = new Map<string, HTMLButtonElement>();
+  private readonly manager: WindowManager;
+  private baseTitle: string;
+  private collapsedSummary: string | null = null;
   private tab = '';
   pinned = false;
 
@@ -62,6 +94,8 @@ export class UiWindow {
     readonly spec: WindowSpec,
     manager: WindowManager,
   ) {
+    this.manager = manager;
+    this.baseTitle = spec.title;
     this.root = element('section', `ui-window kind-${spec.kind}`);
     this.root.dataset.panel = spec.id;
     this.root.setAttribute('role', 'group');
@@ -70,6 +104,8 @@ export class UiWindow {
 
     const header = (this.header = element('header', 'ui-titlebar'));
     this.titleText = element('strong', 'ui-title', spec.title);
+    this.quickActions = element('div', 'ui-mobile-quick-actions');
+    this.quickActions.hidden = true;
     const pin = (this.pinButton = iconButton(
       'pin',
       `Pin ${spec.title}`,
@@ -80,6 +116,15 @@ export class UiWindow {
     ));
     pin.setAttribute('aria-pressed', 'false');
     pin.dataset.action = `pin-${spec.id}`;
+    const collapse = (this.collapseButton = button(
+      '',
+      () => this.setCollapsed(!this.collapsed),
+      'ui-titlebtn ui-collapse-btn',
+    ));
+    collapse.append(chevronSvg());
+    collapse.setAttribute('aria-label', `Collapse ${spec.title}`);
+    collapse.setAttribute('aria-expanded', 'true');
+    collapse.dataset.action = `toggle-${spec.id}`;
     const close = iconButton(
       'close',
       `Close ${spec.title}`,
@@ -89,7 +134,7 @@ export class UiWindow {
       16,
     );
     close.dataset.action = `close-${spec.id}`;
-    header.append(this.titleText, pin, close);
+    header.append(this.titleText, this.quickActions, pin, collapse, close);
     const resize = element('button', 'ui-resize-handle', '◢');
     resize.type = 'button';
     resize.setAttribute('aria-label', `Resize ${spec.title} window`);
@@ -196,8 +241,55 @@ export class UiWindow {
     }
   }
 
+  get collapsed(): boolean {
+    return this.root.classList.contains('collapsed');
+  }
+
+  setCollapsed(collapsed: boolean): void {
+    const next = this.manager.mobile ? collapsed : false;
+    this.root.classList.toggle('collapsed', next);
+    this.collapseButton.setAttribute('aria-expanded', String(!next));
+    this.collapseButton.setAttribute(
+      'aria-label',
+      `${next ? 'Expand' : 'Collapse'} ${this.baseTitle}`,
+    );
+    this.refreshTitleText();
+    this.manager.syncMobileClearance();
+  }
+
+  setCollapsedSummary(summary: string | null): void {
+    this.collapsedSummary = summary;
+    this.refreshTitleText();
+  }
+
+  setMobileQuickActions(actions: readonly MobileQuickAction[]): void {
+    this.quickActions.replaceChildren();
+    this.quickActions.hidden = actions.length === 0;
+    for (const action of actions) {
+      const control = button('', () => action.onClick(), 'ui-titlebtn ui-mobile-quick-btn');
+      control.dataset.quickAction = action.id;
+      control.setAttribute('aria-label', action.label);
+      control.title = action.label;
+      if (action.icon) control.append(icon(action.icon, 16));
+      if (action.text) control.append(element('span', 'ui-quick-label', action.text));
+      this.quickActions.append(control);
+    }
+  }
+
   setTitle(title: string): void {
-    if (this.titleText.textContent !== title) this.titleText.textContent = title;
+    if (this.baseTitle === title) return;
+    this.baseTitle = title;
+    this.root.setAttribute('aria-label', title);
+    this.collapseButton.setAttribute(
+      'aria-label',
+      `${this.collapsed ? 'Expand' : 'Collapse'} ${title}`,
+    );
+    this.refreshTitleText();
+  }
+
+  private refreshTitleText(): void {
+    const shown = this.collapsed && this.collapsedSummary ? this.collapsedSummary : this.baseTitle;
+    if (this.titleText.textContent !== shown) this.titleText.textContent = shown;
   }
 
   showTab(id: string): void {
@@ -225,6 +317,7 @@ export class WindowManager {
   private readonly media = window.matchMedia(MOBILE_QUERY);
   private readonly lifecycle = new AbortController();
   private readonly chromeResize = new ResizeObserver(() => this.relayout());
+  private readonly sheetResize = new ResizeObserver(() => this.syncMobileClearance());
   private readonly chromeMutation = new MutationObserver(() => this.observeChrome());
   private topChrome: Element[] = [];
   private bottomChrome: Element[] = [];
@@ -242,6 +335,7 @@ export class WindowManager {
   constructor(private readonly parent: HTMLElement) {
     this.layer = element('div', 'ui-windows');
     parent.append(this.layer);
+    this.sheetResize.observe(this.layer);
     const signal = this.lifecycle.signal;
     this.media.addEventListener('change', () => this.relayout(true), { signal });
     window.addEventListener('resize', () => this.relayout(true), { signal });
@@ -283,7 +377,11 @@ export class WindowManager {
     const existing = this.windows.get(spec.id);
     if (existing) {
       this.focus(existing);
+      if (this.mobile) existing.setCollapsed(false);
       return { window: existing, created: false };
+    }
+    if (this.mobile) {
+      for (const id of [...this.windows.keys()]) this.close(id);
     }
     const win = new UiWindow(spec, this);
     this.windows.set(spec.id, win);
@@ -371,17 +469,51 @@ export class WindowManager {
   dispose(): void {
     this.chromeMutation.disconnect();
     this.chromeResize.disconnect();
+    this.sheetResize.disconnect();
     this.lifecycle.abort();
     this.layer.remove();
     this.windows.clear();
   }
 
+  /** Collapses a specific window into its slim mobile bottom pill. */
+  collapse(id: string): void {
+    if (!this.mobile) return;
+    this.windows.get(id)?.setCollapsed(true);
+  }
+
+  /** Collapses any active build/tool picker sheet on mobile so canvas placement is unobstructed. */
+  collapseForPlacement(exclude?: ReadonlySet<string>): void {
+    if (!this.mobile) return;
+    for (const [id, win] of this.windows) {
+      if (exclude?.has(id) || win.collapsed) continue;
+      if (win.spec.kind === 'build' || win.spec.kind === 'tool' || win.spec.kind === 'zoo') {
+        win.setCollapsed(true);
+      }
+    }
+  }
+
+  syncMobileClearance(): void {
+    if (!this.mobile) {
+      this.parent.style.removeProperty('--mobile-sheet-h');
+      return;
+    }
+    let height = 0;
+    for (const win of this.windows.values()) {
+      const rect = win.root.getBoundingClientRect();
+      if (rect.height > 0) height += Math.ceil(rect.height);
+    }
+    this.parent.style.setProperty('--mobile-sheet-h', `${height}px`);
+  }
+
   focus(win: UiWindow, preserveCollapsed = false): void {
-    const wasCollapsed = preserveCollapsed && win.root.classList.contains('collapsed');
+    const wasCollapsed = preserveCollapsed && win.collapsed;
     win.root.style.zIndex = String(win.pinned ? 1000 + ++this.z : ++this.z);
     for (const other of this.windows.values()) other.root.classList.toggle('front', other === win);
-    if (this.mobile) this.relayout();
-    if (wasCollapsed && !win.pinned) win.root.classList.add('collapsed');
+    if (this.mobile) {
+      if (!preserveCollapsed && win.collapsed) win.setCollapsed(false);
+      else if (wasCollapsed) win.setCollapsed(true);
+      this.syncMobileClearance();
+    }
   }
 
   attachDrag(win: UiWindow, handle: HTMLElement): void {
@@ -428,7 +560,7 @@ export class WindowManager {
     });
     handle.addEventListener('click', (event) => {
       if (!this.mobile || (event.target as HTMLElement).closest('button')) return;
-      win.root.classList.toggle('collapsed');
+      win.setCollapsed(!win.collapsed);
     });
   }
 
@@ -477,22 +609,35 @@ export class WindowManager {
     return true;
   }
 
-  /** Mobile: only the front (or pinned) sheet is expanded; desktop: pull strays back on screen. */
+  /** Mobile: single docked bottom sheet (preserving collapse state); desktop: pull strays back on screen. */
   private relayout(force = false): void {
-    if (!this.mobile && !this.measureDesktopArea() && !force) return;
-    for (const win of this.windows.values()) {
-      if (this.mobile) {
-        const expanded = win.root.classList.contains('front') || win.pinned;
-        if (win.root.classList.contains('front')) win.root.classList.remove('collapsed');
-        else win.root.classList.toggle('collapsed', !expanded);
-      } else {
-        win.root.classList.remove('collapsed');
-        const rect = win.root.getBoundingClientRect();
-        if (rect.width === 0) continue;
-        const at = clampPosition(rect.left, rect.top, rect, this.area);
-        this.setPosition(win, at);
-        this.updateMaxHeight(win, at.y);
+    if (this.mobile) {
+      if (this.windows.size > 1) {
+        let keep: UiWindow | undefined;
+        let bestZ = -Infinity;
+        for (const win of this.windows.values()) {
+          const z = Number(win.root.style.zIndex) || 0;
+          if (!keep || win.root.classList.contains('front') || z > bestZ) {
+            keep = win;
+            bestZ = z;
+          }
+        }
+        for (const [id, win] of [...this.windows]) {
+          if (win !== keep) this.close(id);
+        }
       }
+      this.syncMobileClearance();
+      return;
+    }
+    this.syncMobileClearance();
+    if (!this.measureDesktopArea() && !force) return;
+    for (const win of this.windows.values()) {
+      win.setCollapsed(false);
+      const rect = win.root.getBoundingClientRect();
+      if (rect.width === 0) continue;
+      const at = clampPosition(rect.left, rect.top, rect, this.area);
+      this.setPosition(win, at);
+      this.updateMaxHeight(win, at.y);
     }
   }
 }

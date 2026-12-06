@@ -199,6 +199,7 @@ export function buildSceneryPicker(
   const groupButtons = new Map<SceneryCategory, HTMLButtonElement>();
   let stamp = '';
 
+  const parentWindow = () => ctx.windows.get(habitatOnly ? 'habitat-features' : 'scenery');
   const choose = (entry: SceneryEntry): void => {
     if (entry.index !== selected) {
       height.value = entry.definition.roof ? '3' : '0';
@@ -224,6 +225,22 @@ export function buildSceneryPicker(
     const turns = sceneryRotates(selected);
     rotate.disabled = !turns;
     rotate.title = turns ? 'Turn the piece before placing it.' : 'Looks the same from every side.';
+    const win = parentWindow();
+    if (win) {
+      win.setCollapsedSummary(`${habitatOnly ? 'Habitat' : 'Scenery'} · ${definition.name}`);
+      win.setMobileQuickActions(
+        turns
+          ? [
+              {
+                id: 'rotate-scenery',
+                label: 'Rotate scenery piece',
+                icon: 'rotateRight',
+                onClick: () => ctx.actions.rotatePiece(),
+              },
+            ]
+          : [],
+      );
+    }
   }
 
   function showUnavailable(message: string): void {
@@ -282,6 +299,7 @@ export function buildSceneryPicker(
       card.addEventListener('click', () => {
         if (habitatOnly) ctx.chooseTool('scenery');
         choose(entry);
+        if (ctx.windows.mobile) parentWindow()?.setCollapsed(true);
       });
       grid.append(card);
       cards.push({ button: card, canvas, entry });

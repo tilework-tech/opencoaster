@@ -94,6 +94,12 @@ export function openPathWindow(ctx: UiContext): WindowController {
     }
     for (const menu of railingMenus) menu.value = String(state.railing);
     pressAll(surfaceToggles, (other) => other.dataset.style === String(state.style));
+    const surfaceLabel =
+      PATH_STYLES[state.style]?.label ??
+      SURFACES.find((entry) => entry.style === state.style)?.label ??
+      'Path';
+    const modeLabel = ctx.alternate() ? 'Remove' : state.queue ? 'Queue line' : surfaceLabel;
+    win.setCollapsedSummary(`Footpaths · ${modeLabel}`);
   };
   const surface = (pane: HTMLElement): void => {
     const row = element('div', 'path-surfaces');
@@ -105,6 +111,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
         () => {
           footpath.setStyle(option.style);
           refreshMaterials();
+          if (ctx.windows.mobile) win.setCollapsed(true);
         },
         'ui-button path-surface',
       );
@@ -133,6 +140,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
         const on = removeToggles[0]!.getAttribute('aria-pressed') !== 'true';
         pressAll(removeToggles, () => on);
         ctx.actions.setAlternate(on);
+        refreshMaterials();
         footpath.announce(
           on ? 'Remove footpath: tap a footpath tile to remove it.' : 'Remove footpath off.',
         );
@@ -164,6 +172,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
       if (state.queue) footpath.setQueueStyle(style < 0 ? undefined : style);
       else if (style >= 0) footpath.setStyle(style);
       refreshMaterials();
+      if (ctx.windows.mobile) win.setCollapsed(true);
     });
     const railingMenu = element('select', 'ui-button');
     railingMenu.setAttribute('aria-label', 'Path railing');
