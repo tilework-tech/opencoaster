@@ -239,10 +239,144 @@ function waterFilter(): Mesh {
   return pathsideProp(mesh);
 }
 
+/**
+ * Translucent arched steel-and-mesh Aviary Canopy dome panel (1×1 tile).
+ * Uses fine curved structural steel ribs and open woven wire netting with wide transparent gaps
+ * so flying birds and strolling guests below remain vividly visible in both WebGL2 and Canvas2D.
+ */
+function aviaryMeshCanopy(): Mesh {
+  const mesh: Mesh = [];
+  const half = 0.485;
+  const eaveZ = 0.02;
+  const domeRise = 0.28;
+  const domeZ = (x: number, y: number): number => {
+    const nx = x / half;
+    const ny = y / half;
+    const arch = Math.max(0, 1 - 0.55 * (nx * nx + ny * ny));
+    return eaveZ + domeRise * arch;
+  };
+  // Perimeter eaves tension ring beams so adjacent canopy panels join into a continuous vaulted roof.
+  const corners: readonly (readonly [number, number])[] = [
+    [-half, -half],
+    [half, -half],
+    [half, half],
+    [-half, half],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const [x0, y0] = corners[i]!;
+    const [x1, y1] = corners[(i + 1) % 4]!;
+    mesh.push(
+      ...beam([x0, y0, eaveZ], [x1, y1, eaveZ], 0.028, steel),
+      ...box([x0 - 0.032, y0 - 0.032, eaveZ - 0.02], [x0 + 0.032, y0 + 0.032, eaveZ + 0.036], dark),
+      ...box(
+        [x0 - 0.024, y0 - 0.024, eaveZ + 0.032],
+        [x0 + 0.024, y0 + 0.024, eaveZ + 0.056],
+        brass,
+      ),
+    );
+  }
+  // Curved diagonal steel dome ribs rising smoothly from all 4 corners to the central skylight boss.
+  const segs = 5;
+  for (const [cx, cy] of corners) {
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+      const x0 = cx * (1 - t0);
+      const y0 = cy * (1 - t0);
+      const x1 = cx * (1 - t1);
+      const y1 = cy * (1 - t1);
+      mesh.push(...beam([x0, y0, domeZ(x0, y0)], [x1, y1, domeZ(x1, y1)], 0.022, steel));
+    }
+  }
+  // Subtle curved mid-edge arch ribs along X=0 and Y=0 for crisp conservatory silhouette.
+  for (let s = 0; s < segs * 2; s++) {
+    const t0 = -1 + (s / (segs * 2)) * 2;
+    const t1 = -1 + ((s + 1) / (segs * 2)) * 2;
+    const a0 = t0 * half;
+    const a1 = t1 * half;
+    mesh.push(
+      ...beam([a0, 0, domeZ(a0, 0)], [a1, 0, domeZ(a1, 0)], 0.016, steel),
+      ...beam([0, a0, domeZ(0, a0)], [0, a1, domeZ(0, a1)], 0.016, steel),
+    );
+  }
+  // Fine airy tensioned wire-mesh lattice strands (wide open transparent windows between strands!).
+  for (const frac of [-0.52, 0.52]) {
+    const pos = frac * half;
+    for (let s = 0; s < 4; s++) {
+      const u0 = (-1 + (s / 4) * 2) * half;
+      const u1 = (-1 + ((s + 1) / 4) * 2) * half;
+      mesh.push(
+        ...beam([pos, u0, domeZ(pos, u0)], [pos, u1, domeZ(pos, u1)], 0.01, skyTint),
+        ...beam([u0, pos, domeZ(u0, pos)], [u1, pos, domeZ(u1, pos)], 0.01, skyTint),
+      );
+    }
+  }
+  // Central skylight crown ring & brass finial boss.
+  const apexZ = domeZ(0, 0);
+  mesh.push(
+    ...cylinder(0, 0, apexZ - 0.02, apexZ + 0.022, 0.075, 0.068, 8, dark),
+    ...cylinder(0, 0, apexZ + 0.018, apexZ + 0.048, 0.04, 0.018, 8, brass),
+  );
+  return mesh;
+}
+
+/**
+ * Sculpted natural hardwood branching Aviary Perch Tree with mossy stone bird-bath basin,
+ * elevated wooden perching limbs, tropical leaf sprays, and hanging fruit enrichment ring.
+ */
+function aviaryPerchTree(): Mesh {
+  const mesh: Mesh = [];
+  // Mossy stone circular bird-bath & root planter plinth at the base.
+  mesh.push(
+    ...cylinder(0, 0, 0, 0.14, 0.34, 0.31, 10, stone),
+    ...cylinder(0, 0, 0.12, 0.2, 0.31, 0.27, 10, stone),
+    // Sparkling shallow turquoise bird-bath water pool beside the trunk.
+    ...cylinder(0.11, -0.08, 0.18, 0.23, 0.15, 0.15, 10, skyTint),
+    ...cylinder(0.11, -0.08, 0.21, 0.235, 0.1, 0.1, 8, glassPane),
+    // Sculpted gnarled hardwood root flare & main crooked trunk.
+    ...beam([-0.14, 0.08, 0.14], [-0.04, 0.04, 0.44], 0.11, wood),
+    ...beam([0.05, 0.12, 0.14], [-0.03, 0.04, 0.4], 0.085, trim),
+    ...beam([-0.04, 0.04, 0.4], [-0.01, 0.02, 1.05], 0.092, wood),
+    ...beam([-0.01, 0.02, 1.0], [0.02, -0.01, 1.52], 0.072, wood),
+  );
+  // Three graceful forked perching limbs reaching outward at ideal bird-perching height.
+  mesh.push(
+    // High central-left main perch branch + smooth horizontal wooden perch crossbar.
+    ...beam([0.02, -0.01, 1.46], [-0.26, -0.14, 1.72], 0.052, trim),
+    ...beam([-0.24, -0.13, 1.7], [0.22, -0.13, 1.7], 0.036, wood),
+    // Right-side elevated sun-perch bough.
+    ...beam([0.0, 0.01, 1.24], [0.28, 0.16, 1.6], 0.048, trim),
+    ...beam([0.28, 0.16, 1.6], [0.35, 0.12, 1.74], 0.034, wood),
+    // Mid-level side branch with hanging brass & tropical berry enrichment ring.
+    ...beam([-0.02, 0.02, 0.94], [-0.28, 0.18, 1.18], 0.046, trim),
+    ...cylinder(-0.24, 0.16, 0.88, 1.16, 0.012, 0.012, 6, dark),
+    ...cylinder(-0.24, 0.16, 0.78, 0.89, 0.068, 0.068, 8, brass),
+    ...cylinder(-0.24, 0.16, 0.76, 0.84, 0.046, 0.046, 8, berry),
+    // Lower resting branch overlooking the bird-bath.
+    ...beam([0.01, 0.0, 0.72], [0.22, -0.18, 0.96], 0.044, wood),
+  );
+  // Crisp sunlit emerald tropical leaf clusters crowning the outer twig tips.
+  const leaves: readonly (readonly [number, number, number, number])[] = [
+    [-0.29, -0.15, 1.78, 0.11],
+    [-0.22, -0.22, 1.84, 0.09],
+    [0.34, 0.14, 1.78, 0.12],
+    [0.26, 0.22, 1.72, 0.09],
+    [-0.3, 0.2, 1.24, 0.1],
+    [0.24, -0.2, 1.02, 0.085],
+    [0.02, 0.02, 1.82, 0.1],
+  ];
+  for (const [lx, ly, lz, r] of leaves) {
+    mesh.push(...cylinder(lx, ly, lz - r * 0.45, lz + r * 0.55, r * 0.65, r * 1.05, 7, green));
+  }
+  return pathsideProp(mesh);
+}
+
 export const ZOO_VIEWING_MODELS = {
   'exhibit-info-sign': infoSign,
   'exhibit-donation-box': donationBox,
   'zoo-viewing-pavilion': viewingPavilion,
   'keeper-talk-podium': keeperTalkPodium,
   'aquarium-water-filter': waterFilter,
+  'aviary-mesh-canopy': aviaryMeshCanopy,
+  'aviary-perch-tree': aviaryPerchTree,
 };

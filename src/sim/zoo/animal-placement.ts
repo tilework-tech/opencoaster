@@ -3,6 +3,7 @@ import type { World } from '../core/world';
 import { AnimalFlag } from './animal-store';
 import type { AnimalSex } from './animal-store';
 import { AnimalPoseState } from './animal-presentation';
+import { aviaryAltitudeOffset } from './aviary';
 import { SPECIES_BY_ID } from './species';
 import type { SpeciesDef } from './species';
 
@@ -37,9 +38,11 @@ export function updateAnimalHeight(world: World, slot: number): void {
       return;
     }
   }
-  z[slot] = def?.swims
+  const surface = def?.swims
     ? Math.max(land, (tile >= 0 ? world.map.waterLevel[tile]! : 0) * Z_STEP)
     : land;
+  const air = def?.avian ? aviaryAltitudeOffset(world, slot, tile, def) : 0;
+  z[slot] = surface + air;
 }
 
 export function placeAnimal(world: World, slot: number, exhibit: number, tile: number): void {

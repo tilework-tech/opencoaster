@@ -244,6 +244,7 @@ function exhibitBarrierIssueForSpecies(
       : [];
   let worst: { issue: BarrierIssue; barrier: ExhibitBarrierSummary; rank: number } | null = null;
   const issueRank: Record<BarrierIssue, number> = {
+    unroofed: 5,
     short: 4,
     climbable: 3,
     weak: 2,
@@ -274,6 +275,8 @@ function issueAdjective(issue: BarrierIssue): string {
       return 'too weak';
     case 'worn':
       return 'too worn';
+    case 'unroofed':
+      return 'unroofed';
   }
 }
 
@@ -819,6 +822,14 @@ export function openBuyAnimal(
         `⚠ Predator safety: ${selected.name} cannot enter Walk-Through Exhibit "${targetExhibit.name}". Replace its Walk-Through Gate with a solid barrier or use an elevated viewing bridge.`,
       );
       buy.disabled = true;
+    } else if (selected?.avian === 'flier' && targetExhibit && !targetExhibit.aviaryRoofed) {
+      barrierCallout.hidden = false;
+      barrierCallout.className = 'purchase-note purchase-warning';
+      const pct = targetExhibit.aviaryCoveragePct ?? 0;
+      setText(
+        barrierCallout,
+        `⚠ Unroofed exhibit (${pct}% canopy): ${selected.name} is a flying bird — place Aviary Mesh Canopy overhead (≥75% coverage) so it cannot fly out!`,
+      );
     } else if (selected && targetExhibit?.weakestBarrier) {
       const check = exhibitBarrierIssueForSpecies(targetExhibit, selected.barrier);
       barrierCallout.hidden = false;
@@ -833,7 +844,9 @@ export function openBuyAnimal(
         barrierCallout.className = 'purchase-note purchase-ok';
         setText(
           barrierCallout,
-          `✓ Escape-proof: ${targetExhibit.name} barriers (${formatBarrierSpecs(wb, wb.condition < FULL_BARRIER_CONDITION)}) can hold ${selected.name}.`,
+          selected.avian === 'flier'
+            ? `✓ Escape-proof Aviary: ${targetExhibit.name} has an Aviary Mesh Canopy roof and sturdy barriers for ${selected.name}.`
+            : `✓ Escape-proof: ${targetExhibit.name} barriers (${formatBarrierSpecs(wb, wb.condition < FULL_BARRIER_CONDITION)}) can hold ${selected.name}.`,
         );
       }
     } else if (selected && targetExhibit?.perimeter === 'sheer-cliffs') {
@@ -950,6 +963,8 @@ const BARRIER_GUIDE: Record<BarrierIssue, string> = {
   climbable: 'A barrier can be climbed. Replace it with a climb-proof barrier.',
   weak: 'A barrier is below the recommended strength. Replace it with a stronger one.',
   worn: 'A worn barrier is below the recommended strength. Connect a path beside it and give a Handyman the Repair barriers order.',
+  unroofed:
+    'No Aviary Mesh Canopy roof overhead. Place Aviary Mesh Canopy panels over the exhibit so flying birds cannot fly out.',
 };
 
 export function openExhibit(
@@ -1160,7 +1175,24 @@ export function openExhibit(
           ? [
               { label: 'Area', target: `${current.area} tiles` },
               ...(current.walkThrough
-                ? [{ label: 'Exhibit type', target: 'Walk-Through Exhibit (Guests Welcome)' }]
+                ? [
+                    {
+                      label: 'Exhibit type',
+                      target: current.aviaryRoofed
+                        ? 'Walk-Through Aviary (Roofed · Guests Welcome)'
+                        : 'Walk-Through Exhibit (Guests Welcome)',
+                    },
+                  ]
+                : current.aviaryRoofed
+                  ? [{ label: 'Exhibit type', target: 'Roofed Aviary (Flight-Contained)' }]
+                  : []),
+              ...(current.aviaryCoveragePct !== undefined && !current.aviaryRoofed
+                ? [
+                    {
+                      label: 'Aviary canopy',
+                      target: `${current.aviaryCoveragePct}% covered (needs ≥75% for flying birds)`,
+                    },
+                  ]
                 : []),
               ...(aq
                 ? [

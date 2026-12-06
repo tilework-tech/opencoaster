@@ -1,4 +1,4 @@
-/** Stable species presentations with explicit fixed IDs (0–11 terrestrial, 12–19 reserved, 20+ marine). */
+/** Stable species presentations with explicit fixed IDs (0–19 terrestrial, 20–27 marine, 28–33 aviary birds). */
 export const ANIMAL_PRESENTATIONS = [
   { id: 0, spriteKey: 'lion', name: 'Lion', callVoice: 'roar' },
   { id: 1, spriteKey: 'zebra', name: 'Zebra', callVoice: 'bray' },
@@ -20,17 +20,25 @@ export const ANIMAL_PRESENTATIONS = [
   { id: 17, spriteKey: 'greater-flamingo', name: 'Greater flamingo', callVoice: 'honk' },
   { id: 18, spriteKey: 'western-gorilla', name: 'Western gorilla', callVoice: 'hoot' },
   { id: 19, spriteKey: 'nile-crocodile', name: 'Nile crocodile', callVoice: 'bellow' },
-  // IDs 20+ assigned to marine aquarium species.
+  // IDs 20–23: Aquariums Phase 1A marine species (24–27 reserved for Phase 1B).
   { id: 20, spriteKey: 'bottlenose-dolphin', name: 'Bottlenose dolphin', callVoice: 'whistle' },
   { id: 21, spriteKey: 'orca', name: 'Orca', callVoice: 'orca' },
   { id: 22, spriteKey: 'great-white-shark', name: 'Great white shark', callVoice: 'shark' },
   { id: 23, spriteKey: 'manta-ray', name: 'Manta ray', callVoice: 'manta' },
+  // IDs 28–33: Walk-Through Aviary exotic birds.
+  { id: 28, spriteKey: 'scarlet-macaw', name: 'Scarlet Macaw', callVoice: 'macaw-squawk' },
+  { id: 29, spriteKey: 'toco-toucan', name: 'Toco Toucan', callVoice: 'toucan-croak' },
+  { id: 30, spriteKey: 'snowy-owl', name: 'Snowy Owl', callVoice: 'owl-hoot' },
+  { id: 31, spriteKey: 'bald-eagle', name: 'Bald Eagle', callVoice: 'eagle-cry' },
+  { id: 32, spriteKey: 'indian-peafowl', name: 'Indian Peafowl', callVoice: 'peafowl-call' },
+  { id: 33, spriteKey: 'crowned-crane', name: 'Crowned Crane', callVoice: 'crane-trumpet' },
 ] as const;
 
 export type AnimalPresentation = (typeof ANIMAL_PRESENTATIONS)[number];
 export type AnimalSpriteKey = AnimalPresentation['spriteKey'];
 export type AnimalCallVoice = AnimalPresentation['callVoice'];
 
+/** Lookup table keyed by stable numeric species ID (safe with reserved ID gaps). */
 export const ANIMAL_PRESENTATION_BY_ID: Readonly<Partial<Record<number, AnimalPresentation>>> =
   Object.fromEntries(ANIMAL_PRESENTATIONS.map((entry) => [entry.id, entry]));
 

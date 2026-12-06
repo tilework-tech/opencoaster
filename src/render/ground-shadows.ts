@@ -292,16 +292,17 @@ export class GroundShadows {
             : isShrub
               ? 0.34
               : 0.28;
-        const opacity = tree ? 0.35 : isLarge ? 0.33 : isShrub ? 0.3 : 0.28;
+        const isAviaryCanopy = item.id === SceneryItem.AviaryMeshCanopy;
+        const opacity = isAviaryCanopy ? 0.1 : tree ? 0.35 : isLarge ? 0.33 : isShrub ? 0.3 : 0.28;
         const alphaScale = isScenerySeeThrough(item, visibility) ? SEE_THROUGH_ALPHA : 1;
         caster(
           scenery[o]! + 0.5 + dx,
           scenery[o + 1]! + 0.5 + dy,
           scenery[o + 2]!,
           Math.max(0.45, item.height),
-          radius,
+          isAviaryCanopy ? 0.42 : radius,
           opacity * alphaScale,
-          true,
+          !isAviaryCanopy,
         );
       }
 
@@ -461,7 +462,7 @@ export class GroundShadows {
     if (!visibility?.hideGuestsAndStaff) people(snapshot.guests, 0.12, 0.22, true);
 
     // Species-scaled grounded contact AO + soft directional cast shadows by fixed species ID.
-    // 0..19 terrestrial, 20..23 marine aquarium species.
+    // 0..19 terrestrial, 20..23 marine aquarium species, 28..33 aviary birds.
     const ANIMAL_SHADOW_METRICS: Readonly<
       Partial<Record<number, readonly [radius: number, rise: number, opacity: number]>>
     > = {
@@ -489,6 +490,13 @@ export class GroundShadows {
       21: [0.36, 0.42, 0.28], // orca
       22: [0.33, 0.34, 0.26], // great-white-shark
       23: [0.4, 0.22, 0.24], // manta-ray
+      // 24–27 reserved for Aquariums Phase 1B.
+      28: [0.18, 0.32, 0.27], // scarlet-macaw
+      29: [0.17, 0.3, 0.27], // toco-toucan
+      30: [0.2, 0.34, 0.29], // snowy-owl
+      31: [0.26, 0.42, 0.32], // bald-eagle
+      32: [0.24, 0.44, 0.3], // indian-peafowl
+      33: [0.2, 0.62, 0.29], // crowned-crane
     };
     const animalLayer = snapshot.animals;
     for (let i = 0, o = 0; i < animalLayer.count; i++, o += SNAPSHOT_STRIDE) {
@@ -511,6 +519,7 @@ export class GroundShadows {
       const rise = metric[1] * scale * (sleeping ? 0.42 : 1);
       const opacity = metric[2] * peopleOpacity;
       // Rich grounded contact AO pad directly under hooves/paws/belly + angled sun cast
+      // For airborne soaring/perched birds, smoothly fade contact AO and project an offset ground shadow!
       const ix = Math.floor(x);
       const iy = Math.floor(y);
       if (ix >= 0 && iy >= 0 && ix < map.width && iy < map.height) {
@@ -522,16 +531,24 @@ export class GroundShadows {
             Math.abs(((rx + ry) * TILE_H) / 2 - ground * Z_PIXELS - camera.y) <= halfHeight + 160
           ) {
             const gap = Math.max(0, z - ground);
-            const distance = Math.min(2.2, ((gap + rise * 0.5) * horizontalLength) / 0.75);
-            // Tight dark contact AO right under the animal's feet/belly
-            stamp(rx, ry, radius * 0.88, radius * 0.64, opacity * contact * 0.92);
-            // Soft directional sun shadow offset away from upper-left sunlight
+            const airborne = gap > 0.35;
+            const contactFactor = Math.max(0, 1 - gap * 1.35);
+            const distance = Math.min(2.4, ((gap + rise * 0.5) * horizontalLength) / 0.75);
+            // Tight dark contact AO right under the animal's feet/belly (fades out cleanly in flight)
+            if (contactFactor > 0.04) {
+              stamp(rx, ry, radius * 0.88, radius * 0.64, opacity * contact * 0.92 * contactFactor);
+            }
+            // Soft directional sun shadow offset away from upper-left sunlight (sharpens & widens nicely under soaring birds)
+            const flightSpread = airborne ? 1 + Math.min(0.45, gap * 0.2) : 1;
+            const flightAlpha = airborne
+              ? Math.max(0.55, 1 - gap * 0.14) * opacity * (0.48 + 0.52 * cast)
+              : opacity * cast * 0.68;
             stamp(
-              rx + SHADOW_X * distance * 0.65,
-              ry + SHADOW_Y * distance * 0.65,
-              (radius * 0.82 + distance * 0.24) * softness,
-              radius * 0.66 * softness,
-              opacity * cast * 0.68,
+              rx + SHADOW_X * distance * (airborne ? 0.78 : 0.65),
+              ry + SHADOW_Y * distance * (airborne ? 0.78 : 0.65),
+              (radius * 0.82 * flightSpread + distance * 0.22) * softness,
+              radius * 0.66 * flightSpread * softness,
+              flightAlpha,
             );
           }
         }

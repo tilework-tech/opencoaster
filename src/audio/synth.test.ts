@@ -208,6 +208,12 @@ it('synthesizes repeatable, distinct animal calls with quiet endpoints for every
     'honk',
     'hoot',
     'bellow',
+    'macaw-squawk',
+    'toucan-croak',
+    'owl-hoot',
+    'eagle-cry',
+    'peafowl-call',
+    'crane-trumpet',
   ] as const;
   const rendered = voices.map((voice) => [voice, renderAnimalCall(voice, 8000)] as const);
   for (const [voice, buf] of rendered) {

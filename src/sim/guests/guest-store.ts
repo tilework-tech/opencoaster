@@ -59,6 +59,8 @@ export const enum GuestThought {
   AquariumOrcaGlass = 31,
   AquariumBridgeView = 32,
   MurkyAquarium = 33,
+  AviaryBirdOverhead = 34,
+  AdmiredPeafowlPlumage = 35,
 }
 
 export const GUEST_ZOO_SCHEMA = {

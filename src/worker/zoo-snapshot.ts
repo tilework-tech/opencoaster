@@ -2,6 +2,7 @@ import type { World } from '../sim/core/world';
 import { SceneryItem } from '../sim/map/scenery';
 import { ElementType } from '../sim/map/tile-map';
 import { StaffKind } from '../sim/staff/staff-store';
+import { exhibitAviaryCoverage } from '../sim/zoo/aviary';
 import {
   barrierContainmentStats,
   barrierIsGate,
@@ -31,8 +32,10 @@ export type ZooSpecies = Pick<
   | 'price'
   | 'popularity'
   | 'compatibilityMask'
+  | 'compatibleIds'
   | 'predation'
   | 'walkThroughSafe'
+  | 'avian'
   | 'diet'
   | 'habitat'
   | 'groupSize'
@@ -68,6 +71,8 @@ export interface ZooExhibitView {
   readonly suitability?: number;
   readonly open?: boolean;
   readonly walkThrough?: boolean;
+  readonly aviaryRoofed?: boolean;
+  readonly aviaryCoveragePct?: number;
   readonly quarantined?: boolean;
   readonly perimeter?: ExhibitPerimeterKind;
   readonly viewingTiles?: readonly number[];
@@ -354,11 +359,22 @@ export function projectZoo(world: World): ZooView {
           )
         : undefined;
     const feeders = geometry.feeders.get(id) ?? [];
+    const exhibitTiles = world.exhibits.tiles?.(id) ?? [];
+    const aviary = open ? undefined : exhibitAviaryCoverage(world.map, exhibitTiles);
     const barrierRisks = [];
     if (!open && group.length) {
       const issues = geometry.barrierIssues.get(id) ?? new Map<number, BarrierRisk | undefined>();
       geometry.barrierIssues.set(id, issues);
       for (const species of new Set(group)) {
+        if (species.avian === 'flier' && !aviary?.roofed) {
+          const anchor = exhibitTiles[0] ?? 0;
+          barrierRisks.push({
+            speciesId: species.id,
+            issue: 'unroofed' as const,
+            edge: { tile: anchor, direction: 0, level: world.map.heights[anchor] ?? 0 },
+          });
+          continue;
+        }
         if (!issues.has(species.id)) {
           const boundary = world.exhibits.weakestBarrier?.(id, species.barrier);
           const issue = boundary && barrierIssue(boundary, species.barrier);
@@ -377,6 +393,9 @@ export function projectZoo(world: World): ZooView {
       composition,
       open,
       ...(!open && world.exhibits.isWalkThrough?.(id) ? { walkThrough: true } : {}),
+      ...(aviary && aviary.covered > 0
+        ? { aviaryRoofed: aviary.roofed, aviaryCoveragePct: aviary.coveragePct }
+        : {}),
       quarantined: metadata.quarantined ?? false,
       ...(!open && geometry.perimeterKinds.has(id)
         ? { perimeter: geometry.perimeterKinds.get(id) }

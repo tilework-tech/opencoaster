@@ -21,6 +21,7 @@ import {
   collectAquariumMetrics,
   edgeHasAquariumGlass,
 } from './aquarium';
+import { exhibitIsAviaryRoofed } from './aviary';
 import { conservationAppealBonus } from './conservation';
 import type { ExhibitIndex } from './exhibits';
 import { activeTalkForExhibit, podiumWalkTile, TALK_GUEST_SEEK_RADIUS } from './keeper-talks';
@@ -103,6 +104,9 @@ interface VisibleAnimals {
   hasMarine: boolean;
   hasOrca: boolean;
   hasDolphin: boolean;
+  flyingBirds: number;
+  peafowl: number;
+  aviaryBirds: number;
 }
 
 const visible: VisibleAnimals = {
@@ -114,6 +118,9 @@ const visible: VisibleAnimals = {
   hasMarine: false,
   hasOrca: false,
   hasDolphin: false,
+  flyingBirds: 0,
+  peafowl: 0,
+  aviaryBirds: 0,
 };
 
 function observe(
@@ -126,10 +133,12 @@ function observe(
   const y = Math.floor(tile / world.map.width);
   const a = world.animals.cols;
   visible.count = visible.happiness = visible.popularity = visible.juveniles = 0;
+  visible.flyingBirds = visible.peafowl = visible.aviaryBirds = 0;
   visible.playing = false;
   visible.hasMarine = false;
   visible.hasOrca = false;
   visible.hasDolphin = false;
+  visible.flyingBirds = visible.peafowl = visible.aviaryBirds = 0;
   for (let slot = roster.head[exhibit]; slot >= 0; slot = roster.next[slot]) {
     if (Math.abs((a.x[slot] >> 8) - x) > VIEW_RANGE || Math.abs((a.y[slot] >> 8) - y) > VIEW_RANGE)
       continue;
@@ -138,10 +147,16 @@ function observe(
     visible.happiness += a.happiness[slot];
     const sid = a.species[slot]!;
     visible.popularity += world.zooSpecies[sid]?.popularity ?? DEFAULT_POPULARITY;
-    if (SPECIES_BY_ID[sid]?.marine) {
+    const def = SPECIES_BY_ID[sid];
+    if (def?.marine) {
       visible.hasMarine = true;
       if (sid === 20) visible.hasDolphin = true;
       if (sid === 21) visible.hasOrca = true;
+    }
+    if (def?.avian) {
+      visible.aviaryBirds++;
+      if (def.avian === 'flier') visible.flyingBirds++;
+      if (def.spriteKey === 'indian-peafowl') visible.peafowl++;
     }
     if (a.flags[slot] & AnimalFlag.Juvenile) visible.juveniles++;
   }
@@ -478,12 +493,17 @@ export function updateViewing(world: World, slot: number, node: number): void {
   }
   const repeat = exhibit === g.lastExhibit[slot];
   const walkThrough = isWalkThroughViewingTile(world, exhibit, tile);
+  const aviaryRoofed = animals.aviaryBirds > 0 && exhibitIsAviaryRoofed(world, exhibit);
+  const aviaryWalkThrough = walkThrough && aviaryRoofed;
   const pavilion = hasViewingGalleryShelter(world, tile);
   const aquariumBonus = crystalClear ? (throughAquariumGlass || isOverheadBridge ? 6 : 3) : 0;
   const change = murky
     ? -10
     : happy
-      ? (walkThrough ? (repeat ? 8 : 18) : repeat ? 4 : 12) + (pavilion ? 4 : 0) + aquariumBonus
+      ? (walkThrough ? (repeat ? 8 : 18) : repeat ? 4 : 12) +
+        (pavilion ? 4 : 0) +
+        (aviaryWalkThrough ? 6 : 0) +
+        aquariumBonus
       : -12;
   g.happinessTarget[slot] = Math.min(255, Math.max(0, g.happinessTarget[slot] + change));
   if (murky) {
@@ -500,15 +520,23 @@ export function updateViewing(world: World, slot: number, node: number): void {
     } else {
       recordThought(world, slot, GuestThought.EnjoyedAnimals);
     }
+  } else if (!happy) {
+    recordThought(world, slot, GuestThought.ConcernedForAnimals);
+  } else if (aviaryWalkThrough && animals.flyingBirds > 0) {
+    recordThought(
+      world,
+      slot,
+      animals.peafowl > 0 && (viewingRoll(world, slot, exhibit, 0x51a7) & 1) === 1
+        ? GuestThought.AdmiredPeafowlPlumage
+        : GuestThought.AviaryBirdOverhead,
+    );
+  } else if (animals.peafowl > 0 && (walkThrough || sawPlay)) {
+    recordThought(world, slot, GuestThought.AdmiredPeafowlPlumage);
   } else {
     recordThought(
       world,
       slot,
-      happy
-        ? walkThrough
-          ? GuestThought.WalkThroughCloseEncounter
-          : GuestThought.EnjoyedAnimals
-        : GuestThought.ConcernedForAnimals,
+      walkThrough ? GuestThought.WalkThroughCloseEncounter : GuestThought.EnjoyedAnimals,
     );
   }
   if (sawPlay) {
@@ -528,6 +556,7 @@ export function updateViewing(world: World, slot: number, node: number): void {
       Math.trunc((happiness + g.happiness[slot]) / 5) +
       g.education[slot] +
       (walkThrough ? 60 : 0) +
+      (aviaryWalkThrough ? 35 : 0) +
       (pavilion ? 25 : 0) +
       (crystalClear ? 24 : murky ? -30 : 0);
     const roll = viewingRoll(world, slot, exhibit, world.tick) & 255;
@@ -535,12 +564,19 @@ export function updateViewing(world: World, slot: number, node: number): void {
     const playBonus = sawPlay ? Math.floor(baseAmount / 2) : 0;
     const babyBonus = animals.juveniles > 0 ? Math.floor(baseAmount / 4) : 0;
     const walkThroughBonus = walkThrough ? Math.floor(baseAmount / 2) : 0;
+    const aviaryBonus = aviaryWalkThrough ? Math.floor(baseAmount * 0.35) : 0;
     const pavilionBonus = pavilion ? Math.floor(baseAmount * 0.15) : 0;
     const galleryBonus =
       crystalClear && (throughAquariumGlass || isOverheadBridge) ? Math.floor(baseAmount / 3) : 0;
     const amount = Math.min(
       g.cash[slot],
-      baseAmount + playBonus + babyBonus + walkThroughBonus + pavilionBonus + galleryBonus,
+      baseAmount +
+        playBonus +
+        babyBonus +
+        walkThroughBonus +
+        aviaryBonus +
+        pavilionBonus +
+        galleryBonus,
     );
     if (amount > 0 && roll < probability) {
       g.cash[slot] -= amount;

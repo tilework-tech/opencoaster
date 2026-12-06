@@ -171,8 +171,7 @@ export function openViewportWindow(ctx: UiContext, id: string): WindowController
 
 /**
  * Per-species Inspector mini-view framing: vertical center lift (in Z levels) so tall animals
- * are centered head-to-foot rather than cropped at the top, plus base zoom tuned so 2× zoom
- * keeps the full sculpted silhouette cleanly inside the inspection viewport.
+ * and wide-winged / fanned-train birds are centered cleanly with zero cropping at 2× zoom.
  */
 const ANIMAL_VIEWPORT_FRAMING: Readonly<
   Partial<Record<number, readonly [midZLevels: number, baseZoom: number]>>
@@ -201,6 +200,13 @@ const ANIMAL_VIEWPORT_FRAMING: Readonly<
   21: [0.72, 1.12], // orca
   22: [0.56, 1.18], // great-white-shark
   23: [0.42, 1.15], // manta-ray
+  // 24–27 reserved for Aquariums Phase 1B.
+  28: [0.66, 1.32], // scarlet-macaw
+  29: [0.64, 1.36], // toco-toucan
+  30: [0.68, 1.34], // snowy-owl
+  31: [0.78, 1.16], // bald-eagle (heroic soaring wingspan)
+  32: [0.78, 1.18], // indian-peafowl (male fanned courtship train)
+  33: [1.04, 1.16], // crowned-crane (tall neck & golden sunburst crown)
 };
 
 /** Stable entity IDs remain the camera targets even when snapshot slots are compacted. */

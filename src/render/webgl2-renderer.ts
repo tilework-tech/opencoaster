@@ -1,4 +1,5 @@
 import { stallFloorLevel } from '../sim/rides/stall-front';
+import { SceneryItem } from '../sim/map/scenery/definitions';
 import { hasPathSupportAt, placedRideScaffolding } from './ride-scaffolding';
 import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
 import type { FoundationFace, FoundationSource } from './scenery-foundation';
@@ -238,6 +239,10 @@ const TILE_EDGE_PIXELS = Math.hypot(TILE_W / 2, TILE_H / 2);
 const GHOST_ALPHA = 0.55;
 /** Ghost mode flag for depth-tested See-Through visibility filters. */
 const SEE_THROUGH_GHOST_MODE = 5;
+/** Ghost mode flag for naturally translucent architectural canopies (e.g. Aviary Mesh Canopy). */
+const TRANSLUCENT_CANOPY_GHOST_MODE = 6;
+/** Natural translucent opacity for Aviary Mesh Canopy in standard view. */
+const AVIARY_CANOPY_ALPHA = 0.72;
 /** Atlas pages sampled by one draw call; a frame needing more splits into several draws. */
 const TEXTURE_SLOTS = 8;
 /** Resident WebGL2 atlas page pairs before LRU eviction deletes unused GPU textures. */
@@ -730,7 +735,9 @@ void main() {
       outColor.rgb *= vec3(1.0 - dim * 1.24, 1.0 - dim * 0.86, 1.0 - dim * 0.52);
     }
   }
-  if (vGhost > 4.5) {
+  if (vGhost > 5.5) {
+    outColor.a *= ${glslFloat(AVIARY_CANOPY_ALPHA)};
+  } else if (vGhost > 4.5) {
     outColor.a *= ${glslFloat(SEE_THROUGH_ALPHA)};
   } else if (vGhost > 0.5) {
     outColor.a *= ${glslFloat(GHOST_ALPHA)};
@@ -755,7 +762,12 @@ void main() {
     outColor.rgb = mix(outColor.rgb, vec3(0.07, 0.1, 0.05), contour * 0.45);
   }
   if (uIdMode > 0.5) {
-    if (vGhost > 0.5 || (vMeshMode > 1.4 && vMeshMode < 2.2) || (vMeshMode > 6.0 && vMeshMode < 6.5)) discard;
+    if (
+      (vGhost > 0.5 && vGhost < 5.5) ||
+      (vMeshMode > 1.4 && vMeshMode < 2.2) ||
+      (vMeshMode > 6.0 && vMeshMode < 6.5)
+    )
+      discard;
     outColor = encodeObjectId(vObjectId);
   }
 }`;
@@ -3572,7 +3584,9 @@ export class WebGL2Renderer implements Renderer {
       const frame = scenerySpriteFrame(tick, spritePages.resolve(key, 'high')?.frames.length ?? 0);
       this.ghostMode = isScenerySeeThrough(item, this.activeVisibility)
         ? SEE_THROUGH_GHOST_MODE
-        : 0;
+        : item.id === SceneryItem.AviaryMeshCanopy
+          ? TRANSLUCENT_CANOPY_GHOST_MODE
+          : 0;
       if (item.id >= 0)
         this.appendFoundation(map, camera, x, y, base, { item: item.id, facing: flags }, depth);
       this.spriteTint = packedSceneryColourRgb(map.sceneryColours?.[i] ?? 0);
