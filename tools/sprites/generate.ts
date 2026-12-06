@@ -39,6 +39,14 @@ import { FACILITY_MODELS } from './models/facilities';
 import { parkEntranceMesh } from './models/park-entrance';
 import { STATION_CATEGORIES, stationHutMesh, themedStationHutMesh } from './models/stations';
 import { STATION_STYLES } from '../../src/sim/rides/station-styles';
+import {
+  autumnTreeMesh,
+  birchTreeMesh,
+  blossomTreeMesh,
+  coniferTreeMesh,
+  oakTreeMesh,
+  topiaryTreeMesh,
+} from './models/botanical-trees';
 import { cactusTreeMesh, palmTreeMesh } from './models/trees';
 import { flowerBedMesh } from './models/flower-bed';
 import { SCENERY_MODELS } from './models/scenery';
@@ -474,18 +482,34 @@ function stationSprites(): SpriteDef[] {
 }
 
 function treeSprites(): SpriteDef[] {
-  return (['palm', 'cactus'] as const).flatMap((tree) =>
-    Array.from({ length: 4 }, (_, view) => ({
-      key: `trees/tree-${tree}/view-${view}`,
-      frames: [
-        renderMesh(
-          rotateMesh(physicalToLevels(tree === 'palm' ? palmTreeMesh() : cactusTreeMesh()), view),
-        ),
-      ],
+  const coreTrees: readonly (readonly [string, () => Mesh])[] = [
+    ['trees/tree-oak', oakTreeMesh],
+    ['trees/tree-conifer', coniferTreeMesh],
+    ['trees/tree-birch', birchTreeMesh],
+    ['trees/tree-blossom', blossomTreeMesh],
+    ['trees/tree-autumn', autumnTreeMesh],
+    ['trees/tree-topiary', topiaryTreeMesh],
+  ];
+  return [
+    ...coreTrees.map(([key, build]) => ({
+      key,
+      frames: [renderMesh(physicalToLevels(build()))],
       footprint: ONE_TILE,
       raw: true,
     })),
-  );
+    ...(['palm', 'cactus'] as const).flatMap((tree) =>
+      Array.from({ length: 4 }, (_, view) => ({
+        key: `trees/tree-${tree}/view-${view}`,
+        frames: [
+          renderMesh(
+            rotateMesh(physicalToLevels(tree === 'palm' ? palmTreeMesh() : cactusTreeMesh()), view),
+          ),
+        ],
+        footprint: ONE_TILE,
+        raw: true,
+      })),
+    ),
+  ];
 }
 
 function flowerBedSprites(): SpriteDef[] {

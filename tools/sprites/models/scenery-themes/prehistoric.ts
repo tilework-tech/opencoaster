@@ -2,11 +2,11 @@ import { beam, box, cylinder, loft, polygon, quad, rotateZ } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { edge, ellipsoid, glow, line, paint, turn } from './landmark-mesh';
 
-const bone = paint('animal-ivory', 1);
-const oldBone = paint('animal-gold');
+const bone = { ...paint('animal-ivory', 1), finish: 'masonry' } as const;
+const oldBone = { ...paint('animal-gold'), finish: 'masonry' } as const;
 const shale = { ...paint('animal-slate', -1), finish: 'masonry' } as const;
-const gravel = paint('paving');
-const amber = paint('orange', 2);
+const gravel = { ...paint('paving'), finish: 'masonry' } as const;
+const amber = { ...paint('orange', 1), finish: 'masonry' } as const;
 const honey = paint('yellow', 1);
 const wood = paint('wood');
 const basalt = paint('animal-slate', -2);
@@ -500,46 +500,59 @@ function quarry(): Mesh {
 }
 
 function slateRoof(): Mesh {
-  return Array.from({ length: 7 }, (_, row) =>
-    Array.from({ length: 6 }, (_, i) => {
-      const y = -0.48 + i * 0.16;
-      const x = -0.475 + row * 0.139;
-      const z = 0.09 + row * 0.084;
-      const mat: Material = (row + i) % 4 ? oldBone : amber;
-      return [
-        ...quad(
-          [
-            [x, y, z],
-            [x + 0.136, y, z + 0.095],
-            [x + 0.136, y + 0.158, z + 0.095],
-            [x, y + 0.158, z],
-          ],
-          mat,
-        ),
-        ...beam([x, y, z - 0.012], [x, y + 0.157, z - 0.012], 0.026, gravel),
-      ];
-    }).flat(),
-  ).flat();
+  const terracotta = { ...clay, finish: 'masonry' } as const;
+  const darkSlate = { ...shale, finish: 'masonry' } as const;
+  return [
+    // Solid eaves fascia & ridge coping timbers so the pitched tile roof sits cleanly on quarry walls
+    ...beam([-0.485, -0.49, 0.068], [-0.485, 0.49, 0.068], 0.042, wood),
+    ...beam([0.485, -0.49, 0.675], [0.485, 0.49, 0.675], 0.044, wood),
+    ...beam([-0.485, -0.485, 0.078], [0.485, -0.485, 0.672], 0.036, wood),
+    ...beam([-0.485, 0.485, 0.078], [0.485, 0.485, 0.672], 0.036, wood),
+    ...Array.from({ length: 7 }, (_, row) =>
+      Array.from({ length: 6 }, (_, i) => {
+        const y = -0.48 + i * 0.16;
+        const x = -0.475 + row * 0.139;
+        const z = 0.09 + row * 0.084;
+        const pick = (row * 5 + i * 3) % 5;
+        const mat: Material = pick === 0 ? amber : pick === 2 ? oldBone : terracotta;
+        return [
+          ...quad(
+            [
+              [x, y, z],
+              [x + 0.14, y, z + 0.098],
+              [x + 0.14, y + 0.158, z + 0.098],
+              [x, y + 0.158, z],
+            ],
+            mat,
+          ),
+          // Crisp overlapping shingle course shadow lip underneath each course
+          ...beam([x, y, z - 0.015], [x, y + 0.158, z - 0.015], 0.028, darkSlate),
+        ];
+      }).flat(),
+    ).flat(),
+  ];
 }
 
 export const PREHISTORIC_MODELS = {
   'amber-quarry-small': outcrop,
   'amber-quarry-large': quarry,
   'amber-quarry-wall': () => [
-    ...edge(-0.491, 0.491, 0, 0.6, shale),
+    // Recessed dark mortar core so dressed dry-stacked stone blocks project cleanly on both faces!
+    ...box([0.394, -0.491, 0], [0.456, 0.491, 0.65], shale),
     ...Array.from({ length: 4 }, (_, row) =>
       Array.from({ length: 4 }, (_, i) => {
-        const y = -0.489 + i * 0.246 + (row % 2) * 0.03;
-        return edge(
-          y,
-          Math.min(0.491, y + 0.219),
-          row * 0.163,
-          row * 0.163 + 0.146,
+        const y0 = -0.489 + i * 0.246 + (row % 2) * 0.03;
+        const y1 = Math.min(0.491, y0 + 0.219);
+        const proud = ((row * 3 + i) % 3) * 0.004;
+        return box(
+          [0.378 - proud, y0, row * 0.163],
+          [0.472 + proud, y1, row * 0.163 + 0.146],
           (row + i) % 3 ? gravel : oldBone,
         );
       }).flat(),
     ).flat(),
-    ...edge(-0.49, 0.49, 0.639, 0.727, amber),
+    // Projecting beveled amber-sandstone coping cap along the top of the wall
+    ...box([0.372, -0.49, 0.639], [0.478, 0.49, 0.727], amber),
   ],
   'amber-quarry-roof': slateRoof,
   'amber-quarry-rex': tyrant,

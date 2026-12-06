@@ -2,58 +2,91 @@ import { terrainMeshTriangles } from '../../../src/render/terrain-geometry';
 import { box, material, PHYSICAL_Z, polygon, quad } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { hash2 } from '../noise';
-import { ramp, worldRamp } from '../palette';
+import { ramp } from '../palette';
+
+type Rgb = readonly [number, number, number];
+
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
 
 function texturedSoilMaterial(): Material {
-  const colors = ramp('dirt');
-  const shades = worldRamp(colors);
-  return material(colors, {
-    shader: ([x, y], level) => {
-      const gx = Math.floor((x + 0.5) * 42);
-      const gy = Math.floor((y + 0.5) * 42);
-      const grain = hash2(gx, gy, 37);
-      const clod = hash2(gx >> 1, gy >> 1, 13);
-      // Darker moist shadow near the edging border.
+  return material(ramp('dirt'), {
+    rgbShader: ([x, y]) => {
+      const gx = Math.floor((x + 0.5) * 44);
+      const gy = Math.floor((y + 0.5) * 44);
+      const grain = hash2(gx, gy, 37) - 0.5;
+      const clod = hash2(gx >> 1, gy >> 1, 13) - 0.5;
       const edgeDist = Math.min(0.5 - Math.abs(x), 0.5 - Math.abs(y));
-      const borderShadow = edgeDist < 0.09 ? -1.4 : 0;
-      const idx = Math.round(
-        level * 2 - 2.2 + borderShadow + (grain - 0.5) * 2.2 + (clod - 0.5) * 1.4,
-      );
-      return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
+      const borderShadow = edgeDist < 0.09 ? -16 : 0;
+      const d = borderShadow + grain * 24 + clod * 16;
+      return [clampByte(68 + d), clampByte(50 + d * 0.82), clampByte(36 + d * 0.68)];
     },
   });
 }
 
 function stoneEdgeMaterial(): Material {
-  const colors = ramp('stone');
-  const shades = worldRamp(colors);
-  return material(colors, {
+  return material(ramp('stone'), {
     finish: 'masonry',
-    shader: ([x, y], level) => {
-      // Segmented cut-stone edging blocks along all four sides.
+    rgbShader: ([x, y]) => {
       const along = Math.abs(x) > Math.abs(y) ? y : x;
       const block = (along + 0.5) * 6;
       const frac = block - Math.floor(block);
-      const joint = frac < 0.09 || frac > 0.91 ? -2.4 : frac < 0.2 ? 1.0 : 0;
-      const tone = (hash2(Math.floor(block), Math.round(x * 4 + y * 4), 29) - 0.5) * 2.2;
-      const idx = Math.round(level * 2 - 1 + joint + tone);
-      return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
+      const joint = frac < 0.1 || frac > 0.9 ? -38 : frac < 0.22 ? 14 : 0;
+      const tone = (hash2(Math.floor(block), Math.round(x * 4 + y * 4), 29) - 0.5) * 26;
+      return [
+        clampByte(178 + joint + tone),
+        clampByte(172 + joint + tone * 0.95),
+        clampByte(156 + joint * 0.8 + tone * 0.85),
+      ];
     },
   });
 }
 
 function timberEdgeMaterial(): Material {
-  const colors = ramp('wood');
-  const shades = worldRamp(colors);
-  return material(colors, {
+  return material(ramp('wood'), {
     finish: 'wood',
-    shader: ([x, y], level) => {
+    rgbShader: ([x, y]) => {
       const along = Math.abs(x) > Math.abs(y) ? y : x;
       const across = Math.abs(x) > Math.abs(y) ? x : y;
-      const grain = hash2(Math.floor((along + 0.5) * 28), Math.floor((across + 0.5) * 48), 61);
-      const peg = Math.abs((((along + 0.5) * 3) % 1) - 0.5) < 0.06 ? -1.8 : 0;
-      const idx = Math.round(level * 2 - 1 + peg + (grain - 0.5) * 2.0);
-      return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
+      const grain =
+        (hash2(Math.floor((along + 0.5) * 28), Math.floor((across + 0.5) * 48), 61) - 0.5) * 24;
+      const peg = Math.abs((((along + 0.5) * 3) % 1) - 0.5) < 0.06 ? -26 : 0;
+      return [
+        clampByte(132 + peg + grain),
+        clampByte(92 + peg * 0.85 + grain * 0.82),
+        clampByte(58 + peg * 0.7 + grain * 0.65),
+      ];
+    },
+  });
+}
+
+function leafMaterial(base: Rgb, seed: number): Material {
+  return material(ramp('green'), {
+    selfLitRgb: true,
+    rgbShader: ([x, y, z]) => {
+      const dapple =
+        (hash2(Math.floor(x * 26 + z * 16), Math.floor(y * 26), seed) - 0.5) * 32 +
+        (hash2(Math.floor(x * 52), Math.floor(y * 52 + z * 24), seed + 17) - 0.5) * 18;
+      const sunGrad = (-x * 0.35 + y * 0.55) * 16 + z * 110;
+      const d = dapple + sunGrad;
+      return [clampByte(base[0] + d * 0.85), clampByte(base[1] + d), clampByte(base[2] + d * 0.65)];
+    },
+  });
+}
+
+function petalMaterial(fallbackRamp: string, base: Rgb, seed: number): Material {
+  return material(ramp(fallbackRamp), {
+    selfLitRgb: true,
+    rgbShader: ([x, y, z], normal) => {
+      const sun = Math.max(0, normal[0] * -0.35 + normal[1] * 0.55 + normal[2] * 0.75);
+      const n = (hash2(Math.floor(x * 54 + z * 24), Math.floor(y * 54), seed) - 0.5) * 20;
+      const lit = 0.78 + sun * 0.34;
+      return [
+        clampByte((base[0] + n) * lit),
+        clampByte((base[1] + n * 0.9) * lit),
+        clampByte((base[2] + n * 0.85) * lit),
+      ];
     },
   });
 }
@@ -61,16 +94,51 @@ function timberEdgeMaterial(): Material {
 const SOIL = texturedSoilMaterial();
 const STONE_EDGE = stoneEdgeMaterial();
 const TIMBER_EDGE = timberEdgeMaterial();
-const CORNER_CAP_STONE = material(ramp('paving'), { finish: 'masonry', levelBias: 1 });
-const CORNER_CAP_WOOD = material(ramp('timber'), { finish: 'wood' });
+const CORNER_CAP_STONE = material(ramp('paving'), { finish: 'masonry', levelBias: 0.4 });
+const CORNER_CAP_WOOD = material(ramp('timber'), { finish: 'wood', levelBias: 0.2 });
 
-const LEAF_DARK = material(ramp('green'), { fixedLevel: 1 });
-const LEAF_MID = material(ramp('green'), { fixedLevel: 2 });
-const LEAF_BRIGHT = material(ramp('grass'), { fixedLevel: 3 });
+const LEAF_SHADOW = leafMaterial([28, 62, 28], 1301);
+const LEAF_MID = leafMaterial([44, 86, 36], 1302);
+const LEAF_SUN = leafMaterial([66, 112, 44], 1303);
 
-const PRIMARY_RAMPS = ['pink', 'orange', 'blue', 'purple'] as const;
-const SECONDARY_RAMPS = ['white', 'yellow', 'foam', 'pink'] as const;
-const EYE_RAMPS = ['yellow', 'white', 'yellow', 'yellow'] as const;
+interface GardenPalette {
+  primary: Material;
+  mid: Material;
+  accent: Material;
+  eye: Material;
+}
+
+// Grounded, naturalistic English cottage-garden floral palettes (zero neon polka-dots!).
+const GARDEN_PALETTES: readonly GardenPalette[] = [
+  // Variant 0: Soft Cottage Rose, Blush & Ivory Cream
+  {
+    primary: petalMaterial('pink', [212, 134, 152], 1401),
+    mid: petalMaterial('pink', [186, 98, 120], 1402),
+    accent: petalMaterial('white', [240, 230, 214], 1403),
+    eye: petalMaterial('yellow', [222, 178, 68], 1404),
+  },
+  // Variant 1: Sunlit Marigold, Warm Terracotta & Buttercream
+  {
+    primary: petalMaterial('orange', [224, 146, 52], 1411),
+    mid: petalMaterial('brick', [192, 88, 48], 1412),
+    accent: petalMaterial('yellow', [236, 206, 102], 1413),
+    eye: petalMaterial('wood', [108, 62, 34], 1414),
+  },
+  // Variant 2: Delphinium Periwinkle, Sky Blue & Pearl White
+  {
+    primary: petalMaterial('blue', [106, 142, 206], 1421),
+    mid: petalMaterial('blue', [76, 108, 176], 1422),
+    accent: petalMaterial('white', [236, 240, 246], 1423),
+    eye: petalMaterial('yellow', [228, 196, 94], 1424),
+  },
+  // Variant 3: Woodland Lavender, Dusty Plum & Warm Cream
+  {
+    primary: petalMaterial('purple', [152, 118, 186], 1431),
+    mid: petalMaterial('pink', [176, 106, 144], 1432),
+    accent: petalMaterial('white', [242, 232, 218], 1433),
+    eye: petalMaterial('yellow', [224, 186, 78], 1434),
+  },
+];
 
 const CORNERS: readonly Vec3[] = [
   [-0.5, -0.5, 0],
@@ -79,8 +147,8 @@ const CORNERS: readonly Vec3[] = [
   [-0.5, 0.5, 0],
 ];
 
-const EDGE_WIDTH = 0.052;
-const EDGE_HEIGHT = 0.038;
+const EDGE_WIDTH = 0.056;
+const EDGE_HEIGHT = 0.042;
 
 /**
  * The bed rests on the terrain rather than in it: one screen pixel up, like a path surface, so the
@@ -110,9 +178,10 @@ function surfaceHeight(x: number, y: number, slopeMask: number, view: number): n
 }
 
 /**
- * Sculpted rosette blossom sitting strictly inside the tile bounds and conforming to sloped ground.
+ * Organic multi-petal flower spray & leafy rosette conforming strictly to sloped terrain
+ * inside the tile bounds and below the 8px crown height allowance.
  */
-function blossomCluster(
+function organicFlowerSpray(
   cx: number,
   cy: number,
   zAt: (x: number, y: number) => number,
@@ -121,67 +190,79 @@ function blossomCluster(
   petalMat: Material,
   eyeMat: Material,
   leafMat: Material,
+  rotSeed: number,
 ): Mesh {
   const pt = (x: number, y: number, dz: number): Vec3 => {
-    const clX = Math.max(-0.46, Math.min(0.46, x));
-    const clY = Math.max(-0.46, Math.min(0.46, y));
+    const clX = Math.max(-0.44, Math.min(0.44, x));
+    const clY = Math.max(-0.44, Math.min(0.44, y));
     return [clX, clY, zAt(clX, clY) + dz];
   };
   const out: Mesh = [];
 
-  // Basal leafy rosette conforming to the local slope so no vertex ever dips below the tile.
-  const leafSpan = petalRadius * 1.35;
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + (cx * 7 + cy * 11);
+  // Organic multi-blade leafy rosette tucked below the blossom.
+  const leafSpan = petalRadius * 1.65;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + rotSeed;
     const lx = cx + Math.cos(a) * leafSpan;
     const ly = cy + Math.sin(a) * leafSpan;
-    const px = -Math.sin(a) * leafSpan * 0.45;
-    const py = Math.cos(a) * leafSpan * 0.45;
+    const px = -Math.sin(a) * leafSpan * 0.42;
+    const py = Math.cos(a) * leafSpan * 0.42;
     out.push(
       ...polygon(
         [
-          pt(cx, cy, 0.012),
-          pt(cx + Math.cos(a) * leafSpan * 0.5 + px, cy + Math.sin(a) * leafSpan * 0.5 + py, 0.04),
-          pt(lx, ly, 0.022),
-          pt(cx + Math.cos(a) * leafSpan * 0.5 - px, cy + Math.sin(a) * leafSpan * 0.5 - py, 0.04),
+          pt(cx, cy, 0.015),
+          pt(
+            cx + Math.cos(a) * leafSpan * 0.52 + px,
+            cy + Math.sin(a) * leafSpan * 0.52 + py,
+            0.048,
+          ),
+          pt(lx, ly, 0.02),
+          pt(
+            cx + Math.cos(a) * leafSpan * 0.52 - px,
+            cy + Math.sin(a) * leafSpan * 0.52 - py,
+            0.048,
+          ),
         ],
-        i % 2 === 0 ? leafMat : LEAF_DARK,
+        i % 2 === 0 ? leafMat : LEAF_SHADOW,
       ),
     );
   }
 
-  // Stem + bold multi-petal 3D blossom cluster + crisp contrasting center eye, all over zAt.
+  // Cupped sculpted multi-petal rosette blossom (broad rounded overlapping petals + delicate center eye).
   const z0 = zAt(cx, cy);
   const top = z0 + stemHeight;
-  out.push(...box([cx - 0.009, cy - 0.009, z0 + 0.012], [cx + 0.009, cy + 0.009, top], LEAF_MID));
-  // Full 3D blossom core box so primary flower hues read boldly from all 4 dimetric views.
-  const coreR = petalRadius * 0.72;
-  out.push(
-    ...box([cx - coreR, cy - coreR, top - 0.006], [cx + coreR, cy + coreR, top + 0.032], petalMat),
-  );
-  const petals = 6;
-  const ring: Vec3[] = Array.from({ length: petals }, (_, i) => {
-    const a = (i / petals) * Math.PI * 2 + 0.3;
-    return pt(cx + Math.cos(a) * petalRadius, cy + Math.sin(a) * petalRadius, stemHeight + 0.028);
-  });
+  out.push(...box([cx - 0.008, cy - 0.008, z0 + 0.012], [cx + 0.008, cy + 0.008, top], LEAF_MID));
+
+  const petals = 8;
+  const centerLow = pt(cx, cy, stemHeight + 0.006);
   for (let i = 0; i < petals; i++) {
-    const next = ring[(i + 1) % petals]!;
-    out.push(...polygon([pt(cx, cy, stemHeight + 0.01), ring[i]!, next], petalMat));
+    const a = (i / petals) * Math.PI * 2 + rotSeed * 0.7;
+    const aL = a - 0.44;
+    const aR = a + 0.44;
+    const tipR = petalRadius * (i % 2 === 0 ? 1.12 : 0.98);
+    const sideR = petalRadius * 0.82;
+    const lift = 0.02 + (i % 2) * 0.009;
+    out.push(
+      ...polygon(
+        [
+          centerLow,
+          pt(cx + Math.cos(aL) * sideR, cy + Math.sin(aL) * sideR, stemHeight + lift),
+          pt(cx + Math.cos(a) * tipR, cy + Math.sin(a) * tipR, stemHeight + lift + 0.005),
+          pt(cx + Math.cos(aR) * sideR, cy + Math.sin(aR) * sideR, stemHeight + lift),
+        ],
+        petalMat,
+      ),
+    );
   }
-  const eyeR = petalRadius * 0.24;
-  out.push(
-    ...box([cx - eyeR, cy - eyeR, top + 0.024], [cx + eyeR, cy + eyeR, top + 0.038], eyeMat),
-  );
+  const eyeR = petalRadius * 0.22;
+  out.push(...box([cx - eyeR, cy - eyeR, top + 0.018], [cx + eyeR, cy + eyeR, top + 0.03], eyeMat));
   return out;
 }
 
-/** A terrain-conforming flowerbed with dressed stone or timber edging, lush basal foliage, and varied blossom clusters. */
+/** A terrain-conforming flowerbed with dressed stone or timber edging, lush foliage mounds, and organic garden blossom clusters. */
 export function flowerBedMesh(variant: number, slopeMask = 0, view = 0): Mesh {
   const v = ((variant % 4) + 4) % 4;
-  const primaryBright = material(ramp(PRIMARY_RAMPS[v]!), { fixedLevel: 4 });
-  const primaryRich = material(ramp(PRIMARY_RAMPS[v]!), { fixedLevel: 3 });
-  const secondary = material(ramp(SECONDARY_RAMPS[v]!), { fixedLevel: 3 });
-  const eye = material(ramp(EYE_RAMPS[v]!), { fixedLevel: 4 });
+  const pal = GARDEN_PALETTES[v]!;
   const useTimber = v === 1 || v === 3;
   const edgeMat = useTimber ? TIMBER_EDGE : STONE_EDGE;
   const cornerMat = useTimber ? CORNER_CAP_WOOD : CORNER_CAP_STONE;
@@ -193,7 +274,6 @@ export function flowerBedMesh(variant: number, slopeMask = 0, view = 0): Mesh {
     (surfaceHeight(x, y, slopeMask, view) - centerHeight) / PHYSICAL_Z + SOIL_LIFT;
   const point = (x: number, y: number, z = 0): Vec3 => [x, y, z + zAt(x, y)];
 
-  // Terrain-following textured loam soil base.
   const soil: Mesh = triangles.map((corners) => ({
     v: corners.map((corner) => {
       const [x, y] = CORNERS[corner]!;
@@ -203,7 +283,6 @@ export function flowerBedMesh(variant: number, slopeMask = 0, view = 0): Mesh {
   }));
   const bed: Mesh = [...soil];
 
-  // Helper for slope-conforming prisms whose base rests cleanly on the terrain at all four corners.
   const slopePrism = (
     x0: number,
     y0: number,
@@ -230,7 +309,7 @@ export function flowerBedMesh(variant: number, slopeMask = 0, view = 0): Mesh {
     );
   };
 
-  // Substantial 3D raised stone or timber curbing following the terrain slope along all 4 edges.
+  // Dressed stone or pegged cedar curbing conforming cleanly to all 16 terrain slopes.
   const addCurb = (
     start: readonly [number, number],
     end: readonly [number, number],
@@ -266,50 +345,86 @@ export function flowerBedMesh(variant: number, slopeMask = 0, view = 0): Mesh {
   addCurb([0.488, 0.488], [-0.488, 0.488], [0, -EDGE_WIDTH]);
   addCurb([-0.488, 0.488], [-0.488, -0.488], [EDGE_WIDTH, 0]);
 
-  // Decorative slope-conforming corner stone blocks / timber corner pegs.
   for (const [cx, cy] of [
-    [-0.452, -0.452],
-    [0.452, -0.452],
-    [0.452, 0.452],
-    [-0.452, 0.452],
+    [-0.45, -0.45],
+    [0.45, -0.45],
+    [0.45, 0.45],
+    [-0.45, 0.45],
   ] as const) {
-    slopePrism(cx - 0.032, cy - 0.032, cx + 0.032, cy + 0.032, 0, EDGE_HEIGHT + 0.016, cornerMat);
+    slopePrism(cx - 0.034, cy - 0.034, cx + 0.034, cy + 0.034, 0, EDGE_HEIGHT + 0.018, cornerMat);
   }
 
-  // Slope-conforming low moss/foliage cushion mounds nestled inside the curb.
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 4; col++) {
-      const mx = -0.29 + col * 0.193 + ((row + v) % 2) * 0.02;
-      const my = -0.29 + row * 0.193 + ((col + v) % 2) * 0.018;
-      const leafTone = (row + col + v) % 3 === 0 ? LEAF_BRIGHT : LEAF_DARK;
-      slopePrism(mx - 0.08, my - 0.08, mx + 0.08, my + 0.08, 0.002, 0.036, leafTone);
+  // Lush overlapping dark-emerald foliage carpet cushions covering ~88% of the planter soil bed.
+  const foliageCushions: readonly [number, number, number, number][] = [
+    [-0.27, -0.26, 0.17, 0.048],
+    [0.0, -0.28, 0.18, 0.052],
+    [0.27, -0.25, 0.17, 0.048],
+    [-0.28, 0.0, 0.18, 0.054],
+    [-0.08, -0.06, 0.21, 0.064],
+    [0.14, -0.04, 0.2, 0.062],
+    [0.28, 0.02, 0.17, 0.052],
+    [-0.26, 0.26, 0.17, 0.048],
+    [-0.02, 0.27, 0.18, 0.052],
+    [0.26, 0.25, 0.17, 0.048],
+    [-0.12, 0.12, 0.19, 0.058],
+    [0.12, 0.14, 0.19, 0.058],
+  ];
+  foliageCushions.forEach(([fx, fy, rad, h], idx) => {
+    const jx = (hash2(idx, v, 19) - 0.5) * 0.04;
+    const jy = (hash2(idx, v, 31) - 0.5) * 0.04;
+    const cx = Math.max(-0.34, Math.min(0.34, fx + jx));
+    const cy = Math.max(-0.34, Math.min(0.34, fy + jy));
+    const leafMat = idx % 3 === 0 ? LEAF_SUN : idx % 3 === 1 ? LEAF_MID : LEAF_SHADOW;
+    const centerTop = point(cx, cy, h);
+    const ring: Vec3[] = Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2 + idx * 0.5;
+      const rx = Math.max(-0.43, Math.min(0.43, cx + Math.cos(a) * rad));
+      const ry = Math.max(-0.43, Math.min(0.43, cy + Math.sin(a) * rad));
+      return point(rx, ry, 0.012);
+    });
+    for (let i = 0; i < 8; i++) {
+      bed.push(...polygon([ring[i]!, ring[(i + 1) % 8]!, centerTop], leafMat));
     }
-  }
+  });
 
-  // Multi-layered botanical flower clusters with distinct parterre arrangements per variant.
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 5; col++) {
-      const jx = (((row * 13 + col * 7 + v * 5) % 5) - 2) * 0.011;
-      const jy = (((row * 5 + col * 11 + v * 3) % 5) - 2) * 0.011;
-      const x = Math.max(-0.35, Math.min(0.35, -0.31 + col * 0.155 + jx));
-      const y = Math.max(-0.35, Math.min(0.35, -0.31 + row * 0.155 + jy));
+  // 38 lush organically clustered cottage-garden blossoms filling the bed in natural floral drifts!
+  const clusterCenters: readonly [number, number, number][] = [
+    [-0.24, -0.21, 6],
+    [0.18, -0.22, 6],
+    [-0.02, -0.02, 8],
+    [-0.24, 0.18, 6],
+    [0.21, 0.18, 6],
+    [0.02, 0.24, 6],
+  ];
+  let idx = 0;
+  for (const [gx, gy, count] of clusterCenters) {
+    for (let k = 0; k < count; k++) {
+      idx++;
+      const ang = hash2(idx, v * 7 + 3, 53) * Math.PI * 2;
+      const spread = k === 0 ? 0.018 : 0.05 + hash2(idx, v * 5 + 1, 71) * 0.088;
+      const x = Math.max(-0.36, Math.min(0.36, gx + Math.cos(ang) * spread));
+      const y = Math.max(-0.36, Math.min(0.36, gy + Math.sin(ang) * spread));
       const dist = Math.hypot(x, y);
-
-      // Variant-specific garden layout: bold primary floral beds with subtle contrasting accents.
-      let isAccent: boolean;
-      if (v === 0) isAccent = dist < 0.12;
-      else if (v === 1) isAccent = (row + col) % 4 === 0;
-      else if (v === 2) isAccent = row === 2 && col === 2;
-      else isAccent = (row * 3 + col) % 5 === 0;
-
-      const petalMat = isAccent ? secondary : (row + col) % 2 === 0 ? primaryBright : primaryRich;
-      const leafMat = (row + col + v) % 2 === 0 ? LEAF_BRIGHT : LEAF_MID;
-      // Gently mound taller blooms toward the center while staying strictly below the 8px crown limit.
-      const heightBoost = Math.max(0, 0.036 - dist * 0.075);
-      const stemHeight = 0.07 + heightBoost + ((row * 7 + col * 3 + v) % 3) * 0.012;
-      const petalRadius = 0.048 + (isAccent ? 0.006 : 0);
-
-      bed.push(...blossomCluster(x, y, zAt, stemHeight, petalRadius, petalMat, eye, leafMat));
+      const pick = hash2(idx, v + 11, 89);
+      const petalMat = pick < 0.26 ? pal.accent : pick < 0.64 ? pal.primary : pal.mid;
+      const leafMat = (idx + v) % 2 === 0 ? LEAF_SUN : LEAF_MID;
+      // Gently mound blooms toward center while staying strictly below the 8px crown limit.
+      const centerLift = Math.max(0, 0.032 - dist * 0.075);
+      const stemHeight = 0.056 + centerLift + hash2(idx, v, 97) * 0.022;
+      const petalRadius = 0.044 + hash2(idx, v, 103) * 0.024;
+      bed.push(
+        ...organicFlowerSpray(
+          x,
+          y,
+          zAt,
+          stemHeight,
+          petalRadius,
+          petalMat,
+          pal.eye,
+          leafMat,
+          idx * 1.3,
+        ),
+      );
     }
   }
 

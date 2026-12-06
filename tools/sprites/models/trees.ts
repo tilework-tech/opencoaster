@@ -2,24 +2,32 @@ import { beam, cylinder, material, polygon, quad } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { hash2 } from '../noise';
 import { ramp, worldRamp } from '../palette';
+import { botanicalFoliageMaterial } from './botanical-trees';
 import { ellipsoid, glow, paint } from './scenery-themes/landmark-mesh';
 import { flower } from './scenery-themes/park-mesh';
 
 function palmBarkMaterial(): Material {
   const colors = ramp('wood');
-  const shades = worldRamp(colors);
   return material(colors, {
     finish: 'wood',
-    shader: ([x, y, z], level) => {
-      // Horizontal leaf-scar rings along the trunk with subtle fibrous bark grain.
-      const ringPhase = z * 8.2;
+    rgbShader: ([x, y, z]) => {
+      // Horizontal leaf-scar rings along the trunk with warm fibrous tropical bark grain.
+      const ringPhase = z * 7.8;
       const ring = Math.floor(ringPhase);
       const frac = ringPhase - ring;
-      const grain = hash2(Math.floor((x + y) * 28), Math.floor(z * 26), 19);
-      const scar = frac < 0.22 ? -2.4 : frac > 0.78 ? 1.2 : 0;
-      const tone = (hash2(ring, 3, 7) - 0.5) * 2.0 + (grain - 0.5) * 1.6;
-      const idx = Math.round(level * 2 - 1 + scar + tone);
-      return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
+      const grain = hash2(Math.floor((x + y) * 28), Math.floor(z * 26), 19) - 0.5;
+      const ringVar = (hash2(ring, 3, 7) - 0.5) * 18;
+      const scar = frac < 0.2 ? -28 : frac > 0.8 ? 14 : 0;
+      const r = Math.max(0, Math.min(255, Math.round(134 + scar + ringVar + grain * 22)));
+      const g = Math.max(
+        0,
+        Math.min(255, Math.round(98 + scar * 0.85 + ringVar * 0.8 + grain * 18)),
+      );
+      const b = Math.max(
+        0,
+        Math.min(255, Math.round(68 + scar * 0.7 + ringVar * 0.65 + grain * 14)),
+      );
+      return [r, g, b];
     },
   });
 }
@@ -46,10 +54,33 @@ const PALM_COLLAR = material(ramp('timber'), { finish: 'wood', levelBias: -1 });
 const SAND_MOUND = material(ramp('paving'), { finish: 'masonry', levelBias: -1 });
 const STONE_ACCENT = material(ramp('stone'), { finish: 'masonry', levelBias: -1 });
 
-const FROND_DEEP = paint('green', -2);
-const FROND_MID = paint('green', 0);
-const FROND_BRIGHT = paint('grass', 0);
-const FROND_SUNLIT = paint('grass', 1);
+const FROND_DEEP = botanicalFoliageMaterial('green', [20, 48, 22], [38, 76, 30], [60, 102, 40], {
+  seed: 701,
+  zMin: 1.6,
+  zMax: 2.9,
+  freq: 9.0,
+  levelBias: -0.25,
+});
+const FROND_MID = botanicalFoliageMaterial('green', [30, 62, 26], [54, 96, 36], [84, 126, 48], {
+  seed: 702,
+  zMin: 1.7,
+  zMax: 3.0,
+  freq: 9.0,
+});
+const FROND_BRIGHT = botanicalFoliageMaterial(
+  'grass',
+  [44, 80, 32],
+  [74, 118, 44],
+  [112, 148, 58],
+  { seed: 703, zMin: 1.9, zMax: 3.1, freq: 9.0 },
+);
+const FROND_SUNLIT = botanicalFoliageMaterial(
+  'grass',
+  [58, 96, 36],
+  [92, 134, 52],
+  [132, 166, 68],
+  { seed: 704, zMin: 2.1, zMax: 3.2, freq: 9.0, levelBias: 0.15 },
+);
 const FROND_RACHIS = paint('timber', -1);
 
 const COCONUT_RIPE = material(ramp('wood'), { finish: 'wood', levelBias: -1 });

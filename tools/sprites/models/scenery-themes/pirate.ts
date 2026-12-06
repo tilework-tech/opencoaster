@@ -447,13 +447,17 @@ function wharfRoof(): Mesh {
     [0.41, 0.125],
     [0.48, 0.11],
   ];
+  const slateShingle = (bias: number) => ({
+    ...paint('animal-slate', bias),
+    finish: 'masonry' as const,
+  });
   return [
     ...Array.from({ length: 12 }, (_, i) => {
       const y = -0.48 + i * 0.08;
       return loft(
         profile.map(([x, z]) => [x, y, z]),
         profile.map(([x, z]) => [x, y + 0.077, z]),
-        paint('animal-slate', (i % 3) - 1),
+        slateShingle((i % 3) - 1),
       );
     }).flat(),
     ...profile.flatMap(([x, z], i) =>

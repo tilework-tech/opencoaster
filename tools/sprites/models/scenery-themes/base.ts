@@ -7,12 +7,13 @@ import {
   material,
   polygon,
   quad,
-  rotateX,
   rotateY,
   translateMesh,
 } from '../../mesh';
 import type { Mesh, Vec3 } from '../../mesh';
 import { ramp } from '../../palette';
+import { botanicalFoliageMaterial, leafCluster } from '../botanical-trees';
+import { leaf } from './park-mesh';
 
 /**
  * Decorative scenery in physical tile units, authored on tile (0, 0) with the ground at z = 0.
@@ -119,41 +120,255 @@ function stalk(base: Vec3, tip: Vec3, width: number, mat: ReturnType<typeof mate
   return beam(base, tip, width, mat);
 }
 
-/** Tilts a mesh about a horizontal axis through (y, z) so a flat disc faces the viewer. */
-function tilted(mesh: Mesh, angle: number, y: number, z: number): Mesh {
-  return rotateX(mesh, angle, y, z);
-}
-
 export function sunflowerPatchMesh(): Mesh {
-  const plants: ReadonlyArray<readonly [number, number, number]> = [
-    [-0.22, -0.14, 0.78],
-    [0.02, -0.26, 0.62],
-    [0.2, -0.04, 0.84],
-    [-0.08, 0.1, 0.7],
-    [0.18, 0.24, 0.6],
-    [-0.28, 0.2, 0.55],
+  // Lush organic multi-stemmed sunflower garden patch with weathered cedar border,
+  // rich dark-loam earth, dense smooth-shaded leafy undergrowth, gracefully arched radiating stems,
+  // broad drooping heart-shaped leaves, and full double-ring 3D golden-ochre flower heads facing the viewer!
+  const soilMat = material(ramp('dirt'), {
+    rgbShader: ([x, y]) => {
+      const n = (((Math.sin(x * 43 + y * 29) * 43758.5453) % 1) + 1) % 1;
+      return [Math.round(64 + n * 18), Math.round(46 + n * 14), Math.round(32 + n * 10)];
+    },
+  });
+  const borderWood = material(ramp('wood'), { finish: 'wood', levelBias: -0.15 });
+  const borderCap = material(ramp('timber'), { finish: 'wood', levelBias: 0.1 });
+  const stalkMat = botanicalFoliageMaterial('green', [28, 58, 24], [52, 92, 36], [84, 124, 46], {
+    seed: 1101,
+    zMin: 0.04,
+    zMax: 0.85,
+    freq: 12,
+    canopyR: 0.38,
+    fringe: 0,
+  });
+  const foliageDeep = botanicalFoliageMaterial('green', [20, 46, 20], [40, 78, 30], [68, 108, 40], {
+    seed: 1102,
+    zMin: 0.04,
+    zMax: 0.55,
+    freq: 12.5,
+    canopyR: 0.38,
+    fringe: 0.28,
+  });
+  const foliageSun = botanicalFoliageMaterial(
+    'grass',
+    [34, 70, 26],
+    [66, 108, 38],
+    [108, 144, 52],
+    { seed: 1103, zMin: 0.06, zMax: 0.65, freq: 12.5, canopyR: 0.38, fringe: 0.32 },
+  );
+  const petalOuter = material(ramp('yellow'), {
+    selfLitRgb: true,
+    rgbShader: ([x, y, z], normal) => {
+      const sun = Math.max(0, normal[0] * -0.35 + normal[1] * 0.55 + normal[2] * 0.75);
+      const v = Math.sin(x * 41 + y * 33 + z * 27) * 14;
+      const lit = 0.78 + sun * 0.34;
+      return [
+        Math.min(255, Math.max(0, Math.round((234 + v) * lit))),
+        Math.min(255, Math.max(0, Math.round((176 + v * 0.85) * lit))),
+        Math.min(255, Math.max(0, Math.round((38 + v * 0.4) * lit))),
+      ];
+    },
+  });
+  const petalInner = material(ramp('orange'), {
+    selfLitRgb: true,
+    rgbShader: ([x, y, z], normal) => {
+      const sun = Math.max(0, normal[0] * -0.35 + normal[1] * 0.55 + normal[2] * 0.75);
+      const v = Math.cos(x * 37 - y * 41 + z * 23) * 12;
+      const lit = 0.76 + sun * 0.32;
+      return [
+        Math.min(255, Math.max(0, Math.round((214 + v) * lit))),
+        Math.min(255, Math.max(0, Math.round((136 + v * 0.8) * lit))),
+        Math.min(255, Math.max(0, Math.round((28 + v * 0.35) * lit))),
+      ];
+    },
+  });
+  const seedDisc = material(ramp('wood'), {
+    selfLitRgb: true,
+    rgbShader: ([x, y, z]) => {
+      const stipple = Math.sin(x * 115) * Math.cos(y * 115 + z * 75) * 18;
+      return [
+        Math.min(255, Math.max(0, Math.round(78 + stipple))),
+        Math.min(255, Math.max(0, Math.round(46 + stipple * 0.7))),
+        Math.min(255, Math.max(0, Math.round(24 + stipple * 0.5))),
+      ];
+    },
+  });
+
+  const out: Mesh = [
+    // Rich dark loam garden bed seated inside a framed weathered-timber planter curb (fits <= 52px box).
+    ...box([-0.36, -0.35, 0], [0.36, 0.35, 0.045], soilMat),
+    ...box([-0.385, -0.375, 0], [0.385, -0.33, 0.068], borderWood),
+    ...box([-0.385, 0.33, 0], [0.385, 0.375, 0.068], borderWood),
+    ...box([-0.385, -0.34, 0], [-0.34, 0.34, 0.068], borderWood),
+    ...box([0.34, -0.34, 0], [0.385, 0.34, 0.068], borderWood),
+    ...[
+      [-0.365, -0.355],
+      [0.365, -0.355],
+      [0.365, 0.355],
+      [-0.365, 0.355],
+    ].flatMap(([cx, cy]) =>
+      box([cx - 0.026, cy - 0.026, 0], [cx + 0.026, cy + 0.026, 0.085], borderCap),
+    ),
   ];
-  const head = COLOUR('yellow');
-  const seeds = COLOUR('wood');
-  return [
-    ...box([-0.4, -0.38, 0], [0.4, 0.38, 0.03], SOIL),
-    ...plants.flatMap(([x, y, top]) => [
-      ...stalk([x, y, 0.03], [x, y, top], 0.025, LEAF),
-      ...box([x - 0.07, y - 0.012, top * 0.35], [x + 0.07, y + 0.012, top * 0.35 + 0.025], GRASS),
-      ...tilted(
-        cylinder(x, y, top, top + 0.025, 0.1, 0.1, 10, head, { capTop: true, capBottom: true }),
-        0.5,
-        y,
-        top,
-      ),
-      ...tilted(
-        cylinder(x, y, top + 0.025, top + 0.045, 0.045, 0.045, 8, seeds, { capTop: true }),
-        0.5,
-        y,
-        top,
-      ),
-    ]),
+
+  // Dense lush smooth-shaded leafy undergrowth mounds overflowing the planter bed.
+  const underMounds: readonly [number, number, number, number][] = [
+    [-0.22, -0.18, 0.12, 0.16],
+    [0.02, -0.22, 0.13, 0.17],
+    [0.22, -0.14, 0.12, 0.16],
+    [-0.24, 0.06, 0.14, 0.16],
+    [0.0, 0.02, 0.17, 0.2],
+    [0.22, 0.12, 0.13, 0.17],
+    [-0.14, 0.22, 0.12, 0.15],
+    [0.14, 0.23, 0.12, 0.15],
   ];
+  underMounds.forEach(([mx, my, mz, r], i) => {
+    out.push(
+      ...leafCluster(
+        [mx, my, mz],
+        [r, r * 0.94, 0.11],
+        i % 2 === 0 ? foliageSun : foliageDeep,
+        foliageDeep,
+        1120 + i,
+        8,
+      ),
+    );
+  });
+
+  // Full double-ring sculpted 3D sunflower blossom oriented cleanly toward the dimetric camera/sun!
+  const sunflowerHead = (
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    faceDir: Vec3,
+    yaw: number,
+  ): Mesh => {
+    const fLen = Math.hypot(faceDir[0], faceDir[1], faceDir[2]);
+    const fx = faceDir[0] / fLen;
+    const fy = faceDir[1] / fLen;
+    const fz = faceDir[2] / fLen;
+    // Build orthonormal tangent basis (u, v) on the flower disc plane.
+    const upRef: Vec3 = Math.abs(fz) > 0.92 ? [1, 0, 0] : [0, 0, 1];
+    const ux0 = upRef[1] * fz - upRef[2] * fy;
+    const uy0 = upRef[2] * fx - upRef[0] * fz;
+    const uz0 = upRef[0] * fy - upRef[1] * fx;
+    const uLen = Math.hypot(ux0, uy0, uz0);
+    const ux = ux0 / uLen;
+    const uy = uy0 / uLen;
+    const uz = uz0 / uLen;
+    const vx = fy * uz - fz * uy;
+    const vy = fz * ux - fx * uz;
+    const vz = fx * uy - fy * ux;
+
+    const pt = (r: number, ang: number, lift: number): Vec3 => {
+      const ca = Math.cos(ang) * r;
+      const sa = Math.sin(ang) * r;
+      return [
+        cx + ux * ca + vx * sa + fx * lift,
+        cy + uy * ca + vy * sa + fy * lift,
+        cz + uz * ca + vz * sa + fz * lift,
+      ];
+    };
+
+    const head: Mesh = [];
+    // Green calyx backing cup behind the golden petals.
+    const calyxPts: Vec3[] = Array.from({ length: 8 }, (_, i) =>
+      pt(radius * 0.56, yaw + (i / 8) * Math.PI * 2, -0.022),
+    );
+    const calyxBack = pt(0, 0, -0.044);
+    for (let i = 0; i < 8; i++) {
+      head.push({ v: [calyxPts[(i + 1) % 8]!, calyxPts[i]!, calyxBack], material: foliageDeep });
+    }
+
+    // Lush double ring of broad overlapping golden-yellow & warm amber petals!
+    const petals = 12;
+    const center = pt(0, 0, 0.004);
+    for (let i = 0; i < petals; i++) {
+      const a = yaw + (i / petals) * Math.PI * 2;
+      const spread = (Math.PI * 2) / petals;
+      const outer = i % 2 === 0;
+      const rTip = radius * (outer ? 1.12 : 0.98);
+      const rMid = radius * 0.56;
+      const liftTip = outer ? -0.008 : 0.014;
+      const liftMid = outer ? 0.006 : 0.018;
+      const mat = outer ? petalOuter : petalInner;
+      head.push(
+        ...polygon(
+          [
+            center,
+            pt(rMid, a - spread * 0.52, liftMid),
+            pt(rTip, a, liftTip),
+            pt(rMid, a + spread * 0.52, liftMid),
+          ],
+          mat,
+        ),
+      );
+    }
+
+    // Raised domed dark-chocolate textured seed disc in the center.
+    const seedSegs = 10;
+    const seedBase = Array.from({ length: seedSegs }, (_, i) =>
+      pt(radius * 0.46, yaw + (i / seedSegs) * Math.PI * 2, 0.016),
+    );
+    const seedCrown = pt(0, 0, 0.042);
+    for (let i = 0; i < seedSegs; i++) {
+      head.push({
+        v: [seedBase[i]!, seedBase[(i + 1) % seedSegs]!, seedCrown],
+        material: seedDisc,
+      });
+    }
+    return head;
+  };
+
+  // 9 gracefully arching varied-height organic sunflower stems radiating from the leafy clump!
+  const stems: readonly [
+    bx: number,
+    by: number,
+    leanX: number,
+    leanY: number,
+    topZ: number,
+    headR: number,
+    faceDir: Vec3,
+  ][] = [
+    [-0.14, -0.14, -0.1, -0.04, 0.78, 0.125, [0.42, 0.45, 0.78]],
+    [0.02, -0.18, 0.08, -0.04, 0.86, 0.132, [0.35, 0.52, 0.78]],
+    [0.16, -0.1, 0.12, 0.04, 0.72, 0.12, [0.55, 0.36, 0.75]],
+    [-0.18, 0.02, -0.1, 0.09, 0.62, 0.114, [0.3, 0.58, 0.76]],
+    [-0.02, -0.02, 0.03, 0.04, 0.9, 0.138, [0.45, 0.45, 0.77]],
+    [0.12, 0.08, 0.12, 0.1, 0.66, 0.118, [0.52, 0.46, 0.72]],
+    [-0.1, 0.16, -0.08, 0.12, 0.52, 0.108, [0.38, 0.54, 0.75]],
+    [0.06, 0.18, 0.08, 0.11, 0.56, 0.112, [0.48, 0.48, 0.73]],
+    [0.2, 0.18, 0.08, 0.08, 0.44, 0.102, [0.54, 0.44, 0.72]],
+  ];
+
+  stems.forEach(([bx, by, lx, ly, topZ, headR, faceDir], idx) => {
+    const mid: Vec3 = [bx + lx * 0.38, by + ly * 0.38, topZ * 0.55];
+    const top: Vec3 = [bx + lx, by + ly, topZ];
+    out.push(...stalk([bx, by, 0.045], mid, 0.026, stalkMat), ...stalk(mid, top, 0.021, stalkMat));
+    // Two broad arching heart-shaped sunflower leaves projecting off each curved stalk.
+    for (let l = 0; l < 2; l++) {
+      const lz = topZ * (0.34 + l * 0.28);
+      const sx = bx + lx * (0.28 + l * 0.32);
+      const sy = by + ly * (0.28 + l * 0.32);
+      const ang = idx * 1.9 + l * Math.PI + 0.5;
+      const reach = 0.135 + (idx % 2) * 0.022;
+      const ax = Math.cos(ang);
+      const ay = Math.sin(ang);
+      out.push(
+        ...leaf(
+          [sx, sy, lz],
+          [sx + ax * reach * 0.55, sy + ay * reach * 0.55, lz + 0.048],
+          [sx + ax * reach, sy + ay * reach, lz - 0.015],
+          0.056,
+          foliageSun,
+          foliageDeep,
+        ),
+      );
+    }
+    out.push(...sunflowerHead(top[0], top[1], top[2], headR, faceDir, idx * 0.65));
+  });
+
+  return out;
 }
 
 export function lavenderRowsMesh(): Mesh {

@@ -2077,7 +2077,7 @@ export class Canvas2DRenderer implements Renderer {
       ctx.save();
       ctx.globalAlpha *= 0.55;
       if (this.surface && ghost.tint) this.surface.spriteTint = ghost.tint;
-      if (entry?.native || ghost.edgeWall)
+      if (entry?.native || ghost.edgeWall || ghost.sprite.startsWith('scenery/shrub/'))
         drawAnchoredSprite(ctx, this.atlas, ghost.sprite, this.pathLow[0], this.pathLow[1]);
       else
         drawBoxedSprite(
@@ -2096,6 +2096,7 @@ export class Canvas2DRenderer implements Renderer {
     if (this.surface && ghost.tint && ghost.tone === 'ok') this.surface.spriteTint = ghost.tint;
     if (
       ghost.sprite.startsWith('scenery/flower-bed/') ||
+      ghost.sprite.startsWith('scenery/shrub/') ||
       ghost.sprite.includes('/edge-') ||
       entry?.native
     )
@@ -2254,7 +2255,10 @@ export class Canvas2DRenderer implements Renderer {
       if (this.surface && colour) this.surface.spriteTint = colour;
       drewSprite = Boolean(
         this.atlas &&
-        (definition.edgeWall || definition.native || definition.sprite === 'flower-bed'
+        (definition.edgeWall ||
+        definition.native ||
+        definition.sprite === 'flower-bed' ||
+        definition.sprite === 'shrub'
           ? drawAnchoredSprite(ctx, this.atlas, sprite, this.tmp[0]!, this.tmp[1]!, frame)
           : drawBoxedSprite(
               ctx,

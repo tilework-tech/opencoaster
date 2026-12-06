@@ -29,11 +29,11 @@ const HALF_LIGHT = (() => {
   return v.map((component) => component / length);
 })();
 const FINISH = {
-  paint: [0.4, 0.31, 22],
-  metal: [0.27, 0.95, 32],
-  wood: [0.58, 0.04, 12],
-  masonry: [0.73, 0, 1],
-  glass: [0.16, 0.83, 38],
+  paint: [0.22, 0.24, 22],
+  metal: [0.2, 0.92, 34],
+  wood: [0.42, 0.06, 14],
+  masonry: [0.48, 0.02, 4],
+  glass: [0.12, 0.88, 42],
 } as const;
 
 const DEFAULT_FINISH = new Map<readonly number[], keyof typeof FINISH>([
@@ -130,23 +130,57 @@ function writeHueShiftedRgba(
   baseG: number,
   baseB: number,
   ndotl: number,
+  nz: number,
   specular: number,
   wScale: number,
 ): void {
-  const sunWarm = Math.max(0, Math.min(1, (ndotl - 0.36) / 0.64)) * wScale;
-  const coolShad = Math.max(0, Math.min(1, (0.4 - ndotl) / 0.85)) * wScale;
-  const r = baseR * (1 + 0.075 * sunWarm - 0.085 * coolShad) + 6 * sunWarm + specular * 42;
+  const sunWarm = Math.max(0, Math.min(1, (ndotl - 0.32) / 0.68)) * wScale;
+  const coolShad = Math.max(0, Math.min(1, (0.42 - ndotl) / 0.85)) * wScale;
+  const skyFill = Math.max(0, nz) * 0.04 * wScale;
+  const r =
+    baseR * (1 + 0.08 * sunWarm - 0.095 * coolShad + skyFill * 0.7) + 6 * sunWarm + specular * 42;
   const g =
-    baseG * (1 + 0.045 * sunWarm - 0.045 * coolShad) +
+    baseG * (1 + 0.048 * sunWarm - 0.05 * coolShad + skyFill * 0.9) +
     3.5 * sunWarm +
     1.5 * coolShad +
     specular * 39;
   const b =
-    baseB * (1 - 0.045 * sunWarm + 0.075 * coolShad) - 2 * sunWarm + 7 * coolShad + specular * 32;
+    baseB * (1 - 0.048 * sunWarm + 0.08 * coolShad + skyFill * 1.25) -
+    2.2 * sunWarm +
+    7.5 * coolShad +
+    specular * 32;
   const cOff = at * 4;
   rgba[cOff] = quantize6(r);
   rgba[cOff + 1] = quantize6(g);
   rgba[cOff + 2] = quantize6(b);
+  rgba[cOff + 3] = 255;
+}
+
+/** Smooth 24-bit directional shading for procedural botanical & architectural rgbShaders. */
+function writeLitRgbShader(
+  rgba: Uint8Array,
+  at: number,
+  baseR: number,
+  baseG: number,
+  baseB: number,
+  ndotl: number,
+  nz: number,
+  specular: number,
+  levelBias: number,
+): void {
+  const lambert = Math.max(0, ndotl);
+  const wrap = Math.max(0, (ndotl + 0.38) / 1.38);
+  const sunAmt = Math.max(0, Math.min(1.18, 0.56 * lambert + 0.44 * wrap + levelBias * 0.14));
+  const upFill = Math.max(0, nz) * 0.13;
+  const groundBounce = Math.max(0, -nz) * 0.12;
+  // Warm golden top-left sunlight + cool slate-blue shadow hue-shifting (pre-rendered 3D miniature look).
+  const lR = 0.44 + sunAmt * 0.68 + upFill * 0.24 + groundBounce * 0.7;
+  const lG = 0.48 + sunAmt * 0.59 + upFill * 0.3 + groundBounce * 0.6;
+  const lB = 0.59 + sunAmt * 0.38 + upFill * 0.44 + groundBounce * 0.4;
+  const cOff = at * 4;
+  rgba[cOff] = quantize6(baseR * lR + specular * 42);
+  rgba[cOff + 1] = quantize6(baseG * lG + specular * 39);
+  rgba[cOff + 2] = quantize6(baseB * lB + specular * 32);
   rgba[cOff + 3] = 255;
 }
 
@@ -160,7 +194,9 @@ export function renderMesh(mesh: Mesh, options: RenderOptions = {}): Sprite {
 }
 
 function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScale: number): Sprite {
-  const margin = options.outline === false ? 0 : 1;
+  // World sprites render as crisp pre-rendered 3D miniatures with ZERO cartoon black border halo;
+  // non-world renders (UI icons, legacy unit tests) preserve optional 1px outline behaviour.
+  const margin = world ? 0 : options.outline === false ? 0 : 1;
   const halfW = (TILE_W / 2) * pixelScale;
   const halfH = (TILE_H / 2) * pixelScale;
   const levelPx = LEVEL_PX * pixelScale;
@@ -207,6 +243,7 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
   const planes = world && !options.continuedBy ? new Float32Array(triCount * 2) : undefined;
   const faces = world ? new Int32Array(width * height).fill(-1) : undefined;
   const faceNdotL = world ? new Float32Array(triCount) : undefined;
+  const faceSmooth = world ? new Uint8Array(triCount) : undefined;
   const scratchP: [number, number, number] = [0, 0, 0];
 
   for (let index = 0; index < triCount; index++) {
@@ -232,6 +269,7 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
     if (faceNdotL) faceNdotL[index] = ndotl;
     const diffuseLight = diffuse(normal);
     const mat = tri.material;
+    if (faceSmooth && mat.selfLitRgb) faceSmooth[index] = 1;
     const level = Math.max(
       0,
       Math.min(
@@ -239,19 +277,27 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
         (mat.fixedLevel ?? Math.floor(diffuseLight)) + (mat.levelBias ?? 0),
       ),
     );
-    const textured = world && !mat.shader && mat.fixedLevel === undefined;
-    const shades = textured ? worldRamp(mat.ramp) : mat.ramp;
-    const finish = textured ? (mat.finish ?? DEFAULT_FINISH.get(mat.ramp) ?? 'paint') : 'paint';
+    const textured = world && !mat.shader && !mat.rgbShader && mat.fixedLevel === undefined;
+    const shades =
+      world && !mat.shader && mat.fixedLevel === undefined ? worldRamp(mat.ramp) : mat.ramp;
+    const finish =
+      world && mat.fixedLevel === undefined
+        ? (mat.finish ?? DEFAULT_FINISH.get(mat.ramp) ?? 'paint')
+        : 'paint';
     const isWood = finish === 'wood';
+    const isMasonry = finish === 'masonry';
+    const isGlass = finish === 'glass';
+    const isVerticalFace = Math.abs(normal[2]) < 0.55;
     const [grain, gloss, tightness] = FINISH[finish];
-    const specular = textured
-      ? gloss *
-        Math.max(
-          0,
-          normal[0] * HALF_LIGHT[0] + normal[1] * HALF_LIGHT[1] + normal[2] * HALF_LIGHT[2],
-        ) **
-          tightness
-      : 0;
+    const specular =
+      world && mat.fixedLevel === undefined
+        ? gloss *
+          Math.max(
+            0,
+            normal[0] * HALF_LIGHT[0] + normal[1] * HALF_LIGHT[1] + normal[2] * HALF_LIGHT[2],
+          ) **
+            tightness
+        : 0;
     const light = diffuseLight - 0.45 + specular + (mat.levelBias ?? 0);
     if (planes) {
       const u = db - da;
@@ -267,6 +313,7 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
     const dw1dx = (pcy - pay) * invArea;
     const faceIndex = mat.fixedLevel === undefined ? index : -1;
     const shader = mat.shader;
+    const rgbShader = mat.rgbShader;
     const flatColor = shades[Math.min(level, shades.length - 1)]!;
     const v0x = v0[0];
     const v0y = v0[1];
@@ -280,6 +327,8 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
     const sx0 = x0 + 0.5 + left;
     const shadeScale = (shades.length - 1) / (RAMP_LEVELS - 1);
     const maxShadeIdx = shades.length - 1;
+    const nz = normal[2];
+    const levelBias = mat.levelBias ?? 0;
     for (let py = y0; py <= y1; py++) {
       const sy = py + 0.5 + top;
       let w0 = ((pbx - sx0) * (pcy - sy) - (pby - sy) * (pcx - sx0)) * invArea;
@@ -292,38 +341,120 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
         const d = w0 * da + w1 * db + w2 * dc;
         const at = rowOffset + px;
         if (d <= depth[at]! + 1e-6) continue;
-        depth[at] = d;
         const pz3 = w0 * v0z + w1 * v1z + w2 * v2z;
+        if (rgbShader && world) {
+          scratchP[0] = w0 * v0x + w1 * v1x + w2 * v2x;
+          scratchP[1] = w0 * v0y + w1 * v1y + w2 * v2y;
+          scratchP[2] = pz3;
+          const rgb = rgbShader(scratchP, normal, ndotl, level);
+          if (!rgb) continue;
+          depth[at] = d;
+          heights[at] = pz3;
+          if (faces) faces[at] = faceIndex;
+          pixels[at] = shades[Math.max(0, Math.min(maxShadeIdx, Math.round(level * shadeScale)))]!;
+          if (rgba) {
+            if (mat.fixedLevel !== undefined || mat.selfLitRgb) {
+              const cOff = at * 4;
+              rgba[cOff] = quantize6(rgb[0]);
+              rgba[cOff + 1] = quantize6(rgb[1]);
+              rgba[cOff + 2] = quantize6(rgb[2]);
+              rgba[cOff + 3] = 255;
+            } else {
+              writeLitRgbShader(rgba, at, rgb[0], rgb[1], rgb[2], ndotl, nz, specular, levelBias);
+            }
+          }
+          continue;
+        }
+        depth[at] = d;
         heights[at] = pz3;
         if (faces) faces[at] = faceIndex;
         if (textured) {
           const px3 = w0 * v0x + w1 * v1x + w2 * v2x;
           const py3 = w0 * v0y + w1 * v1y + w2 * v2y;
           const worldX = px + left;
-          const gx = Math.floor((px3 * 38 + pz3 * 19) * pixelScale);
-          const gy = Math.floor((py3 * 38 - pz3 * (isWood ? 3 : 23)) * pixelScale);
-          const microtexture = (hash2(gx, gy, 9) - 0.5) * grain;
-          const continuous = (light + microtexture) * shadeScale;
+          let archDelta = 0;
+          let mortarCool = 0;
+          let glassGlint = 0;
+          if (isWood) {
+            if (isVerticalFace) {
+              // Subtle horizontal timber clapboard/plank bevels + longitudinal wood fiber grain.
+              const plank = pz3 * 6.2;
+              const pRow = Math.floor(plank);
+              const pFrac = plank - pRow;
+              const plankVar = (hash2(pRow, Math.floor((px3 + py3) * 1.8), 17) - 0.5) * 0.34;
+              const fiber =
+                (hash2(Math.floor((px3 + py3) * 26), Math.floor(pz3 * 64), 31) - 0.5) * 0.24;
+              const seam = pFrac < 0.14 ? -0.52 : pFrac > 0.86 ? 0.18 : 0;
+              archDelta = plankVar + fiber + seam;
+            } else {
+              // Sloped or horizontal deck/shingle timber planks.
+              const board = (px3 + py3) * 7.5;
+              const bCol = Math.floor(board);
+              const bFrac = board - bCol;
+              const boardVar = (hash2(bCol, Math.floor(pz3 * 4), 23) - 0.5) * 0.3;
+              const seam = bFrac < 0.1 ? -0.4 : 0;
+              archDelta = boardVar + seam;
+            }
+          } else if (isMasonry) {
+            if (isVerticalFace) {
+              // Coursed running-bond stone/brick masonry with recessed mortar joints.
+              const course = pz3 * 5.0;
+              const cRow = Math.floor(course);
+              const cFrac = course - cRow;
+              const along = (px3 + py3) * 4.8 + (cRow & 1 ? 0.5 : 0);
+              const col = Math.floor(along);
+              const bFrac = along - col;
+              if (cFrac < 0.13 || bFrac < 0.085) {
+                archDelta = -0.62;
+                mortarCool = 1;
+              } else {
+                const blockTone = (hash2(col, cRow, 43) - 0.5) * 0.44;
+                const bevel = cFrac > 0.86 ? 0.16 : 0;
+                archDelta = blockTone + bevel;
+              }
+            } else {
+              // Dressed stone cap / slate roof tile variation.
+              const tx = Math.floor(px3 * 8);
+              const ty = Math.floor(py3 * 8);
+              const tileVar = (hash2(tx, ty, 59) - 0.5) * 0.34;
+              const fine = (hash2(Math.floor(px3 * 30), Math.floor(py3 * 30), 71) - 0.5) * 0.18;
+              archDelta = tileVar + fine;
+            }
+          } else if (isGlass) {
+            // Subtle diagonal sky-reflection glint across recessed glass panes.
+            const diag = ((px3 - py3) * 2.4 + pz3 * 1.9) % 1;
+            const dPos = diag < 0 ? diag + 1 : diag;
+            if (dPos > 0.18 && dPos < 0.3) glassGlint = 0.72;
+            else if (dPos > 0.35 && dPos < 0.4) glassGlint = 0.35;
+          } else {
+            const gx = Math.floor((px3 * 24 + pz3 * 12) * pixelScale);
+            const gy = Math.floor((py3 * 24 - pz3 * 14) * pixelScale);
+            archDelta = (hash2(gx, gy, 9) - 0.5) * grain;
+          }
+          const continuous = (light + archDelta) * shadeScale;
           const dither = orderedDither(worldX, worldY);
-          const shade = Math.floor(continuous + 0.5 + dither * 0.75);
+          const shade = Math.floor(continuous + 0.5 + dither * 0.65);
           pixels[at] = shades[Math.max(0, Math.min(maxShadeIdx, shade))]!;
           if (rgba) {
-            const smooth = Math.max(0, Math.min(maxShadeIdx, continuous + dither * 0.28));
+            const smooth = Math.max(0, Math.min(maxShadeIdx, continuous + dither * 0.22));
             const lo = Math.floor(smooth);
             const hi = Math.min(maxShadeIdx, lo + 1);
             const frac = smooth - lo;
             const c0 = PALETTE[shades[lo]!]!;
             const c1 = PALETTE[shades[hi]!]!;
-            writeHueShiftedRgba(
-              rgba,
-              at,
-              c0[0] + (c1[0] - c0[0]) * frac,
-              c0[1] + (c1[1] - c0[1]) * frac,
-              c0[2] + (c1[2] - c0[2]) * frac,
-              ndotl,
-              specular,
-              1,
-            );
+            let br = c0[0] + (c1[0] - c0[0]) * frac;
+            let bg = c0[1] + (c1[1] - c0[1]) * frac;
+            let bb = c0[2] + (c1[2] - c0[2]) * frac;
+            if (mortarCool) {
+              br *= 0.94;
+              bg *= 0.96;
+              bb = Math.min(255, bb * 1.04 + 4);
+            } else if (glassGlint > 0) {
+              br += 52 * glassGlint;
+              bg += 66 * glassGlint;
+              bb += 82 * glassGlint;
+            }
+            writeHueShiftedRgba(rgba, at, br, bg, bb, ndotl, nz, specular, 1);
           }
         } else if (shader) {
           scratchP[0] = w0 * v0x + w1 * v1x + w2 * v2x;
@@ -340,7 +471,7 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
               rgba[cOff + 2] = c[2];
               rgba[cOff + 3] = 255;
             } else {
-              writeHueShiftedRgba(rgba, at, c[0], c[1], c[2], ndotl, 0, 0.72);
+              writeHueShiftedRgba(rgba, at, c[0], c[1], c[2], ndotl, nz, specular, 0.78);
             }
           }
         } else {
@@ -368,14 +499,15 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
     addContactShade(pixels, rgba, depth, faces, planes, width, height, pixelScale);
   }
 
-  if (rgba && faces && faceNdotL && maxZ > 0.14) {
-    addSunBevelAndRim(
+  if (rgba && faces && faceNdotL && faceSmooth && maxZ > 0.14) {
+    addMiniatureEdgeShading(
       pixels,
       rgba,
       depth,
       heights,
       faces,
       faceNdotL,
+      faceSmooth,
       width,
       height,
       pixelScale,
@@ -474,14 +606,21 @@ function addContactShade(
   }
 }
 
-/** Crisp top-left golden sun rim on silhouettes & internal convex ridges (roofs, canopies, crowns). */
-function addSunBevelAndRim(
+/**
+ * Authentic pre-rendered 3D miniature edge shading (zero comic-book black outline):
+ * - Crisp delicate warm sunlit catch-light along internal convex 3D ridges (eaves, moldings, crowns)
+ * - Gentle sunlit upper-left outer rim on sun-facing silhouettes
+ * - Soft surface-tinted cool shadow roll-off along lower-right outer silhouettes so models read
+ *   solidly against sunlit grass and paths without any dark cartoon border halo
+ */
+function addMiniatureEdgeShading(
   pixels: Uint8Array,
   rgba: Uint8Array,
   depth: Float32Array,
   heights: Float32Array,
   faces: Int32Array,
   faceNdotL: Float32Array,
+  faceSmooth: Uint8Array,
   width: number,
   height: number,
   pixelScale: number,
@@ -496,16 +635,43 @@ function addSunBevelAndRim(
       const fi = faces[at]!;
       if (fi < 0 || pixels[at] === TRANSPARENT) continue;
       const h = heights[at]!;
-      if (!(h > 0.06)) continue;
+      if (!(h > 0.04)) continue;
       const ndotl = faceNdotL[fi]!;
-      if (ndotl <= 0.12) continue;
+      const isSmooth = faceSmooth[fi] === 1;
 
-      const leftOuter = x > 0 && pixels[at - 1] === TRANSPARENT && !continued?.[at - 1];
-      const upOuter = y > 0 && pixels[at - width] === TRANSPARENT && !continued?.[at - width];
+      const leftOuter = x === 0 || (pixels[at - 1] === TRANSPARENT && !continued?.[at - 1]);
+      const upOuter = y === 0 || (pixels[at - width] === TRANSPARENT && !continued?.[at - width]);
+      const rightOuter =
+        x === width - 1 || (pixels[at + 1] === TRANSPARENT && !continued?.[at + 1]);
+      const downOuter =
+        y === height - 1 || (pixels[at + width] === TRANSPARENT && !continued?.[at + width]);
+
+      if ((rightOuter || downOuter) && !(leftOuter && upOuter)) {
+        // Subtle surface-tinted shadow roll-off on shadow-facing outer silhouette pixels (never black!).
+        const shadowWeight = isSmooth ? 0.12 : ndotl < 0.35 ? 0.15 : 0.09;
+        const cOff = at * 4;
+        rgba[cOff] = quantize6(rgba[cOff]! * (1 - shadowWeight * 1.12));
+        rgba[cOff + 1] = quantize6(rgba[cOff + 1]! * (1 - shadowWeight * 1.0));
+        rgba[cOff + 2] = quantize6(rgba[cOff + 2]! * (1 - shadowWeight * 0.8));
+        continue;
+      }
+
+      if (isSmooth) {
+        // Organic foliage uses continuous smooth volumetric shading (no polygonal triangle bevel seams).
+        if (leftOuter || upOuter) {
+          const cOff = at * 4;
+          rgba[cOff] = quantize6(rgba[cOff]! + 7);
+          rgba[cOff + 1] = quantize6(rgba[cOff + 1]! + 6);
+          rgba[cOff + 2] = quantize6(rgba[cOff + 2]! + 2);
+        }
+        continue;
+      }
+
+      if (ndotl <= 0.14) continue;
 
       let boost = 0;
       if (leftOuter || upOuter) {
-        boost = (leftOuter && upOuter ? 1.1 : 0.88) * (0.45 + 0.55 * (ndotl > 1 ? 1 : ndotl));
+        boost = (leftOuter && upOuter ? 0.65 : 0.48) * (0.4 + 0.6 * (ndotl > 1 ? 1 : ndotl));
       } else {
         const d = depth[at]!;
         let isBevel = false;
@@ -516,7 +682,7 @@ function addSunBevelAndRim(
             pixels[nAt] !== TRANSPARENT &&
             nFi !== fi &&
             nFi >= 0 &&
-            (ndotl - faceNdotL[nFi]! > 0.24 || (h - heights[nAt]! > 0.14 && d - depth[nAt]! > 0.1))
+            (ndotl - faceNdotL[nFi]! > 0.22 || (h - heights[nAt]! > 0.14 && d - depth[nAt]! > 0.1))
           ) {
             isBevel = true;
           }
@@ -528,21 +694,21 @@ function addSunBevelAndRim(
             pixels[nAt] !== TRANSPARENT &&
             nFi !== fi &&
             nFi >= 0 &&
-            (ndotl - faceNdotL[nFi]! > 0.24 || (h - heights[nAt]! > 0.14 && d - depth[nAt]! > 0.1))
+            (ndotl - faceNdotL[nFi]! > 0.22 || (h - heights[nAt]! > 0.14 && d - depth[nAt]! > 0.1))
           ) {
             isBevel = true;
           }
         }
         if (isBevel) {
-          boost = 0.62 * (ndotl < 0.25 ? 0.25 : ndotl > 1 ? 1 : ndotl);
+          boost = 0.72 * (ndotl < 0.25 ? 0.25 : ndotl > 1 ? 1 : ndotl);
         }
       }
 
       if (boost > 0) {
         const cOff = at * 4;
-        rgba[cOff] = quantize6(rgba[cOff]! + 22 * boost);
-        rgba[cOff + 1] = quantize6(rgba[cOff + 1]! + 18 * boost);
-        rgba[cOff + 2] = quantize6(rgba[cOff + 2]! + 7 * boost);
+        rgba[cOff] = quantize6(rgba[cOff]! + 18 * boost);
+        rgba[cOff + 1] = quantize6(rgba[cOff + 1]! + 15 * boost);
+        rgba[cOff + 2] = quantize6(rgba[cOff + 2]! + 6 * boost);
       }
     }
   }
