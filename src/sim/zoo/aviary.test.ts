@@ -103,7 +103,6 @@ describe('Walk-Through Aviaries & 6 sculpted exotic birds (IDs 28–33)', () => 
     const perch = SCENERY_BY_ID[SceneryItem.AviaryPerchTree]!;
     expect(canopy.category).toBe(SceneryCategory.Themed);
     expect(canopy.roof).toBe(true);
-    expect(canopy.passThrough).toBe(true);
     expect(perch.category).toBe(SceneryCategory.Themed);
     expect(perch.habitat).toBe('enrichment');
 
@@ -111,6 +110,11 @@ describe('Walk-Through Aviaries & 6 sculpted exotic birds (IDs 28–33)', () => 
     layPath(world, [[6, 6]]);
     // Auto-elevates +3 cleanly over existing footpath
     expect(placeScenery(world.map, 6, 6, SceneryItem.AviaryMeshCanopy, 0)).toBe(true);
+    // And paths & perch trees can also be placed underneath an already-placed elevated canopy
+    expect(placeScenery(world.map, 9, 6, SceneryItem.AviaryMeshCanopy, 0)).toBe(true);
+    layPath(world, [[9, 6]]);
+    expect(placeScenery(world.map, 8, 6, SceneryItem.AviaryMeshCanopy, 0)).toBe(true);
+    expect(placeScenery(world.map, 8, 6, SceneryItem.AviaryPerchTree, 0)).toBe(true);
     const tile = world.map.index(6, 6);
     expect(tileHasAviaryCanopy(world.map, tile)).toBe(true);
     let canopyBase = -1;

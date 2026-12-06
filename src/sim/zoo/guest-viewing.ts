@@ -138,7 +138,6 @@ function observe(
   visible.hasMarine = false;
   visible.hasOrca = false;
   visible.hasDolphin = false;
-  visible.flyingBirds = visible.peafowl = visible.aviaryBirds = 0;
   for (let slot = roster.head[exhibit]; slot >= 0; slot = roster.next[slot]) {
     if (Math.abs((a.x[slot] >> 8) - x) > VIEW_RANGE || Math.abs((a.y[slot] >> 8) - y) > VIEW_RANGE)
       continue;

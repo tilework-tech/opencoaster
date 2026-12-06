@@ -68,7 +68,6 @@ export const ZOO_VIEWING_SCENERY: readonly SceneryDefinition[] = [
     width: 64,
     native: true,
     roof: true,
-    passThrough: true,
     blurb:
       'Translucent arched steel-and-mesh dome roof panel that encloses exhibits into Walk-Through Aviaries for flying birds.',
   },
