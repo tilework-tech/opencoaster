@@ -764,6 +764,8 @@ describe('zoo predation and escapes', () => {
     const exhibitId = world.exhibits.exhibitOf(world.map.index(4, 4));
     expect(send(sim, { type: 'buyAnimal', speciesId: ZEBRA, exhibitId })).toBe(ZooResult.Ok);
     const zebraId = world.feedback.subject;
+    // Advance once so the live simulation is running while the zebra is enclosed
+    sim.step();
     // Break a barrier while the zebra is still standing inside the enclosure
     const wallTile = world.map.index(3, 3);
     const wallEl = world.map.firstElement(wallTile);

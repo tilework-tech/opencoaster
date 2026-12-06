@@ -293,6 +293,7 @@ class AnimalUpdates {
   constructor(private readonly world: World) {
     this.movement = new AnimalMovement(world);
     this.welfare = new AnimalWelfare(world);
+    this.lastExhibitRevision = world.exhibits.revision;
   }
 
   update(): void {
