@@ -14,6 +14,7 @@ import {
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import type { CoasterScene } from './coaster-scene';
 import { pathAdditionPlacements, PATH_SURFACE_Z } from './ground-anchor';
+import { guestRenderOffset } from './people-art';
 import { rotateOffset, rotatePoint, TILE_H, TILE_W, unrotateTile, Z_PIXELS } from './projection';
 import type { Camera, MapData } from './renderer';
 import {
@@ -82,6 +83,7 @@ export class GroundShadows {
     slope: 0,
   };
   private readonly peopleCells = new Set<number>();
+  private readonly guestOffset = new Float64Array(2);
 
   draw(
     snapshot: Snapshot,
@@ -439,15 +441,21 @@ export class GroundShadows {
     seen.clear();
     const people = (layer: SnapshotLayer, radius: number, rise: number, guests: boolean) => {
       for (let i = 0, o = 0; i < layer.count; i++, o += SNAPSHOT_STRIDE) {
+        const metadata = layer.data[o + 3]!;
         if (
           guests &&
-          (i === heldGuest ||
-            isRidingGuestRow(layer.data[o + 3]!) ||
-            isDrowningGuestRow(layer.data[o + 3]!))
+          (i === heldGuest || isRidingGuestRow(metadata) || isDrowningGuestRow(metadata))
         )
           continue;
-        const x = layer.data[o]! / TILE_UNITS;
-        const y = layer.data[o + 1]! / TILE_UNITS;
+        let wx = layer.data[o]!;
+        let wy = layer.data[o + 1]!;
+        if (guests) {
+          guestRenderOffset(snapshot.guestIds[i] ?? 0, metadata, this.guestOffset);
+          wx += this.guestOffset[0]!;
+          wy += this.guestOffset[1]!;
+        }
+        const x = wx / TILE_UNITS;
+        const y = wy / TILE_UNITS;
         const z = layer.data[o + 2]! / Z_STEP;
         // Close-packed crowds share a contact shadow where their footprints already overlap.
         const cell =

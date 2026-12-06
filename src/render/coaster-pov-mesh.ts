@@ -40,6 +40,7 @@ import { LAMP_HEAD_HEIGHT } from './night-lighting';
 import { SCENERY_LANTERNS } from './park-effects';
 import {
   forEachReleasedBalloon,
+  guestRenderOffset,
   guestSpriteName,
   RELEASED_BALLOON_SPRITE,
   staffRowSpriteKey,
@@ -3434,11 +3435,17 @@ export function collectPovBillboards(
 
   // 5. Nearby Guests (walking/standing/sitting) & Staff
   const guests = snapshot.guests;
+  const guestOffset = new Float64Array(2);
   for (let i = 0; i < guests.count; i++) {
     const o = i * SNAPSHOT_STRIDE;
     const word = guests.data[o + 3]!;
     if (isRidingGuestRow(word)) continue;
-    const p = worldToPov3D(guests.data[o]!, guests.data[o + 1]!, guests.data[o + 2]!);
+    guestRenderOffset(snapshot.guestIds[i] ?? 0, word, guestOffset);
+    const p = worldToPov3D(
+      guests.data[o]! + guestOffset[0]!,
+      guests.data[o + 1]! + guestOffset[1]!,
+      guests.data[o + 2]!,
+    );
     const dx = p.x - camEye.x;
     const dz = p.z - camEye.z;
     if (dx * dx + dz * dz > maxPeopleDistSq) continue;

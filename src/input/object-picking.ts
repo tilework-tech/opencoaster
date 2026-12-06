@@ -21,7 +21,7 @@ import {
 } from '../worker/snapshot';
 import { animalSpecies, animalSprite } from '../render/animal-art';
 import { anchorKey } from '../render/depth-key';
-import { staffRowSpriteKey, walkingFrame } from '../render/people-art';
+import { guestRenderOffset, staffRowSpriteKey, walkingFrame } from '../render/people-art';
 import { CoasterScene } from '../render/coaster-scene';
 import type { CoasterPart } from '../render/coaster-scene';
 import { RideCellScene, isSlicedRide } from '../render/ride-scene';
@@ -383,17 +383,19 @@ export function buildObjectPickTargets(
       );
 
     if (!visibility?.hideGuestsAndStaff) {
+      const guestOffset = new Float64Array(2);
       for (let i = 0; i < snapshot.guests.count; i++) {
         const o = i * SNAPSHOT_STRIDE;
         const metadata = snapshot.guests.data[o + 3]!;
         if (isRidingGuestRow(metadata)) continue;
-        const x = snapshot.guests.data[o]!;
-        const y = snapshot.guests.data[o + 1]!;
+        const id = snapshot.guestIds[i]!;
+        guestRenderOffset(id, metadata, guestOffset);
+        const x = snapshot.guests.data[o]! + guestOffset[0]!;
+        const y = snapshot.guests.data[o + 1]! + guestOffset[1]!;
         const z = snapshot.guests.data[o + 2]!;
         if (isLevelAboveCutAway(z / Z_STEP, cutHeight)) continue;
         const tileX = Math.floor(x / TILE_UNITS);
         const tileY = Math.floor(y / TILE_UNITS);
-        const id = snapshot.guestIds[i]!;
         add(
           `people/guest-walk#${guestSpriteIndex(metadata & 0xff, guestRowHeading(metadata), snapshot.tick >>> 2, camera.rotation) - 40}`,
           x,

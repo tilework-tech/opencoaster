@@ -15,8 +15,10 @@ import {
   guestRowHeading,
   guestRowIdle,
   guestRowSeated,
+  guestRowState,
   staffRowCostume,
 } from '../worker/snapshot';
+import { GuestState } from '../sim/guests/guest-store';
 import { EntertainerCostume, isEntertainerCostume, StaffKind } from '../sim/staff/staff-store';
 import { Container, SHOP_ITEMS } from '../sim/rides/shop-items';
 import { DROWNING_GUEST_FRAMES, DROWNING_GUEST_TINTS } from './chaos-effect-art';
@@ -26,6 +28,48 @@ import { PATH_SURFACE_Z } from './ground-anchor';
 export const DROWNING_GUEST_SIZE = 32;
 /** Vertical screen-pixel lift so the sprite's waterline aligns with the rendered water plane. */
 export const DROWNING_GUEST_LIFT_PX = 6;
+/** Max sub-tile world-unit lane spread for wandering/leaving guests (well inside footpath curbs). */
+export const GUEST_WANDER_SPREAD = 42;
+/** Max sub-tile world-unit crowd spread for stationary shopping/viewing/waiting guests. */
+export const GUEST_ACTIVITY_SPREAD = 22;
+
+const GOLDEN_ANGLE = 2.399963229728653;
+const GOLDEN_RATIO_CONJ = 0.6180339887498949;
+
+/**
+ * Deterministic, render-only sub-tile world offset keyed by persistent guest ID.
+ * Prevents multiple guests walking along the exact path centerline or unloading at a ride exit
+ * from stacking on the exact same pixel and Z-fighting / swapping shirt colors across turns and
+ * camera rotations. Zero for seated/queuing/riding/drowning guests and non-positive sentinel IDs.
+ */
+export function guestRenderOffset(guestId: number, metadata: number, out: Float64Array): void {
+  if (guestId <= 0 || guestRowSeated(metadata)) {
+    out[0] = 0;
+    out[1] = 0;
+    return;
+  }
+  const state = guestRowState(metadata);
+  let maxRadius = 0;
+  if (state === GuestState.Wandering || state === GuestState.Leaving) {
+    maxRadius = GUEST_WANDER_SPREAD;
+  } else if (
+    state === GuestState.Shopping ||
+    state === GuestState.Waiting ||
+    state === GuestState.Viewing
+  ) {
+    maxRadius = GUEST_ACTIVITY_SPREAD;
+  }
+  if (maxRadius === 0) {
+    out[0] = 0;
+    out[1] = 0;
+    return;
+  }
+  const angle = guestId * GOLDEN_ANGLE;
+  const frac = (guestId * GOLDEN_RATIO_CONJ) % 1;
+  const radius = maxRadius * Math.sqrt(0.2 + 0.8 * frac);
+  out[0] = Math.round(Math.cos(angle) * radius);
+  out[1] = Math.round(Math.sin(angle) * radius);
+}
 
 /** Frame offset (relative to `EffectArt.DrowningGuest`) for an animated drowning guest. */
 export function drowningGuestOffset(metadata: number, tick: number, reducedMotion = false): number {
