@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSnapshot } from '../worker/snapshot';
 import { financePanelText } from './hud';
 import { guestDetailsText, guestSelectionText, rideOptionsChanged } from './game-ui';
-import { formatParkDate } from './windows/park-window';
+import { formatParkDate, ratingAdvice } from './windows/park-window';
 import { TICKS_PER_MONTH } from '../sim/economy/calendar';
 
 describe('finance panel', () => {
@@ -19,6 +19,13 @@ describe('finance panel', () => {
 describe('park overview calendar', () => {
   it('shows the current in-game date in the park panel', () => {
     expect(formatParkDate(TICKS_PER_MONTH)).toBe('April 1, Year 1');
+  });
+
+  it('summarizes the largest negative park rating factors with remedies', () => {
+    const advice = ratingAdvice([1150, -100, -260, 0, -40, 0, -190, -120, 0]);
+    expect(advice).toContain('Guest happiness (-260)');
+    expect(advice).toContain('Ride variety (-190)');
+    expect(ratingAdvice([1150, 0, 0, 0, 0, 0, 0, 0, 0])).toBe('');
   });
 });
 

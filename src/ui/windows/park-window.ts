@@ -1,5 +1,6 @@
 import { visiblePathLitterCount } from '../../worker/keeper-snapshot';
 import { PriceMode } from '../../sim/economy/ledger';
+import { ScenarioStatus } from '../../sim/scenario/scenario';
 import { restrictionLines } from '../../sim/scenario/restrictions';
 import { gameDate, TICKS_PER_MONTH } from '../../sim/economy/calendar';
 import { AWARDS } from '../../sim/economy/awards';
@@ -33,6 +34,42 @@ const MODE_LABELS: ReadonlyArray<readonly [PriceMode, string]> = [
   [PriceMode.PerRide, 'Pay per ride'],
 ];
 
+const MODE_DESCRIPTIONS: Record<PriceMode, string> = {
+  [PriceMode.Free]: 'Guests enter the park for free and ride attractions for free.',
+  [PriceMode.Admission]: 'Guests pay once at the park entrance; individual rides are free.',
+  [PriceMode.PerRide]: 'Park entry is free; guests pay per ride ticket and stall item.',
+};
+
+const FACTOR_REMEDIES: readonly (string | null)[] = [
+  null, // Base
+  'attract more guests with rides or marketing', // Guest numbers
+  'check guest thoughts for hunger, thirst, or prices', // Guest happiness
+  'connect footpaths and place an Information Kiosk', // Lost guests
+  'hire Mechanics and shorten inspection intervals', // Ride uptime
+  'build rides with balanced excitement and intensity', // Ride mix
+  'add more varied ride types', // Ride variety
+  'hire Handymen and place litter bins on paths', // Litter
+  'prevent ride crashes, drownings, and animal escapes', // Casualties
+  null, // Zoo appeal
+];
+
+/** Plain-English summary of the largest negative factors dragging down the park rating. */
+export function ratingAdvice(factors: readonly number[]): string {
+  const drags: Array<{ index: number; value: number }> = [];
+  for (let i = 1; i < factors.length; i++) {
+    const value = factors[i] ?? 0;
+    if (value < 0 && FACTOR_REMEDIES[i]) drags.push({ index: i, value });
+  }
+  if (drags.length === 0) return '';
+  drags.sort((a, b) => a.value - b.value);
+  const top = drags
+    .slice(0, 2)
+    .map(
+      ({ index, value }) => `${RATING_FACTOR_LABELS[index]} (${value}): ${FACTOR_REMEDIES[index]}`,
+    );
+  return `Top rating drags — ${top.join('; ')}.`;
+}
+
 export function formatParkDate(tick: number): string {
   const date = gameDate(tick);
   return `${date.monthName} ${date.day}, Year ${date.year}`;
@@ -53,6 +90,8 @@ export function openParkWindow(ctx: UiContext): WindowController {
     value: statRow('Park value'),
   };
   const rating = gauge('Park rating');
+  const ratingDiagnosis = element('p', 'ui-help park-rating-advice');
+  ratingDiagnosis.hidden = true;
   const ratingFactors = RATING_FACTOR_LABELS.map((label) => statRow(label));
   const zooFactor = ratingFactors.at(-1)!.row;
   zooFactor.hidden = true;
@@ -83,6 +122,14 @@ export function openParkWindow(ctx: UiContext): WindowController {
     modeButtons.set(mode, b);
     modeRow.append(b);
   }
+  const modeHint = element('p', 'ui-help park-mode-hint');
+  const managePricesBtn = button(
+    'Manage ride & stall prices',
+    () => ctx.openWindow('ride-list'),
+    'ui-button build-action',
+  );
+  managePricesBtn.prepend(icon('rides', 16));
+  managePricesBtn.hidden = true;
   const admission = priceControl('Park admission', (cents) =>
     ctx.actions.command({ type: 'economy', action: { type: 'setAdmissionPrice', cents } }),
   );
@@ -95,7 +142,10 @@ export function openParkWindow(ctx: UiContext): WindowController {
     staff: statRow('Staff'),
     litter: statRow('Litter on paths'),
   };
+  const objectiveBadge = element('span', 'park-objective-badge', 'In progress');
   const objective = element('pre', 'ui-pre');
+  const objectiveCard = element('div', 'park-objective-card');
+  objectiveCard.append(objectiveBadge, objective);
   const awards = element('ul', 'park-awards');
   awards.setAttribute('role', 'list');
   awards.hidden = true;
@@ -127,6 +177,7 @@ export function openParkWindow(ctx: UiContext): WindowController {
       .pane('rating')
       .append(
         rating.row,
+        ratingDiagnosis,
         ratingChart.root,
         element(
           'p',
@@ -141,11 +192,19 @@ export function openParkWindow(ctx: UiContext): WindowController {
         arrivals.value.row,
       );
     win.pane('guests').append(guestChart.root);
-    win.pane('price').append(element('p', 'ui-help', 'How guests pay'), modeRow, admissionBlock);
+    win
+      .pane('price')
+      .append(
+        element('p', 'ui-help', 'How guests pay'),
+        modeRow,
+        modeHint,
+        admissionBlock,
+        managePricesBtn,
+      );
     win
       .pane('stats')
       .append(stats.date.row, stats.tick.row, stats.rides.row, stats.staff.row, stats.litter.row);
-    win.pane('objective').append(objective);
+    win.pane('objective').append(objectiveCard);
     win.pane('awards').append(noAwards, awards);
   }
   return {
@@ -155,14 +214,22 @@ export function openParkWindow(ctx: UiContext): WindowController {
       setText(entrance.guests.value, String(guests));
       setText(entrance.rides.value, String(snapshot.park.rides));
       setText(entrance.value.value, formatMoney(snapshot.economy.parkValue));
+      const parkRatingValue = snapshot.scenario.parkRating;
       rating.set(
-        snapshot.scenario.parkRating / MAX_PARK_RATING,
-        String(snapshot.scenario.parkRating),
+        parkRatingValue / MAX_PARK_RATING,
+        String(parkRatingValue),
+        parkRatingValue >= 700 ? 'good' : parkRatingValue >= 450 ? 'warn' : 'bad',
       );
+      const advice = parkRatingValue < 750 ? ratingAdvice(snapshot.economy.ratingFactors) : '';
+      ratingDiagnosis.hidden = advice === '';
+      setText(ratingDiagnosis, advice);
       zooFactor.hidden = snapshot.economy.ratingFactors.length < ratingFactors.length;
       snapshot.economy.ratingFactors.forEach((value, i) => {
         const text = i === 0 ? String(value) : value > 0 ? `+${value}` : String(value);
         setText(ratingFactors[i].value, text);
+        if (i > 0) {
+          ratingFactors[i].value.dataset.sign = value > 0 ? 'pos' : value < 0 ? 'neg' : 'zero';
+        }
       });
       setText(
         arrivals.chance.value,
@@ -174,7 +241,9 @@ export function openParkWindow(ctx: UiContext): WindowController {
       if (win.activeTab === 'rating') ratingChart.update(historyMonths(snapshot, guests));
       for (const [mode, b] of modeButtons)
         b.setAttribute('aria-pressed', String(snapshot.economy.priceMode === mode));
+      setText(modeHint, MODE_DESCRIPTIONS[snapshot.economy.priceMode] ?? '');
       admissionBlock.hidden = snapshot.economy.priceMode !== PriceMode.Admission;
+      managePricesBtn.hidden = snapshot.economy.priceMode !== PriceMode.PerRide;
       admission.show(snapshot.economy.admissionPrice);
       setText(stats.tick.value, String(snapshot.tick));
       setText(stats.date.value, formatParkDate(snapshot.tick));
@@ -184,6 +253,24 @@ export function openParkWindow(ctx: UiContext): WindowController {
       const lines = objectiveLines(snapshot.scenario, snapshot.park.loan, snapshot.tick);
       const rules = restrictionLines(snapshot.scenario.restrictions);
       const parkName = ctx.actions.parkName?.();
+      const objState = !snapshot.scenario.objective
+        ? 'sandbox'
+        : snapshot.scenario.status === ScenarioStatus.Won
+          ? 'won'
+          : snapshot.scenario.status === ScenarioStatus.Lost
+            ? 'lost'
+            : 'active';
+      objectiveBadge.dataset.state = objState;
+      setText(
+        objectiveBadge,
+        objState === 'won'
+          ? 'Objective met'
+          : objState === 'lost'
+            ? 'Objective missed'
+            : objState === 'sandbox'
+              ? 'Sandbox'
+              : 'In progress',
+      );
       setText(
         objective,
         [

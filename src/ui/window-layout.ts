@@ -157,3 +157,14 @@ export function clampPosition(x: number, y: number, size: Size, area: DesktopAre
     y: Math.min(maxY, Math.max(area.top, y)),
   };
 }
+
+/** Keeps a window's full width inside the desktop viewport when restoring or resizing. */
+export function clampFullyInView(x: number, y: number, size: Size, area: DesktopArea): Point {
+  const margin = 8;
+  const maxX = Math.max(margin, area.width - size.width - margin);
+  const maxY = Math.max(area.top, area.height - area.bottom - size.height - 4);
+  return {
+    x: Math.min(maxX, Math.max(margin, x)),
+    y: Math.min(maxY, Math.max(area.top, y)),
+  };
+}

@@ -10,6 +10,8 @@ import {
   guestDetailsText,
   guestSummaries,
   orderedHistory,
+  thoughtAdvice,
+  thoughtTone,
   voucherText,
 } from './guest-window';
 
@@ -193,5 +195,18 @@ describe('energy bar', () => {
     expect(energyFraction(128)).toBe(1);
     expect(energyFraction(255)).toBe(1);
     expect(energyFraction(0)).toBe(0);
+  });
+});
+
+describe('guest thought tones and actionable cues', () => {
+  it('distinguishes complaints from positive thoughts and offers remedies', () => {
+    expect(thoughtTone(1)).toBe('negative');
+    expect(thoughtTone(16)).toBe('negative');
+    expect(thoughtTone(6)).toBe('positive');
+    expect(thoughtTone(11)).toBe('positive');
+    expect(thoughtTone(0)).toBe('neutral');
+    expect(thoughtAdvice(1)?.windowId).toBe('ride-select');
+    expect(thoughtAdvice(16)?.windowId).toBe('staff');
+    expect(thoughtAdvice(6)).toBeNull();
   });
 });

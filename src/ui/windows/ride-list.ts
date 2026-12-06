@@ -122,7 +122,9 @@ function makeAttractionRow(ctx: UiContext, id: number, onStatus: (id: number) =>
               ? 'broken'
               : 'closed';
       status.dataset.state = stateKey;
+      row.dataset.state = stateKey;
       setText(profit, formatMoney(data.profit));
+      profit.dataset.sign = data.profit > 0 ? 'pos' : data.profit < 0 ? 'neg' : 'zero';
       setText(popularity, String(data.popularity));
       setText(excitement, data.excitement === null ? '—' : (data.excitement / 100).toFixed(2));
       setText(queue, String(data.queue));
@@ -151,6 +153,7 @@ function attractionTable(
   table.setAttribute('aria-label', tab.label);
   const headers = table.createTHead().insertRow();
   const body = table.createTBody();
+  const summary = element('p', 'ui-help ride-list-summary');
   const feedback = element('p', 'ui-help ride-list-feedback');
   feedback.setAttribute('role', 'status');
   const empty = element(
@@ -188,6 +191,26 @@ function attractionTable(
     }
     scroll.hidden = records.length === 0;
     empty.hidden = records.length > 0;
+    summary.hidden = records.length === 0;
+    if (records.length > 0) {
+      let openCount = 0;
+      let testingCount = 0;
+      let brokenCount = 0;
+      let closedCount = 0;
+      for (const r of records) {
+        if (r.status === RideState.Open) openCount++;
+        else if (r.status === RideState.Testing) testingCount++;
+        else if (r.status === RideState.Broken) brokenCount++;
+        else closedCount++;
+      }
+      const parts = [`${records.length} total`];
+      if (openCount > 0) parts.push(`${openCount} open`);
+      if (testingCount > 0) parts.push(`${testingCount} testing`);
+      if (closedCount > 0) parts.push(`${closedCount} closed`);
+      if (brokenCount > 0) parts.push(`${brokenCount} broken`);
+      setText(summary, parts.join(' · '));
+      summary.dataset.alert = brokenCount > 0 ? 'true' : 'false';
+    }
   }
 
   for (const column of COLUMNS) {
@@ -223,7 +246,7 @@ function attractionTable(
   scroll.append(table);
   scroll.hidden = true;
   return {
-    nodes: [feedback, scroll, empty],
+    nodes: [summary, feedback, scroll, empty],
     feedback,
     update(next: Attraction[]): void {
       records = next;

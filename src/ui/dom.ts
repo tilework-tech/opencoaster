@@ -80,10 +80,12 @@ export function statRow(label: string, value = ''): { row: HTMLElement; value: H
   return { row, value: valueNode };
 }
 
+export type GaugeTone = 'good' | 'warn' | 'bad' | 'neutral';
+
 /** A horizontal gauge; `set` takes a 0..1 fraction. */
 export function gauge(label: string): {
   row: HTMLElement;
-  set(fraction: number, text?: string): void;
+  set(fraction: number, text?: string, tone?: GaugeTone): void;
 } {
   const row = element('div', 'gauge-row');
   const fill = element('div', 'gauge-fill');
@@ -93,10 +95,12 @@ export function gauge(label: string): {
   row.append(element('span', 'stat-label', label), track, text);
   return {
     row,
-    set(fraction, caption = '') {
+    set(fraction, caption = '', tone) {
       const clamped = Math.max(0, Math.min(1, fraction));
       fill.style.width = `${(clamped * 100).toFixed(1)}%`;
       setText(text, caption);
+      if (tone) row.dataset.tone = tone;
+      else delete row.dataset.tone;
     },
   };
 }

@@ -4,7 +4,7 @@ import type { SaveSlotMeta } from '../save/slot-store';
 import { gameDate } from '../sim/economy/calendar';
 import { scenarioDisplayName } from '../sim/scenario/catalog';
 import type { ScenarioCategory, ScenarioDef } from '../sim/scenario/scenario';
-import { button, element, fileChooser, setText } from './dom';
+import { button, element, fileChooser, iconButton, setText } from './dom';
 import { formatCents } from './hud';
 import { objectiveText } from './title-screen';
 import './multiplayer-modal.css';
@@ -109,7 +109,17 @@ export class MultiplayerModal {
     this.dialog.setAttribute('aria-labelledby', title.id);
     this.status.setAttribute('role', 'status');
     this.players.setAttribute('aria-label', 'Players');
-    header.append(title, this.headerBadge);
+    const headerTools = element('div', 'mp-header-tools');
+    const headerClose = iconButton(
+      'close',
+      'Close Multiplayer',
+      () => this.close(),
+      'ui-titlebtn mp-header-close',
+      undefined,
+      16,
+    );
+    headerTools.append(this.headerBadge, headerClose);
+    header.append(title, headerTools);
 
     // Park-to-host selector (shown when hosting from Title Screen with no park running)
     const parkLabel = element('label', 'mp-join-label', 'Park to host');
@@ -176,7 +186,7 @@ export class MultiplayerModal {
       'Copy Code',
       () => {
         const code = this.room.roomCode;
-        if (code) void this.copyText(code, 'Room code copied.');
+        if (code) void this.copyText(code, 'Room code copied.', this.copyCodeButton, 'Copy Code');
       },
       'ui-button mp-primary',
     );
@@ -184,7 +194,8 @@ export class MultiplayerModal {
       'Copy Join Link',
       () => {
         const link = this.room.joinLink;
-        if (link) void this.copyText(link, 'Join link copied.');
+        if (link)
+          void this.copyText(link, 'Join link copied.', this.copyLinkButton, 'Copy Join Link');
       },
       'ui-button',
     );
@@ -449,12 +460,16 @@ export class MultiplayerModal {
             ? 'warn'
             : 'idle';
 
+    if (role === 'host' && !roomCode) {
+      this.copyCodeButton.disabled = true;
+      this.copyLinkButton.disabled = true;
+    }
     // Host room code & relay readiness
     if (role === 'host' && roomCode) {
       setText(this.roomCodeDisplay, roomCode);
       this.roomCodeDisplay.dataset.roomCode = roomCode;
       this.copyCodeButton.disabled = false;
-      this.copyLinkButton.disabled = false;
+      this.copyLinkButton.disabled = !this.room.joinLink;
       const relays = signalingStatus;
       if (!relays) {
         setText(this.relayStatus, 'Connecting...');
@@ -686,10 +701,21 @@ export class MultiplayerModal {
       });
   }
 
-  private async copyText(text: string, successMessage: string): Promise<void> {
+  private async copyText(
+    text: string,
+    successMessage: string,
+    feedbackButton?: HTMLButtonElement,
+    restoreLabel?: string,
+  ): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
       this.notify(successMessage);
+      if (feedbackButton && restoreLabel) {
+        setText(feedbackButton, 'Copied!');
+        window.setTimeout(() => {
+          if (feedbackButton.textContent === 'Copied!') setText(feedbackButton, restoreLabel);
+        }, 1800);
+      }
     } catch {
       this.notify(`Copy manually: ${text}`);
     }

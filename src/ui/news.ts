@@ -1,14 +1,16 @@
+import { TILE_UNITS } from '../sim/core/constants';
 import { zooResearchName } from '../sim/research/zoo-research';
 import { sceneryResearchName } from '../sim/research/scenery-research';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
 import { RideState } from '../sim/rides/ride-store';
 import { ScenarioStatus } from '../sim/scenario/scenario';
-import { RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
+import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
 import type { MessageCategory } from './messages';
 
 export interface NewsTarget {
   rideId?: number;
+  animalId?: number;
   x: number;
   y: number;
 }
@@ -61,19 +63,19 @@ export class NewsTracker {
       }
     }
 
+    const rideCoords = new Map<number, { x: number; y: number }>();
     const seen = new Map<number, number>();
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
       const id = snapshot.rideInfo[o + RideInfo.Id];
       const state = snapshot.rideInfo[o + RideInfo.State];
+      const x = snapshot.rideInfo[o + RideInfo.RideX];
+      const y = snapshot.rideInfo[o + RideInfo.RideY];
+      rideCoords.set(id, { x, y });
       seen.set(id, state);
       if (!this.primed) continue;
       const name = `${RIDE_CATALOG[snapshot.rideInfo[o + RideInfo.Type] as keyof typeof RIDE_CATALOG]?.name ?? 'Ride'} ${id + 1}`;
-      const target = {
-        rideId: id,
-        x: snapshot.rideInfo[o + RideInfo.RideX],
-        y: snapshot.rideInfo[o + RideInfo.RideY],
-      };
+      const target = { rideId: id, x, y };
       const before = this.rides.get(id);
       if (before === undefined) say('ride', `${name} has been built`, target);
       else if (before !== RideState.Broken && state === RideState.Broken && !crashedRideIds.has(id))
@@ -129,18 +131,45 @@ export class NewsTracker {
     this.weather = snapshot.weather.kind;
 
     const lostWarning = snapshot.economy.lostGuests >= LOST_GUESTS_WARNING;
-    if (this.primed && lostWarning && !this.lostWarning)
+    if (this.primed && lostWarning && !this.lostWarning) {
+      const target =
+        snapshot.park.entranceX >= 0 && snapshot.park.entranceY >= 0
+          ? { x: snapshot.park.entranceX, y: snapshot.park.entranceY }
+          : undefined;
       say(
         'park',
         "Guests can't find their way around. Connect the entrance to the rides with footpath.",
+        target,
       );
+    }
     this.lostWarning = lostWarning;
+
+    const animalCoords = new Map<number, { x: number; y: number }>();
+    for (let i = 0; i < snapshot.animals.count; i++) {
+      const id = snapshot.animalIds[i];
+      if (id === undefined) continue;
+      const o = i * SNAPSHOT_STRIDE;
+      animalCoords.set(id, {
+        x: Math.floor((snapshot.animals.data[o] ?? 0) / TILE_UNITS),
+        y: Math.floor((snapshot.animals.data[o + 1] ?? 0) / TILE_UNITS),
+      });
+    }
 
     const awardKeys = new Set<string>();
     for (const award of snapshot.parkNews) {
       const key = `${award.tick}:${award.awardId}:${award.text}`;
       awardKeys.add(key);
       if (this.primed && !this.awardKeys.has(key)) {
+        let target: NewsTarget | undefined;
+        if (award.awardId >= 20_000) {
+          const rideId = award.awardId - 20_000;
+          const pos = rideCoords.get(rideId);
+          if (pos) target = { rideId, x: pos.x, y: pos.y };
+        } else if (award.awardId < 0) {
+          const animalId = Math.floor((-award.awardId - 1) / 8);
+          const pos = animalCoords.get(animalId);
+          if (pos) target = { animalId, x: pos.x, y: pos.y };
+        }
         const category: MessageCategory =
           award.awardId >= 20_000
             ? 'ride'
@@ -149,7 +178,7 @@ export class NewsTracker {
               : award.awardId < 0
                 ? 'park'
                 : 'award';
-        say(category, award.text);
+        say(category, award.text, target);
       }
     }
     this.awardKeys = awardKeys;

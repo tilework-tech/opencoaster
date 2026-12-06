@@ -230,7 +230,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     (snapshot) => rideViewportTargets(snapshot, rideId),
     true,
   );
-  const colourControls = element('div');
+  const colourControls = element('div', 'ride-colour-controls');
   const colourSelect = (label: string, part: 'track' | 'vehicle') => {
     const control = element('select', 'ride-mode-select');
     control.setAttribute('aria-label', label);
@@ -239,9 +239,24 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       option.value = String(index);
       control.append(option);
     }
+    const swatch = element('span', 'ride-colour-swatch');
+    swatch.setAttribute('aria-hidden', 'true');
+    const applySwatch = (index: number): void => {
+      const rgb = RIDE_COLOURS[index]?.rgb ?? 0;
+      if (rgb === 0) {
+        swatch.dataset.original = 'true';
+        swatch.style.removeProperty('--swatch');
+      } else {
+        delete swatch.dataset.original;
+        swatch.style.setProperty('--swatch', `#${rgb.toString(16).padStart(6, '0')}`);
+      }
+    };
+    applySwatch(0);
+    const picker = element('span', 'ride-colour-picker');
+    picker.append(swatch, control);
     const row = element('label', 'stat-row');
     const caption = element('span', 'stat-label', label);
-    row.append(caption, control);
+    row.append(caption, picker);
     const wrapper = element('div');
     wrapper.append(row);
     colourControls.append(wrapper);
@@ -249,6 +264,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     control.addEventListener('change', () => {
       const value = Number(control.value);
       pending = { value, at: performance.now() };
+      applySwatch(value);
       ctx.actions.command(
         part === 'track'
           ? { type: 'setRideColours', rideId, track: value }
@@ -268,25 +284,37 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       ) {
         pending = null;
         if (control.value !== String(applied)) control.value = String(applied);
+        applySwatch(applied);
       }
     };
   };
   const showTrackColour = colourSelect('Track colour', 'track');
   const showVehicleColour = colourSelect('Vehicle colour', 'vehicle');
   const limit = { natural: 0, current: 0 };
-  const limitValue = element('span', 'stat-value', '');
+  const limitValue = element('span', 'stat-value ride-limit-value', '');
   const setLimit = (value: number): void => ctx.actions.setRideQueueLimit(rideId, value);
-  const limitRow = element('div', 'stat-row ride-queue-limit');
-  limitRow.append(
-    element('span', 'stat-label', 'Queue limit'),
-    iconButton('minus', 'Shorten queue limit', () =>
-      setLimit(Math.max(1, (limit.current > 0 ? limit.current : limit.natural) - 1)),
+  const limitControls = element('span', 'stepper-group');
+  limitControls.append(
+    iconButton(
+      'minus',
+      'Shorten queue limit',
+      () => setLimit(Math.max(1, (limit.current > 0 ? limit.current : limit.natural) - 1)),
+      'ui-button icon-button stepper-btn',
+      undefined,
+      16,
     ),
     limitValue,
-    iconButton('plus', 'Lengthen queue limit', () =>
-      setLimit(limit.current > 0 ? limit.current + 1 : 0),
+    iconButton(
+      'plus',
+      'Lengthen queue limit',
+      () => setLimit(limit.current > 0 ? limit.current + 1 : 0),
+      'ui-button icon-button stepper-btn',
+      undefined,
+      16,
     ),
   );
+  const limitRow = element('div', 'stat-row ride-queue-limit');
+  limitRow.append(element('span', 'stat-label', 'Queue limit'), limitControls);
   const checklist = element('div', 'ride-checklist');
   let checklistSignature = '';
 
@@ -343,8 +371,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   modeSelect.addEventListener('change', () =>
     ctx.actions.setRideMode(rideId, Number(modeSelect.value)),
   );
-  const modeRow = element('div', 'button-row');
-  modeRow.append(element('span', 'ui-help', 'Mode'), modeSelect);
+  const modeRow = element('div', 'stat-row ride-mode-row');
+  modeRow.append(element('span', 'stat-label', 'Mode'), modeSelect);
   const modeReason = element('p', 'ui-help ride-mode-reason');
   const lapsSelect = element('select', 'ride-mode-select');
   lapsSelect.setAttribute('aria-label', 'Race laps');
@@ -374,9 +402,19 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     },
     'ui-button',
   );
-  const trainsRow = element('div', 'button-row');
-  trainsRow.append(trainsInput, carsInput, setTrains);
+  const trainsLabel = element('label', 'train-count-field');
+  trainsLabel.append(element('span', undefined, 'Trains'), trainsInput);
+  const carsLabel = element('label', 'train-count-field');
+  carsLabel.append(element('span', undefined, 'Cars'), carsInput);
+  const trainsRow = element('div', 'button-row train-layout-row');
+  trainsRow.append(trainsLabel, carsLabel, setTrains);
   const trainsReason = element('p', 'ui-help train-layout-reason');
+  const trainsSection = element('div', 'train-layout-section');
+  trainsSection.append(
+    element('p', 'ui-help', 'Trains and cars per train (0 for automatic)'),
+    trainsRow,
+    trainsReason,
+  );
   const stationSync = element('input');
   stationSync.type = 'checkbox';
   stationSync.addEventListener('change', () =>
@@ -453,7 +491,12 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     sales: ReturnType<typeof statRow>;
     profit: ReturnType<typeof statRow>;
   }> = [];
-  const income = { total: statRow('Total income'), perGuest: statRow('Income per guest') };
+  const income = {
+    total: statRow('Total income'),
+    profit: statRow('Operating profit'),
+    perGuest: statRow('Income per guest'),
+    recent: statRow('Recent guests (5 min)'),
+  };
   const customers = { served: statRow('Guests served'), waiting: statRow('Waiting in queue') };
   let towerHeight = DEFAULT_TOWER_HEIGHT;
   let pendingHeight: { value: number; at: number } | null = null;
@@ -524,9 +567,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       operating.load.row,
       operating.run.row,
       operating.unload.row,
-      element('p', 'ui-help', 'Trains and cars per train (0 for automatic)'),
-      trainsRow,
-      trainsReason,
+      trainsSection,
     );
     p('maintenance').append(
       reliability.row,
@@ -556,7 +597,9 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       price.root,
       stallPanel,
       income.total.row,
+      income.profit.row,
       income.perGuest.row,
+      income.recent.row,
     );
     p('customers').append(customers.served.row, customers.waiting.row);
   }
@@ -651,17 +694,23 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       testLight.classList.toggle('is-active', state === RideState.Testing);
       openLight.classList.toggle('is-active', state === RideState.Open);
       testLight.hidden = serviceRide;
+      const ex = info[o + RideInfo.Excitement];
+      const inten = info[o + RideInfo.Intensity];
+      const nau = info[o + RideInfo.Nausea];
       excitement.set(
-        info[o + RideInfo.Excitement] / 1000,
-        tested ? (info[o + RideInfo.Excitement] / 100).toFixed(2) : 'not tested',
+        ex / 1000,
+        tested ? (ex / 100).toFixed(2) : 'not tested',
+        !tested ? 'neutral' : ex >= 350 ? 'good' : ex >= 180 ? 'warn' : 'bad',
       );
       intensity.set(
-        info[o + RideInfo.Intensity] / 1000,
-        tested ? (info[o + RideInfo.Intensity] / 100).toFixed(2) : 'not tested',
+        inten / 1000,
+        tested ? (inten / 100).toFixed(2) : 'not tested',
+        !tested ? 'neutral' : inten > 950 ? 'bad' : inten > 750 ? 'warn' : 'good',
       );
       nausea.set(
-        info[o + RideInfo.Nausea] / 1000,
-        tested ? (info[o + RideInfo.Nausea] / 100).toFixed(2) : 'not tested',
+        nau / 1000,
+        tested ? (nau / 100).toFixed(2) : 'not tested',
+        !tested ? 'neutral' : nau > 650 ? 'bad' : nau > 400 ? 'warn' : 'good',
       );
       const capacity = info[o + RideInfo.QueueCapacity];
       setText(
@@ -769,6 +818,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       saveDesignButton.hidden = !def?.usesTrack;
       designStatus.hidden = !def?.usesTrack;
       editFromPiece.hidden = !def?.usesTrack || ctx.clickedTrackPiece(rideId) === undefined;
+      trainsSection.hidden = !def?.usesTrack;
       trainsRow.hidden = !def?.usesTrack;
       partButtons.hidden = serviceRide;
       const entrancePlaced = (flags & RideFlag.EntrancePlaced) !== 0;
@@ -863,6 +913,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       carsInput.max = String(maxCars);
       trainsInput.disabled = layoutLocked;
       carsInput.disabled = layoutLocked;
+      carsLabel.hidden = isGoKarts;
       carsInput.hidden = isGoKarts;
       const trainsValue = Number(trainsInput.value);
       const carsValue = isGoKarts ? 0 : Number(carsInput.value);
@@ -900,7 +951,11 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       callMechanicRow.hidden = (def?.breakdowns.length ?? 0) === 0;
       callMechanic.disabled = state === RideState.Testing;
       const reliabilityPercent = info[o + RideInfo.Reliability];
-      reliability.set(reliabilityPercent / 100, `${reliabilityPercent}%`);
+      reliability.set(
+        reliabilityPercent / 100,
+        `${reliabilityPercent}%`,
+        reliabilityPercent >= 70 ? 'good' : reliabilityPercent >= 40 ? 'warn' : 'bad',
+      );
       setText(maintenance.downtime.value, `${info[o + RideInfo.Downtime]}%`);
       const intervalValue = String(info[o + RideInfo.InspectionMinutes]);
       if (pendingInterval && pendingInterval.value === intervalValue) pendingInterval = null;
@@ -1010,8 +1065,12 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       });
       const served = info[o + RideInfo.GuestsServed];
       const total = info[o + RideInfo.IncomeCents];
+      const profitCents = info[o + RideInfo.OperatingProfitCents];
       setText(income.total.value, formatMoney(total));
+      setText(income.profit.value, formatMoney(profitCents));
+      income.profit.value.dataset.sign = profitCents > 0 ? 'pos' : profitCents < 0 ? 'neg' : 'zero';
       setText(income.perGuest.value, served > 0 ? formatMoney(Math.round(total / served)) : '-');
+      setText(income.recent.value, String(info[o + RideInfo.RecentCustomers]));
       setText(customers.served.value, String(served));
       setText(customers.waiting.value, String(info[o + RideInfo.QueueLength]));
     },

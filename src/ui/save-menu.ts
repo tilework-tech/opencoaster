@@ -1,5 +1,6 @@
 import type { SaveSlotMeta, SlotStore } from '../save/slot-store';
-import { button, element, fileChooser } from './dom';
+import { scenarioDisplayName } from '../sim/scenario/catalog';
+import { button, element, fileChooser, iconButton } from './dom';
 import { slotRow } from './slot-list';
 
 export interface SaveMenuActions {
@@ -43,8 +44,23 @@ export class SaveMenu {
     private readonly store: SlotStore,
     private readonly actions: SaveMenuActions,
   ) {
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Game menu');
     this.root.hidden = true;
+    this.root.addEventListener('click', (event) => {
+      if (event.target === this.root) this.close();
+    });
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (!this.isOpen || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+      },
+      true,
+    );
     this.root.append(this.panel, this.chooser);
     parent.append(this.root);
   }
@@ -75,12 +91,28 @@ export class SaveMenu {
     nameInput.type = 'text';
     nameInput.value = this.context.defaultSlotName;
     nameInput.setAttribute('aria-label', 'Save name');
+    const triggerSaveNew = (): void => {
+      void this.run(
+        () =>
+          this.actions.save(
+            newSaveSlotId(),
+            nameInput.value.trim() || this.context.defaultSlotName,
+          ),
+        'Game saved.',
+      );
+    };
+    nameInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        triggerSaveNew();
+      }
+    });
     const list = element('div', 'slot-list');
     list.append(
       ...(saves.length === 0
         ? [element('p', 'slot-empty', 'No saved games yet.')]
         : saves.map((slot) =>
-            slotRow(slot, this.context.scenarioName, {
+            slotRow(slot, scenarioDisplayName(slot.scenarioId), {
               load: (s) => void this.run(() => this.actions.load(s), 'Game loaded.'),
               overwrite: (s) => void this.run(() => this.actions.save(s.id, s.name), 'Game saved.'),
               remove: (s) => void this.run(() => this.actions.remove(s), 'Save deleted.'),
@@ -90,18 +122,7 @@ export class SaveMenu {
     const saveNew = element('div', 'save-new');
     saveNew.append(
       nameInput,
-      button(
-        'Save to new slot',
-        () =>
-          void this.run(
-            () =>
-              this.actions.save(
-                newSaveSlotId(),
-                nameInput.value.trim() || this.context.defaultSlotName,
-              ),
-            'Game saved.',
-          ),
-      ),
+      button('Save to new slot', triggerSaveNew, 'menu-button save-primary'),
     );
     const files = element('div', 'save-files');
     files.append(
@@ -121,8 +142,18 @@ export class SaveMenu {
       button('Back to title', () => this.actions.backToTitle(), 'menu-button secondary'),
       button('Close', () => this.close(), 'menu-button secondary'),
     );
-    this.panel.replaceChildren(
-      element('div', 'save-header', 'Game menu'),
+    const header = element('div', 'save-header');
+    const closeHeader = iconButton(
+      'close',
+      'Close Game menu',
+      () => this.close(),
+      'ui-titlebtn save-header-close',
+      undefined,
+      16,
+    );
+    header.append(element('span', 'save-header-title', 'Game menu'), closeHeader);
+    const body = element('div', 'save-body');
+    body.append(
       element('h3', 'save-section', 'Save'),
       saveNew,
       list,
@@ -130,6 +161,7 @@ export class SaveMenu {
       files,
       this.message,
     );
+    this.panel.replaceChildren(header, body);
   }
 
   /** Runs a menu action, reports its outcome, and refreshes the listing. */

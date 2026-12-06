@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RideInfo, RIDE_INFO_STRIDE, createSnapshot } from '../worker/snapshot';
+import { RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE, createSnapshot } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
 import { RideState } from '../sim/rides/ride-store';
 import { RideType } from '../sim/rides/ride-types';
@@ -131,6 +131,31 @@ describe('news tracker', () => {
     expect(items[1]).toMatchObject({
       category: 'ride',
       text: '4 guests have died in an accident on Steel Looping Coaster 2!',
+      target: { rideId: 1, x: 3, y: 4 },
+    });
+  });
+
+  it('attaches live animal coordinates to animal parkNews items so clicking jumps to the animal', () => {
+    const news = new NewsTracker();
+    const base = createSnapshot({ guests: 0, staff: 0, animals: 2, vehicles: 0, litter: 0 });
+    base.tick = 1;
+    news.observe(base);
+    const next = createSnapshot({ guests: 0, staff: 0, animals: 2, vehicles: 0, litter: 0 });
+    next.tick = 2;
+    next.animals.count = 1;
+    next.animalIds[0] = 3;
+    next.animals.data[0 * SNAPSHOT_STRIDE] = 14 * 256 + 128;
+    next.animals.data[0 * SNAPSHOT_STRIDE + 1] = 22 * 256 + 128;
+    // Negative awardId = -(1 + animalId * 8 + kind) -> -(1 + 3 * 8 + 1) = -26 (Escape)
+    next.parkNews = [
+      { tick: 2, awardId: -26, text: 'African Lion 3 has escaped!', positive: false },
+    ];
+    const items = news.observe(next);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      category: 'park',
+      text: 'African Lion 3 has escaped!',
+      target: { animalId: 3, x: 14, y: 22 },
     });
   });
 });

@@ -50,6 +50,7 @@ export function openStaffWindow(ctx: UiContext): WindowController {
   const keeperTab = String(StaffKind.Zookeeper);
   win.setTabVisible(keeperTab, false);
   const summary = element('p', 'ui-help staff-summary');
+  const alternateButtons: HTMLButtonElement[] = [];
   if (created) {
     const actions: StaffRosterActions = {
       open: (staffId) => ctx.openWorker(staffId),
@@ -74,15 +75,16 @@ export function openStaffWindow(ctx: UiContext): WindowController {
       const alternate = button(
         'Remove tiles',
         () => {
-          const on = alternate.getAttribute('aria-pressed') !== 'true';
-          alternate.setAttribute('aria-pressed', String(on));
+          const on = !ctx.alternate();
           ctx.actions.setAlternate(on);
+          for (const b of alternateButtons) b.setAttribute('aria-pressed', String(on));
         },
         'ui-button build-action',
       );
       alternate.prepend(icon('patrol', 16));
       alternate.setAttribute('aria-pressed', String(ctx.alternate()));
       alternate.title = 'While editing a patrol area, click tiles to remove them';
+      alternateButtons.push(alternate);
       row.append(alternate);
       pane.append(row, element('p', 'build-guide staff-role-hint', STAFF_HELP[kind]));
     });
@@ -91,8 +93,21 @@ export function openStaffWindow(ctx: UiContext): WindowController {
   return {
     update(snapshot: Snapshot | null) {
       win.setTabVisible(keeperTab, snapshot?.scenario.zooEnabled === true);
-      setText(summary, `Staff employed  ${snapshot?.staff.count ?? 0}`);
+      const count = snapshot?.staff.count ?? 0;
       entries = rosterEntries(snapshot);
+      if (count === 0) {
+        setText(summary, 'Staff employed  0 · Select a role tab to hire');
+      } else {
+        const counts = new Map<number, number>();
+        for (const entry of entries) counts.set(entry.kind, (counts.get(entry.kind) ?? 0) + 1);
+        const breakdown = [...counts.entries()]
+          .sort(([a], [b]) => a - b)
+          .map(([kind, n]) => `${n} ${n === 1 ? STAFF_KIND_NAMES[kind] : PLURALS[kind]}`)
+          .join(' · ');
+        setText(summary, `Staff employed  ${count} (${breakdown})`);
+      }
+      const alt = String(ctx.alternate());
+      for (const b of alternateButtons) b.setAttribute('aria-pressed', alt);
       showRoster(win.activeTab);
     },
   };

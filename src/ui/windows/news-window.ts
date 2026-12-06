@@ -1,4 +1,4 @@
-import { element } from '../dom';
+import { element, setText } from '../dom';
 import { formatDate } from '../format';
 import { icon } from '../icons';
 import type { NewsItem } from '../news';
@@ -18,21 +18,25 @@ export function openNewsWindow(ctx: UiContext, actions: NewsWindowActions): Wind
     id: 'news',
     title: 'Recent messages',
     kind: 'park',
-    width: 340,
+    width: 356,
   });
-  const clear = element('button', 'ui-button', 'Clear all');
+  const count = element('span', 'ui-help news-count', '0 messages');
+  const clear = element('button', 'ui-button news-clear', 'Clear all');
   clear.type = 'button';
   clear.addEventListener('click', actions.clearAll);
-  const list = element('ul', 'ride-list');
+  const headerBar = element('div', 'news-header-bar');
+  headerBar.append(count, clear);
+  const list = element('ul', 'ride-list news-list');
   list.setAttribute('aria-label', 'Recent messages');
-  win.pane().append(clear, list);
+  win.pane().append(headerBar, list);
   let shown = '';
   return {
     update() {
       const items = actions.history();
-      const key = `${items.length}:${items[0]?.id ?? 0}`;
-      if (key === shown) return;
+      const key = items.map((item) => item.id).join(',');
+      if (key === shown && list.children.length > 0) return;
       shown = key;
+      setText(count, `${items.length} ${items.length === 1 ? 'message' : 'messages'}`);
       clear.disabled = items.length === 0;
       if (items.length === 0) {
         list.replaceChildren(element('li', 'ui-help', 'No messages yet.'));
@@ -41,13 +45,25 @@ export function openNewsWindow(ctx: UiContext, actions: NewsWindowActions): Wind
       list.replaceChildren(
         ...items.map((item) => {
           const row = element('li', 'message-row');
-          const b = element('button', 'list-row');
+          row.dataset.category = item.category;
+          const b = element('button', 'list-row news-item-btn');
           b.type = 'button';
-          b.append(
+          const main = element('span', 'news-item-body');
+          main.append(
             element('span', 'list-name', item.text),
             element('span', 'list-meta', formatDate(item.tick)),
           );
-          b.disabled = !item.target;
+          b.append(main);
+          if (item.target) {
+            const pin = element('span', 'news-item-pin');
+            pin.setAttribute('aria-hidden', 'true');
+            pin.append(icon('locate', 16));
+            b.append(pin);
+            b.title = 'Jump to location';
+          } else {
+            b.disabled = true;
+            b.dataset.infoOnly = 'true';
+          }
           b.addEventListener('click', () => actions.follow(item));
           const dismiss = element('button', 'message-dismiss');
           dismiss.type = 'button';

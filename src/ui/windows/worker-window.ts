@@ -9,7 +9,7 @@ import { formatMoney } from '../format';
 import { gameDate } from '../../sim/economy/calendar';
 import type { TabSpec } from '../window-manager';
 import type { UiContext, WindowController } from '../ui-types';
-import { STAFF_KIND_NAMES } from '../staff-roster';
+import { STAFF_KIND_NAMES, staffTaskLabel } from '../staff-roster';
 import { zooView } from '../zoo-data';
 
 export interface WorkerDetails {
@@ -132,6 +132,7 @@ export function openWorkerWindow(
   let activityLabels = '';
   let activityValues: HTMLElement[] = [];
   const role = statRow('Role');
+  const task = statRow('Current task');
   const location = statRow('Location');
   const employed = statRow('Employed');
   const activity = element('div', 'worker-activity');
@@ -143,7 +144,7 @@ export function openWorkerWindow(
     'This worker follows only the tiles in this patrol area.',
   );
   const assignments = element('fieldset', 'worker-task-orders');
-  const assignmentRows = element('div');
+  const assignmentRows = element('div', 'worker-orders-grid');
   const assignmentHint = element('p', 'ui-help');
   assignments.append(
     element('legend', 'stat-label', 'Exhibit assignments'),
@@ -154,6 +155,8 @@ export function openWorkerWindow(
     number,
     { row: HTMLLabelElement; checkbox: HTMLInputElement; label: HTMLElement }
   >();
+  let patrolButton: HTMLButtonElement | undefined;
+  let removePatrolButton: HTMLButtonElement | undefined;
   if (created) {
     const view = win.pane('view');
     const locate = iconButton(
@@ -207,13 +210,14 @@ export function openWorkerWindow(
       name,
       actionBar,
       role.row,
+      task.row,
       location.row,
     );
 
     const orders = win.pane('orders');
     const taskOrders = element('fieldset', 'worker-task-orders');
     const taskHint = element('p', 'ui-help', 'Choose the tasks this worker should perform.');
-    const patrol = button(
+    const patrol = (patrolButton = button(
       'Edit patrol area',
       () => {
         if (!currentWorker) return;
@@ -221,10 +225,27 @@ export function openWorkerWindow(
         ctx.chooseTool('patrol');
       },
       'ui-button build-action',
-    );
+    ));
     patrol.prepend(icon('patrol', 16));
     patrol.setAttribute('aria-label', 'Edit this worker patrol area');
-    orders.append(taskOrders, taskHint, assignments, patrol, patrolHint);
+    const removeTiles = (removePatrolButton = button(
+      'Remove tiles',
+      () => {
+        if (!currentWorker) return;
+        const on = !ctx.alternate();
+        ctx.actions.setPatrolStaff(staffId);
+        if (ctx.currentTool() !== 'patrol') ctx.chooseTool('patrol');
+        ctx.actions.setAlternate(on);
+        removeTiles.setAttribute('aria-pressed', String(on));
+      },
+      'ui-button build-action',
+    ));
+    removeTiles.prepend(icon('demolish', 16));
+    removeTiles.setAttribute('aria-pressed', String(ctx.alternate()));
+    removeTiles.title = 'Click patrol tiles on the map to erase them';
+    const patrolActions = element('div', 'button-row worker-patrol-actions');
+    patrolActions.append(patrol, removeTiles);
+    orders.append(taskOrders, taskHint, assignments, patrolActions, patrolHint);
 
     const statistics = win.pane('statistics');
     statistics.append(wage.row, employed.row, activity);
@@ -268,6 +289,21 @@ export function openWorkerWindow(
         }
       }
       const orders = staffSlot >= 0 ? (snapshot?.staffOrders[staffSlot] ?? 0) : 0;
+      setText(
+        task.value,
+        staffSlot >= 0 && snapshot
+          ? staffTaskLabel(snapshot.staff.data[staffSlot * SNAPSHOT_STRIDE + 3]!)
+          : 'Unavailable',
+      );
+      if (patrolButton) {
+        patrolButton.setAttribute('aria-pressed', String(ctx.currentTool() === 'patrol'));
+      }
+      if (removePatrolButton) {
+        removePatrolButton.setAttribute(
+          'aria-pressed',
+          String(ctx.currentTool() === 'patrol' && ctx.alternate()),
+        );
+      }
       for (const checkbox of win
         .pane('orders')
         .querySelectorAll<HTMLInputElement>('input[data-order]')) {
@@ -352,7 +388,9 @@ export function openWorkerWindow(
           option.append(checkbox, element('span', undefined, label));
           return option;
         });
-        orderGroup.replaceChildren(taskLegend, ...controls);
+        const grid = element('div', 'worker-orders-grid');
+        grid.append(...controls);
+        orderGroup.replaceChildren(taskLegend, grid);
         for (const checkbox of orderGroup.querySelectorAll<HTMLInputElement>('input[data-order]')) {
           const order = checkbox.dataset.order as WorkerTaskOrder;
           checkbox.checked = (orders & ORDER_BITS[order]) !== 0;
