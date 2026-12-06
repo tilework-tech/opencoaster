@@ -312,13 +312,14 @@ it.each([
     expect(sceneryResearchAvailable(researchWorld.research, piece.id), piece.name).toBe(true);
 });
 
-it('gives each built-in scenario at least eight day-one themes and Sandbox all fifteen', () => {
+it('gives each built-in scenario at least eight day-one themes and Sandbox all sixteen', () => {
   for (const scenario of SCENARIOS) {
     const locked = new Set(scenario.inventions.map(({ itemId }) => itemId));
     expect(
       WORLD_THEMES.filter(({ researchItem }) => !locked.has(0x10000 + researchItem)).length,
       scenario.id,
     ).toBeGreaterThanOrEqual(8);
+    expect(locked.has(0x10000 + 2500), `${scenario.id}: Atlantis Day-1`).toBe(false);
   }
   const sandbox = new World({ seed: 9, width: 24, height: 24 });
   prepareSandbox(sandbox);
@@ -326,7 +327,7 @@ it('gives each built-in scenario at least eight day-one themes and Sandbox all f
     WORLD_THEMES.filter(({ researchItem }) =>
       sceneryResearchAvailable(sandbox.research, researchItem),
     ),
-  ).toHaveLength(15);
+  ).toHaveLength(16);
 });
 
 describe('v1 scenario roster', () => {

@@ -24,6 +24,7 @@ import { AVIATION_MODELS } from './aviation';
 import { WINTER_MODELS } from './winter';
 import { WONDERLAND_MODELS } from './wonderland';
 import { OCEAN_MODELS } from './ocean';
+import { ATLANTIS_MODELS } from './atlantis';
 
 const flagshipModels: Readonly<Record<string, () => Mesh>> = {
   ...EGYPTIAN_MODELS,
@@ -41,6 +42,7 @@ const flagshipModels: Readonly<Record<string, () => Mesh>> = {
   ...WINTER_MODELS,
   ...WONDERLAND_MODELS,
   ...OCEAN_MODELS,
+  ...ATLANTIS_MODELS,
 };
 
 interface ThemeArt {

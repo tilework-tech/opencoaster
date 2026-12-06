@@ -10,6 +10,7 @@ import {
 import {
   HABITAT_BIOME_FILTERS,
   filterSceneryByBiome,
+  sceneryBrowseThemes,
   sceneryInGroup,
   sceneryInHabitat,
   sceneryInHabitatPicker,
@@ -18,6 +19,9 @@ import {
   sceneryThumbnailKey,
   sceneryTooltip,
 } from './scenery-picker';
+import { World } from '../../sim/core/world';
+import { prepareSandbox } from '../../sim/scenario/sandbox';
+import { sceneryResearchAvailable } from '../../sim/research/scenery-research';
 
 describe('scenery picker', () => {
   it('offers every placeable catalog item exactly once across the groups and themes', () => {
@@ -142,6 +146,7 @@ describe('scenery picker', () => {
     ['winter-weir', 'Winter', 1900, 12],
     ['orchard-fair', 'Wonderland', 2200, 12],
     ['tideglass-reef', 'Ocean', 2300, 12],
+    ['atlantis', 'Atlantis', 2500, 12],
   ])('offers the complete %s expansion under the released theme', (id, label, first, count) => {
     expect(WORLD_THEMES.find((theme) => theme.id === id)).toEqual({
       id,
@@ -179,5 +184,24 @@ describe('scenery picker', () => {
     expect(sceneryRotates(SceneryItem.GardenStatue)).toBe(true);
     expect(sceneryRotates(SceneryItem.Boulder)).toBe(false);
     expect(sceneryRotates(SceneryItem.OakTree)).toBe(false);
+  });
+
+  it('places the Atlantis theme pill directly beside Ocean and makes all 12 items available on Day 1', () => {
+    const browse = sceneryBrowseThemes();
+    const oceanIdx = browse.findIndex(({ id }) => id === 'tideglass-reef');
+    const atlantisIdx = browse.findIndex(({ id }) => id === 'atlantis');
+    expect(oceanIdx).toBeGreaterThanOrEqual(0);
+    expect(atlantisIdx).toBe(oceanIdx + 1);
+    expect(browse[atlantisIdx]!.label).toBe('Atlantis');
+
+    const atlantisItems = sceneryInTheme('atlantis');
+    expect(atlantisItems.map(({ index }) => index)).toEqual(
+      Array.from({ length: 12 }, (_, i) => 2500 + i),
+    );
+    const sandbox = new World({ seed: 12, width: 16, height: 16 });
+    prepareSandbox(sandbox);
+    for (const { index } of atlantisItems) {
+      expect(sceneryResearchAvailable(sandbox.research, index)).toBe(true);
+    }
   });
 });

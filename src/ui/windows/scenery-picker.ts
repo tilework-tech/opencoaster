@@ -104,6 +104,26 @@ export function sceneryInHabitatPicker(biome = 0): SceneryEntry[] {
   return filterSceneryByBiome(entries, biome);
 }
 
+const FEATURED_THEMES = ['dune-archive', 'moonseed-station', 'copper-garden'] as const;
+const COMPANION_THEME_AFTER: Readonly<Record<string, string>> = {
+  atlantis: 'tideglass-reef',
+};
+
+/** Ordered list of world scenery themes shown in the picker, keeping companion themes adjacent. */
+export function sceneryBrowseThemes(): (typeof WORLD_THEMES)[number][] {
+  const featuredSet = new Set<string>(FEATURED_THEMES);
+  const sortedRest = WORLD_THEMES.filter(
+    ({ id }) => !featuredSet.has(id) && !(id in COMPANION_THEME_AFTER),
+  ).sort((a, b) => a.label.localeCompare(b.label));
+  return [
+    ...FEATURED_THEMES.map((id) => WORLD_THEMES.find((theme) => theme.id === id)!),
+    ...sortedRest.flatMap((theme) => [
+      theme,
+      ...WORLD_THEMES.filter(({ id }) => COMPANION_THEME_AFTER[id] === theme.id),
+    ]),
+  ];
+}
+
 /** Every piece in a named theme, in catalog order. */
 export function sceneryInTheme(theme: string): SceneryEntry[] {
   return SCENERY_CATALOG.flatMap((definition) =>
@@ -387,13 +407,7 @@ export function buildSceneryPicker(
     else showUnavailable('Research is required for these pieces.');
   }
 
-  const featured = ['dune-archive', 'moonseed-station', 'copper-garden'];
-  const browseThemes = [
-    ...featured.map((id) => WORLD_THEMES.find((theme) => theme.id === id)!),
-    ...WORLD_THEMES.filter(({ id }) => !featured.includes(id)).sort((a, b) =>
-      a.label.localeCompare(b.label),
-    ),
-  ];
+  const browseThemes = sceneryBrowseThemes();
   if (!zooRestricted) {
     for (const { id, label } of [{ id: '', label: 'General' }, ...browseThemes]) {
       const button = element('button', 'ui-button scenery-theme', label);

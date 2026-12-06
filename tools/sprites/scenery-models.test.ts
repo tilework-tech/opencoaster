@@ -45,7 +45,7 @@ describe('decoration models', () => {
   );
 
   it('renders a small piece, a multi-tile piece, a wall and a roof for each theme', () => {
-    expect(WORLD_THEMES).toHaveLength(15);
+    expect(WORLD_THEMES).toHaveLength(16);
     for (const theme of WORLD_THEMES) {
       const pieces = WORLD_SCENERY.filter((item) => item.theme === theme.id);
       const examples = [
@@ -63,7 +63,7 @@ describe('decoration models', () => {
     }
   });
 
-  it('renders the seven expanded sets at all four orientations inside their placement envelopes', () => {
+  it('renders the expanded sets and Atlantis at all four orientations inside their placement envelopes', () => {
     const themes = new Set([
       'fern-observatory',
       'sundial-court',
@@ -72,9 +72,10 @@ describe('decoration models', () => {
       'winter-weir',
       'orchard-fair',
       'tideglass-reef',
+      'atlantis',
     ]);
     const items = WORLD_SCENERY.filter(({ theme }) => themes.has(theme!));
-    expect(items).toHaveLength(83);
+    expect(items).toHaveLength(95);
     for (const item of items) {
       const mesh = SCENERY_MODELS[item.sprite]!();
       const [width, depth] = item.footprint ?? [1, 1];
