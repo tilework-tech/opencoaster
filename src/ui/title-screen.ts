@@ -10,10 +10,12 @@ import { button, element, fileChooser } from './dom';
 import { deadlineLabel } from './objective';
 import { formatMoney } from './format';
 import { slotRow } from './slot-list';
+import { TitleBgSlideshow } from './title-bg';
 
 export const SOURCE_REPOSITORY_URL = 'https://github.com/tilework-tech/opencoaster';
 export const NORI_URL = 'https://noriagentic.com/';
 export const BUILD_STORY_URL = 'https://12gramsofcarbon.com/p/agentics-its-never-been-easier-to';
+export const TRAILER_URL = 'https://youtu.be/sdc8Wgl4uwQ';
 
 const SCENARIO_CATEGORIES: ReadonlyArray<{ id: ScenarioCategory; label: string }> = [
   { id: 'beginner', label: 'Beginner Parks' },
@@ -32,8 +34,10 @@ export interface TitleActions {
 
 /** Title screen: start a scenario, continue the newest save, load or import a save. */
 export class TitleScreen {
-  private readonly root = element('div', 'title-screen');
+  private readonly root = element('div', 'title-screen title-screen-has-bg');
+  private readonly background = new TitleBgSlideshow();
   private readonly panel = element('div', 'title-panel');
+  private readonly trailerBadge = trailerBadgeLink();
   private readonly message = element('p', 'title-message');
   private readonly chooser: HTMLInputElement;
   private editor: HTMLElement | undefined;
@@ -49,7 +53,7 @@ export class TitleScreen {
   ) {
     this.root.setAttribute('aria-label', 'Title screen');
     this.chooser = fileChooser((file) => actions.importFile(file));
-    this.root.append(this.panel, this.chooser);
+    this.root.append(this.background.element, this.panel, this.trailerBadge, this.chooser);
     parent.append(this.root);
   }
 
@@ -59,11 +63,13 @@ export class TitleScreen {
 
   show(): void {
     this.root.hidden = false;
+    this.background.start();
     this.message.textContent = '';
     void this.showMenu();
   }
 
   hide(): void {
+    this.background.stop();
     this.root.hidden = true;
   }
 
@@ -73,6 +79,7 @@ export class TitleScreen {
 
   private async showMenu(restoreEditorFocus = false): Promise<void> {
     this.panel.classList.remove('scenario-panel');
+    this.trailerBadge.hidden = false;
     const saves = await this.listSaves();
     const continueButton = button('Continue', () => {
       if (saves[0]) this.actions.loadSlot(saves[0]);
@@ -100,12 +107,14 @@ export class TitleScreen {
       back: () => void this.showMenu(true),
       play: (def) => this.actions.newGame(def),
     });
+    this.trailerBadge.hidden = true;
     this.panel.classList.add('scenario-panel');
     this.panel.replaceChildren(this.editor);
     this.editor.querySelector('h1')?.focus();
   }
 
   private showScenarios(): void {
+    this.trailerBadge.hidden = true;
     this.selectedCategory =
       SCENARIO_CATEGORIES.find((category) =>
         this.scenarios.some((scenario) => (scenario.category ?? 'beginner') === category.id),
@@ -225,6 +234,7 @@ export class TitleScreen {
   }
 
   private showSaves(saves: SaveSlotMeta[]): void {
+    this.trailerBadge.hidden = true;
     const list = element('div', 'slot-list');
     const render = () => {
       list.replaceChildren(
@@ -369,6 +379,21 @@ function newTabLink(text: string, href: string, className: string): HTMLAnchorEl
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   link.append(element('span', 'title-footer-hint', ' (opens in a new tab)'));
+  return link;
+}
+
+function trailerBadgeLink(): HTMLAnchorElement {
+  const link = element('a', 'title-trailer-badge');
+  link.href = TRAILER_URL;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const icon = element('span', 'title-trailer-badge-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  link.append(
+    icon,
+    element('span', undefined, 'Watch trailer'),
+    element('span', 'title-footer-hint', ' (opens in a new tab)'),
+  );
   return link;
 }
 
