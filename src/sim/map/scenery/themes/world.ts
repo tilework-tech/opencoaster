@@ -15,6 +15,8 @@ interface ThemePack {
   readonly largePassThrough?: true;
   readonly smallSymmetric?: true;
   readonly roofSymmetric?: true;
+  readonly largePriceCents?: number;
+  readonly largeWidth?: number;
 }
 
 const packs: readonly ThemePack[] = [
@@ -209,6 +211,34 @@ const packs: readonly ThemePack[] = [
       'A weathered stone sea-wall carries pale shells above a dark tide line.',
     ],
     roof: ['Tideglass scallop roof', 2, 'Radial ribs fan out across a blue shell.'],
+  },
+  {
+    id: 'atlantis',
+    label: 'Atlantis',
+    firstItem: 2500,
+    footprint: [3, 3],
+    largePriceCents: 11800,
+    largeWidth: 192,
+    small: [
+      'Orichalcum Crystal Spire',
+      3,
+      'A glowing aqua-cyan crystal cluster rises from a carved bronze-and-marble ring plinth.',
+    ],
+    large: [
+      'Sunken Temple of Atlantis',
+      5,
+      'A sunken marble temple with fluted columns, a broken pediment, a crystal altar and cascading water steps.',
+    ],
+    wall: [
+      'Atlantean Sea-Marble Wall',
+      2,
+      'Fluted pale marble topped with verdigris wave reliefs and glowing pearl medallions.',
+    ],
+    roof: [
+      'Atlantean Aqua Dome Roof',
+      2,
+      'A ribbed verdigris-and-turquoise glass dome crowned with a golden trident finial.',
+    ],
   },
   {
     id: 'moonseed-station',
@@ -1436,64 +1466,169 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       { sign: true },
     ],
   ],
+  atlantis: [
+    [
+      4,
+      'arch',
+      [
+        'Atlantean Sea Gate',
+        5,
+        'Twin marble pylons carry a carved wave-crest lintel and golden trident above an open passage.',
+      ],
+      5400,
+      128,
+      { footprint: [2, 1], directional: true, passThrough: true },
+    ],
+    [
+      5,
+      'fountain',
+      [
+        'Poseidon Trident Fountain',
+        4,
+        'A verdigris bronze sea-king raises a gleaming gold trident amid leaping turquoise jets.',
+      ],
+      6400,
+      150,
+      { footprint: [2, 2] },
+    ],
+    [
+      6,
+      'colonnade',
+      [
+        'Sunken Marble Colonnade',
+        4,
+        'A weathered row of fluted Doric columns draped in sea-kelp and golden barnacles.',
+      ],
+      4300,
+      128,
+      { footprint: [2, 1], directional: true },
+    ],
+    [
+      7,
+      'kraken-arch',
+      [
+        'Kraken Tentacle Arch',
+        5,
+        'Deep-sea stone piers coiled with sculpted turquoise-and-coral kraken tentacles over a wide passage.',
+      ],
+      7800,
+      192,
+      { footprint: [3, 1], directional: true, passThrough: true },
+    ],
+    [
+      8,
+      'lantern',
+      [
+        'Glowing Pearl Lantern',
+        2,
+        'A bronze seahorse-scroll column cradling a luminous pearlescent sea-orb.',
+      ],
+      1350,
+      48,
+    ],
+    [
+      9,
+      'obelisk',
+      [
+        'Trident Obelisk',
+        4,
+        'A tapered sea-marble obelisk etched with glowing cyan glyphs and capped with a gilded trident.',
+      ],
+      2800,
+      56,
+    ],
+    [
+      10,
+      'throne',
+      [
+        'Coral Throne Pavilion',
+        4,
+        'A scalloped giant-clam and fluted-column sanctuary sheltering a gilded sea-throne over a turquoise pool.',
+      ],
+      6900,
+      150,
+      { footprint: [2, 2], directional: true },
+    ],
+    [
+      11,
+      'ruins',
+      [
+        'Sunken Amphora & Ruins',
+        1,
+        'Half-buried broken marble column drums, terracotta amphorae and glowing star-coral.',
+      ],
+      1100,
+      62,
+    ],
+  ],
 };
 
-export const WORLD_SCENERY: readonly SceneryDefinition[] = packs.flatMap((pack, index) => {
-  const priceStep = index * 45;
-  const pieces = [
-    scenery(pack, 0, 'small', pack.small, 600 + priceStep, 62, {
-      directional: pack.smallSymmetric ? undefined : true,
-    }),
-    scenery(pack, 1, 'large', pack.large, 4200 + priceStep, 128, {
-      footprint: pack.footprint,
-      ...(pack.largePassThrough ? { passThrough: true as const } : {}),
-    }),
-    scenery(pack, 2, 'wall', pack.wall, 800 + priceStep, 42, { edgeWall: true }),
-    scenery(pack, 3, 'roof', pack.roof, 1150 + priceStep, 64, {
-      roof: true,
-      directional: pack.roofSymmetric ? undefined : true,
-    }),
-  ];
-  if (pack.id === 'fern-observatory') {
-    pieces.push(
+export const WORLD_SCENERY: readonly SceneryDefinition[] = [...packs]
+  .sort((a, b) => a.firstItem - b.firstItem)
+  .flatMap((pack) => {
+    const priceStep = ((pack.firstItem - 1000) / 100) * 45;
+    const pieces = [
+      scenery(pack, 0, 'small', pack.small, 600 + priceStep, 62, {
+        directional: pack.smallSymmetric ? undefined : true,
+      }),
       scenery(
         pack,
-        4,
-        'fountain',
-        ['Fernspring fountain', 2, 'Arcs of spring water leap across a mossy basin.'],
-        2400,
-        62,
-        { animated: true },
+        1,
+        'large',
+        pack.large,
+        pack.largePriceCents ?? 4200 + priceStep,
+        pack.largeWidth ?? 128,
+        {
+          footprint: pack.footprint,
+          ...(pack.largePassThrough ? { passThrough: true as const } : {}),
+        },
       ),
-    );
-  }
-  if (pack.id === 'sundial-court') {
-    pieces.push(
-      scenery(
-        pack,
-        4,
-        'wayfinder',
-        ['Sunstone wayfinder', 2, 'A brass-framed signboard for a short message.'],
-        1150,
-        48,
-        { sign: true },
-      ),
-    );
-  }
-  if (pack.id === 'moonseed-station') {
-    pieces.push(
-      scenery(
-        pack,
-        4,
-        'monitor',
-        ['Moonseed queue monitor', 2, 'An animated screen on a slim stand beside a queue.'],
-        1350,
-        38,
-        { animated: true },
-      ),
-    );
-  }
-  for (const [slot, sprite, piece, price, width, placement] of flagshipPieces[pack.id] ?? [])
-    pieces.push(scenery(pack, slot, sprite, piece, price, width, placement));
-  return pieces;
-});
+      scenery(pack, 2, 'wall', pack.wall, 800 + priceStep, 42, { edgeWall: true }),
+      scenery(pack, 3, 'roof', pack.roof, 1150 + priceStep, 64, {
+        roof: true,
+        directional: pack.roofSymmetric ? undefined : true,
+      }),
+    ];
+    if (pack.id === 'fern-observatory') {
+      pieces.push(
+        scenery(
+          pack,
+          4,
+          'fountain',
+          ['Fernspring fountain', 2, 'Arcs of spring water leap across a mossy basin.'],
+          2400,
+          62,
+          { animated: true },
+        ),
+      );
+    }
+    if (pack.id === 'sundial-court') {
+      pieces.push(
+        scenery(
+          pack,
+          4,
+          'wayfinder',
+          ['Sunstone wayfinder', 2, 'A brass-framed signboard for a short message.'],
+          1150,
+          48,
+          { sign: true },
+        ),
+      );
+    }
+    if (pack.id === 'moonseed-station') {
+      pieces.push(
+        scenery(
+          pack,
+          4,
+          'monitor',
+          ['Moonseed queue monitor', 2, 'An animated screen on a slim stand beside a queue.'],
+          1350,
+          38,
+          { animated: true },
+        ),
+      );
+    }
+    for (const [slot, sprite, piece, price, width, placement] of flagshipPieces[pack.id] ?? [])
+      pieces.push(scenery(pack, slot, sprite, piece, price, width, placement));
+    return pieces;
+  });

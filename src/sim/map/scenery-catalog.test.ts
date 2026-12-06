@@ -17,6 +17,12 @@ import { GRAND_SCENERY } from './scenery/themes/grand';
 import { World } from '../core/world';
 import { Biome } from '../zoo/biomes';
 import { RAINFOREST_BIOME_SCENERY } from './scenery/themes/biome-rainforest';
+import { WORLD_THEMES } from './scenery/themes/world';
+import { sceneryResearchAvailable } from '../research/scenery-research';
+import { prepareSandbox } from '../scenario/sandbox';
+import { applyScenario } from '../scenario/scenario';
+import { SCENARIOS } from '../scenario/catalog';
+import { SCENERY_LANTERNS } from '../../render/park-effects';
 
 /** Names by saved ID before the scenery expansion. */
 const ORIGINAL = [
@@ -374,5 +380,60 @@ describe('Desert & Oasis biome decoration pack', () => {
     expect(sceneryPlacementResult(world.map, 5, 5, item, 0)).toBe(SceneryResult.Ok);
     expect(placeScenery(world.map, 5, 5, item, 0)).toBe(true);
     expect(removeScenery(world.map, 5, 5)).toBe(item);
+  });
+});
+
+describe('Atlantis scenery theme (2500–2511)', () => {
+  const atlantisIds = Array.from({ length: 12 }, (_, i) => (2500 + i) as SceneryItem);
+
+  it('registers all 12 Atlantis pieces under owner W7 right next to Ocean in WORLD_THEMES', () => {
+    const oceanIndex = WORLD_THEMES.findIndex(({ id }) => id === 'tideglass-reef');
+    const atlantisIndex = WORLD_THEMES.findIndex(({ id }) => id === 'atlantis');
+    expect(oceanIndex).toBeGreaterThanOrEqual(0);
+    expect(atlantisIndex).toBe(oceanIndex + 1);
+    expect(WORLD_THEMES[atlantisIndex]).toEqual({
+      id: 'atlantis',
+      label: 'Atlantis',
+      researchItem: 2500,
+    });
+
+    for (const id of atlantisIds) {
+      const def = SCENERY_BY_ID[id];
+      expect(def, `missing Atlantis item ${id}`).toBeDefined();
+      expect(def!.theme).toBe('atlantis');
+      expect(def!.native).toBe(true);
+      expect(catalogIdOwner('scenery', id)).toBe('W7');
+    }
+
+    expect(SCENERY_BY_ID[2500]!.name).toBe('Orichalcum Crystal Spire');
+    expect(SCENERY_BY_ID[2501]!.footprint).toEqual([3, 3]);
+    expect(SCENERY_BY_ID[2502]!.edgeWall).toBe(true);
+    expect(SCENERY_BY_ID[2503]!.roof).toBe(true);
+    expect(SCENERY_BY_ID[2504]!.footprint).toEqual([2, 1]);
+    expect(SCENERY_BY_ID[2504]!.passThrough).toBe(true);
+    expect(SCENERY_BY_ID[2505]!.footprint).toEqual([2, 2]);
+    expect(SCENERY_BY_ID[2506]!.footprint).toEqual([2, 1]);
+    expect(SCENERY_BY_ID[2507]!.footprint).toEqual([3, 1]);
+    expect(SCENERY_BY_ID[2507]!.passThrough).toBe(true);
+    expect(SCENERY_LANTERNS.has(SCENERY_BY_ID[2508]!.sprite)).toBe(true);
+    expect(SCENERY_BY_ID[2509]!.height).toBe(4);
+    expect(SCENERY_BY_ID[2510]!.footprint).toEqual([2, 2]);
+    expect(SCENERY_BY_ID[2511]!.height).toBe(1);
+  });
+
+  it('unlocks all 12 Atlantis pieces on Day 1 in Sandbox and every built-in scenario', () => {
+    const sandbox = new World({ seed: 7, width: 16, height: 16 });
+    prepareSandbox(sandbox);
+    for (const id of atlantisIds) {
+      expect(sceneryResearchAvailable(sandbox.research, id), `sandbox ${id}`).toBe(true);
+    }
+
+    for (const scenario of SCENARIOS) {
+      const world = new World({ seed: scenario.seed, width: 8, height: 8 });
+      applyScenario(world, scenario);
+      for (const id of atlantisIds) {
+        expect(sceneryResearchAvailable(world.research, id), `${scenario.id} ${id}`).toBe(true);
+      }
+    }
   });
 });

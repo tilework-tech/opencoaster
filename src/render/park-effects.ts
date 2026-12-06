@@ -163,6 +163,7 @@ export const SCENERY_LANTERNS = new Map<string, number>([
   ['winter-weir-lantern', 26],
   ['tideglass-reef-lantern', 23],
   ['tideglass-reef-lighthouse', 65],
+  ['atlantis-lantern', 20],
   ['moss-lanterns-koi', 18],
   ['cinderworks-saloon', 24],
   ['cinderworks-mine', 14],
