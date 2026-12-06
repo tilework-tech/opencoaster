@@ -71,6 +71,19 @@ export const enum SceneryItem {
   ClimbingFrame = 10010,
   ScratchingPost = 10011,
   WallowingTrough = 10012,
+
+  // Rainforest biome decorations (10020–10030).
+  KapokCanopyTree = 10020,
+  BananaPalmGrove = 10021,
+  BambooClump = 10022,
+  MonsteraOrchids = 10023,
+  BirdOfParadise = 10024,
+  MossyWaterfallRock = 10025,
+  OvergrownTempleRuin = 10026,
+  CarvedJungleTotem = 10027,
+  TikiTorchStand = 10028,
+  RopeSuspensionArch = 10029,
+  ThatchedRainforestHut = 10030,
 }
 
 export interface SceneryDefinition {

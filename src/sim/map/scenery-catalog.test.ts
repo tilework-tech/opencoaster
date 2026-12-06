@@ -14,6 +14,8 @@ import {
 } from './scenery';
 import { catalogIdOwner } from '../core/catalog-ids';
 import { World } from '../core/world';
+import { Biome } from '../zoo/biomes';
+import { RAINFOREST_BIOME_SCENERY } from './scenery/themes/biome-rainforest';
 
 /** Names by saved ID before the scenery expansion. */
 const ORIGINAL = [
@@ -161,5 +163,43 @@ describe('placing the added scenery', () => {
     expect(sceneryPlacementResult(world.map, 5, 5, SceneryItem.Boulder, 4)).toBe(
       SceneryResult.Invalid,
     );
+  });
+});
+
+describe('rainforest biome decoration pack', () => {
+  it('registers all 11 Rainforest items under Z2 fixed IDs 10020–10030 with habitat and biome tags', () => {
+    expect(RAINFOREST_BIOME_SCENERY).toHaveLength(11);
+    expect(RAINFOREST_BIOME_SCENERY.map(({ id }) => id)).toEqual([
+      10020, 10021, 10022, 10023, 10024, 10025, 10026, 10027, 10028, 10029, 10030,
+    ]);
+    for (const item of RAINFOREST_BIOME_SCENERY) {
+      expect(catalogIdOwner('scenery', item.id)).toBe('Z2');
+      expect(SCENERY_BY_ID[item.id]).toBe(item);
+      expect(item.category).toBe(SceneryCategory.Habitat);
+      expect(item.native).toBe(true);
+      expect(item.biome).toBe(Biome.Rainforest);
+    }
+    expect(SCENERY_BY_ID[SceneryItem.KapokCanopyTree]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.BananaPalmGrove]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.BambooClump]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.MonsteraOrchids]!.habitat).toBe('foliage');
+    expect(SCENERY_BY_ID[SceneryItem.BirdOfParadise]!.habitat).toBe('foliage');
+    expect(SCENERY_BY_ID[SceneryItem.MossyWaterfallRock]!.habitat).toBe('rock');
+    expect(SCENERY_BY_ID[SceneryItem.OvergrownTempleRuin]!.habitat).toBe('rock');
+    expect(SCENERY_BY_ID[SceneryItem.ThatchedRainforestHut]!.footprint).toEqual([2, 1]);
+    expect(SCENERY_BY_ID[SceneryItem.ThatchedRainforestHut]!.habitat).toBe('shelter');
+    expect(SCENERY_BY_ID[SceneryItem.ThatchedRainforestHut]!.shelterCapacity).toBe(4);
+  });
+
+  it('places and removes single-tile and 2x1 Rainforest biome pieces cleanly', () => {
+    const world = ownedWorld();
+    const map = world.map;
+    expect(placeScenery(map, 5, 5, SceneryItem.KapokCanopyTree, 0)).toBe(true);
+    expect(removeScenery(map, 5, 5)).toBe(SceneryItem.KapokCanopyTree);
+    expect(placeScenery(map, 5, 5, SceneryItem.ThatchedRainforestHut, 0)).toBe(true);
+    expect(sceneryPlacementResult(map, 6, 5, SceneryItem.TikiTorchStand, 0)).toBe(
+      SceneryResult.Blocked,
+    );
+    expect(removeScenery(map, 5, 5)).toBe(SceneryItem.ThatchedRainforestHut);
   });
 });

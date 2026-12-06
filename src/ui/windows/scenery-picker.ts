@@ -1,5 +1,6 @@
 import { canBrushScenery, SCENERY_BRUSH_SIZES } from '../../sim/map/scenery-brush';
 import { habitatResearchId } from '../../sim/research/zoo-research';
+import { Biome } from '../../sim/zoo/biomes';
 import { element } from '../dom';
 import { formatMoney } from '../format';
 import { icon } from '../icons';
@@ -8,10 +9,11 @@ import {
   SCENERY_CATALOG,
   SCENERY_BY_ID,
   SCENERY_GROUPS,
+  SceneryCategory,
   SceneryItem,
   isWallScenery,
 } from '../../sim/map/scenery';
-import type { SceneryDefinition, SceneryCategory } from '../../sim/map/scenery';
+import type { SceneryDefinition } from '../../sim/map/scenery';
 import { spritePages } from '../../render/sprite-pages';
 import { placedSceneryKey } from '../../render/world-art';
 import { WORLD_THEMES } from '../../sim/map/scenery/themes/world';
@@ -48,6 +50,22 @@ export interface SceneryEntry {
   definition: SceneryDefinition;
 }
 
+export interface BiomeFilterOption {
+  readonly id: string;
+  readonly label: string;
+  readonly biome: number;
+}
+
+/** Biome filter pills shown when browsing Habitat items. */
+export const HABITAT_BIOME_FILTERS: readonly BiomeFilterOption[] = [
+  { id: 'all', label: 'All', biome: 0 },
+  { id: 'rainforest', label: 'Rainforest', biome: Biome.Rainforest },
+  { id: 'arctic', label: 'Arctic', biome: Biome.Tundra },
+  { id: 'desert', label: 'Desert', biome: Biome.Desert },
+  { id: 'savanna', label: 'Savanna', biome: Biome.Savanna },
+  { id: 'wetland', label: 'Wetland', biome: Biome.Wetland },
+];
+
 /** Catalog items of one browse group, in catalog order. */
 export function sceneryInGroup(category: SceneryCategory): SceneryEntry[] {
   return SCENERY_CATALOG.flatMap((definition) =>
@@ -55,6 +73,35 @@ export function sceneryInGroup(category: SceneryCategory): SceneryEntry[] {
       ? [{ index: definition.id, definition }]
       : [],
   );
+}
+
+/** Filters scenery entries to those matching a biome bitmask (0 returns all entries). */
+export function filterSceneryByBiome(
+  entries: readonly SceneryEntry[],
+  biome: number,
+): SceneryEntry[] {
+  if (!biome) return [...entries];
+  return entries.filter(({ definition }) => ((definition.biome ?? 0) & biome) !== 0);
+}
+
+/** Habitat browse group filtered by biome bitmask (0 returns every Habitat item). */
+export function sceneryInHabitat(biome = 0): SceneryEntry[] {
+  return filterSceneryByBiome(sceneryInGroup(SceneryCategory.Habitat), biome);
+}
+
+/** Items offered by the Zoo Habitat picker, optionally filtered by biome bitmask. */
+export function sceneryInHabitatPicker(biome = 0): SceneryEntry[] {
+  const entries = SCENERY_CATALOG.filter(
+    ({ category, habitat, rideOnly }) =>
+      !rideOnly &&
+      (category === SceneryCategory.Habitat ||
+        habitat === 'foliage' ||
+        habitat === 'rock' ||
+        habitat === 'shelter' ||
+        habitat === 'enrichment' ||
+        habitat === 'feeder'),
+  ).map((definition) => ({ index: definition.id, definition }));
+  return filterSceneryByBiome(entries, biome);
 }
 
 /** Every piece in a named theme, in catalog order. */
@@ -153,6 +200,10 @@ export function buildSceneryPicker(
   const groups = element('div', 'scenery-groups');
   groups.setAttribute('role', 'group');
   groups.setAttribute('aria-label', 'Scenery category');
+  const biomes = element('div', 'scenery-biomes');
+  biomes.setAttribute('role', 'group');
+  biomes.setAttribute('aria-label', 'Habitat biome');
+  const biomeButtons = new Map<number, HTMLButtonElement>();
   const grid = element('div', 'card-grid scenery-grid');
   grid.setAttribute('role', 'group');
   grid.setAttribute('aria-label', 'Scenery item');
@@ -190,6 +241,7 @@ export function buildSceneryPicker(
   let lockedZoo = new Set<number>();
   let themeId = '';
   let category = SCENERY_GROUPS[0]!.category;
+  let biomeFilter = 0;
   let selected: SceneryItem = SceneryItem.OakTree;
   const cards: Array<{
     button: HTMLButtonElement;
@@ -260,23 +312,26 @@ export function buildSceneryPicker(
       button.setAttribute('aria-pressed', String(id === themeId));
     for (const [value, groupButton] of groupButtons)
       groupButton.setAttribute('aria-pressed', String(value === category));
+    for (const [value, biomeButton] of biomeButtons)
+      biomeButton.setAttribute('aria-pressed', String(value === biomeFilter));
     cards.length = 0;
     grid.replaceChildren();
     grid.scrollTop = 0;
     groups.hidden = themeId !== '';
+    const showBiomeBar = habitatOnly || (themeId === '' && category === SceneryCategory.Habitat);
+    biomes.hidden = !showBiomeBar;
     const theme = WORLD_THEMES.find(({ id }) => id === themeId);
     if (theme && lockedThemes.has(sceneryThemeResearchId(theme))) {
       showUnavailable(`Research ${theme.label} to build these pieces.`);
       return;
     }
     const entries = habitatOnly
-      ? SCENERY_CATALOG.filter(
-          ({ habitat }) =>
-            habitat === 'foliage' || habitat === 'enrichment' || habitat === 'feeder',
-        ).map((definition) => ({ index: definition.id, definition }))
+      ? sceneryInHabitatPicker(biomeFilter)
       : theme
         ? sceneryInTheme(theme.id)
-        : sceneryInGroup(category);
+        : category === SceneryCategory.Habitat
+          ? sceneryInHabitat(biomeFilter)
+          : sceneryInGroup(category);
     for (const entry of entries) {
       const card = element('button', 'ride-card scenery-card');
       card.type = 'button';
@@ -343,11 +398,24 @@ export function buildSceneryPicker(
     groupButtons.set(group.category, groupButton);
     groups.append(groupButton);
   }
+  for (const option of HABITAT_BIOME_FILTERS) {
+    const biomeButton = element('button', 'ui-button scenery-biome', option.label);
+    biomeButton.type = 'button';
+    biomeButton.dataset.biome = option.id;
+    biomeButton.setAttribute('aria-pressed', String(option.biome === biomeFilter));
+    biomeButton.addEventListener('click', () => {
+      if (biomeFilter === option.biome) return;
+      biomeFilter = option.biome;
+      showPieces();
+    });
+    biomeButtons.set(option.biome, biomeButton);
+    biomes.append(biomeButton);
+  }
   const footer = element('div', 'scenery-footer');
   footer.append(detail, rotate);
   if (!habitatOnly) pane.prepend(themes);
   if (!habitatOnly) pane.append(groups);
-  pane.append(grid, footer, brush.row, heightRow, textRow);
+  pane.append(biomes, grid, footer, brush.row, heightRow, textRow);
   showPieces();
 
   return {
