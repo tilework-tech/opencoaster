@@ -1523,6 +1523,7 @@
   gap: 5px;
 }
 .scenery-groups[hidden],
+.scenery-biomes[hidden],
 .scenery-piece-option[hidden],
 .station-style-row[hidden],
 .ride-music-row[hidden],
@@ -1578,6 +1579,23 @@
 .scenery-card[aria-pressed='true'] {
   border-color: var(--rim-dark) var(--rim-light) var(--rim-light) var(--rim-dark);
   background: linear-gradient(var(--pressed-bg) 0%, var(--ledge) 100%);
+}
+.scenery-biomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 5px;
+}
+.scenery-biome {
+  min-height: 22px;
+  padding: 1px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+}
+.scenery-biome[aria-pressed='true'] {
+  color: #f5f8e8;
+  background: linear-gradient(color-mix(in srgb, var(--title) 90%, #1c3a24), var(--title) 100%);
+  border-color: var(--rim-dark) var(--rim-light) var(--rim-light) var(--rim-dark);
 }
 .scenery-grid {
   grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
@@ -2691,16 +2709,19 @@ table.ride-list {
   .scenery-pane > .build-guide {
     display: none;
   }
-  .scenery-groups {
+  .scenery-groups,
+  .scenery-biomes {
     flex-wrap: nowrap;
     overflow-x: auto;
     margin-bottom: 3px;
     scrollbar-width: none;
   }
-  .scenery-groups::-webkit-scrollbar {
+  .scenery-groups::-webkit-scrollbar,
+  .scenery-biomes::-webkit-scrollbar {
     display: none;
   }
-  .scenery-group {
+  .scenery-group,
+  .scenery-biome {
     flex: none;
     min-height: 34px;
     min-width: auto;

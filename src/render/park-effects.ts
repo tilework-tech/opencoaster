@@ -137,6 +137,7 @@ function cashLabel(cents: number): string {
 const SCENERY_ACCENTS = new Map<string, readonly [EffectArt, number, number, number?]>([
   ['dune-archive-brazier', [EffectArt.Fire, 1.05, 36]],
   ['fern-observatory-torch', [EffectArt.Fire, 1.95, 30]],
+  ['tiki-torch-stand', [EffectArt.Fire, 1.66, 22, 0.85]],
   ['juniper-ridge-brazier', [EffectArt.Fire, 1.48, 37]],
   ['saltwind-harbor-lantern', [EffectArt.Fire, 1.55, 14, 0.68]],
   ['copper-garden-cauldron', [EffectArt.Fire, 0.38, 22, 0.58]],
@@ -162,6 +163,7 @@ export const SCENERY_LANTERNS = new Map<string, number>([
   ['cinderworks-saloon', 24],
   ['cinderworks-mine', 14],
   ['moonseed-station-small', 29],
+  ['tiki-torch-stand', 27],
 ]);
 
 interface AmbientAccent {

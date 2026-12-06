@@ -1,6 +1,7 @@
 import { Biome } from '../../../zoo/biomes';
 import { SceneryCategory, SceneryItem } from '../definitions';
 import type { SceneryDefinition } from '../definitions';
+import { RAINFOREST_BIOME_SCENERY } from './biome-rainforest';
 
 export const HABITAT_SCENERY: readonly SceneryDefinition[] = [
   {
@@ -126,7 +127,7 @@ export const HABITAT_SCENERY: readonly SceneryDefinition[] = [
     name: 'Exhibit feeder',
     sprite: 'exhibit-feeder',
     blurb: 'A raised trough refilled by zookeepers.',
-    category: SceneryCategory.Features,
+    category: SceneryCategory.Habitat,
     priceCents: 500,
     removalPriceCents: 90,
     height: 1,
@@ -189,4 +190,5 @@ export const HABITAT_SCENERY: readonly SceneryDefinition[] = [
     directional: true,
     habitat: 'enrichment',
   },
+  ...RAINFOREST_BIOME_SCENERY,
 ];

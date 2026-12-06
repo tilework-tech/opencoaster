@@ -1,8 +1,18 @@
 import { WORLD_THEMES } from '../../sim/map/scenery/themes/world';
+import { Biome } from '../../sim/zoo/biomes';
 import { describe, expect, it } from 'vitest';
-import { SCENERY_CATALOG, SCENERY_GROUPS, SceneryItem } from '../../sim/map/scenery';
 import {
+  SCENERY_CATALOG,
+  SCENERY_GROUPS,
+  SceneryCategory,
+  SceneryItem,
+} from '../../sim/map/scenery';
+import {
+  HABITAT_BIOME_FILTERS,
+  filterSceneryByBiome,
   sceneryInGroup,
+  sceneryInHabitat,
+  sceneryInHabitatPicker,
   sceneryInTheme,
   sceneryRotates,
   sceneryThumbnailKey,
@@ -20,9 +30,60 @@ describe('scenery picker', () => {
     );
   });
 
-  it('keeps each group small enough to browse at a glance', () => {
-    for (const group of SCENERY_GROUPS)
+  it('keeps each non-habitat group and each habitat biome filter small enough to browse at a glance', () => {
+    for (const group of SCENERY_GROUPS) {
+      if (group.category === SceneryCategory.Habitat) continue;
       expect(sceneryInGroup(group.category).length, group.label).toBeLessThanOrEqual(8);
+    }
+    for (const filter of HABITAT_BIOME_FILTERS) {
+      if (filter.biome === 0) continue;
+      expect(sceneryInHabitat(filter.biome).length, filter.label).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it('offers biome filter pills for All, Rainforest, Arctic, Desert, Savanna, and Wetland', () => {
+    expect(HABITAT_BIOME_FILTERS.map(({ label, biome }) => [label, biome])).toEqual([
+      ['All', 0],
+      ['Rainforest', Biome.Rainforest],
+      ['Arctic', Biome.Tundra],
+      ['Desert', Biome.Desert],
+      ['Savanna', Biome.Savanna],
+      ['Wetland', Biome.Wetland],
+    ]);
+    const allHabitat = sceneryInHabitat(0);
+    expect(allHabitat).toEqual(sceneryInGroup(SceneryCategory.Habitat));
+    expect(allHabitat.map(({ index }) => index)).toContain(SceneryItem.ExhibitFeeder);
+
+    const rainforest = sceneryInHabitat(Biome.Rainforest);
+    const rainforestIds = rainforest.map(({ index }) => index);
+    expect(rainforestIds).toContain(SceneryItem.BroadleafFern);
+    for (let id = SceneryItem.KapokCanopyTree; id <= SceneryItem.ThatchedRainforestHut; id++) {
+      expect(rainforestIds).toContain(id);
+    }
+    expect(
+      rainforest.every(({ definition }) => ((definition.biome ?? 0) & Biome.Rainforest) !== 0),
+    ).toBe(true);
+
+    const arctic = sceneryInHabitat(Biome.Tundra);
+    expect(arctic.map(({ index }) => index)).toContain(SceneryItem.TundraWillow);
+    expect(arctic.map(({ index }) => index)).not.toContain(SceneryItem.KapokCanopyTree);
+
+    const pickerAll = sceneryInHabitatPicker(0).map(({ index }) => index);
+    expect(pickerAll).toContain(SceneryItem.PlayBall);
+    expect(pickerAll).toContain(SceneryItem.ExhibitFeeder);
+    expect(pickerAll).toContain(SceneryItem.SandstoneOutcrop);
+    expect(pickerAll).toContain(SceneryItem.ShadeCanopy);
+    expect(pickerAll).toContain(SceneryItem.TimberDen);
+    expect(pickerAll).toContain(SceneryItem.KapokCanopyTree);
+    expect(pickerAll).toContain(SceneryItem.MossyWaterfallRock);
+    expect(pickerAll).toContain(SceneryItem.ThatchedRainforestHut);
+
+    const pickerRainforest = sceneryInHabitatPicker(Biome.Rainforest).map(({ index }) => index);
+    expect(pickerRainforest).toContain(SceneryItem.KapokCanopyTree);
+    expect(pickerRainforest).toContain(SceneryItem.ThatchedRainforestHut);
+    expect(pickerRainforest).not.toContain(SceneryItem.PlayBall);
+    expect(pickerRainforest).not.toContain(SceneryItem.DesertAgave);
+    expect(filterSceneryByBiome(allHabitat, 0)).toHaveLength(allHabitat.length);
   });
 
   it.each([
