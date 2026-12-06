@@ -128,6 +128,7 @@ import {
   RELEASED_BALLOON_SPRITE,
   drowningGuestOffset,
   guestOverlaySprites,
+  guestRenderOffset,
   guestSpriteName,
   forEachReleasedBalloon,
   releasedBalloonSprite,
@@ -2867,6 +2868,7 @@ export class Canvas2DRenderer implements Renderer {
   }
 
   private readonly guestOverlays: string[] = [];
+  private readonly guestOffset = new Float64Array(2);
 
   private drawGuests(
     ctx: CanvasRenderingContext2D,
@@ -2875,16 +2877,16 @@ export class Canvas2DRenderer implements Renderer {
     cam: Camera,
   ): void {
     if (this.activeVisibility.hideGuestsAndStaff) return;
-    const { guests: layer, tick, guestDetails } = snapshot;
+    const { guests: layer, guestIds, tick, guestDetails } = snapshot;
     const d = layer.data;
     const t = this.tmp;
     for (let i = 0, o = 0; i < layer.count; i++, o += SNAPSHOT_STRIDE) {
-      const x = d[o]!;
-      const y = d[o + 1]!;
       const metadata = d[o + 3]!;
       if (isRidingGuestRow(metadata) || i === this.heldGuestSlot) continue;
       if (isLevelAboveCutAway(d[o + 2]! / Z_STEP, this.activeCutHeight)) continue;
       if (isDrowningGuestRow(metadata)) {
+        const x = d[o]!;
+        const y = d[o + 1]!;
         const drownZ =
           d[o + 2]! - WATER_BANK.surfaceInset + DROWNING_GUEST_LIFT_PX * (Z_STEP / Z_PIXELS);
         const art =
@@ -2915,6 +2917,9 @@ export class Canvas2DRenderer implements Renderer {
         });
         continue;
       }
+      guestRenderOffset(guestIds[i] ?? 0, metadata, this.guestOffset);
+      const x = d[o]! + this.guestOffset[0]!;
+      const y = d[o + 1]! + this.guestOffset[1]!;
       const z = d[o + 2]! + PATH_SURFACE_Z;
       const inventory = guestDetails[i * GUEST_DETAIL_STRIDE + GUEST_INVENTORY_OFFSET] ?? 0;
       this.enqueue(map, cam, x, y, z, () => {

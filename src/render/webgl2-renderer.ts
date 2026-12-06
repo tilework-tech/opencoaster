@@ -106,6 +106,7 @@ import {
   RELEASED_BALLOON_SPRITE,
   drowningGuestOffset,
   guestOverlaySprites,
+  guestRenderOffset,
   guestSpriteName,
   forEachReleasedBalloon,
   releasedBalloonSprite,
@@ -3767,6 +3768,7 @@ export class WebGL2Renderer implements Renderer {
   }
 
   private readonly guestOverlays: string[] = [];
+  private readonly guestOffset = new Float64Array(2);
 
   private appendGuests(
     snapshot: Snapshot,
@@ -3776,7 +3778,7 @@ export class WebGL2Renderer implements Renderer {
     viewportHeight: number,
   ): void {
     if (this.activeVisibility.hideGuestsAndStaff) return;
-    const { guests: layer, tick, guestDetails } = snapshot;
+    const { guests: layer, guestIds, tick, guestDetails } = snapshot;
     for (let i = 0, offset = 0; i < layer.count; i++, offset += SNAPSHOT_STRIDE) {
       const metadata = layer.data[offset + 3];
       if (isRidingGuestRow(metadata) || i === this.heldGuestSlot) continue;
@@ -3821,26 +3823,34 @@ export class WebGL2Renderer implements Renderer {
         );
         continue;
       }
+      guestRenderOffset(guestIds[i] ?? 0, metadata, this.guestOffset);
+      const gx = layer.data[offset]! + this.guestOffset[0]!;
+      const gy = layer.data[offset + 1]! + this.guestOffset[1]!;
+      const gz = layer.data[offset + 2]! + PATH_SURFACE_Z;
+      if (isLevelAboveCutAway(gz / Z_STEP, this.activeCutHeight)) continue;
+      project(gx, gy, gz, map.width, map.height, camera.rotation, this.projected);
+      if (
+        !inViewport(
+          this.projected[0],
+          this.projected[1],
+          camera,
+          viewportWidth,
+          viewportHeight,
+          GUEST_BOX.width,
+          GUEST_BOX.height,
+        )
+      )
+        continue;
       const inventory = guestDetails[i * GUEST_DETAIL_STRIDE + GUEST_INVENTORY_OFFSET] ?? 0;
-      const depth = anchorKey(
-        map,
-        camera.rotation,
-        layer.data[offset],
-        layer.data[offset + 1],
-        layer.data[offset + 2] + PATH_SURFACE_Z,
-      );
-      this.appendLayerSprite(
-        layer,
-        offset,
-        guestSpriteName(metadata, tick, camera.rotation, inventory),
-        map,
-        camera,
-        viewportWidth,
-        viewportHeight,
+      const depth = anchorKey(map, camera.rotation, gx, gy, gz);
+      this.append(
+        gx,
+        gy,
+        gz,
         GUEST_BOX.width,
         GUEST_BOX.height,
+        guestSpriteName(metadata, tick, camera.rotation, inventory),
         depth,
-        PATH_SURFACE_Z,
       );
       for (const sprite of guestOverlaySprites(
         metadata,
@@ -3850,19 +3860,7 @@ export class WebGL2Renderer implements Renderer {
         this.guestOverlays,
       )) {
         if (!spritePages.resolve(sprite.split('#')[0])) continue;
-        this.appendLayerSprite(
-          layer,
-          offset,
-          sprite,
-          map,
-          camera,
-          viewportWidth,
-          viewportHeight,
-          GUEST_BOX.width,
-          GUEST_BOX.height,
-          depth,
-          PATH_SURFACE_Z,
-        );
+        this.append(gx, gy, gz, GUEST_BOX.width, GUEST_BOX.height, sprite, depth);
       }
     }
   }

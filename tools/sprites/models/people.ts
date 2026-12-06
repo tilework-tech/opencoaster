@@ -4,13 +4,14 @@ import {
   cylinder,
   mapMesh,
   material,
+  PHYSICAL_Z,
   physicalToLevels,
   polygon,
   rotateZ,
   translateMesh,
 } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
-import { ramp } from '../palette';
+import { ramp, worldRamp } from '../palette';
 import { BALLOON_RAMPS } from '../../../src/render/people-art';
 import type { HeldPropStyle } from '../../../src/render/people-art';
 import { EntertainerCostume, StaffKind } from '../../../src/sim/staff/staff-store';
@@ -140,7 +141,42 @@ function workTool(role: StaffKind, hand: Vec3): Mesh {
 }
 
 const STRIDE = [0.055, 0.021, -0.055, -0.021] as const;
-const souvenir = material(ramp('foam'));
+
+/**
+ * View-space upper-left directional shading for tiny guest figures.
+ * Preserves crisp 3D volume (lit upper-left, shaded lower-right) while preventing 90-degree
+ * heading/camera rotations from flipping the entire torso or sleeves between cool shadow and
+ * warm sunlight.
+ */
+function guestShadedMaterial(
+  rampName: string,
+  zMin: number,
+  zMax: number,
+  span = 0.085,
+  baseLight = 0.56,
+  centerX = 0,
+  centerY = 0,
+): Material {
+  const shades = worldRamp(ramp(rampName));
+  const maxIdx = shades.length - 1;
+  const zMinLevels = zMin * PHYSICAL_Z;
+  const zRange = Math.max(0.01, (zMax - zMin) * PHYSICAL_Z);
+  return material(ramp(rampName), {
+    fixedLevel: 2,
+    shader: (p) => {
+      const side = Math.max(-1, Math.min(1, (p[1] - centerY - (p[0] - centerX)) / span));
+      const height = Math.max(0, Math.min(1, (p[2] - zMinLevels) / zRange));
+      const t = baseLight + side * 0.24 + (height - 0.5) * 0.22;
+      const idx = Math.max(1, Math.min(maxIdx - 1, Math.round(t * maxIdx)));
+      return shades[idx]!;
+    },
+  });
+}
+
+function guestSkinRamp(kind: number): string {
+  const k = ((kind % 8) + 8) % 8;
+  return k === 2 || k === 5 ? 'animal-chestnut' : 'skin';
+}
 
 function walkingGrip(frame: number, side: number): Vec3 {
   const travel = STRIDE[frame & 3] * side;
@@ -149,11 +185,9 @@ function walkingGrip(frame: number, side: number): Vec3 {
 }
 
 function guestProportions(mesh: Mesh, kind: number): Mesh {
-  return mapMesh(mesh, ([x, y, z]) => [
-    x,
-    y * (0.91 + (kind % 3) * 0.085),
-    z * (0.94 + (kind % 4) * 0.032),
-  ]);
+  const xy = 0.94 + (kind % 3) * 0.045;
+  const zScale = 0.95 + (kind % 4) * 0.025;
+  return mapMesh(mesh, ([x, y, z]) => [x * xy, y * xy, z * zScale]);
 }
 
 function walker(
@@ -166,18 +200,21 @@ function walker(
   const outfit = costume ?? (role === undefined ? undefined : STAFF_OUTFITS[role]);
   const stride = STRIDE[frame & 3];
   const passing = (frame & 1) !== 0;
-  const garment = wearsShirt
-    ? souvenir
-    : material(ramp(outfit?.clothes ?? GUEST_CLOTHES[kind % 8]));
-  const leg = material(ramp(outfit?.leggings ?? GUEST_TROUSERS[kind % 8]));
-  const skin =
-    role === undefined && (kind === 2 || kind === 5) ? material(ramp('animal-chestnut')) : SKIN;
+  const isGuest = role === undefined;
+  const garment = isGuest
+    ? guestShadedMaterial(wearsShirt ? 'foam' : GUEST_CLOTHES[kind % 8]!, 0.107, 0.282)
+    : material(ramp(outfit?.clothes ?? GUEST_CLOTHES[kind % 8]!));
+  const leg = isGuest
+    ? guestShadedMaterial(GUEST_TROUSERS[kind % 8]!, 0.03, 0.14)
+    : material(ramp(outfit?.leggings ?? GUEST_TROUSERS[kind % 8]!));
+  const skin = isGuest ? guestShadedMaterial(guestSkinRamp(kind), 0.12, 0.37, 0.09, 0.58) : SKIN;
+  const hair = isGuest
+    ? guestShadedMaterial(GUEST_HAIR[kind % 8]!, 0.27, 0.4, 0.08, 0.5)
+    : material(ramp(GUEST_HAIR[kind % 8]!));
   const mesh: Mesh = [
     ...cylinder(0, 0, 0.107, 0.22, 0.033, 0.046, 8, garment),
     ...cylinder(0, 0, 0.22, 0.282, 0.046, 0.032, 8, garment),
-    ...(costume
-      ? []
-      : face(skin, material(ramp(GUEST_HAIR[kind % 8])), role === undefined && kind % 3 === 1)),
+    ...(costume ? [] : face(skin, hair, isGuest && kind % 3 === 1)),
     ...(outfit?.details ?? []),
     ...(wearsShirt
       ? [
@@ -322,10 +359,10 @@ export function entertainerMesh(
 
 /** Seated passenger with hands forward and knees bent around the seat edge. */
 function seated(kind: number): Mesh {
-  const garment = material(ramp(GUEST_CLOTHES[kind]));
-  const trousers = material(ramp(GUEST_TROUSERS[kind]));
-  const hair = material(ramp(GUEST_HAIR[kind]));
-  const skin = kind === 2 || kind === 5 ? material(ramp('animal-chestnut')) : SKIN;
+  const garment = guestShadedMaterial(GUEST_CLOTHES[kind]!, 0, 0.15, 0.08, 0.56);
+  const trousers = guestShadedMaterial(GUEST_TROUSERS[kind]!, -0.02, 0.05, 0.09, 0.52);
+  const hair = guestShadedMaterial(GUEST_HAIR[kind]!, 0.2, 0.25, 0.07, 0.5);
+  const skin = guestShadedMaterial(guestSkinRamp(kind), 0.07, 0.22, 0.08, 0.58);
   const mesh: Mesh = [
     ...cylinder(-0.006, 0, 0, 0.104, 0.029, 0.033, 8, garment),
     ...cylinder(0, 0, 0.104, 0.15, 0.033, 0.025, 8, garment),
@@ -359,15 +396,18 @@ const BENCH_SEAT_TOP = 0.134;
  * backrest, thighs along the seat, shins hanging past its front edge to the ground and hands on
  * the knees. The origin is the middle of the seat, so the sprite is placed on a seat position.
  */
-function sitter(clothes: string): Mesh {
-  const garment = material(ramp(clothes));
-  const trousers = material(ramp('steel'));
-  const shoe = material(ramp('wood'));
+function sitter(kind: number): Mesh {
+  const k = ((kind % 8) + 8) % 8;
   const top = BENCH_SEAT_TOP;
+  const garment = guestShadedMaterial(GUEST_CLOTHES[k]!, top, top + 0.13, 0.085, 0.56);
+  const trousers = guestShadedMaterial(GUEST_TROUSERS[k]!, 0.02, top + 0.03, 0.09, 0.52);
+  const skin = guestShadedMaterial(guestSkinRamp(k), top + 0.12, top + 0.21, 0.08, 0.58);
+  const hair = guestShadedMaterial(GUEST_HAIR[k]!, top + 0.19, top + 0.23, 0.08, 0.5);
+  const shoe = BOOT;
   return [
     ...cylinder(0, 0, top, top + 0.13, 0.031, 0.04, 6, garment, { phase: Math.PI / 6 }),
-    ...cylinder(0, 0, top + 0.13, top + 0.205, 0.034, 0.034, 8, SKIN),
-    ...cylinder(0, 0, top + 0.2, top + 0.228, 0.035, 0.035, 8, HAIR),
+    ...cylinder(0, 0, top + 0.13, top + 0.205, 0.034, 0.034, 8, skin),
+    ...cylinder(0, 0, top + 0.2, top + 0.228, 0.035, 0.035, 8, hair),
     ...box([-0.02, -0.03, top], [0.085, -0.004, top + 0.03], trousers),
     ...box([-0.02, 0.004, top], [0.085, 0.03, top + 0.03], trousers),
     ...box([0.06, -0.03, 0.02], [0.087, -0.004, top + 0.03], trousers),
@@ -383,10 +423,7 @@ function sitter(clothes: string): Mesh {
 
 /** Guest sitting on a bench, facing a cardinal world direction, tinted like the guest palette. */
 export function benchSitterMesh(kind: number, direction: number): Mesh {
-  return rotateZ(
-    physicalToLevels(sitter(GUEST_CLOTHES[kind % 8])),
-    ((direction & 3) * Math.PI) / 2,
-  );
+  return rotateZ(physicalToLevels(sitter(kind)), ((direction & 3) * Math.PI) / 2);
 }
 
 function balloon(color: Material): Mesh {
@@ -404,7 +441,9 @@ function balloon(color: Material): Mesh {
 }
 
 function hat(): Mesh {
-  return [...cap(DENIM, DENIM), ...box([0.027, -0.015, 0.382], [0.04, 0.015, 0.399], GOLD)];
+  const crown = guestShadedMaterial('blue', 0.365, 0.405, 0.08, 0.48);
+  const badge = guestShadedMaterial('yellow', 0.38, 0.4, 0.08, 0.6);
+  return [...cap(crown, crown), ...box([0.027, -0.015, 0.382], [0.04, 0.015, 0.399], badge)];
 }
 
 function openUmbrella(): Mesh {
@@ -496,13 +535,21 @@ export function guestPropMesh(
     mesh = guestProportions(hat(), tint);
   } else {
     const side = prop === 'balloon' || offHand ? -1 : 1;
-    const shape =
-      prop === 'balloon'
-        ? balloon(material(ramp(BALLOON_RAMPS[tint])))
-        : prop === 'umbrella'
-          ? openUmbrella()
-          : heldFood(prop);
-    mesh = translateMesh(shape, ...walkingGrip(frame, side));
+    const grip = walkingGrip(frame, side);
+    let shape: Mesh;
+    if (prop === 'balloon') {
+      const rot = (direction * Math.PI) / 2;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const bx = grip[0] + 0.021;
+      const by = grip[1] - 0.004;
+      const cx = bx * cos - by * sin;
+      const cy = bx * sin + by * cos;
+      shape = balloon(guestShadedMaterial(BALLOON_RAMPS[tint]!, 0.47, 0.64, 0.12, 0.58, cx, cy));
+    } else {
+      shape = prop === 'umbrella' ? openUmbrella() : heldFood(prop);
+    }
+    mesh = translateMesh(shape, ...grip);
   }
   return rotateZ(physicalToLevels(mesh), (direction * Math.PI) / 2);
 }

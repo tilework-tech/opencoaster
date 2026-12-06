@@ -206,7 +206,7 @@ export function hedgeMazeWalkerSprites(): SpriteDef[] {
       out.push({
         key: mazeWalkerSpriteKey((heading + view) & 3, view),
         frames: Array.from({ length: 4 }, (_, step) =>
-          renderMesh(rotateMesh(personMesh(heading, (heading + view) & 3, step), view)),
+          renderMesh(rotateMesh(personMesh(0, (heading + view) & 3, step), view)),
         ),
         footprint: { width: 1, height: 1 },
       });
