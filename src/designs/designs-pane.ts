@@ -298,6 +298,21 @@ export function designsPane(
         ctx.actions.chooseDesign(design);
         lastSelectedDesign = undefined;
         updateSelection();
+        if (ctx.windows.mobile && ctx.actions.selectedDesign() === design) {
+          const picker = ctx.windows.get('ride-select');
+          if (picker) {
+            picker.setCollapsedSummary(`${design.name} · Tap park`);
+            picker.setMobileQuickActions([
+              {
+                id: 'rotate-design',
+                label: 'Rotate design',
+                icon: 'rotateRight',
+                onClick: () => ctx.actions.rotateConstruction(),
+              },
+            ]);
+            picker.setCollapsed(true);
+          }
+        }
       },
       'design-build',
     );

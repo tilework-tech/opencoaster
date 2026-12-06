@@ -124,9 +124,9 @@ export async function startStarterPark(page: Page, mobile = false): Promise<void
   await expect(page.locator('.hud')).toContainText('tick', { timeout: 30_000 });
   if (mobile) {
     const toolbar = page.locator('.game-toolbar');
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
     for (const label of CORE_ACTIONS) {
       const action = toolbar.getByRole('button', { name: label, exact: true });
+      await action.scrollIntoViewIfNeeded();
       await expect(action).toBeVisible();
       const size = await action.evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -135,16 +135,15 @@ export async function startStarterPark(page: Page, mobile = false): Promise<void
       expect(size[0], `${label} width`).toBeGreaterThanOrEqual(44);
       expect(size[1], `${label} height`).toBeGreaterThanOrEqual(44);
     }
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
   }
 }
 
 export async function toolbarAction(page: Page, name: string, mobile = false): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
-  if (mobile) {
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
-    await toolbar.getByRole('button', { name, exact: true }).tap();
-  } else await toolbar.getByRole('button', { name, exact: true }).click();
+  const action = toolbar.getByRole('button', { name, exact: true });
+  await action.scrollIntoViewIfNeeded();
+  if (mobile) await action.tap();
+  else await action.click();
 }
 
 /** Centres the camera on a tile through the minimap. */
@@ -198,10 +197,8 @@ export async function paintPaths(
   mobile = false,
 ): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
-  if (mobile) await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
   const resume = toolbar.getByRole('button', { name: 'Resume', exact: true });
   const wasPaused = (await resume.count()) > 0;
-  if (mobile) await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
   if (wasPaused) await toolbarAction(page, 'Resume', mobile);
   await toolbarAction(page, 'Footpaths', mobile);
   await centerMapOnTile(page, MAP_CENTER, mobile);

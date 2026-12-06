@@ -115,6 +115,7 @@ export class StatusBar {
     if (this.rendered && item === this.latest) return;
     this.rendered = true;
     this.latest = item;
+    this.root.classList.toggle('has-message', item !== null);
     this.ticker.classList.toggle('has-target', !!item?.target);
     this.ticker.dataset.category = item?.category ?? 'park';
     const message = item?.text ?? 'Welcome to your park';

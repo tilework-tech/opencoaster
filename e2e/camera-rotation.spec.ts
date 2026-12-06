@@ -330,15 +330,16 @@ test('Pixel 8 exposes both rotate controls and rotates both ways with a two-fing
   const focus = await centerTile(page);
   const initialRotation = await rotation(page);
 
-  const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-  await actions.tap();
-  await expect(toolbar.getByRole('button', { name: 'Rotate right', exact: true })).toBeVisible();
-  await expect(toolbar.getByRole('button', { name: 'Rotate left', exact: true })).toBeVisible();
-  await toolbar.getByRole('button', { name: 'Rotate right', exact: true }).tap();
+  const rotateRight = toolbar.getByRole('button', { name: 'Rotate right', exact: true });
+  const rotateLeft = toolbar.getByRole('button', { name: 'Rotate left', exact: true });
+  await rotateRight.scrollIntoViewIfNeeded();
+  await expect(rotateRight).toBeVisible();
+  await rotateLeft.scrollIntoViewIfNeeded();
+  await expect(rotateLeft).toBeVisible();
+  await rotateRight.scrollIntoViewIfNeeded();
+  await rotateRight.tap();
   await expect.poll(() => rotation(page)).toBe((initialRotation + 1) % 4);
   await expectCenterTile(page, focus);
-  if ((await actions.getAttribute('aria-expanded')) === 'true') await actions.tap();
-  await expect(actions).toHaveAttribute('aria-expanded', 'false');
 
   const bounds = await page.locator('#game').boundingBox();
   if (!bounds) throw new Error('The park viewport is missing');

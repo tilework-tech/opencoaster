@@ -15,14 +15,7 @@ const mobileProfiles = [
 async function toolbarAction(page: Page, label: string): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
   const action = toolbar.getByRole('button', { name: label, exact: true });
-  if (!(await action.isVisible())) {
-    const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-    if ((await actions.getAttribute('aria-expanded')) !== 'true') {
-      await actions.tap();
-      if ((await actions.getAttribute('aria-expanded')) !== 'true') await actions.click();
-    }
-    await expect(action).toBeVisible();
-  }
+  await action.scrollIntoViewIfNeeded();
   await action.tap();
 }
 
@@ -135,7 +128,6 @@ for (const { name, device } of mobileProfiles) {
     await expect(page.locator('.hud')).toContainText(/guests 1000/, { timeout: 20_000 });
     await toolbarAction(page, 'Pause');
     const toolbar = page.locator('.game-toolbar');
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
     await expect(toolbar.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
     await toolbarAction(page, 'Park');
     const selectPathTool = async () => {

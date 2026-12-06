@@ -128,9 +128,8 @@ async function openPark(page: Page, world: World): Promise<void> {
 async function chooseStall(page: Page, type: RideType): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
   const newRide = toolbar.getByRole('button', { name: 'New ride', exact: true });
-  if (!(await newRide.isVisible()))
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).click();
-  await toolbar.getByRole('button', { name: 'New ride', exact: true }).click();
+  await newRide.scrollIntoViewIfNeeded();
+  await newRide.click();
   await page.getByRole('tab', { name: 'Shops & Stalls' }).click();
   await page.locator(`.ride-card[data-ride-type="${type}"]`).click();
 }

@@ -85,9 +85,9 @@ async function startStarterPark(
     .click();
   if (mobile) {
     const toolbar = page.locator('.game-toolbar');
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
     for (const label of CORE_ACTIONS) {
       const action = toolbar.getByRole('button', { name: label, exact: true });
+      await action.scrollIntoViewIfNeeded();
       await expect(action).toBeVisible();
       const size = await action.evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -96,14 +96,13 @@ async function startStarterPark(
       expect(size[0], `${label} width`).toBeGreaterThanOrEqual(44);
       expect(size[1], `${label} height`).toBeGreaterThanOrEqual(44);
     }
-    await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
   }
 }
 
 async function toolbarAction(page: Page, name: string, mobile: boolean): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
-  if (mobile) await toolbar.getByRole('button', { name: 'Actions', exact: true }).tap();
   const action = toolbar.getByRole('button', { name, exact: true });
+  await action.scrollIntoViewIfNeeded();
   if (mobile) await action.tap();
   else await action.click();
 }

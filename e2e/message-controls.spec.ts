@@ -79,7 +79,11 @@ async function exerciseMessages(browser: Browser, mobile: boolean): Promise<void
     await recent.getByRole('button', { name: 'Close Recent messages' }).click();
 
     const options = page.locator('[data-panel="options"]');
-    if (mobile && (await options.evaluate((el) => el.classList.contains('collapsed')))) {
+    if (
+      mobile &&
+      (await options.count()) > 0 &&
+      (await options.evaluate((el) => el.classList.contains('collapsed')))
+    ) {
       await options.locator('.ui-title').click();
     }
     if (!(await options.isVisible())) await toolbarAction(page, 'Game options');

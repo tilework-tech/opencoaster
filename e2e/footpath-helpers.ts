@@ -118,15 +118,11 @@ export async function startStarterPark(page: Page): Promise<void> {
     .not.toBe(0);
 }
 
-/** Presses a toolbar button, opening the Actions overflow first on narrow screens that hide it. */
+/** Presses a toolbar button, scrolling the mobile toolbar strip if needed. */
 export async function toolbarTool(page: Page, name: string): Promise<void> {
   const toolbar = page.locator('.game-toolbar');
   const action = toolbar.getByRole('button', { name, exact: true });
-  if (!(await action.isVisible())) {
-    const actions = toolbar.getByRole('button', { name: 'Actions', exact: true });
-    if ((await actions.getAttribute('aria-expanded')) !== 'true') await actions.click();
-    await expect(action).toBeVisible();
-  }
+  await action.scrollIntoViewIfNeeded();
   await action.click();
 }
 
