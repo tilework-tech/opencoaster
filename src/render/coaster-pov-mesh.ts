@@ -1,6 +1,12 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { SCENERY_BY_ID } from '../sim/map/scenery';
-import { pathSurfaceAppearance, terrainEdge, terrainMaterial } from '../sim/map/styles';
+import {
+  PathRailing,
+  pathRailingAppearance,
+  pathSurfaceAppearance,
+  terrainEdge,
+  terrainMaterial,
+} from '../sim/map/styles';
 import {
   DIR_DX,
   DIR_DY,
@@ -29,7 +35,7 @@ import type { Snapshot } from '../worker/snapshot';
 import { animalSprite } from './animal-art';
 import { projectPointOntoSpline, samplePovSpline, worldToPov3D } from './coaster-pov-camera';
 import type { PovCameraFrame, PovTrackSpline, PovTrackStyle, Vec3 } from './coaster-pov-camera';
-import { pathAdditionPlacements } from './ground-anchor';
+import { PATH_SURFACE_Z, pathAdditionPlacements } from './ground-anchor';
 import { LAMP_HEAD_HEIGHT } from './night-lighting';
 import { SCENERY_LANTERNS } from './park-effects';
 import {
@@ -548,6 +554,16 @@ function tileHash(x: number, y: number): number {
 
 const LEVEL_TO_Y = Z_STEP / TILE_UNITS; // 0.25 tile units per land level
 
+/** Height of a 3D footpath walking surface above its base land level (clears terrain cleanly at distance). */
+export const PATH_DECK_LIFT = 0.05;
+/** Vertical height delta from isometric `PATH_SURFACE_Z` to POV's 3D `PATH_DECK_LIFT`. */
+export const PATH_DECK_PROP_LIFT = PATH_DECK_LIFT - PATH_SURFACE_Z / TILE_UNITS;
+
+const PATH_SLAB_THICKNESS = 0.075;
+const KERB_W = 0.085;
+const KERB_H = 0.036;
+const RAIL_H = 0.165;
+
 /** Samples exact terrain surface Y (in Y-up 3D tile units) at world tile coordinates `(tx, tz)`. */
 export function terrainHeightAt3D(map: MapData, tx: number, tz: number): number {
   const ix = Math.max(0, Math.min(map.width - 1, Math.floor(tx)));
@@ -559,25 +575,63 @@ export function terrainHeightAt3D(map: MapData, tx: number, tz: number): number 
   return terrainLocalHeight(corners, lx, ly, 0) * LEVEL_TO_Y;
 }
 
-/**
- * Builds the static 3D heightfield terrain, cliff walls, distant horizon ground skirt,
- * and 3D footpath decks + bridge supports from `MapData`.
- */
-export function buildTerrainAndPathsMesh(
-  map: MapData,
-  includeFallbackBarriers = true,
-): LitMeshData {
-  const builder = new FloatBuilder(map.width * map.height * 70);
-  const tris = terrainMeshTriangles(0);
-  const materialColorCache = new Map<string, [number, number, number]>();
-  const getHex = (hex: string): [number, number, number] => {
-    let rgb = materialColorCache.get(hex);
-    if (!rgb) {
-      rgb = hexToRgb(hex);
-      materialColorCache.set(hex, rgb);
+/** Fast fingerprint of all path elements in `MapData` so live path edits immediately refresh POV. */
+export function pathsLayoutFingerprint(map: MapData): string {
+  const paths = map.pathElements;
+  const count = Math.min(map.pathCount ?? 0, paths ? Math.floor(paths.length / 6) : 0);
+  let hash = Math.imul(count, 2654435761) ^ Math.imul(map.width, 2246822519) ^ map.height;
+  for (let i = 0; i < count; i++) {
+    const o = i * 6;
+    hash = Math.imul(hash ^ paths![o]!, 16777619);
+    hash = Math.imul(hash ^ paths![o + 1]!, 16777619);
+    hash = Math.imul(hash ^ paths![o + 2]!, 16777619);
+    hash = Math.imul(hash ^ paths![o + 3]!, 16777619);
+    hash = Math.imul(hash ^ paths![o + 5]!, 16777619);
+  }
+  return `${count}:${hash >>> 0}`;
+}
+
+/** Fast fingerprint of terrain heightfield, slopes, surface, water, and fallback barriers in `MapData`. */
+export function terrainLayoutFingerprint(map: MapData, includeFallbackBarriers = true): string {
+  const tiles = map.width * map.height;
+  let hash = Math.imul(map.width, 2654435761) ^ Math.imul(map.height, 2246822519);
+  const heights = map.heights;
+  const slope = map.slope;
+  const terrain = map.terrain;
+  const surface = map.surface;
+  const water = map.waterLevel;
+  for (let i = 0; i < tiles; i++) {
+    const v =
+      (heights[i]! & 0xff) |
+      ((slope[i]! & 0x0f) << 8) |
+      (((terrain ? terrain[i]! : surface[i]!) & 0xff) << 12) |
+      (((water ? water[i]! : 0) & 0xff) << 20);
+    hash = Math.imul(hash ^ v, 16777619);
+  }
+  if (includeFallbackBarriers) {
+    const scData = map.sceneryElements;
+    const scCount = Math.min(map.sceneryCount ?? 0, scData ? Math.floor(scData.length / 5) : 0);
+    for (let i = 0; i < scCount; i++) {
+      const o = i * 5;
+      const rawId = scData![o + 4]!;
+      if (rawId >= 0) continue;
+      hash = Math.imul(hash ^ scData![o]!, 16777619);
+      hash = Math.imul(hash ^ scData![o + 1]!, 16777619);
+      hash = Math.imul(hash ^ scData![o + 2]!, 16777619);
+      hash = Math.imul(hash ^ scData![o + 3]!, 16777619);
+      hash = Math.imul(hash ^ rawId, 16777619);
     }
-    return rgb;
-  };
+  }
+  return `${map.width}x${map.height}:${includeFallbackBarriers ? 1 : 0}:${hash >>> 0}`;
+}
+
+function appendTerrainGeometry(
+  builder: FloatBuilder,
+  map: MapData,
+  includeFallbackBarriers: boolean,
+  getHex: (hex: string) => [number, number, number],
+): void {
+  const tris = terrainMeshTriangles(0);
 
   let perimeterR = 0;
   let perimeterG = 0;
@@ -762,100 +816,6 @@ export function buildTerrainAndPathsMesh(
     upN,
   );
 
-  // Footpaths & elevated path bridges
-  const paths = map.pathElements;
-  const pathCount = Math.min(map.pathCount ?? 0, paths ? paths.length / 6 : 0);
-  for (let i = 0; i < pathCount; i++) {
-    const o = i * 6;
-    const px = paths![o]!;
-    const py = paths![o + 1]!;
-    const baseLevel = paths![o + 2]!;
-    const flags = paths![o + 3]!;
-    const style = paths![o + 5]!;
-    const isQueue = (flags & PathFlag.Queue) !== 0;
-    const sloped = (flags & PathFlag.Sloped) !== 0;
-    const slopeDir = (flags & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT;
-    const surface = pathSurfaceAppearance(style, isQueue);
-    const rgb = getHex(surface.color);
-
-    const edges = (flags & PathFlag.Edges) | ((flags & PathFlag.Forced) >> 4);
-    const inset = 0.08;
-    const lift = 0.022;
-    const baseY = baseLevel * LEVEL_TO_Y + lift;
-    const rise = LEVEL_TO_Y;
-    // Corner heights for (x0,z0), (x1,z0), (x1,z1), (x0,z1)
-    let y00 = baseY;
-    let y10 = baseY;
-    let y11 = baseY;
-    let y01 = baseY;
-    if (sloped) {
-      // SlopeDir: 0 = +x, 1 = +y (+z in 3D), 2 = -x, 3 = -y (-z in 3D)
-      if (slopeDir === 0) {
-        y10 += rise;
-        y11 += rise;
-      } else if (slopeDir === 1) {
-        y11 += rise;
-        y01 += rise;
-      } else if (slopeDir === 2) {
-        y00 += rise;
-        y01 += rise;
-      } else {
-        y00 += rise;
-        y10 += rise;
-      }
-    }
-    // Extend connected sides flush to tile edges so paths form continuous seamless avenues!
-    // Edge bits: 0 = +x, 1 = +y (+z), 2 = -x, 3 = -y (-z)
-    const x0 = px + (edges & (1 << 2) ? 0 : inset);
-    const x1 = px + 1 - (edges & (1 << 0) ? 0 : inset);
-    const z0 = py + (edges & (1 << 3) ? 0 : inset);
-    const z1 = py + 1 - (edges & (1 << 1) ? 0 : inset);
-    builder.pushQuad(
-      x0,
-      y00,
-      z0,
-      x0,
-      y01,
-      z1,
-      x1,
-      y11,
-      z1,
-      x1,
-      y10,
-      z0,
-      rgb[0],
-      rgb[1],
-      rgb[2],
-      PovMaterial.Path,
-    );
-
-    // Bridge underside + support column when elevated above terrain
-    const groundY = terrainHeightAt3D(map, px + 0.5, py + 0.5);
-    if (baseY - groundY > 0.16) {
-      const midY = (y00 + y10 + y11 + y01) * 0.25 - 0.05;
-      builder.pushBeam(
-        px + 0.5,
-        groundY - 0.05,
-        py + 0.5,
-        px + 0.5,
-        midY,
-        py + 0.5,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0.045,
-        0.045,
-        rgb[0] * 0.65,
-        rgb[1] * 0.65,
-        rgb[2] * 0.65,
-        PovMaterial.Cliff,
-      );
-    }
-  }
-
   // Zoo exhibit perimeter barriers fallback (skipped once detailed 3D zooWallMesh barriers are loaded)
   const scData = includeFallbackBarriers ? map.sceneryElements : undefined;
   const scCount = includeFallbackBarriers
@@ -933,7 +893,1195 @@ export function buildTerrainAndPathsMesh(
       mat,
     );
   }
+}
 
+interface PathRailingPalette {
+  railRgb: [number, number, number];
+  postRgb: [number, number, number];
+  railMat: number;
+  postMat: number;
+  kind: 'bars2' | 'bars3' | 'stone' | 'glass' | 'rope';
+}
+
+function railingPalette(railing: PathRailing): PathRailingPalette {
+  switch (railing) {
+    case PathRailing.Timber:
+      return {
+        railRgb: [0.64, 0.44, 0.25],
+        postRgb: [0.48, 0.32, 0.18],
+        railMat: PovMaterial.WoodTrack,
+        postMat: PovMaterial.WoodTrack,
+        kind: 'bars2',
+      };
+    case PathRailing.Iron:
+      return {
+        railRgb: [0.28, 0.32, 0.38],
+        postRgb: [0.2, 0.23, 0.28],
+        railMat: PovMaterial.SteelTrack,
+        postMat: PovMaterial.SteelTrack,
+        kind: 'bars3',
+      };
+    case PathRailing.Stone:
+      return {
+        railRgb: [0.76, 0.74, 0.7],
+        postRgb: [0.64, 0.62, 0.58],
+        railMat: PovMaterial.Masonry,
+        postMat: PovMaterial.Masonry,
+        kind: 'stone',
+      };
+    case PathRailing.Copper:
+      return {
+        railRgb: [0.8, 0.48, 0.24],
+        postRgb: [0.54, 0.3, 0.2],
+        railMat: PovMaterial.SteelTrack,
+        postMat: PovMaterial.SteelTrack,
+        kind: 'bars2',
+      };
+    case PathRailing.Glass:
+      return {
+        railRgb: [0.64, 0.84, 0.94],
+        postRgb: [0.46, 0.5, 0.56],
+        railMat: PovMaterial.Glass,
+        postMat: PovMaterial.SteelTrack,
+        kind: 'glass',
+      };
+    case PathRailing.Rope:
+      return {
+        railRgb: [0.86, 0.7, 0.3],
+        postRgb: [0.48, 0.33, 0.19],
+        railMat: PovMaterial.WoodTrack,
+        postMat: PovMaterial.WoodTrack,
+        kind: 'rope',
+      };
+    case PathRailing.Default:
+    default:
+      return {
+        railRgb: [0.94, 0.95, 0.97],
+        postRgb: [0.82, 0.2, 0.2],
+        railMat: PovMaterial.Paint,
+        postMat: PovMaterial.Paint,
+        kind: 'bars2',
+      };
+  }
+}
+
+function pathKerbStyle(
+  surfaceKey: string,
+  pattern: string,
+): {
+  rgb: [number, number, number];
+  mat: number;
+  supportFamily: 'timber' | 'masonry' | 'steel';
+} {
+  if (surfaceKey === 'boardwalk' || surfaceKey === 'dirt') {
+    return { rgb: [0.52, 0.36, 0.22], mat: PovMaterial.WoodTrack, supportFamily: 'timber' };
+  }
+  if (
+    pattern === 'brick' ||
+    pattern === 'brickwork' ||
+    pattern === 'paving' ||
+    surfaceKey === 'ash' ||
+    surfaceKey === 'terracotta'
+  ) {
+    return {
+      rgb:
+        surfaceKey === 'brick' || surfaceKey === 'terracotta'
+          ? [0.68, 0.58, 0.5]
+          : [0.74, 0.72, 0.68],
+      mat: PovMaterial.Masonry,
+      supportFamily: 'masonry',
+    };
+  }
+  return { rgb: [0.72, 0.72, 0.74], mat: PovMaterial.Masonry, supportFamily: 'steel' };
+}
+
+function appendAxisBox(
+  builder: FloatBuilder,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  r: number,
+  g: number,
+  b: number,
+  mat: number,
+  includeBottom = true,
+): void {
+  const nTop: Vec3 = { x: 0, y: 1, z: 0 };
+  const nBot: Vec3 = { x: 0, y: -1, z: 0 };
+  const nPosX: Vec3 = { x: 1, y: 0, z: 0 };
+  const nNegX: Vec3 = { x: -1, y: 0, z: 0 };
+  const nPosZ: Vec3 = { x: 0, y: 0, z: 1 };
+  const nNegZ: Vec3 = { x: 0, y: 0, z: -1 };
+  // Top
+  builder.pushQuad(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, r, g, b, mat, nTop);
+  // Bottom
+  if (includeBottom) {
+    builder.pushQuad(
+      x0,
+      y0,
+      z0,
+      x1,
+      y0,
+      z0,
+      x1,
+      y0,
+      z1,
+      x0,
+      y0,
+      z1,
+      r * 0.72,
+      g * 0.72,
+      b * 0.72,
+      mat,
+      nBot,
+    );
+  }
+  // +X
+  builder.pushQuad(
+    x1,
+    y0,
+    z0,
+    x1,
+    y1,
+    z0,
+    x1,
+    y1,
+    z1,
+    x1,
+    y0,
+    z1,
+    r * 0.9,
+    g * 0.9,
+    b * 0.9,
+    mat,
+    nPosX,
+  );
+  // -X
+  builder.pushQuad(
+    x0,
+    y0,
+    z1,
+    x0,
+    y1,
+    z1,
+    x0,
+    y1,
+    z0,
+    x0,
+    y0,
+    z0,
+    r * 0.88,
+    g * 0.88,
+    b * 0.88,
+    mat,
+    nNegX,
+  );
+  // +Z
+  builder.pushQuad(
+    x0,
+    y0,
+    z1,
+    x1,
+    y0,
+    z1,
+    x1,
+    y1,
+    z1,
+    x0,
+    y1,
+    z1,
+    r * 0.92,
+    g * 0.92,
+    b * 0.92,
+    mat,
+    nPosZ,
+  );
+  // -Z
+  builder.pushQuad(
+    x1,
+    y0,
+    z0,
+    x0,
+    y0,
+    z0,
+    x0,
+    y1,
+    z0,
+    x1,
+    y1,
+    z0,
+    r * 0.84,
+    g * 0.84,
+    b * 0.84,
+    mat,
+    nNegZ,
+  );
+}
+
+/**
+ * Emits a watertight sloped rectangular prism over local coordinates `t in [t0, t1]` along
+ * `slopeDir` and `s in [s0, s1]` across the tile, with top and bottom heights as functions of `t`.
+ */
+function appendSlopedPrism(
+  builder: FloatBuilder,
+  cx: number,
+  cz: number,
+  adx: number,
+  adz: number,
+  cdx: number,
+  cdz: number,
+  t0: number,
+  t1: number,
+  s0: number,
+  s1: number,
+  topY0: number,
+  topY1: number,
+  botY0: number,
+  botY1: number,
+  r: number,
+  g: number,
+  b: number,
+  mat: number,
+  includeTop = true,
+): void {
+  const pt = (t: number, s: number, y: number): [number, number, number] => [
+    cx + adx * (t - 0.5) + cdx * s,
+    y,
+    cz + adz * (t - 0.5) + cdz * s,
+  ];
+  const tl0 = pt(t0, s0, topY0);
+  const tr0 = pt(t0, s1, topY0);
+  const tr1 = pt(t1, s1, topY1);
+  const tl1 = pt(t1, s0, topY1);
+
+  const bl0 = pt(t0, s0, botY0);
+  const br0 = pt(t0, s1, botY0);
+  const br1 = pt(t1, s1, botY1);
+  const bl1 = pt(t1, s0, botY1);
+
+  const slopeDy = topY1 - topY0;
+  const slopeLen = Math.max(1e-4, t1 - t0);
+  const nLen = Math.hypot(slopeDy, slopeLen);
+  const nTop: Vec3 = {
+    x: (-adx * slopeDy) / nLen,
+    y: slopeLen / nLen,
+    z: (-adz * slopeDy) / nLen,
+  };
+  const nBot: Vec3 = { x: -nTop.x, y: -nTop.y, z: -nTop.z };
+  const nLeft: Vec3 = { x: -cdx, y: 0, z: -cdz };
+  const nRight: Vec3 = { x: cdx, y: 0, z: cdz };
+  const nLow: Vec3 = { x: -adx, y: 0, z: -adz };
+  const nHigh: Vec3 = { x: adx, y: 0, z: adz };
+
+  if (includeTop) {
+    builder.pushQuad(...tl0, ...tr0, ...tr1, ...tl1, r, g, b, mat, nTop);
+  }
+  // Underside soffit
+  builder.pushQuad(...bl0, ...bl1, ...br1, ...br0, r * 0.72, g * 0.72, b * 0.72, mat, nBot);
+  // Left lateral face (-across)
+  builder.pushQuad(...bl0, ...tl0, ...tl1, ...bl1, r * 0.88, g * 0.88, b * 0.88, mat, nLeft);
+  // Right lateral face (+across)
+  builder.pushQuad(...br1, ...tr1, ...tr0, ...br0, r * 0.92, g * 0.92, b * 0.92, mat, nRight);
+  // Low end face (-along)
+  builder.pushQuad(...br0, ...tr0, ...tl0, ...bl0, r * 0.84, g * 0.84, b * 0.84, mat, nLow);
+  // High end face (+along)
+  builder.pushQuad(...bl1, ...tl1, ...tr1, ...br1, r * 0.86, g * 0.86, b * 0.86, mat, nHigh);
+}
+
+/** Emits 3D railing posts and bars/panels/ropes along a flat or sloped tile edge. */
+function appendRailingEdge(
+  builder: FloatBuilder,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  outNx: number,
+  outNz: number,
+  railing: PathRailing,
+): void {
+  const pal = railingPalette(railing);
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  const segLen = Math.hypot(dx, dy, dz) || 1;
+  // Unit vector perpendicular to the rail segment in the vertical plane
+  const uUpX = (-dy * dx) / (segLen * segLen);
+  const uUpY = (dx * dx + dz * dz) / (segLen * segLen);
+  const uUpZ = (-dy * dz) / (segLen * segLen);
+  const uLen = Math.hypot(uUpX, uUpY, uUpZ) || 1;
+  const ux = uUpX / uLen;
+  const uy = uUpY / uLen;
+  const uz = uUpZ / uLen;
+
+  if (pal.kind === 'stone') {
+    // Sculpted solid stone parapet balustrade + projecting coping cap
+    const midWall = RAIL_H * 0.42;
+    const capH = RAIL_H * 0.91;
+    builder.pushBeam(
+      ax,
+      ay + midWall,
+      az,
+      bx,
+      by + midWall,
+      bz,
+      outNx,
+      0,
+      outNz,
+      ux,
+      uy,
+      uz,
+      0.032,
+      RAIL_H * 0.42,
+      pal.postRgb[0],
+      pal.postRgb[1],
+      pal.postRgb[2],
+      pal.postMat,
+    );
+    builder.pushBeam(
+      ax,
+      ay + capH,
+      az,
+      bx,
+      by + capH,
+      bz,
+      outNx,
+      0,
+      outNz,
+      ux,
+      uy,
+      uz,
+      0.042,
+      RAIL_H * 0.11,
+      pal.railRgb[0],
+      pal.railRgb[1],
+      pal.railRgb[2],
+      pal.railMat,
+    );
+    return;
+  }
+
+  // 3 vertical posts along the edge
+  const postHalf = 0.017;
+  for (const frac of [0.08, 0.5, 0.92]) {
+    const px = ax + dx * frac;
+    const py = ay + dy * frac;
+    const pz = az + dz * frac;
+    builder.pushBeam(
+      px,
+      py - 0.01,
+      pz,
+      px,
+      py + RAIL_H,
+      pz,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      postHalf,
+      postHalf,
+      pal.postRgb[0],
+      pal.postRgb[1],
+      pal.postRgb[2],
+      pal.postMat,
+    );
+  }
+
+  if (pal.kind === 'glass') {
+    // Sleek reflective glass balustrade panel + metallic top handrail
+    const panelMid = RAIL_H * 0.47;
+    builder.pushBeam(
+      ax,
+      ay + panelMid,
+      az,
+      bx,
+      by + panelMid,
+      bz,
+      outNx,
+      0,
+      outNz,
+      ux,
+      uy,
+      uz,
+      0.008,
+      RAIL_H * 0.34,
+      pal.railRgb[0],
+      pal.railRgb[1],
+      pal.railRgb[2],
+      pal.railMat,
+    );
+    builder.pushBeam(
+      ax,
+      ay + RAIL_H * 0.93,
+      az,
+      bx,
+      by + RAIL_H * 0.93,
+      bz,
+      outNx,
+      0,
+      outNz,
+      ux,
+      uy,
+      uz,
+      0.016,
+      0.014,
+      pal.postRgb[0] * 1.15,
+      pal.postRgb[1] * 1.15,
+      pal.postRgb[2] * 1.15,
+      pal.postMat,
+    );
+  } else if (pal.kind === 'rope') {
+    // Braided rope sagging gently between posts
+    const knots = [
+      [0.0, 0.82],
+      [0.25, 0.64],
+      [0.5, 0.82],
+      [0.75, 0.64],
+      [1.0, 0.82],
+    ] as const;
+    for (let k = 0; k < knots.length - 1; k++) {
+      const [u0, h0] = knots[k]!;
+      const [u1, h1] = knots[k + 1]!;
+      builder.pushBeam(
+        ax + dx * u0,
+        ay + dy * u0 + RAIL_H * h0,
+        az + dz * u0,
+        ax + dx * u1,
+        ay + dy * u1 + RAIL_H * h1,
+        az + dz * u1,
+        outNx,
+        0,
+        outNz,
+        0,
+        1,
+        0,
+        0.013,
+        0.013,
+        pal.railRgb[0],
+        pal.railRgb[1],
+        pal.railRgb[2],
+        pal.railMat,
+      );
+    }
+  } else {
+    const heights = pal.kind === 'bars3' ? [0.3, 0.6, 0.9] : [0.46, 0.88];
+    const barThick = pal.kind === 'bars3' ? 0.011 : 0.014;
+    for (const hFrac of heights) {
+      builder.pushBeam(
+        ax,
+        ay + RAIL_H * hFrac,
+        az,
+        bx,
+        by + RAIL_H * hFrac,
+        bz,
+        outNx,
+        0,
+        outNz,
+        ux,
+        uy,
+        uz,
+        barThick,
+        barThick,
+        pal.railRgb[0],
+        pal.railRgb[1],
+        pal.railRgb[2],
+        pal.railMat,
+      );
+    }
+  }
+}
+
+function appendPathsGeometry(
+  builder: FloatBuilder,
+  map: MapData,
+  getHex: (hex: string) => [number, number, number],
+): void {
+  const paths = map.pathElements;
+  const pathCount = Math.min(map.pathCount ?? 0, paths ? Math.floor(paths.length / 6) : 0);
+  if (pathCount === 0) return;
+
+  // Fast spatial lookup for flat paths at (x, y, baseLevel) so 2x2+ plazas merge seamlessly
+  // while L-turns and T-junctions get crisp inner-corner curb blocks!
+  const flatLookup = new Set<number>();
+  const mapW = map.width;
+  const mapH = map.height;
+  const flatKey = (x: number, y: number, lvl: number) => (lvl * mapH + y) * mapW + x;
+  for (let i = 0; i < pathCount; i++) {
+    const o = i * 6;
+    if ((paths![o + 3]! & PathFlag.Sloped) === 0) {
+      flatLookup.add(flatKey(paths![o]!, paths![o + 1]!, paths![o + 2]!));
+    }
+  }
+
+  const upN: Vec3 = { x: 0, y: 1, z: 0 };
+  const downN: Vec3 = { x: 0, y: -1, z: 0 };
+
+  for (let i = 0; i < pathCount; i++) {
+    const o = i * 6;
+    const px = paths![o]!;
+    const py = paths![o + 1]!;
+    const baseLevel = paths![o + 2]!;
+    const flags = paths![o + 3]!;
+    const style = paths![o + 5]!;
+    const isQueue = (flags & PathFlag.Queue) !== 0;
+    const sloped = (flags & PathFlag.Sloped) !== 0;
+    const slopeDir = (flags & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT;
+    const surface = pathSurfaceAppearance(style, isQueue);
+    const rgb = getHex(surface.color);
+    const kerb = pathKerbStyle(surface.key, surface.pattern);
+    const railingRaw = pathRailingAppearance(style);
+
+    const edges = (flags & PathFlag.Edges) | ((flags & PathFlag.Forced) >> 4);
+    const baseTopY = baseLevel * LEVEL_TO_Y + PATH_DECK_LIFT;
+    const baseBotY = baseTopY - PATH_SLAB_THICKNESS;
+
+    // Ground clearance at tile center to detect elevated bridges
+    const centerGroundY = terrainHeightAt3D(map, px + 0.5, py + 0.5);
+    const midDeckBaseY = (baseLevel + (sloped ? 0.5 : 0)) * LEVEL_TO_Y;
+    const bridgeDrop = midDeckBaseY - centerGroundY;
+    const isElevated = bridgeDrop > 0.14;
+
+    const hasRailing = isQueue || railingRaw !== PathRailing.Default || isElevated;
+    const effectiveRailing: PathRailing =
+      !isQueue && railingRaw === PathRailing.Default && isElevated
+        ? kerb.supportFamily === 'timber'
+          ? PathRailing.Timber
+          : kerb.supportFamily === 'masonry'
+            ? PathRailing.Stone
+            : PathRailing.Iron
+        : railingRaw;
+
+    if (!sloped) {
+      // ----------------------------------------------------------------------
+      // 1. Flat Path Deck Slab (full tile [px, px+1] x [py, py+1] -> zero gaps!)
+      // ----------------------------------------------------------------------
+      builder.pushQuad(
+        px,
+        baseTopY,
+        py,
+        px,
+        baseTopY,
+        py + 1,
+        px + 1,
+        baseTopY,
+        py + 1,
+        px + 1,
+        baseTopY,
+        py,
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        PovMaterial.Path,
+        upN,
+      );
+
+      // Solid underside soffit on elevated bridges
+      if (isElevated) {
+        builder.pushQuad(
+          px,
+          baseBotY,
+          py,
+          px + 1,
+          baseBotY,
+          py,
+          px + 1,
+          baseBotY,
+          py + 1,
+          px,
+          baseBotY,
+          py + 1,
+          kerb.rgb[0] * 0.72,
+          kerb.rgb[1] * 0.72,
+          kerb.rgb[2] * 0.72,
+          kerb.mat,
+          downN,
+        );
+      }
+
+      const closed0 = (edges & (1 << 0)) === 0; // +x
+      const closed1 = (edges & (1 << 1)) === 0; // +z
+      const closed2 = (edges & (1 << 2)) === 0; // -x
+      const closed3 = (edges & (1 << 3)) === 0; // -z
+
+      const curbTopY = baseTopY + KERB_H;
+      const curbBotY = isElevated ? baseBotY : baseLevel * LEVEL_TO_Y - 0.035;
+
+      // Raised 3D curbs along all unconnected sides (trimmed cleanly at outer corners -> zero Z-fight)
+      const zTrim0 = py + (closed3 ? KERB_W : 0);
+      const zTrim1 = py + 1 - (closed1 ? KERB_W : 0);
+      if (closed0) {
+        appendAxisBox(
+          builder,
+          px + 1 - KERB_W,
+          curbBotY,
+          zTrim0,
+          px + 1,
+          curbTopY,
+          zTrim1,
+          kerb.rgb[0],
+          kerb.rgb[1],
+          kerb.rgb[2],
+          kerb.mat,
+          isElevated,
+        );
+      }
+      if (closed2) {
+        appendAxisBox(
+          builder,
+          px,
+          curbBotY,
+          zTrim0,
+          px + KERB_W,
+          curbTopY,
+          zTrim1,
+          kerb.rgb[0],
+          kerb.rgb[1],
+          kerb.rgb[2],
+          kerb.mat,
+          isElevated,
+        );
+      }
+      if (closed1) {
+        appendAxisBox(
+          builder,
+          px,
+          curbBotY,
+          py + 1 - KERB_W,
+          px + 1,
+          curbTopY,
+          py + 1,
+          kerb.rgb[0],
+          kerb.rgb[1],
+          kerb.rgb[2],
+          kerb.mat,
+          isElevated,
+        );
+      }
+      if (closed3) {
+        appendAxisBox(
+          builder,
+          px,
+          curbBotY,
+          py,
+          px + 1,
+          curbTopY,
+          py + KERB_W,
+          kerb.rgb[0],
+          kerb.rgb[1],
+          kerb.rgb[2],
+          kerb.mat,
+          isElevated,
+        );
+      }
+
+      // Inner corner curb blocks on L-turns and T-junctions (omitted on seamless 2x2+ plazas!)
+      const cornerPairs: ReadonlyArray<readonly [number, number, number, number]> = [
+        [0, 1, px + 1 - KERB_W, py + 1 - KERB_W],
+        [1, 2, px, py + 1 - KERB_W],
+        [2, 3, px, py],
+        [3, 0, px + 1 - KERB_W, py],
+      ];
+      for (const [dA, dB, cx0, cz0] of cornerPairs) {
+        if ((edges & (1 << dA)) === 0 || (edges & (1 << dB)) === 0) continue;
+        const diagX = px + DIR_DX[dA]! + DIR_DX[dB]!;
+        const diagY = py + DIR_DY[dA]! + DIR_DY[dB]!;
+        if (
+          diagX >= 0 &&
+          diagY >= 0 &&
+          diagX < mapW &&
+          diagY < mapH &&
+          flatLookup.has(flatKey(diagX, diagY, baseLevel))
+        ) {
+          continue; // Continuous wide plaza!
+        }
+        appendAxisBox(
+          builder,
+          cx0,
+          curbBotY,
+          cz0,
+          cx0 + KERB_W,
+          curbTopY,
+          cz0 + KERB_W,
+          kerb.rgb[0],
+          kerb.rgb[1],
+          kerb.rgb[2],
+          kerb.mat,
+          isElevated,
+        );
+        if (hasRailing) {
+          const pal = railingPalette(effectiveRailing);
+          builder.pushBeam(
+            cx0 + KERB_W * 0.5,
+            curbTopY - 0.01,
+            cz0 + KERB_W * 0.5,
+            cx0 + KERB_W * 0.5,
+            curbTopY + RAIL_H,
+            cz0 + KERB_W * 0.5,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0.017,
+            0.017,
+            pal.postRgb[0],
+            pal.postRgb[1],
+            pal.postRgb[2],
+            pal.postMat,
+          );
+        }
+      }
+
+      // 3D Railings & Posts along all unconnected edges (queues, custom railings, elevated bridges)
+      if (hasRailing) {
+        const halfInset = 0.5 - KERB_W * 0.5;
+        const railTrim = KERB_W * 0.5;
+        const cx = px + 0.5;
+        const cz = py + 0.5;
+        if (closed0) {
+          const zA = py + (closed3 ? railTrim : 0);
+          const zB = py + 1 - (closed1 ? railTrim : 0);
+          appendRailingEdge(
+            builder,
+            cx + halfInset,
+            curbTopY,
+            zA,
+            cx + halfInset,
+            curbTopY,
+            zB,
+            1,
+            0,
+            effectiveRailing,
+          );
+        }
+        if (closed2) {
+          const zA = py + 1 - (closed1 ? railTrim : 0);
+          const zB = py + (closed3 ? railTrim : 0);
+          appendRailingEdge(
+            builder,
+            cx - halfInset,
+            curbTopY,
+            zA,
+            cx - halfInset,
+            curbTopY,
+            zB,
+            -1,
+            0,
+            effectiveRailing,
+          );
+        }
+        if (closed1) {
+          const xA = px + 1 - (closed0 ? railTrim : 0);
+          const xB = px + (closed2 ? railTrim : 0);
+          appendRailingEdge(
+            builder,
+            xA,
+            curbTopY,
+            cz + halfInset,
+            xB,
+            curbTopY,
+            cz + halfInset,
+            0,
+            1,
+            effectiveRailing,
+          );
+        }
+        if (closed3) {
+          const xA = px + (closed2 ? railTrim : 0);
+          const xB = px + 1 - (closed0 ? railTrim : 0);
+          appendRailingEdge(
+            builder,
+            xA,
+            curbTopY,
+            cz - halfInset,
+            xB,
+            curbTopY,
+            cz - halfInset,
+            0,
+            -1,
+            effectiveRailing,
+          );
+        }
+      }
+    } else {
+      // ----------------------------------------------------------------------
+      // 2. Sloped Path / 3D Stairway (all 4 slopeDir: 0=+x, 1=+z, 2=-x, 3=-z)
+      // ----------------------------------------------------------------------
+      const adx = DIR_DX[slopeDir]!;
+      const adz = DIR_DY[slopeDir]!;
+      const cdx = -adz;
+      const cdz = adx;
+      const cx = px + 0.5;
+      const cz = py + 0.5;
+      const rise = LEVEL_TO_Y;
+      const smoothRamp = surface.pattern === 'road' || surface.pattern === 'gravel';
+
+      // Solid sloped structural slab (underside soffit + fascia + smooth surface for dirt/road)
+      appendSlopedPrism(
+        builder,
+        cx,
+        cz,
+        adx,
+        adz,
+        cdx,
+        cdz,
+        0,
+        1,
+        -0.5 + KERB_W,
+        0.5 - KERB_W,
+        baseTopY,
+        baseTopY + rise,
+        baseBotY,
+        baseBotY + rise,
+        smoothRamp ? rgb[0] : kerb.rgb[0] * 0.85,
+        smoothRamp ? rgb[1] : kerb.rgb[1] * 0.85,
+        smoothRamp ? rgb[2] : kerb.rgb[2] * 0.85,
+        smoothRamp ? PovMaterial.Path : kerb.mat,
+        smoothRamp,
+      );
+
+      // Crisp 3D stair treads (4 steps per tile) tucked cleanly between the sloped side stringers!
+      if (!smoothRamp) {
+        const steps = 4;
+        const sMin = -0.5 + KERB_W;
+        const sMax = 0.5 - KERB_W;
+        const nRiser: Vec3 = { x: -adx, y: 0, z: -adz };
+        const wXZ = (t: number, s: number): [number, number] => [
+          cx + adx * (t - 0.5) + cdx * s,
+          cz + adz * (t - 0.5) + cdz * s,
+        ];
+        for (let k = 0; k < steps; k++) {
+          const t0 = k / steps;
+          const t1 = (k + 1) / steps;
+          const yLow = baseTopY + t0 * rise;
+          const yHigh = baseTopY + t1 * rise;
+          const [x00, z00] = wXZ(t0, sMin);
+          const [x01, z01] = wXZ(t0, sMax);
+          const [x11, z11] = wXZ(t1, sMax);
+          const [x10, z10] = wXZ(t1, sMin);
+
+          // Horizontal sunlit stair tread
+          builder.pushQuad(
+            x00,
+            yHigh,
+            z00,
+            x01,
+            yHigh,
+            z01,
+            x11,
+            yHigh,
+            z11,
+            x10,
+            yHigh,
+            z10,
+            Math.min(1, rgb[0] * 1.03),
+            Math.min(1, rgb[1] * 1.03),
+            Math.min(1, rgb[2] * 1.03),
+            PovMaterial.Path,
+            upN,
+          );
+          // Vertical shaded stair riser facing down-slope
+          builder.pushQuad(
+            x00,
+            yLow,
+            z00,
+            x00,
+            yHigh,
+            z00,
+            x01,
+            yHigh,
+            z01,
+            x01,
+            yLow,
+            z01,
+            rgb[0] * 0.74,
+            rgb[1] * 0.74,
+            rgb[2] * 0.74,
+            kerb.mat,
+            nRiser,
+          );
+        }
+      }
+
+      // Twin sloped lateral curb stringers framing the ramp / stair treads
+      const stringerExtra = smoothRamp ? KERB_H : KERB_H + 0.025;
+      for (const side of [-1, 1] as const) {
+        const s0 = side < 0 ? -0.5 : 0.5 - KERB_W;
+        const s1 = side < 0 ? -0.5 + KERB_W : 0.5;
+        appendSlopedPrism(
+          builder,
+          cx,
+          cz,
+          adx,
+          adz,
+          cdx,
+          cdz,
+          0,
+          1,
+          s0,
+          s1,
+          baseTopY + stringerExtra,
+          baseTopY + rise + stringerExtra,
+          baseBotY,
+          baseBotY + rise,
+          kerb.rgb[0],
+          kerb.rgb[1],
+          kerb.rgb[2],
+          kerb.mat,
+          true,
+        );
+      }
+
+      // Sloped 3D handrails along both lateral stringers
+      if (hasRailing) {
+        const halfInset = 0.5 - KERB_W * 0.5;
+        for (const side of [-1, 1] as const) {
+          const ax = cx - adx * 0.5 + cdx * (side * halfInset);
+          const az = cz - adz * 0.5 + cdz * (side * halfInset);
+          const bx = cx + adx * 0.5 + cdx * (side * halfInset);
+          const bz = cz + adz * 0.5 + cdz * (side * halfInset);
+          appendRailingEdge(
+            builder,
+            ax,
+            baseTopY + stringerExtra,
+            az,
+            bx,
+            baseTopY + rise + stringerExtra,
+            bz,
+            cdx * side,
+            cdz * side,
+            effectiveRailing,
+          );
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. Architectural Elevated Bridge Supports (4 corner piers + footings + crossbeams)
+    // ------------------------------------------------------------------------
+    if (isElevated) {
+      const suppMat =
+        kerb.supportFamily === 'timber'
+          ? PovMaterial.WoodTrack
+          : kerb.supportFamily === 'masonry'
+            ? PovMaterial.Masonry
+            : PovMaterial.SteelTrack;
+      const suppRgb: [number, number, number] =
+        kerb.supportFamily === 'timber'
+          ? [0.46, 0.31, 0.19]
+          : kerb.supportFamily === 'masonry'
+            ? [0.64, 0.62, 0.58]
+            : [0.44, 0.48, 0.54];
+      const postR =
+        kerb.supportFamily === 'masonry' ? 0.058 : kerb.supportFamily === 'timber' ? 0.046 : 0.04;
+      const postOff = 0.36;
+
+      const cornerBotY = (lx: number, lz: number): number => {
+        if (!sloped) return baseBotY + 0.01;
+        const frac = slopeDir === 0 ? lx : slopeDir === 1 ? lz : slopeDir === 2 ? 1 - lx : 1 - lz;
+        return baseBotY + frac * LEVEL_TO_Y + 0.01;
+      };
+
+      const pierCoords: ReadonlyArray<readonly [number, number]> = [
+        [0.5 - postOff, 0.5 - postOff],
+        [0.5 + postOff, 0.5 - postOff],
+        [0.5 + postOff, 0.5 + postOff],
+        [0.5 - postOff, 0.5 + postOff],
+      ];
+
+      const topYs: number[] = [];
+      const botYs: number[] = [];
+      for (const [lx, lz] of pierCoords) {
+        const wx = px + lx;
+        const wz = py + lz;
+        const gY = terrainHeightAt3D(map, wx, wz);
+        const topY = cornerBotY(lx, lz);
+        topYs.push(topY);
+        botYs.push(gY);
+        if (topY - gY > 0.08) {
+          // Vertical pier leg seated below ground
+          builder.pushBeam(
+            wx,
+            gY - 0.08,
+            wz,
+            wx,
+            topY,
+            wz,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            postR,
+            postR,
+            suppRgb[0],
+            suppRgb[1],
+            suppRgb[2],
+            suppMat,
+          );
+          // Dressed stone/concrete footing pad
+          appendAxisBox(
+            builder,
+            wx - postR * 1.45,
+            gY - 0.04,
+            wz - postR * 1.45,
+            wx + postR * 1.45,
+            gY + 0.045,
+            wz + postR * 1.45,
+            0.58,
+            0.58,
+            0.56,
+            PovMaterial.Masonry,
+            false,
+          );
+        }
+      }
+
+      // Upper header crossbeams directly under the bridge deck soffit connecting corner piers
+      const headerPairs: ReadonlyArray<readonly [number, number]> = [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 0],
+      ];
+      for (const [ia, ib] of headerPairs) {
+        const [alx, alz] = pierCoords[ia]!;
+        const [blx, blz] = pierCoords[ib]!;
+        const ay = topYs[ia]! - 0.032;
+        const by = topYs[ib]! - 0.032;
+        if (ay > botYs[ia]! + 0.08 && by > botYs[ib]! + 0.08) {
+          const hdx = blx - alx;
+          const hdz = blz - alz;
+          const hLen = Math.hypot(hdx, hdz) || 1;
+          builder.pushBeam(
+            px + alx,
+            ay,
+            py + alz,
+            px + blx,
+            by,
+            py + blz,
+            -hdz / hLen,
+            0,
+            hdx / hLen,
+            0,
+            1,
+            0,
+            postR * 0.72,
+            0.036,
+            suppRgb[0] * 0.92,
+            suppRgb[1] * 0.92,
+            suppRgb[2] * 0.92,
+            suppMat,
+          );
+        }
+      }
+
+      // Mid-height horizontal tie ledger on tall viaduct bridges (drop > 0.55)
+      if (bridgeDrop > 0.55) {
+        for (const [ia, ib] of headerPairs) {
+          const [alx, alz] = pierCoords[ia]!;
+          const [blx, blz] = pierCoords[ib]!;
+          const myA = (topYs[ia]! + botYs[ia]!) * 0.5;
+          const myB = (topYs[ib]! + botYs[ib]!) * 0.5;
+          const hdx = blx - alx;
+          const hdz = blz - alz;
+          const hLen = Math.hypot(hdx, hdz) || 1;
+          builder.pushBeam(
+            px + alx,
+            myA,
+            py + alz,
+            px + blx,
+            myB,
+            py + blz,
+            -hdz / hLen,
+            0,
+            hdx / hLen,
+            0,
+            1,
+            0,
+            postR * 0.55,
+            0.022,
+            suppRgb[0] * 0.85,
+            suppRgb[1] * 0.85,
+            suppRgb[2] * 0.85,
+            suppMat,
+          );
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Builds ONLY the static 3D heightfield terrain, cliff walls, distant horizon ground skirt,
+ * and optional fallback zoo barriers (rendered with polygon offset behind footpaths).
+ */
+export function buildTerrainMesh(map: MapData, includeFallbackBarriers = true): LitMeshData {
+  const builder = new FloatBuilder(map.width * map.height * 64);
+  const materialColorCache = new Map<string, [number, number, number]>();
+  const getHex = (hex: string): [number, number, number] => {
+    let rgb = materialColorCache.get(hex);
+    if (!rgb) {
+      rgb = hexToRgb(hex);
+      materialColorCache.set(hex, rgb);
+    }
+    return rgb;
+  };
+  appendTerrainGeometry(builder, map, includeFallbackBarriers, getHex);
+  return builder.finish();
+}
+
+/**
+ * Builds the 3D footpath, plaza, queue, stairway/ramp, curb, railing, and elevated bridge
+ * geometry from `MapData`.
+ */
+export function buildPathsMesh(map: MapData): LitMeshData {
+  const pathCount = map.pathCount ?? 0;
+  if (pathCount <= 0 || !map.pathElements) {
+    return { vertices: new Float32Array(0), vertexCount: 0 };
+  }
+  const builder = new FloatBuilder(Math.max(1024, pathCount * 240));
+  const materialColorCache = new Map<string, [number, number, number]>();
+  const getHex = (hex: string): [number, number, number] => {
+    let rgb = materialColorCache.get(hex);
+    if (!rgb) {
+      rgb = hexToRgb(hex);
+      materialColorCache.set(hex, rgb);
+    }
+    return rgb;
+  };
+  appendPathsGeometry(builder, map, getHex);
+  return builder.finish();
+}
+
+/**
+ * Builds the combined static 3D heightfield terrain, cliff walls, distant horizon ground skirt,
+ * and 3D footpath decks + curbs + stairs + railings + bridge supports from `MapData`.
+ */
+export function buildTerrainAndPathsMesh(
+  map: MapData,
+  includeFallbackBarriers = true,
+): LitMeshData {
+  const builder = new FloatBuilder(map.width * map.height * 70 + (map.pathCount ?? 0) * 240);
+  const materialColorCache = new Map<string, [number, number, number]>();
+  const getHex = (hex: string): [number, number, number] => {
+    let rgb = materialColorCache.get(hex);
+    if (!rgb) {
+      rgb = hexToRgb(hex);
+      materialColorCache.set(hex, rgb);
+    }
+    return rgb;
+  };
+  appendTerrainGeometry(builder, map, includeFallbackBarriers, getHex);
+  appendPathsGeometry(builder, map, getHex);
   return builder.finish();
 }
 
@@ -2090,7 +3238,7 @@ export function collectPovBillboards(
       for (const placement of pathAdditionPlacements(flags, baseHeight, data)) {
         const ax = px + 0.5 + placement.x / TILE_UNITS;
         const az = py + 0.5 + placement.y / TILE_UNITS;
-        const ay = placement.groundZ / TILE_UNITS;
+        const ay = placement.groundZ / TILE_UNITS + PATH_DECK_PROP_LIFT;
         builder.addSprite(pages, key, 0, ax, ay, az);
       }
     }
@@ -2333,7 +3481,7 @@ export function collectPovLights(
     for (const placement of pathAdditionPlacements(flags, baseHeight)) {
       const lx = px + 0.5 + placement.x / TILE_UNITS;
       const lz = py + 0.5 + placement.y / TILE_UNITS;
-      const ly = placement.groundZ / TILE_UNITS + lampHeadOffset;
+      const ly = placement.groundZ / TILE_UNITS + PATH_DECK_PROP_LIFT + lampHeadOffset;
       lights.push({
         x: lx,
         y: ly,

@@ -258,6 +258,20 @@ export class AudioEngine {
     return true;
   }
 
+  /** First-person water-ride splashdown SFX; safely no-ops when audio is muted, locked, or headless. */
+  playWaterSplash(intensity = 0.85): boolean {
+    const ctx = this.context;
+    if (!ctx || !this.buses || ctx.state !== 'running' || !this.visible) return false;
+    const levels = soundLevels(this.settings);
+    if (levels.master === 0 || levels.sfx === 0) return false;
+    const now = ctx.currentTime;
+    if (now - this.lastSplashTime < 0.25) return false;
+    this.lastSplashTime = now;
+    const scale = Math.max(0.45, Math.min(1, Number.isFinite(intensity) ? intensity : 0.85));
+    this.playEffect('splash', 0.46 * scale, this.buses.sfx, 0, this.nextPlaybackRate(0.94, 1.06));
+    return true;
+  }
+
   update(
     snapshot: Snapshot,
     viewport: AudioViewport,

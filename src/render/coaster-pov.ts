@@ -1,15 +1,24 @@
 import type { Snapshot } from '../worker/snapshot';
-import { buildAllPovTracksFromSnapshot, trackLayoutFingerprint } from './coaster-pov-camera';
+import {
+  buildAllPovTracksFromSnapshot,
+  isSplashCapableRide,
+  isWaterChannelRide,
+  PovWaterSplashDetector,
+  trackLayoutFingerprint,
+} from './coaster-pov-camera';
 import type { PovCameraFrame, PovTrackSpline, Vec3 } from './coaster-pov-camera';
 import {
   BILLBOARD_VERTEX_STRIDE,
   buildAllTracksMesh,
   buildDynamicCarsAndCockpitMesh,
-  buildTerrainAndPathsMesh,
+  buildPathsMesh,
+  buildTerrainMesh,
   buildWaterMesh,
   collectPovBillboards,
   collectPovLights,
   LIT_VERTEX_STRIDE,
+  pathsLayoutFingerprint,
+  terrainLayoutFingerprint,
 } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
 import type { PovWorldModelProvider } from './coaster-pov-models';
@@ -42,6 +51,7 @@ export interface PovRenderParams {
   lighting: PovLightingPreset;
   showCarOverlay: boolean;
   timeSec: number;
+  onSplash?: (intensity: number) => void;
 }
 
 const FOV_Y_RAD = (68 * Math.PI) / 180;
@@ -548,6 +558,505 @@ void main() {
   outColor = vec4(col * alpha, alpha);
 }`;
 
+const SPLASH_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aCorner;
+layout(location = 2) in vec4 aParams; // x=size, y=alpha, z=kind, w=seed
+
+uniform mat4 uViewProj;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+
+out vec2 vLocal;
+out vec3 vMeta; // x=alpha, y=kind, z=seed
+
+void main() {
+  vec3 worldPos = aPos + (uCamRight * aCorner.x + uCamUp * aCorner.y) * aParams.x;
+  vLocal = aCorner;
+  vMeta = aParams.yzw;
+  gl_Position = uViewProj * vec4(worldPos, 1.0);
+}`;
+
+const SPLASH_FS = `#version 300 es
+precision highp float;
+in vec2 vLocal;
+in vec3 vMeta; // x=alpha, y=kind, z=seed
+
+uniform float uGolden;
+uniform float uTime;
+
+out vec4 outColor;
+
+void main() {
+  float alpha = vMeta.x;
+  float kind = vMeta.y;
+  float seed = vMeta.z;
+  float r = length(vLocal);
+  if (r > 1.0 || alpha <= 0.002) discard;
+
+  float angle = atan(vLocal.y, vLocal.x);
+  vec3 crestCol = mix(vec3(0.96, 0.99, 1.0), vec3(1.0, 0.91, 0.78), uGolden);
+  vec3 aquaCol = mix(vec3(0.46, 0.80, 0.94), vec3(0.70, 0.64, 0.68), uGolden);
+
+  if (kind < 0.5) {
+    // Kind 0: Billowing bow-wave water plume & frothy spray curtain
+    float lobes =
+      sin(angle * 3.0 + seed * 12.4 + uTime * 2.5) * 0.16 +
+      cos(angle * 5.0 - seed * 7.8) * 0.11 +
+      sin((vLocal.x - vLocal.y) * 8.0 + seed * 19.0) * 0.08;
+    float nr = r + lobes;
+    if (nr > 0.94) discard;
+    float body = smoothstep(0.94, 0.22, nr);
+    float foamGrain =
+      0.55 +
+      0.45 * sin(vLocal.x * 16.0 + seed * 13.0) * cos(vLocal.y * 16.0 - seed * 9.0);
+    float sunLit = clamp(0.48 + vLocal.y * 0.44 + foamGrain * 0.34, 0.0, 1.0);
+    vec3 col = mix(aquaCol, crestCol, sunLit);
+    float a = body * body * alpha * (0.58 + 0.24 * foamGrain);
+    outColor = vec4(col, a);
+  } else if (kind < 1.5) {
+    // Kind 1: Crisp sparkling airborne water droplet / spray bead
+    float core = smoothstep(0.84, 0.06, r);
+    float glint = pow(max(0.0, 1.0 - length(vLocal - vec2(-0.18, 0.22)) * 2.0), 3.0);
+    vec3 col = mix(aquaCol * 1.12, crestCol, clamp(core + glint * 0.9, 0.0, 1.0));
+    float a = clamp(core * alpha * 0.95, 0.0, 0.96);
+    outColor = vec4(col, a);
+  } else {
+    // Kind 2: Frothy whitewater trough wake foam
+    float breakup =
+      sin(angle * 4.0 + seed * 15.0) * 0.18 + cos(angle * 7.0 - seed * 9.0) * 0.10;
+    float nr = r + breakup;
+    if (nr > 0.92) discard;
+    float foam = smoothstep(0.92, 0.24, nr);
+    vec3 col = mix(aquaCol * 1.06, crestCol, 0.74 + 0.24 * foam);
+    float a = foam * alpha * 0.56;
+    outColor = vec4(col, a);
+  }
+}`;
+
+const LENS_VS = `#version 300 es
+precision highp float;
+const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+out vec2 vUv;
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+const LENS_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform float uAspect;
+uniform float uWetness;
+uniform float uImpactAge;
+uniform float uGolden;
+out vec4 outColor;
+
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float dropletLayer(vec2 uv, vec2 grid, float trickle, float sizeScale) {
+  vec2 st = uv * grid;
+  // Subtle gravity trickle downward over time
+  vec2 colId = floor(vec2(st.x, 0.0));
+  vec2 colHash = hash22(colId + 17.3);
+  st.y += trickle * (0.45 + colHash.x * 0.95);
+  vec2 cell = floor(st);
+  vec2 f = fract(st) - 0.5;
+  vec2 rnd = hash22(cell + grid * 1.37);
+  if (rnd.x < 0.52) return 0.0;
+
+  vec2 center = (rnd - 0.5) * 0.58;
+  vec2 d = f - center;
+  // Slightly teardrop-elongated water bead with organic asymmetry
+  d.y *= 0.78;
+  float rad = (0.048 + rnd.y * rnd.y * 0.075) * sizeScale;
+  float dist = length(d) / rad;
+  if (dist > 1.2) return 0.0;
+
+  // Refractive water bead: delicate translucent dome + bright lower specular crescent
+  float dome = smoothstep(1.0, 0.42, dist) * 0.16;
+  float crescent = smoothstep(0.88, 0.18, length(d / rad - vec2(-0.16, -0.36))) * smoothstep(1.02, 0.6, dist) * 0.78;
+  float edge = smoothstep(1.02, 0.88, dist) * smoothstep(0.68, 0.92, dist) * 0.28;
+  return dome + crescent + edge;
+}
+
+void main() {
+  if (uWetness <= 0.001) discard;
+
+  vec2 centered = (vUv - 0.5) * vec2(uAspect, 1.0);
+  float edgeDist = length(centered);
+  // Keep central sightline crisp and unobstructed; concentrate mist & beads toward outer lens
+  float outerMask = smoothstep(0.32, 0.76, edgeDist);
+  float trickle = uImpactAge * 0.42;
+
+  vec2 aspectUv = vec2(vUv.x * uAspect, vUv.y);
+  float medDrops = dropletLayer(aspectUv, vec2(5.8, 4.8), trickle * 0.85, 0.95);
+  float fineDrops = dropletLayer(aspectUv + vec2(3.1, 1.7), vec2(11.5, 9.6), trickle * 0.55, 0.85);
+  float drops = (medDrops * 0.78 + fineDrops * 0.58) * (0.12 + 0.88 * outerMask);
+
+  // Brief translucent peripheral spray mist right on splashdown impact
+  float impactMist = exp(-uImpactAge * 3.4) * outerMask * 0.26;
+  float alpha = clamp((drops * 0.52 + impactMist) * uWetness, 0.0, 0.42);
+  if (alpha <= 0.003) discard;
+
+  vec3 mistCol = mix(vec3(0.86, 0.96, 1.0), vec3(1.0, 0.90, 0.76), uGolden);
+  vec3 beadCol = mix(vec3(0.96, 0.99, 1.0), vec3(1.0, 0.96, 0.88), uGolden);
+  vec3 col = mix(mistCol, beadCol, clamp(drops * 1.5, 0.0, 1.0));
+  outColor = vec4(col, alpha);
+}`;
+
+const MAX_SPLASH_PARTICLES = 512;
+const SPLASH_VERTEX_STRIDE = 9; // pos(3) + corner(2) + size(1) + alpha(1) + kind(1) + seed(1)
+const SPLASH_CORNERS: ReadonlyArray<readonly [number, number]> = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, -1],
+  [1, 1],
+  [-1, 1],
+];
+
+/**
+ * Zero-GC ring-buffer 3D water splash, bow-spray, wake foam & camera-lens wetness simulation.
+ * Pre-allocates all typed arrays once on construction so 60 FPS Ride POV incurs zero GC churn.
+ */
+class PovWaterSplashSystem {
+  private readonly px = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly py = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly pz = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly vx = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly vy = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly vz = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly age = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly maxAge = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly size0 = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly size1 = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly kind = new Uint8Array(MAX_SPLASH_PARTICLES);
+  private readonly seed = new Float32Array(MAX_SPLASH_PARTICLES);
+  private readonly active = new Uint8Array(MAX_SPLASH_PARTICLES);
+
+  private readonly vertexScratch = new Float32Array(
+    MAX_SPLASH_PARTICLES * 6 * SPLASH_VERTEX_STRIDE,
+  );
+  private readonly detector = new PovWaterSplashDetector();
+
+  private cursor = 0;
+  private rngState = 0x51a54f1d;
+  private lastTimeSec = -1;
+  private lastRideId = -1;
+  private continuousAccum = 0;
+  private wakeAccum = 0;
+  private burstTailRemaining = 0;
+  private burstTailIntensity = 0;
+  private burstTailAccum = 0;
+
+  lensWetness = 0;
+  lensImpactAge = 0;
+  activeCount = 0;
+
+  private rand(): number {
+    this.rngState = (Math.imul(this.rngState, 1664525) + 1013904223) >>> 0;
+    return this.rngState / 4294967296;
+  }
+
+  reset(): void {
+    this.active.fill(0);
+    this.detector.reset();
+    this.lastTimeSec = -1;
+    this.lastRideId = -1;
+    this.continuousAccum = 0;
+    this.wakeAccum = 0;
+    this.burstTailRemaining = 0;
+    this.burstTailIntensity = 0;
+    this.burstTailAccum = 0;
+    this.lensWetness = 0;
+    this.lensImpactAge = 0;
+    this.activeCount = 0;
+  }
+
+  private spawn(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    maxAge: number,
+    size0: number,
+    size1: number,
+    kind: number,
+  ): void {
+    const i = this.cursor;
+    this.cursor = (this.cursor + 1) % MAX_SPLASH_PARTICLES;
+    this.px[i] = x;
+    this.py[i] = y;
+    this.pz[i] = z;
+    this.vx[i] = vx;
+    this.vy[i] = vy;
+    this.vz[i] = vz;
+    this.age[i] = 0;
+    this.maxAge[i] = maxAge;
+    this.size0[i] = size0;
+    this.size1[i] = size1;
+    this.kind[i] = kind;
+    this.seed[i] = this.rand();
+    this.active[i] = 1;
+  }
+
+  private emitBowPlumeWave(
+    frame: PovCameraFrame,
+    intensity: number,
+    plumeCount: number,
+    dropletCount: number,
+    foamCount: number,
+  ): void {
+    const { position: pos, forward: F, right: R, up: U } = frame;
+    const boatSpeedTiles = Math.max(1.0, frame.speedKmh / (3.6 * 6.0));
+
+    // Twin symmetric bow-wave spray curtains erupting upward & outward from left/right of boat nose!
+    for (let k = 0; k < plumeCount; k++) {
+      const side = (k & 1) === 0 ? -1 : 1;
+      const fOff = 0.42 + this.rand() * 0.34;
+      const rOff = side * (0.14 + this.rand() * 0.14);
+      const uOff = 0.02 + this.rand() * 0.07;
+      const outSpeed = (0.72 + this.rand() * 1.45) * (0.65 + 0.45 * intensity);
+      const upSpeed = (1.15 + this.rand() * 1.75) * (0.65 + 0.45 * intensity);
+      const fwdCarry = boatSpeedTiles * (0.32 + this.rand() * 0.42);
+      this.spawn(
+        pos.x + F.x * fOff + R.x * rOff + U.x * uOff,
+        pos.y + F.y * fOff + R.y * rOff + U.y * uOff,
+        pos.z + F.z * fOff + R.z * rOff + U.z * uOff,
+        R.x * (side * outSpeed) + U.x * upSpeed + F.x * fwdCarry,
+        R.y * (side * outSpeed) + U.y * upSpeed + F.y * fwdCarry,
+        R.z * (side * outSpeed) + U.z * upSpeed + F.z * fwdCarry,
+        0.48 + this.rand() * 0.58,
+        0.075 + this.rand() * 0.06,
+        0.24 + this.rand() * 0.22 * intensity,
+        0,
+      );
+    }
+
+    // Sparkling high-arc airborne droplets twinkling in sunlight
+    for (let k = 0; k < dropletCount; k++) {
+      const side = (k & 1) === 0 ? -1 : 1;
+      const fOff = 0.48 + this.rand() * 0.3;
+      const rOff = side * (0.12 + this.rand() * 0.16);
+      const uOff = 0.04 + this.rand() * 0.08;
+      const outSpeed = (0.55 + this.rand() * 1.95) * (0.65 + 0.45 * intensity);
+      const upSpeed = (1.55 + this.rand() * 2.1) * (0.65 + 0.45 * intensity);
+      const fwdCarry = boatSpeedTiles * (0.42 + this.rand() * 0.55);
+      this.spawn(
+        pos.x + F.x * fOff + R.x * rOff + U.x * uOff,
+        pos.y + F.y * fOff + R.y * rOff + U.y * uOff,
+        pos.z + F.z * fOff + R.z * rOff + U.z * uOff,
+        R.x * (side * outSpeed) + U.x * upSpeed + F.x * fwdCarry,
+        R.y * (side * outSpeed) + U.y * upSpeed + F.y * fwdCarry,
+        R.z * (side * outSpeed) + U.z * upSpeed + F.z * fwdCarry,
+        0.45 + this.rand() * 0.65,
+        0.022 + this.rand() * 0.02,
+        0.036 + this.rand() * 0.028,
+        1,
+      );
+    }
+
+    // Frothy trough churn surging along both sides of the hull
+    for (let k = 0; k < foamCount; k++) {
+      const side = (k & 1) === 0 ? -1 : 1;
+      const fOff = 0.16 + this.rand() * 0.52;
+      const rOff = side * (0.16 + this.rand() * 0.16);
+      const uOff = 0.015 + this.rand() * 0.04;
+      const outSpeed = 0.25 + this.rand() * 0.55;
+      const upSpeed = 0.22 + this.rand() * 0.48;
+      const fwdCarry = boatSpeedTiles * (0.15 + this.rand() * 0.25);
+      this.spawn(
+        pos.x + F.x * fOff + R.x * rOff + U.x * uOff,
+        pos.y + F.y * fOff + R.y * rOff + U.y * uOff,
+        pos.z + F.z * fOff + R.z * rOff + U.z * uOff,
+        R.x * (side * outSpeed) + U.x * upSpeed + F.x * fwdCarry,
+        R.y * (side * outSpeed) + U.y * upSpeed + F.y * fwdCarry,
+        R.z * (side * outSpeed) + U.z * upSpeed + F.z * fwdCarry,
+        0.35 + this.rand() * 0.4,
+        0.06 + this.rand() * 0.04,
+        0.16 + this.rand() * 0.1,
+        2,
+      );
+    }
+  }
+
+  updateAndBuildVertices(
+    spline: PovTrackSpline | null,
+    frame: PovCameraFrame,
+    map: MapData,
+    timeSec: number,
+    onSplash?: (intensity: number) => void,
+  ): { data: Float32Array; vertexCount: number } {
+    if (!spline || !isSplashCapableRide(spline)) {
+      if (this.activeCount > 0 || this.lensWetness > 0 || this.lastRideId !== -1) {
+        this.reset();
+      }
+      return { data: this.vertexScratch, vertexCount: 0 };
+    }
+
+    if (spline.rideId !== this.lastRideId) {
+      this.reset();
+      this.lastRideId = spline.rideId;
+    }
+
+    const dt =
+      this.lastTimeSec < 0 ? 0.016 : Math.max(0.001, Math.min(0.05, timeSec - this.lastTimeSec));
+    this.lastTimeSec = timeSec;
+
+    // 1. Detect splashdown impact on water drops
+    const trigger = this.detector.update(spline, frame, timeSec, map);
+    if (trigger) {
+      this.emitBowPlumeWave(frame, trigger.intensity, 88, 68, 28);
+      this.burstTailRemaining = 0.36 * trigger.intensity;
+      this.burstTailIntensity = trigger.intensity;
+      this.burstTailAccum = 0;
+      this.lensWetness = Math.min(1, Math.max(this.lensWetness, 0.62 + 0.38 * trigger.intensity));
+      this.lensImpactAge = 0;
+      onSplash?.(trigger.intensity);
+    }
+
+    // 2. Sustained heavy bow-wave spray tail while plowing through the splashdown pool
+    if (this.burstTailRemaining > 0) {
+      this.burstTailRemaining = Math.max(0, this.burstTailRemaining - dt);
+      this.burstTailAccum += dt * 48;
+      while (this.burstTailAccum >= 1) {
+        this.burstTailAccum -= 1;
+        this.emitBowPlumeWave(frame, this.burstTailIntensity * 0.85, 4, 4, 2);
+      }
+    }
+
+    // 3. Continuous speed-scaled bow spray & wake foam while cruising on water channel rides
+    if (isWaterChannelRide(spline) && frame.speedKmh > 3) {
+      const speedNorm = Math.max(0.15, Math.min(1.0, frame.speedKmh / 42));
+      const chuteBoost = frame.pitchDeg < -5 ? 1.85 : 1.0;
+      const { position: pos, forward: F, right: R, up: U } = frame;
+      const boatSpeedTiles = frame.speedKmh / (3.6 * 6.0);
+
+      this.continuousAccum += dt * (18 + 38 * speedNorm) * chuteBoost;
+      while (this.continuousAccum >= 1) {
+        this.continuousAccum -= 1;
+        const side = this.rand() < 0.5 ? -1 : 1;
+        const fOff = 0.54 + this.rand() * 0.18;
+        const rOff = side * (0.15 + this.rand() * 0.06);
+        const uOff = 0.02 + this.rand() * 0.03;
+        const outSpeed = (0.28 + this.rand() * 0.45) * speedNorm * chuteBoost;
+        const upSpeed = (0.42 + this.rand() * 0.62) * speedNorm * chuteBoost;
+        const fwdCarry = boatSpeedTiles * (0.25 + this.rand() * 0.32);
+        this.spawn(
+          pos.x + F.x * fOff + R.x * rOff + U.x * uOff,
+          pos.y + F.y * fOff + R.y * rOff + U.y * uOff,
+          pos.z + F.z * fOff + R.z * rOff + U.z * uOff,
+          R.x * (side * outSpeed) + U.x * upSpeed + F.x * fwdCarry,
+          R.y * (side * outSpeed) + U.y * upSpeed + F.y * fwdCarry,
+          R.z * (side * outSpeed) + U.z * upSpeed + F.z * fwdCarry,
+          0.26 + this.rand() * 0.24,
+          0.018 + this.rand() * 0.014,
+          0.032 + this.rand() * 0.02,
+          1,
+        );
+      }
+
+      this.wakeAccum += dt * (14 + 22 * speedNorm);
+      while (this.wakeAccum >= 1) {
+        this.wakeAccum -= 1;
+        const side = this.rand() < 0.5 ? -1 : 1;
+        const fOff = 0.24 + this.rand() * 0.42;
+        const rOff = side * (0.145 + this.rand() * 0.045);
+        const uOff = 0.012 + this.rand() * 0.018;
+        const outSpeed = (0.08 + this.rand() * 0.16) * speedNorm;
+        const upSpeed = (0.05 + this.rand() * 0.12) * speedNorm;
+        const fwdCarry = boatSpeedTiles * 0.12;
+        this.spawn(
+          pos.x + F.x * fOff + R.x * rOff + U.x * uOff,
+          pos.y + F.y * fOff + R.y * rOff + U.y * uOff,
+          pos.z + F.z * fOff + R.z * rOff + U.z * uOff,
+          R.x * (side * outSpeed) + U.x * upSpeed + F.x * fwdCarry,
+          R.y * (side * outSpeed) + U.y * upSpeed + F.y * fwdCarry,
+          R.z * (side * outSpeed) + U.z * upSpeed + F.z * fwdCarry,
+          0.2 + this.rand() * 0.2,
+          0.032 + this.rand() * 0.018,
+          0.072 + this.rand() * 0.036,
+          2,
+        );
+      }
+    }
+
+    // 4. Decay camera-lens droplets smoothly over ~1.85 seconds
+    if (this.lensWetness > 0) {
+      this.lensImpactAge += dt;
+      this.lensWetness = Math.max(0, this.lensWetness - dt / 1.85);
+    }
+
+    // 5. Integrate active particles & pack pre-allocated vertex buffer
+    let live = 0;
+    let vo = 0;
+    const out = this.vertexScratch;
+    const gravity = 5.4;
+
+    for (let i = 0; i < MAX_SPLASH_PARTICLES; i++) {
+      if (this.active[i] === 0) continue;
+      const nextAge = this.age[i]! + dt;
+      const life = this.maxAge[i]!;
+      if (nextAge >= life) {
+        this.active[i] = 0;
+        continue;
+      }
+      this.age[i] = nextAge;
+      const k = this.kind[i]!;
+      const drag =
+        k === 0 ? Math.exp(-1.55 * dt) : k === 2 ? Math.exp(-2.8 * dt) : Math.exp(-0.75 * dt);
+      const gravScale = k === 2 ? 0.35 : k === 0 ? 0.88 : 1.05;
+
+      const nvx = this.vx[i]! * drag;
+      const nvy = this.vy[i]! * drag - gravity * gravScale * dt;
+      const nvz = this.vz[i]! * drag;
+      this.vx[i] = nvx;
+      this.vy[i] = nvy;
+      this.vz[i] = nvz;
+
+      const nx = this.px[i]! + nvx * dt;
+      const ny = this.py[i]! + nvy * dt;
+      const nz = this.pz[i]! + nvz * dt;
+      this.px[i] = nx;
+      this.py[i] = ny;
+      this.pz[i] = nz;
+
+      const t = nextAge / life;
+      const fadeIn = Math.min(1, nextAge / 0.045);
+      const fadeOut = (1 - t) * (1 - t);
+      const alpha = fadeIn * fadeOut;
+      const size = this.size0[i]! + (this.size1[i]! - this.size0[i]!) * Math.sqrt(t);
+      const sd = this.seed[i]!;
+
+      for (let c = 0; c < 6; c++) {
+        const corner = SPLASH_CORNERS[c]!;
+        out[vo++] = nx;
+        out[vo++] = ny;
+        out[vo++] = nz;
+        out[vo++] = corner[0];
+        out[vo++] = corner[1];
+        out[vo++] = size;
+        out[vo++] = alpha;
+        out[vo++] = k;
+        out[vo++] = sd;
+      }
+      live++;
+    }
+
+    this.activeCount = live;
+    return { data: out, vertexCount: live * 6 };
+  }
+}
+
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('Failed to create WebGL2 shader');
@@ -596,10 +1105,12 @@ export class CoasterPovWebGL2Renderer {
   private readonly waterProg: WebGLProgram;
   private readonly billboardProg: WebGLProgram;
   private readonly lightProg: WebGLProgram;
+  private readonly splashProg: WebGLProgram;
+  private readonly lensProg: WebGLProgram;
 
   private readonly emptyVao: WebGLVertexArrayObject;
   private terrainBuf: StaticBuffer | null = null;
-  private terrainHasFallbackBarriers = true;
+  private pathsBuf: StaticBuffer | null = null;
   private waterBuf: StaticBuffer | null = null;
   private trackBuf: StaticBuffer | null = null;
   private worldPropsBuf: StaticBuffer | null = null;
@@ -612,10 +1123,15 @@ export class CoasterPovWebGL2Renderer {
   private readonly billboardVbo: WebGLBuffer;
   private readonly lightVao: WebGLVertexArrayObject;
   private readonly lightVbo: WebGLBuffer;
+  private readonly splashVao: WebGLVertexArrayObject;
+  private readonly splashVbo: WebGLBuffer;
+  private readonly waterSplash = new PovWaterSplashSystem();
 
   private readonly pageTextures = new Map<number, WebGLTexture>();
   private lastPagesVersion = -1;
   private cachedMap: MapData | null = null;
+  private cachedTerrainFingerprint = '';
+  private cachedPathsFingerprint = '';
   private cachedTrackFingerprint = '';
   private cachedPropsFingerprint = '';
   private cachedDynamicPropsKey = '';
@@ -633,6 +1149,8 @@ export class CoasterPovWebGL2Renderer {
   private readonly waterLoc: Record<string, WebGLUniformLocation | null>;
   private readonly bbLoc: Record<string, WebGLUniformLocation | null>;
   private readonly lightLoc: Record<string, WebGLUniformLocation | null>;
+  private readonly splashLoc: Record<string, WebGLUniformLocation | null>;
+  private readonly lensLoc: Record<string, WebGLUniformLocation | null>;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -667,6 +1185,8 @@ export class CoasterPovWebGL2Renderer {
     this.waterProg = linkProgram(gl, WATER_VS, WATER_FS);
     this.billboardProg = linkProgram(gl, BILLBOARD_VS, BILLBOARD_FS);
     this.lightProg = linkProgram(gl, LIGHT_VS, LIGHT_FS);
+    this.splashProg = linkProgram(gl, SPLASH_VS, SPLASH_FS);
+    this.lensProg = linkProgram(gl, LENS_VS, LENS_FS);
 
     this.skyLoc = {
       uCamForward: gl.getUniformLocation(this.skyProg, 'uCamForward'),
@@ -700,6 +1220,19 @@ export class CoasterPovWebGL2Renderer {
       uCamRight: gl.getUniformLocation(this.lightProg, 'uCamRight'),
       uCamUp: gl.getUniformLocation(this.lightProg, 'uCamUp'),
       uIntensity: gl.getUniformLocation(this.lightProg, 'uIntensity'),
+    };
+    this.splashLoc = {
+      uViewProj: gl.getUniformLocation(this.splashProg, 'uViewProj'),
+      uCamRight: gl.getUniformLocation(this.splashProg, 'uCamRight'),
+      uCamUp: gl.getUniformLocation(this.splashProg, 'uCamUp'),
+      uGolden: gl.getUniformLocation(this.splashProg, 'uGolden'),
+      uTime: gl.getUniformLocation(this.splashProg, 'uTime'),
+    };
+    this.lensLoc = {
+      uAspect: gl.getUniformLocation(this.lensProg, 'uAspect'),
+      uWetness: gl.getUniformLocation(this.lensProg, 'uWetness'),
+      uImpactAge: gl.getUniformLocation(this.lensProg, 'uImpactAge'),
+      uGolden: gl.getUniformLocation(this.lensProg, 'uGolden'),
     };
 
     this.emptyVao = gl.createVertexArray()!;
@@ -744,6 +1277,25 @@ export class CoasterPovWebGL2Renderer {
     gl.vertexAttribPointer(2, 1, gl.FLOAT, false, lBytes, 20);
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, lBytes, 24);
+    gl.bindVertexArray(null);
+
+    // Pre-allocated streaming water splash VAO (pos3 + corner2 + params4 = 9 floats)
+    this.splashVao = gl.createVertexArray()!;
+    this.splashVbo = gl.createBuffer()!;
+    gl.bindVertexArray(this.splashVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.splashVbo);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      MAX_SPLASH_PARTICLES * 6 * SPLASH_VERTEX_STRIDE * 4,
+      gl.STREAM_DRAW,
+    );
+    const sBytes = SPLASH_VERTEX_STRIDE * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, sBytes, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, sBytes, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, sBytes, 20);
     gl.bindVertexArray(null);
   }
 
@@ -821,6 +1373,21 @@ export class CoasterPovWebGL2Renderer {
     return this.worldModels !== null;
   }
 
+  /** Whether 3D water splash particles or camera-lens wetness are currently active. */
+  get splashActive(): boolean {
+    return this.waterSplash.activeCount > 0 || this.waterSplash.lensWetness > 0.001;
+  }
+
+  /** Current camera-lens splash wetness intensity in [0, 1]. */
+  get lensWetness(): number {
+    return this.waterSplash.lensWetness;
+  }
+
+  /** Resets transient water splash particles and lens wetness (e.g. when switching rides). */
+  resetSplash(): void {
+    this.waterSplash.reset();
+  }
+
   /** Returns cached splines for all tracked rides in the snapshot (rebuilt only on track edit). */
   getSplines(snapshot: Snapshot, map: MapData): Map<number, PovTrackSpline> {
     const fp = trackLayoutFingerprint(snapshot);
@@ -845,27 +1412,39 @@ export class CoasterPovWebGL2Renderer {
       lighting,
       showCarOverlay,
       timeSec,
+      onSplash,
     } = params;
     const gl = this.gl;
 
     const wantFallbackBarriers = this.worldModels === null;
 
-    // Rebuild static terrain & water meshes only when MapData or barrier fallback mode changes
-    if (map !== this.cachedMap || wantFallbackBarriers !== this.terrainHasFallbackBarriers) {
+    // Live cache freshness: rebuild terrain/water when terrain or map changes, and rebuild
+    // paths independently whenever pathCount or path elements change (including live edits!)
+    const mapChanged = map !== this.cachedMap;
+    const terrainFp = terrainLayoutFingerprint(map, wantFallbackBarriers);
+    if (mapChanged || terrainFp !== this.cachedTerrainFingerprint) {
       this.deleteStaticBuffer(this.terrainBuf);
-      this.terrainBuf = this.uploadStaticLitMesh(
-        buildTerrainAndPathsMesh(map, wantFallbackBarriers),
-      );
-      this.terrainHasFallbackBarriers = wantFallbackBarriers;
-      if (map !== this.cachedMap) {
-        this.deleteStaticBuffer(this.waterBuf);
-        this.waterBuf = this.uploadStaticWaterMesh(buildWaterMesh(map));
-        this.cachedMap = map;
-        this.cachedTrackFingerprint = '';
-        this.cachedPropsFingerprint = '';
-        this.cachedDynamicPropsKey = '';
-        this.cachedLightsTick = -1;
-      }
+      this.terrainBuf = this.uploadStaticLitMesh(buildTerrainMesh(map, wantFallbackBarriers));
+      this.cachedTerrainFingerprint = terrainFp;
+      this.deleteStaticBuffer(this.waterBuf);
+      this.waterBuf = this.uploadStaticWaterMesh(buildWaterMesh(map));
+    }
+
+    const pathsFp = pathsLayoutFingerprint(map);
+    if (mapChanged || pathsFp !== this.cachedPathsFingerprint) {
+      this.deleteStaticBuffer(this.pathsBuf);
+      const pathsMesh = buildPathsMesh(map);
+      this.pathsBuf = pathsMesh.vertexCount > 0 ? this.uploadStaticLitMesh(pathsMesh) : null;
+      this.cachedPathsFingerprint = pathsFp;
+      this.cachedLightsTick = -1;
+    }
+
+    if (mapChanged) {
+      this.cachedMap = map;
+      this.cachedTrackFingerprint = '';
+      this.cachedPropsFingerprint = '';
+      this.cachedDynamicPropsKey = '';
+      this.cachedLightsTick = -1;
     }
 
     // Rebuild cached static 3D park models (trees, landmarks, stalls, huts, lamps, barriers)
@@ -935,8 +1514,17 @@ export class CoasterPovWebGL2Renderer {
     gl.uniform1f(this.litLoc.uTime!, timeSec);
 
     if (this.terrainBuf && this.terrainBuf.vertexCount > 0) {
+      // Push terrain slightly back in depth so footpaths, curbs, and ground tracks never Z-fight at distance
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.25, 2.0);
       gl.bindVertexArray(this.terrainBuf.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.terrainBuf.vertexCount);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+
+    if (this.pathsBuf && this.pathsBuf.vertexCount > 0) {
+      gl.bindVertexArray(this.pathsBuf.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.pathsBuf.vertexCount);
     }
 
     if (this.trackBuf && this.trackBuf.vertexCount > 0) {
@@ -1030,6 +1618,38 @@ export class CoasterPovWebGL2Renderer {
     }
 
     // ------------------------------------------------------------------------
+    // Pass 4.5: Water-Ride 3D Bow-Wave Splash Plumes, Spray Droplets & Wake Foam
+    // ------------------------------------------------------------------------
+    const splashBatch = this.waterSplash.updateAndBuildVertices(
+      activeSpline,
+      frame,
+      map,
+      timeSec,
+      onSplash,
+    );
+    if (splashBatch.vertexCount > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.useProgram(this.splashProg);
+      gl.uniformMatrix4fv(this.splashLoc.uViewProj!, false, viewProj);
+      gl.uniform3f(this.splashLoc.uCamRight!, frame.camRight.x, frame.camRight.y, frame.camRight.z);
+      gl.uniform3f(this.splashLoc.uCamUp!, frame.camUp.x, frame.camUp.y, frame.camUp.z);
+      gl.uniform1f(this.splashLoc.uGolden!, golden);
+      gl.uniform1f(this.splashLoc.uTime!, timeSec);
+      gl.bindVertexArray(this.splashVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.splashVbo);
+      gl.bufferSubData(
+        gl.ARRAY_BUFFER,
+        0,
+        splashBatch.data.subarray(0, splashBatch.vertexCount * SPLASH_VERTEX_STRIDE),
+      );
+      gl.drawArrays(gl.TRIANGLES, 0, splashBatch.vertexCount);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    // ------------------------------------------------------------------------
     // Pass 5: Golden Hour Glowing Amber Pathway Lamp Halos & Park Lights
     // ------------------------------------------------------------------------
     if (golden > 0.01) {
@@ -1083,6 +1703,26 @@ export class CoasterPovWebGL2Renderer {
       }
     }
 
+    // ------------------------------------------------------------------------
+    // Pass 6: Translucent Camera-Lens Water Droplets & Splash Mist Overlay
+    // ------------------------------------------------------------------------
+    if (this.waterSplash.lensWetness > 0.001) {
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.lensProg);
+      gl.uniform1f(this.lensLoc.uAspect!, aspect);
+      gl.uniform1f(this.lensLoc.uWetness!, this.waterSplash.lensWetness);
+      gl.uniform1f(this.lensLoc.uImpactAge!, this.waterSplash.lensImpactAge);
+      gl.uniform1f(this.lensLoc.uGolden!, golden);
+      gl.bindVertexArray(this.emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.enable(gl.DEPTH_TEST);
+    }
+
     gl.bindVertexArray(null);
   }
 
@@ -1091,10 +1731,12 @@ export class CoasterPovWebGL2Renderer {
     this.disposed = true;
     const gl = this.gl;
     this.deleteStaticBuffer(this.terrainBuf);
+    this.deleteStaticBuffer(this.pathsBuf);
     this.deleteStaticBuffer(this.waterBuf);
     this.deleteStaticBuffer(this.trackBuf);
     this.deleteStaticBuffer(this.worldPropsBuf);
     this.terrainBuf = null;
+    this.pathsBuf = null;
     this.waterBuf = null;
     this.trackBuf = null;
     this.worldPropsBuf = null;
@@ -1108,6 +1750,8 @@ export class CoasterPovWebGL2Renderer {
     gl.deleteBuffer(this.billboardVbo);
     gl.deleteVertexArray(this.lightVao);
     gl.deleteBuffer(this.lightVbo);
+    gl.deleteVertexArray(this.splashVao);
+    gl.deleteBuffer(this.splashVbo);
 
     for (const tex of this.pageTextures.values()) gl.deleteTexture(tex);
     this.pageTextures.clear();
@@ -1117,6 +1761,8 @@ export class CoasterPovWebGL2Renderer {
     gl.deleteProgram(this.waterProg);
     gl.deleteProgram(this.billboardProg);
     gl.deleteProgram(this.lightProg);
+    gl.deleteProgram(this.splashProg);
+    gl.deleteProgram(this.lensProg);
   }
 }
 

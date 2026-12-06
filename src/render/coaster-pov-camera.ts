@@ -1500,3 +1500,180 @@ export class PovTrainTracker {
     };
   }
 }
+
+/** True for rides that continuously travel along a water trough, rapids channel, or open lake. */
+export function isWaterChannelRide(spline: PovTrackSpline): boolean {
+  if (spline.style === 'water') return true;
+  const def = RIDE_CATALOG[spline.rideType];
+  return def?.category === 'water';
+}
+
+/** True for rides capable of water splashdowns (all water rides plus water-capable coasters). */
+export function isSplashCapableRide(spline: PovTrackSpline): boolean {
+  if (isWaterChannelRide(spline)) return true;
+  const def = RIDE_CATALOG[spline.rideType];
+  return Boolean(def?.allowsWater);
+}
+
+export interface PovSplashTrigger {
+  /** Normalized splashdown intensity in [0.5, 1.0], scaled by drop height and impact speed. */
+  intensity: number;
+}
+
+export interface PovWaterLookup {
+  width: number;
+  height: number;
+  heights: Uint8Array;
+  waterLevel?: Uint8Array;
+}
+
+/**
+ * Stateful, zero-allocation water-ride splashdown detector driven by the active car's POV spline motion.
+ * Fires once per drop bottom-out (with cooldown) on water rides and water-capable coasters, and never
+ * triggers on dry coasters, bobsled troughs, or road rides.
+ */
+export class PovWaterSplashDetector {
+  private lastRideId = -1;
+  private descending = false;
+  private descentDropTiles = 0;
+  private peakDescentPitchDeg = 0;
+  private passedWaterSplashPiece = false;
+  private lastY = 0;
+  private hasLastY = false;
+  private cooldownUntilSec = -Infinity;
+
+  reset(): void {
+    this.lastRideId = -1;
+    this.descending = false;
+    this.descentDropTiles = 0;
+    this.peakDescentPitchDeg = 0;
+    this.passedWaterSplashPiece = false;
+    this.lastY = 0;
+    this.hasLastY = false;
+    this.cooldownUntilSec = -Infinity;
+  }
+
+  /**
+   * Advances splashdown detection for the current POV frame.
+   * Returns a `PovSplashTrigger` on the exact frame a water-ride drop bottoms out, or `null`.
+   */
+  update(
+    spline: PovTrackSpline | null,
+    frame: PovCameraFrame,
+    timeSec: number,
+    map?: PovWaterLookup | null,
+  ): PovSplashTrigger | null {
+    if (!spline || !isSplashCapableRide(spline)) {
+      if (this.lastRideId !== -1) this.reset();
+      return null;
+    }
+
+    if (spline.rideId !== this.lastRideId) {
+      this.reset();
+      this.lastRideId = spline.rideId;
+      this.lastY = frame.position.y;
+      this.hasLastY = true;
+    }
+
+    const { index } = segmentAtArcLength(spline, frame.arcLength);
+    const pFlags = spline.pieceFlags[index] ?? 0;
+    const pType = spline.pieceType[index] ?? 0;
+    const isWaterSplashPiece =
+      (pFlags & PieceFlag.WaterSplash) !== 0 || pType === LEGACY_PIECE_IDS.WaterSplashDrop;
+    const channelRide = isWaterChannelRide(spline);
+
+    let overLake = false;
+    if (map?.waterLevel) {
+      const tx = Math.floor(frame.position.x);
+      const tz = Math.floor(frame.position.z);
+      if (tx >= 0 && tz >= 0 && tx < map.width && tz < map.height) {
+        const tile = tz * map.width + tx;
+        overLake = (map.waterLevel[tile] ?? 0) > (map.heights[tile] ?? 0);
+      }
+    }
+
+    if (isWaterSplashPiece) {
+      this.passedWaterSplashPiece = true;
+    }
+
+    const curY = frame.position.y;
+    const dy = this.hasLastY ? this.lastY - curY : 0;
+    this.lastY = curY;
+    this.hasLastY = true;
+
+    // Ignore giant teleport jumps (e.g. loop wrap or train switch)
+    if (Math.abs(dy) > 2.5) {
+      this.descending = false;
+      this.descentDropTiles = 0;
+      this.peakDescentPitchDeg = 0;
+      this.passedWaterSplashPiece = false;
+      return null;
+    }
+
+    // Track active downward chute / drop descent (in 3D world scale, Down25 is ~-14 deg)
+    if (frame.pitchDeg < -6.0 || (isWaterSplashPiece && frame.pitchDeg <= -1.5)) {
+      if (!this.descending) {
+        this.descending = true;
+        this.descentDropTiles = 0;
+        this.peakDescentPitchDeg = frame.pitchDeg;
+      }
+      if (dy > 0) this.descentDropTiles += dy;
+      if (frame.pitchDeg < this.peakDescentPitchDeg) {
+        this.peakDescentPitchDeg = frame.pitchDeg;
+      }
+      return null;
+    }
+
+    // Continue accumulating vertical fall while leveling out near the bottom of the drop
+    if (this.descending && dy > 0) {
+      this.descentDropTiles += dy;
+    }
+
+    // Detect bottom-out impact as the bow levels out into the splash pool
+    if (this.descending && frame.pitchDeg >= -6.0) {
+      const qualifiesExplicit =
+        this.passedWaterSplashPiece && this.descentDropTiles >= 0.14 && frame.speedKmh >= 10;
+      const qualifiesChannelDrop =
+        channelRide &&
+        this.peakDescentPitchDeg <= -8.5 &&
+        this.descentDropTiles >= 0.18 &&
+        frame.speedKmh >= 14;
+      const qualifiesLakeDrop =
+        !channelRide &&
+        overLake &&
+        this.peakDescentPitchDeg <= -10 &&
+        this.descentDropTiles >= 0.25 &&
+        frame.speedKmh >= 20;
+
+      const shouldFire =
+        (qualifiesExplicit || qualifiesChannelDrop || qualifiesLakeDrop) &&
+        timeSec >= this.cooldownUntilSec;
+
+      if (shouldFire) {
+        const dropFactor = Math.max(0, Math.min(1, (this.descentDropTiles - 0.14) / 0.65));
+        const speedFactor = Math.max(0, Math.min(1, (frame.speedKmh - 14) / 30));
+        const bonus = this.passedWaterSplashPiece ? 0.14 : 0;
+        const intensity = Math.max(
+          0.52,
+          Math.min(1.0, 0.44 + 0.34 * dropFactor + 0.28 * speedFactor + bonus),
+        );
+        this.descending = false;
+        this.descentDropTiles = 0;
+        this.peakDescentPitchDeg = 0;
+        this.passedWaterSplashPiece = false;
+        this.cooldownUntilSec = timeSec + 1.4;
+        return { intensity };
+      }
+
+      // Reset if we leveled completely out on a minor bump that didn't qualify
+      if (frame.pitchDeg >= -3.5) {
+        this.descending = false;
+        this.descentDropTiles = 0;
+        this.peakDescentPitchDeg = 0;
+        this.passedWaterSplashPiece = false;
+      }
+    }
+
+    return null;
+  }
+}

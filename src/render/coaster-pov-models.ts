@@ -15,7 +15,12 @@ import type { AnimalPose } from './animal-art';
 import { renderedScenery } from './barrier-art';
 import { worldToPov3D } from './coaster-pov-camera';
 import type { Vec3 as PovVec3 } from './coaster-pov-camera';
-import { LIT_VERTEX_STRIDE, PovMaterial, terrainHeightAt3D } from './coaster-pov-mesh';
+import {
+  LIT_VERTEX_STRIDE,
+  PATH_DECK_PROP_LIFT,
+  PovMaterial,
+  terrainHeightAt3D,
+} from './coaster-pov-mesh';
 import type { LitMeshData } from './coaster-pov-mesh';
 import { pathAdditionGroundZ, pathAdditionPlacements } from './ground-anchor';
 import type { Rotation } from './projection';
@@ -1236,7 +1241,7 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
 
     if (flags & PathFlag.Shelter) {
       const shelterBaked = getOrBake('path:shelter', shelterMesh, { maxTriangles: 750 });
-      const groundY = pathAdditionGroundZ(baseHeight, flags) / TILE_UNITS;
+      const groundY = pathAdditionGroundZ(baseHeight, flags) / TILE_UNITS + PATH_DECK_PROP_LIFT;
       acc.appendBaked(shelterBaked, px + 0.5, groundY, py + 0.5, 0);
     }
 
@@ -1278,7 +1283,7 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
         for (const placement of placements) {
           const ax = px + 0.5 + placement.x / TILE_UNITS;
           const az = py + 0.5 + placement.y / TILE_UNITS;
-          const ay = placement.groundZ / TILE_UNITS;
+          const ay = placement.groundZ / TILE_UNITS + PATH_DECK_PROP_LIFT;
           acc.appendBaked(baked, ax, ay, az, (placement.edge & 3) as Rotation);
         }
       }

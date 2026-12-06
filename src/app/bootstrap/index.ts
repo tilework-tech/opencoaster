@@ -205,6 +205,9 @@ export async function bootstrap(): Promise<void> {
     snapshot: () => sim.latest,
     map: () => sim.map,
     playUi: (cue) => audio.playUi(cue),
+    playSplash: (intensity) => {
+      audio.playWaterSplash(intensity);
+    },
   });
   const povAudioProjected = new Float64Array(2);
   const gameUi = new GameUI(root, windows, {
