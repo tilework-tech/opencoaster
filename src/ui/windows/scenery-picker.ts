@@ -393,12 +393,11 @@ export function buildSceneryPicker(
       card.button.setAttribute('aria-pressed', String(card.entry.index === selected));
     const definition = SCENERY_BY_ID[selected]!;
     const passThrough = definition.passThrough ? ' · Pass-through (fits over paths & tracks)' : '';
-    const proCue = !zooRestricted
-      ? ' · Shift+move stacks height · Ctrl copies height · R rotates'
-      : definition.edgeWall || definition.roof
-        ? ' · R rotates · Adjust Height above ground to stack'
-        : '';
-    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}${passThrough}${proCue}`;
+    const modularCue =
+      definition.edgeWall || definition.roof
+        ? ' · Shift+move stacks height · Ctrl copies height'
+        : ' · Shift+move stacks · Ctrl copies Z';
+    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}${passThrough}${modularCue}`;
     heightRow.hidden = zooRestricted && !definition.edgeWall && !definition.roof;
     textRow.hidden = !definition.sign;
     brush.select.disabled = !canBrushScenery(selected);
@@ -555,8 +554,8 @@ export function buildSceneryPicker(
     grid,
     footer,
     heightLockPill,
-    ...(!zooRestricted ? [colourRow] : []),
     brush.row,
+    ...(!zooRestricted ? [colourRow] : []),
     heightRow,
     textRow,
   );
