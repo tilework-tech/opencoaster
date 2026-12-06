@@ -435,7 +435,7 @@
   "prebuilt": [
     {
       "type": "swingingShip",
-      "row": 5,
+      "row": 4,
       "lateral": -6
     },
     {
@@ -460,7 +460,7 @@
     },
     {
       "type": "informationKiosk",
-      "row": 3,
+      "row": 2,
       "lateral": -2
     },
     {
@@ -472,12 +472,12 @@
   "prebuiltTracks": [
     {
       "rideType": 101,
-      "start": [45, 44, 5, 0],
+      "start": [45, 45, 5, 0],
       "pieces": "station station station flatToUp25:lift up25:lift up25:lift up25:lift up25ToFlat:lift flat flat mediumRight flat mediumRight flatToDown25 down25 down25 down25ToFlat flatToUp25 up25ToFlat flatToDown25 down25 down25ToFlat flat mediumRight flat mediumRight",
-      "entrance": [46, 43],
-      "queue": [[46, 42]],
-      "exit": [45, 43],
-      "exitPath": [[45, 42]],
+      "entrance": [46, 44],
+      "queue": [[46, 43]],
+      "exit": [45, 44],
+      "exitPath": [[45, 43]],
       "trackColour": 4,
       "vehicleColour": 1,
       "priceCents": 250

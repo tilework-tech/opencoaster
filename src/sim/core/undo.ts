@@ -5,7 +5,7 @@ import { cancelCampaignsForRide } from '../economy/marketing';
 import { recomputePathEdges } from '../map/paths';
 import { PathAddition } from '../map/paths';
 import type { ElementType, TileMap } from '../map/tile-map';
-import { loadedTrips } from '../rides/coaster';
+import { abortRideTest, loadedTrips } from '../rides/coaster';
 import { clearMazeHedges, isMaze, refreshMaze } from '../rides/maze';
 import type { MazeWallStyle } from '../rides/maze-store';
 import { defaultRideHeight, isVariableHeightRide } from '../rides/observation-tower';
@@ -892,6 +892,18 @@ function canRemoveCreatedRide(world: World, rideId: number): string | null {
   return null;
 }
 
+function isBusyForUndo(world: World, slot: number, rideId: number): boolean {
+  const ride = world.rides.cols;
+  if (
+    ride.state[slot] === RideState.Testing &&
+    ride.boarded[slot] === 0 &&
+    loadedTrips(world, rideId) === 0
+  ) {
+    return false;
+  }
+  return isBusy(world, slot) || loadedTrips(world, rideId) > 0;
+}
+
 function validateEntry(world: World, entry: UndoEntry, direction: 'undo' | 'redo'): string | null {
   const verb = direction === 'undo' ? 'undo' : 'redo';
   const sign = direction === 'undo' ? -1 : 1;
@@ -922,7 +934,7 @@ function validateEntry(world: World, entry: UndoEntry, direction: 'undo' | 'redo
       case 'track': {
         if (!world.rides.isAlive(step.rideId)) return `Cannot ${verb}: ride no longer exists.`;
         const slot = world.rides.idToSlot[step.rideId]!;
-        if (isBusy(world, slot) || loadedTrips(world, step.rideId) > 0) {
+        if (isBusyForUndo(world, slot, step.rideId)) {
           return `Cannot ${verb}: ride is open or has riders.`;
         }
         const target = direction === 'undo' ? step.before : step.after;
@@ -946,7 +958,7 @@ function validateEntry(world: World, entry: UndoEntry, direction: 'undo' | 'redo
         const slot = world.rides.idToSlot[step.rideId]!;
         const def = RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType];
         const isShop = def ? isShopCategory(def.category) : false;
-        if (!isShop && (isBusy(world, slot) || loadedTrips(world, step.rideId) > 0)) {
+        if (!isShop && isBusyForUndo(world, slot, step.rideId)) {
           return `Cannot ${verb}: ride is open or has riders.`;
         }
         break;
@@ -984,6 +996,10 @@ function applyStep(world: World, step: UndoStep, direction: 'undo' | 'redo'): vo
       applyEconomyDelta(world, step.economy, direction);
       break;
     case 'track': {
+      const slot = world.rides.idToSlot[step.rideId]!;
+      if (world.rides.cols.state[slot] === RideState.Testing) {
+        abortRideTest(world, step.rideId);
+      }
       const target = direction === 'undo' ? step.before : step.after;
       restoreRideTrack(world, step.rideId, target);
       if (step.patch) applyTilePatch(world, step.patch, direction);
@@ -1024,6 +1040,9 @@ function applyStep(world: World, step: UndoStep, direction: 'undo' | 'redo'): vo
     case 'boarding': {
       const target = direction === 'undo' ? step.before : step.after;
       const slot = world.rides.idToSlot[step.rideId]!;
+      if (world.rides.cols.state[slot] === RideState.Testing) {
+        abortRideTest(world, step.rideId);
+      }
       const ride = world.rides.cols;
       ride.dir[slot] = target.dir;
       ride.entrancePlaced[slot] = target.entrancePlaced;

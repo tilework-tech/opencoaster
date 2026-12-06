@@ -1,8 +1,10 @@
-import { TRACK_STEPS_PER_LEVEL } from '../core/constants';
+import { TRACK_STEPS_PER_LEVEL, Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
 import { applyMapCommand } from '../map/map-commands';
+import { occupancyConflict, worldOccupancies } from '../map/occupancy';
+import type { OccupancyVolume } from '../map/occupancy';
 import { PathAddition, placePath, setPathAddition } from '../map/paths';
-import { placeScenery, SCENERY_BY_ID } from '../map/scenery';
+import { placeScenery, SCENERY_BY_ID, sceneryFootprint } from '../map/scenery';
 import type { SceneryItem } from '../map/scenery';
 import { PATH_STYLES } from '../map/styles';
 import type { PathStyle } from '../map/styles';
@@ -161,9 +163,11 @@ export function placePrebuilt(
       clearSceneryAt(world, x, y);
       applyMapCommand(world, { type: 'placePath', x, y, queue: !serviceRide });
     }
-    for (const [x, y] of frontage.exitPath) {
-      clearSceneryAt(world, x, y);
-      applyMapCommand(world, { type: 'placePath', x, y });
+    if (!serviceRide) {
+      for (const [x, y] of frontage.exitPath) {
+        clearSceneryAt(world, x, y);
+        applyMapCommand(world, { type: 'placePath', x, y });
+      }
     }
     const rideId = createRide(world, rideType, frontage.ride[0], frontage.ride[1], frontage.dir);
     if (rideId < 0) continue;
@@ -314,6 +318,15 @@ export function placePrebuiltTracks(world: World, tracks: readonly PrebuiltTrack
 /** Places hand-authored scenery, flower beds, hedges and themed landmarks without overwriting rides/paths. */
 export function placePrebuiltScenery(world: World, items: readonly PrebuiltSceneryItem[]): void {
   const map = world.map;
+  const occupiedByTile = new Map<number, OccupancyVolume[]>();
+  for (const vol of worldOccupancies(world)) {
+    if (vol.kind === 'scenery' || vol.kind === 'wall') continue;
+    const key = vol.tileY * map.width + vol.tileX;
+    const list = occupiedByTile.get(key);
+    if (list) list.push(vol);
+    else occupiedByTile.set(key, [vol]);
+  }
+
   for (const spec of items) {
     const item = spec.item as SceneryItem;
     const def = SCENERY_BY_ID[item];
@@ -328,6 +341,7 @@ export function placePrebuiltScenery(world: World, items: readonly PrebuiltScene
       const step = spec.step ?? 1;
       for (let i = 0; i < all.length; i += step) coords.push(all[i]!);
     }
+    const offsets = sceneryFootprint(def, rotation);
     for (const [x, y] of coords) {
       if (!map.inBounds(x, y)) continue;
       if (spec.allowUnowned) {
@@ -341,6 +355,35 @@ export function placePrebuiltScenery(world: World, items: readonly PrebuiltScene
           continue;
         }
       }
+      let blocked = false;
+      for (const [dx, dy] of offsets) {
+        const tx = x + dx;
+        const ty = y + dy;
+        if (!map.inBounds(tx, ty)) {
+          blocked = true;
+          break;
+        }
+        const existing = occupiedByTile.get(ty * map.width + tx);
+        if (!existing) continue;
+        const idx = map.index(tx, ty);
+        const baseLevel = map.heights[idx]! + (map.slope[idx] !== 0 ? 1 : 0);
+        const clearLevel = Math.min(MAX_ELEMENT_BASE, baseLevel + Math.max(1, def.height));
+        const cand: OccupancyVolume = {
+          tileX: tx,
+          tileY: ty,
+          base: baseLevel * Z_STEP,
+          clearance: clearLevel * Z_STEP,
+          kind: def.edgeWall ? 'wall' : 'scenery',
+          name: def.name,
+          edgeMask: def.edgeWall ? 1 << (rotation & 3) : undefined,
+          ...(def.passThrough && !def.edgeWall ? { passThrough: true as const } : {}),
+        };
+        if (existing.some((v) => occupancyConflict(cand, v))) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
       placeScenery(map, x, y, item, rotation);
     }
   }
