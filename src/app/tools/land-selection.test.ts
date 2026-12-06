@@ -78,4 +78,37 @@ describe('pickLandSelection', () => {
       pickLandSelection(5, 5, map, { x: 9000, y: 9000, zoom: 1, rotation: 0 }, viewport, 1, true),
     ).toBeNull();
   });
+
+  it('never clicks through the vertical cliff wall of a 6-level raised sheer cliff across all rotations', () => {
+    const cliffMap = {
+      width: SIZE,
+      height: SIZE,
+      heights: new Uint8Array(SIZE * SIZE).fill(4),
+      slope: new Uint8Array(SIZE * SIZE),
+    };
+    const cx = 8;
+    const cy = 8;
+    cliffMap.heights[cy * SIZE + cx] = 10;
+    const out = new Float64Array(2);
+
+    for (const rotation of [0, 1, 2, 3] as Rotation[]) {
+      const camera = { x: 0, y: 180, zoom: 2, rotation };
+      const wallEdges: Array<[number, number, number]> = [
+        [cx + 1, cy + 0.5, 0],
+        [cx + 0.5, cy + 1, 1],
+        [cx, cy + 0.5, 2],
+        [cx + 0.5, cy, 3],
+      ];
+      for (const [wx, wy, dir] of wallEdges) {
+        if (((dir + rotation) & 3) >= 2) continue;
+        project(wx * TILE_UNITS, wy * TILE_UNITS, 7 * Z_STEP, SIZE, SIZE, rotation, out);
+        const sx = viewport.width / 2 + (out[0]! - camera.x) * camera.zoom;
+        const sy = viewport.height / 2 + (out[1]! - camera.y) * camera.zoom;
+        expect(
+          pickLandSelection(sx, sy, cliffMap, camera, viewport, 1, false),
+          `cliff wall rot=${rotation} dir=${dir}`,
+        ).toMatchObject({ cursorX: cx, cursorY: cy, x: cx, y: cy });
+      }
+    }
+  });
 });

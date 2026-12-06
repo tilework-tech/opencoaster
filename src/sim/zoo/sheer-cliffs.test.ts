@@ -423,4 +423,96 @@ describe('sheer cliff sunken Zoo enclosures', () => {
     expect(pitView?.weakestBarrier).toBeUndefined();
     expect(pitView?.damagedBarrierCount).toBeUndefined();
   });
+
+  it('makes standalone Keeper Gates reinforced steel (never Wooden fence) in sheer-cliff sunken Lion pits', () => {
+    const sim = zooPark(20);
+    const { map } = sim.world;
+    // Dig a 4x4 sunken pit lowered 2 levels (4 -> 2) with access trench (6,9)->(7,9)
+    for (let step = 0; step < 2; step++) {
+      sim.enqueue({ type: 'lowerLand', x: 8, y: 8, width: 4, height: 4, sheer: true });
+    }
+    sim.enqueue({ type: 'lowerLand', x: 6, y: 9, width: 1, height: 1, sheer: true });
+    sim.enqueue({ type: 'lowerLand', x: 7, y: 9, width: 1, height: 1, sheer: true });
+    sim.enqueue({ type: 'lowerLand', x: 7, y: 9, width: 1, height: 1, sheer: true });
+    sim.applyPendingCommands();
+
+    // Place a standalone Keeper Gate even with ZooToolSettings default barrierId = BarrierId.Wood!
+    sim.enqueue({
+      type: 'zoo',
+      action: {
+        type: 'setGate',
+        x: 7,
+        y: 9,
+        edge: 0,
+        gate: true,
+        open: false,
+        barrierId: BarrierId.Wood,
+      },
+    });
+    sim.enqueue({ type: 'placePath', x: 5, y: 9, z: 4 });
+    sim.enqueue({ type: 'placePath', x: 6, y: 9, z: 3, slope: 2 });
+    sim.enqueue({ type: 'placePath', x: 7, y: 9, z: 2, slope: 2 });
+    sim.applyPendingCommands();
+
+    const exhibitId = sim.world.exhibits.exhibitOf(map.index(8, 9));
+    expect(exhibitId).toBeGreaterThan(0);
+    const lion = SPECIES_BY_ID[0]!;
+    expect(sim.world.exhibits.weakestBarrier?.(exhibitId, lion.barrier)).toBeUndefined();
+
+    // Buy a Lion — zero barrierRisks and exhibit summary labels it Keeper gate (Steel), never Wooden fence
+    sim.enqueue({ type: 'zoo', action: { type: 'buyAnimal', speciesId: 0, exhibitId } });
+    sim.applyPendingCommands();
+    expect(sim.world.feedback.code).toBe(ZooResult.Ok);
+    const view = projectZoo(sim.world).exhibits.find((e) => e.id === exhibitId);
+    expect(view?.perimeter).toBe('sheer-cliffs-with-gate');
+    expect(view?.barrierRisks).toBeUndefined();
+    expect(view?.weakestBarrier?.isGate).toBe(true);
+    expect(view?.weakestBarrier?.name).toBe('Keeper gate (Steel)');
+    expect(view?.weakestBarrier?.name).not.toMatch(/wooden/i);
+    expect(view?.weakestBarrier?.strength).toBe(255);
+    expect(view?.weakestBarrier?.height).toBe(4);
+    expect(view?.weakestBarrier?.climbProof).toBe(true);
+  });
+
+  it('allows an elevated footpath skybridge across a sunken sheer-cliff pit as a valid exhibit with overhead viewing tiles', () => {
+    const sim = zooPark(20);
+    const { map } = sim.world;
+    // Lay a footpath straight across (5..12, 9) at height 4
+    for (let x = 5; x <= 12; x++) {
+      sim.enqueue({ type: 'placePath', x, y: 9, z: 4 });
+    }
+    sim.applyPendingCommands();
+
+    // Dig a 2-level sheer sunken pit (7..10, 7..11) directly underneath the footpath bridge!
+    for (let step = 0; step < 2; step++) {
+      sim.enqueue({ type: 'lowerLand', x: 7, y: 7, width: 4, height: 5, sheer: true });
+    }
+    sim.applyPendingCommands();
+
+    // Entire 4x5 sunken pit registers as ONE valid 20-tile exhibit despite the overhead bridge at z=4 (2 levels up)
+    const exhibitId = sim.world.exhibits.exhibitOf(map.index(8, 8));
+    expect(exhibitId).toBeGreaterThan(0);
+    expect(sim.world.exhibits.exhibitOf(map.index(8, 10))).toBe(exhibitId);
+    expect(sim.world.exhibits.exhibitOf(map.index(8, 9))).toBe(exhibitId);
+    expect(sim.world.exhibits.composition(exhibitId)?.area).toBe(20);
+
+    // Overhead bridge tiles directly over the pit are registered as viewingTiles!
+    const viewing = sim.world.exhibits.viewingTiles(exhibitId);
+    expect(viewing).toContain(map.index(8, 9));
+    expect(viewing).toContain(map.index(9, 9));
+
+    // Adding a divider barrier underneath the bridge splits it cleanly into TWO separate closed exhibits
+    for (let x = 7; x <= 10; x++) {
+      sim.enqueue({
+        type: 'zoo',
+        action: { type: 'placeBarrier', x, y: 8, edge: 1, barrierId: BarrierId.Concrete },
+      });
+    }
+    sim.applyPendingCommands();
+    const northExhibit = sim.world.exhibits.exhibitOf(map.index(8, 7));
+    const southExhibit = sim.world.exhibits.exhibitOf(map.index(8, 10));
+    expect(northExhibit).toBeGreaterThan(0);
+    expect(southExhibit).toBeGreaterThan(0);
+    expect(southExhibit).not.toBe(northExhibit);
+  });
 });

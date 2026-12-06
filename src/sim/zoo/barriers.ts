@@ -105,6 +105,39 @@ export const BARRIER_CATALOG: readonly BarrierDef[] = [
 
 export const FULL_BARRIER_CONDITION = 255;
 
+/** Closed, intact Keeper Gates are heavy reinforced steel frames capable of holding all species. */
+export const KEEPER_GATE_STATS = {
+  name: 'Keeper gate (Steel)',
+  strength: 255,
+  height: 4,
+  climbProof: true,
+} as const;
+
+export interface BarrierContainmentStats {
+  readonly name: string;
+  readonly strength: number;
+  readonly height: number;
+  readonly climbProof: boolean;
+}
+
+/** Effective containment stats of a wall element: closed keeper gates use reinforced steel stats. */
+export function barrierContainmentStats(data: number, def: BarrierDef): BarrierContainmentStats {
+  if (barrierIsGate(data)) {
+    return {
+      name: KEEPER_GATE_STATS.name,
+      strength: Math.max(def.strength, KEEPER_GATE_STATS.strength),
+      height: Math.max(def.height, KEEPER_GATE_STATS.height),
+      climbProof: true,
+    };
+  }
+  return {
+    name: def.name,
+    strength: def.strength,
+    height: def.height,
+    climbProof: def.climbProof,
+  };
+}
+
 type BarrierRequirements = Pick<BarrierDef, 'strength' | 'height' | 'climbProof'>;
 export type BarrierIssue = 'short' | 'climbable' | 'weak' | 'worn';
 

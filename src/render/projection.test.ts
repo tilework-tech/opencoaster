@@ -107,7 +107,7 @@ describe('projection', () => {
     }
   });
 
-  it('picks a lower foreground tile over raised terrain behind it', () => {
+  it('picks a raised foreground tile over lower terrain behind it, and a foreground tile over a background cliff wall', () => {
     const map = {
       width: 4,
       height: 4,
@@ -119,9 +119,108 @@ describe('projection', () => {
     const camera = { x: 0, y: 0, zoom: 1, rotation: 0 as Rotation };
     const viewport = { width: 800, height: 600 };
 
+    // At rotation 0, (1, 1) has larger painter depth (rx+ry=2) than (0, 0) (rx+ry=0) and paints on top.
     expect(pickTile(viewport.width / 2, viewport.height / 2 - 16, map, camera, viewport)).toEqual([
-      0, 0,
+      1, 1,
     ]);
+
+    // Lower foreground tile (1, 0) paints on top of the vertical cliff wall of raised background tile (0, 0).
+    const cliffBehind = {
+      width: 4,
+      height: 4,
+      heights: new Uint8Array(16),
+      slope: new Uint8Array(16),
+    };
+    cliffBehind.heights[0] = 5;
+    const fgPoint = new Float64Array(2);
+    project(1.5 * 256, 0.5 * 256, 0, cliffBehind.width, cliffBehind.height, 0, fgPoint);
+    expect(
+      pickTile(
+        viewport.width / 2 + fgPoint[0]!,
+        viewport.height / 2 + fgPoint[1]!,
+        cliffBehind,
+        camera,
+        viewport,
+      ),
+    ).toEqual([1, 0]);
+  });
+
+  it('picks the cliff tile itself when clicking the top or vertical cliff wall of a 6-level sheer cliff across all rotations', () => {
+    const map = {
+      width: 12,
+      height: 12,
+      heights: new Uint8Array(144).fill(4),
+      slope: new Uint8Array(144),
+    };
+    const cx = 6;
+    const cy = 6;
+    map.heights[cy * map.width + cx] = 10;
+    const viewport = { width: 1000, height: 700 };
+    const pt = new Float64Array(2);
+
+    for (const rotation of [0, 1, 2, 3] as Rotation[]) {
+      const camera = { x: 0, y: 120, zoom: 1.5, rotation };
+      // Click top center of the 6-level pillar
+      project((cx + 0.5) * 256, (cy + 0.5) * 256, 10 * 64, map.width, map.height, rotation, pt);
+      expect(
+        pickTile(
+          viewport.width / 2 + (pt[0]! - camera.x) * camera.zoom,
+          viewport.height / 2 + (pt[1]! - camera.y) * camera.zoom,
+          map,
+          camera,
+          viewport,
+        ),
+        `top click rot=${rotation}`,
+      ).toEqual([cx, cy]);
+
+      // Click halfway down BOTH viewer-facing vertical cliff walls (never hitting hidden tiles behind!)
+      const wallMidpoints: Array<[number, number, number]> = [
+        [cx + 1, cy + 0.5, 0], // +x edge (direction 0)
+        [cx + 0.5, cy + 1, 1], // +y edge (direction 1)
+        [cx, cy + 0.5, 2], // -x edge (direction 2)
+        [cx + 0.5, cy, 3], // -y edge (direction 3)
+      ];
+      for (const [wx, wy, dir] of wallMidpoints) {
+        if (((dir + rotation) & 3) >= 2) continue;
+        project(wx * 256, wy * 256, 7 * 64, map.width, map.height, rotation, pt);
+        expect(
+          pickTile(
+            viewport.width / 2 + (pt[0]! - camera.x) * camera.zoom,
+            viewport.height / 2 + (pt[1]! - camera.y) * camera.zoom,
+            map,
+            camera,
+            viewport,
+          ),
+          `wall click rot=${rotation} dir=${dir}`,
+        ).toEqual([cx, cy]);
+      }
+    }
+  });
+
+  it('picks a very tall sheer cliff at height 30 (beyond the old +-16 search window)', () => {
+    const map = {
+      width: 12,
+      height: 12,
+      heights: new Uint8Array(144).fill(2),
+      slope: new Uint8Array(144),
+    };
+    map.heights[6 * map.width + 6] = 30;
+    const viewport = { width: 1000, height: 700 };
+    const pt = new Float64Array(2);
+    for (const rotation of [0, 1, 2, 3] as Rotation[]) {
+      const camera = { x: 0, y: -150, zoom: 1, rotation };
+      project(6.5 * 256, 6.5 * 256, 30 * 64, map.width, map.height, rotation, pt);
+      expect(
+        pickTile(
+          viewport.width / 2 + (pt[0]! - camera.x) * camera.zoom,
+          viewport.height / 2 + (pt[1]! - camera.y) * camera.zoom,
+          map,
+          camera,
+          viewport,
+        ),
+        `tall cliff rot=${rotation}`,
+      ).toEqual([6, 6]);
+    }
   });
 });
 

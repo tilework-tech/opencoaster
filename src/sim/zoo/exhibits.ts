@@ -1,3 +1,4 @@
+import { Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
 import { rideAndEntranceOccupancies } from '../map/occupancy';
 import { isRideOnlyScenery, isWallScenery } from '../map/scenery/catalog';
@@ -6,8 +7,10 @@ import type { TileMap } from '../map/tile-map';
 import { refreshRideQueueConnections } from '../rides/ride-commands';
 import {
   barrierCondition,
+  barrierContainmentStats,
   barrierDefinition,
   barrierIsGate,
+  barrierIssue,
   FULL_BARRIER_CONDITION,
   wallBlocksCrossing,
   withBarrierCondition,
@@ -185,6 +188,25 @@ function containingEdgeElement(map: TileMap, tile: number, edge: number): number
   return -1;
 }
 
+function tileGroundTop(map: TileMap, tile: number): number {
+  return map.heights[tile]! + (map.slope[tile]! !== 0 ? 1 : 0);
+}
+
+/** True when a tile contains a ground-level / low path, low track, or park entrance that disqualifies exhibit membership. */
+function tileHasLowObstacle(map: TileMap, tile: number): boolean {
+  const overheadClearance = tileGroundTop(map, tile) + CLIFF_CONTAIN_LEVELS;
+  for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
+    const type = map.elType[e]!;
+    if (type === ElementType.Entrance) return true;
+    if (
+      (type === ElementType.Path || type === ElementType.Track) &&
+      map.elBase[e]! < overheadClearance
+    )
+      return true;
+  }
+  return false;
+}
+
 class MapExhibits implements ExhibitIndex {
   revision = 0;
   private readonly componentAt: Int32Array;
@@ -216,6 +238,7 @@ class MapExhibits implements ExhibitIndex {
       (outsideTile, insideTile, dir, level) =>
         sheerCliffDrop(map, outsideTile, insideTile, dir) &&
         !opaqueRimWall(map, outsideTile, dir, level),
+      CLIFF_CONTAIN_LEVELS,
     );
     this.refresh(true);
   }
@@ -295,13 +318,15 @@ class MapExhibits implements ExhibitIndex {
         const element = insideElement >= 0 ? insideElement : outsideElement;
         if (element < 0 || map.elType[element] !== ElementType.Wall) continue;
         const data = map.elData[element];
-        const barrier = barrierDefinition(data)!;
+        const barrier = barrierContainmentStats(data, barrierDefinition(data)!);
+        const condition = barrierCondition(data);
+        if (!barrierIssue({ ...barrier, condition }, requirements)) continue;
         const tooShort = barrier.height < requirements.height;
         const climbable = requirements.climbProof && !barrier.climbProof;
         const resistance =
           tooShort || climbable
             ? -1
-            : Math.floor((barrier.strength * barrierCondition(data)) / FULL_BARRIER_CONDITION);
+            : Math.floor((barrier.strength * condition) / FULL_BARRIER_CONDITION);
         if (resistance >= bestResistance) continue;
         bestResistance = resistance;
         bestElement = element;
@@ -311,7 +336,12 @@ class MapExhibits implements ExhibitIndex {
     }
     if (bestElement < 0) return undefined;
     const data = map.elData[bestElement];
-    const { name: barrierName, strength, height, climbProof } = barrierDefinition(data)!;
+    const {
+      name: barrierName,
+      strength,
+      height,
+      climbProof,
+    } = barrierContainmentStats(data, barrierDefinition(data)!);
     return {
       strength,
       height,
@@ -337,6 +367,7 @@ class MapExhibits implements ExhibitIndex {
     const { map, rides, track, park } = this.world;
     if (
       !geometryChanged &&
+      this.dirty.size === 0 &&
       this.rideCount === rides.count &&
       this.trackCount === track.pieces.count &&
       this.entranceX === park.entranceX &&
@@ -349,7 +380,14 @@ class MapExhibits implements ExhibitIndex {
     this.entranceY = park.entranceY;
     const next = new Set<number>();
     for (const volume of rideAndEntranceOccupancies(this.world)) {
-      if (map.inBounds(volume.tileX, volume.tileY)) next.add(map.index(volume.tileX, volume.tileY));
+      if (!map.inBounds(volume.tileX, volume.tileY)) continue;
+      const tile = map.index(volume.tileX, volume.tileY);
+      if (
+        (volume.kind === 'track' || volume.kind === 'station') &&
+        volume.base >= (tileGroundTop(map, tile) + CLIFF_CONTAIN_LEVELS) * Z_STEP
+      )
+        continue;
+      next.add(tile);
     }
     for (const tile of next) if (!this.occupied.has(tile)) this.dirty.add(tile);
     for (const tile of this.occupied) if (!next.has(tile)) this.dirty.add(tile);
@@ -364,15 +402,7 @@ class MapExhibits implements ExhibitIndex {
     let enclosed = true;
     for (let i = 0; i < tiles.length; i++) {
       const tile = tiles[i];
-      if (this.occupied.has(tile) || map.isWalkable(tile)) enclosed = false;
-      if (enclosed) {
-        for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
-          if (map.elType[e] === ElementType.Track || map.elType[e] === ElementType.Entrance) {
-            enclosed = false;
-            break;
-          }
-        }
-      }
+      if (this.occupied.has(tile) || tileHasLowObstacle(map, tile)) enclosed = false;
       for (let edge = 0; edge < 4; edge++) {
         const neighbor = map.neighbor(tile, edge);
         if (neighbor < 0) {

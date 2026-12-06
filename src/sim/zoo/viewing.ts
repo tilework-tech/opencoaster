@@ -19,6 +19,7 @@ export function createViewingIndex(
     dir: number,
     level: number,
   ) => boolean,
+  overheadClearanceLevels = 2,
 ) {
   const byExhibit = new Map<number, number[]>();
   let lastPathVersion = -1;
@@ -38,11 +39,24 @@ export function createViewingIndex(
     return false;
   }
 
+  function addTile(id: number, tile: number): void {
+    const tiles = byExhibit.get(id);
+    if (!tiles) byExhibit.set(id, [tile]);
+    else if (tiles[tiles.length - 1] !== tile) tiles.push(tile);
+  }
+
   function rebuild() {
     byExhibit.clear();
     for (let tile = 0; tile < map.width * map.height; tile++) {
       const path = viewingPath(map, tile);
-      if (path < 0 || exhibitOf(tile) !== 0) continue;
+      if (path < 0) continue;
+      const ownExhibit = exhibitOf(tile);
+      if (ownExhibit !== 0) {
+        // Elevated viewing skybridge directly over an exhibit allows guests to watch animals below.
+        const groundTop = map.heights[tile]! + (map.slope[tile]! !== 0 ? 1 : 0);
+        if (map.elBase[path]! >= groundTop + overheadClearanceLevels) addTile(ownExhibit, tile);
+        continue;
+      }
       for (let dir = 0; dir < 4; dir++) {
         const inside = map.neighbor(tile, dir);
         if (inside < 0) continue;
@@ -56,9 +70,7 @@ export function createViewingIndex(
           !canViewOverCliff?.(tile, inside, dir, level)
         )
           continue;
-        const tiles = byExhibit.get(id);
-        if (!tiles) byExhibit.set(id, [tile]);
-        else if (tiles[tiles.length - 1] !== tile) tiles.push(tile);
+        addTile(id, tile);
       }
     }
   }

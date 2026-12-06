@@ -1,12 +1,4 @@
-import {
-  TILE_H,
-  TILE_W,
-  unrotatePoint,
-  unrotateTile,
-  viewSize,
-  worldToScreen,
-  Z_PIXELS,
-} from '../../render/projection';
+import { pickTile, TILE_H, TILE_W, unrotatePoint, Z_PIXELS } from '../../render/projection';
 import type { Rotation } from '../../render/projection';
 
 export interface LandSelection {
@@ -43,8 +35,9 @@ const CORNERS: ReadonlyArray<readonly [number, number]> = [
 const EDGES = [0b0011, 0b0110, 0b1100, 0b1001];
 
 /**
- * The tile that is drawn on top at a viewport-local point: among the tile diamonds containing
- * it, the one nearest the viewer. A lower tile behind a higher one cannot steal the pick.
+ * The tile that is drawn on top at a viewport-local point: tests both sloped tile surfaces and
+ * viewer-facing vertical cliff faces in exact painter order so clicking a cliff wall never passes
+ * through to hit a hidden tile behind it.
  */
 function pickFrontTile(
   screenX: number,
@@ -53,32 +46,7 @@ function pickFrontTile(
   camera: { x: number; y: number; zoom: number; rotation: Rotation },
   viewport: { width: number; height: number },
 ): [number, number] | null {
-  if (!Number.isFinite(camera.zoom) || camera.zoom <= 0) return null;
-  const worldX = camera.x + (screenX - viewport.width / 2) / camera.zoom;
-  const worldY = camera.y + (screenY - viewport.height / 2) / camera.zoom;
-  const estRx = Math.round((worldX / (TILE_W / 2) + worldY / (TILE_H / 2) - 1) / 2);
-  const estRy = Math.round((worldY / (TILE_H / 2) - 1 - worldX / (TILE_W / 2)) / 2);
-  const [viewW, viewH] = viewSize(map.width, map.height, camera.rotation);
-  let best: [number, number] | null = null;
-  let bestDepth = -Infinity;
-  let bestLevel = -1;
-  for (let ry = estRy - 16; ry <= estRy + 16; ry++) {
-    for (let rx = estRx - 16; rx <= estRx + 16; rx++) {
-      if (rx < 0 || ry < 0 || rx >= viewW || ry >= viewH) continue;
-      const [x, y] = unrotateTile(rx, ry, map.width, map.height, camera.rotation);
-      const level = map.heights[y * map.width + x];
-      const [centreX, centreY] = worldToScreen(x + 0.5, y + 0.5, level, camera.rotation, map);
-      const distance =
-        Math.abs(worldX - centreX) / (TILE_W / 2) + Math.abs(worldY - centreY) / (TILE_H / 2);
-      if (distance > 1) continue;
-      const depth = rx + ry;
-      if (depth < bestDepth || (depth === bestDepth && level <= bestLevel)) continue;
-      best = [x, y];
-      bestDepth = depth;
-      bestLevel = level;
-    }
-  }
-  return best;
+  return pickTile(screenX, screenY, map, camera, viewport);
 }
 
 /** Position inside the tile, as fractions of its width and depth in unrotated map axes. */

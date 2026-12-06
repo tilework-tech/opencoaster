@@ -16,7 +16,7 @@ const CLEAR_WINDOW: AreaWindowSpec = {
   id: 'clear',
   title: 'Clear scenery',
   intro:
-    'Hover to preview what goes and its cost; tap to remove trees, scenery and footpath additions on land the park owns.',
+    'Hover to preview what goes and its cost; tap to remove trees, scenery, walls, Zoo barriers and footpath additions on land the park owns.',
   modes: false,
   apply: (ctx, settings) => ctx.actions.setClearScenery(settings),
 };

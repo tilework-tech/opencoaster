@@ -135,7 +135,7 @@ it('publishes the live exhibit and its buildable walls before and after buying a
   const wallTile = world.map.index(4, 6);
   const wall = world.map.firstElement(wallTile);
   const material = world.map.elData[wall];
-  world.map.setBarrierData(wallTile, wall, withBarrierCondition(material, 100));
+  world.map.setBarrierData(wallTile, wall, withBarrierCondition(material, 50));
   const wornHash = hashWorld(world);
   writeSnapshot(world, snapshot);
   expect(hashWorld(world)).toBe(wornHash);

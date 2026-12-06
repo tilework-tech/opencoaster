@@ -29,6 +29,7 @@ import { firstOccupancyBlocker } from '../sim/map/occupancy';
 import type { OccupancyVolume } from '../sim/map/occupancy';
 import {
   isRideOnlyScenery,
+  isWallScenery,
   placeScenery,
   planSceneryPlacement,
   removeScenery,
@@ -345,7 +346,11 @@ function applyOptimisticBarrier(map: TileMap, action: BarrierAction): boolean {
     return place(tile, edge, action.barrierId, false, false);
   }
   if (!existing && action.type === 'setGate' && action.gate && !action.open) {
-    return place(tile, edge, action.barrierId ?? BarrierId.Wood, true, false);
+    const fallbackId =
+      action.barrierId !== undefined && action.barrierId !== BarrierId.Wood
+        ? action.barrierId
+        : BarrierId.Concrete;
+    return place(tile, edge, fallbackId, true, false);
   }
   if (!existing) return false;
   const { tile: owner, element } = existing;
@@ -405,10 +410,7 @@ function applyOptimisticTerrain(
     return true;
   }
   const w = map.width;
-  const vertexOf = (tile: number, c: number): [number, number] => [
-    (tile % w) + CORNER_DX[c]!,
-    ((tile / w) | 0) + CORNER_DY[c]!,
-  ];
+  const tileCoords = (tile: number): [number, number] => [tile % w, (tile / w) | 0];
 
   const edit = editTerrain(map, (move) => {
     if (command.type === 'raiseLand' || command.type === 'lowerLand') {
@@ -421,10 +423,13 @@ function applyOptimisticTerrain(
             : 0b1111;
       const mask = command.width === 1 && command.height === 1 && rawMask !== 0 ? rawMask : 0b1111;
       if (mask !== 0b1111) {
+        const [tx, ty] = tileCoords(tiles[0]!);
         for (let c = 0; c < 4; c++) {
           if (!(mask & (1 << c))) continue;
-          const [vx, vy] = vertexOf(tiles[0]!, c);
-          move(vx, vy, map.vertexHeights[map.vertexIndex(vx, vy)]! + (up ? 1 : -1), up);
+          const vx = tx + CORNER_DX[c]!;
+          const vy = ty + CORNER_DY[c]!;
+          const h0 = map.cornerHeight(tx, ty, c);
+          move(vx, vy, h0 + (up ? 1 : -1), up, h0);
         }
         return;
       }
@@ -436,22 +441,28 @@ function applyOptimisticTerrain(
       const seen = new Set<number>();
       for (const tile of tiles) {
         if (tileExtreme(map, tile, up) !== extreme) continue;
+        const [tx, ty] = tileCoords(tile);
         for (let c = 0; c < 4; c++) {
-          const [vx, vy] = vertexOf(tile, c);
-          const v = map.vertexIndex(vx, vy);
-          if (seen.has(v)) continue;
-          seen.add(v);
-          move(vx, vy, map.vertexHeights[v]! + (up ? 1 : -1), up);
+          const vx = tx + CORNER_DX[c]!;
+          const vy = ty + CORNER_DY[c]!;
+          const h0 = map.cornerHeight(tx, ty, c);
+          const key = map.vertexIndex(vx, vy) * 32 + h0;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          move(vx, vy, h0 + (up ? 1 : -1), up, h0);
         }
       }
       return;
     }
 
-    const vertices = new Map<number, [number, number]>();
+    const sheets = new Map<number, [number, number, number]>();
     for (const tile of tiles) {
+      const [tx, ty] = tileCoords(tile);
       for (let c = 0; c < 4; c++) {
-        const [vx, vy] = vertexOf(tile, c);
-        vertices.set(map.vertexIndex(vx, vy), [vx, vy]);
+        const vx = tx + CORNER_DX[c]!;
+        const vy = ty + CORNER_DY[c]!;
+        const h0 = map.cornerHeight(tx, ty, c);
+        sheets.set(map.vertexIndex(vx, vy) * 32 + h0, [vx, vy, h0]);
       }
     }
     if (command.type === 'flattenLand') {
@@ -460,48 +471,41 @@ function applyOptimisticTerrain(
       const level = map.inBounds(ax, ay)
         ? map.heights[map.index(ax, ay)]!
         : map.heights[tiles[0]!]!;
-      for (const [vx, vy] of vertices.values()) {
-        if (map.vertexHeights[map.vertexIndex(vx, vy)]! > level) move(vx, vy, level, false);
-      }
-      for (const [vx, vy] of vertices.values()) {
-        if (map.vertexHeights[map.vertexIndex(vx, vy)]! < level) move(vx, vy, level, true);
-      }
+      for (const [vx, vy, h0] of sheets.values()) if (h0 > level) move(vx, vy, level, false, h0);
+      for (const [vx, vy, h0] of sheets.values()) if (h0 < level) move(vx, vy, level, true, h0);
       return;
     }
 
-    const targets: Array<[number, number, number]> = [];
-    for (const [vx, vy] of vertices.values()) {
-      let sum = 0;
-      let n = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = vx + dx;
-          const ny = vy + dy;
-          if (nx < 0 || ny < 0 || nx > map.width || ny > map.height) continue;
-          sum += map.vertexHeights[map.vertexIndex(nx, ny)]!;
-          n++;
+    const targets: Array<[number, number, number, number]> = [];
+    for (const [vx, vy, h0] of sheets.values()) {
+      const neighborSum = new Map<number, number>();
+      neighborSum.set(map.vertexIndex(vx, vy), h0);
+      for (let ic = 0; ic < 4; ic++) {
+        const itx = vx - CORNER_DX[ic]!;
+        const ity = vy - CORNER_DY[ic]!;
+        if (!map.inBounds(itx, ity)) continue;
+        if (map.cornerHeight(itx, ity, ic) !== h0) continue;
+        for (let c2 = 0; c2 < 4; c2++) {
+          if (c2 === ic) continue;
+          const nv = map.vertexIndex(itx + CORNER_DX[c2]!, ity + CORNER_DY[c2]!);
+          if (!neighborSum.has(nv)) neighborSum.set(nv, map.cornerHeight(itx, ity, c2));
         }
       }
-      targets.push([vx, vy, Math.floor((2 * sum + n) / (2 * n))]);
+      let sum = 0;
+      for (const val of neighborSum.values()) sum += val;
+      const n = neighborSum.size;
+      targets.push([vx, vy, h0, Math.floor((2 * sum + n) / (2 * n))]);
     }
-    for (const [vx, vy, target] of targets) {
-      const current = map.vertexHeights[map.vertexIndex(vx, vy)]!;
-      if (target !== current) move(vx, vy, target, target > current);
+    for (const [vx, vy, h0, target] of targets) {
+      if (target !== h0) move(vx, vy, target, target > h0, h0);
     }
   });
 
-  if (edit.changed.length === 0) return false;
-  const w1 = map.width + 1;
-  for (const v of edit.changed) {
-    const vx = v % w1;
-    const vy = (v / w1) | 0;
-    for (let ty = vy - 1; ty <= vy; ty++) {
-      for (let tx = vx - 1; tx <= vx; tx++) {
-        if (map.inBounds(tx, ty) && !tileFitsGround(map, map.index(tx, ty))) {
-          edit.rollback();
-          return false;
-        }
-      }
+  if (edit.tiles.length === 0) return false;
+  for (const tile of edit.tiles) {
+    if (!tileFitsGround(map, tile)) {
+      edit.rollback();
+      return false;
     }
   }
   return true;
@@ -517,7 +521,9 @@ function applyOptimisticClearScenery(
   const tiles = ownedSelection(map, { x, y, width, height });
   if (typeof tiles === 'number' || tiles.length === 0) return false;
   const seenAnchors = new Set<number>();
+  const seenWalls = new Set<number>();
   const toRemove: Array<ReadonlyArray<readonly [number, number]>> = [];
+  const wallsToRemove: Array<readonly [number, number]> = [];
   const pathClear: number[] = [];
   for (const tile of tiles) {
     for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
@@ -531,15 +537,43 @@ function applyOptimisticClearScenery(
           seenAnchors.add(anchor);
           toRemove.push(cells);
         }
+      } else if (type === ElementType.Wall) {
+        if (!seenWalls.has(e)) {
+          seenWalls.add(e);
+          wallsToRemove.push([tile, e]);
+        }
       } else if (type === ElementType.Path && hasPathAddition(map.elFlags[e]!, map.elData[e]!)) {
         pathClear.push(tile);
       }
     }
+    for (let dir = 0; dir < 4; dir++) {
+      const nbr = map.neighbor(tile, dir);
+      if (nbr < 0 || (map.ownership[nbr]! & OWNED) === 0) continue;
+      const opposite = dir ^ 2;
+      for (let e = map.firstElement(nbr); e >= 0; e = map.nextElement(e)) {
+        if ((map.elFlags[e]! & 3) !== opposite) continue;
+        const type = map.elType[e]!;
+        if (type === ElementType.Wall) {
+          if (!seenWalls.has(e)) {
+            seenWalls.add(e);
+            wallsToRemove.push([nbr, e]);
+          }
+        } else if (type === ElementType.SmallScenery) {
+          const item = map.elData[e] as SceneryItem;
+          if (!isWallScenery(item) || isRideOnlyScenery(item)) continue;
+          if (!seenAnchors.has(e)) {
+            seenAnchors.add(e);
+            toRemove.push([[nbr, e]]);
+          }
+        }
+      }
+    }
   }
-  if (toRemove.length === 0 && pathClear.length === 0) return false;
+  if (toRemove.length === 0 && wallsToRemove.length === 0 && pathClear.length === 0) return false;
   for (const cells of toRemove) {
     for (const [tile, element] of cells) map.removeElement(tile, element);
   }
+  for (const [tile, element] of wallsToRemove) map.removeElement(tile, element);
   for (const tile of pathClear) {
     setPathAddition(map, tile % map.width, (tile / map.width) | 0, PathAddition.None);
   }

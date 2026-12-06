@@ -73,16 +73,17 @@ describe('map commands', () => {
     const m = s.world.map;
     const x = 10;
     const y = 10;
-    m.vertexHeights[m.vertexIndex(x, y)] = 4;
-    m.vertexHeights[m.vertexIndex(x + 1, y)] = 4;
-    m.vertexHeights[m.vertexIndex(x, y + 1)] = 4;
-    m.vertexHeights[m.vertexIndex(x + 1, y + 1)] = 4;
-    m.vertexHeights[m.vertexIndex(x + 2, y)] = 5;
-    m.vertexHeights[m.vertexIndex(x + 2, y + 1)] = 5;
-    m.refreshTile(m.index(x, y));
-    m.refreshTile(m.index(x + 1, y));
-
-    expect(landEditCostCents(m, x, y, 2, 1, false)).toBe(3_000);
+    // Build a valid 2-level ridge at (x+2, y) so lowering (x, y) cascades through (x+1, y)
+    s.enqueue({ type: 'raiseLand', x: x + 2, y, width: 1, height: 1 });
+    s.enqueue({ type: 'raiseLand', x: x + 2, y, width: 1, height: 1 });
+    s.step();
+    const beforeTotal = m.vertexHeights.reduce((sum, h) => sum + h, 0);
+    const expectedCost = landEditCostCents(m, x, y, 1, 1, false);
+    expect(expectedCost).toBeGreaterThan(2_000);
+    s.enqueue({ type: 'lowerLand', x, y, width: 1, height: 1 });
+    s.step();
+    const afterTotal = m.vertexHeights.reduce((sum, h) => sum + h, 0);
+    expect(expectedCost).toBe((beforeTotal - afterTotal) * 500);
   });
 
   it('charges only selected vertices that can move in the requested direction', () => {
@@ -91,13 +92,17 @@ describe('map commands', () => {
     const x = 10;
     const y = 10;
     const northWest = m.vertexIndex(x, y);
+    m.fillFlat(MAX_HEIGHT - 1);
     m.vertexHeights[northWest] = MAX_HEIGHT;
-    m.refreshTile(m.index(x, y));
+    for (let ty = y - 1; ty <= y; ty++)
+      for (let tx = x - 1; tx <= x; tx++) m.refreshTile(m.index(tx, ty));
 
     expect(landEditCostCents(m, x, y, 1, 1, true)).toBe(1_500);
 
+    m.fillFlat(1);
     m.vertexHeights[northWest] = 0;
-    m.refreshTile(m.index(x, y));
+    for (let ty = y - 1; ty <= y; ty++)
+      for (let tx = x - 1; tx <= x; tx++) m.refreshTile(m.index(tx, ty));
     expect(landEditCostCents(m, x, y, 1, 1, false)).toBe(1_500);
   });
 
@@ -106,12 +111,16 @@ describe('map commands', () => {
     const m = s.world.map;
     const x = 10;
     const y = 10;
+    m.fillFlat(MAX_HEIGHT - 1);
     m.vertexHeights[m.vertexIndex(x, y)] = MAX_HEIGHT;
-    m.refreshTile(m.index(x, y));
+    for (let ty = y - 1; ty <= y; ty++)
+      for (let tx = x - 1; tx <= x; tx++) m.refreshTile(m.index(tx, ty));
     expect(landEditCostCents(m, x, y, 1, 1, true, 0)).toBe(0);
 
+    m.fillFlat(1);
     m.vertexHeights[m.vertexIndex(x, y)] = 0;
-    m.refreshTile(m.index(x, y));
+    for (let ty = y - 1; ty <= y; ty++)
+      for (let tx = x - 1; tx <= x; tx++) m.refreshTile(m.index(tx, ty));
     expect(landEditCostCents(m, x, y, 1, 1, false, 0)).toBe(0);
   });
 

@@ -10,8 +10,15 @@ import {
   STATION_X,
   STATION_Y,
 } from '../rides/coaster-fixtures';
-import { planArea } from './area-tools';
+import { planArea, applyArea } from './area-tools';
 import type { AreaEdit } from './area-tools';
+import { BarrierId } from '../zoo/barriers';
+import { refreshExhibits } from '../zoo/exhibits';
+import { applyZooCommand } from '../zoo/commands';
+import { projectOptimistic } from '../../multiplayer/optimistic';
+import { extractMapData } from '../../worker/map-data';
+import type { MapMessage } from '../../worker/protocol';
+import { createSnapshot, writeSnapshot } from '../../worker/snapshot';
 import { LandAction, LandResult, applyLand } from './land-tool';
 import {
   ElementType,
@@ -220,6 +227,115 @@ describe('clear scenery tool', () => {
     expect(sceneryOn(s, 8, 8)).toBe(1);
     expect(s.world.feedback.domain).toBe(FeedbackDomain.Clear);
     expect(s.world.feedback.code).toBe(LandResult.InsufficientFunds);
+  });
+
+  it('clears Zoo barriers, Keeper Gates, and modular scenery edge walls (including adjacent shared edges) and opens exhibits', () => {
+    const s = sim();
+    s.world.scenario.zoo = { enabled: true };
+    s.world.research.inventions.length = 0;
+    s.world.economy.cash = 500_000;
+    const m = s.world.map;
+    // Build a closed 3x3 Zoo enclosure using multiple barrier types plus a Keeper Gate and Decorative Rail
+    const barrierIds = [
+      BarrierId.Wood,
+      BarrierId.Glass,
+      BarrierId.Concrete,
+      BarrierId.Electric,
+    ] as const;
+    for (let i = 0; i < 3; i++) {
+      applyZooCommand(s.world, {
+        type: 'placeBarrier',
+        x: 4 + i,
+        y: 4,
+        edge: 3,
+        barrierId: barrierIds[i % barrierIds.length]!,
+      });
+      applyZooCommand(s.world, {
+        type: 'placeBarrier',
+        x: 4 + i,
+        y: 6,
+        edge: 1,
+        barrierId: barrierIds[(i + 1) % barrierIds.length]!,
+      });
+      applyZooCommand(s.world, {
+        type: 'placeBarrier',
+        x: 4,
+        y: 4 + i,
+        edge: 2,
+        barrierId: BarrierId.Concrete,
+      });
+      applyZooCommand(s.world, {
+        type: 'placeBarrier',
+        x: 6,
+        y: 4 + i,
+        edge: 0,
+        barrierId: BarrierId.Electric,
+      });
+    }
+    applyZooCommand(s.world, {
+      type: 'setGate',
+      x: 5,
+      y: 6,
+      edge: 1,
+      gate: true,
+      open: false,
+    });
+    applyZooCommand(s.world, {
+      type: 'placeBarrier',
+      x: 8,
+      y: 4,
+      edge: 0,
+      barrierId: BarrierId.DecorativeRail,
+    });
+    refreshExhibits(s.world);
+    expect(s.world.exhibits.exhibitOf(m.index(5, 5))).toBeGreaterThan(0);
+
+    // Bulldozing tile (9, 4) clears the DecorativeRail owned by neighbor (8, 4) on its shared edge (edge 0)!
+    const edgePlan = planArea(s.world, clear(9, 4, 1));
+    expect(edgePlan.result).toBe(LandResult.Ok);
+    expect(edgePlan.costCents).toBe(0);
+    expect(edgePlan.removed).toBe(1);
+
+    // Verify optimistic projection matches authoritative clear for shared-edge barriers
+    const baseMap: MapMessage = {
+      type: 'map',
+      entranceX: s.world.park.entranceX,
+      entranceY: s.world.park.entranceY,
+      ...extractMapData(m),
+    };
+    const baseSnap = createSnapshot({ guests: 4, staff: 2, vehicles: 2, litter: 2 });
+    writeSnapshot(s.world, baseSnap);
+    const predicted = projectOptimistic(baseMap, baseSnap, [
+      { id: 1, command: { type: 'clearScenery', x: 9, y: 4, width: 1, height: 1 } },
+    ]);
+    expect(predicted.mapChanged).toBe(true);
+    expect(predicted.map.sceneryCount).toBe(baseMap.sceneryCount - 1);
+
+    const appliedEdge = applyArea(s.world, clear(9, 4, 1));
+    expect(appliedEdge.result).toBe(LandResult.Ok);
+    expect(m.firstElement(m.index(8, 4))).toBe(-1);
+
+    // Bulldozing over the enclosure removes all Zoo barriers + Keeper Gate for free and opens the exhibit
+    const cashBefore = s.world.economy.cash;
+    const clearAll = applyArea(s.world, clear(4, 4, 3));
+    expect(clearAll.result).toBe(LandResult.Ok);
+    expect(clearAll.costCents).toBe(0);
+    expect(clearAll.removed).toBe(12);
+    expect(s.world.economy.cash).toBe(cashBefore);
+    expect(s.world.exhibits.exhibitOf(m.index(5, 5))).toBe(0);
+    for (let y = 4; y <= 6; y++) {
+      for (let x = 4; x <= 6; x++) {
+        expect(m.firstElement(m.index(x, y))).toBe(-1);
+      }
+    }
+
+    // Also clears modular scenery edge walls owned by an adjacent tile on the shared edge
+    const wallItem = SCENERY_CATALOG.find((item) => item.edgeWall && !item.rideOnly)!;
+    expect(placeScenery(m, 2, 2, wallItem.id, 0)).toBe(true);
+    const clearWall = applyArea(s.world, clear(3, 2, 1));
+    expect(clearWall.result).toBe(LandResult.Ok);
+    expect(clearWall.removed).toBe(1);
+    expect(m.firstElement(m.index(2, 2))).toBe(-1);
   });
 });
 

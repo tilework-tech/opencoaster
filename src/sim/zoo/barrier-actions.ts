@@ -135,6 +135,14 @@ function barrierRank(def: BarrierDef): number {
   return def.strength * 16 + (def.climbProof ? 8 : 0) + def.height;
 }
 
+const STANDALONE_GATE_FALLBACK_ORDER: readonly BarrierId[] = [
+  BarrierId.Concrete,
+  BarrierId.Electric,
+  BarrierId.Glass,
+  BarrierId.ChainLink,
+  BarrierId.Wood,
+];
+
 function resolveStandaloneGateBarrierId(
   world: World,
   tile: number,
@@ -147,9 +155,14 @@ function resolveStandaloneGateBarrierId(
     if (!def || def.guestOnly) return;
     if (!bestDef || barrierRank(def) > barrierRank(bestDef)) bestDef = def;
   };
-  if (preferredId !== undefined) {
+  if (preferredId !== undefined && preferredId !== BarrierId.Wood) {
     const preferred = BARRIER_CATALOG[preferredId];
-    if (preferred && !preferred.guestOnly) consider(preferred);
+    if (
+      preferred &&
+      !preferred.guestOnly &&
+      zooResearchAvailable(world.research, barrierResearchId(preferred.id))
+    )
+      consider(preferred);
   }
   const considerEdge = (candidateTile: number, candidateEdge: number) => {
     if (candidateTile < 0) return;
@@ -176,7 +189,13 @@ function resolveStandaloneGateBarrierId(
   for (const [candidateTile, candidateEdge] of checks) {
     considerEdge(candidateTile, candidateEdge);
   }
-  return bestDef?.id ?? BarrierId.Wood;
+  if (bestDef) return bestDef.id;
+  // Never default an isolated standalone Keeper Gate (e.g. on a sheer-cliff pit) to weak Wood
+  // when stronger containment barriers are unlocked.
+  for (const fallbackId of STANDALONE_GATE_FALLBACK_ORDER) {
+    if (zooResearchAvailable(world.research, barrierResearchId(fallbackId))) return fallbackId;
+  }
+  return BarrierId.Wood;
 }
 
 function barrierLevels(map: TileMap, tile: number, edge: number, def: BarrierDef) {
