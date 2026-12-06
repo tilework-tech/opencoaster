@@ -170,18 +170,20 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   turnStallBtn.prepend(icon('rotateRight', 16));
   turnStall.append(turnStallBtn);
   const partButtons = element('div', 'button-row');
+  const placeEntranceLabel = element('span', undefined, 'Place entrance');
   const placeEntrance = button(
-    'Place entrance',
+    '',
     () => ctx.actions.placeRidePart(rideId, 'entrance'),
     'ui-button build-action',
   );
-  placeEntrance.prepend(icon('entrance', 16));
+  placeEntrance.append(icon('entrance', 16), placeEntranceLabel);
+  const placeExitLabel = element('span', undefined, 'Place exit');
   const placeExit = button(
-    'Place exit',
+    '',
     () => ctx.actions.placeRidePart(rideId, 'exit'),
     'ui-button build-action',
   );
-  placeExit.prepend(icon('exit', 16));
+  placeExit.append(icon('exit', 16), placeExitLabel);
   partButtons.append(placeEntrance, placeExit);
   const buildTrack = button(
     'Edit track',
@@ -769,6 +771,27 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       editFromPiece.hidden = !def?.usesTrack || ctx.clickedTrackPiece(rideId) === undefined;
       trainsRow.hidden = !def?.usesTrack;
       partButtons.hidden = serviceRide;
+      const entrancePlaced = (flags & RideFlag.EntrancePlaced) !== 0;
+      const exitPlaced = (flags & RideFlag.ExitPlaced) !== 0;
+      const phase = info[o + RideInfo.Phase];
+      const busy =
+        state === RideState.Open ||
+        state === RideState.Testing ||
+        phase === RidePhase.Loading ||
+        phase === RidePhase.Running ||
+        phase === RidePhase.Unloading;
+      setText(placeEntranceLabel, entrancePlaced ? 'Move entrance' : 'Place entrance');
+      setText(placeExitLabel, exitPlaced ? 'Move exit' : 'Place exit');
+      placeEntrance.title = busy
+        ? 'Close the ride first before moving its entrance or exit.'
+        : entrancePlaced
+          ? 'Move the ride entrance to another adjacent tile'
+          : 'Place the ride entrance next to the ride';
+      placeExit.title = busy
+        ? 'Close the ride first before moving its entrance or exit.'
+        : exitPlaced
+          ? 'Move the ride exit to another adjacent tile'
+          : 'Place the ride exit next to the ride';
       stationStyleRow.hidden = serviceRide;
       const appliedStyle = info[o + RideInfo.StationStyle];
       if (

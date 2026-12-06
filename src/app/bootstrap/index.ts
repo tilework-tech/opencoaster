@@ -350,6 +350,7 @@ export async function bootstrap(): Promise<void> {
       selectedTool = tool;
       if (tool === 'zoo-barrier' || tool === 'zoo-gate') spritePages.requestCategory('zoo-walls');
       rideSetupState.current?.clearNotice();
+      if (tool !== 'ride') rideSetupState.current?.cancelPlacement();
       coasterPanel.setTool(tool);
     },
     spawnGuests() {

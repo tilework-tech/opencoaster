@@ -37,6 +37,7 @@ import { capDevicePixelRatio } from '../../input/camera-controls';
 import { feedbackMessage, previewStatus } from '../../ui/track-tool';
 import { isShopCategory } from '../../sim/rides/ride-operations';
 import { RideResult } from '../../sim/rides/ride-results';
+import { RidePhase, RideState } from '../../sim/rides/ride-store';
 import {
   autoStallFacing,
   stallFloorLevel,
@@ -54,6 +55,8 @@ import { designTrackSiteProblem } from './design-site';
 interface RidePlacement {
   rideId: number;
   part: 'entrance' | 'exit';
+  relocating: boolean;
+  previousTile: [number, number] | null;
 }
 
 interface StallGhost {
@@ -160,6 +163,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
   let placementDirChosen = false;
   let rideSetupNotice: string | null = null;
   let ridePlacementTargetSignature = '';
+  let previewDrawn = false;
   /** Quarter turns the ride being placed is rotated by. */
   let placementDir = 0;
   let placementTowerHeight = DEFAULT_TOWER_HEIGHT;
@@ -468,24 +472,67 @@ export function createRideSetup(deps: RideSetupDependencies) {
     deps.setPlacementHover(null);
   }
 
-  function placeRidePart(rideId: number, part: 'entrance' | 'exit'): void {
-    pendingDesign = null;
-    ridePlacement = { rideId, part };
+  function cancelPlacement(): void {
+    ridePlacement = null;
     ridePlacementCommandPending = false;
     ridePlacementFeedbackMessage = null;
-    gameUi.selectTool('ride');
+  }
+
+  function placeRidePart(rideId: number, part: 'entrance' | 'exit'): void {
+    pendingDesign = null;
     const snapshot = sim.latest;
     const row = snapshot ? rideRow(snapshot, undefined, rideId) : null;
+    const offset = row === null ? -1 : row * RIDE_INFO_STRIDE;
     const def =
       row === null
         ? undefined
-        : RIDE_CATALOG[
-            snapshot!.rideInfo[row * RIDE_INFO_STRIDE + RideInfo.Type] as keyof typeof RIDE_CATALOG
-          ];
+        : RIDE_CATALOG[snapshot!.rideInfo[offset + RideInfo.Type] as keyof typeof RIDE_CATALOG];
+    const isShop = def !== undefined && isShopCategory(def.category);
+    if (!isShop && row !== null && snapshot) {
+      const state = snapshot.rideInfo[offset + RideInfo.State];
+      const phase = snapshot.rideInfo[offset + RideInfo.Phase];
+      const busy =
+        state === RideState.Open ||
+        state === RideState.Testing ||
+        phase === RidePhase.Loading ||
+        phase === RidePhase.Running ||
+        phase === RidePhase.Unloading;
+      if (busy) {
+        cancelPlacement();
+        gameUi.setToolStatus('Close the ride first before moving its entrance or exit.');
+        return;
+      }
+    }
+    const flags = row === null || !snapshot ? 0 : snapshot.rideInfo[offset + RideInfo.Flags];
+    const alreadyPlaced =
+      !isShop &&
+      (part === 'entrance'
+        ? (flags & RideFlag.EntrancePlaced) !== 0
+        : (flags & RideFlag.ExitPlaced) !== 0);
+    const previousTile: [number, number] | null =
+      alreadyPlaced && snapshot
+        ? part === 'entrance'
+          ? [
+              snapshot.rideInfo[offset + RideInfo.EntranceX]!,
+              snapshot.rideInfo[offset + RideInfo.EntranceY]!,
+            ]
+          : [
+              snapshot.rideInfo[offset + RideInfo.ExitX]!,
+              snapshot.rideInfo[offset + RideInfo.ExitY]!,
+            ]
+        : null;
+    ridePlacement = { rideId, part, relocating: alreadyPlaced, previousTile };
+    ridePlacementCommandPending = false;
+    ridePlacementFeedbackMessage = null;
+    gameUi.selectTool('ride');
+    gameUi.collapseForPlacement?.();
+    const rideName = def ? `${def.name} ${rideId + 1}` : `ride ${rideId}`;
     gameUi.setToolStatus(
-      def && isShopCategory(def.category)
-        ? `Click the side the ${def.name}'s window should face.`
-        : `Click a tile next to ride ${rideId} to place its ${part}.`,
+      isShop
+        ? `Click the side the ${def!.name}'s window should face.`
+        : alreadyPlaced
+          ? `Move ${part}: click a highlighted tile next to ${rideName}.`
+          : `Click a tile next to ride ${rideId} to place its ${part}.`,
     );
   }
 
@@ -586,7 +633,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
         y,
       });
       gameUi.setToolStatus(
-        `Placing ${ridePlacement.part} for ride ${ridePlacement.rideId} at ${x}, ${y}.`,
+        ridePlacement.relocating
+          ? `Moving ${ridePlacement.part} for ride ${ridePlacement.rideId} to ${x}, ${y}…`
+          : `Placing ${ridePlacement.part} for ride ${ridePlacement.rideId} at ${x}, ${y}.`,
       );
       ridePlacementFeedbackMessage = null;
       ridePlacementCommandPending = true;
@@ -746,7 +795,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
               'Maze Builder ready: drag to expand freely to any size, or place entrance & exit from the Maze Builder.';
             gameUi.setToolStatus(rideSetupNotice);
           } else {
-            ridePlacement = { rideId, part: 'entrance' };
+            ridePlacement = { rideId, part: 'entrance', relocating: false, previousTile: null };
             ridePlacementCommandPending = false;
             gameUi.selectTool('ride');
             gameUi.setToolStatus(`Place entrance next to ${def.name}.`);
@@ -756,14 +805,15 @@ export function createRideSetup(deps: RideSetupDependencies) {
     }
 
     if (ridePlacement && deps.selectedTool() !== 'ride') {
-      ridePlacement = null;
-      ridePlacementCommandPending = false;
-      ridePlacementFeedbackMessage = null;
+      cancelPlacement();
       return;
     }
     if (!ridePlacement) return;
     const row = rideRow(snapshot, undefined, ridePlacement.rideId);
-    if (row === null) return;
+    if (row === null) {
+      cancelPlacement();
+      return;
+    }
     const offset = row * RIDE_INFO_STRIDE;
     const type = snapshot.rideInfo[offset + RideInfo.Type];
     const def = RIDE_CATALOG[type as keyof typeof RIDE_CATALOG];
@@ -772,6 +822,31 @@ export function createRideSetup(deps: RideSetupDependencies) {
       !sim.isRemote ||
       snapshot.feedback.command === 'placeRideEntrance' ||
       snapshot.feedback.command === 'placeRideExit';
+    let relocationSucceeded = false;
+    if (ridePlacement.relocating) {
+      const currentTile: [number, number] | null =
+        ridePlacement.part === 'entrance'
+          ? flags & RideFlag.EntrancePlaced
+            ? [
+                snapshot.rideInfo[offset + RideInfo.EntranceX]!,
+                snapshot.rideInfo[offset + RideInfo.EntranceY]!,
+              ]
+            : null
+          : flags & RideFlag.ExitPlaced
+            ? [
+                snapshot.rideInfo[offset + RideInfo.ExitX]!,
+                snapshot.rideInfo[offset + RideInfo.ExitY]!,
+              ]
+            : null;
+      if (
+        ridePlacement.previousTile !== null &&
+        currentTile !== null &&
+        (currentTile[0] !== ridePlacement.previousTile[0] ||
+          currentTile[1] !== ridePlacement.previousTile[1])
+      ) {
+        relocationSucceeded = true;
+      }
+    }
     if (
       ridePlacementCommandPending &&
       placementReply &&
@@ -781,11 +856,12 @@ export function createRideSetup(deps: RideSetupDependencies) {
       if (
         snapshot.feedback.domain === FeedbackDomain.Ride &&
         snapshot.feedback.subject === ridePlacement.rideId &&
-        snapshot.feedback.code !== 0
+        snapshot.feedback.code !== RideResult.Ok
       ) {
         ridePlacementFeedbackMessage = feedbackMessage(
           FeedbackDomain.Ride,
           snapshot.feedback.code,
+          snapshot.feedback.detail,
         ).text;
         gameUi.setToolStatus(ridePlacementFeedbackMessage);
         return;
@@ -803,12 +879,43 @@ export function createRideSetup(deps: RideSetupDependencies) {
         );
         return;
       }
+      if (
+        ridePlacement.relocating &&
+        snapshot.feedback.domain === FeedbackDomain.Ride &&
+        snapshot.feedback.subject === ridePlacement.rideId &&
+        snapshot.feedback.code === RideResult.Ok
+      ) {
+        relocationSucceeded = true;
+      }
     }
     if (def && isShopCategory(def.category)) {
       if (!ridePlacementCommandPending)
         gameUi.setToolStatus(
           ridePlacementFeedbackMessage ?? `Click the side the ${def.name}'s window should face.`,
         );
+      return;
+    }
+    if (ridePlacement.relocating) {
+      if (relocationSucceeded) {
+        const { rideId, part } = ridePlacement;
+        cancelPlacement();
+        gameUi.openRide(rideId);
+        if (
+          part === 'entrance' &&
+          (flags & RideFlag.ExitPlaced) !== 0 &&
+          !(flags & RideFlag.QueueConnected)
+        ) {
+          promptQueue(rideId);
+        } else {
+          rideSetupNotice = part === 'entrance' ? 'Entrance moved.' : 'Exit moved.';
+          gameUi.setToolStatus(rideSetupNotice);
+        }
+      } else if (!ridePlacementCommandPending) {
+        gameUi.setToolStatus(
+          ridePlacementFeedbackMessage ??
+            `Move ${ridePlacement.part}: click a highlighted tile next to the ride.`,
+        );
+      }
       return;
     }
     if (ridePlacement.part === 'entrance' && flags & RideFlag.EntrancePlaced) {
@@ -819,7 +926,12 @@ export function createRideSetup(deps: RideSetupDependencies) {
         ridePlacement = null;
         deps.editMaze(rideId);
       } else {
-        ridePlacement = { rideId: ridePlacement.rideId, part: 'exit' };
+        ridePlacement = {
+          rideId: ridePlacement.rideId,
+          part: 'exit',
+          relocating: false,
+          previousTile: null,
+        };
         gameUi.setToolStatus('Place exit next to the ride.');
       }
     } else if (ridePlacement.part === 'exit' && flags & RideFlag.ExitPlaced) {
@@ -1122,10 +1234,22 @@ export function createRideSetup(deps: RideSetupDependencies) {
         ridePlacementTargets.replaceChildren();
         ridePlacementTargetSignature = '';
       }
-      canvas.hidden = !hasPreviewArt;
+      if (!hasPreviewArt) {
+        if (previewDrawn) {
+          // Force GPU-backed 2D canvases to flush the cleared surface when no draw calls follow.
+          canvas.width = 0;
+          canvas.width = Math.round(width * ratio);
+          previewDrawn = false;
+        }
+        canvas.hidden = true;
+      } else {
+        canvas.hidden = false;
+        previewDrawn = true;
+      }
       return;
     }
     canvas.hidden = false;
+    previewDrawn = true;
     const targetNodes: SVGPolygonElement[] = [];
     const allCandidates: { x: number; y: number; stationLevel?: number }[] = [];
     if (placement) {
@@ -1381,7 +1505,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
               ? `Turn the window to face ${candidateLabel}`
               : `Window cannot face ${candidateLabel}: ${invalidReason}`
             : valid
-              ? `Place ${placement.part} at ${candidateLabel}`
+              ? placement.relocating
+                ? `Move ${placement.part} to ${candidateLabel}`
+                : `Place ${placement.part} at ${candidateLabel}`
               : `${placement.part[0]!.toUpperCase()}${placement.part.slice(1)} unavailable at ${candidateLabel}: ${invalidReason}`,
         );
         const place = () => {
@@ -1403,7 +1529,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
             ridePlacementFeedbackSeq = snapshot.feedback.seq;
             ridePlacementFeedbackMessage = null;
             gameUi.setToolStatus(
-              `Placing ${ridePlacement.part} at ${candidate.x}, ${candidate.y}…`,
+              ridePlacement.relocating
+                ? `Moving ${ridePlacement.part} to ${candidate.x}, ${candidate.y}…`
+                : `Placing ${ridePlacement.part} at ${candidate.x}, ${candidate.y}…`,
             );
           }
         };
@@ -1573,6 +1701,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
     keepPlacementHover: (target: EventTarget | null) =>
       pendingDesign !== null && isDesignControl(target),
     placeRidePart,
+    cancelPlacement,
     promptQueue,
     rideTileClick,
     clearNotice: () => (rideSetupNotice = null),
