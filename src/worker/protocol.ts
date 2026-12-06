@@ -78,6 +78,8 @@ export interface MapMessage {
   /** Five ints per row: tile x, y, base level, flags and item ID (negative for catalog walls). */
   sceneryElements: Int32Array;
   sceneryCount: number;
+  /** Optional packed primary/secondary colour byte per scenery row (omitted when all default). */
+  sceneryColours?: Uint8Array;
   /** Custom sign labels keyed by index in the packed scenery records. */
   scenerySignText?: Readonly<Record<number, string>>;
 }

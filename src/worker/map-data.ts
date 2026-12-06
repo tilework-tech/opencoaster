@@ -16,6 +16,7 @@ export interface RenderMapData {
   pathCount: number;
   sceneryElements: Int32Array;
   sceneryCount: number;
+  sceneryColours?: Uint8Array;
   scenerySignText?: Readonly<Record<number, string>>;
 }
 
@@ -23,6 +24,8 @@ export function extractMapData(map: TileMap): RenderMapData {
   const pathElements = new Int32Array(map.elementCapacity * 6);
   let pathCount = 0;
   const sceneryElements = new Int32Array(map.elementCapacity * 5);
+  const sceneryColours = new Uint8Array(map.elementCapacity);
+  let hasSceneryColours = false;
   let sceneryCount = 0;
   const scenerySignText: Record<number, string> = {};
   for (let tile = 0; tile < map.width * map.height; tile++) {
@@ -43,6 +46,11 @@ export function extractMapData(map: TileMap): RenderMapData {
       if (!barrier && !isSceneryAnchor(type, map.elFlags[element])) continue;
       const text = map.scenerySignText.get(element);
       if (text !== undefined) scenerySignText[sceneryCount] = text;
+      const colour = barrier ? 0 : (map.pathStyle[element] ?? 0);
+      if (colour !== 0) {
+        sceneryColours[sceneryCount] = colour;
+        hasSceneryColours = true;
+      }
       const offset = sceneryCount++ * 5;
       sceneryElements[offset] = tile % map.width;
       sceneryElements[offset + 1] = Math.floor(tile / map.width);
@@ -64,6 +72,7 @@ export function extractMapData(map: TileMap): RenderMapData {
     pathCount,
     sceneryElements: sceneryElements.slice(0, sceneryCount * 5),
     sceneryCount,
+    ...(hasSceneryColours ? { sceneryColours: sceneryColours.slice(0, sceneryCount) } : {}),
     ...(map.scenerySignText.size > 0 ? { scenerySignText } : {}),
   };
 }

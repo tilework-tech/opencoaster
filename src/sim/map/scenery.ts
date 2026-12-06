@@ -1,6 +1,7 @@
 import { SceneryCategory, SceneryItem } from './scenery/definitions';
 import type { SceneryDefinition } from './scenery/definitions';
 import { SCENERY_BY_ID, isRideOnlyScenery } from './scenery/catalog';
+import { packSceneryColours } from './scenery-colours';
 import {
   ElementType,
   isWallElement,
@@ -183,7 +184,7 @@ export function planSceneryPlacement(
     !Number.isInteger(rotation) ||
     rotation < 0 ||
     rotation > ROTATION_MASK ||
-    (z !== undefined && (!Number.isInteger(z) || (!definition.roof && !definition.edgeWall)))
+    (z !== undefined && !Number.isInteger(z))
   )
     return SceneryResult.Invalid;
 
@@ -274,13 +275,17 @@ export function placeScenery(
   z?: number,
   text?: string,
   allowUnowned = false,
+  primaryColor = 0,
+  secondaryColor = 0,
 ): boolean {
   const plan = planSceneryPlacement(map, x, y, item, rotation, z, allowUnowned);
   if (typeof plan === 'number') return false;
   const type = plan.tiles.length > 1 ? ElementType.LargeScenery : ElementType.SmallScenery;
+  const colourByte = packSceneryColours(primaryColor, secondaryColor);
   for (const [ordinal, tile] of plan.tiles.entries()) {
     const flags = rotation | (ordinal << SCENERY_CELL_SHIFT);
     const element = map.addElement(tile, type, plan.base, plan.clear, flags, item);
+    if (colourByte !== 0) map.pathStyle[element] = colourByte;
     if (ordinal === 0 && SCENERY_BY_ID[item].sign && typeof text === 'string') {
       const label = cleanScenerySignText(text);
       if (label) map.scenerySignText.set(element, label);

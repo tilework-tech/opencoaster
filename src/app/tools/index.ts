@@ -55,6 +55,7 @@ import { SceneryStroke } from './scenery-brush';
 import type { SceneryBrushSettings } from './scenery-brush';
 import { zooView } from '../../ui/zoo-data';
 import { pickReleasedBalloon } from '../../render/people-art';
+import { sampleSceneryAt, type SampledScenery, type ShiftStackSession } from './scenery-pro';
 
 type MovingPerson = { person: 'guest' | 'staff'; id: number; sprite?: ObjectPickTarget };
 
@@ -100,6 +101,12 @@ export interface ToolControllerDependencies {
   sceneryItem: () => SceneryItem;
   sceneryRotation: () => number;
   sceneryHeight: () => number;
+  sceneryLockedZ?: () => number | null;
+  sceneryColours?: () => readonly [number, number];
+  sceneryShiftSession?: () => ShiftStackSession | null;
+  sceneryEyedropper?: () => boolean;
+  onEyedropperSample?: (sampled: SampledScenery) => void;
+  onInspectTile?: (tile: [number, number]) => void;
   sceneryText: () => string;
   sceneryEdge: () => number | null;
   sceneryBrushSize: (tool: 'scenery' | 'flowerbed') => SceneryBrushSize;
@@ -152,6 +159,8 @@ export function createToolController(deps: ToolControllerDependencies) {
     sceneryItem: deps.sceneryItem,
     sceneryRotation: deps.sceneryRotation,
     sceneryHeight: deps.sceneryHeight,
+    sceneryLockedZ: deps.sceneryLockedZ,
+    sceneryColours: deps.sceneryColours,
     sceneryText: deps.sceneryText,
     patrolStaffId: deps.patrolStaffId,
   };
@@ -561,12 +570,23 @@ export function createToolController(deps: ToolControllerDependencies) {
     if (tool === 'zoo-barrier') return barrierAction(tile, edge, settings, remove);
     if (tool === 'zoo-gate') return gateAction(tile, edge, settings.gate, settings.barrierId);
     const item = deps.sceneryItem();
+    const [primaryColor, secondaryColor] = deps.sceneryColours?.() ?? [0, 0];
     return {
       type: 'placeScenery',
       ...tile,
       item,
       rotation: edge,
-      z: elevatedSceneryBase(deps.sim.map, tile.x, tile.y, item, deps.sceneryHeight(), edge),
+      z: elevatedSceneryBase(
+        deps.sim.map,
+        tile.x,
+        tile.y,
+        item,
+        deps.sceneryHeight(),
+        edge,
+        deps.sceneryLockedZ?.(),
+      ),
+      ...(primaryColor ? { primaryColor } : {}),
+      ...(secondaryColor ? { secondaryColor } : {}),
     };
   }
 
@@ -630,11 +650,19 @@ export function createToolController(deps: ToolControllerDependencies) {
 
   function brushSettings(shiftKey: boolean): SceneryBrushSettings | null {
     const tool = deps.selectedTool();
-    const remove = shiftKey || deps.alternate();
+    const remove = tool === 'scenery' ? deps.alternate() : shiftKey || deps.alternate();
     if (tool === 'flowerbed')
       return { size: deps.sceneryBrushSize(tool), paint: { flowers: !remove } };
     const item = deps.sceneryItem();
-    if (tool === 'scenery' && !remove && canBrushScenery(item))
+    if (
+      tool === 'scenery' &&
+      !remove &&
+      !shiftKey &&
+      !deps.sceneryEyedropper?.() &&
+      deps.sceneryHeight() === 0 &&
+      (deps.sceneryLockedZ?.() ?? null) === null &&
+      canBrushScenery(item)
+    )
       return {
         size: deps.sceneryBrushSize(tool),
         paint: { item, rotation: deps.sceneryRotation() },
@@ -747,7 +775,14 @@ export function createToolController(deps: ToolControllerDependencies) {
       }
       const zoo = isZooTool(tool);
       if (zoo && !deps.sim.latest?.scenario.zooEnabled) return false;
-      if (!zoo && (tool !== 'scenery' || !isWallScenery(deps.sceneryItem()) || deps.alternate()))
+      if (
+        !zoo &&
+        (tool !== 'scenery' ||
+          shiftKey ||
+          deps.sceneryEyedropper?.() ||
+          !isWallScenery(deps.sceneryItem()) ||
+          deps.alternate())
+      )
         return false;
       const tile = tileAt(clientX, clientY);
       if (!tile || !map) return false;
@@ -985,6 +1020,31 @@ export function createToolController(deps: ToolControllerDependencies) {
       else deps.gameUi.setToolStatus('Click inside a closed exhibit to inspect it.');
       return;
     }
+    if (selectedTool === 'tile-inspector' && !forceSelect) {
+      const pickedObj = pickedObject(clientX, clientY);
+      const inspectPath = pickPathElement(localX, localY, map, deps.camera, {
+        width: rect.width,
+        height: rect.height,
+      });
+      const targetTile: [number, number] | null =
+        pickedObj &&
+        (pickedObj.kind === 'scenery' || pickedObj.kind === 'ride') &&
+        pickedObj.tileX >= 0 &&
+        pickedObj.tileY >= 0 &&
+        pickedObj.tileX < map.width &&
+        pickedObj.tileY < map.height
+          ? [pickedObj.tileX, pickedObj.tileY]
+          : inspectPath
+            ? [inspectPath.x, inspectPath.y]
+            : tile;
+      if (targetTile) {
+        deps.onInspectTile?.(targetTile);
+        deps.gameUi.setToolStatus(`Inspecting tile (${targetTile[0]}, ${targetTile[1]}).`);
+      } else {
+        deps.gameUi.setToolStatus('Click a tile inside the park map to inspect it.');
+      }
+      return;
+    }
     const object = selectedTool === 'select' || forceSelect ? pickedObject(clientX, clientY) : null;
     if (movingPerson && selectedTool === 'select' && !forceSelect) {
       const person = movingPerson;
@@ -1008,6 +1068,29 @@ export function createToolController(deps: ToolControllerDependencies) {
       return;
     }
     if (selectedTool !== 'select' && !forceSelect) {
+      if (selectedTool === 'scenery' && deps.sceneryEyedropper?.()) {
+        const picked = pickedObject(clientX, clientY);
+        const sampled = sampleSceneryAt(map, tile, picked);
+        if (sampled) {
+          deps.onEyedropperSample?.(sampled);
+        } else {
+          deps.gameUi.setToolStatus(
+            'No placeable scenery there — click any placed scenery, wall, roof, or prop.',
+          );
+        }
+        return;
+      }
+      if (selectedTool === 'scenery') {
+        const shiftSession = deps.sceneryShiftSession?.();
+        if (shiftSession) {
+          const [sx, sy] = shiftSession.tile;
+          const edge = isWallScenery(deps.sceneryItem())
+            ? (shiftSession.edge ?? deps.sceneryEdge() ?? 0)
+            : undefined;
+          handleSceneryTool(handlerDeps, sx, sy, true, edge, shiftSession.currentZ);
+          return;
+        }
+      }
       if (!tile) {
         deps.gameUi.setToolStatus(
           `${selectedTool[0].toUpperCase()}${selectedTool.slice(1)} tool · outside the park map.`,

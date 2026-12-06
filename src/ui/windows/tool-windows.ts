@@ -1,8 +1,12 @@
-import type { Snapshot } from '../../worker/snapshot';
+import type { SceneryItem } from '../../sim/map/scenery';
 import { button, element } from '../dom';
 import type { IconName } from '../icons';
 import type { ToolMode, UiContext, WindowController } from '../ui-types';
-import { buildSceneryBrushSize, buildSceneryPicker } from './scenery-picker';
+import {
+  buildSceneryBrushSize,
+  buildSceneryPicker,
+  type SceneryPickerHandle,
+} from './scenery-picker';
 
 interface ToolTab {
   id: string;
@@ -110,7 +114,22 @@ export const ZOO_VIEWING_WINDOW: ToolWindowSpec = {
 };
 
 /** The scenery picker built into a window, found again when the window is reopened. */
-const pickersByWindow = new WeakMap<HTMLElement, { update(snapshot?: Snapshot | null): void }>();
+const pickersByWindow = new WeakMap<HTMLElement, SceneryPickerHandle>();
+
+/** Selects a sampled scenery item in an open Scenery window (switching tab/category/colours). */
+export function selectSampledInSceneryWindow(
+  winRoot: HTMLElement | undefined,
+  item: SceneryItem,
+  primaryColor: number,
+  secondaryColor: number,
+): void {
+  if (!winRoot) return;
+  const placeTab = winRoot.querySelector<HTMLButtonElement>(
+    '[role="tab"][aria-label="Place scenery"]',
+  );
+  if (placeTab && placeTab.getAttribute('aria-selected') !== 'true') placeTab.click();
+  pickersByWindow.get(winRoot)?.selectSampled(item, primaryColor, secondaryColor);
+}
 
 /** A window of build-tool tabs: choosing a tab picks its map tool; closing the window returns to Select. */
 export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowController {

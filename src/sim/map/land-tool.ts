@@ -351,7 +351,7 @@ function elementEffects(
           continue;
         }
         if (
-          (definition?.edgeWall || definition?.roof) &&
+          definition &&
           m.elBase[e]! >
             sceneryTileSupportLevel(
               definition,
@@ -360,6 +360,8 @@ function elementEffects(
               m.elFlags[e]!,
             )
         ) {
+          if (m.elBase[e]! < top)
+            return { block: refuse(LandResult.ObjectInTheWay, tile), scenery, sceneryCents };
           if (exceedsHeightCap(w, tile, m.elClear[e]! * Z_STEP))
             return { block: refuse(LandResult.HeightLimit, tile), scenery, sceneryCents };
           continue;

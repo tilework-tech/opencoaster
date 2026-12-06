@@ -110,6 +110,8 @@ function constructionCue(command: Command): 'build' | 'place' | 'demolish' {
     case 'removeScenery':
     case 'removeTrack':
       return 'demolish';
+    case 'editTileElement':
+      return command.action === 'delete' ? 'demolish' : 'place';
     case 'setPathAddition':
       return command.addition === PathAddition.None ? 'demolish' : 'place';
     case 'setMazeWall':
@@ -193,6 +195,9 @@ function constructionTile(world: World, command: Command): readonly [number, num
   if (command.type === 'completeCircuit') {
     const piece = command.pieces[0];
     return piece && [piece.x, piece.y];
+  }
+  if (command.type === 'editTileElement') {
+    return [command.target.x, command.target.y];
   }
 }
 

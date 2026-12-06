@@ -34,14 +34,20 @@ import { SelectionReveal } from '../tools/selection-reveal';
 import { TrackSelectionOutline } from '../tools/track-selection-outline';
 import { displayOptionEnabled } from '../../ui/display-options';
 import { TerrainAidOverlay } from '../terrain-aids';
-import type { ConstructionTarget } from '../terrain-aids';
+import type { ConstructionTarget, SceneryGuideTarget } from '../terrain-aids';
 import { HeightReadoutTip, heightReadoutText } from '../tools/height-readout';
 import type { SpriteGhost } from '../../render/renderer';
 import { WallRunPreview } from '../tools/wall-preview';
 import type { SceneryBrushSize } from '../../sim/map/scenery-brush';
 import { SceneryBrushGhosts } from '../tools/scenery-brush';
 import { ScenerySpotPreview } from '../tools/scenery-preview';
-import { sceneryFootprintBase, elevatedSceneryBase } from '../tools/scenery-placement';
+import {
+  sceneryFootprintBase,
+  elevatedSceneryBase,
+  scenerySupportBase,
+} from '../tools/scenery-placement';
+import { SceneryProState, sampleElementHeightAt } from '../tools/scenery-pro';
+import { SCENERY_COLOURS } from '../../sim/map/scenery-colours';
 import { pathAdditionPreviewGhosts } from '../tools/path-addition-preview';
 import { flowerbedPreviewGhost } from '../tools/flowerbed-preview';
 import type { PlacementHover } from '../input';
@@ -161,6 +167,11 @@ export async function bootstrap(): Promise<void> {
   };
   let sceneryHeight = 0;
   let sceneryText = '';
+  let sceneryPrimaryColor = 0;
+  let scenerySecondaryColor = 0;
+  const sceneryPro = new SceneryProState();
+  let lastHeightLockStamp = '';
+  let inspectedTile: readonly [number, number] | null = null;
   const landHolder: { controller?: LandController } = {};
   const areaHolder: { clear?: AreaController; water?: AreaController } = {};
   const windows = new WindowManager(root);
@@ -263,16 +274,43 @@ export async function bootstrap(): Promise<void> {
     setSceneryText(text) {
       sceneryText = text;
     },
+    sceneryColours: () => [sceneryPrimaryColor, scenerySecondaryColor] as const,
+    setSceneryColours(primary, secondary) {
+      sceneryPrimaryColor = primary;
+      scenerySecondaryColor = secondary;
+    },
+    sceneryEyedropper: () => sceneryPro.eyedropper,
+    setSceneryEyedropper(active) {
+      sceneryPro.eyedropper = active;
+      canvas.classList.toggle('cursor-eyedropper', active);
+      if (active) sceneryPro.clearTransientModifiers();
+    },
+    sceneryHeightLock: () => sceneryPro.heightLock,
+    clearSceneryHeightLock() {
+      sceneryPro.clearPinnedHeightLock();
+    },
+    copyHeightToScenery(z, sourceLabel) {
+      sceneryPro.setPinnedHeightLock(z, sourceLabel);
+      if (!windows.get('scenery')) gameUi.openWindow('scenery');
+      else gameUi.selectTool('scenery');
+      gameUi.setToolStatus(`Height locked to Z ${z} (${sourceLabel}) for Scenery placement.`);
+      gameUi.update(sim.latest, sim.stats, selectedGuest);
+    },
+    inspectedTile: () => inspectedTile,
+    setInspectedTile(tile) {
+      inspectedTile = tile;
+    },
     setSceneryItem(item) {
       sceneryItem = item as SceneryItem;
       sceneryWallEdge = null;
+      sceneryPro.shift = null;
     },
     rotatePiece() {
       if (rideSetupState.current.rotatePlacement()) return;
       if (selectedTool === 'path' && pathTool.rotateDirection()) return;
       if (selectedTool !== 'scenery') return;
       if (isWallScenery(sceneryItem)) {
-        let edge = sceneryWallEdge;
+        let edge = sceneryPro.shift?.edge ?? sceneryWallEdge;
         if (edge === null && placementHover && sim.map) {
           const rect = canvas.getBoundingClientRect();
           edge = nearestWallEdge(
@@ -286,6 +324,7 @@ export async function bootstrap(): Promise<void> {
           );
         }
         sceneryWallEdge = ((edge ?? 3) + 1) & 3;
+        if (sceneryPro.shift) sceneryPro.shift.edge = sceneryWallEdge;
       } else {
         sceneryRotation = (sceneryRotation + 1) % 4;
       }
@@ -353,6 +392,11 @@ export async function bootstrap(): Promise<void> {
     },
     setTool(tool) {
       selectedTool = tool;
+      if (tool !== 'scenery') {
+        sceneryPro.eyedropper = false;
+        sceneryPro.clearTransientModifiers();
+        canvas.classList.remove('cursor-eyedropper');
+      }
       if (tool === 'zoo-barrier' || tool === 'zoo-gate') spritePages.requestCategory('zoo-walls');
       rideSetupState.current?.clearNotice();
       if (tool !== 'ride') rideSetupState.current?.cancelPlacement();
@@ -575,6 +619,11 @@ export async function bootstrap(): Promise<void> {
     beforeReplacingGame: (reason) => {
       scenarioEditor.deactivate();
       coasterPov.close();
+      sceneryPro.resetAll();
+      sceneryPrimaryColor = 0;
+      scenerySecondaryColor = 0;
+      inspectedTile = null;
+      canvas.classList.remove('cursor-eyedropper');
       if (reason === 'title') {
         if (room.role !== 'idle') room.leave();
       } else if (room.role === 'guest') {
@@ -751,6 +800,34 @@ export async function bootstrap(): Promise<void> {
     sceneryItem: () => sceneryItem,
     sceneryRotation: () => sceneryRotation,
     sceneryHeight: () => sceneryHeight,
+    sceneryLockedZ: () => sceneryPro.heightLock?.z ?? null,
+    sceneryColours: () => [sceneryPrimaryColor, scenerySecondaryColor] as const,
+    sceneryShiftSession: () => sceneryPro.shift,
+    sceneryEyedropper: () => sceneryPro.eyedropper,
+    onEyedropperSample: (sampled) => {
+      sceneryPro.eyedropper = false;
+      sceneryPro.clearTransientModifiers();
+      canvas.classList.remove('cursor-eyedropper');
+      sceneryItem = sampled.item;
+      sceneryRotation = sampled.rotation;
+      sceneryWallEdge = isWallScenery(sampled.item) ? sampled.rotation : null;
+      sceneryPrimaryColor = sampled.primaryColor;
+      scenerySecondaryColor = sampled.secondaryColor;
+      gameUi.applySampledScenery(sampled.item, sampled.primaryColor, sampled.secondaryColor);
+      const colourParts: string[] = [];
+      if (sampled.primaryColor > 0) colourParts.push(SCENERY_COLOURS[sampled.primaryColor]!.name);
+      if (sampled.secondaryColor > 0)
+        colourParts.push(SCENERY_COLOURS[sampled.secondaryColor]!.name);
+      const colourNote = colourParts.length > 0 ? ` · ${colourParts.join('/')}` : '';
+      gameUi.setToolStatus(
+        `Sampled ${sampled.name} (rot ${sampled.rotation * 90}°${colourNote}). Ready to place.`,
+      );
+      gameUi.update(sim.latest, sim.stats, selectedGuest);
+    },
+    onInspectTile: (tile) => {
+      inspectedTile = tile;
+      gameUi.update(sim.latest, sim.stats, selectedGuest);
+    },
     sceneryText: () => sceneryText,
     sceneryEdge: () => sceneryWallEdge,
     sceneryBrushSize: (tool) => brushSizes[tool],
@@ -1062,38 +1139,90 @@ export async function bootstrap(): Promise<void> {
     );
     const brush = toolController.previewSceneryBrush(placementHover);
     spriteGhosts.push(...sceneryBrushGhosts.update(brush, sim.map, camera.rotation, now));
-    if (
+    let sceneryGuide: SceneryGuideTarget | null = null;
+    const scenerySpotEligible =
       !brush &&
       selectedTool === 'scenery' &&
+      !sceneryPro.eyedropper &&
       sceneryItem >= 0 &&
-      placementHover &&
-      sim.map &&
+      sim.map !== null &&
       !toolController.hasWallDrag() &&
-      (!isWallScenery(sceneryItem) || (!alternate && !placementHover.shiftKey))
-    ) {
-      const [x, y] = placementHover.tile;
+      !alternate;
+    if (scenerySpotEligible && placementHover && sim.map) {
+      const map = sim.map;
       const rect = canvasRect;
-      const edge = isWallScenery(sceneryItem)
-        ? (sceneryWallEdge ??
-          nearestWallEdge(
-            placementHover.clientX - rect.left,
-            placementHover.clientY - rect.top,
-            sim.map,
+      const localX = placementHover.clientX - rect.left;
+      const localY = placementHover.clientY - rect.top;
+      const activeLock = sceneryPro.updateCtrl({
+        active: true,
+        ctrlKey: Boolean(placementHover.ctrlKey),
+        sample: () =>
+          sampleElementHeightAt(
+            map,
+            latest,
             camera,
             viewport,
-            x,
-            y,
+            localX,
+            localY,
+            placementHover!.tile,
+            renderer.pickObject(latest, camera, localX, localY, viewport),
+          ),
+      });
+      const initialEdge = isWallScenery(sceneryItem)
+        ? (sceneryWallEdge ??
+          nearestWallEdge(
+            localX,
+            localY,
+            map,
+            camera,
+            viewport,
+            placementHover.tile[0],
+            placementHover.tile[1],
           ))
+        : null;
+      const shiftSession = sceneryPro.updateShift({
+        active: true,
+        shiftKey: Boolean(placementHover.shiftKey),
+        tile: placementHover.tile,
+        edge: initialEdge,
+        clientY: placementHover.clientY,
+        zoom: camera.zoom,
+        map,
+        item: sceneryItem,
+        rotation: sceneryRotation,
+        pickerHeight: sceneryHeight,
+      });
+      const [x, y] = shiftSession ? shiftSession.tile : placementHover.tile;
+      const edge = isWallScenery(sceneryItem)
+        ? (shiftSession?.edge ?? initialEdge ?? 0)
         : sceneryRotation;
+      const supportLevel = scenerySupportBase(map, x, y, sceneryItem, edge);
+      const targetZ = shiftSession
+        ? shiftSession.currentZ
+        : elevatedSceneryBase(map, x, y, sceneryItem, sceneryHeight, edge, activeLock?.z ?? null);
+      const effectiveLevel = targetZ ?? supportLevel;
+      const relHeight = Math.max(0, effectiveLevel - supportLevel);
+      const heightBadge = shiftSession
+        ? relHeight > 0
+          ? `Height +${relHeight}`
+          : `Ground (Z ${effectiveLevel})`
+        : activeLock
+          ? `Locked Z ${effectiveLevel} (+${relHeight})`
+          : relHeight > 0
+            ? `Height +${relHeight}`
+            : undefined;
       const sceneryGhost = scenerySpot.update(
         {
           x,
           y,
-          level: sim.map.heights[y * sim.map.width + x] ?? 0,
-          slopeMask: sim.map.slope[y * sim.map.width + x] ?? 0,
+          level: map.heights[y * map.width + x] ?? 0,
+          slopeMask: map.slope[y * map.width + x] ?? 0,
           item: sceneryItem,
-          z: elevatedSceneryBase(sim.map, x, y, sceneryItem, sceneryHeight, edge),
-          footprintLevel: sceneryFootprintBase(sim.map, x, y, sceneryItem, edge),
+          z: targetZ,
+          footprintLevel: sceneryFootprintBase(map, x, y, sceneryItem, edge),
+          primaryColor: sceneryPrimaryColor,
+          secondaryColor: scenerySecondaryColor,
+          heightBadge,
           rotation: edge,
           viewRotation: camera.rotation,
           clientX: placementHover.clientX,
@@ -1102,8 +1231,28 @@ export async function bootstrap(): Promise<void> {
         now,
       );
       if (sceneryGhost) spriteGhosts.push(sceneryGhost);
+      if (shiftSession || activeLock || effectiveLevel > supportLevel) {
+        sceneryGuide = {
+          x,
+          y,
+          level: effectiveLevel,
+          groundLevel: supportLevel,
+          item: sceneryItem,
+          rotation: edge,
+          mode: shiftSession ? 'shift' : activeLock ? 'ctrl' : 'elevated',
+          refused: sceneryGhost?.tone === 'refused',
+          badgeText: heightBadge,
+        };
+      }
     } else {
+      sceneryPro.clearTransientModifiers();
       scenerySpot.hide();
+    }
+    const lockNow = sceneryPro.heightLock;
+    const lockStamp = lockNow ? `${lockNow.z}:${lockNow.sourceLabel}:${lockNow.transient}` : '';
+    if (lockStamp !== lastHeightLockStamp) {
+      lastHeightLockStamp = lockStamp;
+      gameUi.update(sim.latest, sim.stats, selectedGuest);
     }
     if (!brush && placementHover && sim.map && selectedTool === 'flowerbed') {
       const tile = placementHover.tile[1] * sim.map.width + placementHover.tile[0];
@@ -1216,8 +1365,10 @@ export async function bootstrap(): Promise<void> {
       heightMarks: displayOptionEnabled('height-labels'),
       hideSigns: displayOptionEnabled('underground-view'),
       construction,
+      sceneryGuide,
+      inspectedTile: windows.get('tile-inspector') ? inspectedTile : null,
     });
-    if (buildHoverTile && sim.map)
+    if (buildHoverTile && sim.map && !sceneryGuide)
       heightReadout.show(
         heightReadoutText(sim.map, buildHoverTile, {
           tool: selectedTool,

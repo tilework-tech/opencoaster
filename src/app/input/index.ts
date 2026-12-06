@@ -58,6 +58,7 @@ export interface PlacementHover {
   clientX: number;
   clientY: number;
   shiftKey?: boolean;
+  ctrlKey?: boolean;
 }
 
 export interface CameraInputDependencies {
@@ -200,7 +201,8 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       }
       return;
     }
-    if (event.key === 'Shift') refreshHoverModifier(event.shiftKey);
+    if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Meta')
+      refreshHoverModifier(event.shiftKey, event.ctrlKey || event.metaKey);
     if (!typing && !event.altKey) {
       const undoShortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && key === 'z';
       const redoShortcut =
@@ -208,6 +210,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
         (event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'y');
       if (undoShortcut || redoShortcut) {
         event.preventDefault();
+        refreshHoverModifier(false, false);
         if (!event.repeat) {
           if (redoShortcut) deps.redo?.();
           else deps.undo?.();
@@ -246,10 +249,17 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
   });
   window.addEventListener('keyup', (event) => {
     keys.delete(event.key.toLowerCase());
-    if (event.key === 'Shift' && deps.gameActive() && !deps.overlayOpen())
-      refreshHoverModifier(event.shiftKey);
+    if (
+      (event.key === 'Shift' || event.key === 'Control' || event.key === 'Meta') &&
+      deps.gameActive() &&
+      !deps.overlayOpen()
+    )
+      refreshHoverModifier(event.shiftKey, event.ctrlKey || event.metaKey);
   });
-  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('blur', () => {
+    keys.clear();
+    refreshHoverModifier(false, false);
+  });
   window.addEventListener('focusin', (event) => {
     if (isEditable(event.target)) keys.clear();
   });
@@ -393,9 +403,20 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     canvas.setPointerCapture(event.pointerId);
   });
   /** Last mouse position over the canvas while no button is held; null once it leaves. */
-  let hoverPointer: { clientX: number; clientY: number; shiftKey: boolean } | null = null;
+  let hoverPointer: {
+    clientX: number;
+    clientY: number;
+    shiftKey: boolean;
+    ctrlKey: boolean;
+  } | null = null;
 
-  function updateHover(clientX: number, clientY: number, shiftKey: boolean, mouse: boolean): void {
+  function updateHover(
+    clientX: number,
+    clientY: number,
+    shiftKey: boolean,
+    ctrlKey: boolean,
+    mouse: boolean,
+  ): void {
     if (mouse) deps.hoverObject(clientX, clientY);
     if (deps.selectedTool() === 'path' && mouse) deps.pathDrag.hover(clientX, clientY);
     const map = sim.map;
@@ -417,27 +438,36 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       else if (tool === 'clear' || tool === 'water') deps.areaTools[tool].hover(clientX, clientY);
     }
     if (tool === 'track') coasterPanel.setHover(tile);
-    deps.setPlacementHover(tile ? { tile, clientX, clientY, shiftKey } : null);
+    deps.setPlacementHover(tile ? { tile, clientX, clientY, shiftKey, ctrlKey } : null);
     deps.setBuildHover(tile, clientX, clientY, shiftKey);
   }
 
-  function refreshHoverModifier(shiftKey: boolean): void {
-    if (!hoverPointer || hoverPointer.shiftKey === shiftKey) return;
+  function refreshHoverModifier(shiftKey: boolean, ctrlKey: boolean): void {
+    if (!hoverPointer || (hoverPointer.shiftKey === shiftKey && hoverPointer.ctrlKey === ctrlKey))
+      return;
     hoverPointer.shiftKey = shiftKey;
-    updateHover(hoverPointer.clientX, hoverPointer.clientY, shiftKey, true);
+    hoverPointer.ctrlKey = ctrlKey;
+    updateHover(hoverPointer.clientX, hoverPointer.clientY, shiftKey, ctrlKey, true);
   }
 
   deps.registerRefreshHover(() => {
     if (!hoverPointer) return;
-    updateHover(hoverPointer.clientX, hoverPointer.clientY, hoverPointer.shiftKey, true);
+    updateHover(
+      hoverPointer.clientX,
+      hoverPointer.clientY,
+      hoverPointer.shiftKey,
+      hoverPointer.ctrlKey,
+      true,
+    );
   });
 
   canvas.addEventListener('pointermove', (event) => {
     const mouseHover = event.pointerType === 'mouse' && event.buttons === 0;
+    const ctrlKey = event.ctrlKey || event.metaKey;
     hoverPointer = mouseHover
-      ? { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey }
+      ? { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, ctrlKey }
       : null;
-    updateHover(event.clientX, event.clientY, event.shiftKey, mouseHover);
+    updateHover(event.clientX, event.clientY, event.shiftKey, ctrlKey, mouseHover);
     pointerInput.pointerMove(pointerSample(event));
   });
   canvas.addEventListener('pointerup', (event) => {

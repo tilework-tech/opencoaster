@@ -58,6 +58,7 @@ import { trenchPaintTriangles } from './trench-paint';
 import { RideCellScene, isSlicedRide } from './ride-scene';
 import type { RideCellDraw } from './ride-scene';
 import { rideColourRgb } from '../sim/rides/ride-colours';
+import { packedSceneryColourRgb } from '../sim/map/scenery-colours';
 import type { CanvasAtlas } from './canvas-atlas';
 import type { PathSurface } from './world-art';
 import {
@@ -1653,6 +1654,7 @@ export class Canvas2DRenderer implements Renderer {
       this.drawFoundation(ctx, map, cam, ghost.x, ghost.y, ghost.level, ghost.foundation, 0.55);
       ctx.save();
       ctx.globalAlpha *= 0.55;
+      if (this.surface && ghost.tint) this.surface.spriteTint = ghost.tint;
       if (entry?.native || ghost.edgeWall)
         drawAnchoredSprite(ctx, this.atlas, ghost.sprite, this.pathLow[0], this.pathLow[1]);
       else
@@ -1665,9 +1667,11 @@ export class Canvas2DRenderer implements Renderer {
           ghost.width ?? logicalWidth,
           ghost.height ?? logicalHeight,
         );
+      if (this.surface && ghost.tint) this.surface.spriteTint = 0;
       ctx.restore();
       return;
     }
+    if (this.surface && ghost.tint && ghost.tone === 'ok') this.surface.spriteTint = ghost.tint;
     if (
       ghost.sprite.startsWith('scenery/flower-bed/') ||
       ghost.sprite.includes('/edge-') ||
@@ -1692,6 +1696,7 @@ export class Canvas2DRenderer implements Renderer {
         ghost.width,
         ghost.height,
       );
+    if (this.surface && ghost.tint && ghost.tone === 'ok') this.surface.spriteTint = 0;
   }
 
   private drawPathGhost(
@@ -1806,6 +1811,8 @@ export class Canvas2DRenderer implements Renderer {
     const slope = scenerySpriteSlope(definition, map.heights[tile], map.slope[tile], base);
     const sprite = placedSceneryKey(definition, x, y, flags, slope, cam.rotation);
     const frame = scenerySpriteFrame(this.tick, this.atlas?.resolve(sprite)?.frames.length ?? 0);
+    const colour = packedSceneryColourRgb(map.sceneryColours?.[offset / 5] ?? 0);
+    if (this.surface && colour) this.surface.spriteTint = colour;
     const drewSprite =
       this.atlas &&
       (definition.edgeWall || definition.native || definition.sprite === 'flower-bed'
@@ -1819,6 +1826,7 @@ export class Canvas2DRenderer implements Renderer {
             box.width,
             box.height,
           ));
+    if (this.surface && colour) this.surface.spriteTint = 0;
     if (drewSprite) {
       this.visibleCount++;
       return;

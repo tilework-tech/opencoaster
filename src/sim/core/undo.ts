@@ -266,6 +266,7 @@ export function isUndoableCommand(command: Command): boolean {
     case 'placeScenery':
     case 'sceneryBrush':
     case 'removeScenery':
+    case 'editTileElement':
     case 'setFlowerBed':
     case 'buyLand':
     case 'placeTrack':
@@ -337,6 +338,18 @@ export function commandUndoLabel(command: Command): string {
         : 'Place scenery';
     case 'removeScenery':
       return 'Remove scenery';
+    case 'editTileElement':
+      switch (command.action) {
+        case 'nudgeUp':
+          return 'Nudge element up';
+        case 'nudgeDown':
+          return 'Nudge element down';
+        case 'rotate':
+          return 'Rotate element';
+        case 'delete':
+          return 'Delete tile element';
+      }
+      break;
     case 'setFlowerBed':
       return command.enabled ? 'Place flower bed' : 'Remove flower bed';
     case 'buyLand':

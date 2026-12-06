@@ -9,7 +9,12 @@ import { PIECES_BY_ID } from '../track/catalog';
 import { trackCornerVolumes } from '../track/clearance';
 import { ElementType, isWallElement, PathFlag } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
-import { SCENERY_BY_ID, sceneryFollowsTerrain, sceneryTileSupportLevel } from './scenery';
+import {
+  SCENERY_BY_ID,
+  sceneryFollowsTerrain,
+  sceneryFootprint,
+  sceneryTileSupportLevel,
+} from './scenery';
 import {
   BOARDING_CLEARANCE_WORLD,
   PARK_ENTRANCE_CLEARANCE_WORLD,
@@ -135,11 +140,30 @@ export function worldOccupancies(world: World, includeTrackCorners = false): Occ
       const wall = isWallElement(type, map.elData[e]);
       const base = map.elBase[e];
       const ground = map.heights[tile];
+      let support = sceneryTileSupportLevel(item ?? ({} as never), ground, map.slope[tile], 0);
+      if (item && item.footprint) {
+        const rot = map.elFlags[e] & 3;
+        const cells = sceneryFootprint(item, rot);
+        const pointed = cells[map.elFlags[e] >>> 2];
+        if (pointed) {
+          const ax = tileX - pointed[0];
+          const ay = tileY - pointed[1];
+          let maxSupport = 0;
+          for (const [dx, dy] of cells) {
+            const cx = ax + dx;
+            const cy = ay + dy;
+            if (!map.inBounds(cx, cy)) continue;
+            const ci = map.index(cx, cy);
+            maxSupport = Math.max(
+              maxSupport,
+              sceneryTileSupportLevel(item, map.heights[ci], map.slope[ci], rot),
+            );
+          }
+          support = maxSupport;
+        }
+      }
       const hasPlinth =
-        item &&
-        !wall &&
-        !sceneryFollowsTerrain(item) &&
-        (!item.roof || base <= sceneryTileSupportLevel(item, ground, map.slope[tile], 0));
+        item && !wall && !sceneryFollowsTerrain(item) && !item.roof && base <= support;
       const markedEntrance = isPath && (map.elData[e] & PATH_ENTRANCE_MARK) !== 0;
       const markedExit = isPath && (map.elData[e] & PATH_EXIT_MARK) !== 0;
       out.push({
