@@ -4,6 +4,7 @@ import { HISTORY_MONTHS, LedgerCategory, LEGACY_LEDGER_CATEGORY_COUNT } from '..
 import { GUEST_CONSUMPTION_SCHEMA, GUEST_ZOO_SCHEMA } from '../guests/guest-store';
 import { saveKeepers } from '../zoo/keeper-persistence';
 import { saveKeeperTalks } from '../zoo/keeper-talks';
+import { saveMarineShows } from '../zoo/marine-shows';
 import { hasZooState } from '../zoo/state';
 
 const rideMotionColumns = [
@@ -245,6 +246,13 @@ export function hashWorld(world: World): number {
     if (talks) {
       mix(0x54414c4b); // TALK
       const data = JSON.stringify(talks);
+      mix(data.length);
+      for (let i = 0; i < data.length; i++) mix(data.charCodeAt(i));
+    }
+    const marineShows = saveMarineShows(world.marineShows);
+    if (marineShows) {
+      mix(0x53484f57); // SHOW
+      const data = JSON.stringify(marineShows);
       mix(data.length);
       for (let i = 0; i < data.length; i++) mix(data.charCodeAt(i));
     }

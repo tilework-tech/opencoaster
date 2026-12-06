@@ -55,6 +55,7 @@ import { ScenerySpotPreview } from '../tools/scenery-preview';
 import {
   sceneryFootprintBase,
   elevatedSceneryBase,
+  resolveSceneryRotation,
   scenerySupportBase,
 } from '../tools/scenery-placement';
 import { SceneryProState, sampleElementHeightAt } from '../tools/scenery-pro';
@@ -1411,7 +1412,7 @@ export async function bootstrap(): Promise<void> {
       const [x, y] = shiftSession ? shiftSession.tile : placementHover.tile;
       const edge = isWallScenery(sceneryItem)
         ? (shiftSession?.edge ?? initialEdge ?? 0)
-        : sceneryRotation;
+        : resolveSceneryRotation(map, x, y, sceneryItem, sceneryRotation);
       const supportLevel = scenerySupportBase(map, x, y, sceneryItem, edge);
       const targetZ = shiftSession
         ? shiftSession.currentZ

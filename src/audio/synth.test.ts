@@ -305,6 +305,9 @@ describe('multi-variation rider screams, cheers, track audio and mechanical SFX'
       'drown',
       'explosion',
       'predation',
+      'whistle',
+      'marineChorus',
+      'applause',
     ];
     const buffers = effects.map((effect) => [effect, renderParkEffect(effect, RATE)] as const);
     for (const [effect, buf] of buffers) {

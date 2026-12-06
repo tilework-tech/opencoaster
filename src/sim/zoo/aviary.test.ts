@@ -233,7 +233,7 @@ describe('Walk-Through Aviaries & 6 sculpted exotic birds (IDs 28–33)', () => 
 
     const bytes = serialize(world);
     const restored = deserialize(bytes);
-    expect(SAVE_VERSION).toBe(61);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(61);
     expect(restored.animals.count).toBe(7);
     const restoredSpecies = Array.from(
       { length: restored.animals.count },

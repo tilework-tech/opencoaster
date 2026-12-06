@@ -361,7 +361,7 @@ for (const rendererMode of ['webgl2', 'canvas2d'] as const) {
     // Verify Save/Load round-trip preserving SAVE_VERSION with 0 errors!
     const bytes = serialize(afterUndo);
     const check = deserialize(bytes);
-    expect(SAVE_VERSION).toBe(61);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(61);
     expect(check.animals.count).toBe(afterUndo.animals.count);
     await importWorld(page, bytes);
     const reloaded = await savedWorld(page);

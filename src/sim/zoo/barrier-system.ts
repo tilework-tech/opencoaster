@@ -6,6 +6,7 @@ import { barrierCondition, barrierDefinition, withBarrierCondition } from './bar
 import { updateAquariumClarity } from './aquarium';
 import { refreshExhibits } from './exhibits';
 import { updateKeeperTalks } from './keeper-talks';
+import { updateMarineShows } from './marine-shows';
 
 export const barrierSystem: System = {
   name: 'barriers',
@@ -27,6 +28,7 @@ export const barrierSystem: System = {
     }
     refreshExhibits(world);
     updateKeeperTalks(world);
+    updateMarineShows(world);
     updateAquariumClarity(world);
   },
 };

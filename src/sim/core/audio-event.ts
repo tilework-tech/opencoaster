@@ -11,7 +11,10 @@ export type AudioEvent = { id: number } & (
         | 'pop'
         | 'drown'
         | 'explosion'
-        | 'predation';
+        | 'predation'
+        | 'whistle'
+        | 'marineChorus'
+        | 'applause';
       x: number;
       y: number;
       z: number;

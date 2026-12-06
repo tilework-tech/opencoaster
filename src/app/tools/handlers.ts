@@ -3,7 +3,7 @@ import type { GameUI, ToolMode } from '../../ui/game-ui';
 import { PathAddition } from '../../sim/map/paths';
 import type { SceneryItem } from '../../sim/map/scenery';
 import { SCENERY_BY_ID, isWallScenery } from '../../sim/map/scenery';
-import { elevatedSceneryBase } from './scenery-placement';
+import { elevatedSceneryBase, resolveSceneryRotation } from './scenery-placement';
 import type { PathTool } from './path/controller';
 import type { PickedPathElement } from './path/pick';
 import {
@@ -64,7 +64,7 @@ export function handleSceneryTool(
   if (!remove && !definition) return;
   const rotation = isWallScenery(item)
     ? (wallEdge ?? deps.sceneryRotation())
-    : deps.sceneryRotation();
+    : resolveSceneryRotation(deps.sim.map, x, y, item, deps.sceneryRotation());
   const lockedZ = explicitZ ?? deps.sceneryLockedZ?.() ?? null;
   const z = elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight(), rotation, lockedZ);
   const [primaryColor, secondaryColor] = deps.sceneryColours?.() ?? [0, 0];

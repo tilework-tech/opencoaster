@@ -4,6 +4,7 @@ import type { ResearchSave } from '../sim/research/research';
 import type { ScenarioState } from '../sim/scenario/scenario';
 import type { KeeperSave } from '../sim/zoo/keeper-persistence';
 import type { KeeperTalkSaveEntry } from '../sim/zoo/keeper-talks';
+import type { MarineShowSaveEntry } from '../sim/zoo/marine-shows';
 import type { ConservationSave } from '../sim/zoo/conservation';
 import type { ExhibitMetadata } from '../sim/zoo/exhibits';
 import type { MazeSaveEntry } from '../sim/rides/maze-store';
@@ -42,6 +43,7 @@ export interface SaveHeader {
     nextExhibitId: number;
     keepers?: KeeperSave;
     talks?: KeeperTalkSaveEntry[];
+    marineShows?: MarineShowSaveEntry[];
     conservation?: ConservationSave;
   };
   /** Per-ride editable Hedge Maze layouts (introduced in save version 56). */

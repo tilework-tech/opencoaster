@@ -7,6 +7,8 @@ import type { ZooView } from '../worker/zoo-snapshot';
 export type {
   ExhibitBarrierSummary,
   KeeperTalkView,
+  MarineShowPerformerSummary,
+  MarineShowView,
   ZooConservationView,
   ZooExhibitView,
   ZooSpecies,

@@ -11,11 +11,14 @@ import { keeperActions } from './keeper-actions';
 import type { KeeperAction } from './keeper-actions';
 import { talkActions } from './talk-actions';
 import type { TalkAction } from './talk-actions';
+import { marineShowActions } from './marine-show-actions';
+import type { MarineShowAction } from './marine-show-actions';
 
 export { ZooResult } from './action';
 export type { ZooActionResult } from './action';
 
-export type ZooAction = AnimalAction | BarrierAction | HabitatAction | KeeperAction | TalkAction;
+export type ZooAction =
+  AnimalAction | BarrierAction | HabitatAction | KeeperAction | TalkAction | MarineShowAction;
 export type ZooCommand = { type: 'zoo'; action: ZooAction };
 
 const handlers = [
@@ -24,6 +27,7 @@ const handlers = [
   animalActions,
   keeperActions,
   talkActions,
+  marineShowActions,
 ] as const;
 
 export function isZooAction(value: unknown): value is ZooAction {

@@ -127,6 +127,52 @@
 .keeper-talk-marker[data-phase='active'] .keeper-talk-pill {
   animation: keeper-talk-pulse 1.4s ease-in-out infinite;
 }
+.marine-show-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+}
+.marine-show-pill {
+  position: absolute;
+  bottom: 12px;
+  left: 0;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  white-space: nowrap;
+  border-radius: 14px;
+  border: 1.5px solid #7fe7ff;
+  background: linear-gradient(180deg, #0b84c6 0%, #074f82 100%);
+  color: #f4fdff;
+  font:
+    700 11.5px/1.2 Arial,
+    sans-serif;
+  letter-spacing: 0.01em;
+  box-shadow:
+    0 2px 8px #000b,
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.marine-show-marker[data-phase='active'] .marine-show-pill {
+  border-color: #ffe27a;
+  background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
+  animation: marine-show-pulse 1.2s ease-in-out infinite;
+}
+@keyframes marine-show-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 2px 8px #000b,
+      0 0 0 0 rgba(127, 231, 255, 0.65);
+  }
+  50% {
+    box-shadow:
+      0 3px 12px #000d,
+      0 0 0 7px rgba(127, 231, 255, 0);
+  }
+}
 @keyframes keeper-talk-pulse {
   0%,
   100% {
