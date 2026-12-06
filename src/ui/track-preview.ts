@@ -387,6 +387,11 @@ export class TrackPreviewOverlay {
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, viewport.width, viewport.height);
     const active = ghost !== null || tileGhost !== null || circuitGhosts.length > 0;
+    if (!active && this.hasContent) {
+      // Force GPU-backed 2D canvases to flush cleared pixels when switching tools.
+      canvas.width = 0;
+      canvas.width = width;
+    }
     this.hasContent = active;
     canvas.hidden = !active;
     if (tileGhost) this.drawTileGhost(tileGhost, map, camera, viewport);

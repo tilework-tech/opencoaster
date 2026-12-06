@@ -11,6 +11,7 @@ import type { GameUI } from '../../ui/game-ui';
 import { landPreviewText, landRefusalText } from './land-feedback';
 import { pickLandSelection } from './land-selection';
 import type { LandSelection } from './land-selection';
+import { positionTooltip } from './tooltip-position';
 
 const FEEDBACK_MS = 2500;
 const MIN_STEP_PX = 6;
@@ -87,6 +88,7 @@ export class LandController {
     this.settings = settings;
     this.mode = settings.mode;
     this.requestedKey = '';
+    this.deps.sim.clearLandPreview();
   }
 
   /** Hover over the map without a button held. */
@@ -246,8 +248,7 @@ export class LandController {
     this.tip.hidden = false;
     this.tip.textContent = text;
     this.tip.classList.toggle('land-tip-bad', bad);
-    this.tip.style.left = `${this.pointer.x + 14}px`;
-    this.tip.style.top = `${this.pointer.y + 14}px`;
+    positionTooltip(this.tip, this.pointer.x, this.pointer.y);
   }
 
   private pick(clientX: number, clientY: number): LandSelection | null {

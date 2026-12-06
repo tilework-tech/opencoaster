@@ -236,8 +236,9 @@ export function buildSceneryPicker(
   detail.setAttribute('role', 'status');
   const rotate = element('button', 'ui-button build-action');
   rotate.type = 'button';
-  rotate.append(icon('rotateRight', 16), document.createTextNode('Rotate piece'));
+  rotate.append(icon('rotateRight', 16), document.createTextNode('Rotate (R)'));
   rotate.setAttribute('aria-label', 'Rotate scenery piece');
+  rotate.setAttribute('aria-keyshortcuts', 'R');
   rotate.addEventListener('click', () => ctx.actions.rotatePiece());
 
   const themes = element('div', 'scenery-themes');
@@ -299,7 +300,11 @@ export function buildSceneryPicker(
       card.button.setAttribute('aria-pressed', String(card.entry.index === selected));
     const definition = SCENERY_BY_ID[selected]!;
     const passThrough = definition.passThrough ? ' · Pass-through (fits over paths & tracks)' : '';
-    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}${passThrough}`;
+    const modularCue =
+      definition.edgeWall || definition.roof
+        ? ' · R rotates · Adjust Height above ground to stack'
+        : '';
+    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}${passThrough}${modularCue}`;
     heightRow.hidden = !definition.edgeWall && !definition.roof;
     textRow.hidden = !definition.sign;
     brush.select.disabled = !canBrushScenery(selected);

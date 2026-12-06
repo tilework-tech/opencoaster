@@ -1079,12 +1079,13 @@ export function createRideSetup(deps: RideSetupDependencies) {
       ridePlacement !== null ||
       deps.selectedTool() !== 'ride' ||
       placingDesign ||
+      selectedDef.id === RideType.Maze ||
       (!placingStall && !placingCustomTrack && selectedDef.footprint.length <= 1);
     const rotateLabel = placingCustomTrack ? 'Rotate station (Z / R)' : `${rotateName} (R)`;
     if (rotateButton.getAttribute('aria-label') !== rotateLabel) {
       rotateButton.setAttribute('aria-label', rotateLabel);
       rotateButton.setAttribute('aria-keyshortcuts', placingCustomTrack ? 'Z R' : 'R');
-      rotateButton.textContent = rotateName;
+      rotateButton.textContent = rotateLabel;
     }
     designHeightControl.hidden = !placingDesign;
     if (placingDesign) {

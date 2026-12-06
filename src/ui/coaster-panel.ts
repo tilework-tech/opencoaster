@@ -373,7 +373,7 @@ export class CoasterPanel {
       }
       this.activeRideId = next;
     });
-    const rideRow = this.row('Coaster', this.rideSelect);
+    const rideRow = this.row('Ride', this.rideSelect);
 
     const turns = el('div', 'build-grid turn-grid');
     this.stationButton = this.button('', () => {
@@ -486,7 +486,7 @@ export class CoasterPanel {
     this.placeButton.title = 'Build piece (B)';
     this.placeButton.setAttribute('aria-keyshortcuts', 'B');
     this.removeButton = this.button('Demolish last piece', () => this.removeLast());
-    this.removeButton.setAttribute('aria-keyshortcuts', 'Delete');
+    this.removeButton.setAttribute('aria-keyshortcuts', 'Delete Backspace');
     this.circuitButton = this.button('Auto-Complete Circuit', () => this.completeCircuit());
     this.circuitButton.hidden = true;
     this.circuitButton.classList.add('coaster-circuit-button');
@@ -920,6 +920,13 @@ export class CoasterPanel {
       if (!repeat) this.removeLast();
       return true;
     }
+    if (key === 'backspace') {
+      if (this.buildMode !== 'track') return false;
+      const cursor = decodeCursor(this.infoAt(ride)[RideInfo.Cursor]);
+      if (!cursor.hasTrack) return false;
+      if (!repeat) this.removeLast();
+      return true;
+    }
     if (this.buildMode !== 'track') return false;
     if (key === 'z' || key === 'r') {
       const cursor = decodeCursor(this.infoAt(ride)[RideInfo.Cursor]);
@@ -1282,9 +1289,19 @@ export class CoasterPanel {
     if (feedback.domain !== FeedbackDomain.Track && feedback.domain !== FeedbackDomain.Ride) return;
     if (feedback.domain === FeedbackDomain.Track && feedback.subject !== this.activeRideId) return;
     const line = feedbackMessage(feedback.domain, feedback.code, feedback.detail);
-    this.feedbackLine.textContent = line.text;
+    let text = line.text;
+    if (feedback.domain === FeedbackDomain.Ride && feedback.code === RideResult.Ok) {
+      const ride = this.activeRide();
+      if (ride && !decodeCursor(this.infoAt(ride)[RideInfo.Cursor]).hasTrack) {
+        text =
+          ride.def.trackRules?.course === 'hire'
+            ? 'Place the dock on a lake or shoreline facing open water (Z / R to rotate).'
+            : 'Click a tile you own to place the station (Z / R to rotate).';
+      }
+    }
+    this.feedbackLine.textContent = text;
     this.feedbackLine.dataset.ok = String(line.ok);
-    this.actions.status(line.text);
+    this.actions.status(text);
     if (!line.ok) this.awaitingCreate = false;
     if (editRefused(feedback.domain, feedback.code)) {
       this.pendingFollow = null;
@@ -1692,7 +1709,7 @@ export class CoasterPanel {
     this.buildBeforeButton.setAttribute('aria-pressed', String(this.buildEnd === 'before'));
     const removeLabel = piece ? 'Demolish selected piece' : 'Demolish last piece';
     this.removeButton.textContent = removeLabel;
-    this.removeButton.title = `${removeLabel} (Delete)`;
+    this.removeButton.title = `${removeLabel} (Delete / Backspace)`;
   }
 
   private singlePlatformBuilt(ride: RideSummary): boolean {

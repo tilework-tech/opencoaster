@@ -284,10 +284,23 @@
 .tower-height-row[hidden] {
   display: none;
 }
+.ride-placement-height-control label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
 .ride-placement-height-control span {
   min-width: 168px;
   text-align: center;
   font-size: 12px;
+}
+.ride-placement-height-control .maze-starter-note {
+  min-width: 0;
+  font-size: 11px;
+  text-align: left;
+  white-space: nowrap;
 }
 .ride-placement-height-control .ui-button {
   min-width: 40px;
@@ -406,24 +419,34 @@
   pointer-events: none;
 }
 .ui-window:has(.scenery-pane.active > .scenery-themes) {
-  --window-min-space: 440px;
+  --window-min-space: 470px;
 }
 .ui-window[data-panel='staff'] {
   --window-min-space: 250px;
 }
 .ui-window[data-panel='zoo'] {
-  --window-min-space: 250px;
+  --window-min-space: 340px;
 }
-.ui-window[data-panel='land'],
+.ui-window[data-panel='water'] {
+  --window-min-space: 220px;
+}
+.ui-window[data-panel='clear'] {
+  --window-min-space: 190px;
+}
+.ui-window[data-panel='land'] {
+  --window-min-space: 255px;
+}
 .ui-window[data-panel='paths'] {
   --window-min-space: 240px;
 }
 .ui-window[data-panel='paths']:has(.ui-pane.active[data-tab='piece']) {
   --window-min-space: 380px;
 }
-.ui-window[data-panel='finance'],
-.ui-window[data-panel='ride-select'] {
+.ui-window[data-panel='finance'] {
   --window-min-space: 310px;
+}
+.ui-window[data-panel='ride-select'] {
+  --window-min-space: 350px;
 }
 .ui-window[data-panel^='ride-'] {
   --window-min-space: 310px;
@@ -1538,19 +1561,15 @@
 }
 
 .scenery-themes {
-  position: sticky;
-  top: -6px;
-  z-index: 1;
-  background: var(--body);
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-  margin-bottom: 5px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  margin-bottom: 4px;
 }
 .scenery-theme {
-  min-height: 24px;
-  padding: 2px 3px;
-  font-size: 11px;
+  min-height: 21px;
+  padding: 1px 2px;
+  font-size: 10.5px;
 }
 .scenery-theme[aria-pressed='true'] {
   color: #f5f8e8;
@@ -2162,6 +2181,38 @@ table.ride-list {
 .path-ghost-pending {
   stroke: #fff0bd;
 }
+.path-ghost-ground {
+  stroke-width: 1.25;
+  stroke-dasharray: 3 3;
+}
+.path-ghost-ground-ok {
+  fill: rgba(184, 240, 176, 0.18);
+  stroke: rgba(184, 240, 176, 0.85);
+}
+.path-ghost-ground-refused {
+  fill: rgba(255, 138, 125, 0.2);
+  stroke: rgba(255, 138, 125, 0.88);
+}
+.path-ghost-plumb {
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.path-ghost-plumb-ok {
+  stroke: rgba(255, 240, 189, 0.9);
+}
+.path-ghost-plumb-refused {
+  stroke: rgba(255, 138, 125, 0.92);
+}
+.path-ghost-anchor {
+  stroke: #1b1710;
+  stroke-width: 1;
+}
+.path-ghost-anchor-ok {
+  fill: #fff0bd;
+}
+.path-ghost-anchor-refused {
+  fill: #ff8a7d;
+}
 .path-ghost-link {
   fill: #e8b84a;
   stroke: #2a2112;
@@ -2178,7 +2229,8 @@ table.ride-list {
   max-width: 260px;
   pointer-events: none;
 }
-.path-ghost-label {
+.path-ghost-label,
+.placement-label {
   padding: 3px 8px;
   font-size: 12px;
   background: rgba(20, 24, 21, 0.9);
@@ -3798,12 +3850,17 @@ table.ride-list {
 
 .zoo-tool-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   background: var(--ledge);
   border: 1px solid;
   border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+}
+.zoo-tool-grid .icon-tile {
+  min-height: 44px;
+  padding: 3px 2px;
+  gap: 1px;
 }
 
 .zoo-steps {
@@ -3907,6 +3964,15 @@ table.ride-list {
 .zoo-picker select {
   min-width: 0;
   max-width: 70%;
+}
+.zoo-picker-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+.zoo-picker-stack select {
+  max-width: 100%;
+  width: 100%;
 }
 .zoo-heading {
   margin: 8px 0 4px;

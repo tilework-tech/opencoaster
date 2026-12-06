@@ -81,6 +81,11 @@ export function openPathWindow(ctx: UiContext): WindowController {
   ): void => {
     for (const toggle of group) toggle.setAttribute('aria-pressed', String(on(toggle)));
   };
+  const clearRemove = (): void => {
+    if (!ctx.alternate()) return;
+    ctx.actions.setAlternate(false);
+    pressAll(removeToggles, () => false);
+  };
   const refreshMaterials = (): void => {
     for (const menu of styleMenus) {
       for (const option of menu.options) {
@@ -94,6 +99,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
     }
     for (const menu of railingMenus) menu.value = String(state.railing);
     pressAll(surfaceToggles, (other) => other.dataset.style === String(state.style));
+    pressAll(removeToggles, () => ctx.alternate());
     const surfaceLabel =
       PATH_STYLES[state.style]?.label ??
       SURFACES.find((entry) => entry.style === state.style)?.label ??
@@ -109,6 +115,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
       const swatch = button(
         option.label,
         () => {
+          clearRemove();
           footpath.setStyle(option.style);
           refreshMaterials();
           if (ctx.windows.mobile) win.setCollapsed(true);
@@ -125,6 +132,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
       'Queue line',
       () => {
         const on = queueToggles[0]!.getAttribute('aria-pressed') !== 'true';
+        if (on) clearRemove();
         pressAll(queueToggles, () => on);
         footpath.setQueue(on);
         refreshMaterials();
@@ -169,6 +177,7 @@ export function openPathWindow(ctx: UiContext): WindowController {
     styleMenu.append(styleOption(-1, DEFAULT_QUEUE_STYLE.label, true));
     styleMenu.addEventListener('change', () => {
       const style = Number(styleMenu.value) as PathStyle;
+      clearRemove();
       if (state.queue) footpath.setQueueStyle(style < 0 ? undefined : style);
       else if (style >= 0) footpath.setStyle(style);
       refreshMaterials();
@@ -200,10 +209,16 @@ export function openPathWindow(ctx: UiContext): WindowController {
   surface(piecePane);
   refreshMaterials();
 
-  linePane.append(element('p', 'ui-help', 'Tap one tile for one piece. Red tiles say why not.'));
+  linePane.append(
+    element('p', 'ui-help', 'Drag on ground or from a bridge · Right-click removes · Esc cancels.'),
+  );
 
   piecePane.append(
-    element('p', 'ui-help', 'Click a path end to lock on, or any tile to place a cursor.'),
+    element(
+      'p',
+      'ui-help',
+      'Click any path or elevated bridge to extend (R/Z rotates) · Slopes: [ Down · \\ Level · ] Up.',
+    ),
   );
   const arrows = element('div', 'path-arrows');
   arrows.setAttribute('role', 'group');

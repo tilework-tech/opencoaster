@@ -11,6 +11,7 @@ import { areaPreviewText, areaRefusalText } from './area-feedback';
 import type { AreaTool } from './area-feedback';
 import { pickLandSelection } from './land-selection';
 import type { LandSelection } from './land-selection';
+import { positionTooltip } from './tooltip-position';
 
 const FEEDBACK_MS = 2500;
 const MIN_STEP_PX = 6;
@@ -190,8 +191,7 @@ export class AreaController {
     this.tip.hidden = false;
     this.tip.textContent = text;
     this.tip.classList.toggle('area-tip-bad', bad);
-    this.tip.style.left = `${this.pointer.x + 14}px`;
-    this.tip.style.top = `${this.pointer.y + 14}px`;
+    positionTooltip(this.tip, this.pointer.x, this.pointer.y);
   }
 
   private point(clientX: number, clientY: number): LandSelection | null {

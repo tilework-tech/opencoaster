@@ -2,13 +2,17 @@ import { FeedbackDomain } from '../../sim/core/feedback';
 import { heightLimitRefusal } from '../../sim/scenario/restrictions';
 import type { CommandFeedback } from '../../sim/core/feedback';
 import { PathResult } from '../../sim/map/paths';
+import { positionTooltip } from './tooltip-position';
 
 const REJECTION_TEXT: Record<Exclude<PathResult, PathResult.Ok>, string> = {
   [PathResult.OutOfBounds]: 'That tile is outside the park map.',
   [PathResult.NotOwned]: 'You need to own this land before building a footpath.',
-  [PathResult.InvalidPiece]: 'A footpath cannot be built like that here.',
-  [PathResult.BelowGround]: 'A footpath cannot go below the ground.',
-  [PathResult.Underwater]: 'Footpaths cannot be built on water.',
+  [PathResult.InvalidPiece]:
+    'A footpath cannot be built like that here. Try Level or adjust the slope.',
+  [PathResult.BelowGround]:
+    'A footpath cannot go below the ground. Slope up or lower the land first.',
+  [PathResult.Underwater]:
+    'Footpaths cannot be built on water. Use Piece by piece to bridge over it, or drain the water.',
   [PathResult.UnevenGround]: 'The ground is too uneven for a footpath. Level it first.',
   [PathResult.Blocked]: 'Something is in the way.',
   [PathResult.InsufficientFunds]: 'Not enough cash for a footpath.',
@@ -95,9 +99,8 @@ export class PathFeedback {
         this.active = rejection;
         this.expiresAt = now + REJECTION_MS;
         this.tip.textContent = rejection.text;
-        this.tip.style.left = `${this.pointerX + 14}px`;
-        this.tip.style.top = `${this.pointerY + 14}px`;
         this.tip.hidden = !pathTipShouldShow(true, this.ownershipWarning);
+        if (!this.tip.hidden) positionTooltip(this.tip, this.pointerX, this.pointerY);
       }
     }
     if (this.active && now >= this.expiresAt) this.clear();

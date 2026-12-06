@@ -25,7 +25,7 @@ const WATER_WINDOW: AreaWindowSpec = {
   id: 'water',
   title: 'Water',
   intro:
-    'Hover to preview the water surface and cost. Tap, or drag up or down, to raise or lower the water one step: it floods wherever the ground lies below the surface and stops at the banks.',
+    'Tap or drag up/down to raise or lower water one step inside a basin (dig with Land first to make lakes for Boat Hire). Hold Shift to lower.',
   modes: true,
   apply: (ctx, settings) => ctx.actions.setWater(settings),
 };

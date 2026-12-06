@@ -12,6 +12,7 @@ import type { SceneryItem } from '../../sim/map/scenery';
 import type { SimClient } from '../../worker/sim-client';
 import { sceneryBox } from '../../render/ground-anchor';
 import { Z_STEP } from '../../sim/core/constants';
+import { positionTooltip } from './tooltip-position';
 
 /** How long a preview answer may be reused before the sim is asked again, ms (cash can change). */
 const REFRESH_MS = 500;
@@ -121,8 +122,7 @@ export class ScenerySpotPreview {
     this.label.textContent = refused
       ? (REFUSAL_TEXT[this.result!] ?? 'Scenery cannot go here.')
       : `${definition.name} · ${formatMoney(definition.priceCents)}${definition.passThrough ? ' · Pass-through' : ''}`;
-    this.label.style.left = `${hover.clientX + 14}px`;
-    this.label.style.top = `${hover.clientY + 14}px`;
+    positionTooltip(this.label, hover.clientX, hover.clientY);
   }
 }
 

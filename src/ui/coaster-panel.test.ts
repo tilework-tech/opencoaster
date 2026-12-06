@@ -403,4 +403,33 @@ describe('CoasterPanel station UX, shortcuts, and universal piece filtering', ()
       new Set([Slope.Down25, Slope.Flat, Slope.Up25]),
     );
   });
+
+  it('removes the last track piece on Backspace when track exists, and lets Backspace close when empty', () => {
+    const world = flatWorld();
+    const emptyId = createRide(world, RideType.SteelLoopingCoaster, 4, 4, 0);
+    const builtId = createRide(world, RideType.SteelLoopingCoaster, 6, 6, 0);
+    placeTrack(world, {
+      rideId: builtId,
+      pieceType: PieceId.Station,
+      x: 6,
+      y: 6,
+      z: 4 * TRACK_STEPS_PER_LEVEL,
+      dir: 0,
+      mode: PieceMode.Normal,
+    });
+
+    const { panel, commands, sync } = makePanelHarness(world);
+    sync();
+    panel.setTool('track');
+
+    panel.setActiveRide(emptyId);
+    panel.update();
+    expect(panel.handleShortcut('backspace', false)).toBe(false);
+    expect(commands).toHaveLength(0);
+
+    panel.setActiveRide(builtId);
+    panel.update();
+    expect(panel.handleShortcut('backspace', false)).toBe(true);
+    expect(commands).toContainEqual({ type: 'removeTrack', rideId: builtId, pieceId: -1 });
+  });
 });

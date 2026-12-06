@@ -5,6 +5,7 @@ import type { PathPiecePreview } from '../../../sim/map/map-commands';
 import { PathResult, QueueLink } from '../../../sim/map/paths';
 import { PathFlag, SLOPE_DIR_SHIFT } from '../../../sim/map/tile-map';
 import type { PathPieceGhost } from '../../../render/renderer';
+import { positionTooltip } from '../tooltip-position';
 import type { Tile } from './run';
 
 export type GhostTone = 'ok' | 'refused' | 'paved' | 'pending';
@@ -20,6 +21,7 @@ export interface GhostMap {
   width: number;
   height: number;
   heights: Uint8Array;
+  slope?: Uint8Array;
 }
 
 export interface GhostLabel {
@@ -91,6 +93,12 @@ export function pieceCornerLevels(z: number, dir: number): number[] {
   }
 }
 
+/** Height level for the piece-mode direction arrow: the accepted piece height, or ground height. */
+export function directionArrowLevel(item: GhostItem, map: GhostMap): number {
+  if (item.piece?.result === PathResult.Ok) return item.piece.z;
+  return map.heights[item.tile.y * map.width + item.tile.x] ?? 0;
+}
+
 /**
  * Outlines the footpath preview over the map. The piece art itself is drawn in the world by the
  * renderer (see `pathPieceGhosts`); each outline sits where that art lands, so the ground tile it
@@ -143,14 +151,15 @@ export class PathGhost {
       ];
     };
     for (const item of items) this.drawItem(item, map, toScreen);
-    if (direction !== undefined && items.length === 1)
-      this.drawDirection(items[0]!.tile, items[0]!.piece?.z ?? 0, direction, toScreen);
+    if (direction !== undefined && items.length === 1) {
+      const first = items[0]!;
+      this.drawDirection(first.tile, directionArrowLevel(first, map), direction, toScreen);
+    }
     this.label.hidden = label === null;
     if (label) {
       this.label.textContent = label.text;
       this.label.dataset.tone = label.tone;
-      this.label.style.left = `${cursor.clientX + 14}px`;
-      this.label.style.top = `${cursor.clientY + 14}px`;
+      positionTooltip(this.label, cursor.clientX, cursor.clientY);
     }
   }
 
@@ -171,11 +180,62 @@ export class PathGhost {
   ): void {
     const { x, y } = item.tile;
     const piece = item.piece?.result === PathResult.Ok ? item.piece : undefined;
-    const ground = map.heights[y * map.width + x]!;
-    const base = piece ? piece.z : ground;
+    const index = y * map.width + x;
+    const ground = map.heights[index]!;
+    const groundSlope = map.slope?.[index] ?? 0;
+    const base = piece ? piece.z : item.piece && item.piece.z > ground ? item.piece.z : ground;
     const dir = piece ? piece.dir : -1;
     const levels = pieceCornerLevels(base, dir);
     const points = CORNERS.map(([cx, cy], k) => toScreen(x + cx, y + cy, levels[k]!));
+
+    // Ground-footprint highlight + dashed vertical drop guide whenever the preview sits above ground.
+    const groundCorners = [
+      ground + (groundSlope & 1),
+      ground + ((groundSlope >> 1) & 1),
+      ground + ((groundSlope >> 2) & 1),
+      ground + ((groundSlope >> 3) & 1),
+    ];
+    const groundCenter =
+      (groundCorners[0]! + groundCorners[1]! + groundCorners[2]! + groundCorners[3]!) / 4;
+    const pieceCenter = (levels[0]! + levels[1]! + levels[2]! + levels[3]!) / 4;
+    if (pieceCenter > groundCenter + 1e-4) {
+      const groundPoints = CORNERS.map(([cx, cy], k) =>
+        toScreen(x + cx, y + cy, groundCorners[k]!),
+      );
+      const groundShape = document.createElementNS(SVG_NS, 'polygon');
+      groundShape.setAttribute(
+        'class',
+        `path-ghost-ground path-ghost-ground-${item.tone === 'refused' ? 'refused' : 'ok'}`,
+      );
+      groundShape.setAttribute('points', groundPoints.map(([px, py]) => `${px},${py}`).join(' '));
+      groundShape.dataset.groundX = String(x);
+      groundShape.dataset.groundY = String(y);
+      this.svg.append(groundShape);
+
+      const [topCx, topCy] = toScreen(x + 0.5, y + 0.5, pieceCenter);
+      const [botCx, botCy] = toScreen(x + 0.5, y + 0.5, groundCenter);
+      const plumb = document.createElementNS(SVG_NS, 'line');
+      plumb.setAttribute(
+        'class',
+        `path-ghost-plumb path-ghost-plumb-${item.tone === 'refused' ? 'refused' : 'ok'}`,
+      );
+      plumb.setAttribute('x1', String(topCx));
+      plumb.setAttribute('y1', String(topCy));
+      plumb.setAttribute('x2', String(botCx));
+      plumb.setAttribute('y2', String(botCy));
+      this.svg.append(plumb);
+
+      const anchor = document.createElementNS(SVG_NS, 'circle');
+      anchor.setAttribute(
+        'class',
+        `path-ghost-anchor path-ghost-anchor-${item.tone === 'refused' ? 'refused' : 'ok'}`,
+      );
+      anchor.setAttribute('cx', String(botCx));
+      anchor.setAttribute('cy', String(botCy));
+      anchor.setAttribute('r', '3');
+      this.svg.append(anchor);
+    }
+
     const shape = document.createElementNS(SVG_NS, 'polygon');
     shape.setAttribute('class', `path-ghost-tile path-ghost-${item.tone}`);
     shape.setAttribute('points', points.map(([px, py]) => `${px},${py}`).join(' '));
