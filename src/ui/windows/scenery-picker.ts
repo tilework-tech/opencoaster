@@ -20,6 +20,9 @@ import type { Snapshot } from '../../worker/snapshot';
 
 /** CSS pixels of the square thumbnail canvas. */
 const THUMBNAIL_SIZE = 56;
+/** Max cached offscreen scenery thumbnails (tiny 56x56 canvases). */
+const MAX_SCENERY_THUMB_CACHE = 256;
+const sceneryThumbCache = new Map<string, HTMLCanvasElement>();
 
 export function buildSceneryBrushSize(ctx: UiContext, tool: 'scenery' | 'flowerbed') {
   const row = element('label', 'stat-row');
@@ -80,22 +83,40 @@ export function sceneryTooltip(definition: SceneryDefinition): string {
 }
 
 function drawThumbnail(canvas: HTMLCanvasElement, key: string): boolean {
+  const ratio = window.devicePixelRatio || 1;
+  const pixels = Math.round(THUMBNAIL_SIZE * ratio);
+  const cacheKey = `${key}|${pixels}`;
+  const cached = sceneryThumbCache.get(cacheKey);
+  if (cached) {
+    sceneryThumbCache.delete(cacheKey);
+    sceneryThumbCache.set(cacheKey, cached);
+    if (canvas.width !== pixels) canvas.width = pixels;
+    if (canvas.height !== pixels) canvas.height = pixels;
+    const context = canvas.getContext('2d');
+    if (!context) return false;
+    context.clearRect(0, 0, pixels, pixels);
+    context.drawImage(cached, 0, 0);
+    return true;
+  }
   const entry = spritePages.resolve(key);
   const frame = entry?.frames[0];
   const image = frame && spritePages.pageImage(frame.page);
   if (!frame || !image) return false;
-  const ratio = window.devicePixelRatio || 1;
-  const pixels = Math.round(THUMBNAIL_SIZE * ratio);
-  canvas.width = pixels;
-  canvas.height = pixels;
+  if (canvas.width !== pixels) canvas.width = pixels;
+  if (canvas.height !== pixels) canvas.height = pixels;
   const context = canvas.getContext('2d');
   if (!context) return false;
-  context.clearRect(0, 0, pixels, pixels);
-  context.imageSmoothingEnabled = false;
+  const offscreen = document.createElement('canvas');
+  offscreen.width = pixels;
+  offscreen.height = pixels;
+  const offCtx = offscreen.getContext('2d');
+  const target = offCtx ?? context;
+  target.clearRect(0, 0, pixels, pixels);
+  target.imageSmoothingEnabled = false;
   const scale = Math.min(pixels / frame.width, pixels / frame.height, 2 * ratio);
   const width = Math.round(frame.width * scale);
   const height = Math.round(frame.height * scale);
-  context.drawImage(
+  target.drawImage(
     image,
     frame.x,
     frame.y,
@@ -106,6 +127,15 @@ function drawThumbnail(canvas: HTMLCanvasElement, key: string): boolean {
     width,
     height,
   );
+  if (offCtx) {
+    if (sceneryThumbCache.size >= MAX_SCENERY_THUMB_CACHE) {
+      const oldest = sceneryThumbCache.keys().next().value;
+      if (oldest !== undefined) sceneryThumbCache.delete(oldest);
+    }
+    sceneryThumbCache.set(cacheKey, offscreen);
+    context.clearRect(0, 0, pixels, pixels);
+    context.drawImage(offscreen, 0, 0);
+  }
   return true;
 }
 
@@ -325,16 +355,22 @@ export function buildSceneryPicker(
       }
       if (zooChanged || themesChanged) showPieces();
 
-      const next = `${ctx.actions.camera().rotation}:${spritePages.version}`;
-      if (next === stamp) return;
+      const rotation = ctx.actions.camera().rotation;
+      const doneStamp = `done:${rotation}`;
+      if (stamp === doneStamp) return;
+      const pendingStamp = `pending:${rotation}:${spritePages.version}`;
+      if (stamp === pendingStamp) return;
       let complete = true;
-      for (const card of cards)
-        complete =
-          drawThumbnail(
-            card.canvas,
-            sceneryThumbnailKey(card.entry.definition, ctx.actions.camera().rotation),
-          ) && complete;
-      if (complete) stamp = next;
+      for (const card of cards) {
+        if (card.canvas.dataset.preview === doneStamp) continue;
+        const drawn = drawThumbnail(
+          card.canvas,
+          sceneryThumbnailKey(card.entry.definition, rotation),
+        );
+        if (drawn) card.canvas.dataset.preview = doneStamp;
+        else complete = false;
+      }
+      stamp = complete ? doneStamp : pendingStamp;
     },
   };
 }

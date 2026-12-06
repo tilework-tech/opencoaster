@@ -1,6 +1,7 @@
 import { packTrackMetadata } from '../worker/track-metadata';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import { pieceByName } from '../sim/track/catalog';
+import { spritePages } from '../render/sprite-pages';
 import { TrenchIndex } from '../render/trench-index';
 import { RideType } from '../sim/rides/ride-types';
 import { PathFlag } from '../sim/map/tile-map';
@@ -304,7 +305,7 @@ async function main(): Promise<void> {
   for (let i = 0; i < 400 && stable < 8; i++) {
     frame();
     const current = canvas.toDataURL();
-    stable = current === previous ? stable + 1 : 0;
+    stable = current === previous && !spritePages.hasPendingLoads() ? stable + 1 : 0;
     previous = current;
     await new Promise((resolve) => setTimeout(resolve, 40));
   }

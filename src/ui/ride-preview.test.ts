@@ -1,8 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { PIECES } from '../sim/track/catalog';
 import { pieceExit } from '../sim/track/construction';
-import { fitPreview, previewLoop, ridePreviewItems } from './ride-preview';
+import {
+  clearRidePreviewCache,
+  drawRidePreview,
+  fitPreview,
+  hasCachedRidePreview,
+  previewLoop,
+  ridePreviewCacheSize,
+  ridePreviewItems,
+} from './ride-preview';
 
 const request = (type: number, rotation = 0) => ({
   type: type as RideType,
@@ -156,5 +164,67 @@ describe('preview fit', () => {
       3,
     );
     expect(fit.scale).toBeCloseTo(1 / 3);
+  });
+});
+
+describe('ride preview LRU cache', () => {
+  it('blits cached previews without re-resolving atlas pages on subsequent draws', () => {
+    const drawImage = vi.fn();
+    const clearRect = vi.fn();
+    const fakeCtx = {
+      imageSmoothingEnabled: true,
+      clearRect,
+      drawImage,
+    } as unknown as CanvasRenderingContext2D;
+    const makeCanvas = () =>
+      ({
+        clientWidth: 96,
+        clientHeight: 64,
+        width: 0,
+        height: 0,
+        getContext: () => fakeCtx,
+      }) as unknown as HTMLCanvasElement;
+
+    const origDocument = globalThis.document;
+    const origWindow = globalThis.window;
+    // Provide minimal DOM shims so drawRidePreview can create its offscreen cache canvas in Node.
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => makeCanvas(),
+    };
+    (globalThis as unknown as { window: unknown }).window = { devicePixelRatio: 1 };
+
+    try {
+      const resolve = vi.fn(() => ({
+        category: 'stalls',
+        frames: [{ page: 0, x: 0, y: 0, width: 32, height: 32 }],
+        anchor: { x: 16, y: 24 },
+        footprint: { width: 1, height: 1 },
+      }));
+      const atlas = {
+        resolve,
+        pageImage: () => ({ width: 256, height: 256 }) as ImageBitmap,
+        categoryFailed: () => false,
+      } as unknown as Parameters<typeof drawRidePreview>[1];
+
+      const target = makeCanvas();
+      const req = request(RideType.BurgerStall, 0);
+      expect(hasCachedRidePreview(atlas, req, 96, 64)).toBe(false);
+      expect(drawRidePreview(target, atlas, req)).toBe('drawn');
+      const firstDrawCalls = resolve.mock.calls.length;
+      expect(firstDrawCalls).toBeGreaterThan(0);
+      expect(hasCachedRidePreview(atlas, req, 96, 64)).toBe(true);
+      expect(ridePreviewCacheSize(atlas)).toBe(1);
+
+      // Second draw hits the LRU cache directly without touching atlas.resolve again.
+      expect(drawRidePreview(target, atlas, req)).toBe('drawn');
+      expect(resolve).toHaveBeenCalledTimes(firstDrawCalls);
+
+      clearRidePreviewCache(atlas);
+      expect(hasCachedRidePreview(atlas, req, 96, 64)).toBe(false);
+      expect(ridePreviewCacheSize(atlas)).toBe(0);
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { window: unknown }).window = origWindow;
+    }
   });
 });

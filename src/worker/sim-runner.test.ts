@@ -389,4 +389,41 @@ describe('SimRunner', () => {
     const preview = out.find((m) => m.type === 'areaPreview');
     expect(preview && preview.type === 'areaPreview' ? preview.id : -1).toBe(7);
   });
+
+  it('applies a commandBatch atomically in one flush and publishes a single map update while paused', () => {
+    const out: FromWorker[] = [];
+    let now = 0;
+    const r = new SimRunner(
+      {
+        post: (message) => {
+          out.push(message);
+          if (message.type === 'snapshot')
+            r.handle({ type: 'recycle', snapshot: message.snapshot });
+        },
+      },
+      () => now,
+    );
+    r.handle({ type: 'init', seed: 1, width: 16, height: 16, initialGuests: 0, maxGuests: 10 });
+    now = 25;
+    r.pump();
+    r.handle({ type: 'setPaused', paused: true });
+    out.length = 0;
+
+    r.handle({
+      type: 'commandBatch',
+      commands: [
+        { type: 'clearScenery', x: 2, y: 2, width: 2, height: 2 },
+        { type: 'clearScenery', x: 5, y: 5, width: 2, height: 2 },
+        { type: 'clearScenery', x: 8, y: 8, width: 2, height: 2 },
+        { type: 'clearScenery', x: 10, y: 10, width: 2, height: 2 },
+      ],
+    });
+    now += 25;
+    r.pump();
+
+    const mapPublishes = out.filter((m) => m.type === 'map');
+    const snapPublishes = out.filter((m) => m.type === 'snapshot');
+    expect(mapPublishes.length).toBeLessThanOrEqual(1);
+    expect(snapPublishes).toHaveLength(1);
+  });
 });

@@ -25,6 +25,7 @@ export interface InitMessage {
 export type ToWorker =
   | InitMessage
   | { type: 'command'; command: Command; requestId?: number }
+  | { type: 'commandBatch'; commands: Command[] }
   | { type: 'setSpeed'; multiplier: number }
   | { type: 'setPaused'; paused: boolean }
   | { type: 'setSharedPark'; enabled: boolean }

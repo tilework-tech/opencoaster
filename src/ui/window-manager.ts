@@ -13,6 +13,13 @@ import type { DesktopArea, Point, WindowBounds, WindowPlacement } from './window
 const TOP_CHROME = '.game-toolbar, .camera-compass, .objective-strip, .hud, .park-incidents';
 const BOTTOM_CHROME = '.status-left, .status-right';
 
+let activeDragCount = 0;
+
+/** True while any desktop floating window is actively being dragged or resized. */
+export function isAnyWindowDragging(): boolean {
+  return activeDragCount > 0;
+}
+
 function windowBounds(rect: DOMRect): WindowBounds {
   return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
 }
@@ -93,17 +100,39 @@ export class UiWindow {
       event.stopPropagation();
       resize.setPointerCapture(event.pointerId);
       const rect = this.root.getBoundingClientRect();
+      this.root.classList.add('dragging');
+      activeDragCount++;
+      let rafId = 0;
+      let pendingW = rect.width;
+      let pendingH = rect.height;
+      let hasPending = false;
+      const applySize = (): void => {
+        rafId = 0;
+        if (!hasPending) return;
+        hasPending = false;
+        this.root.style.setProperty('--w', `${pendingW}px`);
+        this.root.style.setProperty('--h', `${pendingH}px`);
+      };
       const move = (next: PointerEvent): void => {
-        this.root.style.setProperty(
-          '--w',
-          `${Math.max(220, Math.min(window.innerWidth - rect.left - 4, rect.width + next.clientX - event.clientX))}px`,
+        pendingW = Math.max(
+          220,
+          Math.min(window.innerWidth - rect.left - 4, rect.width + next.clientX - event.clientX),
         );
-        this.root.style.setProperty(
-          '--h',
-          `${Math.min(manager.bottom - rect.top - 4, Math.max(MIN_WINDOW_HEIGHT, rect.height + next.clientY - event.clientY))}px`,
+        pendingH = Math.min(
+          manager.bottom - rect.top - 4,
+          Math.max(MIN_WINDOW_HEIGHT, rect.height + next.clientY - event.clientY),
         );
+        hasPending = true;
+        if (!rafId) rafId = requestAnimationFrame(applySize);
       };
       const end = (): void => {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        applySize();
+        this.root.classList.remove('dragging');
+        activeDragCount = Math.max(0, activeDragCount - 1);
         resize.removeEventListener('pointermove', move);
         resize.removeEventListener('pointerup', end);
         resize.removeEventListener('pointercancel', end);
@@ -301,6 +330,7 @@ export class WindowManager {
               Math.max(110, Math.ceil(bounds.height)),
             );
       this.setPosition(win, at);
+      this.updateMaxHeight(win, at.y);
       if (at.height !== undefined) win.root.style.setProperty('--open-height', `${at.height}px`);
     };
     place();
@@ -363,11 +393,31 @@ export class WindowManager {
       const grabX = event.clientX - rect.left;
       const grabY = event.clientY - rect.top;
       handle.setPointerCapture(event.pointerId);
+      win.root.classList.add('dragging');
+      activeDragCount++;
+      let rafId = 0;
+      let pending: Point | null = null;
+      let lastApplied: Point = { x: rect.left, y: rect.top };
+      const applyDrag = (): void => {
+        rafId = 0;
+        if (!pending) return;
+        lastApplied = pending;
+        pending = null;
+        this.setPosition(win, lastApplied);
+      };
       const move = (e: PointerEvent): void => {
-        const at = clampPosition(e.clientX - grabX, e.clientY - grabY, rect, this.area);
-        this.setPosition(win, at);
+        pending = clampPosition(e.clientX - grabX, e.clientY - grabY, rect, this.area);
+        if (!rafId) rafId = requestAnimationFrame(applyDrag);
       };
       const end = (): void => {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        applyDrag();
+        win.root.classList.remove('dragging');
+        activeDragCount = Math.max(0, activeDragCount - 1);
+        this.updateMaxHeight(win, lastApplied.y);
         handle.removeEventListener('pointermove', move);
         handle.removeEventListener('pointerup', end);
         handle.removeEventListener('pointercancel', end);
@@ -385,6 +435,14 @@ export class WindowManager {
   private setPosition(win: UiWindow, at: Point): void {
     win.root.style.setProperty('--x', `${at.x}px`);
     win.root.style.setProperty('--y', `${at.y}px`);
+  }
+
+  private updateMaxHeight(win: UiWindow, y: number): void {
+    const clampedTop = Math.max(this.area.top, Math.round(y));
+    win.root.style.setProperty(
+      '--window-max-height',
+      `calc(100dvh - ${clampedTop}px - var(--window-bottom-inset))`,
+    );
   }
 
   private observeChrome(): void {
@@ -431,7 +489,9 @@ export class WindowManager {
         win.root.classList.remove('collapsed');
         const rect = win.root.getBoundingClientRect();
         if (rect.width === 0) continue;
-        this.setPosition(win, clampPosition(rect.left, rect.top, rect, this.area));
+        const at = clampPosition(rect.left, rect.top, rect, this.area);
+        this.setPosition(win, at);
+        this.updateMaxHeight(win, at.y);
       }
     }
   }

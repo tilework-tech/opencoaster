@@ -33,6 +33,28 @@ function lowestPathEdges(map: MapData, x: number, y: number): number {
   return edges;
 }
 
+const occupancyIndexCache = new WeakMap<
+  readonly OccupancyVolume[],
+  { width: number; byTile: Map<number, OccupancyVolume[]> }
+>();
+
+function occupancyByTile(
+  occupancies: readonly OccupancyVolume[],
+  width: number,
+): Map<number, OccupancyVolume[]> {
+  const cached = occupancyIndexCache.get(occupancies);
+  if (cached && cached.width === width) return cached.byTile;
+  const byTile = new Map<number, OccupancyVolume[]>();
+  for (const item of occupancies) {
+    const key = item.tileY * width + item.tileX;
+    const items = byTile.get(key);
+    if (items) items.push(item);
+    else byTile.set(key, [item]);
+  }
+  occupancyIndexCache.set(occupancies, { width, byTile });
+  return byTile;
+}
+
 /** Checks the planned site against the latest map and snapshot, before submitting worker commands. */
 export function designTrackSiteProblem(
   rideType: RideType,
@@ -46,13 +68,7 @@ export function designTrackSiteProblem(
   if (problem) return problem;
   const ride = RIDE_CATALOG[rideType];
   const maxLevel = Math.min(ride.trackRules?.maxLevel ?? MAX_TRACK_LEVEL, MAX_TRACK_LEVEL);
-  const byTile = new Map<number, OccupancyVolume[]>();
-  for (const item of occupancies) {
-    const key = item.tileY * map.width + item.tileX;
-    const items = byTile.get(key);
-    if (items) items.push(item);
-    else byTile.set(key, [item]);
-  }
+  const byTile = occupancyByTile(occupancies, map.width);
   for (const command of plan.commands) {
     if (command.type === 'placeTrack') {
       const piece = PIECES_BY_ID[command.pieceType];

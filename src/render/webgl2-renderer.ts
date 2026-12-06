@@ -208,6 +208,12 @@ const TILE_EDGE_PIXELS = Math.hypot(TILE_W / 2, TILE_H / 2);
 const GHOST_ALPHA = 0.55;
 /** Atlas pages sampled by one draw call; a frame needing more splits into several draws. */
 const TEXTURE_SLOTS = 8;
+/** Resident WebGL2 atlas page pairs before LRU eviction deletes unused GPU textures. */
+const MAX_GPU_PAGE_TEXTURES = 32;
+/** Maximum atlas page uploads per live frame to prevent multi-page GPU stalls. */
+const MAX_PAGE_UPLOADS_PER_FRAME = 2;
+/** Per-frame CPU upload budget (ms) for lazy atlas page GPU uploads. */
+const PAGE_UPLOAD_BUDGET_MS = 2.5;
 const INITIAL_INSTANCE_CAPACITY = 16_384;
 
 interface ViewportTarget {
@@ -595,7 +601,7 @@ void main() {
   } else if (vMeshMode < 0.5) {
     if (outColor.a < 0.5) discard;
     vec4 baked = sampleHeights(vUv);
-    if (baked.a > 0.5) height = vAnchorZ + decodeHeight(baked) * vHeightScale;
+    if (baked.r > 0.0 || baked.g > 0.0) height = vAnchorZ + decodeHeight(baked) * vHeightScale;
   }
   gl_FragDepth = clamp(0.5 - height * ${glslFloat(DEPTH_PER_LEVEL)}, 0.0, 1.0);
   if (vGhost > 2.5) gl_FragDepth = 0.0;
@@ -827,9 +833,15 @@ export class WebGL2Renderer implements Renderer {
   private fallbackTexture: WebGLTexture | null = null;
   private readonly pageTextures = new Map<number, WebGLTexture>();
   private readonly pageHeightTextures = new Map<number, WebGLTexture>();
-  /** Bound for pages without heights: alpha 0, so sprites fall back to an upright card. */
+  private readonly pendingColorUploads = new Set<number>();
+  private readonly pendingHeightUploads = new Set<number>();
+  private readonly pageLastUsedFrame = new Map<number, number>();
+  private frameCounter = 0;
+  private uploadsThisFrame = 0;
+  private frameUploadLimit = MAX_PAGE_UPLOADS_PER_FRAME;
+  private uploadStartMs = 0;
+  /** Bound for pages without heights: (0, 0) in RG8, so sprites fall back to an upright card. */
   private fallbackHeightTexture: WebGLTexture | null = null;
-  private syncedPageVersion = -1;
   private attributeBase = 0;
   private readonly coasterScene = new CoasterScene();
   private readonly trenches = new TrenchIndex();
@@ -896,6 +908,8 @@ export class WebGL2Renderer implements Renderer {
   private groundIndex: GroundIndex | null = null;
   private groundRotation: Rotation = 0;
   private groundArtReady = false;
+  private buildingGroundChunk = false;
+  private groundChunkMissingWorldPage = false;
   private tileLists: TileLists | null = null;
   private count = 0;
   private ghosts: readonly PathPieceGhost[] = [];
@@ -1250,6 +1264,12 @@ export class WebGL2Renderer implements Renderer {
     if (!gl || !canvas || !map || this.lost || !this.program || !this.vao || !this.fallbackTexture)
       return false;
     const idMode = forcedIdMode ?? target !== null;
+    if (target === null || idMode) {
+      this.frameCounter++;
+    }
+    this.uploadsThisFrame = 0;
+    this.frameUploadLimit = idMode ? Number.POSITIVE_INFINITY : MAX_PAGE_UPLOADS_PER_FRAME;
+    this.uploadStartMs = performance.now();
 
     this.syncPageTextures();
     const viewportWidth = output?.cssWidth ?? canvas.width / this.dpr;
@@ -1420,6 +1440,7 @@ export class WebGL2Renderer implements Renderer {
     );
     this.idMode = false;
     gl.disable(gl.DEPTH_TEST);
+    if (!idMode && target === null) this.evictUnusedPageTextures();
     if (!idMode && snapshot) {
       const lightCount =
         camera.lampLights && atmosphere.light > 0
@@ -1639,9 +1660,8 @@ export class WebGL2Renderer implements Renderer {
       );
     }
     this.deleteTextures();
-    this.fallbackTexture = this.createAtlasTexture(fallbackAtlas);
+    this.fallbackTexture = this.createAtlasTexture(fallbackAtlas, true);
     this.fallbackHeightTexture = this.createHeightTexture(null);
-    this.syncedPageVersion = -1;
     spritePages.start();
     gl.bindVertexArray(null);
   }
@@ -1695,38 +1715,139 @@ export class WebGL2Renderer implements Renderer {
     this.fallbackHeightTexture = null;
     this.pageTextures.clear();
     this.pageHeightTextures.clear();
+    this.pendingColorUploads.clear();
+    this.pendingHeightUploads.clear();
+    this.pageLastUsedFrame.clear();
   }
 
-  /** Uploads atlas pages that have arrived since the last frame. */
-  private syncPageTextures(): void {
-    spritePages.start();
-    if (this.syncedPageVersion === spritePages.version) return;
-    for (const [page, image] of spritePages.loadedPages) {
-      if (this.pageTextures.has(page)) continue;
-      const canvas = document.createElement('canvas');
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const context = canvas.getContext('2d');
-      if (!context) continue;
-      context.imageSmoothingEnabled = false;
-      context.drawImage(image, 0, 0);
-      this.pageTextures.set(page, this.createAtlasTexture(canvas));
-      canvas.width = 0;
-      const heights = spritePages.pageHeights(page);
-      if (heights) {
-        // Through a canvas like the colour page: WebGL ignores UNPACK_FLIP_Y for ImageBitmaps.
-        canvas.width = heights.width;
-        canvas.height = heights.height;
-        context.drawImage(heights, 0, 0);
-        this.pageHeightTextures.set(page, this.createHeightTexture(canvas));
-        canvas.width = 0;
+  private hasUploadBudget(): boolean {
+    if (this.uploadsThisFrame >= this.frameUploadLimit) return false;
+    if (this.uploadsThisFrame === 0) return true;
+    return performance.now() - this.uploadStartMs < PAGE_UPLOAD_BUDGET_MS;
+  }
+
+  private uploadColorPage(page: number, image: ImageBitmap): boolean {
+    if (!this.gl) return false;
+    if (this.pageTextures.has(page)) return true;
+    this.pageTextures.set(page, this.createAtlasTexture(image, false));
+    this.pendingColorUploads.delete(page);
+    this.uploadsThisFrame++;
+    if (this.groundChunkMissingWorldPage && spritePages.pageInfos[page]?.category === 'world') {
+      this.groundChunkMissingWorldPage = false;
+      this.groundChunks.clear();
+    }
+    return true;
+  }
+
+  private uploadHeightPage(page: number, heights: ImageBitmap): boolean {
+    if (!this.gl) return false;
+    if (this.pageHeightTextures.has(page)) return true;
+    this.pageHeightTextures.set(page, this.createHeightTexture(heights));
+    this.pendingHeightUploads.delete(page);
+    this.uploadsThisFrame++;
+    return true;
+  }
+
+  /**
+   * Ensures an atlas page actually drawn in the viewport is uploaded (within the per-frame budget)
+   * and triggers on-demand height page loading. Pages only loaded for 2D menus are never uploaded.
+   */
+  private ensurePageTexture(page: number, needHeights: boolean): boolean {
+    spritePages.markWorldPage(page);
+    this.pageLastUsedFrame.set(page, this.frameCounter);
+    if (!this.pageTextures.has(page)) {
+      if (this.gl && this.hasUploadBudget()) {
+        const image = spritePages.pageImage(page);
+        if (image) this.uploadColorPage(page, image);
+      }
+      if (!this.pageTextures.has(page)) {
+        this.pendingColorUploads.add(page);
+        if (this.buildingGroundChunk && spritePages.pageInfos[page]?.category === 'world') {
+          this.groundChunkMissingWorldPage = true;
+        }
+        return false;
       }
     }
-    this.syncedPageVersion = spritePages.version;
+    if (needHeights && this.gl && !this.pageHeightTextures.has(page)) {
+      const heights = spritePages.pageHeights(page);
+      if (!heights) {
+        spritePages.requestPageHeights(page);
+      } else if (this.hasUploadBudget()) {
+        this.uploadHeightPage(page, heights);
+      } else {
+        this.pendingHeightUploads.add(page);
+      }
+    }
+    return true;
+  }
+
+  /** Uploads queued viewport-referenced atlas pages within the per-frame upload budget. */
+  private syncPageTextures(): void {
+    spritePages.start();
     const ready = spritePages.isLoaded('world');
     if (ready !== this.groundArtReady) {
       this.groundArtReady = ready;
       this.groundChunks.clear();
+    }
+    if (!this.gl) return;
+    if (this.pendingColorUploads.size > 0) {
+      for (const page of [...this.pendingColorUploads]) {
+        if (!this.hasUploadBudget()) break;
+        if (this.pageTextures.has(page)) {
+          this.pendingColorUploads.delete(page);
+          continue;
+        }
+        const image = spritePages.pageImage(page);
+        if (!image) {
+          this.pendingColorUploads.delete(page);
+          continue;
+        }
+        this.uploadColorPage(page, image);
+      }
+    }
+    if (this.pendingHeightUploads.size > 0) {
+      for (const page of [...this.pendingHeightUploads]) {
+        if (!this.hasUploadBudget()) break;
+        if (!this.pageTextures.has(page) || this.pageHeightTextures.has(page)) {
+          this.pendingHeightUploads.delete(page);
+          continue;
+        }
+        const heights = spritePages.pageHeights(page);
+        if (!heights) continue;
+        this.uploadHeightPage(page, heights);
+      }
+    }
+  }
+
+  /** Evicts least-recently-used WebGL2 atlas page textures when resident VRAM exceeds the LRU cap. */
+  private evictUnusedPageTextures(): void {
+    const gl = this.gl;
+    if (!gl || this.pageTextures.size <= MAX_GPU_PAGE_TEXTURES) return;
+    const candidates: Array<{ page: number; lastUsed: number }> = [];
+    for (const page of this.pageTextures.keys()) {
+      const lastUsed = this.pageLastUsedFrame.get(page) ?? -1;
+      // Never evict a page drawn during the current frame.
+      if (lastUsed >= this.frameCounter) continue;
+      candidates.push({ page, lastUsed });
+    }
+    candidates.sort((a, b) => a.lastUsed - b.lastUsed);
+    let excess = this.pageTextures.size - MAX_GPU_PAGE_TEXTURES;
+    for (const { page } of candidates) {
+      if (excess <= 0) break;
+      const colorTex = this.pageTextures.get(page);
+      if (colorTex) {
+        gl.deleteTexture(colorTex);
+        this.pageTextures.delete(page);
+      }
+      const heightTex = this.pageHeightTextures.get(page);
+      if (heightTex) {
+        gl.deleteTexture(heightTex);
+        this.pageHeightTextures.delete(page);
+      }
+      this.pageLastUsedFrame.delete(page);
+      this.pendingColorUploads.delete(page);
+      this.pendingHeightUploads.delete(page);
+      excess--;
     }
   }
 
@@ -1765,28 +1886,28 @@ export class WebGL2Renderer implements Renderer {
     return shader;
   }
 
-  /** Uploads a height page byte-exact: no colour conversion or alpha premultiplication. */
+  /** Uploads a height page directly as RG8 (50% VRAM vs RGBA8), byte-exact without canvas copy. */
   private createHeightTexture(image: TexImageSource | null, width = 1, height = 1): WebGLTexture {
     const gl = this.gl;
     if (!gl) throw new Error('WebGL2 unavailable');
     const texture = gl.createTexture();
     if (!texture) throw new Error('Could not allocate sprite height texture');
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    if (image) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    if (image) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, image);
     else
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
-        gl.RGBA8,
+        gl.RG8,
         width,
         height,
         0,
-        gl.RGBA,
+        gl.RG,
         gl.UNSIGNED_BYTE,
-        new Uint8Array(width * height * 4),
+        new Uint8Array(width * height * 2),
       );
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -1796,13 +1917,14 @@ export class WebGL2Renderer implements Renderer {
     return texture;
   }
 
-  private createAtlasTexture(atlas: HTMLCanvasElement): WebGLTexture {
+  private createAtlasTexture(atlas: TexImageSource, flipY: boolean): WebGLTexture {
     const gl = this.gl;
     if (!gl) throw new Error('WebGL2 unavailable');
     const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-    if (atlas.width > maxSize || atlas.height > maxSize)
-      throw new Error('Sprite atlas exceeds GPU limit');
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    const width = 'width' in atlas ? atlas.width : 0;
+    const height = 'height' in atlas ? atlas.height : 0;
+    if (width > maxSize || height > maxSize) throw new Error('Sprite atlas exceeds GPU limit');
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY);
     const texture = gl.createTexture();
     if (!texture) throw new Error('Could not allocate sprite atlas texture');
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -2045,11 +2167,13 @@ export class WebGL2Renderer implements Renderer {
     this.count = 0;
     const column = cx - index.minCx;
     const row = cy - index.minCy;
+    this.buildingGroundChunk = true;
     if (column >= 0 && column < index.columns && row >= 0 && row < index.rows) {
       const cell = row * index.columns + column;
       for (let i = index.starts[cell]; i < index.starts[cell + 1]; i++)
         this.appendGroundTile(map, index.tiles[i], rotation);
     }
+    this.buildingGroundChunk = false;
     this.uploadInPainterOrder();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -2920,7 +3044,7 @@ export class WebGL2Renderer implements Renderer {
       const ghostWidth = ghost.width ?? (frame ? frame.width / pixelScale : 12);
       const ghostHeight = ghost.height ?? (frame ? frame.height / pixelScale : 14);
       // A lazy wall atlas can arrive after the placement check. Wait for the actual edge art.
-      if (ghost.edgeWall && (!frame || !this.pageTextures.has(frame.page))) continue;
+      if (ghost.edgeWall && (!frame || !this.ensurePageTexture(frame.page, true))) continue;
       project(worldX, worldY, z, map.width, map.height, camera.rotation, this.projected);
       if (
         !inViewport(
@@ -3087,21 +3211,10 @@ export class WebGL2Renderer implements Renderer {
       const ground = map.heights[tile]!;
       const base = items[offset + 2]!;
       const groundSlope = map.slope[tile]!;
-      const slope = scenerySpriteSlope(item, ground, groundSlope, base);
       const z = sceneryDrawZ(item, ground, groundSlope, base, camera.rotation);
       const box = sceneryBox(item);
       const worldX = x * TILE_UNITS + TILE_UNITS / 2;
       const worldY = y * TILE_UNITS + TILE_UNITS / 2;
-      const [depthX, depthY] = sceneryDepthTile(item, x, y, flags, camera.rotation, map);
-      const depth = anchorKey(
-        map,
-        camera.rotation,
-        (depthX + 0.5) * TILE_UNITS,
-        (depthY + 0.5) * TILE_UNITS,
-        z,
-      );
-      const key = placedSceneryKey(item, x, y, flags, slope, camera.rotation);
-      const frame = scenerySpriteFrame(tick, spritePages.resolve(key)?.frames.length ?? 0);
       project(worldX, worldY, z, map.width, map.height, camera.rotation, this.projected);
       const spriteHeight = box.height;
       if (
@@ -3116,6 +3229,17 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
+      const slope = scenerySpriteSlope(item, ground, groundSlope, base);
+      const [depthX, depthY] = sceneryDepthTile(item, x, y, flags, camera.rotation, map);
+      const depth = anchorKey(
+        map,
+        camera.rotation,
+        (depthX + 0.5) * TILE_UNITS,
+        (depthY + 0.5) * TILE_UNITS,
+        z,
+      );
+      const key = placedSceneryKey(item, x, y, flags, slope, camera.rotation);
+      const frame = scenerySpriteFrame(tick, spritePages.resolve(key, 'high')?.frames.length ?? 0);
       if (item.id >= 0)
         this.appendFoundation(map, camera, x, y, base, { item: item.id, facing: flags }, depth);
       this.append(
@@ -3723,7 +3847,7 @@ export class WebGL2Renderer implements Renderer {
     sprite: number | string,
     depth: number,
     meshMode = 0,
-    cornerHeights: readonly number[] = [z, z, z, z],
+    cornerHeights?: readonly number[],
     terrainShade = 1,
     contourEdges = 0,
     mesh: MeshExtras = NO_MESH_EXTRAS,
@@ -3738,10 +3862,16 @@ export class WebGL2Renderer implements Renderer {
     let fallbackIndex = -1;
     let anchorShift = 0;
     if (typeof sprite === 'string') {
-      const match = /#(\d+)$/.exec(sprite);
-      const spriteName = match ? sprite.slice(0, match.index) : sprite;
-      frameIndex = match ? Number(match[1]) : 0;
-      entry = spritePages.resolve(spriteName);
+      const hash = sprite.lastIndexOf('#');
+      let spriteName = sprite;
+      if (hash > 0 && hash < sprite.length - 1) {
+        const parsed = Number(sprite.slice(hash + 1));
+        if (Number.isInteger(parsed) && parsed >= 0) {
+          spriteName = sprite.slice(0, hash);
+          frameIndex = parsed;
+        }
+      }
+      entry = spritePages.resolve(spriteName, 'high');
       frame = entry?.frames[frameIndex] ?? entry?.frames[0];
     } else {
       fallbackIndex = sprite;
@@ -3750,17 +3880,17 @@ export class WebGL2Renderer implements Renderer {
     let v0: number;
     let u1: number;
     let v1: number;
-    if (frame && !this.pageTextures.has(frame.page)) frame = undefined;
+    if (frame && !this.ensurePageTexture(frame.page, meshMode === 0)) frame = undefined;
     if (!frame && meshMode === TERRAIN_FEATHER_MODE) return;
     let page = -1;
     if (frame) {
       page = frame.page;
       const { width: pageWidth, height: pageHeight } = spritePages.pageInfos[page];
-      // Frame edges keep every texel the same width when nearest-neighbor sampling scales the quad.
+      // Direct ImageBitmap upload (UNPACK_FLIP_Y = false): v1 is the top of the frame, v0 the bottom.
       u0 = frame.x / pageWidth;
-      v0 = 1 - (frame.y + frame.height) / pageHeight;
+      v0 = (frame.y + frame.height) / pageHeight;
       u1 = (frame.x + frame.width) / pageWidth;
-      v1 = 1 - frame.y / pageHeight;
+      v1 = frame.y / pageHeight;
       if (!meshMode && entry?.native) {
         const pixelScale = entry.pixelScale ?? 1;
         width = frame.width / pixelScale;
@@ -3840,10 +3970,10 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + 7] = u1;
     this.instanceData[offset + 8] = v1;
     this.instanceData[offset + 9] = meshMode;
-    this.instanceData[offset + 10] = cornerHeights[0] ?? z;
-    this.instanceData[offset + 11] = cornerHeights[1] ?? z;
-    this.instanceData[offset + 12] = cornerHeights[2] ?? z;
-    this.instanceData[offset + 13] = cornerHeights[3] ?? z;
+    this.instanceData[offset + 10] = cornerHeights ? (cornerHeights[0] ?? z) : z;
+    this.instanceData[offset + 11] = cornerHeights ? (cornerHeights[1] ?? z) : z;
+    this.instanceData[offset + 12] = cornerHeights ? (cornerHeights[2] ?? z) : z;
+    this.instanceData[offset + 13] = cornerHeights ? (cornerHeights[3] ?? z) : z;
     const groundOverlay = meshMode === LAND_OVERLAY_MODE || meshMode === HABITAT_HEATMAP_MODE;
     this.instanceData[offset + 14] = groundOverlay
       ? contourEdges

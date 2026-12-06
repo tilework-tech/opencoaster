@@ -115,6 +115,20 @@ export class SimRunner {
           if (this.sched.paused) this.flush(this.sim);
         }
         break;
+      case 'commandBatch':
+        if (this.sim && msg.commands.length > 0) {
+          let enqueued = false;
+          for (const command of msg.commands) {
+            if (this.sched.paused && !this.sharedPark && !isConstructionCommand(command)) {
+              this.pausedCommands.push({ type: 'command', command });
+            } else {
+              this.enqueue(this.sim, { type: 'command', command });
+              enqueued = true;
+            }
+          }
+          if (this.sched.paused && enqueued) this.flush(this.sim);
+        }
+        break;
       case 'setSpeed':
         this.sched.speed = msg.multiplier;
         break;

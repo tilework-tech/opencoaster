@@ -58,6 +58,21 @@ export function designPreviewCacheSize(): number {
   return renderedCache.size;
 }
 
+/** True when the rendered isometric preview for `design` is already cached. */
+export function hasCachedDesignPreview(
+  design: TrackDesign,
+  rotation: number,
+  cssWidth: number,
+  cssHeight: number,
+  pixelRatio = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+): boolean {
+  if (cssWidth === 0 || cssHeight === 0) return false;
+  const width = Math.max(1, Math.round(cssWidth * pixelRatio));
+  const height = Math.max(1, Math.round(cssHeight * pixelRatio));
+  const rot = (((rotation % 4) + 4) % 4) as Rotation;
+  return renderedCache.has(`${designCacheKey(design)}|r${rot}|${width}x${height}`);
+}
+
 /** Stable cache identifier for a track design's geometry and ride type. */
 export function designCacheKey(design: TrackDesign): string {
   let hash = 2166136261 ^ design.rideType;
