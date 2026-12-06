@@ -13,7 +13,7 @@ import {
   spawnAnimal,
 } from './animal-placement';
 import { ANIMAL_UPDATE_STRIDE, AnimalPoseState } from './animal-presentation';
-import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
+import { ANIMAL_SIRE_MASK, AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
 import { AnimalWelfare, animalRoll } from './animal-welfare';
 import { barrierIssue, type BarrierIssue } from './barriers';
 import { EMPTY_EXHIBIT_INDEX } from './exhibits';
@@ -25,9 +25,17 @@ const BREEDING_HAPPINESS = 174;
 function reconcileExhibit(world: World, slot: number): void {
   const { cols } = world.animals;
   const previous = cols.exhibit[slot];
-  if (previous === 0) return;
   const actual = world.exhibits.exhibitOf(animalTile(world, slot));
   if (actual === previous) return;
+  if (previous === 0) {
+    // Re-closing or repairing a fence around an animal still inside immediately clears its Escaped status.
+    if (actual > 0) {
+      cols.exhibit[slot] = actual;
+      cols.escapeExhibit[slot] = 0;
+      cols.targetTile[slot] = -1;
+    }
+    return;
+  }
   cols.exhibit[slot] = actual;
   cols.targetTile[slot] = -1;
   cols.state[slot] = AnimalPoseState.Idle;
@@ -37,12 +45,39 @@ function reconcileExhibit(world: World, slot: number): void {
   }
 }
 
-const ESCAPE_CAUSE: Record<BarrierIssue, string> = {
-  short: 'A barrier was too low.',
-  climbable: 'A barrier could be climbed.',
-  weak: 'A barrier was too weak.',
-  worn: 'A worn barrier broke.',
-};
+/** Immediately re-adopts any escaped-flagged animal whose tile is now back inside a closed exhibit. */
+export function readoptEnclosedAnimals(world: World): void {
+  const { cols, count } = world.animals;
+  for (let slot = 0; slot < count; slot++) {
+    if (cols.exhibit[slot] !== 0) continue;
+    const actual = world.exhibits.exhibitOf(animalTile(world, slot));
+    if (actual > 0) {
+      cols.exhibit[slot] = actual;
+      cols.escapeExhibit[slot] = 0;
+      cols.targetTile[slot] = -1;
+    }
+  }
+}
+
+function escapeCause(issue: BarrierIssue, barrierName?: string, isGate?: boolean): string {
+  const subject = barrierName
+    ? isGate
+      ? `A ${barrierName.toLowerCase()} keeper gate`
+      : `A ${barrierName.toLowerCase()}`
+    : isGate
+      ? 'A keeper gate'
+      : 'A barrier';
+  switch (issue) {
+    case 'short':
+      return `${subject} was too low.`;
+    case 'climbable':
+      return `${subject} could be climbed.`;
+    case 'weak':
+      return `${subject} was too weak.`;
+    case 'worn':
+      return `${subject} wore down and broke.`;
+  }
+}
 
 function reportEscape(
   world: World,
@@ -50,6 +85,8 @@ function reportEscape(
   exhibit: number,
   species: SpeciesDef,
   issue?: BarrierIssue,
+  barrierName?: string,
+  isGate?: boolean,
 ): void {
   const id = world.animals.slotToId[slot];
   world.animals.cols.escapeExhibit[slot] = exhibit;
@@ -57,7 +94,7 @@ function reportEscape(
     world,
     id,
     AnimalNews.Escape,
-    `${species.name} #${id + 1} escaped. ${issue ? ESCAPE_CAUSE[issue] : 'The enclosure opened.'} Secure its exhibit, then use Recapture in the Animal window.`,
+    `${species.name} #${id + 1} escaped. ${issue ? escapeCause(issue, barrierName, isGate) : 'The enclosure opened.'} Secure its exhibit, then use Recapture in the Animal window.`,
   );
 }
 
@@ -100,7 +137,7 @@ function checkBarriers(world: World, checked: Set<number>): void {
       (species.swims || world.map.waterLevel[outside] <= world.map.heights[outside])
     ) {
       placeAnimal(world, strongest, 0, outside);
-      reportEscape(world, strongest, exhibit, species, issue);
+      reportEscape(world, strongest, exhibit, species, issue, barrier.barrierName, barrier.isGate);
     }
   }
 }
@@ -144,7 +181,7 @@ function startPregnancy(world: World, mother: number, species: SpeciesDef): void
       (cols.parentB[male] >= 0 && cols.parentB[male] === cols.parentB[mother])
     )
       continue;
-    cols.stateTimer[mother] = maleId + 1;
+    cols.stateTimer[mother] = (cols.stateTimer[mother] & ~ANIMAL_SIRE_MASK) | (maleId + 1);
     cols.pregnancyTicks[mother] = Math.ceil(species.gestationTicks / ANIMAL_UPDATE_STRIDE);
     return;
   }
@@ -195,10 +232,10 @@ function advancePregnancy(world: World, mother: number, species: SpeciesDef): vo
     const arrival = newbornTile(world, exhibit, tile, cols.heading[mother] + i);
     const child = spawnAnimal(world, species, exhibit, arrival, sex, AnimalFlag.Juvenile);
     cols.parentA[child] = motherId;
-    cols.parentB[child] = cols.stateTimer[mother] - 1;
+    cols.parentB[child] = (cols.stateTimer[mother] & ANIMAL_SIRE_MASK) - 1;
   }
   cols.pregnancyTicks[mother] = 0;
-  cols.stateTimer[mother] = 0;
+  cols.stateTimer[mother] &= ~ANIMAL_SIRE_MASK;
   reportAnimalNews(
     world,
     motherId,
@@ -251,15 +288,26 @@ class AnimalUpdates {
   private readonly checkedBarriers = new Set<number>();
   private readonly births = new Uint32Array(MAX_ANIMALS);
   private readonly ready = new Uint32Array(MAX_ANIMALS);
+  private lastExhibitRevision: number | undefined;
 
   constructor(private readonly world: World) {
     this.movement = new AnimalMovement(world);
     this.welfare = new AnimalWelfare(world);
+    this.lastExhibitRevision = world.exhibits.revision;
   }
 
   update(): void {
     const { world } = this;
     const { animals } = world;
+    if (
+      world.exhibits.revision !== undefined &&
+      world.exhibits.revision !== this.lastExhibitRevision
+    ) {
+      this.lastExhibitRevision = world.exhibits.revision;
+      for (let slot = 0; slot < animals.count; slot++) reconcileExhibit(world, slot);
+    } else {
+      readoptEnclosedAnimals(world);
+    }
     if (isBoundary(world.tick, TICKS_PER_MONTH)) monthlyUpdate(world, this.checkedBarriers);
     let readyCount = 0;
     for (let slot = 0; slot < animals.count; slot++) {

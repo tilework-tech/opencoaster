@@ -12,7 +12,7 @@ interface ToolTab {
   help: string;
   /** Label for the alternate action toggle (lower, remove) when the tool has one. */
   alternate?: string;
-  scenery?: 'all' | 'habitat';
+  scenery?: 'all' | 'habitat' | 'zoo-viewing';
 }
 
 interface ToolWindowSpec {
@@ -94,6 +94,21 @@ export const HABITAT_FEATURES_WINDOW: ToolWindowSpec = {
   ],
 };
 
+export const ZOO_VIEWING_WINDOW: ToolWindowSpec = {
+  id: 'zoo-viewing',
+  title: 'Donations & viewing',
+  tabs: [
+    {
+      id: 'place-zoo-viewing',
+      label: 'Donations & viewing',
+      icon: 'cash',
+      tool: 'scenery',
+      help: 'Place a Donation Box and Exhibit Info Sign beside a regular footpath along a see-through barrier.',
+      scenery: 'zoo-viewing',
+    },
+  ],
+};
+
 /** The scenery picker built into a window, found again when the window is reopened. */
 const pickersByWindow = new WeakMap<HTMLElement, { update(snapshot?: Snapshot | null): void }>();
 
@@ -110,7 +125,10 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
   const { window: win, created } = ctx.windows.open({
     id: spec.id,
     title: spec.title,
-    kind: spec === HABITAT_FEATURES_WINDOW || spec === SCENERY_WINDOW ? 'zoo' : 'tool',
+    kind:
+      spec === HABITAT_FEATURES_WINDOW || spec === ZOO_VIEWING_WINDOW || spec === SCENERY_WINDOW
+        ? 'zoo'
+        : 'tool',
     width: spec === SCENERY_WINDOW ? 392 : 300,
     tabs: spec.tabs.length > 1 ? spec.tabs : undefined,
     onTab: (id) => {
@@ -146,8 +164,7 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
         pane.append(toggle);
       }
       if (tab.tool === 'flowerbed') pane.append(buildSceneryBrushSize(ctx, tab.tool).row);
-      if (tab.scenery)
-        pickersByWindow.set(win.root, buildSceneryPicker(ctx, pane, tab.scenery === 'habitat'));
+      if (tab.scenery) pickersByWindow.set(win.root, buildSceneryPicker(ctx, pane, tab.scenery));
     }
     if (spec.tabs.length === 1) select(spec.tabs[0]);
   }

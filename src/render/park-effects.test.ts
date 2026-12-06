@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { CASH_POPUP_CAPACITY, CASH_POPUP_MS, EXPLOSION_MS, ParkEffectEvents } from './park-effects';
+import {
+  CASH_POPUP_CAPACITY,
+  CASH_POPUP_MS,
+  EXPLOSION_MS,
+  PREDATION_MS,
+  ParkEffectEvents,
+} from './park-effects';
 import { EffectArt } from './park-effect-art';
 import { drowningGuestOffset } from './people-art';
 import type { VisualEvent } from '../sim/core/visual-events';
@@ -52,7 +58,18 @@ it('keeps multi-stage explosions active for EXPLOSION_MS and maps drowning anima
 
   expect(EffectArt.DrowningGuest).toBeGreaterThan(EffectArt.ExplosionSmoke);
   expect(EffectArt.ExplosionSmoke).toBeGreaterThan(EffectArt.ExplosionFire);
+  expect(EffectArt.Predation).toBeGreaterThan(EffectArt.DrowningGuest);
   expect(drowningGuestOffset(2, 0, false)).toBe(16);
   expect(drowningGuestOffset(2, 4, false)).toBe(17);
   expect(drowningGuestOffset(2, 12, true)).toBe(16);
+});
+
+it('keeps predation visual bursts active for the full cartoon pounce duration', () => {
+  const events = new ParkEffectEvents();
+  events.update([{ id: 1, kind: 'predation', tick: 0, x: 512, y: 512, z: 256, value: 0 }], 0, 1, 0);
+  const mid: VisualEvent[] = [];
+  events.forEach(PREDATION_MS - 100, (event) => mid.push(event));
+  expect(mid).toHaveLength(1);
+  expect(mid[0]?.kind).toBe('predation');
+  events.forEach(PREDATION_MS + 1, () => expect.unreachable());
 });

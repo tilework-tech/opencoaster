@@ -96,7 +96,13 @@ function draftWalls(map: MapData, placements: readonly WallPlacement[]): WallPre
       canApply = !!barrier || !piece.open;
       wall = barrier
         ? { ...barrier, item: -1 - withGateState(-1 - barrier.item, piece.gate, piece.open) }
-        : { x, y, edge, base, item: -1 - newBarrierData(BarrierId.Wood, piece.gate, piece.open) };
+        : {
+            x,
+            y,
+            edge,
+            base,
+            item: -1 - newBarrierData(piece.barrierId ?? BarrierId.Wood, piece.gate, piece.open),
+          };
     }
     const ownership = map.ownership?.[wall.y * map.width + wall.x];
     return {

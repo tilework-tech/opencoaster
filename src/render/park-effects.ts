@@ -18,6 +18,7 @@ const BURST_MS = 760;
 export const EXPLOSION_MS = 2600;
 const EXPLOSION_FIRE_MS = 1050;
 const EXPLOSION_SMOKE_DELAY_MS = 380;
+export const PREDATION_MS = 1350;
 const BALLOON_POP_CAPACITY = 24;
 export const BALLOON_POP_MS = 640;
 const CASH_MERGE_MS = 180;
@@ -62,6 +63,10 @@ class ActiveRing {
     this.slots.fill(undefined);
     this.next = 0;
   }
+}
+
+function burstDuration(kind: VisualEvent['kind']): number {
+  return kind === 'explosion' ? EXPLOSION_MS : kind === 'predation' ? PREDATION_MS : BURST_MS;
 }
 
 export class ParkEffectEvents {
@@ -111,9 +116,7 @@ export class ParkEffectEvents {
 
   forEach(now: number, draw: (event: ActiveEvent, age: number) => void): void {
     for (const event of this.bursts.slots) {
-      if (!event) continue;
-      const limit = event.kind === 'explosion' ? EXPLOSION_MS : BURST_MS;
-      if (now - event.born < limit) draw(event, now - event.born);
+      if (event && now - event.born < burstDuration(event.kind)) draw(event, now - event.born);
     }
     for (const event of this.cash.slots) {
       if (event && now - event.born < CASH_POPUP_MS) draw(event, now - event.born);
@@ -520,6 +523,21 @@ export class ParkEffects {
             );
           }
         }
+      } else if (kind === 'predation') {
+        const progress = Math.min(1, age / PREDATION_MS);
+        const frame = Math.min(EFFECT_FRAMES - 1, Math.floor(progress * EFFECT_FRAMES));
+        const popScale =
+          progress < 0.16
+            ? 0.74 + (progress / 0.16) * 0.42
+            : 1.16 - Math.max(0, progress - 0.16) * 0.14;
+        const alpha = 0.99 * Math.min(1, (1 - progress) / 0.25);
+        emit(
+          EffectArt.Predation + frame,
+          Math.round(76 * popScale),
+          Math.round(74 * popScale),
+          16 + progress * 4,
+          alpha,
+        );
       } else {
         const frame = Math.min(EFFECT_FRAMES - 1, Math.floor((age / BURST_MS) * EFFECT_FRAMES));
         const alpha = 0.98 * Math.min(1, (1 - age / BURST_MS) * 3.2);

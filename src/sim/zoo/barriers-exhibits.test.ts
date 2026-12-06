@@ -10,7 +10,17 @@ import { placeScenery, SceneryItem } from '../map/scenery';
 import { ElementType, Surface } from '../map/tile-map';
 import { createRide } from '../rides/ride-operations';
 import { RideType } from '../rides/ride-types';
-import { BarrierId } from './barriers';
+import {
+  BARRIER_CATALOG,
+  BarrierId,
+  barrierCondition,
+  barrierDefinition,
+  barrierIsGate,
+  FULL_BARRIER_CONDITION,
+  gateIsOpen,
+  withBarrierCondition,
+} from './barriers';
+import { barrierRepairCost, previewZooWall } from './barrier-actions';
 import { ZooResult } from './commands';
 import { ExhibitGrid } from './exhibit-grid';
 import type { BarrierAction } from './barrier-actions';
@@ -62,11 +72,169 @@ describe('zoo barrier commands', () => {
     expect(map.elType[wall]).toBe(ElementType.Wall);
     expect(spent).toBeLessThan(before);
     expect(
-      zoo(sim, { type: 'placeBarrier', x: 4, y: 3, edge: 2, barrierId: BarrierId.ChainLink }),
+      zoo(sim, { type: 'placeBarrier', x: 4, y: 3, edge: 2, barrierId: BarrierId.Wood }),
     ).not.toBe(ZooResult.Ok);
     expect(economy.cash).toBe(spent);
+    expect(
+      zoo(sim, { type: 'placeBarrier', x: 4, y: 3, edge: 2, barrierId: BarrierId.ChainLink }),
+    ).toBe(ZooResult.Ok);
+    expect(economy.cash).toBe(spent - BARRIER_CATALOG[BarrierId.ChainLink]!.cost);
+    expect(barrierDefinition(map.elData[map.firstElement(map.index(3, 3))])?.id).toBe(
+      BarrierId.ChainLink,
+    );
     expect(zoo(sim, { type: 'removeBarrier', x: 4, y: 3, edge: 2 })).toBe(ZooResult.Ok);
     expect(map.wallAcrossEdge(map.index(3, 3), 0, 4)).toBe(false);
+  });
+
+  it('replaces a broken barrier in-place (preserving gate state) and re-closes the exhibit', () => {
+    const sim = zooPark();
+    const { map, economy } = sim.world;
+    enclose(sim, 3, 4, BarrierId.Wood);
+    const id = exhibit(sim);
+    expect(id).toBeGreaterThan(0);
+    expect(zoo(sim, { type: 'setGate', x: 3, y: 4, edge: 1, gate: true, open: false })).toBe(
+      ZooResult.Ok,
+    );
+    const gateTile = map.index(3, 4);
+    let gateEl = -1;
+    for (let e = map.firstElement(gateTile); e >= 0; e = map.nextElement(e)) {
+      if ((map.elFlags[e] & 3) === 1 && barrierIsGate(map.elData[e])) gateEl = e;
+    }
+    expect(gateEl).toBeGreaterThanOrEqual(0);
+    // Break the gate barrier to condition 0 -> exhibit opens
+    map.setBarrierData(gateTile, gateEl, withBarrierCondition(map.elData[gateEl], 0));
+    sim.step();
+    expect(exhibit(sim)).toBe(0);
+    expect(sim.world.exhibits.isOpen?.(id)).toBe(true);
+
+    // Hover preview over the broken barrier reports valid replacement
+    const preview = previewZooWall(
+      sim.world,
+      { type: 'placeBarrier', x: 3, y: 4, edge: 1, barrierId: BarrierId.Wood },
+      economy.cash,
+      () => [],
+    );
+    expect(preview?.valid).toBe(true);
+    expect(preview?.addsElement).toBe(false);
+
+    // Placing the same or stronger material over the broken edge replaces it in-place, preserves gate, re-closes exhibit
+    const cashBefore = economy.cash;
+    expect(
+      zoo(sim, { type: 'placeBarrier', x: 3, y: 4, edge: 1, barrierId: BarrierId.Glass }),
+    ).toBe(ZooResult.Ok);
+    expect(economy.cash).toBe(cashBefore - BARRIER_CATALOG[BarrierId.Glass]!.cost);
+    expect(exhibit(sim)).toBe(id);
+    expect(sim.world.exhibits.isOpen?.(id)).toBe(false);
+    let replaced = -1;
+    for (let e = map.firstElement(gateTile); e >= 0; e = map.nextElement(e)) {
+      if ((map.elFlags[e] & 3) === 1 && barrierDefinition(map.elData[e])) replaced = e;
+    }
+    expect(replaced).toBeGreaterThanOrEqual(0);
+    expect(barrierDefinition(map.elData[replaced])?.id).toBe(BarrierId.Glass);
+    expect(barrierCondition(map.elData[replaced])).toBe(FULL_BARRIER_CONDITION);
+    expect(barrierIsGate(map.elData[replaced])).toBe(true);
+    expect(gateIsOpen(map.elData[replaced])).toBe(false);
+  });
+
+  it('uses selected or adjacent barrier material for standalone keeper gates instead of always Wood', () => {
+    const sim = zooPark();
+    const { map } = sim.world;
+    // Explicit barrierId on empty edge
+    expect(
+      zoo(sim, {
+        type: 'setGate',
+        x: 3,
+        y: 3,
+        edge: 0,
+        gate: true,
+        open: false,
+        barrierId: BarrierId.Glass,
+      }),
+    ).toBe(ZooResult.Ok);
+    const explicitEl = map.firstElement(map.index(3, 3));
+    expect(barrierDefinition(map.elData[explicitEl])?.id).toBe(BarrierId.Glass);
+    expect(barrierIsGate(map.elData[explicitEl])).toBe(true);
+
+    // Adjacent barrier material when barrierId is omitted
+    barrier(sim, 6, 3, 1, BarrierId.Concrete);
+    expect(zoo(sim, { type: 'setGate', x: 7, y: 3, edge: 1, gate: true, open: false })).toBe(
+      ZooResult.Ok,
+    );
+    const adjacentEl = map.firstElement(map.index(7, 3));
+    expect(barrierDefinition(map.elData[adjacentEl])?.id).toBe(BarrierId.Concrete);
+    expect(barrierIsGate(map.elData[adjacentEl])).toBe(true);
+
+    // Adjacent stronger barrier material wins even if a weaker barrierId (Wood) is selected in Zoo Tools
+    barrier(sim, 6, 5, 1, BarrierId.Concrete);
+    expect(
+      zoo(sim, {
+        type: 'setGate',
+        x: 7,
+        y: 5,
+        edge: 1,
+        gate: true,
+        open: false,
+        barrierId: BarrierId.Wood,
+      }),
+    ).toBe(ZooResult.Ok);
+    const strongAdjacentEl = map.firstElement(map.index(7, 5));
+    expect(barrierDefinition(map.elData[strongAdjacentEl])?.id).toBe(BarrierId.Concrete);
+    expect(barrierIsGate(map.elData[strongAdjacentEl])).toBe(true);
+
+    // Falls back to Wood when isolated and no barrierId is provided
+    expect(zoo(sim, { type: 'setGate', x: 9, y: 9, edge: 0, gate: true, open: false })).toBe(
+      ZooResult.Ok,
+    );
+    const fallbackEl = map.firstElement(map.index(9, 9));
+    expect(barrierDefinition(map.elData[fallbackEl])?.id).toBe(BarrierId.Wood);
+  });
+
+  it('repairs all broken and worn exhibit barriers in one click and re-closes an open exhibit', () => {
+    const sim = zooPark();
+    const { map, economy } = sim.world;
+    enclose(sim, 3, 4, BarrierId.Glass);
+    const id = exhibit(sim);
+    expect(id).toBeGreaterThan(0);
+
+    // Break one barrier completely (condition = 0 -> exhibit opens) and wear another to 120
+    const brokenTile = map.index(3, 3);
+    const brokenEl = map.firstElement(brokenTile);
+    const wornTile = map.index(4, 4);
+    const wornEl = map.firstElement(wornTile);
+    map.setBarrierData(brokenTile, brokenEl, withBarrierCondition(map.elData[brokenEl], 0));
+    map.setBarrierData(wornTile, wornEl, withBarrierCondition(map.elData[wornEl], 120));
+    sim.step();
+    expect(exhibit(sim)).toBe(0);
+    expect(sim.world.exhibits.isOpen?.(id)).toBe(true);
+
+    const glass = BARRIER_CATALOG[BarrierId.Glass]!;
+    const expectedCost = barrierRepairCost(glass, 0) + barrierRepairCost(glass, 120);
+    const cashBefore = economy.cash;
+    expect(zoo(sim, { type: 'repairExhibitBarriers', exhibitId: id })).toBe(ZooResult.Ok);
+    expect(economy.cash).toBe(cashBefore - expectedCost);
+    expect(barrierCondition(map.elData[brokenEl])).toBe(FULL_BARRIER_CONDITION);
+    expect(barrierCondition(map.elData[wornEl])).toBe(FULL_BARRIER_CONDITION);
+    expect(exhibit(sim)).toBe(id);
+    expect(sim.world.exhibits.isOpen?.(id)).toBe(false);
+  });
+
+  it('deletes an open empty exhibit cleanly and clears keeper assignments while refusing closed exhibits', () => {
+    const sim = zooPark();
+    enclose(sim, 3, 4, BarrierId.Wood);
+    const id = exhibit(sim);
+    expect(id).toBeGreaterThan(0);
+    sim.world.keepers.assignments.set(0, [id]);
+    // Refuses while closed
+    expect(zoo(sim, { type: 'deleteExhibit', exhibitId: id })).toBe(ZooResult.Invalid);
+    expect(sim.world.exhibitMetadata.has(id)).toBe(true);
+    // Open the enclosure by removing a barrier
+    expect(zoo(sim, { type: 'removeBarrier', x: 3, y: 3, edge: 3 })).toBe(ZooResult.Ok);
+    expect(sim.world.exhibits.isOpen?.(id)).toBe(true);
+    // Delete succeeds, removes metadata and stale keeper assignment
+    expect(zoo(sim, { type: 'deleteExhibit', exhibitId: id })).toBe(ZooResult.Ok);
+    expect(sim.world.exhibitMetadata.has(id)).toBe(false);
+    expect(sim.world.exhibits.isOpen?.(id)).toBe(false);
+    expect(sim.world.keepers.assignments.has(0)).toBe(false);
   });
 
   it('opens a keeper gate for walking and closes the same crossing on demand', () => {

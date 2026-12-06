@@ -127,6 +127,7 @@ export class AudioEngine {
   private lastPopTime = Number.NEGATIVE_INFINITY;
   private lastDrownTime = Number.NEGATIVE_INFINITY;
   private lastExplosionTime = Number.NEGATIVE_INFINITY;
+  private lastPredationTime = Number.NEGATIVE_INFINITY;
   private screamVariantCursor = 0;
   private cheerVariantCursor = 0;
   private detuneCursor = 0;
@@ -199,6 +200,7 @@ export class AudioEngine {
     this.lastLaunchTime = Number.NEGATIVE_INFINITY;
     this.lastSplashTime = Number.NEGATIVE_INFINITY;
     this.lastPopTime = Number.NEGATIVE_INFINITY;
+    this.lastPredationTime = Number.NEGATIVE_INFINITY;
     this.lastRideCount = 0;
     this.updateFrame = 0;
     this.syncParkTheme(false);
@@ -334,7 +336,8 @@ export class AudioEngine {
         event.type === 'splash' ||
         event.type === 'pop' ||
         event.type === 'drown' ||
-        event.type === 'explosion'
+        event.type === 'explosion' ||
+        event.type === 'predation'
       ) {
         this.cuePosition.place(event.x, event.y, event.z, viewport, camera);
         const proximity = this.cuePosition.proximity;
@@ -357,20 +360,25 @@ export class AudioEngine {
         } else if (event.type === 'explosion') {
           if (now - this.lastExplosionTime < 0.18) continue;
           this.lastExplosionTime = now;
+        } else if (event.type === 'predation') {
+          if (now - this.lastPredationTime < 0.35) continue;
+          this.lastPredationTime = now;
         }
         const scale = Math.max(0.4, Math.min(1, (event.intensity ?? 90) / 100));
         const baseGain =
           event.type === 'explosion'
             ? 0.72
-            : event.type === 'drown'
-              ? 0.52
-              : event.type === 'splash'
-                ? 0.5
-                : event.type === 'launch'
-                  ? 0.44
-                  : event.type === 'brake'
-                    ? 0.38
-                    : 0.42;
+            : event.type === 'predation'
+              ? 0.64
+              : event.type === 'drown'
+                ? 0.52
+                : event.type === 'splash'
+                  ? 0.5
+                  : event.type === 'launch'
+                    ? 0.44
+                    : event.type === 'brake'
+                      ? 0.38
+                      : 0.42;
         this.playEffect(
           event.type,
           proximity * scale * baseGain,

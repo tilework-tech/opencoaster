@@ -2940,6 +2940,7 @@ table.ride-list {
   }
   .ui-window[data-panel='scenery'],
   .ui-window[data-panel='habitat-features'],
+  .ui-window[data-panel='zoo-viewing'],
   .ui-window[data-panel='ride-select'] {
     max-height: 43dvh;
   }
@@ -3864,6 +3865,13 @@ table.ride-list {
   border-inline-start: 3px solid #9b522a;
   background: #f4e0b1;
   color: #4d2918;
+  font-weight: 700;
+}
+
+.purchase-note.purchase-ok {
+  border-inline-start: 3px solid #2e7d32;
+  background: #e1f1de;
+  color: #1b431f;
   font-weight: 700;
 }
 

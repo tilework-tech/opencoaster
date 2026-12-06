@@ -465,7 +465,8 @@ export type ParkEffect =
   | 'launch'
   | 'splash'
   | 'drown'
-  | 'explosion';
+  | 'explosion'
+  | 'predation';
 
 interface FormantTriple {
   f1: number;
@@ -633,6 +634,80 @@ export function renderParkEffect(effect: ParkEffect, rate: number): Float32Array
   if (effect === 'cheer') return renderCheerVariation(0, rate);
   if (effect === 'drown') return renderDrownSfx(rate);
   if (effect === 'explosion') return renderExplosionSfx(rate);
+
+  if (effect === 'predation') {
+    const duration = 1.05;
+    const length = Math.max(4, Math.round(rate * duration));
+    const mix = new Float64Array(length);
+    const rng = makeRng(733);
+    if (rate < 1000) {
+      for (let i = 0; i < length; i++) {
+        const p = i / Math.max(1, length - 1);
+        mix[i] = Math.sin(Math.PI * p) * (rng() * 2 - 1);
+      }
+      const out = new Float32Array(length);
+      for (let i = 0; i < length; i++) out[i] = mix[i]!;
+      return normalize(out, LOOP_PEAK);
+    }
+    const roarBuf = new Float64Array(length);
+    const screamBuf = new Float64Array(length);
+    const invRate = 1 / rate;
+    let roarPhase = 0;
+    let screamPhase = 0;
+    let raspLp = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i * invRate;
+      // 1. Deep resonant predator roar + throaty growl rasp (0.00s - 0.72s)
+      if (t < 0.72) {
+        const rp = t / 0.72;
+        const roarHz = 178 - 88 * rp + 14 * Math.sin(2 * Math.PI * 26 * t);
+        roarPhase += roarHz * invRate;
+        if (roarPhase >= 1) roarPhase -= Math.floor(roarPhase);
+        const rawNoise = rng() * 2 - 1;
+        raspLp += (rawNoise - raspLp) * 0.24;
+        const growl =
+          fastSin(roarPhase) +
+          0.62 * fastSin(2 * roarPhase + 0.1) +
+          0.38 * fastSin(3 * roarPhase) +
+          0.22 * fastSin(4 * roarPhase);
+        const mod = 0.74 + 0.26 * Math.sin(2 * Math.PI * 34 * t);
+        const env = (1 - Math.exp(-32 * t)) * Math.pow(Math.max(0, 1 - rp), 1.35);
+        roarBuf[i] = (growl * 0.65 + raspLp * 0.95) * mod * env;
+      }
+      // 2. Startled guest shriek overlapping shortly after pounce (0.07s - 0.98s)
+      if (t >= 0.07 && t < 0.98) {
+        const st = t - 0.07;
+        const sp = st / 0.91;
+        const rise = Math.sin(Math.min(1, sp * 3.4) * Math.PI * 0.5);
+        const fall = Math.max(0, (sp - 0.26) / 0.74);
+        const vibrato = 1 + 0.032 * fastSin(9.5 * st);
+        const screamHz = Math.min(rate * 0.36, (620 + 270 * rise - 240 * fall * fall) * vibrato);
+        screamPhase += screamHz * invRate;
+        if (screamPhase >= 1) screamPhase -= Math.floor(screamPhase);
+        const glottal =
+          fastSin(screamPhase) +
+          0.55 * fastSin(2 * screamPhase + 0.06) +
+          0.34 * fastSin(3 * screamPhase + 0.14) +
+          0.2 * fastSin(4 * screamPhase + 0.2);
+        const air = (rng() * 2 - 1) * 0.28;
+        const env = (1 - Math.exp(-48 * st)) * Math.pow(Math.max(0, 1 - sp), 1.45);
+        screamBuf[i] = (glottal * 0.72 + air) * env;
+      }
+    }
+    filter(roarBuf, biquad('bandpass', 420, rate, 1.1));
+    const f1 = Float64Array.from(screamBuf);
+    const f2 = Float64Array.from(screamBuf);
+    filter(f1, biquad('bandpass', 820, rate, 4.2));
+    filter(f2, biquad('bandpass', 1580, rate, 5.2));
+    for (let i = 0; i < length; i++) {
+      mix[i] = roarBuf[i]! * 1.35 + (f1[i]! * 1.05 + f2[i]! * 0.8 + screamBuf[i]! * 0.12) * 0.9;
+    }
+    filter(mix, biquad('highpass', 95, rate));
+    filter(mix, biquad('lowpass', 5200, rate));
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = mix[i]!;
+    return normalize(out, LOOP_PEAK);
+  }
 
   if (effect === 'pop') {
     const length = Math.max(4, Math.round(rate * 0.105));

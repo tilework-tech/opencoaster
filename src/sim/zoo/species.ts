@@ -341,7 +341,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
       1,
     ),
     groupSize: [1, 6],
-    barrier: { strength: 70, height: 2, climbProof: true },
+    barrier: { strength: 70, height: 2, climbProof: false },
     lifespanYears: 12,
     maturityYears: 1,
     gestationMonths: 2,

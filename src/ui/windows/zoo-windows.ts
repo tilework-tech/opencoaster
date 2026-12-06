@@ -8,9 +8,11 @@ import { TERRAIN_MATERIALS } from '../../sim/map/styles';
 import { AnimalPoseState } from '../../sim/zoo/animal-presentation';
 import { animalState } from '../../render/animal-art';
 import { AnimalFlag, animalHealthStatus } from '../../sim/zoo/animal-store';
-import { BARRIER_CATALOG } from '../../sim/zoo/barriers';
-import type { BarrierIssue } from '../../sim/zoo/barriers';
-import { speciesPairing } from '../../sim/zoo/species';
+import { SceneryItem } from '../../sim/map/scenery/definitions';
+import { BARRIER_CATALOG, barrierIssue, FULL_BARRIER_CONDITION } from '../../sim/zoo/barriers';
+import type { BarrierDef, BarrierIssue } from '../../sim/zoo/barriers';
+import { SPECIES_CATALOG, speciesPairing } from '../../sim/zoo/species';
+import type { SpeciesDef } from '../../sim/zoo/species';
 import { Biome, scoreHabitat } from '../../sim/zoo/habitat';
 import type { HabitatBand, HabitatComposition, HabitatRequirements } from '../../sim/zoo/habitat';
 import type { ZooAction } from '../../sim/zoo/commands';
@@ -23,7 +25,7 @@ import { icon } from '../icons';
 import { entityViewport, exhibitViewport } from './viewport-window';
 import type { UiContext, WindowController } from '../ui-types';
 import { animalDetail, animalName, animalSlot, animalSpecies, zooView } from '../zoo-data';
-import type { ZooExhibitView, ZooSpecies } from '../zoo-data';
+import type { ExhibitBarrierSummary, ZooExhibitView, ZooSpecies } from '../zoo-data';
 
 const BUILD_TOOLS = [
   [
@@ -157,6 +159,116 @@ function syncLinks(
   );
 }
 
+function qualifyingBarriers(req: SpeciesDef['barrier']): BarrierDef[] {
+  return BARRIER_CATALOG.filter(
+    (b) =>
+      !b.guestOnly && barrierIssue({ ...b, condition: FULL_BARRIER_CONDITION }, req) === undefined,
+  );
+}
+
+function joinList(names: readonly string[], conjunction: 'and' | 'or' | null = null): string {
+  if (names.length === 0) return 'None';
+  if (!conjunction || names.length === 1) return names.join(', ');
+  if (names.length === 2) return `${names[0]} ${conjunction} ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')}, ${conjunction} ${names[names.length - 1]}`;
+}
+
+const SHORT_BARRIER_NAMES: Readonly<Partial<Record<number, string>>> = {
+  0: 'Wooden fence',
+  1: 'Chain-link',
+  2: 'Glass',
+  3: 'Concrete',
+  4: 'Electric',
+};
+
+function shortBarrierName(def: Pick<BarrierDef, 'id' | 'name'>): string {
+  return SHORT_BARRIER_NAMES[def.id] ?? def.name;
+}
+
+function formatQualifyingBarriers(
+  req: SpeciesDef['barrier'],
+  conjunction: 'and' | 'or' | null = null,
+): string {
+  const allowed = qualifyingBarriers(req);
+  const containmentCount = BARRIER_CATALOG.filter((b) => !b.guestOnly).length;
+  if (allowed.length === containmentCount) return 'Any animal barrier (keep repaired)';
+  return joinList(
+    allowed.map((b) => shortBarrierName(b)),
+    conjunction,
+  );
+}
+
+function barrierEdgeLabel(summary: ExhibitBarrierSummary): string {
+  return summary.isGate ? `${summary.name} keeper gate` : summary.name;
+}
+
+function barrierHeldTiers(def: BarrierDef): string {
+  if (def.guestOnly) return 'Decorative rails do not contain animals.';
+  const held = SPECIES_CATALOG.filter(
+    (s) => barrierIssue({ ...def, condition: FULL_BARRIER_CONDITION }, s.barrier) === undefined,
+  );
+  if (held.length === SPECIES_CATALOG.length) {
+    return 'Holds all species (including Elephants, Brown bears, Lions, and Snow leopards).';
+  }
+  if (held.length === 0) return 'Does not safely hold any species on its own.';
+  return `Safely holds: ${held.map(({ name }) => name).join(', ')}.`;
+}
+
+function formatBarrierSpecs(summary: ExhibitBarrierSummary, includeCondition = true): string {
+  const condPct = Math.round((summary.condition / FULL_BARRIER_CONDITION) * 100);
+  const strengthText =
+    summary.condition < FULL_BARRIER_CONDITION
+      ? `Str ${summary.effectiveStrength}/${summary.strength}`
+      : `Str ${summary.strength}`;
+  const climb = summary.climbProof ? 'Climb-proof' : 'Climbable';
+  const cond = includeCondition ? ` · ${condPct}%` : '';
+  return `${barrierEdgeLabel(summary)} (${strengthText} · H${summary.height} · ${climb}${cond})`;
+}
+
+function exhibitBarrierIssueForSpecies(
+  exhibit: ZooExhibitView,
+  req: SpeciesDef['barrier'],
+): { issue: BarrierIssue; barrier: ExhibitBarrierSummary } | null {
+  const candidates = exhibit.perimeterBarriers?.length
+    ? exhibit.perimeterBarriers
+    : exhibit.weakestBarrier
+      ? [exhibit.weakestBarrier]
+      : [];
+  let worst: { issue: BarrierIssue; barrier: ExhibitBarrierSummary; rank: number } | null = null;
+  const issueRank: Record<BarrierIssue, number> = {
+    short: 4,
+    climbable: 3,
+    weak: 2,
+    worn: 1,
+  };
+  for (const barrier of candidates) {
+    const issue = barrierIssue(barrier, req);
+    if (!issue) continue;
+    const rank = issueRank[issue];
+    if (
+      !worst ||
+      rank > worst.rank ||
+      (rank === worst.rank && barrier.effectiveStrength < worst.barrier.effectiveStrength)
+    ) {
+      worst = { issue, barrier, rank };
+    }
+  }
+  return worst ? { issue: worst.issue, barrier: worst.barrier } : null;
+}
+
+function issueAdjective(issue: BarrierIssue): string {
+  switch (issue) {
+    case 'short':
+      return 'too low';
+    case 'climbable':
+      return 'climbable';
+    case 'weak':
+      return 'too weak';
+    case 'worn':
+      return 'too worn';
+  }
+}
+
 export function openZooTools(
   ctx: UiContext,
   settings: ZooToolSettings,
@@ -166,7 +278,7 @@ export function openZooTools(
     id: 'zoo',
     title: 'Zoo tools',
     kind: 'zoo',
-    width: 286,
+    width: 304,
     onClose: () => {
       const tool = ctx.currentTool();
       if (isZooTool(tool) || tool === 'zoo-inspect') ctx.chooseTool('select');
@@ -189,10 +301,17 @@ export function openZooTools(
   const steps = element('ol', 'zoo-steps');
   steps.hidden = true;
   for (const [label, hint] of [
-    ['Enclose', 'Close a loop with barriers.'],
+    [
+      'Enclose',
+      'Close a loop with barriers. Big cats & bears need climb-proof Glass, Concrete, or Electric barriers — including their Keeper Gate!',
+    ],
     ['Add a gate', 'Face a closed keeper gate onto a regular footpath.'],
     ['Buy an animal', 'Choose a species and its exhibit.'],
     ['Care for it', 'Match its biome, add a feeder and enrichment, and assign a Zookeeper.'],
+    [
+      'Earn donations & awards',
+      'Place a Donation Box + Info Sign next to a see-through viewing path; keep all animals ≥63% happy & ≥80% habitat fit with no escapes to earn the Best Wildlife Reserve award.',
+    ],
   ]) {
     const step = element('li');
     step.append(element('strong', undefined, label), document.createTextNode(` ${hint}`));
@@ -204,6 +323,13 @@ export function openZooTools(
     'Habitat',
     'Place habitat foliage, feeders, and enrichment.',
     () => ctx.openWindow('habitat-features'),
+  );
+  const donationsViewing = toolTile(
+    'cash',
+    'Donations and viewing',
+    'Donations',
+    'Place Exhibit Donation Boxes and Info Signs beside viewing paths.',
+    () => ctx.openWindow('zoo-viewing'),
   );
   const buyAnimal = toolTile(
     'zoo',
@@ -227,7 +353,7 @@ export function openZooTools(
     'help',
     'Exhibit guide',
     'Guide',
-    'Toggle the 4-step guide for building an exhibit.',
+    'Toggle the 5-step guide for building a thriving exhibit.',
     () => {
       const open = steps.hidden;
       steps.hidden = !open;
@@ -237,20 +363,34 @@ export function openZooTools(
   );
   helpToggle.setAttribute('aria-expanded', 'false');
   helpToggle.setAttribute('aria-pressed', 'false');
-  tools.append(...toolButtons, habitatFeatures, buyAnimal, overlayButton, helpToggle);
+  tools.append(
+    ...toolButtons,
+    habitatFeatures,
+    donationsViewing,
+    buyAnimal,
+    overlayButton,
+    helpToggle,
+  );
   pane.append(tools, steps, controls);
   const barrier = picker(controls, 'Barrier type');
-  const barrierChoices = BARRIER_CATALOG.map(
-    ({ id, name, cost, strength, height, climbProof, guestOnly }) => ({
+  const barrierChoices = BARRIER_CATALOG.map((def) => {
+    const { id, name, cost, strength, height, climbProof, seeThrough, guestOnly } = def;
+    const climb = climbProof ? 'Climb-proof' : 'Climbable';
+    const view = seeThrough ? 'See-through' : 'Solid';
+    const solidHint =
+      !seeThrough && !guestOnly
+        ? ' Best for back & side walls — strong, cheap, slow decay; pair with Glass or Electric on guest viewing sides.'
+        : '';
+    return {
       id,
       name: guestOnly
         ? `${name} · Guests only · ${formatMoney(cost)}`
-        : `${name} · Strength ${strength} · ${formatMoney(cost)}`,
+        : `${name} · Strength ${strength} · H${height} · ${climb} · ${view} · ${formatMoney(cost)}`,
       details: guestOnly
-        ? 'Decorative rails do not contain animals.'
-        : `Strength ${strength} · Height ${height} · ${climbProof ? 'Climb-proof' : 'Climbable'}. Barriers lose strength as they wear.`,
-    }),
-  );
+        ? barrierHeldTiers(def)
+        : `Strength ${strength} · Height ${height} · ${climb} · ${view}. ${barrierHeldTiers(def)}${solidHint} Barriers lose strength as they wear.`,
+    };
+  });
   const barrierDetails = element('p', 'ui-help');
   controls.append(barrierDetails);
   function updateBarriers(locked: readonly number[]) {
@@ -328,7 +468,7 @@ export function openZooTools(
     const tool = ctx.currentTool();
     for (const [index, [mode]] of BUILD_TOOLS.entries())
       toolButtons[index]!.setAttribute('aria-pressed', String(mode === tool));
-    barrier.parentElement!.hidden = tool !== 'zoo-barrier';
+    barrier.parentElement!.hidden = tool !== 'zoo-barrier' && tool !== 'zoo-gate';
     barrierDetails.hidden = tool !== 'zoo-barrier';
     removeLabel.hidden = tool !== 'zoo-barrier';
     gate.parentElement!.hidden = tool !== 'zoo-gate';
@@ -507,7 +647,7 @@ export function openBuyAnimal(
   id: string,
   initialExhibit?: number,
 ): WindowController {
-  const { window: win } = ctx.windows.open({ id, title: 'Buy animal', kind: 'zoo', width: 360 });
+  const { window: win } = ctx.windows.open({ id, title: 'Buy animal', kind: 'zoo', width: 384 });
   const pane = win.pane();
   const species = picker(pane, 'Species');
   species.size = 6;
@@ -520,6 +660,8 @@ export function openBuyAnimal(
   card.append(name, facts, details);
   pane.append(card);
   const exhibit = picker(pane, 'Exhibit');
+  const barrierCallout = element('p', 'purchase-note');
+  barrierCallout.hidden = true;
   const note = element('p', 'purchase-note');
   note.setAttribute('role', 'status');
   let selectedExhibit = initialExhibit;
@@ -536,7 +678,7 @@ export function openBuyAnimal(
     submit(ctx, { type: 'buyAnimal', speciesId, exhibitId });
   });
   buy.classList.add('build-primary');
-  pane.append(note, buy);
+  pane.append(barrierCallout, note, buy);
   const refresh = () => {
     const data = zooView(latest);
     syncChoices(
@@ -554,6 +696,7 @@ export function openBuyAnimal(
     else exhibit.value = String(selectedExhibit);
     const selected = data?.species.find(({ id }) => id === choiceId(species));
     const destination = choiceId(exhibit);
+    const targetExhibit = destinations.find(({ id }) => id === destination);
     const unavailable = destination === null;
     const affordable = selected && (latest?.park.cash ?? 0) >= selected.price;
     buy.disabled = unavailable || !affordable;
@@ -561,6 +704,26 @@ export function openBuyAnimal(
       selected && latest && destination !== null
         ? exhibitPairingWarning(latest, selected, destination)
         : '';
+    if (selected && targetExhibit?.weakestBarrier) {
+      const check = exhibitBarrierIssueForSpecies(targetExhibit, selected.barrier);
+      barrierCallout.hidden = false;
+      if (check) {
+        barrierCallout.className = 'purchase-note purchase-warning';
+        setText(
+          barrierCallout,
+          `⚠ Weak edge: ${formatBarrierSpecs(check.barrier, check.barrier.condition < FULL_BARRIER_CONDITION)} at (${check.barrier.x}, ${check.barrier.y}) — ${selected.name} needs ${formatQualifyingBarriers(selected.barrier, 'or')} (you can still buy it, but it may escape!).`,
+        );
+      } else {
+        const wb = targetExhibit.weakestBarrier;
+        barrierCallout.className = 'purchase-note purchase-ok';
+        setText(
+          barrierCallout,
+          `✓ Escape-proof: ${targetExhibit.name} barriers (${formatBarrierSpecs(wb, wb.condition < FULL_BARRIER_CONDITION)}) can hold ${selected.name}.`,
+        );
+      }
+    } else {
+      barrierCallout.hidden = true;
+    }
     setText(
       note,
       refusal ||
@@ -584,7 +747,14 @@ export function openBuyAnimal(
       { label: 'Space', target: `${selected.habitat.tilesPerAnimal} tiles per animal` },
       { label: 'Cost', target: formatMoney(selected.price) },
       { label: 'Guest appeal', target: `${selected.popularity} / 100` },
-      { label: 'Recommended barrier strength', target: String(selected.barrier.strength) },
+      {
+        label: 'Recommended barrier strength',
+        target: `Str ≥ ${selected.barrier.strength} · Height ≥ ${selected.barrier.height} · ${selected.barrier.climbProof ? 'Climb-proof' : 'Any'}`,
+      },
+      {
+        label: 'Safe barriers',
+        target: `Needs: ${formatQualifyingBarriers(selected.barrier, 'or')}`,
+      },
       {
         label: 'Safe companions',
         target:
@@ -599,10 +769,6 @@ export function openBuyAnimal(
     renderRequirements(requirements, [
       { label: 'Diet', target: selected.diet },
       { label: 'Group size', target: selected.groupSize.join('–') },
-      {
-        label: 'Barrier',
-        target: `Height ≥ ${selected.barrier.height}${selected.barrier.climbProof ? ', climb-proof' : ''}`,
-      },
       ...habitatRequirements(selected.habitat).filter(({ label }) => label !== 'Space'),
     ]);
   };
@@ -667,13 +833,51 @@ export function openExhibit(
     id: `exhibit-${exhibitId}`,
     title: initial?.name ?? `Exhibit ${exhibitId}`,
     kind: 'zoo',
-    width: 372,
+    width: 384,
   });
   const pane = win.pane();
   const viewport = exhibitViewport(ctx, exhibitId);
   const summary = element('div');
   const barrierWarning = element('p', 'purchase-note purchase-warning');
   barrierWarning.setAttribute('role', 'status');
+  const repairFeedback = element('p', 'purchase-note purchase-warning');
+  repairFeedback.setAttribute('role', 'alert');
+  repairFeedback.hidden = true;
+  let latest: Snapshot | null = null;
+  let repairFeedbackSeq: number | undefined;
+  let repairRefusal = '';
+  const repairBarriers = actionButton('Repair barriers', () => {
+    repairRefusal = '';
+    repairFeedbackSeq = latest?.feedback.seq;
+    repairFeedback.hidden = true;
+    submit(ctx, { type: 'repairExhibitBarriers', exhibitId });
+  });
+  repairBarriers.classList.add('build-primary');
+  repairBarriers.hidden = true;
+  const donationTip = element(
+    'p',
+    'ui-help',
+    'Place a Donation Box + Info Sign beside a regular footpath along a see-through barrier to earn guest donations.',
+  );
+  donationTip.hidden = true;
+  const locateWeakestBarrier = actionButton('Locate weakest barrier', () => {
+    const wb = current?.weakestBarrier;
+    if (wb) ctx.actions.locate(wb.x, wb.y);
+  });
+  locateWeakestBarrier.hidden = true;
+  const placeDonationBox = actionButton('Place Donation Box', () => {
+    ctx.openWindow('zoo-viewing');
+    ctx.actions.setSceneryHeight(0);
+    ctx.actions.setSceneryItem(SceneryItem.DonationBox);
+    ctx.chooseTool('scenery');
+  });
+  const deleteExhibitBtn = actionButton('Delete exhibit', () => {
+    submit(ctx, { type: 'deleteExhibit', exhibitId });
+    ctx.windows.close(`exhibit-${exhibitId}`);
+  });
+  deleteExhibitBtn.hidden = true;
+  const quickActions = element('div', 'zoo-actions');
+  quickActions.append(repairBarriers, locateWeakestBarrier, placeDonationBox, deleteExhibitBtn);
   const animals = element('div', 'zoo-actions');
   const heading = element('h3', 'zoo-heading', 'Habitat (current / target)');
   const details = element('div');
@@ -704,7 +908,10 @@ export function openExhibit(
   pane.prepend(
     viewport.root,
     barrierWarning,
+    repairFeedback,
     summary,
+    donationTip,
+    quickActions,
     element('h3', 'zoo-heading', 'Animals'),
     animals,
     buy,
@@ -715,6 +922,24 @@ export function openExhibit(
   return {
     viewport,
     update(snapshot) {
+      latest = snapshot;
+      const feedback = snapshot?.feedback;
+      if (
+        feedback &&
+        repairFeedbackSeq !== undefined &&
+        feedback.seq !== repairFeedbackSeq &&
+        feedback.domain === FeedbackDomain.Zoo
+      ) {
+        repairFeedbackSeq = undefined;
+        repairRefusal =
+          feedback.code === ZooResult.Ok
+            ? ''
+            : feedback.code === ZooResult.InsufficientFunds
+              ? 'Insufficient park funds to repair all damaged barriers.'
+              : (feedback.detail ?? 'Could not repair exhibit barriers.');
+      }
+      repairFeedback.hidden = !repairRefusal;
+      setText(repairFeedback, repairRefusal);
       const data = zooView(snapshot);
       current = data?.exhibits.find(({ id }) => id === exhibitId);
       const title = current?.name ?? `Exhibit ${exhibitId}`;
@@ -735,21 +960,46 @@ export function openExhibit(
       }
       const warnings =
         current?.barrierRisks?.map(({ speciesId, issue }) => {
-          const name = species.get(speciesId)?.definition.name ?? 'Animal';
-          return `${name} escape risk. ${BARRIER_GUIDE[issue]}`;
+          const def = species.get(speciesId)?.definition;
+          const name = def?.name ?? 'Animal';
+          const weakEdge = current?.weakestBarrier;
+          const edgeHint = weakEdge
+            ? ` ⚠ Weak edge: ${barrierEdgeLabel(weakEdge)} at (${weakEdge.x}, ${weakEdge.y}).`
+            : '';
+          const upgrade = def ? ` Upgrade to ${formatQualifyingBarriers(def.barrier, 'or')}.` : '';
+          return `${name} escape risk.${edgeHint} ${BARRIER_GUIDE[issue]}${issue === 'worn' ? '' : upgrade}`;
         }) ?? [];
       if (current?.open)
         warnings.unshift(
-          'Enclosure open. Close gaps or replace damaged barriers to prevent escapes.',
+          'Enclosure open. Repair broken barriers or close gaps to prevent escapes.',
         );
       barrierWarning.hidden = warnings.length === 0;
       setText(barrierWarning, warnings.join(' '));
+      const damaged = current?.damagedBarrierCount ?? 0;
+      const repairCost = current?.repairCost ?? 0;
+      repairBarriers.hidden = !current || damaged === 0;
+      if (!repairBarriers.hidden) {
+        setText(repairBarriers, `Repair barriers (${formatMoney(repairCost)})`);
+        repairBarriers.disabled = (snapshot?.park.cash ?? 0) < repairCost;
+      }
+      locateWeakestBarrier.hidden = !current?.weakestBarrier;
+      donationTip.hidden = !current || (current.donations ?? 0) > 0;
+      placeDonationBox.hidden = !current;
+      const residentsCount = snapshot ? animalChoices(snapshot, exhibitId).length : 0;
+      const linkedEscapee = Object.values(data?.escapeExhibits ?? {}).includes(exhibitId);
+      deleteExhibitBtn.hidden = !current || !current.open || residentsCount > 0 || linkedEscapee;
       renderRequirements(
         summary,
         current
           ? [
               { label: 'Area', target: `${current.area} tiles` },
               ...(current.open ? [{ label: 'Status', target: 'Open enclosure' }] : []),
+              {
+                label: 'Weakest barrier',
+                target: current.weakestBarrier
+                  ? formatBarrierSpecs(current.weakestBarrier)
+                  : 'None',
+              },
               {
                 label: 'Suitability',
                 target:
@@ -823,7 +1073,7 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
     id: `animal-${animalId}`,
     title: 'Animal',
     kind: 'zoo',
-    width: 320,
+    width: 340,
   });
   const pane = win.pane();
   const name = element('h3', 'zoo-heading');
@@ -833,14 +1083,25 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
   const sell = actionButton('Sell animal', () => submit(ctx, { type: 'adoptOutAnimal', animalId }));
   const actions = element('div', 'zoo-actions');
   actions.append(sell);
-  pane.append(name, viewport.root, actions, info, ...meters.map(({ row }) => row));
   const recovery = element('p', 'purchase-note purchase-warning');
+  recovery.setAttribute('role', 'status');
   recovery.hidden = true;
-  const recapture = actionButton('Recapture', () =>
-    submit(ctx, { type: 'captureAnimal', animalId }),
-  );
+  let latest: Snapshot | null = null;
+  let feedbackSeq: number | undefined;
+  let refusal = '';
+  let currentHomeId: number | undefined;
+  const recapture = actionButton('Recapture', () => {
+    refusal = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'captureAnimal', animalId });
+  });
   recapture.hidden = true;
-  pane.append(recovery, recapture);
+  const openHomeExhibit = actionButton('Open exhibit', () => {
+    if (currentHomeId !== undefined) ctx.openWindow(`exhibit-${currentHomeId}`);
+  });
+  openHomeExhibit.hidden = true;
+  const recaptureRow = element('div', 'zoo-actions');
+  recaptureRow.append(recapture, openHomeExhibit);
   const fallback = element('details');
   const fallbackLabel = element('summary', undefined, 'Choose another exhibit');
   fallback.append(fallbackLabel);
@@ -848,19 +1109,64 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
   const destination = picker(fallback, 'Capture destination');
   const capture = actionButton('Capture animal', () => {
     const exhibitId = choiceId(destination);
-    if (exhibitId !== null) submit(ctx, { type: 'captureAnimal', animalId, exhibitId });
+    if (exhibitId === null) return;
+    refusal = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'captureAnimal', animalId, exhibitId });
   });
   capture.disabled = true;
   fallback.append(capture);
-  pane.append(fallback);
+  pane.append(
+    name,
+    viewport.root,
+    actions,
+    recovery,
+    recaptureRow,
+    fallback,
+    info,
+    ...meters.map(({ row }) => row),
+  );
   let showingHome = false;
   return {
     viewport,
     update(snapshot) {
+      latest = snapshot;
+      const feedback = snapshot?.feedback;
+      if (
+        feedback &&
+        feedbackSeq !== undefined &&
+        feedback.seq !== feedbackSeq &&
+        feedback.domain === FeedbackDomain.Zoo
+      ) {
+        feedbackSeq = undefined;
+        if (feedback.code === ZooResult.Ok) {
+          refusal = '';
+        } else {
+          switch (feedback.code) {
+            case AnimalResult.ExhibitUnavailable:
+            case AnimalResult.ExhibitFull:
+            case AnimalResult.IncompatibleSpecies:
+              refusal = feedback.detail ?? 'That exhibit cannot accept this animal.';
+              break;
+            case AnimalResult.NotEscaped:
+              refusal = 'This animal is already inside an exhibit.';
+              break;
+            default:
+              refusal = feedback.detail ?? 'Could not recapture this animal.';
+              break;
+          }
+        }
+      }
       const slot = snapshot ? animalSlot(snapshot, animalId) : -1;
       if (!snapshot || slot < 0) {
         setText(name, 'Animal unavailable');
-        actions.hidden = info.hidden = fallback.hidden = recovery.hidden = recapture.hidden = true;
+        actions.hidden =
+          info.hidden =
+          fallback.hidden =
+          recovery.hidden =
+          recapture.hidden =
+          openHomeExhibit.hidden =
+            true;
         for (const { row } of meters) row.hidden = true;
         return;
       }
@@ -907,17 +1213,32 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
       ]);
       const homeId = data?.escapeExhibits?.[animalId];
       const home = data?.exhibits.find(({ id }) => id === homeId);
+      currentHomeId = home?.id;
       const escaped = exhibitId === 0;
+      if (!escaped) refusal = '';
       recapture.hidden = !escaped || !home;
       recapture.disabled = !home || !!home.open || !!home.quarantined;
-      recovery.hidden = recapture.hidden || !recapture.disabled;
-      if (!recovery.hidden) {
-        setText(
-          recovery,
-          home?.open
+      openHomeExhibit.hidden = !escaped || !home || !home.open;
+      if (!openHomeExhibit.hidden && home) {
+        setText(openHomeExhibit, `Open ${home.name}`);
+      }
+      let advisory = '';
+      if (escaped && home && !home.open && !home.quarantined && species) {
+        const risk = exhibitBarrierIssueForSpecies(home, species.barrier);
+        if (risk) {
+          advisory = `Note: barriers at ${home.name} are ${issueAdjective(risk.issue)} for a ${species.name} (needs ${formatQualifyingBarriers(species.barrier, 'or')}) — it may escape again.`;
+        }
+      }
+      const blockingNote =
+        escaped && home && recapture.disabled
+          ? home.open
             ? `Repair the enclosure at ${home.name} before recapture.`
-            : 'End the exhibit quarantine before recapture.',
-        );
+            : 'End the exhibit quarantine before recapture.'
+          : '';
+      const message = refusal || blockingNote || advisory;
+      recovery.hidden = !escaped || !message;
+      if (!recovery.hidden) {
+        setText(recovery, message);
       }
       syncChoices(
         destination,

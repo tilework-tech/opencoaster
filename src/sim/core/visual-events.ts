@@ -3,16 +3,21 @@ import type { World } from './world';
 
 export const VISUAL_EVENT_CAPACITY = 48;
 export const VISUAL_EVENT_TICKS = Math.ceil(1.1 * TICK_RATE);
+export const PREDATION_EVENT_TICKS = Math.ceil(1.4 * TICK_RATE);
 
 export interface VisualEvent {
   id: number;
   tick: number;
-  kind: 'cash' | 'splash' | 'celebrate' | 'explosion';
+  kind: 'cash' | 'splash' | 'celebrate' | 'explosion' | 'predation';
   x: number;
   y: number;
   z: number;
-  /** Signed cents for cash. */
+  /** Signed cents for cash, species ID for predation. */
   value: number;
+}
+
+function eventTtl(kind: VisualEvent['kind']): number {
+  return kind === 'predation' ? PREDATION_EVENT_TICKS : VISUAL_EVENT_TICKS;
 }
 
 class EventRing {
@@ -57,12 +62,19 @@ export class VisualEvents {
   recent(tick: number): VisualEvent[] {
     if (this.sequence === this.published && tick < this.expires) return this.cache;
     const events: VisualEvent[] = [];
+    let earliestExpiry = Infinity;
     for (const ring of [this.cash, this.bursts])
       for (const event of ring.data)
-        if (event && tick - event.tick < VISUAL_EVENT_TICKS) events.push(event);
+        if (event) {
+          const expiry = event.tick + eventTtl(event.kind);
+          if (tick < expiry) {
+            events.push(event);
+            if (expiry < earliestExpiry) earliestExpiry = expiry;
+          }
+        }
     events.sort((a, b) => a.id - b.id);
     this.cache = events;
-    this.expires = events.length ? events[0]!.tick + VISUAL_EVENT_TICKS : Infinity;
+    this.expires = earliestExpiry;
     this.published = this.sequence;
     return events;
   }

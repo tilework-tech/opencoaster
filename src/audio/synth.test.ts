@@ -264,7 +264,7 @@ describe('multi-variation rider screams, cheers, track audio and mechanical SFX'
     expect(woodLow / (woodHigh + 1e-9)).toBeGreaterThan(steelLow / (steelHigh + 1e-9));
   });
 
-  it('synthesizes non-silent, bounded pop, brake, launch, splash, drown and explosion effects', () => {
+  it('synthesizes non-silent, bounded pop, brake, launch, splash, drown, explosion and predation effects', () => {
     const effects: readonly ParkEffect[] = [
       'pop',
       'brake',
@@ -272,6 +272,7 @@ describe('multi-variation rider screams, cheers, track audio and mechanical SFX'
       'splash',
       'drown',
       'explosion',
+      'predation',
     ];
     const buffers = effects.map((effect) => [effect, renderParkEffect(effect, RATE)] as const);
     for (const [effect, buf] of buffers) {

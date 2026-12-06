@@ -45,7 +45,12 @@ import { openRideSelect } from './windows/ride-select';
 import { openRideWindow } from './windows/ride-window';
 import { openStaffWindow } from './windows/staff-window';
 import { openWorkerWindow } from './windows/worker-window';
-import { HABITAT_FEATURES_WINDOW, SCENERY_WINDOW, openToolWindow } from './windows/tool-windows';
+import {
+  HABITAT_FEATURES_WINDOW,
+  SCENERY_WINDOW,
+  ZOO_VIEWING_WINDOW,
+  openToolWindow,
+} from './windows/tool-windows';
 import { openLandWindow } from './windows/land-window';
 import { openMazeWindow } from './windows/maze-window';
 import { openClearWindow, openWaterWindow } from './windows/area-windows';
@@ -113,6 +118,7 @@ const CONSTRUCTION_WINDOWS = [
   'water',
   'scenery',
   'habitat-features',
+  'zoo-viewing',
   'paths',
   'clear',
   'ride-select',
@@ -132,6 +138,7 @@ function isZooWindow(id: string): boolean {
   return (
     id === 'zoo' ||
     id === 'habitat-features' ||
+    id === 'zoo-viewing' ||
     /^(buy-animal(?:-\d+)?|exhibit-\d+|animal-\d+)$/.test(id)
   );
 }
@@ -683,6 +690,8 @@ export class GameUI {
         return openToolWindow(this.ctx, SCENERY_WINDOW);
       case 'habitat-features':
         return openToolWindow(this.ctx, HABITAT_FEATURES_WINDOW);
+      case 'zoo-viewing':
+        return openToolWindow(this.ctx, ZOO_VIEWING_WINDOW);
       case 'paths':
         return openPathWindow(this.ctx);
       case 'clear':

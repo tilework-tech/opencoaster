@@ -29,7 +29,8 @@ export enum EffectArt {
   ExplosionFire = BalloonPop + BALLOON_COLOR_COUNT * EFFECT_FRAMES,
   ExplosionSmoke = ExplosionFire + EFFECT_FRAMES,
   DrowningGuest = ExplosionSmoke + EFFECT_FRAMES,
-  Count = DrowningGuest + DROWNING_GUEST_TINTS * DROWNING_GUEST_FRAMES,
+  Predation = DrowningGuest + DROWNING_GUEST_TINTS * DROWNING_GUEST_FRAMES,
+  Count = Predation + EFFECT_FRAMES,
 }
 
 const FOAM = '#e9ffff';
@@ -265,6 +266,179 @@ function balloonPop(ctx: CanvasRenderingContext2D, colorIndex: number, at: numbe
   }
 }
 
+function predation(ctx: CanvasRenderingContext2D, at: number): void {
+  const cx = 32;
+  const cy = 34;
+  const fade = at > 0.72 ? Math.max(0, 1 - (at - 0.72) / 0.28) : 1;
+
+  // 1. Swirling cartoon dust / scuffle cloud puffs with bold comic-ink outlines
+  const puffCount = 8;
+  const swirl = at * Math.PI * 1.45;
+  const expand = Math.sin(Math.min(1, at * 1.25) * Math.PI * 0.5);
+  const puffColors = ['#f7ebd2', '#e8ca94', '#d4a668', '#f2dec0'];
+  for (let i = 0; i < puffCount; i++) {
+    const angle = (i * Math.PI * 2) / puffCount + swirl;
+    const orbit = (7 + (i % 3) * 3.2) * (0.45 + 0.75 * expand);
+    const px = cx + Math.cos(angle) * orbit;
+    const py = cy + Math.sin(angle) * orbit * 0.78 - at * 3;
+    const r = (8.8 - (i % 3) * 1.5) * (0.85 + 0.3 * Math.sin(at * Math.PI)) * (0.72 + 0.28 * fade);
+    ctx.save();
+    ctx.globalAlpha = fade * 0.94;
+    ctx.fillStyle = puffColors[i % puffColors.length]!;
+    ctx.strokeStyle = '#3b2010';
+    ctx.lineWidth = 2.1;
+    ellipse(ctx, px, py, r, r * 0.88);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Bold jagged comic-book impact burst (crimson -> fiery orange -> bright yellow core)
+  if (at < 0.78) {
+    const burst = Math.sin(Math.min(1, (at + 0.08) / 0.78) * Math.PI);
+    const outerR = 13 + burst * 12;
+    const drawStar = (
+      radius: number,
+      points: number,
+      rot: number,
+      fill: string,
+      stroke?: string,
+    ) => {
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const a = (i * Math.PI) / points + rot;
+        const r = i % 2 === 0 ? radius * (0.92 + ((i * 7) % 5) * 0.04) : radius * 0.44;
+        const x = cx + Math.cos(a) * r;
+        const y = cy - 2 + Math.sin(a) * r * 0.9;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+    };
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, burst * 1.4) * fade;
+    drawStar(outerR, 10, at * 1.2, '#d62828', '#2b1108');
+    drawStar(outerR * 0.72, 9, -at * 1.5 + 0.3, '#ff7b00');
+    drawStar(outerR * 0.46, 8, at * 2.1, '#ffe44d');
+    ctx.restore();
+  }
+
+  // 3. Snapping cartoon chomp jaws & teeth flash across early-mid frames
+  if (at < 0.62) {
+    const chompPhase = Math.sin((at / 0.62) * Math.PI);
+    const gap = Math.max(1.5, 11 * (1 - chompPhase * 0.82));
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (1 - at / 0.62) * 2.2);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2b1108';
+    ctx.lineWidth = 1.5;
+    // Upper row of 4 sharp cartoon teeth
+    for (let t = -1.5; t <= 1.5; t += 1) {
+      const tx = cx + t * 5.2;
+      const ty = cy - 2 - gap;
+      ctx.beginPath();
+      ctx.moveTo(tx - 2.4, ty - 2);
+      ctx.lineTo(tx + 2.4, ty - 2);
+      ctx.lineTo(tx, ty + 5.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Lower row of 3 sharp cartoon teeth
+    for (let t = -1; t <= 1; t += 1) {
+      const tx = cx + t * 5.6;
+      const ty = cy - 1 + gap;
+      ctx.beginPath();
+      ctx.moveTo(tx - 2.5, ty + 2);
+      ctx.lineTo(tx + 2.5, ty + 2);
+      ctx.lineTo(tx, ty - 4.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 4. Three sweeping claw-slash arcs
+  if (at < 0.56) {
+    const slashAlpha = Math.sin((at / 0.56) * Math.PI);
+    ctx.save();
+    ctx.globalAlpha = slashAlpha * 0.92;
+    ctx.strokeStyle = '#fff9d6';
+    ctx.lineCap = 'round';
+    for (let s = -1; s <= 1; s++) {
+      ctx.lineWidth = s === 0 ? 2.8 : 2.1;
+      const offset = s * 6.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 14 + offset * 0.4, cy - 14 + offset);
+      ctx.quadraticCurveTo(
+        cx + offset * 0.5,
+        cy - 4 + offset * 0.4,
+        cx + 15 + offset * 0.3,
+        cy + 9 + offset * 0.6,
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5. Flying cartoon exclamation marks & chaos swirls bursting outward
+  const marks: readonly [number, number, string][] = [
+    [-0.95, 1, '#ff3b30'],
+    [0.05, 1.15, '#ffe44d'],
+    [0.92, 0.95, '#ff3b30'],
+  ];
+  for (let i = 0; i < marks.length; i++) {
+    const [spreadX, liftScale, color] = marks[i]!;
+    const dist = 12 + at * 18;
+    const mx = cx + spreadX * dist;
+    const my = cy - 10 - at * 16 * liftScale + Math.abs(spreadX) * 4;
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(spreadX * 0.42);
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#2b1108';
+    ctx.lineWidth = 1.6;
+    // Exclamation bar
+    ctx.beginPath();
+    ctx.moveTo(-2.1, -6.5);
+    ctx.lineTo(2.1, -6.5);
+    ctx.lineTo(1.2, 1.2);
+    ctx.lineTo(-1.2, 1.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Exclamation dot
+    ellipse(ctx, 0, 4.2, 1.7, 1.7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Two orbiting motion-swirl dust lines around the outer rim
+  ctx.save();
+  ctx.globalAlpha = fade * 0.82;
+  ctx.strokeStyle = '#3b2010';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  for (let s = 0; s < 2; s++) {
+    const a = swirl + s * Math.PI + 0.4;
+    const r = 20 + at * 7;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, a, a + 0.95);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** Original procedural frames, baked once into the GPU fallback atlas or Canvas depth frames. */
 export function paintEffectCell(
   ctx: CanvasRenderingContext2D,
@@ -274,7 +448,10 @@ export function paintEffectCell(
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  if (frame >= EffectArt.DrowningGuest) {
+  if (frame >= EffectArt.Predation) {
+    const step = frame - EffectArt.Predation;
+    predation(ctx, step / (EFFECT_FRAMES - 1));
+  } else if (frame >= EffectArt.DrowningGuest) {
     const local = frame - EffectArt.DrowningGuest;
     const colorIndex = Math.floor(local / DROWNING_GUEST_FRAMES);
     const step = local % DROWNING_GUEST_FRAMES;
