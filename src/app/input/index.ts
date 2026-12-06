@@ -5,7 +5,9 @@ import type { ToolMode, GameUI } from '../../ui/game-ui';
 import {
   capDevicePixelRatio,
   rotateCameraAtCenter,
+  rotateCameraAtScreenPoint,
   zoomCameraAt,
+  zoomCameraSmoothAt,
 } from '../../input/camera-controls';
 import { PointerInput } from '../../input/pointer-input';
 import type { PointerSample } from '../../input/pointer-input';
@@ -137,6 +139,75 @@ function pointerSample(event: PointerEvent): PointerSample {
     y: event.clientY,
     pointerType: event.pointerType,
     shiftKey: event.shiftKey,
+  };
+}
+
+const TOUCH_POINTER_ID_OFFSET = 10_000;
+
+function touchSample(touch: Touch, shiftKey: boolean): PointerSample {
+  return {
+    pointerId: TOUCH_POINTER_ID_OFFSET + touch.identifier,
+    x: touch.clientX,
+    y: touch.clientY,
+    pointerType: 'touch',
+    shiftKey,
+  };
+}
+
+/**
+ * Fallback TouchEvent adapter for environments without `PointerEvent` support.
+ * Attached strictly to the game `<canvas>` so scrollable sheets and menus are never hijacked.
+ */
+export function attachTouchFallback(
+  canvas: EventTarget,
+  pointerInput: PointerInput,
+  onFirstTouchStart?: () => void,
+): () => void {
+  const onTouchStart = (raw: Event): void => {
+    const event = raw as TouchEvent;
+    if (event.touches.length >= 2) event.preventDefault();
+    for (let i = 0; i < event.changedTouches.length; i++) {
+      const touch = event.changedTouches.item(i);
+      if (!touch) continue;
+      if (event.touches.length === 1 && !pointerInput.isMultiTouch()) onFirstTouchStart?.();
+      pointerInput.pointerDown(touchSample(touch, event.shiftKey));
+    }
+  };
+  const onTouchMove = (raw: Event): void => {
+    const event = raw as TouchEvent;
+    if (event.touches.length >= 2 || pointerInput.isMultiTouch()) event.preventDefault();
+    for (let i = 0; i < event.changedTouches.length; i++) {
+      const touch = event.changedTouches.item(i);
+      if (!touch) continue;
+      pointerInput.pointerMove(touchSample(touch, event.shiftKey));
+    }
+  };
+  const onTouchEnd = (raw: Event): void => {
+    const event = raw as TouchEvent;
+    for (let i = 0; i < event.changedTouches.length; i++) {
+      const touch = event.changedTouches.item(i);
+      if (!touch) continue;
+      pointerInput.pointerUp(touchSample(touch, event.shiftKey));
+    }
+  };
+  const onTouchCancel = (raw: Event): void => {
+    const event = raw as TouchEvent;
+    for (let i = 0; i < event.changedTouches.length; i++) {
+      const touch = event.changedTouches.item(i);
+      if (!touch) continue;
+      pointerInput.pointerCancel(TOUCH_POINTER_ID_OFFSET + touch.identifier);
+    }
+  };
+
+  canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd);
+  canvas.addEventListener('touchcancel', onTouchCancel);
+  return () => {
+    canvas.removeEventListener('touchstart', onTouchStart);
+    canvas.removeEventListener('touchmove', onTouchMove);
+    canvas.removeEventListener('touchend', onTouchEnd);
+    canvas.removeEventListener('touchcancel', onTouchCancel);
   };
 }
 
@@ -315,11 +386,13 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     zoomStart() {
       pinchStartZoom = camera.zoom;
     },
-    zoom(scale, x, y) {
+    zoom(scale, x, y, scaleDelta) {
       if (pinchStartZoom === null) return;
       const [localX, localY] = localPosition(canvas, x, y);
       const rect = canvas.getBoundingClientRect();
-      zoomCameraAt(camera, pinchStartZoom * scale, localX, localY, {
+      const targetZoom =
+        scaleDelta !== undefined ? camera.zoom * scaleDelta : pinchStartZoom * scale;
+      zoomCameraSmoothAt(camera, targetZoom, localX, localY, {
         width: rect.width,
         height: rect.height,
       });
@@ -327,15 +400,34 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     zoomEnd() {
       pinchStartZoom = null;
     },
-    rotate(direction) {
+    rotate(direction, x, y) {
       const rect = canvas.getBoundingClientRect();
-      rotateCameraAtCenter(
-        camera,
-        sim.map,
-        direction,
-        { width: rect.width, height: rect.height },
-        sim.latest ?? undefined,
-      );
+      const view = { width: rect.width, height: rect.height };
+      if (x !== undefined && y !== undefined) {
+        const [localX, localY] = localPosition(canvas, x, y);
+        rotateCameraAtScreenPoint(
+          camera,
+          sim.map,
+          direction,
+          localX,
+          localY,
+          view,
+          sim.latest ?? undefined,
+        );
+      } else {
+        rotateCameraAtCenter(camera, sim.map, direction, view, sim.latest ?? undefined);
+      }
+      gameUi.syncRotation(camera.rotation);
+    },
+    multiTouchStart() {
+      lastPaintTile = null;
+      deps.setPlacementHover(null);
+      deps.setBuildHover(null, 0, 0, false);
+      deps.pathDrag.hoverEnd();
+      deps.land.leave();
+      deps.areaTools.clear.leave();
+      deps.areaTools.water.leave();
+      deps.areaBlueprint?.leave();
     },
     tap(x, y, shiftKey) {
       deps.handleCanvasClick(x, y, shiftKey);
@@ -397,6 +489,12 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       deps.areaTools.water.dragEnd();
       deps.land.dragEnd();
     },
+    landDragCancel() {
+      deps.areaTools.water.dragEnd();
+      deps.land.dragEnd();
+      deps.areaTools.water.leave();
+      deps.land.leave();
+    },
     paint(x, y, shiftKey) {
       const map = sim.map;
       if (!map) return;
@@ -413,13 +511,49 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     },
   });
 
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+  const onSingleTouchStart = (): void => {
     const tool = deps.selectedTool();
     if (tool !== 'select' && tool !== 'track') gameUi.collapseForPlacement();
     lastPaintTile = null;
+  };
+
+  // Prevent Safari's native page pinch-zoom / gesture rotation on the game canvas only;
+  // scrollable mobile sheets, scenario lists and floating windows stay untouched.
+  const preventCanvasGesture = (event: Event): void => {
+    event.preventDefault();
+  };
+  canvas.addEventListener('gesturestart', preventCanvasGesture, { passive: false });
+  canvas.addEventListener('gesturechange', preventCanvasGesture, { passive: false });
+  canvas.addEventListener('gestureend', preventCanvasGesture, { passive: false });
+
+  if (typeof window !== 'undefined' && 'PointerEvent' in window) {
+    canvas.addEventListener(
+      'touchstart',
+      (event) => {
+        if (event.touches.length >= 2) event.preventDefault();
+      },
+      { passive: false },
+    );
+    canvas.addEventListener(
+      'touchmove',
+      (event) => {
+        if (event.touches.length >= 2 || pointerInput.isMultiTouch()) event.preventDefault();
+      },
+      { passive: false },
+    );
+  } else {
+    attachTouchFallback(canvas, pointerInput, onSingleTouchStart);
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (!pointerInput.isMultiTouch()) onSingleTouchStart();
     pointerInput.pointerDown(pointerSample(event));
-    canvas.setPointerCapture(event.pointerId);
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic or already-released pointers may reject pointer capture.
+    }
   });
   /** Last mouse position over the canvas while no button is held; null once it leaves. */
   let hoverPointer: {
@@ -487,16 +621,23 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     hoverPointer = mouseHover
       ? { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, ctrlKey }
       : null;
-    updateHover(event.clientX, event.clientY, event.shiftKey, ctrlKey, mouseHover);
+    if (!pointerInput.isMultiTouch())
+      updateHover(event.clientX, event.clientY, event.shiftKey, ctrlKey, mouseHover);
     pointerInput.pointerMove(pointerSample(event));
   });
-  canvas.addEventListener('pointerup', (event) => {
+  const handlePointerUp = (event: PointerEvent): void => {
+    if (!pointerInput.hasPointer(event.pointerId)) return;
     pointerInput.pointerUp(pointerSample(event));
-  });
-  canvas.addEventListener('pointercancel', (event) => {
+  };
+  const handlePointerCancel = (event: PointerEvent): void => {
+    if (!pointerInput.hasPointer(event.pointerId)) return;
     pointerInput.pointerCancel(event.pointerId);
     deps.setPlacementHover(null);
-  });
+  };
+  canvas.addEventListener('pointerup', handlePointerUp);
+  canvas.addEventListener('pointercancel', handlePointerCancel);
+  window.addEventListener('pointerup', handlePointerUp);
+  window.addEventListener('pointercancel', handlePointerCancel);
   canvas.addEventListener('pointerleave', (event) => {
     hoverPointer = null;
     deps.clearObjectHover();
