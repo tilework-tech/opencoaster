@@ -230,6 +230,70 @@
   color: #4f493b;
 }
 
+#app .multiplayer-dialog .mp-park-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid;
+  border-color: var(--mp-btn-dark) var(--mp-rim-light) var(--mp-rim-light) var(--mp-btn-dark);
+  background: var(--mp-well);
+  color: #1c1914;
+  font:
+    600 12px/1.3 system-ui,
+    -apple-system,
+    sans-serif;
+  box-shadow: inset 1px 1px #0000001e;
+}
+
+#app .multiplayer-dialog .mp-park-select:focus {
+  outline: 2px solid #3b5268;
+  outline-offset: -2px;
+}
+
+#app .multiplayer-dialog .mp-park-summary {
+  padding: 5px 7px;
+  border: 1px solid #b3ac96;
+  background: #f2ecda;
+  color: #2f2a20;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+#app .multiplayer-dialog .mp-import-row {
+  display: flex;
+  justify-content: flex-start;
+}
+
+#app .multiplayer-dialog .mp-import-button,
+#app .multiplayer-dialog .mp-back-button {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+#app .multiplayer-dialog .mp-current-park-name {
+  font-size: 14px;
+  color: #1f2d3a;
+}
+
+#app .multiplayer-dialog .mp-active-park {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid;
+  border-color: var(--mp-btn-dark) var(--mp-rim-light) var(--mp-rim-light) var(--mp-btn-dark);
+  background: var(--mp-well);
+}
+
+#app .multiplayer-dialog .mp-active-park-name {
+  font-size: 12px;
+  color: #1c242c;
+  text-align: right;
+}
+
 #app .multiplayer-dialog .mp-telemetry {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -392,7 +456,8 @@
   #app .multiplayer-dialog .ui-button {
     min-height: 44px;
   }
-  #app .multiplayer-dialog .mp-room-input {
+  #app .multiplayer-dialog .mp-room-input,
+  #app .multiplayer-dialog .mp-park-select {
     height: 44px;
   }
 }

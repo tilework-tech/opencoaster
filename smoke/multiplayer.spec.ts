@@ -43,10 +43,9 @@ test('four players share paid construction and a returning player gets the lates
       .filter({ hasText: 'Starter Park' })
       .getByRole('button', { name: 'Start', exact: true })
       .click();
-    await toolbarTool(host, 'Game options');
-    await host.getByRole('button', { name: 'Multiplayer' }).click();
+    await toolbarTool(host, 'Multiplayer');
     const hostRoom = host.getByRole('dialog', { name: 'Multiplayer' });
-    await hostRoom.getByRole('button', { name: 'Host game' }).click();
+    await hostRoom.getByRole('button', { name: 'Host this park' }).click();
 
     const expandManual = async (dialog: ReturnType<Page['getByRole']>) => {
       const details = dialog.locator('details.mp-manual').filter({ visible: true });
@@ -143,11 +142,10 @@ test('four players share paid construction and a returning player gets the lates
     for (const page of pages) await expect.poll(() => hudCashCents(page)).toBe(before - 2_000);
 
     const returning = guests[2]!;
-    await toolbarTool(returning, 'Game options');
-    await returning.getByRole('button', { name: 'Multiplayer' }).click();
+    await toolbarTool(returning, 'Multiplayer');
     await returning.getByRole('button', { name: 'Leave room' }).click();
     await expect(returning.getByRole('button', { name: 'New game' })).toBeVisible();
-    await host.getByRole('button', { name: 'Multiplayer' }).click();
+    await toolbarTool(host, 'Multiplayer');
     await expect(hostRoom.getByRole('listitem').filter({ hasText: 'Connected' })).toHaveCount(3);
     await connect(returning);
     await expect.poll(() => hudCashCents(returning)).toBe(before - 2_000);

@@ -18,6 +18,10 @@ import { createSnapshot, writeSnapshot } from '../worker/snapshot';
 import { extractMapData } from '../worker/map-data';
 import type { MapMessage } from '../worker/protocol';
 import { prepareSandbox } from '../sim/scenario/sandbox';
+import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
+import { findScenario } from '../sim/scenario/catalog';
+import { ScenarioStatus } from '../sim/scenario/scenario';
+import { BarrierId } from '../sim/zoo/barriers';
 import { MAX_LITTER, MAX_STAFF, MAX_VEHICLES } from '../sim/core/constants';
 import { SimRunner } from '../worker/sim-runner';
 import type { FromWorker } from '../worker/protocol';
@@ -744,6 +748,348 @@ describe('worker-driven host sync and room-code signaling state machine', () => 
     expect(guestRoom.pendingOptimisticCount).toBe(0);
     expect(guestSimClient.map?.pathCount).toBe(1);
     expect(guestFeedbacks.some((f) => f.command === 'placePath' && f.code !== 0)).toBe(true);
+
+    hostRoom.leave();
+    guestRoom.leave();
+    nowSpy.mockRestore();
+  });
+
+  it('syncs scenario metadata, objective, restrictions, research, zoo state, and win transition to guest Replica', () => {
+    const emerald = findScenario('emerald-lakefront')!;
+    expect(emerald).toBeDefined();
+    const sim = new Simulation({
+      seed: emerald.seed,
+      width: emerald.mapWidth,
+      height: emerald.mapHeight,
+    });
+    prepareScenarioPark(sim.world, emerald);
+    // Add explicit scenario restrictions and a Zoo barrier to confirm full fidelity across Replica.
+    sim.world.scenario.restrictions = {
+      ...sim.world.scenario.restrictions,
+      forbidTreeRemoval: true,
+      forbidLandscaping: true,
+      maxConstructionHeight: 14,
+      forbidMarketing: true,
+      forbiddenRideTypeIds: [RideType.MerryGoRound],
+    };
+    sim.enqueue({
+      type: 'zoo',
+      action: { type: 'placeBarrier', x: 38, y: 38, edge: 0, barrierId: BarrierId.Glass },
+    });
+    sim.applyPendingCommands();
+
+    const snap = createSnapshot({
+      guests: 32,
+      staff: 16,
+      vehicles: 32,
+      litter: 32,
+      mapTiles: emerald.mapWidth * emerald.mapHeight,
+    });
+    let rev = 0;
+    const capture = () => {
+      writeSnapshot(sim.world, snap);
+      snap.revision = ++rev;
+      const map: MapMessage = {
+        type: 'map',
+        ...extractMapData(sim.world.map),
+        entranceX: sim.world.park.entranceX,
+        entranceY: sim.world.park.entranceY,
+      };
+      return captureView(map, snap, {
+        name: emerald.name,
+        scenarioId: emerald.id,
+        paused: false,
+        parkEpoch: 1,
+      });
+    };
+
+    const replica = new Replica();
+    const first = capture();
+    const applied1 = replica.apply(diffView(1, null, first));
+    expect(applied1).not.toBeNull();
+    expect(applied1?.status).toMatchObject({
+      name: 'Emerald Lakefront',
+      scenarioId: 'emerald-lakefront',
+      paused: false,
+    });
+    expect(applied1?.snapshot.scenario.objective).toEqual(emerald.objective);
+    expect(applied1?.snapshot.scenario.status).toBe(ScenarioStatus.Active);
+    expect(applied1?.snapshot.scenario.restrictions).toMatchObject({
+      forbidTreeRemoval: true,
+      forbidLandscaping: true,
+      maxConstructionHeight: 14,
+      forbidMarketing: true,
+      forbiddenRideTypeIds: [RideType.MerryGoRound],
+    });
+    expect(applied1?.snapshot.scenario.zooEnabled).toBe(true);
+    expect(applied1?.snapshot.zoo).toBeDefined();
+    expect(applied1?.snapshot.research.inventionCount).toBe(sim.world.research.inventions.length);
+    expect(applied1?.snapshot.research.inventionCount).toBeGreaterThanOrEqual(
+      emerald.inventions.length,
+    );
+    for (const id of emerald.availableItemIds) {
+      if (id < applied1!.snapshot.research.unlockedRides.length) {
+        expect(applied1!.snapshot.research.unlockedRides[id]).toBe(1);
+      }
+    }
+    expect(applied1?.snapshot.park.rides).toBeGreaterThan(0);
+
+    // Mutate scenario status in-place on the SAME pooled Snapshot object (simulating worker pool recycling)
+    // and verify captureView isolation ensures diffView still detects and syncs the Won transition!
+    sim.world.scenario.status = ScenarioStatus.Won;
+    const second = capture();
+    const update2 = diffView(2, first, second);
+    expect(update2.snapshot.scenario?.status).toBe(ScenarioStatus.Won);
+    const applied2 = replica.apply(update2);
+    expect(applied2?.snapshot.scenario.status).toBe(ScenarioStatus.Won);
+  });
+
+  it('forces a clean base=0 full baseline sync when host switches to a differently sized park and clears stale optimistic entries', async () => {
+    class LinkedChannel {
+      readyState: RTCDataChannelState = 'open';
+      binaryType: BinaryType = 'arraybuffer';
+      bufferedAmount = 0;
+      bufferedAmountLowThreshold = 0;
+      onopen: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      onbufferedamountlow: (() => void) | null = null;
+      peer: LinkedChannel | null = null;
+      outbox: unknown[] = [];
+      constructor(public readonly label: string) {}
+      send(data: unknown): void {
+        this.outbox.push(data);
+      }
+      deliverAll(): number {
+        const batch = this.outbox.splice(0);
+        for (const msg of batch) this.peer?.onmessage?.({ data: msg });
+        return batch.length;
+      }
+      close(): void {
+        this.readyState = 'closed';
+      }
+    }
+
+    class LinkedPC {
+      connectionState: RTCPeerConnectionState = 'connected';
+      sctp = { maxMessageSize: 16 * 1024 };
+      onconnectionstatechange: (() => void) | null = null;
+      ondatachannel: ((event: { channel: LinkedChannel }) => void) | null = null;
+      channel: LinkedChannel | null = null;
+      createDataChannel(label: string): LinkedChannel {
+        this.channel = new LinkedChannel(label);
+        return this.channel;
+      }
+      async setRemoteDescription(): Promise<void> {}
+      close(): void {
+        this.connectionState = 'closed';
+      }
+    }
+
+    const makeWorld = (width: number, height: number, seed: number) => {
+      const sim = new Simulation({ seed, width, height });
+      sim.world.map.fillFlat(4);
+      sim.world.map.ownership.fill(OWNED);
+      sim.world.map.waterLevel.fill(0);
+      sim.world.economy.cash = 250_000;
+      const snap = createSnapshot({
+        guests: 0,
+        staff: 0,
+        vehicles: 0,
+        litter: 0,
+        mapTiles: width * height,
+      });
+      return { sim, snap };
+    };
+
+    let active = makeWorld(16, 16, 10);
+    let currentGame = { name: 'Small Park', scenarioId: 'small', paused: false, parkEpoch: 1 };
+    let hostRev = 0;
+    let visualEpoch = 1;
+
+    const publishHost = () => {
+      writeSnapshot(active.sim.world, active.snap);
+      active.snap.revision = ++hostRev;
+      active.snap.visualEpoch = visualEpoch;
+      hostSimClient.map = {
+        type: 'map',
+        ...extractMapData(active.sim.world.map),
+        entranceX: 0,
+        entranceY: 0,
+      };
+      hostSimClient.latest = active.snap;
+      hostSimClient.onSnapshot?.(active.snap);
+    };
+
+    const hostSimClient = {
+      map: null as MapMessage | null,
+      latest: null as typeof active.snap | null,
+      isRemote: false,
+      remoteUpdateHz: 0,
+      onSnapshot: null as ((s: typeof active.snap) => void) | null,
+      setSharedPark: vi.fn(),
+      enterRemote: vi.fn(),
+      leaveRemote: vi.fn(),
+      receiveRemoteView: vi.fn(),
+      applyOptimisticView: vi.fn(),
+      receiveRemoteFeedback: vi.fn(),
+      receiveRemotePreview: vi.fn(),
+      commandFromPeer: vi.fn(),
+      previewFromPeer: vi.fn(),
+    } as unknown as SimClient;
+
+    let guestInputHandler:
+      ((msg: { type: 'command'; command: Parameters<Simulation['enqueue']>[0] }) => void) | null =
+      null;
+    const guestReplacedFlags: boolean[] = [];
+    const guestParkChanges: Array<{ name: string; scenarioId?: string }> = [];
+    const guestSimClient = {
+      map: null as MapMessage | null,
+      latest: null as typeof active.snap | null,
+      isRemote: false,
+      remoteUpdateHz: 0,
+      onSnapshot: null,
+      setSharedPark: vi.fn(),
+      enterRemote: (handler: typeof guestInputHandler) => {
+        guestInputHandler = handler;
+        (guestSimClient as unknown as { isRemote: boolean }).isRemote = true;
+      },
+      leaveRemote: vi.fn(),
+      receiveRemoteView: (s: typeof active.snap, m: MapMessage | null, _g: number, r?: boolean) => {
+        guestSimClient.latest = s;
+        if (m) guestSimClient.map = m;
+        guestReplacedFlags.push(Boolean(r));
+      },
+      applyOptimisticView: (s: typeof active.snap | null, m: MapMessage | null) => {
+        if (s) guestSimClient.latest = s;
+        if (m) guestSimClient.map = m;
+      },
+      receiveRemoteFeedback: vi.fn(),
+      receiveRemotePreview: vi.fn(),
+      commandFromPeer: vi.fn(),
+      previewFromPeer: vi.fn(),
+    } as unknown as SimClient;
+
+    const bus = new Map<string, (env: SignalEnvelope) => void>();
+    const createSignaling = (opts: SignalingOptions): RoomSignalingLike => {
+      bus.set(`${opts.room}:${opts.localId}`, opts.onEnvelope);
+      return {
+        status: () => ({ onlineRelays: 1, totalRelays: 1, localReady: true }),
+        send(to, payload) {
+          const env: SignalEnvelope = {
+            v: 1,
+            id: crypto.randomUUID(),
+            room: opts.room,
+            from: opts.localId,
+            to,
+            ts: Date.now(),
+            payload,
+          };
+          bus.get(`${opts.room}:${to}`)?.(env);
+          return env;
+        },
+        close() {
+          bus.delete(`${opts.room}:${opts.localId}`);
+        },
+      };
+    };
+
+    let hostPc!: LinkedPC;
+    let guestPc!: LinkedPC;
+    const hostRoom = new MultiplayerRoom({
+      sim: hostSimClient,
+      game: () => currentGame,
+      enter: () => undefined,
+      exit: () => undefined,
+      statusChanged: () => undefined,
+      setGuestPause: () => undefined,
+      notify: () => undefined,
+      createSignaling,
+      createConnection: () => {
+        hostPc = new LinkedPC();
+        return hostPc as unknown as RTCPeerConnection;
+      },
+      gatherSdp: async (_pc, type) =>
+        `v=0\r\na=candidate:1 1 udp 1 127.0.0.1 9999 typ host\r\n(${type})`,
+    });
+    const guestRoom = new MultiplayerRoom({
+      sim: guestSimClient,
+      game: () => null,
+      enter: () => undefined,
+      parkChanged: (name, scenarioId) => guestParkChanges.push({ name, scenarioId }),
+      exit: () => undefined,
+      statusChanged: () => undefined,
+      setGuestPause: () => undefined,
+      notify: () => undefined,
+      createSignaling,
+      createConnection: () => {
+        guestPc = new LinkedPC();
+        return guestPc as unknown as RTCPeerConnection;
+      },
+      gatherSdp: async (_pc, type) =>
+        `v=0\r\na=candidate:1 1 udp 1 127.0.0.1 8888 typ host\r\n(${type})`,
+    });
+
+    const nowSpy = vi.spyOn(performance, 'now');
+    let now = 5_000;
+    nowSpy.mockImplementation(() => now);
+
+    publishHost();
+    hostRoom.host();
+    const joinPromise = guestRoom.joinRoom(hostRoom.roomCode!);
+    await new Promise((r) => setTimeout(r, 10));
+    await joinPromise;
+
+    const hostCh = hostPc.channel!;
+    const guestCh = new LinkedChannel(hostCh.label);
+    hostCh.peer = guestCh;
+    guestCh.peer = hostCh;
+    guestPc.ondatachannel?.({ channel: guestCh });
+    hostCh.onopen?.();
+    guestCh.onopen?.();
+    await new Promise((r) => setTimeout(r, 20));
+    hostCh.deliverAll();
+    await new Promise((r) => setTimeout(r, 20));
+    guestCh.deliverAll();
+
+    expect(guestSimClient.map?.width).toBe(16);
+    expect(guestSimClient.map?.height).toBe(16);
+    expect(guestRoom.parkName).toBe('Small Park');
+
+    // Guest queues an unconfirmed optimistic path on the old 16x16 map before host switches parks.
+    guestInputHandler!({ type: 'command', command: { type: 'placePath', x: 8, y: 8 } });
+    expect(guestRoom.pendingOptimisticCount).toBe(1);
+
+    // Host switches to a DIFFERENTLY SIZED park (24x20 Emerald Lakefront-style scenario) WITHOUT leaving room!
+    now += 10;
+    active = makeWorld(24, 20, 99);
+    active.sim.world.economy.cash = 4_500_000;
+    visualEpoch++;
+    currentGame = {
+      name: 'Emerald Lakefront',
+      scenarioId: 'emerald-lakefront',
+      paused: false,
+      parkEpoch: 2,
+    };
+    hostSimClient.latest = null;
+    hostRoom.notifyParkChanged();
+    publishHost();
+    await new Promise((r) => setTimeout(r, 25));
+
+    // Deliver the full baseline update to Guest -> must cleanly swap maps with ZERO delta mismatch errors!
+    hostCh.deliverAll();
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(guestRoom.guestStatus).toBe('Connected');
+    expect(guestRoom.pendingOptimisticCount).toBe(0);
+    expect(guestSimClient.map?.width).toBe(24);
+    expect(guestSimClient.map?.height).toBe(20);
+    expect(guestSimClient.latest?.park.cash).toBe(4_500_000);
+    expect(guestRoom.parkName).toBe('Emerald Lakefront');
+    expect(guestParkChanges).toEqual([
+      { name: 'Emerald Lakefront', scenarioId: 'emerald-lakefront' },
+    ]);
+    expect(guestReplacedFlags.at(-1)).toBe(true);
 
     hostRoom.leave();
     guestRoom.leave();

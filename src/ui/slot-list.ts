@@ -5,6 +5,8 @@ import { button, element } from './dom';
 
 export interface SlotRowActions {
   load(slot: SaveSlotMeta): void;
+  /** Optional 1-click multiplayer host action for saved parks on the title screen. */
+  host?(slot: SaveSlotMeta): void;
   /** Omitted for read-only lists. */
   overwrite?(slot: SaveSlotMeta): void;
   remove?(slot: SaveSlotMeta): void;
@@ -30,6 +32,8 @@ export function slotRow(
   );
   const buttons = element('div', 'slot-actions');
   buttons.append(button('Load', () => actions.load(slot)));
+  if (actions.host)
+    buttons.append(button('Host Co-op', () => actions.host?.(slot), 'menu-button secondary'));
   if (actions.overwrite) buttons.append(button('Overwrite', () => actions.overwrite?.(slot)));
   if (actions.remove) buttons.append(button('Delete', () => actions.remove?.(slot)));
   row.append(info, buttons);

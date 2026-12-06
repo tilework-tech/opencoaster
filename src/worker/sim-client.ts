@@ -325,14 +325,26 @@ export class SimClient {
     this.clearAreaPreview();
   }
 
-  receiveRemoteView(snapshot: Snapshot, map: MapMessage | null, guests: number): void {
+  receiveRemoteView(
+    snapshot: Snapshot,
+    map: MapMessage | null,
+    guests: number,
+    parkReplaced = false,
+  ): void {
     if (!this.remoteInput) return;
+    if (parkReplaced) {
+      this.resetPresentationEvents();
+      this.resetPreviews();
+      this.interpolator.reset();
+      this.rideCreation = null;
+      this.remoteFeedback = createFeedback();
+    }
     const now = performance.now();
     this.remoteUpdateTimes.push(now);
     while (this.remoteUpdateTimes.length > 48 && now - this.remoteUpdateTimes[0]! > 1_500) {
       this.remoteUpdateTimes.shift();
     }
-    const first = this.map === null;
+    const first = this.map === null || parkReplaced;
     const retainedAudio = this.retainAudioEvents(snapshot);
     const out = this.interpolator.push(
       retainedAudio === snapshot.audioEvents

@@ -118,6 +118,15 @@ export class Toolbar {
     this.buttons.get(id)?.setAttribute('aria-pressed', String(pressed));
   }
 
+  /** Shows or clears a live status indicator badge on a toolbar button (e.g. Multiplayer live dot). */
+  setBadge(id: string, state: 'idle' | 'live' | 'warn', tooltip?: string): void {
+    const b = this.buttons.get(id);
+    if (!b) return;
+    if (state === 'idle') delete b.dataset.badge;
+    else b.dataset.badge = state;
+    if (tooltip) this.hints.setText(b, tooltip);
+  }
+
   setRotation(rotation: number): void {
     const direction = ((rotation % 4) + 4) % 4;
     const names = ['up', 'right', 'down', 'left'];

@@ -9,6 +9,7 @@ export interface SaveMenuActions {
   remove(slot: SaveSlotMeta): Promise<void>;
   exportFile(): Promise<void>;
   importFile(file: File): Promise<void>;
+  openMultiplayer?(): void;
   backToTitle(): void;
 }
 
@@ -104,6 +105,14 @@ export class SaveMenu {
     );
     const files = element('div', 'save-files');
     files.append(
+      ...(this.actions.openMultiplayer
+        ? [
+            button('Multiplayer / Invite friends', () => {
+              this.close();
+              this.actions.openMultiplayer?.();
+            }),
+          ]
+        : []),
       button(
         'Export save file',
         () => void this.run(() => this.actions.exportFile(), 'Save file downloaded.'),

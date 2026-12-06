@@ -51,6 +51,7 @@ test('every toolbar button and window tab has an accessible name and a tooltip',
         'zoom-in',
         'rotate-clockwise',
         'rotate-anticlockwise',
+        'multiplayer',
         'save-load',
       ].includes(action)
     )

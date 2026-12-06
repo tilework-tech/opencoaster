@@ -357,6 +357,7 @@ export async function bootstrap(): Promise<void> {
       else saveLoad.openSaveMenu();
     },
     openMultiplayer: () => multiplayer.open(),
+    parkName: () => saveLoad.current()?.scenarioName ?? null,
     canControlTime: () => !sim.isRemote,
     hireStaff(kind) {
       sim.command({ type: 'hireStaff', kind });
@@ -439,6 +440,18 @@ export async function bootstrap(): Promise<void> {
       saveLoad.goToTitle();
     },
   };
+  const guestOutcomeActions = {
+    isMultiplayerGuest: true,
+    keepPlaying() {
+      outcomeDialog.hide();
+    },
+    backToTitle() {
+      outcomeDialog.hide();
+      room.leave();
+    },
+  };
+
+  let hostParkEpoch = 0;
 
   const titleScreen = new TitleScreen(
     root,
@@ -448,6 +461,15 @@ export async function bootstrap(): Promise<void> {
       newGame: (def) => saveLoad.startNewGame(def),
       sandbox: () => saveLoad.startSandbox(),
       multiplayer: () => multiplayer.open(),
+      hostScenario: (def) => {
+        saveLoad.startNewGame(def);
+        multiplayer.openAndHost();
+      },
+      hostSlot: (slot) => {
+        void saveLoad.loadSlotFromTitle(slot).then(() => {
+          if (saveLoad.current()) multiplayer.openAndHost();
+        });
+      },
       loadSlot: (slot) => void saveLoad.loadSlotFromTitle(slot),
       importFile: (file) => void saveLoad.importFromTitle(file),
     },
@@ -460,6 +482,7 @@ export async function bootstrap(): Promise<void> {
     remove: (slot) => saveLoad.removeSave(slot),
     exportFile: () => saveLoad.exportSave(),
     importFile: (file) => saveLoad.importSave(file),
+    openMultiplayer: () => multiplayer.open(),
     backToTitle: () => saveLoad.goToTitle(),
   });
 
@@ -477,9 +500,18 @@ export async function bootstrap(): Promise<void> {
     saveMenu,
     outcomeDialog,
     syncPause: () => syncPause(),
-    beforeReplacingGame: () => {
+    beforeReplacingGame: (reason) => {
       coasterPov.close();
-      if (room.role !== 'idle') room.leave();
+      if (reason === 'title') {
+        if (room.role !== 'idle') room.leave();
+      } else if (room.role === 'guest') {
+        room.leave();
+      } else if (room.role === 'host') {
+        hostParkEpoch++;
+      }
+    },
+    afterReplacingGame: () => {
+      if (room.role === 'host') room.notifyParkChanged();
     },
   });
 
@@ -487,12 +519,24 @@ export async function bootstrap(): Promise<void> {
     sim,
     game: () => {
       const game = saveLoad.current();
-      return game ? { name: game.scenarioName, paused: lastSentPause ?? userPaused } : null;
+      return game
+        ? {
+            name: game.scenarioName,
+            scenarioId: game.scenarioId,
+            paused: lastSentPause ?? userPaused,
+            parkEpoch: hostParkEpoch,
+          }
+        : null;
     },
-    enter: (name) => {
+    enter: (name, scenarioId) => {
       keys.clear();
       gameUi.syncPaused(false);
-      saveLoad.begin({ scenarioId: 'multiplayer', scenarioName: name }, true);
+      saveLoad.begin({ scenarioId: scenarioId ?? 'multiplayer', scenarioName: name }, true);
+    },
+    parkChanged: (name, scenarioId) => {
+      keys.clear();
+      outcomeDialog.hide();
+      saveLoad.begin({ scenarioId: scenarioId ?? 'multiplayer', scenarioName: name }, true);
     },
     exit: () => {
       multiplayer.close();
@@ -505,6 +549,18 @@ export async function bootstrap(): Promise<void> {
     statusChanged: () => {
       syncPause();
       if (room.role === 'host') sim.setSnapshotInterval(Math.min(requestedSnapshotMs || 16, 33));
+      const connected = room.players.filter((p) => p.status === 'Connected').length;
+      if (room.role === 'host') {
+        gameUi.syncMultiplayer('live', `Multiplayer · Hosting (${connected}/4)`);
+      } else if (room.role === 'guest') {
+        if (room.guestStatus === 'Connected') {
+          gameUi.syncMultiplayer('live', `Multiplayer · Connected (${connected}/4)`);
+        } else {
+          gameUi.syncMultiplayer('warn', `Multiplayer · ${room.guestStatus ?? 'Connecting'}`);
+        }
+      } else {
+        gameUi.syncMultiplayer('idle', 'Multiplayer');
+      }
       multiplayer.refresh();
     },
     setGuestPause: (paused) => {
@@ -517,8 +573,32 @@ export async function bootstrap(): Promise<void> {
       if (!multiplayer.visible) gameUi.setToolStatus(message);
     },
   });
-  const multiplayer = new MultiplayerModal(root, room, () => {
-    if (!saveLoad.current()) saveLoad.startSandbox();
+  const multiplayer = new MultiplayerModal(root, room, {
+    scenarios: SCENARIOS,
+    listSaves: () => slots.list(),
+    currentPark: () => {
+      const current = saveLoad.current();
+      return current ? { name: current.scenarioName, scenarioId: current.scenarioId } : null;
+    },
+    startHostPark: async (target) => {
+      if (target.kind === 'current') {
+        if (!saveLoad.current()) saveLoad.startSandbox();
+        return;
+      }
+      if (target.kind === 'sandbox') {
+        saveLoad.startSandbox();
+        return;
+      }
+      if (target.kind === 'scenario') {
+        saveLoad.startNewGame(target.scenario);
+        return;
+      }
+      if (target.kind === 'save') {
+        await saveLoad.loadSave(target.slot);
+        return;
+      }
+      await saveLoad.importSave(target.file);
+    },
   });
   if (import.meta.env.DEV) (window as unknown as { __room?: MultiplayerRoom }).__room = room;
 
@@ -760,8 +840,8 @@ export async function bootstrap(): Promise<void> {
     if (import.meta.env.DEV)
       (window as unknown as { __snapshot?: typeof latest }).__snapshot = latest;
     const session = saveLoad.current();
-    if (session && latest && !sim.isRemote) {
-      if (latest.scenario.status === ScenarioStatus.Won && !session.winRecorded) {
+    if (session && latest) {
+      if (!sim.isRemote && latest.scenario.status === ScenarioStatus.Won && !session.winRecorded) {
         session.winRecorded = true;
         saveLoad.recordScenarioWin(session.scenarioId);
       }
@@ -770,7 +850,11 @@ export async function bootstrap(): Promise<void> {
       } else if (!session.outcomeShown) {
         session.outcomeShown = true;
         if (!session.resumed) {
-          outcomeDialog.show(latest.scenario.status, session.scenarioName, outcomeActions);
+          outcomeDialog.show(
+            latest.scenario.status,
+            session.scenarioName,
+            sim.isRemote ? guestOutcomeActions : outcomeActions,
+          );
         }
       }
     }

@@ -42,10 +42,9 @@ test('auto-joins via ?join=CODE across separate browser contexts, shares constru
       .filter({ hasText: 'Starter Park' })
       .getByRole('button', { name: 'Start', exact: true })
       .click();
-    await toolbarTool(host, 'Game options');
-    await host.getByRole('button', { name: 'Multiplayer' }).click();
+    await toolbarTool(host, 'Multiplayer');
     const hostDialog = host.getByRole('dialog', { name: 'Multiplayer' });
-    await hostDialog.getByRole('button', { name: 'Host game' }).click();
+    await hostDialog.getByRole('button', { name: 'Host this park' }).click();
 
     const codeLocator = hostDialog.locator('.mp-room-code');
     await expect(codeLocator).toHaveText(/^[A-HJ-NP-Z2-9]{6}$/);

@@ -20,12 +20,14 @@ const CROWD_SAMPLE = 128;
 const LITTER_SAMPLE = 256;
 const VEHICLE_SAMPLE = 512;
 
-interface ParkStatus {
+export interface ParkStatus {
   name: string;
   paused: boolean;
+  scenarioId?: string;
+  parkEpoch?: number;
 }
 
-interface View {
+export interface View {
   map: MapMessage;
   snapshot: Snapshot;
   guestCount: number;
@@ -62,6 +64,8 @@ type MapDelta = Pick<
 export interface ViewUpdate {
   revision: number;
   base: number;
+  /** True when the host loaded a different park/scenario, requiring a clean guest reset. */
+  parkReplaced?: boolean;
   map?: MapMessage;
   mapDelta?: MapDelta;
   snapshot: Partial<Snapshot>;
@@ -133,15 +137,46 @@ export function captureView(map: MapMessage, source: Snapshot, status: ParkStatu
     rideInfo: source.rideInfo.slice(0, source.rides.count * RIDE_INFO_STRIDE),
     buildable: source.buildable.slice(0, map.width * map.height),
     grounds: source.grounds.slice(0, map.width * map.height),
+    weather: { ...source.weather },
+    park: { ...source.park },
+    scenario: {
+      ...source.scenario,
+      objective: source.scenario.objective ? { ...source.scenario.objective } : null,
+      restrictions: {
+        ...source.scenario.restrictions,
+        ...(source.scenario.restrictions.forbiddenRideTypeIds
+          ? { forbiddenRideTypeIds: source.scenario.restrictions.forbiddenRideTypeIds.slice() }
+          : {}),
+      },
+    },
+    economy: {
+      ...source.economy,
+      activeCampaigns: source.economy.activeCampaigns.map((c) => ({ ...c })),
+      thisMonth: source.economy.thisMonth.slice(),
+      lastMonth: source.economy.lastMonth.slice(),
+      pastMonths: source.economy.pastMonths.map((month) => month.slice()),
+      pastParkMetrics: source.economy.pastParkMetrics.map((metric) =>
+        metric ? { ...metric } : null,
+      ),
+      ratingFactors: source.economy.ratingFactors.slice(),
+    },
     research: {
       ...source.research,
       unlockedRides: source.research.unlockedRides.slice(),
       lockedSceneryThemes: source.research.lockedSceneryThemes.slice(),
     },
+    ...(source.zoo
+      ? {
+          zoo: {
+            ...source.zoo,
+            exhibitOf: source.zoo.exhibitOf.slice(),
+          },
+        }
+      : {}),
     audioEvents: source.audioEvents.filter((event) => event.type !== 'register'),
     feedback: createFeedback(),
   };
-  return { map, snapshot, guestCount: source.guests.count, status };
+  return { map, snapshot, guestCount: source.guests.count, status: { ...status } };
 }
 
 function patrolEnd(snapshot: Snapshot, staff: number): number {
@@ -314,36 +349,50 @@ function checkMap(map: MapMessage): void {
   }
 }
 
+export function isParkReplaced(previous: View, current: View): boolean {
+  return (
+    previous.map.width !== current.map.width ||
+    previous.map.height !== current.map.height ||
+    (previous.snapshot.visualEpoch ?? 0) !== (current.snapshot.visualEpoch ?? 0) ||
+    previous.status.name !== current.status.name ||
+    (previous.status.scenarioId ?? '') !== (current.status.scenarioId ?? '') ||
+    (previous.status.parkEpoch ?? 0) !== (current.status.parkEpoch ?? 0)
+  );
+}
+
 export function diffView(
   revision: number,
   previous: View | null,
   current: View,
   ackedRequestId?: number,
+  forceParkReplaced = false,
 ): ViewUpdate {
   const { map, guestCount, status } = current;
+  const replaced = forceParkReplaced || (previous !== null && isParkReplaced(previous, current));
+  const effectivePrevious = replaced ? null : previous;
   const snapshot: Partial<Snapshot> = {};
   for (const key of Object.keys(current.snapshot) as Array<keyof Snapshot>) {
     const value = current.snapshot[key];
     const same =
-      previous &&
+      effectivePrevious &&
       (key === 'zoo'
-        ? unchangedZoo(previous.snapshot.zoo, current.snapshot.zoo)
-        : unchanged(previous.snapshot[key], value));
+        ? unchangedZoo(effectivePrevious.snapshot.zoo, current.snapshot.zoo)
+        : unchanged(effectivePrevious.snapshot[key], value));
     if (!same) {
       Object.assign(snapshot, { [key]: value });
     }
   }
   const update: ViewUpdate = {
     revision,
-    base: previous ? revision - 1 : 0,
+    base: effectivePrevious ? revision - 1 : 0,
+    ...(replaced ? { parkReplaced: true } : {}),
     snapshot,
     guestCount,
     status,
-    ...(ackedRequestId !== undefined && ackedRequestId > 0 ? { ackedRequestId } : {}),
+    ...(!replaced && ackedRequestId !== undefined && ackedRequestId > 0 ? { ackedRequestId } : {}),
   };
-  if (!previous || map.width !== previous.map.width || map.height !== previous.map.height)
-    update.map = map;
-  else if (map !== previous.map) update.mapDelta = diffMap(previous.map, map);
+  if (!effectivePrevious) update.map = map;
+  else if (map !== effectivePrevious.map) update.mapDelta = diffMap(effectivePrevious.map, map);
   return update;
 }
 
@@ -380,6 +429,16 @@ export class Replica {
       update.map ?? (this.map && update.mapDelta ? applyMap(this.map, update.mapDelta) : null);
     if (update.base === 0 && !update.map) return null;
     if (map) checkMap(map);
+    const replaced =
+      Boolean(update.parkReplaced) ||
+      (update.base === 0 &&
+        this.map !== null &&
+        update.map !== undefined &&
+        (this.map.width !== update.map.width || this.map.height !== update.map.height));
+    if (replaced) {
+      this.optimistic = [];
+      this.hadOptimisticMap = false;
+    }
     this.map = map ?? this.map;
     this.snapshot = { ...(update.base ? this.snapshot : null), ...update.snapshot } as Snapshot;
     this.revision = update.revision;
@@ -398,6 +457,7 @@ export class Replica {
         snapshot: projected.snapshot,
         guestCount: update.guestCount,
         status: update.status,
+        parkReplaced: replaced,
       };
     }
 
@@ -408,6 +468,7 @@ export class Replica {
       snapshot: this.snapshot,
       guestCount: update.guestCount,
       status: update.status,
+      parkReplaced: replaced,
     };
   }
 

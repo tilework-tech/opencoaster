@@ -24,8 +24,8 @@ import {
 } from './signaling';
 import type { SignalEnvelope, SignalingOptions, SignalingStatus } from './signaling';
 import { isOptimisticCommand } from './optimistic';
-import { captureView, diffView, Replica } from './view';
-import type { ViewUpdate } from './view';
+import { captureView, diffView, isParkReplaced, Replica } from './view';
+import type { ParkStatus, ViewUpdate } from './view';
 
 const PEER_SLOTS = [2, 3, 4] as const;
 const FALLBACK_PULSE_MS = 100;
@@ -82,6 +82,7 @@ interface HostPeer extends Link {
   viewMs: number;
   encoding: boolean;
   baseline: boolean;
+  parkReplaced: boolean;
   queue: Batch[];
   budget: number;
   refilled: number;
@@ -111,8 +112,9 @@ export interface RoomSignalingLike {
 
 export interface RoomOptions {
   sim: SimClient;
-  game: () => { name: string; paused: boolean } | null;
-  enter: (name: string) => void;
+  game: () => ParkStatus | null;
+  enter: (name: string, scenarioId?: string) => void;
+  parkChanged?: (name: string, scenarioId?: string) => void;
   exit: () => void;
   statusChanged: () => void;
   setGuestPause: (paused: boolean) => void;
@@ -161,6 +163,7 @@ export class MultiplayerRoom {
   private requestId = 0;
   private mode: 'idle' | 'host' | 'guest' = 'idle';
   private roomCodeValue: string | null = null;
+  private remoteParkName: string | null = null;
   private signaling: RoomSignalingLike | null = null;
   private signalingState: SignalingStatus | null = null;
   private guestHelloTimer: ReturnType<typeof setInterval> | undefined;
@@ -181,6 +184,12 @@ export class MultiplayerRoom {
 
   get roomCode(): string | null {
     return this.roomCodeValue;
+  }
+
+  get parkName(): string | null {
+    if (this.mode === 'host') return this.options.game()?.name ?? null;
+    if (this.mode === 'guest') return this.remoteParkName;
+    return null;
   }
 
   get joinLink(): string | null {
@@ -276,6 +285,24 @@ export class MultiplayerRoom {
   onHostSnapshot(): void {
     if (this.mode !== 'host' || this.peers.size === 0) return;
     this.syncHostPeers(performance.now());
+  }
+
+  /**
+   * Forces a clean full baseline sync (`base = 0`, full map + snapshot) to all connected peers
+   * when the host loads a saved park or switches to another scenario without closing the room.
+   */
+  notifyParkChanged(): void {
+    if (this.mode !== 'host') return;
+    const now = performance.now();
+    for (const peer of this.peers.values()) {
+      peer.baseline = true;
+      peer.parkReplaced = true;
+      peer.pendingAcks.length = 0;
+      peer.urgentFlush = true;
+      peer.queue = peer.queue.filter((batch) => batch.index > 0);
+    }
+    this.options.statusChanged();
+    this.syncHostPeers(now);
   }
 
   /** Manual SDP fallback: generates a one-time base64 invite code for offline/restricted networks. */
@@ -422,6 +449,7 @@ export class MultiplayerRoom {
     this.guest = null;
     this.mode = 'idle';
     this.roomCodeValue = null;
+    this.remoteParkName = null;
     this.roster = [];
     this.hostSendTimes.length = 0;
     clearInterval(this.timer);
@@ -493,6 +521,7 @@ export class MultiplayerRoom {
       viewMs: BASE_VIEW_MS,
       encoding: false,
       baseline: true,
+      parkReplaced: false,
       queue: [],
       budget: BURST,
       refilled: now,
@@ -926,6 +955,8 @@ export class MultiplayerRoom {
       send(guest, { type: 'resync' });
       return;
     }
+    this.remoteParkName = view.status.name;
+    let replaced = false;
     if (!guest.receivedBaseline) {
       guest.receivedBaseline = true;
       // Close guest signaling transports once the direct WebRTC DataChannel has synced.
@@ -959,11 +990,17 @@ export class MultiplayerRoom {
           }
         }
       });
-      this.options.enter(view.status.name);
+      this.options.enter(view.status.name, view.status.scenarioId);
       send(guest, { type: 'ready', t: Math.round(performance.now()) });
       this.setStatus(guest, 'Connected');
+    } else if (view.parkReplaced) {
+      replaced = true;
+      guest.pending.clear();
+      this.options.parkChanged?.(view.status.name, view.status.scenarioId);
+      this.options.notify(`Host switched park to ${view.status.name}.`);
+      this.options.statusChanged();
     }
-    this.options.sim.receiveRemoteView(view.snapshot, view.map, view.guestCount);
+    this.options.sim.receiveRemoteView(view.snapshot, view.map, view.guestCount, replaced);
     this.options.setGuestPause(view.status.paused);
   }
 
@@ -1061,6 +1098,22 @@ export class MultiplayerRoom {
         }
         if (promoted) peer.urgentFlush = true;
       }
+      if (game && map && latest && peer.previous) {
+        const switched =
+          peer.previous.map.width !== map.width ||
+          peer.previous.map.height !== map.height ||
+          (peer.previous.snapshot.visualEpoch ?? 0) !== (latest.visualEpoch ?? 0) ||
+          peer.previous.status.name !== game.name ||
+          (peer.previous.status.scenarioId ?? '') !== (game.scenarioId ?? '') ||
+          (peer.previous.status.parkEpoch ?? 0) !== (game.parkEpoch ?? 0);
+        if (switched) {
+          peer.baseline = true;
+          peer.parkReplaced = true;
+          peer.pendingAcks.length = 0;
+          peer.urgentFlush = true;
+          peer.queue = peer.queue.filter((batch) => batch.index > 0);
+        }
+      }
       const canUrgentFlush =
         peer.urgentFlush &&
         channel.bufferedAmount < BACKPRESSURE_WATER &&
@@ -1079,10 +1132,17 @@ export class MultiplayerRoom {
         peer.ackedRequestId <= peer.lastSentAckedRequestId &&
         peer.previous?.map === map &&
         peer.previous.snapshot.revision === latest.revision &&
-        peer.previous.status.paused === game.paused
+        peer.previous.status.paused === game.paused &&
+        peer.previous.status.name === game.name &&
+        (peer.previous.status.scenarioId ?? '') === (game.scenarioId ?? '') &&
+        (peer.previous.status.parkEpoch ?? 0) === (game.parkEpoch ?? 0)
       )
         continue;
       shared ??= captureView(map, latest, game);
+      if (peer.previous && isParkReplaced(peer.previous, shared)) {
+        peer.baseline = true;
+        peer.parkReplaced = true;
+      }
       this.queueView(peer, channel, shared, now);
     }
   }
@@ -1119,11 +1179,13 @@ export class MultiplayerRoom {
     }
     peer.nextView = now + peer.viewMs;
     const previous = peer.baseline ? null : peer.previous;
+    const parkReplaced = peer.parkReplaced;
     peer.baseline = false;
-    const ackedRequestId = peer.ackedRequestId;
-    peer.lastSentAckedRequestId = ackedRequestId;
+    peer.parkReplaced = false;
+    const ackedRequestId = parkReplaced ? 0 : peer.ackedRequestId;
+    peer.lastSentAckedRequestId = peer.ackedRequestId;
     peer.urgentFlush = false;
-    const update = diffView(++peer.revision, previous, view, ackedRequestId);
+    const update = diffView(++peer.revision, previous, view, ackedRequestId, parkReplaced);
     this.hostSendTimes.push(now);
     while (this.hostSendTimes.length > 48 && now - this.hostSendTimes[0]! > 1_500) {
       this.hostSendTimes.shift();
