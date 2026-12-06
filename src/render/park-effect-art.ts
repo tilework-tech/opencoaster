@@ -30,7 +30,12 @@ export enum EffectArt {
   ExplosionSmoke = ExplosionFire + EFFECT_FRAMES,
   DrowningGuest = ExplosionSmoke + EFFECT_FRAMES,
   Predation = DrowningGuest + DROWNING_GUEST_TINTS * DROWNING_GUEST_FRAMES,
-  Count = Predation + EFFECT_FRAMES,
+  ButterflyGold = Predation + EFFECT_FRAMES,
+  ButterflyBlue = ButterflyGold + EFFECT_FRAMES,
+  SoaringBird = ButterflyBlue + EFFECT_FRAMES,
+  SoaringBirdMirror = SoaringBird + EFFECT_FRAMES,
+  WaterGlint = SoaringBirdMirror + EFFECT_FRAMES,
+  Count = WaterGlint + EFFECT_FRAMES,
 }
 
 const FOAM = '#e9ffff';
@@ -439,6 +444,174 @@ function predation(ctx: CanvasRenderingContext2D, at: number): void {
   ctx.restore();
 }
 
+function butterfly(ctx: CanvasRenderingContext2D, variant: 0 | 1, at: number): void {
+  const cx = 32;
+  const cy = 34;
+  const flap = Math.sin(at * Math.PI * 2);
+  const spread = 0.32 + 0.68 * Math.abs(flap);
+  const lift = -flap * 11;
+  const main = variant === 0 ? '#ffb52e' : '#56c4ff';
+  const hi = variant === 0 ? '#fff090' : '#d6f7ff';
+  const rim = variant === 0 ? '#2b1b22' : '#1b223a';
+  const dot = variant === 0 ? '#fff8d6' : '#ffe878';
+
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Forewing
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.quadraticCurveTo(side * 15 * spread, -20 + lift, side * 24 * spread, -8 + lift * 0.85);
+    ctx.quadraticCurveTo(side * 19 * spread, 4 + lift * 0.35, 0, 2);
+    ctx.closePath();
+    ctx.fillStyle = main;
+    ctx.fill();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = rim;
+    ctx.stroke();
+
+    // Sunlit inner wing sheen
+    ctx.beginPath();
+    ctx.moveTo(side * 3 * spread, -3);
+    ctx.quadraticCurveTo(
+      side * 13 * spread,
+      -13 + lift * 0.78,
+      side * 17 * spread,
+      -6 + lift * 0.68,
+    );
+    ctx.quadraticCurveTo(side * 11 * spread, 0 + lift * 0.25, side * 3 * spread, -1);
+    ctx.closePath();
+    ctx.fillStyle = hi;
+    ctx.fill();
+
+    // Hindwing
+    ctx.beginPath();
+    ctx.moveTo(0, 1);
+    ctx.quadraticCurveTo(side * 17 * spread, 4 + lift * 0.25, side * 14 * spread, 16 + lift * 0.2);
+    ctx.quadraticCurveTo(side * 6 * spread, 17, 0, 7);
+    ctx.closePath();
+    ctx.fillStyle = main;
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = rim;
+    ctx.stroke();
+
+    // Wingtip accent dot
+    ctx.fillStyle = dot;
+    ellipse(ctx, side * 16 * spread, -6 + lift * 0.7, 2.3 * spread, 2.1);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Slender dark thorax & delicate curved antennae
+  ctx.fillStyle = rim;
+  ellipse(ctx, cx, cy + 2, 2.3, 8.5);
+  ctx.fill();
+  ctx.strokeStyle = rim;
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 1, cy - 6);
+  ctx.quadraticCurveTo(cx - 5, cy - 13, cx - 7, cy - 14);
+  ctx.moveTo(cx + 1, cy - 6);
+  ctx.quadraticCurveTo(cx + 5, cy - 13, cx + 7, cy - 14);
+  ctx.stroke();
+}
+
+function soaringBird(ctx: CanvasRenderingContext2D, at: number): void {
+  // Serene soaring glide for most of the cycle with one gentle wingbeat.
+  const beatPhase = at > 0.625 ? (at - 0.625) / 0.375 : 0;
+  const flap = beatPhase > 0 ? Math.sin(beatPhase * Math.PI * 2) * 11 : -2.5;
+  const cx = 32;
+  const cy = 34;
+
+  // Far wing (slightly cool shaded)
+  ctx.beginPath();
+  ctx.moveTo(cx - 2, cy - 2);
+  ctx.quadraticCurveTo(cx - 12, cy - 15 + flap * 0.85, cx - 26, cy - 10 + flap);
+  ctx.quadraticCurveTo(cx - 14, cy - 4 + flap * 0.4, cx - 6, cy + 2);
+  ctx.closePath();
+  ctx.fillStyle = '#c8d2e2';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#252c3f';
+  ctx.stroke();
+
+  // Tapered slender body & forked swallow/gull tail
+  ctx.beginPath();
+  ctx.moveTo(cx - 13, cy + 6);
+  ctx.lineTo(cx - 7, cy + 2);
+  ctx.quadraticCurveTo(cx + 2, cy - 3, cx + 14, cy - 3);
+  ctx.quadraticCurveTo(cx + 5, cy + 3, cx - 7, cy + 5);
+  ctx.lineTo(cx - 11, cy + 9);
+  ctx.closePath();
+  ctx.fillStyle = '#f2efe6';
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = '#252c3f';
+  ctx.stroke();
+
+  // Near sunlit wing with warm ivory top & crisp slate wingtip
+  ctx.beginPath();
+  ctx.moveTo(cx + 2, cy - 1);
+  ctx.quadraticCurveTo(cx + 10, cy - 16 + flap * 0.9, cx + 27, cy - 9 + flap);
+  ctx.quadraticCurveTo(cx + 15, cy - 1 + flap * 0.45, cx + 1, cy + 4);
+  ctx.closePath();
+  ctx.fillStyle = '#fffaf0';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#252c3f';
+  ctx.stroke();
+
+  // Dark gull wingtip accent
+  ctx.beginPath();
+  ctx.moveTo(cx + 18, cy - 10 + flap * 0.85);
+  ctx.lineTo(cx + 27, cy - 9 + flap);
+  ctx.lineTo(cx + 20, cy - 4 + flap * 0.6);
+  ctx.closePath();
+  ctx.fillStyle = '#333d54';
+  ctx.fill();
+}
+
+function waterGlint(ctx: CanvasRenderingContext2D, at: number): void {
+  const spots: readonly [number, number, number, number][] = [
+    [18, 28, 0.0, 1.0],
+    [44, 22, 0.37, 0.85],
+    [32, 42, 0.68, 0.92],
+  ];
+  for (const [gx, gy, phase, scale] of spots) {
+    const t = (at + phase) % 1;
+    const pulse = Math.sin(t * Math.PI);
+    const intensity = pulse * pulse;
+    if (intensity < 0.05) continue;
+    const rx = (5.5 + 4.5 * intensity) * scale;
+    const ry = (2.4 + 2.2 * intensity) * scale;
+
+    // Soft aqua-gold sunlit halo
+    ctx.save();
+    ctx.globalAlpha = intensity * 0.42;
+    ctx.fillStyle = '#d4fbff';
+    ellipse(ctx, gx, gy, rx * 0.9, ry * 1.1);
+    ctx.fill();
+
+    // Crisp 4-point warm cream-white diamond star
+    ctx.globalAlpha = intensity * 0.96;
+    ctx.fillStyle = '#fffef0';
+    ctx.beginPath();
+    ctx.moveTo(gx - rx, gy);
+    ctx.lineTo(gx - rx * 0.2, gy - ry * 0.24);
+    ctx.lineTo(gx, gy - ry * 1.55);
+    ctx.lineTo(gx + rx * 0.2, gy - ry * 0.24);
+    ctx.lineTo(gx + rx, gy);
+    ctx.lineTo(gx + rx * 0.2, gy + ry * 0.24);
+    ctx.lineTo(gx, gy + ry * 1.55);
+    ctx.lineTo(gx - rx * 0.2, gy + ry * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 /** Original procedural frames, baked once into the GPU fallback atlas or Canvas depth frames. */
 export function paintEffectCell(
   ctx: CanvasRenderingContext2D,
@@ -448,7 +621,22 @@ export function paintEffectCell(
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  if (frame >= EffectArt.Predation) {
+  if (frame >= EffectArt.WaterGlint) {
+    const step = frame - EffectArt.WaterGlint;
+    waterGlint(ctx, step / EFFECT_FRAMES);
+  } else if (frame >= EffectArt.SoaringBird) {
+    const mirror = frame >= EffectArt.SoaringBirdMirror;
+    const step = (frame - EffectArt.SoaringBird) % EFFECT_FRAMES;
+    if (mirror) {
+      ctx.translate(EFFECT_CELL, 0);
+      ctx.scale(-1, 1);
+    }
+    soaringBird(ctx, step / EFFECT_FRAMES);
+  } else if (frame >= EffectArt.ButterflyGold) {
+    const variant: 0 | 1 = frame >= EffectArt.ButterflyBlue ? 1 : 0;
+    const step = (frame - EffectArt.ButterflyGold) % EFFECT_FRAMES;
+    butterfly(ctx, variant, step / EFFECT_FRAMES);
+  } else if (frame >= EffectArt.Predation) {
     const step = frame - EffectArt.Predation;
     predation(ctx, step / (EFFECT_FRAMES - 1));
   } else if (frame >= EffectArt.DrowningGuest) {

@@ -2,7 +2,13 @@ import { BALLOON_COLOR_COUNT } from '../sim/guests/balloon-releases';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import type { VisualEvent } from '../sim/core/visual-events';
 import { DIR_DX, DIR_DY, MAX_HEIGHT } from '../sim/map/tile-map';
-import { SCENERY_BY_ID, sceneryFootprintCenter } from '../sim/map/scenery';
+import {
+  SCENERY_BY_ID,
+  SceneryCategory,
+  SceneryItem,
+  sceneryFootprintCenter,
+} from '../sim/map/scenery';
+import { WeatherKind } from '../sim/weather/weather';
 import type { Snapshot } from '../worker/snapshot';
 import { CASH_GLYPHS, EFFECT_FRAMES, EffectArt } from './park-effect-art';
 import { BALLOON_BULB_OFFSET_Y } from './people-art';
@@ -27,7 +33,9 @@ const CASH_FORMAT = new Intl.NumberFormat('en-US', {
   currency: 'USD',
   signDisplay: 'always',
 });
-const MAX_AMBIENT_SPRITES = 128;
+const MAX_AMBIENT_SPRITES = 160;
+const MAX_BUTTERFLIES = 20;
+const SOARING_BIRD_COUNT = 4;
 const AMBIENT_CHUNK_TILES = 8;
 const UNITS_PER_PIXEL = Z_STEP / Z_PIXELS;
 
@@ -184,30 +192,70 @@ interface AmbientAccent {
   direction?: number;
 }
 
-type AmbientChunks = ReadonlyMap<number, readonly AmbientAccent[]>;
-const ambientCache = new WeakMap<MapData, AmbientChunks>();
+interface ButterflyAnchor {
+  x: number;
+  y: number;
+  z: number;
+  seed: number;
+  variant: 0 | 1;
+}
 
-function ambientAccents(map: MapData): AmbientChunks {
+interface AmbientSceneCache {
+  chunks: ReadonlyMap<number, readonly AmbientAccent[]>;
+  butterflyChunks: ReadonlyMap<number, readonly ButterflyAnchor[]>;
+  canopyZ: number;
+}
+
+const ambientCache = new WeakMap<MapData, AmbientSceneCache>();
+
+function isButterflyGarden(id: number, category: SceneryCategory): boolean {
+  return (
+    category === SceneryCategory.Gardens ||
+    id === SceneryItem.BirdOfParadise ||
+    id === SceneryItem.MonsteraOrchids
+  );
+}
+
+function ambientAccents(map: MapData): AmbientSceneCache {
   const cached = ambientCache.get(map);
   if (cached) return cached;
   const scenery: AmbientAccent[] = [];
+  const butterflies: ButterflyAnchor[] = [];
   for (let i = 0; i < (map.sceneryCount ?? 0); i++) {
     const data = map.sceneryElements!;
     const o = i * 5;
-    const definition = SCENERY_BY_ID[data[o + 4]!];
-    const art = definition && SCENERY_ACCENTS.get(definition.sprite);
-    if (!art) continue;
-    const [frame, lift, size, alpha = 0.94] = art;
+    const tx = data[o]!;
+    const ty = data[o + 1]!;
+    const tz = data[o + 2]!;
+    const id = data[o + 4]!;
+    const definition = SCENERY_BY_ID[id];
+    if (!definition) continue;
     const [cx, cy] = sceneryFootprintCenter(definition, data[o + 3]! & 3);
-    scenery.push({
-      x: (data[o]! + 0.5 + cx) * TILE_UNITS,
-      y: (data[o + 1]! + 0.5 + cy) * TILE_UNITS,
-      z: (data[o + 2]! + lift) * Z_STEP,
-      art: frame,
-      width: size,
-      height: size,
-      alpha,
-    });
+    const art = SCENERY_ACCENTS.get(definition.sprite);
+    if (art) {
+      const [frame, lift, size, alpha = 0.94] = art;
+      scenery.push({
+        x: (tx + 0.5 + cx) * TILE_UNITS,
+        y: (ty + 0.5 + cy) * TILE_UNITS,
+        z: (tz + lift) * Z_STEP,
+        art: frame,
+        width: size,
+        height: size,
+        alpha,
+      });
+    }
+    if (isButterflyGarden(id, definition.category)) {
+      const hash = ((tx * 73 + ty * 137 + id * 19) >>> 0) % 97;
+      if (hash % 3 !== 0) {
+        butterflies.push({
+          x: (tx + 0.5 + cx) * TILE_UNITS,
+          y: (ty + 0.5 + cy) * TILE_UNITS,
+          z: (tz + 0.55) * Z_STEP,
+          seed: hash,
+          variant: (hash & 1) as 0 | 1,
+        });
+      }
+    }
   }
   const cascades: AmbientAccent[] = [];
   const banks: AmbientAccent[] = [];
@@ -228,6 +276,17 @@ function ambientAccents(map: MapData): AmbientChunks {
           width: 42,
           height: 11,
           alpha: 0.52,
+        });
+      }
+      if ((x * 29 + y * 13) % 5 === 0) {
+        banks.push({
+          x: (x + 0.5) * TILE_UNITS,
+          y: (y + 0.5) * TILE_UNITS,
+          z: z + 2,
+          art: EffectArt.WaterGlint,
+          width: 30,
+          height: 15,
+          alpha: 0.86,
         });
       }
       for (let direction = 0; direction < 4; direction++) {
@@ -271,18 +330,38 @@ function ambientAccents(map: MapData): AmbientChunks {
         }
       }
     }
-  const result = new Map<number, AmbientAccent[]>();
+  const chunks = new Map<number, AmbientAccent[]>();
+  const butterflyChunks = new Map<number, ButterflyAnchor[]>();
   const stride = Math.ceil(map.width / AMBIENT_CHUNK_TILES);
   for (const accents of [cascades, scenery, banks]) {
     for (const accent of accents) {
       const x = Math.floor(accent.x / (TILE_UNITS * AMBIENT_CHUNK_TILES));
       const y = Math.floor(accent.y / (TILE_UNITS * AMBIENT_CHUNK_TILES));
       const key = y * stride + x;
-      const chunk = result.get(key);
+      const chunk = chunks.get(key);
       if (chunk) chunk.push(accent);
-      else result.set(key, [accent]);
+      else chunks.set(key, [accent]);
     }
   }
+  for (const b of butterflies) {
+    const x = Math.floor(b.x / (TILE_UNITS * AMBIENT_CHUNK_TILES));
+    const y = Math.floor(b.y / (TILE_UNITS * AMBIENT_CHUNK_TILES));
+    const key = y * stride + x;
+    const chunk = butterflyChunks.get(key);
+    if (chunk) chunk.push(b);
+    else butterflyChunks.set(key, [b]);
+  }
+  let maxGround = 2;
+  const step = Math.max(1, Math.floor(map.heights.length / 64));
+  for (let i = 0; i < map.heights.length; i += step) {
+    const h = map.heights[i]!;
+    if (h > maxGround) maxGround = h;
+  }
+  const result: AmbientSceneCache = {
+    chunks,
+    butterflyChunks,
+    canopyZ: Math.min(MAX_HEIGHT + 4, maxGround + 6) * Z_STEP,
+  };
   ambientCache.set(map, result);
   return result;
 }
@@ -329,6 +408,7 @@ export class ParkEffects {
     reducedMotion: boolean,
     now: number,
     draw: DrawEffect,
+    night = 0,
   ): void {
     if (!snapshot) {
       this.events.clear();
@@ -349,7 +429,7 @@ export class ParkEffects {
         now,
         snapshot.visualEpoch,
       );
-    if (camera.zoom < 0.6) return;
+    const weather = snapshot.weather.kind;
     const right = width / (camera.zoom * 2);
     const bottom = height / (camera.zoom * 2);
     const inView = (x: number, y: number, z: number, pad: number) => {
@@ -359,8 +439,65 @@ export class ParkEffects {
         Math.abs(this.projected[1]! - camera.y) < bottom + pad
       );
     };
-    const chunks = ambientAccents(map);
-    if (chunks.size) {
+    const scene = ambientAccents(map);
+
+    // Occasional graceful soaring park birds gliding above the canopy during clear/golden-hour skies.
+    const birdDayFactor =
+      weather <= WeatherKind.Cloudy && night < 0.45
+        ? Math.min(1, (0.45 - night) / 0.18) * (weather === WeatherKind.Sunny ? 0.92 : 0.62)
+        : 0;
+    if (birdDayFactor > 0.04 && camera.zoom >= 0.45 && map.width >= 12 && map.height >= 12) {
+      const centerX = map.width * 0.5 * TILE_UNITS;
+      const centerY = map.height * 0.5 * TILE_UNITS;
+      const spanX = Math.max(4, map.width * 0.34) * TILE_UNITS;
+      const spanY = Math.max(4, map.height * 0.34) * TILE_UNITS;
+      const tTick = reducedMotion ? 120 : snapshot.tick;
+      for (let i = 0; i < SOARING_BIRD_COUNT; i++) {
+        const period = 1350 + i * 310;
+        const angle = (tTick / period) * Math.PI * 2 + i * 1.67;
+        const dirSign = i % 2 === 0 ? 1 : -1;
+        const a = angle * dirSign;
+        const rx = spanX * (0.45 + (i % 3) * 0.24);
+        const ry = spanY * (0.4 + ((i + 1) % 3) * 0.26);
+        const bx = centerX + Math.cos(a) * rx + Math.sin(a * 2 + i) * TILE_UNITS * 1.4;
+        const by = centerY + Math.sin(a) * ry;
+        const bz = scene.canopyZ + (i % 2) * Z_STEP * 1.6 + Math.sin(a * 2) * Z_STEP * 0.45;
+        if (!inView(bx, by, bz, 36)) continue;
+        const sx = this.projected[0]!;
+        const sy = this.projected[1]!;
+        // Compute screen-space flight direction so the bird always faces along its glide vector.
+        const aNext = a + dirSign * 0.02;
+        const bxNext = centerX + Math.cos(aNext) * rx + Math.sin(aNext * 2 + i) * TILE_UNITS * 1.4;
+        const byNext = centerY + Math.sin(aNext) * ry;
+        project(bxNext, byNext, bz, map.width, map.height, camera.rotation, this.projected);
+        const mirror = this.projected[0]! < sx;
+        const frame = reducedMotion ? 0 : Math.floor(tTick / 4 + i * 3) % EFFECT_FRAMES;
+        draw(
+          (mirror ? EffectArt.SoaringBirdMirror : EffectArt.SoaringBird) + frame,
+          bx,
+          by,
+          bz,
+          sx,
+          sy,
+          24,
+          16,
+          birdDayFactor,
+          false,
+          0,
+        );
+      }
+    }
+
+    if (camera.zoom < 0.6) return;
+    const { chunks, butterflyChunks } = scene;
+    const waterGlintSun =
+      night < 0.38 && weather <= WeatherKind.Cloudy
+        ? Math.min(1, (0.38 - night) / 0.16) * (weather === WeatherKind.Sunny ? 1 : 0.32)
+        : 0;
+    const butterflySun =
+      weather === WeatherKind.Sunny && night < 0.25 ? Math.min(1, (0.25 - night) / 0.12) : 0;
+
+    if (chunks.size || (butterflyChunks.size && butterflySun > 0.04)) {
       const pad = 80;
       const left = camera.x - right - pad;
       const top = camera.y - bottom - pad;
@@ -377,39 +514,84 @@ export class ParkEffects {
       const stride = Math.ceil(map.width / AMBIENT_CHUNK_TILES);
       const columns = footprint.map(([x]) => Math.floor(x / AMBIENT_CHUNK_TILES));
       const rows = footprint.map(([, y]) => Math.floor(y / AMBIENT_CHUNK_TILES));
+      const startX = Math.max(0, Math.min(...columns));
+      const startY = Math.max(0, Math.min(...rows));
       const endX = Math.min(stride - 1, Math.max(...columns));
       const endY = Math.min(Math.ceil(map.height / AMBIENT_CHUNK_TILES) - 1, Math.max(...rows));
       let count = 0;
-      ambient: for (let cy = Math.max(0, Math.min(...rows)); cy <= endY; cy++) {
-        for (let cx = Math.max(0, Math.min(...columns)); cx <= endX; cx++) {
-          const chunk = chunks.get(cy * stride + cx);
-          if (!chunk) continue;
-          for (const accent of chunk) {
-            const { x, y, z, direction, width, height } = accent;
-            if (
-              accent.art === EffectArt.Cascade &&
-              !terrainEdgeFacesViewer(direction!, camera.rotation)
-            )
-              continue;
-            if (!inView(x, y, z, Math.max(width, height) / 2)) continue;
-            const mirror = direction !== undefined && ((direction + camera.rotation) & 1) === 0;
-            const frame = reducedMotion
-              ? 0
-              : (Math.floor(snapshot.tick / 3) + ((x + 3 * y) >> 6)) % EFFECT_FRAMES;
-            draw(
-              accent.art + Number(mirror) * EFFECT_FRAMES + frame,
-              x,
-              y,
-              z,
-              this.projected[0]!,
-              this.projected[1]!,
-              width,
-              height,
-              accent.alpha,
-              accent.art === EffectArt.Shore || accent.art === EffectArt.Shimmer,
-              0,
-            );
-            if (++count >= MAX_AMBIENT_SPRITES) break ambient;
+      if (chunks.size) {
+        ambient: for (let cy = startY; cy <= endY; cy++) {
+          for (let cx = startX; cx <= endX; cx++) {
+            const chunk = chunks.get(cy * stride + cx);
+            if (!chunk) continue;
+            for (const accent of chunk) {
+              if (accent.art === EffectArt.WaterGlint && waterGlintSun <= 0.04) continue;
+              const { x, y, z, direction, width: w, height: h } = accent;
+              if (
+                accent.art === EffectArt.Cascade &&
+                !terrainEdgeFacesViewer(direction!, camera.rotation)
+              )
+                continue;
+              if (!inView(x, y, z, Math.max(w, h) / 2)) continue;
+              const mirror = direction !== undefined && ((direction + camera.rotation) & 1) === 0;
+              const cadence = accent.art === EffectArt.WaterGlint ? 4 : 3;
+              const frame = reducedMotion
+                ? 0
+                : (Math.floor(snapshot.tick / cadence) + ((x + 3 * y) >> 6)) % EFFECT_FRAMES;
+              const alpha =
+                accent.art === EffectArt.WaterGlint ? accent.alpha * waterGlintSun : accent.alpha;
+              draw(
+                accent.art + Number(mirror) * EFFECT_FRAMES + frame,
+                x,
+                y,
+                z,
+                this.projected[0]!,
+                this.projected[1]!,
+                w,
+                h,
+                alpha,
+                accent.art === EffectArt.Shore ||
+                  accent.art === EffectArt.Shimmer ||
+                  accent.art === EffectArt.WaterGlint,
+                0,
+              );
+              if (++count >= MAX_AMBIENT_SPRITES) break ambient;
+            }
+          }
+        }
+      }
+      // Gentle fluttering butterflies hovering in figure-8 paths over sunlit flower beds & gardens.
+      if (butterflyChunks.size && butterflySun > 0.04 && camera.zoom >= 0.75) {
+        let bCount = 0;
+        const tTick = reducedMotion ? 18 : snapshot.tick;
+        garden: for (let cy = startY; cy <= endY; cy++) {
+          for (let cx = startX; cx <= endX; cx++) {
+            const chunk = butterflyChunks.get(cy * stride + cx);
+            if (!chunk) continue;
+            for (const anchor of chunk) {
+              const phase = tTick * (0.048 + (anchor.seed % 7) * 0.005) + anchor.seed * 0.73;
+              const bx = anchor.x + Math.sin(phase) * 0.34 * TILE_UNITS;
+              const by = anchor.y + Math.sin(phase * 2 + 0.6) * 0.22 * TILE_UNITS;
+              const bz = anchor.z + (0.28 + Math.sin(phase * 3) * 0.14) * Z_STEP;
+              if (!inView(bx, by, bz, 24)) continue;
+              const frame = reducedMotion
+                ? 1
+                : (Math.floor(tTick / 2) + anchor.seed) % EFFECT_FRAMES;
+              draw(
+                (anchor.variant === 0 ? EffectArt.ButterflyGold : EffectArt.ButterflyBlue) + frame,
+                bx,
+                by,
+                bz,
+                this.projected[0]!,
+                this.projected[1]!,
+                15,
+                15,
+                0.94 * butterflySun,
+                false,
+                0,
+              );
+              if (++bCount >= MAX_BUTTERFLIES) break garden;
+            }
           }
         }
       }

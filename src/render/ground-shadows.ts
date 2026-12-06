@@ -1,6 +1,6 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { PathFlag } from '../sim/map/tile-map';
-import { SCENERY_BY_ID, SceneryCategory } from '../sim/map/scenery';
+import { DIR_DX, DIR_DY, PATH_QUEUE_TV, PathFlag } from '../sim/map/tile-map';
+import { SCENERY_BY_ID, SceneryCategory, SceneryItem } from '../sim/map/scenery';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { WeatherKind } from '../sim/weather/weather';
@@ -13,7 +13,7 @@ import {
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import type { CoasterScene } from './coaster-scene';
-import { PATH_SURFACE_Z } from './ground-anchor';
+import { pathAdditionPlacements, PATH_SURFACE_Z } from './ground-anchor';
 import { rotateOffset, rotatePoint, TILE_H, TILE_W, unrotateTile, Z_PIXELS } from './projection';
 import type { Camera, MapData } from './renderer';
 import {
@@ -29,7 +29,7 @@ import { WATER_BANK } from './world-art';
 const horizontalLength = Math.hypot(0.35, 0.55);
 export const SHADOW_X = 0.35 / horizontalLength;
 export const SHADOW_Y = -0.55 / horizontalLength;
-export const SHADOW_RGB = [19, 24, 31] as const;
+export const SHADOW_RGB = [18, 22, 36] as const;
 export const PATH_DEPTH_BIAS = (PATH_SURFACE_Z + 0.25) / Z_STEP;
 const WEATHER_SUN = [1, 0.55, 0.22, 0.08] as const;
 
@@ -218,36 +218,30 @@ export class GroundShadows {
       const gap = Math.max(0, base - ground);
       const distance = Math.min(2.4, ((gap + rise * 0.58) * horizontalLength) / 0.75);
       if (small) {
-        // Contact and cast occupy the same few pixels for a walking figure.
+        // Tight contact AO pad + short directional cast for small ground props & walking figures.
         const shift = distance * cast * 0.52;
-        stamp(
-          rx + SHADOW_X * shift,
-          ry + SHADOW_Y * shift,
-          radius + shift,
-          radius * 0.76,
-          opacity * (0.56 * contact + 0.44 * cast),
-        );
+        stamp(rx, ry, radius * 0.92, radius * 0.68, opacity * contact * 0.88);
+        if (cast > 0.04) {
+          stamp(
+            rx + SHADOW_X * shift,
+            ry + SHADOW_Y * shift,
+            (radius * 0.9 + shift) * softness,
+            radius * 0.72 * softness,
+            opacity * cast * 0.62,
+          );
+        }
         return;
       }
-      if (hasContact && zoom <= 1) {
-        // At normal and distant zoom, a single lobe can cover the base and the cast footprint.
-        const shift = distance * cast * 0.34;
-        stamp(
-          rx + SHADOW_X * shift,
-          ry + SHADOW_Y * shift,
-          radius * (0.72 + 0.2 * cast) + shift,
-          radius * (0.58 + 0.35 * cast) * softness,
-          opacity * (0.6 * contact + 0.4 * cast),
-        );
-        return;
+      if (hasContact) {
+        // Grounded contact ambient occlusion pool anchored directly beneath the base at every zoom.
+        stamp(rx, ry, radius * 0.84, radius * 0.64, opacity * contact * 0.94);
       }
-      if (hasContact) stamp(rx, ry, radius * 0.72, radius * 0.58, opacity * contact * 0.67);
       stamp(
         rx + SHADOW_X * distance,
         ry + SHADOW_Y * distance,
-        (radius + distance * 0.32) * softness,
-        radius * softness,
-        opacity * cast,
+        (radius * (hasContact ? 0.9 : 1) + distance * 0.3) * softness,
+        radius * (hasContact ? 0.84 : 1) * softness,
+        opacity * cast * (hasContact ? 0.78 : 1),
       );
     };
 
@@ -256,24 +250,57 @@ export class GroundShadows {
       for (let i = 0, count = Math.min(map.sceneryCount ?? 0, scenery.length / 5); i < count; i++) {
         const o = i * 5;
         const item = SCENERY_BY_ID[scenery[o + 4]!];
-        if (!item || item.edgeWall || item.height < 1) continue;
+        if (!item) continue;
+        if (item.edgeWall) {
+          if (zoom < 0.75 || item.height <= 0) continue;
+          const edge = scenery[o + 3]! & 3;
+          const wallAlphaScale = isScenerySeeThrough(item, visibility) ? SEE_THROUGH_ALPHA : 1;
+          caster(
+            scenery[o]! + 0.5 + DIR_DX[edge]! * 0.42,
+            scenery[o + 1]! + 0.5 + DIR_DY[edge]! * 0.42,
+            scenery[o + 2]!,
+            Math.max(0.5, item.height * 0.65),
+            0.3,
+            0.24 * wallAlphaScale,
+            true,
+          );
+          continue;
+        }
+        // Flush ground flower beds hug the soil directly; standing scenery & trees receive contact AO.
+        if (
+          item.sprite === 'flower-bed' ||
+          item.id === SceneryItem.FlowerBed ||
+          item.id === SceneryItem.SunflowerPatch ||
+          item.id === SceneryItem.LavenderRows ||
+          item.height <= 0
+        )
+          continue;
         const tree = item.tree || item.category === SceneryCategory.Trees;
-        if (zoom <= 1 && !tree && item.height < 2 && !item.footprint) continue;
+        const isLarge = Boolean(item.footprint) || item.height >= 2;
+        if (zoom < 0.68 && !tree && !isLarge) continue;
         const [w, h] = item.footprint ?? [1, 1];
         const [dx, dy] = rotateOffset(
           (w - 1) / 2,
           (h - 1) / 2,
           (scenery[o + 3]! & 3) as Camera['rotation'],
         );
-        const radius = Math.max(tree ? 0.41 : 0.29, Math.max(w, h) * 0.44);
+        const isShrub = item.category === SceneryCategory.Shrubs;
+        const radius = tree
+          ? Math.max(0.45, Math.max(w, h) * 0.46)
+          : isLarge
+            ? Math.max(0.38, Math.max(w, h) * 0.48)
+            : isShrub
+              ? 0.34
+              : 0.28;
+        const opacity = tree ? 0.35 : isLarge ? 0.33 : isShrub ? 0.3 : 0.28;
         const alphaScale = isScenerySeeThrough(item, visibility) ? SEE_THROUGH_ALPHA : 1;
         caster(
           scenery[o]! + 0.5 + dx,
           scenery[o + 1]! + 0.5 + dy,
           scenery[o + 2]!,
-          item.height,
+          Math.max(0.45, item.height),
           radius,
-          (tree ? 0.29 : 0.23) * alphaScale,
+          opacity * alphaScale,
           true,
         );
       }
@@ -283,7 +310,23 @@ export class GroundShadows {
       const o = i * RIDE_INFO_STRIDE;
       const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
       const ride = RIDE_CATALOG[type];
-      if (!ride || ride.usesTrack) continue;
+      if (!ride) continue;
+      if (ride.usesTrack) {
+        // Ground coaster & tracked ride entrance/exit huts onto terrain and queue platforms.
+        const entX = snapshot.rideInfo[o + RideInfo.EntranceX]!;
+        const entY = snapshot.rideInfo[o + RideInfo.EntranceY]!;
+        if (entX >= 0 && entY >= 0 && entX < map.width && entY < map.height) {
+          const ground = map.heights[entY * map.width + entX]!;
+          caster(entX + 0.5, entY + 0.5, ground, 1.4, 0.44, 0.31 * rideShadowScale, true);
+        }
+        const exX = snapshot.rideInfo[o + RideInfo.ExitX]!;
+        const exY = snapshot.rideInfo[o + RideInfo.ExitY]!;
+        if (exX >= 0 && exY >= 0 && exX < map.width && exY < map.height) {
+          const ground = map.heights[exY * map.width + exX]!;
+          caster(exX + 0.5, exY + 0.5, ground, 1.4, 0.44, 0.31 * rideShadowScale, true);
+        }
+        continue;
+      }
       const x = snapshot.rideInfo[o + RideInfo.RideX]!;
       const y = snapshot.rideInfo[o + RideInfo.RideY]!;
       if (type === RideType.Maze) {
@@ -299,7 +342,7 @@ export class GroundShadows {
               base,
               0.9,
               0.55,
-              0.16 * rideShadowScale,
+              0.21 * rideShadowScale,
               true,
             );
           }
@@ -317,9 +360,11 @@ export class GroundShadows {
       const cx = 0.5 + cells.reduce((sum, cell) => sum + cell[0], 0) / cells.length;
       const cy = 0.5 + cells.reduce((sum, cell) => sum + cell[1], 0) / cells.length;
       const base = snapshot.rideInfo[o + RideInfo.BaseLevel]!;
-      const radius = Math.max(0.5, Math.sqrt(cells.length) * 0.55);
-      const rise = snapshot.rideInfo[o + RideInfo.TowerHeight] || Math.min(4, 1.3 + radius);
-      caster(cx, cy, base, rise, radius, 0.27 * rideShadowScale, true);
+      const isShop = ride.category === 'shop';
+      const radius = isShop ? 0.5 : Math.max(0.54, Math.sqrt(cells.length) * 0.56);
+      const rise =
+        snapshot.rideInfo[o + RideInfo.TowerHeight] || (isShop ? 1.6 : Math.min(4, 1.3 + radius));
+      caster(cx, cy, base, rise, radius, (isShop ? 0.36 : 0.34) * rideShadowScale, true);
     }
 
     const supportShadowScale =
@@ -330,12 +375,12 @@ export class GroundShadows {
       const x = item.x / TILE_UNITS;
       const y = item.y / TILE_UNITS;
       if (item.part === 'track')
-        caster(x, y, item.z / Z_STEP, 0.25, 0.29, 0.19 * rideShadowScale, false);
+        caster(x, y, item.z / Z_STEP, 0.25, 0.29, 0.21 * rideShadowScale, false);
       else if (item.part === 'support' && item.key.includes('-base/'))
-        caster(x, y, item.z / Z_STEP, 0.35, 0.29, 0.21 * supportShadowScale, true);
+        caster(x, y, item.z / Z_STEP, 0.35, 0.31, 0.26 * supportShadowScale, true);
     }
 
-    // Grounded contact & cast shadows beneath elevated footpath bridges, stairs, and support footings.
+    // Grounded contact & cast shadows beneath elevated footpath bridges, stairs, shelters, and path props.
     const paths = map.pathElements;
     const pathCount = paths ? Math.min(map.pathCount ?? 0, Math.floor(paths.length / 6)) : 0;
     const elevatedPathShadowScale = visibility?.seeThroughPathsAndSupports ? SEE_THROUGH_ALPHA : 1;
@@ -347,16 +392,41 @@ export class GroundShadows {
       const base = paths![o + 2]!;
       if (isBaseAboveCutAway(base, cutHeight)) continue;
       const flags = paths![o + 3]!;
+      const data = paths![o + 4]!;
       const tile = py * map.width + px;
       const ground = map.heights[tile]!;
       const sloped = (flags & PathFlag.Sloped) !== 0;
+      const propScale = base > ground ? elevatedPathShadowScale : 1;
       if (base > ground) {
         // Elevated bridge deck casts a soft shadow onto the terrain/paths below, and pier footings ground it.
-        caster(px + 0.5, py + 0.5, base, 0.45, 0.46, 0.24 * elevatedPathShadowScale, false);
-        caster(px + 0.5, py + 0.5, ground, 0.16, 0.4, 0.22 * elevatedPathShadowScale, true);
+        caster(px + 0.5, py + 0.5, base, 0.45, 0.46, 0.25 * elevatedPathShadowScale, false);
+        caster(px + 0.5, py + 0.5, ground, 0.16, 0.42, 0.25 * elevatedPathShadowScale, true);
       } else if (sloped) {
         // Ground-level staircase / ramp gets subtle grounded contact shading along its flanking cheek walls.
-        caster(px + 0.5, py + 0.5, base, 0.55, 0.44, 0.18, true);
+        caster(px + 0.5, py + 0.5, base, 0.55, 0.44, 0.2, true);
+      }
+      if (flags & PathFlag.Shelter) {
+        caster(px + 0.5, py + 0.5, base, 1.35, 0.44, 0.32 * propScale, true);
+      }
+      if (
+        zoom >= 0.7 &&
+        ((flags & (PathFlag.Bench | PathFlag.Bin | PathFlag.Lamp)) !== 0 ||
+          (data & PATH_QUEUE_TV) !== 0)
+      ) {
+        const placements = pathAdditionPlacements(flags, base, data);
+        for (let k = 0; k < placements.length; k++) {
+          const p = placements[k]!;
+          const ax = px + 0.5 + p.x / TILE_UNITS;
+          const ay = py + 0.5 + p.y / TILE_UNITS;
+          const az = p.groundZ / Z_STEP;
+          if (flags & PathFlag.Bench) caster(ax, ay, az, 0.36, 0.17, 0.31 * propScale, true, true);
+          else if (flags & PathFlag.Lamp)
+            caster(ax, ay, az, 0.85, 0.13, 0.29 * propScale, true, true);
+          else if (data & PATH_QUEUE_TV)
+            caster(ax, ay, az, 0.65, 0.13, 0.27 * propScale, true, true);
+          else if (flags & PathFlag.Bin)
+            caster(ax, ay, az, 0.34, 0.12, 0.27 * propScale, true, true);
+        }
       }
     }
 

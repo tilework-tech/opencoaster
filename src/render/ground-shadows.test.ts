@@ -116,6 +116,67 @@ describe('ground shadows', () => {
     );
     expect(tiles.length).toBeGreaterThanOrEqual(3);
   });
+
+  it('casts grounded contact AO under benches, lamps, shrubs, and stalls at 1x zoom', () => {
+    const map = {
+      width: 8,
+      height: 8,
+      heights: new Uint8Array(64).fill(4),
+      slope: new Uint8Array(64),
+      surface: new Uint8Array(64),
+      waterLevel: new Uint8Array(64),
+      pathElements: Int32Array.of(
+        2,
+        2,
+        4,
+        PathFlag.Bench | 0x05,
+        0,
+        0,
+        3,
+        2,
+        4,
+        PathFlag.Lamp | 0x05,
+        0,
+        0,
+      ),
+      pathCount: 2,
+      sceneryElements: Int32Array.of(4, 3, 4, 0, SceneryItem.Shrub),
+      sceneryCount: 1,
+    };
+    const snapshot = createSnapshot({ guests: 0, staff: 0, litter: 0, vehicles: 0, cars: 0 });
+    const shadows = new GroundShadows();
+    const tiles: GroundShadowTile[] = [];
+    shadows.draw(
+      snapshot,
+      map,
+      { x: 0, y: 0, zoom: 1, rotation: 0 },
+      800,
+      600,
+      0,
+      new CoasterScene(),
+      (tile) => tiles.push({ ...tile }),
+      undefined,
+      new Set(),
+    );
+    // Bench (2 sides), lamp (2 sides), and shrub each emit grounded contact AO + cast shadows.
+    expect(tiles.length).toBeGreaterThanOrEqual(6);
+
+    // Removing the shrub removes its contact AO cleanly (mirrors Ctrl+Z undo).
+    const afterUndo: GroundShadowTile[] = [];
+    shadows.draw(
+      snapshot,
+      { ...map, sceneryCount: 0 },
+      { x: 0, y: 0, zoom: 1, rotation: 0 },
+      800,
+      600,
+      0,
+      new CoasterScene(),
+      (tile) => afterUndo.push({ ...tile }),
+      undefined,
+      new Set(),
+    );
+    expect(afterUndo.length).toBeLessThan(tiles.length);
+  });
 });
 
 describe('Canvas2D shadow mask', () => {

@@ -30,7 +30,10 @@ const sprites = new Map<string, SpriteDef>();
 forEachSpriteGroup((group) => {
   for (const sprite of group) {
     if (!sprite.key.startsWith('animals/')) {
-      for (const frame of sprite.frames) frame.heights = undefined;
+      for (const frame of sprite.frames) {
+        frame.heights = undefined;
+        frame.rgba = undefined;
+      }
     }
     sprites.set(sprite.key, sprite);
   }
