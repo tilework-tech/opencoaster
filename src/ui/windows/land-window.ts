@@ -38,15 +38,19 @@ const MODES: ReadonlyArray<{ mode: LandMode; label: string; icon: IconName; help
   },
 ];
 
+const SHEER_HELP =
+  'Sheer cliffs: Vertical walls without sloping neighbors — lower 2+ levels to build escape-proof sunken Zoo enclosures.';
+
 /**
- * Land window: tool size, raise/lower/flatten/smooth and corner picking. Changes go to the map
- * tool through `setLand`; the window keeps no other state.
+ * Land window: tool size, raise/lower/flatten/smooth, sloped vs sheer cliff walls, and corner
+ * picking. Changes go to the map tool through `setLand`; the window keeps no other state.
  */
 export function openLandWindow(ctx: UiContext): WindowController {
   const settings: LandSettings = {
     size: 1,
     mode: 'raise',
     corners: true,
+    sheer: false,
   };
   const { window: win, created } = ctx.windows.open({
     id: 'land',
@@ -63,6 +67,29 @@ export function openLandWindow(ctx: UiContext): WindowController {
     const modeButtons = new Map<LandMode, HTMLButtonElement>();
     const cornerToggle = element('input', 'land-corners') as HTMLInputElement;
     const paintOptions = element('div', 'land-paint-options');
+    const wallRow = element('div', 'land-mode-row');
+    wallRow.setAttribute('role', 'group');
+    wallRow.setAttribute('aria-label', 'Cliff wall style');
+    const slopedButton = button(
+      'Sloped ramps',
+      () => {
+        settings.sheer = false;
+        sync();
+      },
+      'ui-button',
+    );
+    slopedButton.title = 'Slope neighbouring tiles smoothly when raising or lowering.';
+    const sheerButton = button(
+      'Sheer cliffs',
+      () => {
+        settings.sheer = true;
+        sync();
+      },
+      'ui-button',
+    );
+    sheerButton.title =
+      'Vertical walls — lower 2+ levels to build escape-proof sunken Zoo enclosures.';
+    wallRow.append(slopedButton, sheerButton);
     const smaller = iconButton(
       'minus',
       'Smaller tool size',
@@ -80,16 +107,30 @@ export function openLandWindow(ctx: UiContext): WindowController {
       16,
     );
     const sync = (): void => {
+      const supportsSheer =
+        settings.mode === 'raise' || settings.mode === 'lower' || settings.mode === 'flatten';
       sizeLabel.textContent = `${settings.size}×${settings.size}`;
       for (const [mode, node] of modeButtons)
         node.setAttribute('aria-pressed', String(mode === settings.mode));
-      help.textContent = MODES.find((m) => m.mode === settings.mode)?.help ?? '';
+      slopedButton.setAttribute('aria-pressed', String(!settings.sheer));
+      sheerButton.setAttribute('aria-pressed', String(Boolean(settings.sheer)));
+      wallRow.hidden = !supportsSheer;
+      const baseHelp = MODES.find((m) => m.mode === settings.mode)?.help ?? '';
+      help.textContent =
+        supportsSheer && settings.sheer
+          ? SHEER_HELP
+          : supportsSheer
+            ? `${baseHelp} Switch to Sheer cliffs for vertical walls (lower 2+ levels for escape-proof sunken Zoo pits).`
+            : baseHelp;
       smaller.disabled = settings.size <= LAND_SIZE_RANGE.min;
       larger.disabled = settings.size >= LAND_SIZE_RANGE.max;
-      cornerToggle.disabled = settings.mode !== 'raise' && settings.mode !== 'lower';
+      cornerToggle.disabled =
+        Boolean(settings.sheer) || (settings.mode !== 'raise' && settings.mode !== 'lower');
       paintOptions.hidden = settings.mode !== 'paint';
       const activeLabel = MODES.find((m) => m.mode === settings.mode)?.label ?? 'Land';
-      win.setCollapsedSummary(`Land · ${activeLabel} ${settings.size}×${settings.size}`);
+      win.setCollapsedSummary(
+        `Land · ${activeLabel}${supportsSheer && settings.sheer ? ' (Sheer)' : ''} ${settings.size}×${settings.size}`,
+      );
       ctx.actions.setLand({ ...settings });
     };
     const resize = (delta: number): void => {
@@ -159,7 +200,7 @@ export function openLandWindow(ctx: UiContext): WindowController {
     );
     const cornerLabel = element('label', 'check-row');
     cornerLabel.append(cornerToggle, element('span', '', 'Pick single corners and edges (size 1)'));
-    pane.append(sizeRow, modeRow, cornerLabel, paintOptions, help);
+    pane.append(sizeRow, modeRow, wallRow, cornerLabel, paintOptions, help);
     sync();
   }
   ctx.chooseTool('land');

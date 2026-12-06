@@ -508,7 +508,7 @@ export function placePathOutcome(m: TileMap, p: PathPlacement): PathResult {
   }
   if (p.queue) attachQueuePiece(m, i, m.pathElement(i, z), p);
   recomputePathEdges(m, i);
-  m.refreshTile(i);
+  m.refreshTileSurface(i);
   return PathResult.Ok;
 }
 

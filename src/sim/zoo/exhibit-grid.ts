@@ -1,7 +1,7 @@
 import { isSceneryAnchor, SCENERY_BY_ID } from '../map/scenery';
 import type { TileMap } from '../map/tile-map';
 import type { PathGraph } from '../pathfinding/graph';
-import { EMPTY_EXHIBIT_INDEX } from './exhibits';
+import { crossesCliff, EMPTY_EXHIBIT_INDEX } from './exhibits';
 import type { ExhibitIndex } from './exhibits';
 import type { HabitatRole } from './habitat';
 
@@ -139,7 +139,12 @@ export class ExhibitGrid implements PathGraph {
   private edgeOpen(tile: number, dir: number, other: number): boolean {
     return (
       this.index.edgeOpen?.(tile, dir) ??
-      !this.map.wallAcrossEdge(tile, dir, Math.max(this.map.heights[tile], this.map.heights[other]))
+      (!crossesCliff(this.map, tile, other, dir) &&
+        !this.map.wallAcrossEdge(
+          tile,
+          dir,
+          Math.max(this.map.heights[tile], this.map.heights[other]),
+        ))
     );
   }
 }

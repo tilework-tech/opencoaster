@@ -127,7 +127,6 @@ import {
   sceneryGroundZ,
 } from './ground-anchor';
 import {
-  clipTerrainTileTrianglesAboveHeight,
   clipTerrainTileTrianglesBelowHeight,
   terrainContourViewEdges,
   terrainEdgeFace,
@@ -156,7 +155,6 @@ const XRAY_ALPHA = 0.55;
 const COASTER_CULL_RADIUS = 160;
 const SEAM = 0.5;
 /** Ground-layer key offset of a raised tile repainted over the cliff faces behind it. */
-const RAISED_TILE_REDRAW = 5;
 const PATH_DX = [1, 0, -1, 0];
 const PATH_DY = [0, 1, 0, -1];
 const TREE_COLORS = ['#397b35', '#285f48', '#bf6c98'];
@@ -604,23 +602,6 @@ export class Canvas2DRenderer implements Renderer {
     this.queueAtDepth(anchorKey(map, cam.rotation, x, y, z), draw);
   }
 
-  /**
-   * Queues ground drawing (cliff faces, raised-tile redraws), painted onto the canvas in key order
-   * before world sprites are depth-composited over it. `offset` orders ground pieces among
-   * themselves only; it never decides what hides a world object.
-   */
-  private enqueueGround(
-    map: MapData,
-    cam: Camera,
-    x: number,
-    y: number,
-    z: number,
-    offset: number,
-    draw: () => void,
-  ): void {
-    this.queueAtDepth(anchorKey(map, cam.rotation, x, y, z) + offset, draw, true);
-  }
-
   private queueAtDepth(depth: number, draw: () => void, ground = false): void {
     this.drawOrder.push({
       depth,
@@ -761,9 +742,6 @@ export class Canvas2DRenderer implements Renderer {
         }
         const overlay = this.landOverlay ? this.landOverlayFor(map)[i]! : -1;
         if (overlay >= 0) this.drawLandOverlayTile(ctx, map, cam, x, y, i, mask, overlay);
-        this.enqueueGround(map, cam, x * TILE_UNITS, y * TILE_UNITS, terrainZ, 0.25, () =>
-          this.drawCliffFaces(ctx, map, cam, x, y, i, mask, appearance),
-        );
         if (cam.showGridlines) {
           ctx.strokeStyle = 'rgba(28, 34, 26, 0.18)';
           ctx.lineWidth = 0.7;
@@ -789,6 +767,9 @@ export class Canvas2DRenderer implements Renderer {
             ctx.stroke();
           }
         }
+        // Paint viewer-facing cliff walls inline in painter's order so foreground rims always
+        // cover vertical cliff faces behind them cleanly across arbitrary sheer height drops.
+        this.drawCliffFaces(ctx, map, cam, x, y, i, mask, appearance);
         if (waterLevel > 0) {
           const waterLift = waterLevel * Z_PIXELS - WATER_BANK.surfaceInset / (Z_STEP / Z_PIXELS);
           const waterHeight = waterLevel - WATER_BANK.surfaceInset / 64;
@@ -883,32 +864,6 @@ export class Canvas2DRenderer implements Renderer {
             }
             ctx.restore();
           }
-        }
-        const terrainPeak = map.heights[i]! + (mask !== 0 ? 1 : 0);
-        const raisedOver = (behindX: number, behindY: number): boolean => {
-          if (behindX < 0 || behindY < 0 || behindX >= vw || behindY >= vh) return false;
-          const [behindWorldX, behindWorldY] = unrotateTile(
-            behindX,
-            behindY,
-            map.width,
-            map.height,
-            cam.rotation,
-          );
-          const behindIndex = behindWorldY * map.width + behindWorldX;
-          return terrainPeak > map.heights[behindIndex]! + (map.slope[behindIndex] !== 0 ? 1 : 0);
-        };
-        if (waterLevel <= terrainPeak && (raisedOver(rx - 1, ry) || raisedOver(rx, ry - 1))) {
-          // Redraw after the rear cliffs. Fully submerged tiles already have their water cover.
-          this.enqueueGround(
-            map,
-            cam,
-            (cam.rotation >= 2 ? x + 1 : x) * TILE_UNITS,
-            (cam.rotation === 1 || cam.rotation === 2 ? y + 1 : y) * TILE_UNITS,
-            terrainZ,
-            RAISED_TILE_REDRAW,
-            () =>
-              this.drawTerrainOccluder(ctx, map, cam, x, y, i, mask, terrainSurface, sx, sy, lift),
-          );
         }
         const centerX = x * TILE_UNITS + TILE_UNITS / 2;
         const centerY = y * TILE_UNITS + TILE_UNITS / 2;
@@ -1166,63 +1121,6 @@ export class Canvas2DRenderer implements Renderer {
         TILE_H,
         cornerLifts,
       );
-  }
-
-  private drawTerrainOccluder(
-    ctx: CanvasRenderingContext2D,
-    map: MapData,
-    cam: Camera,
-    x: number,
-    y: number,
-    index: number,
-    mask: number,
-    surface: TerrainSurface,
-    sx: number,
-    sy: number,
-    lift: number,
-  ): void {
-    const corners = terrainTileCorners(x, y, map.heights[index]!, mask);
-    const level = map.waterLevel?.[index] ?? 0;
-    const repaint =
-      level > 0
-        ? clipTerrainTileTrianglesAboveHeight(
-            corners,
-            level - WATER_BANK.surfaceInset / Z_STEP,
-            cam.rotation,
-          )
-        : [corners];
-    if (repaint.length === 0) return;
-    ctx.beginPath();
-    for (const polygon of repaint) {
-      for (let corner = 0; corner < polygon.length; corner++) {
-        const point = polygon[corner]!;
-        project(
-          point.x * TILE_UNITS,
-          point.y * TILE_UNITS,
-          point.height * Z_STEP,
-          map.width,
-          map.height,
-          cam.rotation,
-          this.tmp,
-        );
-        if (corner === 0) ctx.moveTo(this.tmp[0]!, this.tmp[1]!);
-        else ctx.lineTo(this.tmp[0]!, this.tmp[1]!);
-      }
-      ctx.closePath();
-    }
-    if (level > 0) {
-      ctx.save();
-      ctx.clip();
-    }
-    ctx.fillStyle = terrainMaterial(terrainTileAppearance(map, index)).color;
-    ctx.fill();
-    this.drawTerrainTexture(ctx, map, x, y, surface, sx, sy - lift, mask, cam.rotation);
-    const habitatFill = this.habitatFillFor(map, index);
-    if (habitatFill) {
-      ctx.fillStyle = habitatFill;
-      ctx.fill();
-    }
-    if (level > 0) ctx.restore();
   }
 
   private drawCliffFaces(

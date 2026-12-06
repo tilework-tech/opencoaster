@@ -140,7 +140,7 @@ describe('placing a flat ride', () => {
     };
     raise(11, 11, 5);
     expect(validateRidePlacement(w, RideType.MerryGoRound, 10, 10, 0)).toBe(RideResult.Ok);
-    raise(10, 10, 12);
+    w.map.setTileElevation(w.map.index(10, 10), 12, 0);
     expect(validateRidePlacement(w, RideType.MerryGoRound, 10, 10, 0)).toBe(RideResult.TooSteep);
   });
 

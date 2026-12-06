@@ -13,6 +13,12 @@ export function createViewingIndex(
   exhibitOf: (tile: number) => number,
   canSeeThrough: (wall: number) => boolean,
   wallVersion = () => map.pathVersion,
+  canViewOverCliff?: (
+    outsideTile: number,
+    insideTile: number,
+    dir: number,
+    level: number,
+  ) => boolean,
 ) {
   const byExhibit = new Map<number, number[]>();
   let lastPathVersion = -1;
@@ -44,7 +50,11 @@ export function createViewingIndex(
         if (id === 0) continue;
         const level = map.pathEdgeHeight(path, dir);
         if (level < 0) continue;
-        if (!transparentWall(tile, dir, level) && !transparentWall(inside, dir ^ 2, level))
+        if (
+          !transparentWall(tile, dir, level) &&
+          !transparentWall(inside, dir ^ 2, level) &&
+          !canViewOverCliff?.(tile, inside, dir, level)
+        )
           continue;
         const tiles = byExhibit.get(id);
         if (!tiles) byExhibit.set(id, [tile]);

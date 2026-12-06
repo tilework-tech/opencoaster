@@ -14,13 +14,15 @@ import { ElementType, MAX_HEIGHT, OWNED, PathFlag, SLOPE_DIR_SHIFT } from './til
 import type { TileMap } from './tile-map';
 import {
   canPaintLandAppearance,
+  editSheerTerrain,
   editTerrain,
   LAND_HEIGHT_STEP_COST_CENTS,
   MAX_EDIT_SIZE,
   paintLand,
   rampMask,
+  sheerLandTargets,
 } from './land';
-import type { TerrainEdit, VertexMover } from './land';
+import type { SheerTerrainEdit, TerrainEdit, VertexMover } from './land';
 import { isTreeScenery, SCENERY_BY_ID, sceneryTileSupportLevel } from './scenery';
 import type { SceneryItem } from './scenery';
 import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
@@ -75,6 +77,8 @@ export interface LandEdit {
   /** Tile whose height a flatten levels to; defaults to the selection's first tile. */
   anchorX?: number;
   anchorY?: number;
+  /** When true, raise/lower/flatten moves only the selected tiles straight up/down with sheer vertical cliffs. */
+  sheer?: boolean;
   material?: number;
   edge?: number;
 }
@@ -93,6 +97,8 @@ export interface LandPlan {
   tiles: Int32Array;
   /** Selected tiles that are owned, whether or not the edit succeeds. */
   selected: Int32Array;
+  /** Resulting flat base height per tile in `tiles` for sheer cliff edits. */
+  tileHeights?: Uint8Array;
 }
 
 const CORNER_DX = [0, 1, 1, 0];
@@ -485,13 +491,30 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
     if (commit) paintLand(m, x, y, width, height, material, edge);
     return { ...refuse(LandResult.Ok, -1, selected), tiles };
   }
-  const edited: TerrainEdit = editTerrain(m, (move) => applyAction(m, e, selected, move));
+  const useSheer =
+    e.sheer === true &&
+    (e.action === LandAction.Flatten ||
+      ((e.action === LandAction.Raise || e.action === LandAction.Lower) &&
+        cornerMask(e) === 0b1111));
+  let edited: TerrainEdit | null = null;
+  let sheerEdit: SheerTerrainEdit | null = null;
+  if (useSheer) {
+    const mode =
+      e.action === LandAction.Raise ? 'raise' : e.action === LandAction.Lower ? 'lower' : 'flatten';
+    sheerEdit = editSheerTerrain(m, sheerLandTargets(m, selected, mode, e.anchorX, e.anchorY));
+  } else {
+    edited = editTerrain(m, (move) => applyAction(m, e, selected, move));
+  }
+  const rollback = () => {
+    sheerEdit?.rollback();
+    edited?.rollback();
+  };
   const fail = (plan: LandPlan): LandPlan => {
-    edited.rollback();
+    rollback();
     return { ...plan, selected };
   };
-  if (edited.changed.length === 0) {
-    edited.rollback();
+  if (sheerEdit ? sheerEdit.tiles.length === 0 : edited!.changed.length === 0) {
+    rollback();
     const up = e.action === LandAction.Raise;
     const down = e.action === LandAction.Lower;
     return refuse(
@@ -500,24 +523,35 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
       selected,
     );
   }
-  const tiles = affectedTiles(m, edited.changed);
-  // Heights of affected tiles before the edit, recovered from the vertices that moved.
-  const w1 = m.width + 1;
-  const beforeVertex = new Map<number, number>();
-  edited.changed.forEach((v, k) => beforeVertex.set(v, edited.before[k]));
+  const tiles = sheerEdit ? sheerEdit.tiles : affectedTiles(m, edited!.changed);
   const oldBase = new Map<number, number>();
   const oldSlopes = new Map<number, number>();
   const oldTop = new Map<number, number>();
-  for (const t of tiles) {
-    const o = ((t / m.width) | 0) * w1 + (t % m.width);
-    const corners = [o, o + 1, o + 1 + w1, o + w1].map(
-      (v) => beforeVertex.get(v) ?? m.vertexHeights[v],
-    );
-    const low = Math.min(...corners);
-    oldBase.set(t, low);
-    const slope = corners.reduce((mask, z, corner) => (z > low ? mask | (1 << corner) : mask), 0);
-    oldSlopes.set(t, slope);
-    oldTop.set(t, low + Number(slope !== 0));
+  if (sheerEdit) {
+    for (let k = 0; k < sheerEdit.tiles.length; k++) {
+      const t = sheerEdit.tiles[k]!;
+      const low = sheerEdit.beforeHeights[k]!;
+      const slope = sheerEdit.beforeSlopes[k]!;
+      oldBase.set(t, low);
+      oldSlopes.set(t, slope);
+      oldTop.set(t, low + Number(slope !== 0));
+    }
+  } else {
+    // Heights of affected tiles before the edit, recovered from the vertices that moved.
+    const w1 = m.width + 1;
+    const beforeVertex = new Map<number, number>();
+    edited!.changed.forEach((v, k) => beforeVertex.set(v, edited!.before[k]));
+    for (const t of tiles) {
+      const o = ((t / m.width) | 0) * w1 + (t % m.width);
+      const corners = [o, o + 1, o + 1 + w1, o + w1].map(
+        (v) => beforeVertex.get(v) ?? m.vertexHeights[v],
+      );
+      const low = Math.min(...corners);
+      oldBase.set(t, low);
+      const slope = corners.reduce((mask, z, corner) => (z > low ? mask | (1 << corner) : mask), 0);
+      oldSlopes.set(t, slope);
+      oldTop.set(t, low + Number(slope !== 0));
+    }
   }
   const blocked = structureConflict(w, tiles, oldTop);
   if (blocked) return fail(blocked);
@@ -561,26 +595,33 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   const breach = capBreachTile(w, tiles, (t) => Math.max(m.heights[t]!, m.waterLevel[t]!));
   if (breach >= 0) return fail(refuse(LandResult.HeightLimit, breach));
   let units = 0;
-  edited.changed.forEach((v, k) => {
-    units += Math.abs(m.vertexHeights[v] - edited.before[k]);
-  });
+  if (sheerEdit) {
+    units = sheerEdit.units;
+  } else {
+    edited!.changed.forEach((v, k) => {
+      units += Math.abs(m.vertexHeights[v] - edited!.before[k]);
+    });
+  }
   const costCents = units * LAND_HEIGHT_STEP_COST_CENTS + effects.sceneryCents;
   const plan: LandPlan = {
     result: LandResult.Ok,
     subject: -1,
     costCents,
-    vertices: edited.changed,
-    deltas: Int8Array.from(edited.changed, (v, k) => m.vertexHeights[v] - edited.before[k]),
+    vertices: sheerEdit ? NO_TILES : edited!.changed,
+    deltas: sheerEdit
+      ? new Int8Array(0)
+      : Int8Array.from(edited!.changed, (v, k) => m.vertexHeights[v] - edited!.before[k]),
     tiles,
     selected,
+    ...(sheerEdit ? { tileHeights: sheerEdit.afterHeights } : {}),
   };
   if (w.economy.cash < costCents) return fail({ ...plan, result: LandResult.InsufficientFunds });
   if (!commit) {
-    edited.rollback();
+    rollback();
     return plan;
   }
   for (const [tile, element] of effects.scenery) m.removeElement(tile, element);
-  for (const t of tiles) m.refreshTile(t);
+  for (const t of tiles) m.refreshTileSurface(t);
   return plan;
 }
 

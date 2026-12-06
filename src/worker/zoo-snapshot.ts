@@ -9,7 +9,7 @@ import {
   type BarrierIssue,
 } from '../sim/zoo/barriers';
 import { barrierRepairCost, collectExhibitPerimeterBarriers } from '../sim/zoo/barrier-actions';
-import type { BarrierLocation } from '../sim/zoo/exhibits';
+import { crossesCliff, type BarrierLocation } from '../sim/zoo/exhibits';
 import { scoreHabitatValue, type HabitatComposition } from '../sim/zoo/habitat';
 import { exhibitWaste, feederStock } from '../sim/zoo/keeper-state';
 import { SPECIES_BY_ID, SPECIES_CATALOG, type SpeciesDef } from '../sim/zoo/species';
@@ -44,6 +44,9 @@ export interface ExhibitBarrierSummary {
   readonly y: number;
 }
 
+export type ExhibitPerimeterKind =
+  'sheer-cliffs' | 'sheer-cliffs-with-gate' | 'mixed-cliffs' | 'barriers';
+
 export interface ZooExhibitView {
   readonly id: number;
   readonly name: string;
@@ -53,6 +56,7 @@ export interface ZooExhibitView {
   readonly suitability?: number;
   readonly open?: boolean;
   readonly quarantined?: boolean;
+  readonly perimeter?: ExhibitPerimeterKind;
   readonly viewingTiles?: readonly number[];
   readonly healthCheck?: { readonly tick: number; readonly lowestHealth: number };
   readonly feederCount?: number;
@@ -104,9 +108,50 @@ interface Geometry {
   readonly revision: number;
   readonly membership: Uint16Array;
   feeders: Map<number, number[]>;
+  perimeterKinds: Map<number, ExhibitPerimeterKind>;
   barrierIssues: Map<number, Map<number, BarrierRisk | undefined>>;
   perimeters: Map<number, PerimeterSnapshot>;
   mapRevision: number;
+}
+
+function hasGateOnEdge(world: World, tile: number, edge: number): boolean {
+  const { map } = world;
+  for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
+    if (
+      map.elType[e] === ElementType.Wall &&
+      (map.elFlags[e] & 3) === edge &&
+      barrierIsGate(map.elData[e])
+    )
+      return true;
+  }
+  return false;
+}
+
+function classifyPerimeter(world: World, id: number): ExhibitPerimeterKind | undefined {
+  const tiles = world.exhibits.tiles?.(id);
+  if (!tiles || tiles.length === 0) return undefined;
+  const { map, exhibits } = world;
+  let cliffEdges = 0;
+  let wallEdges = 0;
+  let gateEdges = 0;
+  for (const tile of tiles) {
+    for (let edge = 0; edge < 4; edge++) {
+      const outside = map.neighbor(tile, edge);
+      if (outside < 0 || exhibits.exhibitOf(outside) === id) continue;
+      if (crossesCliff(map, tile, outside, edge)) {
+        cliffEdges++;
+        continue;
+      }
+      wallEdges++;
+      if (hasGateOnEdge(world, tile, edge) || hasGateOnEdge(world, outside, edge ^ 2)) {
+        gateEdges++;
+      }
+    }
+  }
+  if (cliffEdges === 0) return 'barriers';
+  if (wallEdges === 0) return 'sheer-cliffs';
+  if (wallEdges === gateEdges) return 'sheer-cliffs-with-gate';
+  return 'mixed-cliffs';
 }
 
 const geometryByWorld = new WeakMap<World, Geometry>();
@@ -177,6 +222,7 @@ function geometryOf(world: World): Geometry {
         exhibits.exhibitOf(tile),
       ),
       feeders: new Map(),
+      perimeterKinds: new Map(),
       barrierIssues: new Map(),
       perimeters: new Map(),
       mapRevision: -1,
@@ -185,9 +231,12 @@ function geometryOf(world: World): Geometry {
   }
   if (geometry.mapRevision !== map.revision) {
     geometry.feeders.clear();
+    geometry.perimeterKinds.clear();
     geometry.barrierIssues.clear();
     geometry.perimeters.clear();
     for (const id of world.exhibitMetadata.keys()) {
+      const perimeterKind = classifyPerimeter(world, id);
+      if (perimeterKind) geometry.perimeterKinds.set(id, perimeterKind);
       for (const tile of exhibits.tiles?.(id) ?? []) {
         for (let el = map.firstElement(tile); el >= 0; el = map.nextElement(el)) {
           if (
@@ -281,6 +330,9 @@ export function projectZoo(world: World): ZooView {
       composition,
       open,
       quarantined: metadata.quarantined ?? false,
+      ...(!open && geometry.perimeterKinds.has(id)
+        ? { perimeter: geometry.perimeterKinds.get(id) }
+        : {}),
       viewingTiles: world.exhibits.viewingTiles(id),
       suitability,
       waste: exhibitWaste(world, id),

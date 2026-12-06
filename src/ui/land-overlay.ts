@@ -76,7 +76,7 @@ export class LandOverlay {
       selection.corners,
       showWholeSelection === true,
       plan
-        ? `${plan.result}:${plan.costCents}:${plan.vertices.length}:${plan.tiles.length}`
+        ? `${plan.result}:${plan.costCents}:${plan.vertices.length}:${plan.tiles.length}:${plan.tileHeights ? (plan.tileHeights[0] ?? -1) : -1}`
         : 'wait',
       flagged ?? -1,
     ].join('|');
@@ -192,10 +192,27 @@ export class LandOverlay {
   /** Outline of every reshaped tile at the heights it will have once the edit is applied. */
   private ghosts(state: LandOverlayState, plan: LandPlan): SVGElement[] {
     const { map } = state;
+    const out: SVGElement[] = [];
+    if (plan.tileHeights) {
+      for (let idx = 0; idx < plan.tiles.length; idx++) {
+        const tile = plan.tiles[idx]!;
+        const nextLevel = plan.tileHeights[idx]!;
+        const tx = tile % map.width;
+        const ty = Math.floor(tile / map.width);
+        const points = [0, 1, 2, 3].map((c) =>
+          this.corner(state, tx + CORNER_DX[c]!, ty + CORNER_DY[c]!, nextLevel).join(','),
+        );
+        const polygon = document.createElementNS(SVG_NS, 'polygon');
+        polygon.setAttribute('class', 'land-ghost');
+        polygon.setAttribute('points', points.join(' '));
+        polygon.dataset.tile = String(tile);
+        out.push(polygon);
+      }
+      return out;
+    }
     const w1 = map.width + 1;
     const delta = new Map<number, number>();
     plan.vertices.forEach((v, k) => delta.set(v, plan.deltas[k]));
-    const out: SVGElement[] = [];
     for (const tile of plan.tiles) {
       const tx = tile % map.width;
       const ty = Math.floor(tile / map.width);
@@ -218,6 +235,36 @@ export class LandOverlay {
     const { map, camera } = state;
     const w1 = map.width + 1;
     const out: SVGElement[] = [];
+    if (plan.tileHeights) {
+      const seen = new Set<string>();
+      for (let idx = 0; idx < plan.tiles.length; idx++) {
+        const tile = plan.tiles[idx]!;
+        const nextLevel = plan.tileHeights[idx]!;
+        const tx = tile % map.width;
+        const ty = Math.floor(tile / map.width);
+        for (let c = 0; c < 4; c++) {
+          const level = this.cornerLevel(map, tile, c);
+          const delta = nextLevel - level;
+          if (delta === 0) continue;
+          const vx = tx + CORNER_DX[c]!;
+          const vy = ty + CORNER_DY[c]!;
+          const key = `${vx}:${vy}:${level}:${delta}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const [x, y] = this.corner(state, vx, vy, level);
+          const line = document.createElementNS(SVG_NS, 'line');
+          line.setAttribute('class', delta > 0 ? 'land-stem land-up' : 'land-stem land-down');
+          line.setAttribute('x1', String(x));
+          line.setAttribute('y1', String(y));
+          line.setAttribute('x2', String(x));
+          line.setAttribute('y2', String(y - delta * Z_PIXELS * camera.zoom));
+          line.dataset.vertex = String(vy * w1 + vx);
+          line.dataset.delta = String(delta);
+          out.push(line);
+        }
+      }
+      return out;
+    }
     for (let k = 0; k < plan.vertices.length; k++) {
       const v = plan.vertices[k];
       const vx = v % w1;

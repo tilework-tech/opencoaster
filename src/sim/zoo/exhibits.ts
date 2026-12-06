@@ -111,12 +111,48 @@ function edgeHeightSum(map: TileMap, tile: number, edge: number): number {
   return map.cornerHeight(x, y, a) + map.cornerHeight(x, y, b);
 }
 
-function crossesCliff(map: TileMap, tile: number, neighbor: number, edge: number): boolean {
-  // The shared corners have equal heights. Measure the grade across both tiles.
+/** True when a sheer vertical step or steep bank of >= CLIFF_CONTAIN_LEVELS separates the two tiles. */
+export function crossesCliff(map: TileMap, tile: number, neighbor: number, edge: number): boolean {
+  // (a) Vertical sheer discontinuity on the shared edge (tile's edge vs neighbor's matching edge).
+  if (
+    Math.abs(edgeHeightSum(map, tile, edge) - edgeHeightSum(map, neighbor, edge ^ 2)) >=
+    CLIFF_CONTAIN_LEVELS * 2
+  )
+    return true;
+  // (b) Steep continuous slope spanning both tiles.
   return (
     Math.abs(edgeHeightSum(map, tile, edge ^ 2) - edgeHeightSum(map, neighbor, edge)) >=
     CLIFF_CONTAIN_LEVELS * 2
   );
+}
+
+/** True when `fromTile` sits at least `CLIFF_CONTAIN_LEVELS` above `toTile` across their shared edge. */
+export function sheerCliffDrop(
+  map: TileMap,
+  fromTile: number,
+  toTile: number,
+  edge: number,
+): boolean {
+  return (
+    edgeHeightSum(map, fromTile, edge) - edgeHeightSum(map, toTile, edge ^ 2) >=
+    CLIFF_CONTAIN_LEVELS * 2
+  );
+}
+
+function opaqueRimWall(map: TileMap, tile: number, edge: number, level: number): boolean {
+  for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
+    if ((map.elFlags[e] & 3) !== edge || map.elBase[e] > level || map.elClear[e] <= level) continue;
+    const type = map.elType[e];
+    const data = map.elData[e];
+    if (type === ElementType.Wall) {
+      const def = barrierDefinition(data);
+      if (!def) return true;
+      if (!def.seeThrough && wallBlocksCrossing(data)) return true;
+    } else if (type === ElementType.SmallScenery && isWallScenery(data)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function containingEdgeElement(map: TileMap, tile: number, edge: number): number {
@@ -177,6 +213,9 @@ class MapExhibits implements ExhibitIndex {
         return def?.seeThrough === true && !def.guestOnly && wallBlocksCrossing(data);
       },
       () => map.wallVersion,
+      (outsideTile, insideTile, dir, level) =>
+        sheerCliffDrop(map, outsideTile, insideTile, dir) &&
+        !opaqueRimWall(map, outsideTile, dir, level),
     );
     this.refresh(true);
   }

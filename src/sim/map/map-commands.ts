@@ -67,6 +67,8 @@ export type MapCommand =
       corner?: number;
       /** Corner mask of a single-tile selection: one bit a corner, two adjacent bits an edge. */
       corners?: number;
+      /** When true, moves only selected tiles straight up/down with sheer vertical cliff walls. */
+      sheer?: boolean;
     }
   | { type: 'smoothLand'; x: number; y: number; width: number; height: number }
   | {
@@ -78,6 +80,8 @@ export type MapCommand =
       /** Tile whose height the area is levelled to. */
       anchorX: number;
       anchorY: number;
+      /** When true, flattens only selected tiles with sheer vertical cliff edges. */
+      sheer?: boolean;
     }
   | { type: 'setWater'; x: number; y: number; width: number; height: number; level: number }
   /** One Water tool step: raises the lowest or lowers the highest water in the square. */
@@ -299,9 +303,11 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       if (c.type === 'raiseLand' || c.type === 'lowerLand') {
         if (c.corners !== undefined) edit.corners = c.corners | 0;
         else if (c.corner !== undefined) edit.corners = 1 << (c.corner & 3);
+        if (c.sheer) edit.sheer = true;
       } else if (c.type === 'flattenLand') {
         edit.anchorX = c.anchorX | 0;
         edit.anchorY = c.anchorY | 0;
+        if (c.sheer) edit.sheer = true;
       }
       const plan = applyLand(w, edit);
       if (plan.result === LandResult.Ok) {
