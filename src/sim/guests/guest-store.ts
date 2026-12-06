@@ -54,6 +54,11 @@ export const enum GuestThought {
   EnjoyedQueueTv = 26,
   WalkThroughCloseEncounter = 27,
   EnjoyedKeeperTalk = 28,
+  AquariumGlassView = 29,
+  SawDolphinJump = 30,
+  AquariumOrcaGlass = 31,
+  AquariumBridgeView = 32,
+  MurkyAquarium = 33,
 }
 
 export const GUEST_ZOO_SCHEMA = {

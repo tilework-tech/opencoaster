@@ -460,34 +460,36 @@ export class GroundShadows {
     };
     if (!visibility?.hideGuestsAndStaff) people(snapshot.guests, 0.12, 0.22, true);
 
-    // Species-scaled grounded contact AO + soft directional cast shadows for all 20 Zoo species.
-    // Indices match ANIMAL_PRESENTATIONS (0..19).
-    const ANIMAL_SHADOW_METRICS: readonly (readonly [
-      radius: number,
-      rise: number,
-      opacity: number,
-    ])[] = [
-      [0.29, 0.44, 0.34], // 0: lion
-      [0.26, 0.5, 0.32], // 1: zebra
-      [0.39, 0.68, 0.38], // 2: elephant
-      [0.28, 0.86, 0.32], // 3: giraffe
-      [0.33, 0.54, 0.36], // 4: bison
-      [0.3, 0.66, 0.34], // 5: moose
-      [0.34, 0.48, 0.37], // 6: brown-bear
-      [0.25, 0.38, 0.31], // 7: gray-wolf
-      [0.19, 0.27, 0.28], // 8: red-fox
-      [0.27, 0.34, 0.31], // 9: snow-leopard
-      [0.23, 0.72, 0.31], // 10: ostrich
-      [0.17, 0.3, 0.32], // 11: penguin
-      [0.3, 0.44, 0.34], // 12: bengal-tiger
-      [0.36, 0.52, 0.38], // 13: polar-bear
-      [0.38, 0.46, 0.4], // 14: hippopotamus
-      [0.37, 0.56, 0.39], // 15: black-rhinoceros
-      [0.29, 0.42, 0.34], // 16: giant-panda
-      [0.18, 0.68, 0.28], // 17: greater-flamingo
-      [0.32, 0.54, 0.36], // 18: western-gorilla
-      [0.34, 0.22, 0.36], // 19: nile-crocodile
-    ];
+    // Species-scaled grounded contact AO + soft directional cast shadows by fixed species ID.
+    // 0..19 terrestrial, 20..23 marine aquarium species.
+    const ANIMAL_SHADOW_METRICS: Readonly<
+      Partial<Record<number, readonly [radius: number, rise: number, opacity: number]>>
+    > = {
+      0: [0.29, 0.44, 0.34], // lion
+      1: [0.26, 0.5, 0.32], // zebra
+      2: [0.39, 0.68, 0.38], // elephant
+      3: [0.28, 0.86, 0.32], // giraffe
+      4: [0.33, 0.54, 0.36], // bison
+      5: [0.3, 0.66, 0.34], // moose
+      6: [0.34, 0.48, 0.37], // brown-bear
+      7: [0.25, 0.38, 0.31], // gray-wolf
+      8: [0.19, 0.27, 0.28], // red-fox
+      9: [0.27, 0.34, 0.31], // snow-leopard
+      10: [0.23, 0.72, 0.31], // ostrich
+      11: [0.17, 0.3, 0.32], // penguin
+      12: [0.3, 0.44, 0.34], // bengal-tiger
+      13: [0.36, 0.52, 0.38], // polar-bear
+      14: [0.38, 0.46, 0.4], // hippopotamus
+      15: [0.37, 0.56, 0.39], // black-rhinoceros
+      16: [0.29, 0.42, 0.34], // giant-panda
+      17: [0.18, 0.68, 0.28], // greater-flamingo
+      18: [0.32, 0.54, 0.36], // western-gorilla
+      19: [0.34, 0.22, 0.36], // nile-crocodile
+      20: [0.26, 0.28, 0.24], // bottlenose-dolphin
+      21: [0.36, 0.42, 0.28], // orca
+      22: [0.33, 0.34, 0.26], // great-white-shark
+      23: [0.4, 0.22, 0.24], // manta-ray
+    };
     const animalLayer = snapshot.animals;
     for (let i = 0, o = 0; i < animalLayer.count; i++, o += SNAPSHOT_STRIDE) {
       const x = animalLayer.data[o]! / TILE_UNITS;

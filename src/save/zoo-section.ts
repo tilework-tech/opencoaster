@@ -58,7 +58,15 @@ export function restoreZooSection(
       (metadata.anchorTile !== undefined &&
         (!Number.isInteger(metadata.anchorTile) ||
           metadata.anchorTile < 0 ||
-          metadata.anchorTile >= tileCount))
+          metadata.anchorTile >= tileCount)) ||
+      (metadata.waterClarity !== undefined &&
+        (!Number.isInteger(metadata.waterClarity) ||
+          metadata.waterClarity < 0 ||
+          metadata.waterClarity > 100)) ||
+      (metadata.filterMaintenance !== undefined &&
+        (!Number.isInteger(metadata.filterMaintenance) ||
+          metadata.filterMaintenance < 0 ||
+          metadata.filterMaintenance > 100))
     ) {
       throw new Error('Save has invalid exhibit metadata');
     }

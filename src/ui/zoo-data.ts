@@ -1,4 +1,4 @@
-import { ANIMAL_PRESENTATIONS } from '../sim/zoo/animal-presentation';
+import { ANIMAL_PRESENTATION_BY_ID } from '../sim/zoo/animal-presentation';
 import { ANIMAL_INFO_STRIDE, type AnimalInfo } from '../worker/animal-snapshot';
 import { SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
@@ -33,7 +33,7 @@ export function animalName(snapshot: Snapshot, slot: number): string {
   const speciesId = animalSpecies(snapshot, slot);
   const name =
     zooView(snapshot)?.species.find(({ id }) => id === speciesId)?.name ??
-    ANIMAL_PRESENTATIONS[speciesId]?.name ??
+    ANIMAL_PRESENTATION_BY_ID[speciesId]?.name ??
     'Animal';
   return `${name} ${snapshot.animalIds[slot]! + 1}`;
 }

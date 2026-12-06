@@ -174,28 +174,34 @@ export function openViewportWindow(ctx: UiContext, id: string): WindowController
  * are centered head-to-foot rather than cropped at the top, plus base zoom tuned so 2× zoom
  * keeps the full sculpted silhouette cleanly inside the inspection viewport.
  */
-const ANIMAL_VIEWPORT_FRAMING: readonly (readonly [midZLevels: number, baseZoom: number])[] = [
-  [0.75, 1.35], // 0: lion
-  [0.88, 1.3], // 1: zebra
-  [1.12, 1.1], // 2: elephant
-  [1.62, 0.92], // 3: giraffe
-  [0.9, 1.25], // 4: bison
-  [1.18, 1.1], // 5: moose
-  [0.75, 1.3], // 6: brown-bear
-  [0.62, 1.35], // 7: gray-wolf
-  [0.45, 1.4], // 8: red-fox
-  [0.55, 1.35], // 9: snow-leopard
-  [1.12, 1.12], // 10: ostrich
-  [0.48, 1.45], // 11: penguin
-  [0.74, 1.32], // 12: bengal-tiger
-  [0.82, 1.25], // 13: polar-bear
-  [0.72, 1.22], // 14: hippopotamus
-  [0.84, 1.2], // 15: black-rhinoceros
-  [0.7, 1.35], // 16: giant-panda
-  [1.06, 1.16], // 17: greater-flamingo
-  [0.86, 1.28], // 18: western-gorilla
-  [0.36, 1.26], // 19: nile-crocodile
-];
+const ANIMAL_VIEWPORT_FRAMING: Readonly<
+  Partial<Record<number, readonly [midZLevels: number, baseZoom: number]>>
+> = {
+  0: [0.75, 1.35], // lion
+  1: [0.88, 1.3], // zebra
+  2: [1.12, 1.1], // elephant
+  3: [1.62, 0.92], // giraffe
+  4: [0.9, 1.25], // bison
+  5: [1.18, 1.1], // moose
+  6: [0.75, 1.3], // brown-bear
+  7: [0.62, 1.35], // gray-wolf
+  8: [0.45, 1.4], // red-fox
+  9: [0.55, 1.35], // snow-leopard
+  10: [1.12, 1.12], // ostrich
+  11: [0.48, 1.45], // penguin
+  12: [0.74, 1.32], // bengal-tiger
+  13: [0.82, 1.25], // polar-bear
+  14: [0.72, 1.22], // hippopotamus
+  15: [0.84, 1.2], // black-rhinoceros
+  16: [0.7, 1.35], // giant-panda
+  17: [1.06, 1.16], // greater-flamingo
+  18: [0.86, 1.28], // western-gorilla
+  19: [0.36, 1.26], // nile-crocodile
+  20: [0.48, 1.3], // bottlenose-dolphin
+  21: [0.72, 1.12], // orca
+  22: [0.56, 1.18], // great-white-shark
+  23: [0.42, 1.15], // manta-ray
+};
 
 /** Stable entity IDs remain the camera targets even when snapshot slots are compacted. */
 export function entityViewport(

@@ -7,6 +7,12 @@ import type { PatrolMask } from '../pathfinding/navigate';
 import { StaffOrder, StaffTask } from '../staff/staff-store';
 import { animalTile } from './animal-placement';
 import { AnimalFlag, animalHealthStatus } from './animal-store';
+import {
+  AQUARIUM_SERVICE_CLARITY_THRESHOLD,
+  AQUARIUM_SERVICE_MAINTENANCE_THRESHOLD,
+  aquariumServicePathTiles,
+  collectAquariumMetrics,
+} from './aquarium';
 import { keeperGrid } from './keeper-grid';
 import type { ExhibitGrid } from './keeper-grid';
 import type { KeeperAccess, KeeperGate } from './keeper-access';
@@ -14,6 +20,7 @@ import { keeperAccessFor } from './map-keeper-access';
 import { cleanWastePile, FEEDER_CAPACITY, feederStock } from './keeper-state';
 import type { KeeperVisit } from './keeper-state';
 import { keeperTalkTarget, notifyKeeperArrivedAtTalk } from './keeper-talks';
+import { SPECIES_BY_ID } from './species';
 
 const FOOD_REFILL_LEVEL = FEEDER_CAPACITY / 2;
 const FOOD_CENTS_PER_UNIT = 5;
@@ -326,6 +333,138 @@ function updateVisit(
   } else visit.stepTile = grid.firstStep(exit.insideTile);
 }
 
+const AQUARIUM_FEED_THRESHOLD = 195;
+
+interface AquariumJob {
+  exhibitId: number;
+  pathTile: number;
+  urgency: number;
+  task: StaffTask;
+}
+
+/** Finds the highest-priority aquarium tank needing filter servicing, marine feeding, or health check. */
+function chooseAquariumService(
+  world: World,
+  from: number,
+  staffId: number,
+  orders: number,
+  patrol: PatrolMask | null,
+): AquariumJob | null {
+  const assignments = world.keepers.assignments.get(staffId);
+  const canFeed = (orders & (1 << StaffOrder.FeedAnimals)) !== 0;
+  const canClean = (orders & (1 << StaffOrder.CleanExhibits)) !== 0;
+  const canCheck = (orders & (1 << StaffOrder.CheckAnimalHealth)) !== 0;
+  if (!canFeed && !canClean && !canCheck) return null;
+
+  let best: AquariumJob | null = null;
+  for (const [exhibitId, metadata] of world.exhibitMetadata) {
+    if (assignments && !assignments.includes(exhibitId)) continue;
+    const metrics = collectAquariumMetrics(world, exhibitId);
+    if (!metrics || metrics.waterTiles === 0) continue;
+
+    let urgency = 0;
+    let task = StaffTask.CleaningExhibit;
+    // Filter servicing & water clarity maintenance
+    if (
+      canClean &&
+      metrics.filterCount > 0 &&
+      (metrics.filterMaintenance < AQUARIUM_SERVICE_MAINTENANCE_THRESHOLD ||
+        metrics.clarity < AQUARIUM_SERVICE_CLARITY_THRESHOLD)
+    ) {
+      urgency += (100 - metrics.filterMaintenance) * 2 + Math.max(0, 100 - metrics.clarity) * 2;
+      task = StaffTask.CleaningExhibit;
+    }
+
+    // Marine animal feeding & health / treatment
+    let needsFood = 0;
+    let hasSick = false;
+    let hasMarine = false;
+    const { cols, count } = world.animals;
+    for (let slot = 0; slot < count; slot++) {
+      if (cols.exhibit[slot] !== exhibitId) continue;
+      if (!SPECIES_BY_ID[cols.species[slot]]?.marine) continue;
+      hasMarine = true;
+      if (canFeed && cols.hunger[slot]! < AQUARIUM_FEED_THRESHOLD) {
+        needsFood += AQUARIUM_FEED_THRESHOLD - cols.hunger[slot]!;
+      }
+      if (canCheck && animalHealthStatus(cols.flags[slot]!, cols.health[slot]!)) {
+        hasSick = true;
+      }
+    }
+    if (hasSick) {
+      urgency += 240;
+      task = StaffTask.TreatingAnimal;
+    } else if (needsFood > 0) {
+      urgency += needsFood;
+      if (urgency === needsFood) task = StaffTask.FeedingAnimals;
+    } else if (canCheck && hasMarine) {
+      const last = world.keepers.healthChecks.get(exhibitId);
+      if (!last || world.tick - last.tick >= HEALTH_CHECK_TICKS) {
+        urgency += 8;
+        if (urgency === 8) task = StaffTask.CheckingAnimalHealth;
+      }
+    }
+
+    if (urgency === 0) continue;
+    const serviceTiles = aquariumServicePathTiles(world, exhibitId);
+    let chosenTile = -1;
+    let bestDist = Infinity;
+    const fx = from % world.map.width;
+    const fy = (from / world.map.width) | 0;
+    for (const tile of serviceTiles) {
+      if (!patrolContains(patrol, tile)) continue;
+      const dist =
+        Math.abs((tile % world.map.width) - fx) + Math.abs(((tile / world.map.width) | 0) - fy);
+      if (dist >= bestDist) continue;
+      if (from !== tile && !isReachable(world, from, tile, patrol)) continue;
+      bestDist = dist;
+      chosenTile = tile;
+    }
+    if (chosenTile < 0) continue;
+    if (
+      !best ||
+      urgency > best.urgency ||
+      (urgency === best.urgency && exhibitId < best.exhibitId)
+    ) {
+      best = { exhibitId, pathTile: chosenTile, urgency, task };
+    }
+    void metadata;
+  }
+  return best;
+}
+
+function finishAquariumService(world: World, exhibitId: number): void {
+  const metadata = world.exhibitMetadata.get(exhibitId);
+  const metrics = collectAquariumMetrics(world, exhibitId);
+  if (metadata && metrics && metrics.filterCount > 0) {
+    metadata.filterMaintenance = 100;
+    metadata.waterClarity = Math.min(
+      100,
+      Math.max(metadata.waterClarity ?? 100, (metadata.waterClarity ?? 100) + 22),
+    );
+  }
+  const { cols, count } = world.animals;
+  let fedUnits = 0;
+  let lowestHealth = 255;
+  let hasMarine = false;
+  for (let slot = 0; slot < count; slot++) {
+    if (cols.exhibit[slot] !== exhibitId) continue;
+    if (!SPECIES_BY_ID[cols.species[slot]]?.marine) continue;
+    hasMarine = true;
+    if (cols.hunger[slot]! < 245) {
+      fedUnits += 4;
+      cols.hunger[slot] = 248;
+    }
+    if (animalHealthStatus(cols.flags[slot]!, cols.health[slot]!)) {
+      cols.health[slot] = Math.max(TREATED_HEALTH, cols.health[slot]!);
+      cols.flags[slot] &= ~AnimalFlag.Sick;
+    }
+    lowestHealth = Math.min(lowestHealth, cols.health[slot]!);
+  }
+  if (fedUnits > 0) charge(world, LedgerCategory.AnimalFood, fedUnits * FOOD_CENTS_PER_UNIT);
+  if (hasMarine) world.keepers.healthChecks.set(exhibitId, { tick: world.tick, lowestHealth });
+}
+
 /**
  * Advance exhibit work, or return a path approach tile for the ordinary staff navigator.
  * A negative return means this update needs no path movement.
@@ -366,17 +505,30 @@ export function updateKeeper(
     if (isReachable(world, from, talk.walkTile)) return talk.walkTile;
   }
   const gate = chooseGate(world, access, from, staffId, orders, patrol);
-  world.staffTasks[staffId] = gate ? StaffTask.HeadingToExhibit : StaffTask.Patrolling;
-  if (!gate) return -1;
-  if (gate.pathTile !== from) return gate.pathTile;
-  crossGate(world, slot, access, gate, true);
-  world.keepers.visits.set(staffId, {
-    exhibitId: gate.exhibitId,
-    pathTile: gate.pathTile,
-    insideTile: gate.insideTile,
-    returning: false,
-    stepTile: -1,
-  });
+  if (gate) {
+    world.staffTasks[staffId] = StaffTask.HeadingToExhibit;
+    if (gate.pathTile !== from) return gate.pathTile;
+    crossGate(world, slot, access, gate, true);
+    world.keepers.visits.set(staffId, {
+      exhibitId: gate.exhibitId,
+      pathTile: gate.pathTile,
+      insideTile: gate.insideTile,
+      returning: false,
+      stepTile: -1,
+    });
+    return -1;
+  }
+  const aquariumJob = chooseAquariumService(world, from, staffId, orders, patrol);
+  if (aquariumJob) {
+    if (aquariumJob.pathTile !== from) {
+      world.staffTasks[staffId] = StaffTask.HeadingToExhibit;
+      return aquariumJob.pathTile;
+    }
+    world.staffTasks[staffId] = aquariumJob.task;
+    finishAquariumService(world, aquariumJob.exhibitId);
+    return -1;
+  }
+  world.staffTasks[staffId] = StaffTask.Patrolling;
   return -1;
 }
 

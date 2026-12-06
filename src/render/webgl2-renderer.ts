@@ -23,6 +23,11 @@ import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE, snapshotMazeLayout } from '../worker/snapshot';
 import { hasPathAddition, PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
+import {
+  aquariumMapGeometry,
+  aquariumWaterSurfaceHeight,
+  tileAquariumClarity,
+} from './aquarium-water';
 import { renderedScenery } from './barrier-art';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { rideColourRgb } from '../sim/rides/ride-colours';
@@ -222,6 +227,7 @@ const TERRAIN_FEATHER_MODE = 1.25;
  */
 const LAND_OVERLAY_MODE = 2.3;
 const HABITAT_HEATMAP_MODE = 2.4;
+const AQUARIUM_GLASS_MODE = 6.2;
 const PASS_OPAQUE = 0;
 const PASS_TRANSLUCENT = 1;
 const PASS_GROUND_OVERLAY = 2;
@@ -652,7 +658,34 @@ void main() {
     outColor.a = max(outColor.a, line * 0.95);
   }
   if (vMeshMode > 4.5 && vMeshMode < 5.5) outColor = vec4(0.37, 0.29, 0.18, 1.0);
-  if (vMeshMode > 5.5) {
+  if (vMeshMode > 5.5 && vMeshMode < 6.0) {
+    uint rgb = uint(vSpriteTint);
+    outColor = vec4(vec3((rgb >> 16u) & 255u, (rgb >> 8u) & 255u, rgb & 255u) / 255.0, 1.0);
+  }
+  if (vMeshMode > 6.0 && vMeshMode < 6.5) {
+    float clarity = clamp(vTerrainShade, 0.0, 1.0);
+    float waterRatio = clamp(vGridlines, 0.0, 1.0);
+    float waterTopUv = 1.0 - waterRatio;
+    float sheen1 = exp(-pow((vTileUv.x * 0.85 - vTileUv.y * 0.55 - 0.12) * 9.0, 2.0));
+    float sheen2 = exp(-pow((vTileUv.x * 0.85 - vTileUv.y * 0.55 - 0.34) * 14.0, 2.0)) * 0.55;
+    float sheen = clamp(sheen1 + sheen2, 0.0, 1.0);
+    if (waterRatio <= 0.01 || vTileUv.y < waterTopUv - 0.024) {
+      outColor = vec4(mix(vec3(0.76, 0.94, 1.0), vec3(0.96, 0.99, 1.0), sheen * 0.6), 0.16 + sheen * 0.15);
+    } else if (abs(vTileUv.y - waterTopUv) <= 0.032) {
+      vec3 menColor = mix(vec3(0.56, 0.76, 0.62), vec3(0.84, 0.98, 1.0), clarity);
+      outColor = vec4(menColor, 0.64);
+    } else {
+      float depthFrac = clamp((vTileUv.y - waterTopUv) / max(0.05, 1.0 - waterTopUv), 0.0, 1.0);
+      vec3 clearCol = mix(vec3(0.11, 0.68, 0.90), vec3(0.04, 0.36, 0.66), depthFrac);
+      vec3 murkyCol = mix(vec3(0.18, 0.45, 0.30), vec3(0.10, 0.28, 0.19), depthFrac);
+      vec3 col = mix(murkyCol, clearCol, clarity);
+      float caustic = (0.5 + 0.5 * sin(vTileUv.x * 16.0 + vTileUv.y * 7.0)) * (1.0 - depthFrac) * clarity;
+      col = mix(col, vec3(0.75, 0.97, 1.0), caustic * 0.14 + sheen * 0.16);
+      float alpha = mix(0.72, 0.30, clarity) + depthFrac * 0.07 + sheen * 0.08;
+      outColor = vec4(col, clamp(alpha, 0.22, 0.85));
+    }
+  }
+  if (vMeshMode > 6.5) {
     uint rgb = uint(vSpriteTint);
     outColor = vec4(vec3((rgb >> 16u) & 255u, (rgb >> 8u) & 255u, rgb & 255u) / 255.0, 1.0);
   }
@@ -673,10 +706,19 @@ void main() {
     float foam = max(slopeFoam, edgeFoam * 0.92);
     float shallow = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth)}, ${glslFloat(WATER_BANK.shallowDepth)}, depth);
     float deep = smoothstep(${glslFloat(WATER_BANK.shallowDepth)}, ${glslFloat(WATER_BANK.deepDepth)}, depth);
-    outColor.rgb = mix(outColor.rgb, vec3(0.04, 0.27, 0.55), deep * 0.48);
-    outColor.rgb = mix(outColor.rgb, vec3(0.26, 0.86, 0.88), shallow * 0.34);
-    outColor.rgb = mix(outColor.rgb, vec3(0.90, 0.99, 1.0), foam * 0.78);
-    outColor.a = mix(mix(0.79, 0.88, deep), 0.95, foam * 0.65);
+    if (vTerrainShade >= 1.5) {
+      float clarity = clamp(vTerrainShade - 2.0, 0.0, 1.0);
+      vec3 clearSurf = mix(vec3(0.12, 0.76, 0.94), vec3(0.05, 0.46, 0.76), deep * 0.55);
+      vec3 murkySurf = mix(vec3(0.22, 0.49, 0.32), vec3(0.13, 0.32, 0.21), deep * 0.55);
+      outColor.rgb = mix(outColor.rgb, mix(murkySurf, clearSurf, clarity), 0.68);
+      outColor.rgb = mix(outColor.rgb, vec3(0.90, 0.99, 1.0), foam * (0.42 + clarity * 0.36));
+      outColor.a = mix(mix(0.74, 0.36, clarity), 0.88, foam * 0.52);
+    } else {
+      outColor.rgb = mix(outColor.rgb, vec3(0.04, 0.27, 0.55), deep * 0.48);
+      outColor.rgb = mix(outColor.rgb, vec3(0.26, 0.86, 0.88), shallow * 0.34);
+      outColor.rgb = mix(outColor.rgb, vec3(0.90, 0.99, 1.0), foam * 0.78);
+      outColor.a = mix(mix(0.79, 0.88, deep), 0.95, foam * 0.65);
+    }
   }
   if ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5)) {
     if (vTerrainShade > 1.0) {
@@ -713,7 +755,7 @@ void main() {
     outColor.rgb = mix(outColor.rgb, vec3(0.07, 0.1, 0.05), contour * 0.45);
   }
   if (uIdMode > 0.5) {
-    if (vGhost > 0.5 || (vMeshMode > 1.4 && vMeshMode < 2.2)) discard;
+    if (vGhost > 0.5 || (vMeshMode > 1.4 && vMeshMode < 2.2) || (vMeshMode > 6.0 && vMeshMode < 6.5)) discard;
     outColor = encodeObjectId(vObjectId);
   }
 }`;
@@ -1446,11 +1488,14 @@ export class WebGL2Renderer implements Renderer {
     if (snapshot) this.appendPatrolAreas(snapshot, map, camera, viewportWidth, viewportHeight);
     this.appendWater(
       map,
+      snapshot,
       camera,
       viewportWidth,
       viewportHeight,
       this.reducedMotion?.matches ? 0 : (snapshot?.tick ?? 0),
     );
+    if (!idMode)
+      this.appendAquariumGlassPanels(map, snapshot, camera, viewportWidth, viewportHeight);
     if (!idMode) this.appendHabitatHeatmap(map, camera, viewportWidth, viewportHeight);
     if (snapshot) {
       this.appendGrounds(snapshot, map, camera, viewportWidth, viewportHeight);
@@ -2541,12 +2586,14 @@ export class WebGL2Renderer implements Renderer {
   /** Adds the on-screen water planes and their bank faces. */
   private appendWater(
     map: MapData,
+    snapshot: Snapshot | null,
     camera: Camera,
     viewportWidth: number,
     viewportHeight: number,
     tick: number,
   ): void {
     const lists = (this.tileLists ??= this.buildTileLists(map, camera.rotation));
+    const aquariumGeo = aquariumMapGeometry(map);
     const halfWidth = viewportWidth / camera.zoom / 2 + TILE_W;
     const bottom = viewportHeight / camera.zoom / 2 + TILE_H + Z_PIXELS;
     const top = bottom + 31 * Z_PIXELS;
@@ -2573,6 +2620,8 @@ export class WebGL2Renderer implements Renderer {
         camera.rotation,
       );
       const shoreEdges = waterShoreViewEdges(map, x, y, level, camera.rotation);
+      const isTank = aquariumGeo.hasTanks && aquariumGeo.tankTiles[index] === 1;
+      const shade = isTank ? 2 + tileAquariumClarity(snapshot, index) / 100 : 1;
       this.append(
         this.tileCoordinates[0] * TILE_UNITS,
         this.tileCoordinates[1] * TILE_UNITS,
@@ -2589,8 +2638,84 @@ export class WebGL2Renderer implements Renderer {
         ),
         3,
         corners,
-        1,
+        shade,
         shoreEdges,
+      );
+    }
+  }
+
+  /**
+   * Renders translucent vertical blue-tinted Aquarium Glass & deep water-column panels along
+   * every AquariumGlass barrier so swimming marine life is clearly visible through the glass.
+   */
+  private appendAquariumGlassPanels(
+    map: MapData,
+    snapshot: Snapshot | null,
+    camera: Camera,
+    viewportWidth: number,
+    viewportHeight: number,
+  ): void {
+    const geo = aquariumMapGeometry(map);
+    if (!geo.hasTanks || geo.glassWalls.length === 0) return;
+    const halfWidth = viewportWidth / camera.zoom / 2 + TILE_W * 1.5;
+    const halfHeight = viewportHeight / camera.zoom / 2 + TILE_H * 6;
+    const INSET = 0.04;
+    for (const wall of geo.glassWalls) {
+      if (isBaseAboveCutAway(wall.base, this.activeCutHeight)) continue;
+      let wx: number;
+      let wy: number;
+      let sx = 0;
+      let sy = 0;
+      switch (wall.edge) {
+        case 0:
+          wx = wall.x + 1 - INSET;
+          wy = wall.y;
+          sy = 1;
+          break;
+        case 1:
+          wx = wall.x;
+          wy = wall.y + 1 - INSET;
+          sx = 1;
+          break;
+        case 2:
+          wx = wall.x + INSET;
+          wy = wall.y;
+          sy = 1;
+          break;
+        default:
+          wx = wall.x;
+          wy = wall.y + INSET;
+          sx = 1;
+          break;
+      }
+      const midX = (wx + sx * 0.5) * TILE_UNITS;
+      const midY = (wy + sy * 0.5) * TILE_UNITS;
+      const midZ = (wall.base + wall.clear) * 0.5 * Z_STEP;
+      project(midX, midY, midZ, map.width, map.height, camera.rotation, this.projected);
+      if (
+        Math.abs(this.projected[0] - camera.x) > halfWidth ||
+        Math.abs(this.projected[1] - camera.y) > halfHeight
+      )
+        continue;
+      const spanLevels = Math.max(0.1, wall.clear - wall.base);
+      const waterSurface =
+        wall.waterLevel > wall.base ? aquariumWaterSurfaceHeight(wall.waterLevel) : wall.base;
+      const waterRatio = Math.max(0, Math.min(1, (waterSurface - wall.base) / spanLevels));
+      const clarity = tileAquariumClarity(snapshot, wall.waterTile) / 100;
+      const topZ = wall.clear * Z_STEP;
+      const bottomZ = wall.base * Z_STEP;
+      this.append(
+        wx * TILE_UNITS,
+        wy * TILE_UNITS,
+        bottomZ,
+        sx * TILE_UNITS,
+        sy * TILE_UNITS,
+        0,
+        anchorKey(map, camera.rotation, midX, midY, bottomZ),
+        AQUARIUM_GLASS_MODE,
+        [topZ, topZ, bottomZ, bottomZ],
+        clarity,
+        waterRatio,
       );
     }
   }
@@ -4403,7 +4528,7 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + 13] = cornerHeights ? (cornerHeights[3] ?? z) : z;
     const groundOverlay = meshMode === LAND_OVERLAY_MODE || meshMode === HABITAT_HEATMAP_MODE;
     this.instanceData[offset + 14] =
-      groundOverlay || meshMode === 3
+      groundOverlay || meshMode === 3 || meshMode === AQUARIUM_GLASS_MODE
         ? contourEdges
         : (meshMode === 1 || meshMode === TERRAIN_FEATHER_MODE) && this.gridlinesActive
           ? 1 + contourEdges
@@ -4420,7 +4545,11 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + TINT_FLOAT] = mesh.colour ?? this.spriteTint;
     this.translucent[this.count] = groundOverlay
       ? PASS_GROUND_OVERLAY
-      : this.ghostMode !== 0 || meshMode < 0 || meshMode === 3 || (meshMode > 1.4 && meshMode < 2.5)
+      : this.ghostMode !== 0 ||
+          meshMode < 0 ||
+          meshMode === 3 ||
+          meshMode === AQUARIUM_GLASS_MODE ||
+          (meshMode > 1.4 && meshMode < 2.5)
         ? PASS_TRANSLUCENT
         : PASS_OPAQUE;
     if (this.captureRecords)

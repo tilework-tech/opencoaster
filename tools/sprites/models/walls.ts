@@ -232,6 +232,9 @@ export function wallMesh(style: WallStyle, edge: number, slopeMask: number): Mes
 const ZOO_STEEL = material(ramp('steel'));
 const ZOO_ZINC = material(ramp('steel'), { levelBias: 1 });
 const ZOO_IRON = material(ramp('animal-slate'), { levelBias: -1 });
+const AQUARIUM_FRAME = material(ramp('steel'), { levelBias: 1 });
+const AQUARIUM_BASE = material(ramp('animal-slate'));
+const AQUARIUM_GLINT = material(ramp('foam'), { levelBias: 1 });
 const GLASS_EDGE = material(ramp('foam'), { levelBias: 1 });
 const INSULATOR = material(ramp('animal-ivory'), { levelBias: 1 });
 const LATCH = material(ramp('animal-gold'), { levelBias: 1 });
@@ -243,6 +246,7 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
   const postB = lerp(a, b, 0.94);
   const solid = style === 'barrier-concrete';
   const glass = style === 'barrier-glass';
+  const aquarium = style === 'barrier-aquarium-glass';
   const chain = style === 'barrier-chain-link';
   const electric = style === 'barrier-electric';
   const wooden = style === 'barrier-wood';
@@ -250,8 +254,9 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
   const walkThrough = style === 'barrier-walk-through-gate';
   const gate = style.startsWith('keeper-gate-');
   const broken = style === 'broken-barrier';
-  const height =
-    solid || electric
+  const height = aquarium
+    ? 4 / PHYSICAL_Z
+    : solid || electric
       ? 0.55
       : walkThrough
         ? 0.5
@@ -260,10 +265,39 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
           : decorative || broken
             ? 0.19
             : 0.33;
-  const posts = wooden || broken ? TIMBER : ZOO_STEEL;
-  const rails = wooden || broken ? WOOD : decorative ? ZOO_IRON : ZOO_STEEL;
+  const posts = wooden || broken ? TIMBER : aquarium ? AQUARIUM_FRAME : ZOO_STEEL;
+  const rails =
+    wooden || broken ? WOOD : decorative ? ZOO_IRON : aquarium ? AQUARIUM_FRAME : ZOO_STEEL;
   const up = ([x, y, z]: Point, rise: number): Point => [x, y, z + rise];
   const mesh: Mesh = [];
+  if (aquarium) {
+    // Sleek reinforced Aquarium Glass Wall: heavy brushed marine-steel posts, sealed bottom curb,
+    // thick stainless coping rail, and subtle acrylic edge glint (open interior so translucent
+    // blue tank water + swimming marine animals show cleanly through the glass!).
+    for (const post of [postA, postB]) {
+      mesh.push(
+        ...beam(post, up(post, height + 0.015), 0.066, AQUARIUM_FRAME),
+        ...beam(post, up(post, 0.065), 0.098, AQUARIUM_BASE),
+        ...beam(up(post, height - 0.012), up(post, height + 0.026), 0.088, ZOO_ZINC),
+      );
+    }
+    // Reinforced watertight bottom curb & heavy brushed stainless top coping rail
+    mesh.push(
+      ...segmentBox(edge, a, b, 0.044, 0.068, AQUARIUM_BASE),
+      ...beam(up(a, 0.072), up(b, 0.072), 0.036, AQUARIUM_FRAME),
+      ...beam(up(a, height - 0.014), up(b, height - 0.014), 0.046, AQUARIUM_FRAME),
+      ...beam(up(a, height + 0.012), up(b, height + 0.012), 0.034, ZOO_ZINC),
+    );
+    // Crisp acrylic vertical edge seams & subtle corner specular streaks
+    for (const frac of [0.085, 0.915]) {
+      const p = lerp(a, b, frac);
+      mesh.push(...beam(up(p, 0.075), up(p, height - 0.025), 0.016, AQUARIUM_GLINT));
+    }
+    const gStart = lerp(a, b, 0.24);
+    const gEnd = lerp(a, b, 0.36);
+    mesh.push(...beam(up(gStart, height * 0.64), up(gEnd, height * 0.8), 0.012, AQUARIUM_GLINT));
+    return mesh;
+  }
   for (const post of [postA, postB]) {
     mesh.push(
       ...beam(post, up(post, height + 0.017), wooden ? 0.079 : walkThrough ? 0.068 : 0.055, posts),

@@ -27,6 +27,7 @@ import {
 } from './barriers';
 import type { BarrierDef } from './barriers';
 import { readoptEnclosedAnimals } from './animal-system';
+import { drainUncontainedTankWater } from './aquarium';
 import { crossesCliff, refreshExhibits } from './exhibits';
 import { SPECIES_BY_ID } from './species';
 
@@ -607,8 +608,17 @@ export const barrierActions = actionHandler(accepts, (world: World, action): Zoo
   const result = gateEditResult(map, owner, data, action.type === 'setGate' && action.gate);
   if (result !== ZooResult.Ok) return { code: result };
 
-  if (action.type === 'removeBarrier') map.removeElement(owner, element);
-  else map.setBarrierData(owner, element, withGateState(data, action.gate, action.open));
+  if (action.type === 'removeBarrier') {
+    const wasWatertight = barrierDefinition(data)?.watertight === true;
+    const ownerEdge = map.elFlags[element]! & 3;
+    map.removeElement(owner, element);
+    if (wasWatertight) {
+      const seeds = [owner];
+      const opp = map.neighbor(owner, ownerEdge);
+      if (opp >= 0) seeds.push(opp);
+      drainUncontainedTankWater(world, seeds);
+    }
+  } else map.setBarrierData(owner, element, withGateState(data, action.gate, action.open));
   return { code: ZooResult.Ok };
 });
 

@@ -53,6 +53,11 @@ export const THOUGHT_LABELS: readonly string[] = [
   'The queue TV makes the wait more fun!',
   'Walk-Through Close Encounter! Amazing being right beside the animals!',
   'That Keeper Talk & Feeding Show was fascinating!',
+  'Looking right through the glass at the aquarium!',
+  'The Dolphin jumped!',
+  'Looking right through the glass at the Orca!',
+  'Watching the marine life from the overhead bridge is incredible!',
+  'That aquarium tank water looks murky!',
 ];
 
 export type ThoughtTone = 'positive' | 'negative' | 'neutral';
@@ -63,9 +68,9 @@ export interface ThoughtAdvice {
   windowId?: string;
 }
 
-const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26, 27, 28]);
+const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
 const NEGATIVE_THOUGHTS = new Set([
-  1, 2, 3, 4, 5, 7, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23,
+  1, 2, 3, 4, 5, 7, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 33,
 ]);
 
 const THOUGHT_ADVICE: Readonly<Record<number, ThoughtAdvice>> = {
@@ -156,6 +161,11 @@ const THOUGHT_ADVICE: Readonly<Record<number, ThoughtAdvice>> = {
   },
   23: {
     tip: 'An escaped animal scared guests — repair breached barriers and recapture it.',
+    actionLabel: 'Zoo tools',
+    windowId: 'zoo',
+  },
+  33: {
+    tip: 'Aquarium tank water is murky — place an Aquarium water filter beside the tank and hire Zookeepers to service it.',
     actionLabel: 'Zoo tools',
     windowId: 'zoo',
   },

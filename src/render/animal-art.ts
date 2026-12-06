@@ -1,9 +1,9 @@
 import {
-  ANIMAL_PRESENTATIONS,
+  ANIMAL_PRESENTATION_BY_ID,
   ANIMAL_UPDATE_STRIDE,
   AnimalPoseState,
 } from '../sim/zoo/animal-presentation';
-import type { AnimalSpriteKey } from '../sim/zoo/animal-presentation';
+import type { AnimalPresentation, AnimalSpriteKey } from '../sim/zoo/animal-presentation';
 import { rotateDirection } from './projection';
 import type { Rotation } from './projection';
 
@@ -24,10 +24,11 @@ export const SPECIES_WITH_FEMALE_ART: ReadonlySet<AnimalSpriteKey> = new Set([
   'moose',
   'ostrich',
   'western-gorilla',
+  'orca',
 ]);
 
-export function animalSpecies(packed: number): (typeof ANIMAL_PRESENTATIONS)[number] | undefined {
-  return ANIMAL_PRESENTATIONS[packed >>> 16];
+export function animalSpecies(packed: number): AnimalPresentation | undefined {
+  return ANIMAL_PRESENTATION_BY_ID[packed >>> 16];
 }
 
 export function animalState(packed: number): number {

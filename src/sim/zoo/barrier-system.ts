@@ -3,6 +3,7 @@ import { isBoundary, TICKS_PER_MONTH } from '../economy/calendar';
 import { ElementType } from '../map/tile-map';
 import { refreshRideQueueConnections } from '../rides/ride-commands';
 import { barrierCondition, barrierDefinition, withBarrierCondition } from './barriers';
+import { updateAquariumClarity } from './aquarium';
 import { refreshExhibits } from './exhibits';
 import { updateKeeperTalks } from './keeper-talks';
 
@@ -26,5 +27,6 @@ export const barrierSystem: System = {
     }
     refreshExhibits(world);
     updateKeeperTalks(world);
+    updateAquariumClarity(world);
   },
 };

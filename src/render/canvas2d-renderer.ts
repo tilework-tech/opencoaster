@@ -3,6 +3,12 @@ import { hasPathSupportAt, placedRideScaffolding } from './ride-scaffolding';
 import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
 import type { FoundationFace, FoundationSource } from './scenery-foundation';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
+import {
+  aquariumMapGeometry,
+  aquariumWaterPalette,
+  aquariumWaterSurfaceHeight,
+  tileAquariumClarity,
+} from './aquarium-water';
 import { renderedScenery } from './barrier-art';
 import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
@@ -542,6 +548,7 @@ export class Canvas2DRenderer implements Renderer {
           ),
       );
     for (const item of this.drawOrder) if (!item.ground) item.draw();
+    if (surface && !this.recordIds) this.drawAquariumVolumes(surface, map, snapshot, cam);
     if (surface && !this.recordIds)
       this.parkEffects.draw(
         snapshot,
@@ -771,6 +778,155 @@ export class Canvas2DRenderer implements Renderer {
     if (this.surface) this.surface.anchorHeight = z / Z_STEP;
   }
 
+  /**
+   * Composites translucent Aquarium Tank water surfaces and vertical blue-tinted Aquarium Glass
+   * water-column panels using per-pixel depth testing after opaque swimming marine animals.
+   */
+  private drawAquariumVolumes(
+    surface: DepthSurface,
+    map: MapData,
+    snapshot: Snapshot | null,
+    cam: Camera,
+  ): void {
+    const geo = aquariumMapGeometry(map);
+    if (!geo.hasTanks) return;
+    const cutHeight = this.activeCutHeight;
+    const t = this.tmp;
+    const pt = (wx: number, wy: number, h: number) => {
+      project(wx * TILE_UNITS, wy * TILE_UNITS, h * Z_STEP, map.width, map.height, cam.rotation, t);
+      return { x: t[0]!, y: t[1]!, height: h };
+    };
+    const water = map.waterLevel;
+    // 1. Translucent Aquarium Tank top water surfaces (depth-tested against submerged/breaching animals)
+    if (water) {
+      const total = map.width * map.height;
+      for (let tile = 0; tile < total; tile++) {
+        if (geo.tankTiles[tile] !== 1) continue;
+        const level = water[tile]!;
+        if (level <= map.heights[tile]!) continue;
+        if (isBaseAboveCutAway(level, cutHeight)) continue;
+        const x = tile % map.width;
+        const y = (tile / map.width) | 0;
+        const surfaceH = aquariumWaterSurfaceHeight(level);
+        project(
+          (x + 0.5) * TILE_UNITS,
+          (y + 0.5) * TILE_UNITS,
+          surfaceH * Z_STEP,
+          map.width,
+          map.height,
+          cam.rotation,
+          t,
+        );
+        if (!this.isVisible(t[0]!, t[1]!, cam, TILE_W)) continue;
+        const palette = aquariumWaterPalette(tileAquariumClarity(snapshot, tile));
+        surface.solidQuad(
+          [
+            pt(x, y, surfaceH),
+            pt(x + 1, y, surfaceH),
+            pt(x + 1, y + 1, surfaceH),
+            pt(x, y + 1, surfaceH),
+          ],
+          palette.topRgb,
+          palette.topAlpha,
+        );
+      }
+    }
+    // 2. Vertical translucent Aquarium Glass & water-column panels sorted back-to-front
+    const INSET = 0.04;
+    const sortedWalls = geo.glassWalls
+      .map((wall) => {
+        const ax = wall.edge === 0 ? wall.x + 1 - INSET : wall.edge === 2 ? wall.x + INSET : wall.x;
+        const ay = wall.edge === 1 ? wall.y + 1 - INSET : wall.edge === 3 ? wall.y + INSET : wall.y;
+        const bx = wall.edge === 0 || wall.edge === 2 ? ax : wall.x + 1;
+        const by = wall.edge === 1 || wall.edge === 3 ? ay : wall.y + 1;
+        const midX = (ax + bx) * 0.5 * TILE_UNITS;
+        const midY = (ay + by) * 0.5 * TILE_UNITS;
+        return {
+          wall,
+          ax,
+          ay,
+          bx,
+          by,
+          depth: anchorKey(map, cam.rotation, midX, midY, wall.base * Z_STEP),
+        };
+      })
+      .sort((a, b) => a.depth - b.depth);
+
+    for (const { wall, ax, ay, bx, by } of sortedWalls) {
+      if (isBaseAboveCutAway(wall.base, cutHeight)) continue;
+      project(
+        (ax + bx) * 0.5 * TILE_UNITS,
+        (ay + by) * 0.5 * TILE_UNITS,
+        (wall.base + wall.clear) * 0.5 * Z_STEP,
+        map.width,
+        map.height,
+        cam.rotation,
+        t,
+      );
+      if (!this.isVisible(t[0]!, t[1]!, cam, TILE_W * 2)) continue;
+      const clarity = tileAquariumClarity(snapshot, wall.waterTile);
+      const palette = aquariumWaterPalette(clarity);
+      const waterTop =
+        wall.waterLevel > wall.base
+          ? Math.min(wall.clear, aquariumWaterSurfaceHeight(wall.waterLevel))
+          : wall.base;
+      if (waterTop > wall.base + 0.05) {
+        // Underwater blue/murky column behind glass
+        surface.solidQuad(
+          [
+            pt(ax, ay, waterTop),
+            pt(bx, by, waterTop),
+            pt(bx, by, wall.base),
+            pt(ax, ay, wall.base),
+          ],
+          palette.columnRgb,
+          palette.columnAlpha,
+        );
+        // Sparkling waterline meniscus ribbon
+        const menHalf = 0.09;
+        surface.solidQuad(
+          [
+            pt(ax, ay, Math.min(wall.clear, waterTop + menHalf)),
+            pt(bx, by, Math.min(wall.clear, waterTop + menHalf)),
+            pt(bx, by, Math.max(wall.base, waterTop - menHalf)),
+            pt(ax, ay, Math.max(wall.base, waterTop - menHalf)),
+          ],
+          palette.meniscusRgb,
+          palette.meniscusAlpha,
+        );
+      }
+      if (wall.clear > waterTop + 0.05) {
+        // Upper dry acrylic glass pane above waterline
+        surface.solidQuad(
+          [
+            pt(ax, ay, wall.clear),
+            pt(bx, by, wall.clear),
+            pt(bx, by, waterTop),
+            pt(ax, ay, waterTop),
+          ],
+          palette.dryGlassRgb,
+          palette.dryGlassAlpha,
+        );
+      }
+      // Subtle diagonal acrylic specular reflection ribbon
+      const rx0 = ax + (bx - ax) * 0.16;
+      const ry0 = ay + (by - ay) * 0.16;
+      const rx1 = ax + (bx - ax) * 0.3;
+      const ry1 = ay + (by - ay) * 0.3;
+      const rx2 = ax + (bx - ax) * 0.48;
+      const ry2 = ay + (by - ay) * 0.48;
+      const rx3 = ax + (bx - ax) * 0.34;
+      const ry3 = ay + (by - ay) * 0.34;
+      const hBot = wall.base + (wall.clear - wall.base) * 0.14;
+      const hTop = wall.base + (wall.clear - wall.base) * 0.88;
+      surface.solidQuad(
+        [pt(rx3, ry3, hTop), pt(rx2, ry2, hTop), pt(rx1, ry1, hBot), pt(rx0, ry0, hBot)],
+        0xeafaff,
+        0.13,
+      );
+    }
+  }
+
   private drawTiles(
     ctx: CanvasRenderingContext2D,
     map: MapData,
@@ -926,7 +1082,9 @@ export class Canvas2DRenderer implements Renderer {
         // Paint viewer-facing cliff walls inline in painter's order so foreground rims always
         // cover vertical cliff faces behind them cleanly across arbitrary sheer height drops.
         this.drawCliffFaces(ctx, map, cam, x, y, i, mask, appearance);
-        if (waterLevel > 0 && !isBaseAboveCutAway(waterLevel, cutHeight)) {
+        const aquariumGeo = aquariumMapGeometry(map);
+        const isAquariumWater = aquariumGeo.hasTanks && aquariumGeo.tankTiles[i] === 1;
+        if (waterLevel > 0 && !isAquariumWater && !isBaseAboveCutAway(waterLevel, cutHeight)) {
           const waterLift = waterLevel * Z_PIXELS - WATER_BANK.surfaceInset / (Z_STEP / Z_PIXELS);
           const waterHeight = waterLevel - WATER_BANK.surfaceInset / 64;
           const tileCorners = terrainTileCorners(x, y, map.heights[i]!, mask);

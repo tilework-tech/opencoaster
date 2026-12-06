@@ -25,8 +25,20 @@ export function updateAnimalHeight(world: World, slot: number): void {
   const { x, y, z, species } = world.animals.cols;
   const tile = animalTile(world, slot);
   const land = world.map.terrainHeightAt(x[slot], y[slot]);
-  z[slot] = SPECIES_BY_ID[species[slot]]?.swims
-    ? Math.max(land, world.map.waterLevel[tile] * Z_STEP)
+  const def = SPECIES_BY_ID[species[slot]];
+  if (def?.marine) {
+    const waterLevel = tile >= 0 ? world.map.waterLevel[tile]! : 0;
+    const surface = waterLevel * Z_STEP - 32;
+    if (waterLevel > world.map.heights[tile]! && surface > land) {
+      const depth = surface - land;
+      // Default mid-upper swim elevation when first placed; AnimalMovement modulates 3D bob & breach.
+      const fraction = def.id === 23 ? 0.38 : def.id === 22 ? 0.48 : 0.62;
+      z[slot] = Math.max(land + 10, Math.min(surface - 12, Math.round(land + depth * fraction)));
+      return;
+    }
+  }
+  z[slot] = def?.swims
+    ? Math.max(land, (tile >= 0 ? world.map.waterLevel[tile]! : 0) * Z_STEP)
     : land;
 }
 
@@ -63,12 +75,14 @@ export function availableAnimalSpace(world: World, species: SpeciesDef, exhibit:
   );
 }
 
-export function arrivalTile(world: World, exhibit: number): number {
+export function arrivalTile(world: World, exhibit: number, marine = false): number {
   const { map, exhibits } = world;
   const canPlace = (tile: number) =>
     tile >= 0 &&
     tile < map.heights.length &&
-    map.waterLevel[tile] <= map.heights[tile] &&
+    (marine
+      ? map.waterLevel[tile]! > map.heights[tile]!
+      : map.waterLevel[tile]! <= map.heights[tile]!) &&
     exhibits.exhibitOf(tile) === exhibit;
   const preferred = (tile: number) => canPlace(tile) && !map.isWalkable(tile);
   const anchor = world.exhibitMetadata.get(exhibit)?.anchorTile;

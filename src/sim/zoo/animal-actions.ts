@@ -74,12 +74,14 @@ function acceptIntoExhibit(
   species: SpeciesDef,
   exhibit: number,
 ): number | ZooActionResult {
-  const tile = arrivalTile(world, exhibit);
+  const marine = Boolean(species.marine);
+  const tile = arrivalTile(world, exhibit, marine);
   if (tile < 0 || world.exhibitMetadata.get(exhibit)?.quarantined) {
     return {
       code: AnimalResult.ExhibitUnavailable,
-      detail:
-        'Choose a closed exhibit with dry ground and no quarantine. Close any gaps with barriers.',
+      detail: marine
+        ? 'Marine species require a closed, water-filled Aquarium tank (build Aquarium glass walls and fill with deep water).'
+        : 'Choose a closed exhibit with dry ground and no quarantine. Close any gaps with barriers.',
     };
   }
   if (!species.walkThroughSafe && world.exhibits.isWalkThrough?.(exhibit)) {
@@ -128,6 +130,7 @@ function acquire(world: World, action: Arrival): ZooActionResult {
   const tile = acceptIntoExhibit(world, species, action.exhibitId);
   if (typeof tile !== 'number') return tile;
   if (
+    !species.marine &&
     !keeperAccessFor(world)
       ?.gates()
       .some(({ exhibitId }) => exhibitId === action.exhibitId)

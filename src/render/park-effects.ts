@@ -10,6 +10,7 @@ import {
 } from '../sim/map/scenery';
 import { WeatherKind } from '../sim/weather/weather';
 import type { Snapshot } from '../worker/snapshot';
+import { aquariumMapGeometry } from './aquarium-water';
 import { CASH_GLYPHS, EFFECT_FRAMES, EffectArt } from './park-effect-art';
 import { BALLOON_BULB_OFFSET_Y } from './people-art';
 import { project, screenToWorld, Z_PIXELS } from './projection';
@@ -260,6 +261,7 @@ function ambientAccents(map: MapData): AmbientSceneCache {
   const cascades: AmbientAccent[] = [];
   const banks: AmbientAccent[] = [];
   const wet = map.waterLevel;
+  const aquariumGeo = aquariumMapGeometry(map);
   if (wet)
     for (let tile = 0; tile < wet.length; tile++) {
       const level = wet[tile]!;
@@ -290,6 +292,8 @@ function ambientAccents(map: MapData): AmbientSceneCache {
         });
       }
       for (let direction = 0; direction < 4; direction++) {
+        // Aquarium Glass walls hold back deep tank water cleanly without leaking waterfall cascades.
+        if (aquariumGeo.glassEdges.has(tile * 4 + direction)) continue;
         const dx = DIR_DX[direction],
           dy = DIR_DY[direction];
         const nx = x + dx,

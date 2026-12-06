@@ -81,6 +81,10 @@ export interface ExhibitMetadata {
   quarantined?: boolean;
   /** A tile inside the last known region, used to recover its stable id on load. */
   anchorTile?: number;
+  /** Aquarium tank water clarity (0..100). */
+  waterClarity?: number;
+  /** Aquarium filtration unit maintenance condition (0..100). */
+  filterMaintenance?: number;
 }
 
 export class ExhibitMetadataStore extends Map<number, ExhibitMetadata> {

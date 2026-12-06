@@ -3,6 +3,7 @@ import type { World } from '../core/world';
 import { AnimalNews, reportAnimalNews } from './animal-news';
 import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag } from './animal-store';
+import { AQUARIUM_CLEAR_THRESHOLD, collectAquariumMetrics } from './aquarium';
 import { scoreHabitatValue } from './habitat';
 import { SPECIES_BY_ID } from './species';
 import type { SpeciesDef } from './species';
@@ -68,10 +69,25 @@ export class AnimalWelfare {
     const shelter = fraction(composition?.shelterCapacity ?? 0, Math.max(1, residents));
     const enrichment = fraction(composition?.enrichment ?? 0, Math.max(1, residents));
     const crowd = exhibit ? this.viewingCrowd(exhibit) : 0;
+    const aquarium = species.marine && exhibit ? collectAquariumMetrics(world, exhibit) : undefined;
     cols.hunger[slot] = Math.max(0, cols.hunger[slot] - decay.hunger);
-    cols.thirst[slot] = Math.max(0, cols.thirst[slot] - decay.thirst);
-    cols.rest[slot] = approach(cols.rest[slot], shelter || 95, decay.rest);
-    cols.enrichment[slot] = approach(cols.enrichment[slot], enrichment, decay.enrichment);
+    cols.thirst[slot] = species.marine
+      ? aquarium && aquarium.waterTiles > 0
+        ? MAX_NEED
+        : Math.max(0, cols.thirst[slot] - decay.thirst * 4)
+      : Math.max(0, cols.thirst[slot] - decay.thirst);
+    cols.rest[slot] = approach(
+      cols.rest[slot],
+      species.marine ? (aquarium && aquarium.waterTiles > 0 ? 225 : 60) : shelter || 95,
+      decay.rest,
+    );
+    cols.enrichment[slot] = approach(
+      cols.enrichment[slot],
+      species.marine
+        ? Math.max(enrichment, aquarium && aquarium.maxDepthLevels >= 2 ? 205 : 120)
+        : enrichment,
+      decay.enrichment,
+    );
     cols.space[slot] = approach(
       cols.space[slot],
       areaUsed ? fraction(area, areaUsed) : 0,
@@ -82,15 +98,35 @@ export class AnimalWelfare {
       : 0;
     cols.social[slot] = approach(cols.social[slot], social, decay.social);
     const privacy = exhibit
-      ? Math.max(0, Math.min(MAX_NEED, 195 + (shelter >> 2) - crowd * 10))
+      ? Math.max(
+          0,
+          Math.min(
+            MAX_NEED,
+            (species.marine ? 220 : 195) + (shelter >> 2) - crowd * (species.marine ? 4 : 10),
+          ),
+        )
       : 0;
     cols.privacy[slot] = approach(cols.privacy[slot], privacy, decay.privacy);
 
-    const fit = composition
+    let fit = composition
       ? Math.floor(
           (scoreHabitatValue(composition, species.habitat, residents, areaUsed) * MAX_NEED) / 1000,
         )
       : 0;
+    if (species.marine) {
+      const clarity = aquarium?.clarity ?? 0;
+      const depth = aquarium?.maxDepthLevels ?? 0;
+      const depthFit =
+        species.minDepthLevels && species.minDepthLevels > 0
+          ? Math.min(1, depth / species.minDepthLevels)
+          : 1;
+      const clarityFit = Math.min(1, clarity / AQUARIUM_CLEAR_THRESHOLD);
+      fit = Math.floor(fit * (0.45 + 0.3 * depthFit + 0.25 * clarityFit));
+    }
+    const clarityPenalty =
+      species.marine && aquarium && aquarium.clarity < 65
+        ? Math.floor((65 - aquarium.clarity) * 1.4)
+        : 0;
     const total =
       cols.hunger[slot] +
       cols.thirst[slot] +
@@ -102,7 +138,10 @@ export class AnimalWelfare {
       2 * fit;
     const stress = Math.min(
       MAX_NEED,
-      MAX_NEED - Math.floor((cols.privacy[slot] + cols.space[slot]) / 2) + incompatible * 20,
+      MAX_NEED -
+        Math.floor((cols.privacy[slot] + cols.space[slot]) / 2) +
+        incompatible * 20 +
+        clarityPenalty,
     );
     cols.stress[slot] = stress;
     cols.happinessTarget[slot] = Math.max(0, Math.floor(total / 9) - (stress >> 2));

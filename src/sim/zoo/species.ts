@@ -1,6 +1,6 @@
 import { TICKS_PER_MONTH } from '../economy/calendar';
 import { LandMaterial } from '../map/styles';
-import { ANIMAL_PRESENTATIONS } from './animal-presentation';
+import { ANIMAL_PRESENTATION_BY_ID } from './animal-presentation';
 import { Biome } from './biomes';
 import type { HabitatRequirements } from './habitat';
 
@@ -20,6 +20,10 @@ export interface SpeciesDef {
   readonly needsDecay: Readonly<Record<AnimalNeed, number>>;
   readonly habitat: HabitatRequirements;
   readonly swims: boolean;
+  /** Strictly aquatic species that live inside deep water-filled Aquarium tanks. */
+  readonly marine?: boolean;
+  /** Minimum tank water depth (in map height levels) for optimal marine welfare. */
+  readonly minDepthLevels?: number;
   readonly power: number;
   readonly groupSize: readonly [min: number, max: number];
   readonly barrier: {
@@ -122,7 +126,8 @@ function species(id: number, tuning: SpeciesTuning): SpeciesDef {
     walkThroughSafe,
     ...traits
   } = tuning;
-  const presentation = ANIMAL_PRESENTATIONS[id];
+  const presentation = ANIMAL_PRESENTATION_BY_ID[id];
+  if (!presentation) throw new Error(`Missing animal presentation for species ${id}`);
   let compatibilityMask = 1 << id;
   for (const other of compatibleWith) compatibilityMask |= 1 << other;
   return {
@@ -151,6 +156,10 @@ function habitat(
   rocksMin = 0,
 ): HabitatRequirements {
   return { tilesPerAnimal, terrain, foliage, water, rocksMin, shelterPerAnimal: 1 };
+}
+
+function marineHabitat(tilesPerAnimal: number): HabitatRequirements {
+  return { tilesPerAnimal, water: [850, 1000] };
 }
 
 /** Catalog order follows the published animal art and audio IDs. */
@@ -620,6 +629,93 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     price: 135_000,
     monthlyFoodCost: 3400,
   }),
+  // Marine Aquarium species (IDs 20–23).
+  species(20, {
+    name: 'Bottlenose dolphin',
+    size: 'medium',
+    diet: 'carnivore',
+    predation: 'none',
+    swims: true,
+    marine: true,
+    minDepthLevels: 2,
+    power: 140,
+    popularity: 94,
+    habitat: marineHabitat(6),
+    groupSize: [1, 8],
+    barrier: { strength: 180, height: 3, climbProof: true },
+    compatibleWith: [21, 22, 23],
+    lifespanYears: 40,
+    maturityYears: 6,
+    gestationMonths: 12,
+    litterSize: [1, 1],
+    price: 135_000,
+    monthlyFoodCost: 3400,
+  }),
+  species(21, {
+    name: 'Orca',
+    size: 'large',
+    diet: 'carnivore',
+    predation: 'none',
+    swims: true,
+    marine: true,
+    minDepthLevels: 3,
+    power: 225,
+    popularity: 100,
+    habitat: marineHabitat(8),
+    groupSize: [1, 6],
+    barrier: { strength: 220, height: 4, climbProof: true },
+    compatibleWith: [20, 22, 23],
+    lifespanYears: 55,
+    maturityYears: 10,
+    gestationMonths: 17,
+    litterSize: [1, 1],
+    price: 245_000,
+    monthlyFoodCost: 6200,
+  }),
+  species(22, {
+    name: 'Great white shark',
+    size: 'large',
+    diet: 'carnivore',
+    predation: 'none',
+    swims: true,
+    marine: true,
+    minDepthLevels: 3,
+    power: 210,
+    popularity: 96,
+    habitat: marineHabitat(8),
+    groupSize: [1, 5],
+    barrier: { strength: 210, height: 4, climbProof: true },
+    compatibleWith: [20, 21, 23],
+    lifespanYears: 45,
+    maturityYears: 12,
+    gestationMonths: 11,
+    litterSize: [1, 2],
+    price: 195_000,
+    monthlyFoodCost: 4800,
+  }),
+  species(23, {
+    name: 'Manta ray',
+    size: 'large',
+    diet: 'omnivore',
+    predation: 'none',
+    swims: true,
+    marine: true,
+    minDepthLevels: 2,
+    power: 90,
+    popularity: 88,
+    habitat: marineHabitat(6),
+    groupSize: [1, 8],
+    barrier: { strength: 160, height: 3, climbProof: true },
+    compatibleWith: [20, 21, 22],
+    lifespanYears: 38,
+    maturityYears: 8,
+    gestationMonths: 12,
+    litterSize: [1, 1],
+    price: 115_000,
+    monthlyFoodCost: 2600,
+  }),
 ];
 
-export const SPECIES_BY_ID: Readonly<Partial<Record<number, SpeciesDef>>> = SPECIES_CATALOG;
+export const SPECIES_BY_ID: Readonly<Partial<Record<number, SpeciesDef>>> = Object.fromEntries(
+  SPECIES_CATALOG.map((entry) => [entry.id, entry]),
+);
