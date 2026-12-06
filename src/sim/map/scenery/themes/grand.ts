@@ -50,6 +50,7 @@ export const GRAND_SCENERY: readonly SceneryDefinition[] = [
     footprint: [3, 1],
     native: true,
     directional: true,
+    passThrough: true,
   },
   {
     id: 2603 as SceneryItem,
@@ -65,6 +66,7 @@ export const GRAND_SCENERY: readonly SceneryDefinition[] = [
     footprint: [3, 1],
     native: true,
     directional: true,
+    passThrough: true,
   },
   {
     id: 2604 as SceneryItem,
@@ -168,5 +170,6 @@ export const GRAND_SCENERY: readonly SceneryDefinition[] = [
     footprint: [3, 2],
     native: true,
     directional: true,
+    passThrough: true,
   },
 ];
