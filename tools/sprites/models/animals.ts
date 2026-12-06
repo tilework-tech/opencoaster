@@ -14,6 +14,8 @@ import { buildUpgradedAnimal, UPGRADED_SPECIES } from './animal-species-part1';
 import type { UpgradedSpeciesKey } from './animal-species-part1';
 import { buildPart2Animal, PART2_UPGRADED_SPECIES } from './animal-species-part2';
 import type { Part2SpeciesKey } from './animal-species-part2';
+import { buildPart3Animal, PART3_UPGRADED_SPECIES } from './animal-species-part3';
+import type { Part3SpeciesKey } from './animal-species-part3';
 
 const POSES = Object.entries(ANIMAL_POSES) as [AnimalPose, (typeof ANIMAL_POSES)[AnimalPose]][];
 
@@ -28,6 +30,9 @@ function buildSculptedAnimal(
   }
   if (PART2_UPGRADED_SPECIES.has(species)) {
     return buildPart2Animal(species as Part2SpeciesKey, pose, frame, variant);
+  }
+  if (PART3_UPGRADED_SPECIES.has(species)) {
+    return buildPart3Animal(species as Part3SpeciesKey, pose, frame, variant);
   }
   throw new Error(`No sculpted animal model registered for species "${species}"`);
 }

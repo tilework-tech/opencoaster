@@ -1007,6 +1007,14 @@ const ANIMAL_CALLS: Record<AnimalCallVoice, CallProfile> = {
   howl: { seconds: 1.4, fromHz: 345, toHz: 290, vibrato: 66, rasp: 0.13, syllables: 1 },
   bark: { seconds: 0.52, fromHz: 507, toHz: 228, vibrato: 38, rasp: 0.58, syllables: 2 },
   chirp: { seconds: 0.6, fromHz: 1090, toHz: 710, vibrato: 220, rasp: 0.15, syllables: 3 },
+  chuff: { seconds: 0.95, fromHz: 124, toHz: 52, vibrato: 19, rasp: 0.88, syllables: 2 },
+  'bear-growl': { seconds: 0.88, fromHz: 66, toHz: 36, vibrato: 10, rasp: 0.78, syllables: 1 },
+  'wheeze-honk': { seconds: 1.1, fromHz: 94, toHz: 54, vibrato: 16, rasp: 0.72, syllables: 3 },
+  snort: { seconds: 0.58, fromHz: 132, toHz: 64, vibrato: 11, rasp: 0.92, syllables: 2 },
+  bleat: { seconds: 0.62, fromHz: 465, toHz: 340, vibrato: 42, rasp: 0.24, syllables: 2 },
+  honk: { seconds: 0.68, fromHz: 620, toHz: 430, vibrato: 54, rasp: 0.34, syllables: 3 },
+  hoot: { seconds: 0.92, fromHz: 148, toHz: 84, vibrato: 18, rasp: 0.52, syllables: 3 },
+  bellow: { seconds: 1.15, fromHz: 58, toHz: 32, vibrato: 8, rasp: 0.85, syllables: 1 },
 };
 
 /** Seeded, band-limited calls with a pitch contour and one or more tapered syllables. */

@@ -190,13 +190,39 @@ describe('tactile UI cues', () => {
   });
 });
 
-it('synthesizes repeatable, distinct animal calls with quiet endpoints', () => {
-  const roar = renderAnimalCall('roar', 8000);
-  expect(roar).toEqual(renderAnimalCall('roar', 8000));
-  expect(roar).not.toEqual(renderAnimalCall('chirp', 8000));
-  expect(Math.max(...roar.map(Math.abs))).toBeCloseTo(0.5, 4);
-  expect(Math.abs(roar[0]!)).toBeLessThan(0.01);
-  expect(Math.abs(roar.at(-1)!)).toBeLessThan(0.01);
+it('synthesizes repeatable, distinct animal calls with quiet endpoints for every species voice', () => {
+  const voices = [
+    'roar',
+    'bray',
+    'trumpet',
+    'grunt',
+    'growl',
+    'howl',
+    'bark',
+    'chirp',
+    'chuff',
+    'bear-growl',
+    'wheeze-honk',
+    'snort',
+    'bleat',
+    'honk',
+    'hoot',
+    'bellow',
+  ] as const;
+  const rendered = voices.map((voice) => [voice, renderAnimalCall(voice, 8000)] as const);
+  for (const [voice, buf] of rendered) {
+    expect(buf, voice).toEqual(renderAnimalCall(voice, 8000));
+    expect(Math.max(...buf.map(Math.abs)), voice).toBeCloseTo(0.5, 4);
+    expect(Math.abs(buf[0]!), voice).toBeLessThan(0.01);
+    expect(Math.abs(buf.at(-1)!), voice).toBeLessThan(0.01);
+  }
+  for (let i = 0; i < rendered.length; i++) {
+    for (let j = i + 1; j < rendered.length; j++) {
+      expect(rendered[i]![1], `${rendered[i]![0]} vs ${rendered[j]![0]}`).not.toEqual(
+        rendered[j]![1],
+      );
+    }
+  }
 });
 
 describe('multi-variation rider screams, cheers, track audio and mechanical SFX', () => {

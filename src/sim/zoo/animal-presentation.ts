@@ -12,6 +12,14 @@ export const ANIMAL_PRESENTATIONS = [
   { spriteKey: 'snow-leopard', name: 'Snow leopard', callVoice: 'growl' },
   { spriteKey: 'ostrich', name: 'Ostrich', callVoice: 'grunt' },
   { spriteKey: 'penguin', name: 'Penguin', callVoice: 'chirp' },
+  { spriteKey: 'bengal-tiger', name: 'Bengal tiger', callVoice: 'chuff' },
+  { spriteKey: 'polar-bear', name: 'Polar bear', callVoice: 'bear-growl' },
+  { spriteKey: 'hippopotamus', name: 'Hippopotamus', callVoice: 'wheeze-honk' },
+  { spriteKey: 'black-rhinoceros', name: 'Black rhinoceros', callVoice: 'snort' },
+  { spriteKey: 'giant-panda', name: 'Giant panda', callVoice: 'bleat' },
+  { spriteKey: 'greater-flamingo', name: 'Greater flamingo', callVoice: 'honk' },
+  { spriteKey: 'western-gorilla', name: 'Western gorilla', callVoice: 'hoot' },
+  { spriteKey: 'nile-crocodile', name: 'Nile crocodile', callVoice: 'bellow' },
 ] as const;
 
 export type AnimalSpriteKey = (typeof ANIMAL_PRESENTATIONS)[number]['spriteKey'];
