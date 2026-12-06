@@ -473,7 +473,12 @@ export function buildSceneryPicker(
       pickerMode === 'habitat'
         ? sceneryInHabitatPicker(biomeFilter)
         : pickerMode === 'zoo-viewing'
-          ? [SceneryItem.DonationBox, SceneryItem.ExhibitInfoSign]
+          ? [
+              SceneryItem.DonationBox,
+              SceneryItem.ExhibitInfoSign,
+              SceneryItem.ViewingGalleryShelter,
+              SceneryItem.KeeperTalkPodium,
+            ]
               .map((id) => SCENERY_BY_ID[id])
               .filter((definition): definition is SceneryDefinition => !!definition)
               .map((definition) => ({ index: definition.id, definition }))

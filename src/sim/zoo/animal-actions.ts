@@ -1,4 +1,5 @@
 import { speciesResearchId, zooResearchAvailable } from '../research/zoo-research';
+import { cashAtTile } from '../core/visual-events';
 import type { World } from '../core/world';
 import { isFreeMoneyMode } from '../core/cheats';
 import { charge, earn } from '../economy/api';
@@ -8,6 +9,12 @@ import type { ZooActionResult } from './action';
 import { arrivalTile, availableAnimalSpace, placeAnimal, spawnAnimal } from './animal-placement';
 import { AnimalNews, reportAnimalNews } from './animal-news';
 import { AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
+import {
+  checkReleaseToWildEligibility,
+  CONSERVATION_NEWS_AWARD_BASE,
+  conservationGrantCents,
+  rehomeRefundCents,
+} from './conservation';
 import { keeperAccessFor } from './map-keeper-access';
 import { SPECIES_BY_ID, speciesPairing } from './species';
 import type { SpeciesDef } from './species';
@@ -19,7 +26,10 @@ type Arrival = {
   sex?: AnimalSex;
 };
 type Capture = { type: 'captureAnimal'; animalId: number; exhibitId?: number };
-type Departure = { type: 'adoptOutAnimal' | 'sellAnimal' | 'releaseAnimal'; animalId: number };
+type Departure = {
+  type: 'adoptOutAnimal' | 'sellAnimal' | 'releaseAnimal' | 'rehomeAnimal' | 'releaseToWild';
+  animalId: number;
+};
 export type AnimalAction = Arrival | Capture | Departure;
 
 /** Workstream-local Zoo feedback codes, leaving the foundation and habitat codes untouched. */
@@ -34,6 +44,8 @@ export const enum AnimalResult {
   AnimalLimit,
   KeeperGateRequired = 25,
   IncompatibleSpecies,
+  WalkThroughPredatorBlocked,
+  ReleaseNotEligible,
 }
 
 function accepts(value: unknown): value is AnimalAction {
@@ -50,6 +62,8 @@ function accepts(value: unknown): value is AnimalAction {
     value.type === 'adoptOutAnimal' ||
     value.type === 'sellAnimal' ||
     value.type === 'releaseAnimal' ||
+    value.type === 'rehomeAnimal' ||
+    value.type === 'releaseToWild' ||
     (value.type === 'captureAnimal' &&
       (value.exhibitId === undefined || exhibitId(value.exhibitId)))
   );
@@ -66,6 +80,12 @@ function acceptIntoExhibit(
       code: AnimalResult.ExhibitUnavailable,
       detail:
         'Choose a closed exhibit with dry ground and no quarantine. Close any gaps with barriers.',
+    };
+  }
+  if (!species.walkThroughSafe && world.exhibits.isWalkThrough?.(exhibit)) {
+    return {
+      code: AnimalResult.WalkThroughPredatorBlocked,
+      detail: `${species.name} is a predator and cannot live in a Walk-Through Exhibit. Replace the Walk-Through Gate with a solid barrier or use an elevated viewing bridge.`,
     };
   }
   const { cols, count } = world.animals;
@@ -160,6 +180,66 @@ function apply(world: World, action: AnimalAction): ZooActionResult {
       AnimalNews.Recapture,
       `${species.name} #${action.animalId + 1} was tranquilized and recaptured. It is safe in ${destination}.`,
     );
+  } else if (action.type === 'rehomeAnimal') {
+    if (escaped) return { code: AnimalResult.AnimalEscaped };
+    const refund = rehomeRefundCents(species, animals.cols.flags[slot]!);
+    const ax = animals.cols.x[slot]! >> 8;
+    const ay = animals.cols.y[slot]! >> 8;
+    earn(world, LedgerCategory.AnimalPurchase, refund);
+    cashAtTile(world, ax, ay, refund);
+    world.audioEvents.push({ id: ++world.audioEventSequence, type: 'register' });
+    animals.despawnSlot(slot);
+    return {
+      code: ZooResult.Ok,
+      subject: action.animalId,
+      detail: `${species.name} #${action.animalId + 1} safely rehomed (+$${(refund / 100).toFixed(2)}).`,
+    };
+  } else if (action.type === 'releaseToWild') {
+    if (escaped) return { code: AnimalResult.AnimalEscaped };
+    const { cols } = animals;
+    const check = checkReleaseToWildEligibility(
+      cols.flags[slot]!,
+      cols.ageDays[slot]!,
+      cols.health[slot]!,
+      cols.happiness[slot]!,
+      species,
+    );
+    if (!check.eligible) {
+      return { code: AnimalResult.ReleaseNotEligible, detail: check.reason };
+    }
+    const parkBorn = cols.parentA[slot]! >= 0 || cols.parentB[slot]! >= 0;
+    const grant = conservationGrantCents(species, parkBorn);
+    const ax = cols.x[slot]!;
+    const ay = cols.y[slot]!;
+    const az = cols.z[slot]!;
+    earn(world, LedgerCategory.Donations, grant);
+    cashAtTile(world, ax >> 8, ay >> 8, grant);
+    world.conservation.releasedCount++;
+    world.conservation.grantsEarnedCents += grant;
+    world.visualEvents.emit(world.tick, 'celebrate', ax, ay, az);
+    world.audioEvents.push({
+      id: ++world.audioEventSequence,
+      type: 'cheer',
+      x: ax,
+      y: ay,
+      z: az,
+      intensity: 1,
+    });
+    world.audioEvents.push({ id: ++world.audioEventSequence, type: 'register' });
+    const newsItems = world.economy.parkNews;
+    newsItems.push({
+      tick: world.tick,
+      awardId: CONSERVATION_NEWS_AWARD_BASE + world.conservation.releasedCount,
+      text: `Conservation Grant! ${species.name} #${action.animalId + 1} released to the wild (+$${(grant / 100).toFixed(2)} & Zoo Conservation boosted)!`,
+      positive: true,
+    });
+    if (newsItems.length > 32) newsItems.splice(0, newsItems.length - 32);
+    animals.despawnSlot(slot);
+    return {
+      code: ZooResult.Ok,
+      subject: action.animalId,
+      detail: `Released ${species.name} #${action.animalId + 1} to the wild! Conservation Grant +$${(grant / 100).toFixed(2)}.`,
+    };
   } else {
     if (escaped) return { code: AnimalResult.AnimalEscaped };
     if (action.type !== 'releaseAnimal') {

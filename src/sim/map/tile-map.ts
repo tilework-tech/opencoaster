@@ -1,5 +1,5 @@
 import { Z_STEP } from '../core/constants';
-import { wallBlocksCrossing } from '../zoo/barriers';
+import { wallBlocksCrossing, wallBlocksPedestrian } from '../zoo/barriers';
 import { isPassThroughScenery, isWallScenery } from './scenery/catalog';
 import { PathStyle, TERRAIN_MATERIALS, terrainMaterial } from './styles';
 
@@ -631,7 +631,7 @@ export class TileMap {
             n < 0 ||
             toQueue ||
             toBoarding ||
-            this.wallAcrossEdge(i, d, this.pathEdgeHeight(e, d))
+            this.wallAcrossEdge(i, d, this.pathEdgeHeight(e, d), true)
           ) {
             mask &= ~(1 << d);
             continue;
@@ -646,11 +646,17 @@ export class TileMap {
   }
 
   /** Whether either tile has a wall across this crossing at the path's edge level. */
-  wallAcrossEdge(tile: number, direction: number, level: number): boolean {
+  wallAcrossEdge(
+    tile: number,
+    direction: number,
+    level: number,
+    allowWalkThrough = false,
+  ): boolean {
     const neighbor = this.neighbor(tile, direction);
     return (
-      this.wallOnEdge(tile, direction, level, level + 1, true) ||
-      (neighbor >= 0 && this.wallOnEdge(neighbor, direction ^ 2, level, level + 1, true))
+      this.wallOnEdge(tile, direction, level, level + 1, true, allowWalkThrough) ||
+      (neighbor >= 0 &&
+        this.wallOnEdge(neighbor, direction ^ 2, level, level + 1, true, allowWalkThrough))
     );
   }
 
@@ -661,13 +667,16 @@ export class TileMap {
     base: number,
     clear = base + 1,
     blockingOnly = false,
+    allowWalkThrough = false,
   ): boolean {
     for (let e = this.tileHead[tile]; e >= 0; e = this.elNext[e]) {
       if (
         isWallElement(this.elType[e], this.elData[e]) &&
         (!blockingOnly ||
           this.elType[e] !== ElementType.Wall ||
-          wallBlocksCrossing(this.elData[e])) &&
+          (allowWalkThrough
+            ? wallBlocksPedestrian(this.elData[e])
+            : wallBlocksCrossing(this.elData[e]))) &&
         (this.elFlags[e] & 3) === edge &&
         this.elBase[e] < clear &&
         base < this.elClear[e]

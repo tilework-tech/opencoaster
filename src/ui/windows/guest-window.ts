@@ -51,6 +51,8 @@ export const THOUGHT_LABELS: readonly string[] = [
   'I love my ride photo!',
   'I loved watching the animals play!',
   'The queue TV makes the wait more fun!',
+  'Walk-Through Close Encounter! Amazing being right beside the animals!',
+  'That Keeper Talk & Feeding Show was fascinating!',
 ];
 
 export type ThoughtTone = 'positive' | 'negative' | 'neutral';
@@ -61,7 +63,7 @@ export interface ThoughtAdvice {
   windowId?: string;
 }
 
-const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26]);
+const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26, 27, 28]);
 const NEGATIVE_THOUGHTS = new Set([
   1, 2, 3, 4, 5, 7, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23,
 ]);

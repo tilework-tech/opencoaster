@@ -57,6 +57,8 @@ export const enum SceneryItem {
   // Z6 viewing scenery.
   ExhibitInfoSign = 9200,
   DonationBox = 9201,
+  ViewingGalleryShelter = 9202,
+  KeeperTalkPodium = 9203,
 
   SavannaAcacia = 10000,
   BroadleafFern = 10001,

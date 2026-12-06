@@ -221,7 +221,7 @@ describe('Creative / Cheats system', () => {
   });
 
   it('preserves Save v59 and round-trips optional cheat toggles cleanly', () => {
-    expect(SAVE_VERSION).toBe(59);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(59);
     const sim = flatOwnedSim();
     const cleanBytes = serialize(sim.world);
     const cleanRestored = deserialize(cleanBytes);

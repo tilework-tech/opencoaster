@@ -70,14 +70,23 @@ export function arrivalTile(world: World, exhibit: number): number {
     tile < map.heights.length &&
     map.waterLevel[tile] <= map.heights[tile] &&
     exhibits.exhibitOf(tile) === exhibit;
+  const preferred = (tile: number) => canPlace(tile) && !map.isWalkable(tile);
   const anchor = world.exhibitMetadata.get(exhibit)?.anchorTile;
-  if (anchor !== undefined && canPlace(anchor)) return anchor;
+  if (anchor !== undefined && preferred(anchor)) return anchor;
   const tiles = exhibits.tiles?.(exhibit);
-  if (tiles) return tiles.find(canPlace) ?? -1;
-  for (let tile = 0; tile < map.heights.length; tile++) {
-    if (canPlace(tile)) return tile;
+  if (tiles) {
+    const clear = tiles.find(preferred);
+    if (clear !== undefined) return clear;
+    if (anchor !== undefined && canPlace(anchor)) return anchor;
+    return tiles.find(canPlace) ?? -1;
   }
-  return -1;
+  if (anchor !== undefined && canPlace(anchor)) return anchor;
+  let fallback = -1;
+  for (let tile = 0; tile < map.heights.length; tile++) {
+    if (preferred(tile)) return tile;
+    if (fallback < 0 && canPlace(tile)) fallback = tile;
+  }
+  return fallback;
 }
 
 export function spawnAnimal(

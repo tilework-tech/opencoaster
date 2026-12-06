@@ -8,6 +8,8 @@ export interface BarrierDef {
   readonly climbProof: boolean;
   readonly seeThrough: boolean;
   readonly guestOnly: boolean;
+  /** Airlock double-gate that admits footpaths & guests into non-predator exhibits while containing animals. */
+  readonly walkThrough?: boolean;
   readonly cost: number;
   readonly appeal: number;
   readonly decayPerMonth: number;
@@ -20,6 +22,7 @@ export enum BarrierId {
   Concrete = 3,
   Electric = 4,
   DecorativeRail = 5,
+  WalkThroughGate = 6,
 }
 
 export const BARRIER_CATALOG: readonly BarrierDef[] = [
@@ -100,6 +103,20 @@ export const BARRIER_CATALOG: readonly BarrierDef[] = [
     cost: 600,
     appeal: 16,
     decayPerMonth: 0,
+  },
+  {
+    id: BarrierId.WalkThroughGate,
+    key: 'walk-through-gate',
+    name: 'Walk-Through Gate',
+    height: 3,
+    strength: 185,
+    climbProof: false,
+    seeThrough: true,
+    guestOnly: false,
+    walkThrough: true,
+    cost: 3200,
+    appeal: 28,
+    decayPerMonth: 3,
   },
 ];
 
@@ -197,7 +214,19 @@ export function newBarrierData(id: number, gate: boolean, open: boolean): number
   );
 }
 
-/** Generic walls keep their original blocking behavior. */
+/** True when the wall element is an intact Walk-Through airlock gate. */
+export function isWalkThroughGateData(data: number): boolean {
+  return (
+    barrierDefinition(data)?.walkThrough === true && barrierCondition(data) > 0 && !gateIsOpen(data)
+  );
+}
+
+/** Generic walls keep their original blocking behavior. Animals cannot cross intact Walk-Through Gates. */
 export function wallBlocksCrossing(data: number): boolean {
   return (data & CATALOG_BARRIER) === 0 || (barrierCondition(data) > 0 && !gateIsOpen(data));
+}
+
+/** Footpaths, guests, and staff pass cleanly through intact Walk-Through airlock gates. */
+export function wallBlocksPedestrian(data: number): boolean {
+  return !isWalkThroughGateData(data) && wallBlocksCrossing(data);
 }

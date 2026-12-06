@@ -12,9 +12,12 @@ import { parkEntranceTile } from '../guests/park';
 import { ElementType } from '../map/tile-map';
 import { SceneryItem } from '../map/scenery/definitions';
 import { isReachable } from '../pathfinding';
+import { WeatherKind } from '../weather/weather';
 import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag, MAX_ANIMALS } from './animal-store';
+import { conservationAppealBonus } from './conservation';
 import type { ExhibitIndex } from './exhibits';
+import { activeTalkForExhibit, podiumWalkTile, TALK_GUEST_SEEK_RADIUS } from './keeper-talks';
 import { VIEW_RANGE, viewingPath } from './viewing';
 
 const SEEK_RANGE = 24;
@@ -133,6 +136,48 @@ export function viewingRoll(world: World, guest: number, exhibit: number, salt: 
   return Math.imul(mix ^ (mix >>> 16), 0x7feb352d) >>> 0;
 }
 
+/** True when `tile` is an interior ground-level footpath inside a Walk-Through Exhibit. */
+export function isWalkThroughViewingTile(world: World, exhibit: number, tile: number): boolean {
+  if (exhibit <= 0 || world.exhibits.exhibitOf(tile) !== exhibit) return false;
+  const path = viewingPath(world.map, tile);
+  if (path < 0) return false;
+  const groundTop = world.map.heights[tile]! + (world.map.slope[tile]! !== 0 ? 1 : 0);
+  return world.map.elBase[path]! <= groundTop;
+}
+
+/** True when a Viewing Gallery Pavilion shelters `tile` directly or from an adjacent same-level tile. */
+export function hasViewingGalleryShelter(world: World, tile: number): boolean {
+  const { map } = world;
+  const path = viewingPath(map, tile);
+  if (path < 0) return false;
+  const level = map.elBase[path]!;
+  for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
+    if (
+      map.elType[e] === ElementType.SmallScenery &&
+      map.elData[e] === SceneryItem.ViewingGalleryShelter &&
+      map.elBase[e]! <= level &&
+      map.elClear[e]! > level
+    )
+      return true;
+  }
+  for (let dir = 0; dir < 4; dir++) {
+    const neighbor = map.neighbor(tile, dir);
+    if (neighbor < 0 || map.isWalkable(neighbor)) continue;
+    const edgeLevel = map.pathEdgeHeight(path, dir);
+    if (edgeLevel < 0) continue;
+    for (let e = map.firstElement(neighbor); e >= 0; e = map.nextElement(e)) {
+      if (
+        map.elType[e] === ElementType.SmallScenery &&
+        map.elData[e] === SceneryItem.ViewingGalleryShelter &&
+        map.elBase[e]! <= edgeLevel &&
+        map.elClear[e]! > edgeLevel
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 /** Cache the guest-independent score for each sightline used this tick. */
 function baseViewingScore(
   world: World,
@@ -152,8 +197,12 @@ function baseViewingScore(
   if (viewingPath(world.map, tile) < 0 || world.map.edgeMask(tile) === 0) return 0;
   const animals = observe(world, roster, exhibit, tile);
   if (animals.count > 0) {
+    const walkThroughBonus = isWalkThroughViewingTile(world, exhibit, tile) ? 280 : 0;
+    const pavilionBonus = hasViewingGalleryShelter(world, tile) ? 180 : 0;
     entry.score =
       300 +
+      walkThroughBonus +
+      pavilionBonus +
       Math.trunc((animals.popularity * 5 + animals.happiness * 2) / animals.count) +
       Math.min(animals.count, 8) * 90 +
       Math.min(animals.juveniles, 4) * 175;
@@ -176,34 +225,58 @@ export function selectViewingDestination(
 ): void {
   best.score = 0;
   const g = world.guests.cols;
-  if (!world.scenario.zoo?.enabled || world.animals.count === 0 || g.viewingCooldown[slot] > 0)
-    return;
+  if (!world.scenario.zoo?.enabled || world.animals.count === 0) return;
+  const onCooldown = g.viewingCooldown[slot]! > 0;
+  const hasAnyTalk = world.keeperTalks.podiums.size > 0;
+  if (onCooldown && !hasAnyTalk) return;
   const roster = exhibitRoster(world);
   const width = world.map.width;
   const fromX = fromTile % width;
   const fromY = Math.floor(fromTile / width);
+  const raining =
+    world.weather.kind >= WeatherKind.Rain && world.umbrellas[world.guests.slotToId[slot]!] === 0;
+  const considerTile = (exhibit: number, tile: number, talkBonus: number, novelty: number) => {
+    const distance = Math.max(
+      Math.abs((tile % width) - fromX),
+      Math.abs(Math.floor(tile / width) - fromY),
+    );
+    if (distance > (talkBonus > 0 ? TALK_GUEST_SEEK_RADIUS : SEEK_RANGE)) return;
+    const base = baseViewingScore(world, roster, exhibit, tile);
+    const effectiveBase =
+      base > 0 ? base : talkBonus > 0 && viewingPath(world.map, tile) >= 0 ? 350 : 0;
+    if (effectiveBase === 0) return;
+    const sheltered = hasViewingGalleryShelter(world, tile);
+    const weatherMod = raining ? (sheltered ? 240 : -100) : 0;
+    const score = effectiveBase + novelty + talkBonus + weatherMod - distance * 25;
+    if (
+      score <= 0 ||
+      score < best.score ||
+      (score === best.score &&
+        (exhibit > best.exhibit || (exhibit === best.exhibit && tile >= best.tile))) ||
+      !isReachable(world, fromNode, tile)
+    )
+      return;
+    best.tile = tile;
+    best.exhibit = exhibit;
+    best.score = score;
+  };
   for (const exhibit of roster.exhibits) {
+    const talk = activeTalkForExhibit(world, exhibit);
+    if (onCooldown && !talk) continue;
     const novelty = exhibit === g.lastExhibit[slot] ? -300 : 350;
+    const talkX = talk ? talk.tile % width : -1;
+    const talkY = talk ? Math.floor(talk.tile / width) : -1;
     for (const tile of world.exhibits.viewingTiles(exhibit)) {
-      const distance = Math.max(
-        Math.abs((tile % width) - fromX),
-        Math.abs(Math.floor(tile / width) - fromY),
-      );
-      if (distance > SEEK_RANGE) continue;
-      const base = baseViewingScore(world, roster, exhibit, tile);
-      if (base === 0) continue;
-      const score = base + novelty - distance * 25;
-      if (
-        score <= 0 ||
-        score < best.score ||
-        (score === best.score &&
-          (exhibit > best.exhibit || (exhibit === best.exhibit && tile >= best.tile))) ||
-        !isReachable(world, fromNode, tile)
-      )
-        continue;
-      best.tile = tile;
-      best.exhibit = exhibit;
-      best.score = score;
+      const nearTalk =
+        talk !== undefined &&
+        Math.abs((tile % width) - talkX) <= 2 &&
+        Math.abs(Math.floor(tile / width) - talkY) <= 2;
+      if (onCooldown && !nearTalk) continue;
+      considerTile(exhibit, tile, nearTalk ? 900 : 0, novelty);
+    }
+    if (talk) {
+      const walkTile = podiumWalkTile(world, talk.tile);
+      if (walkTile >= 0) considerTile(exhibit, walkTile, 950, novelty);
     }
   }
 }
@@ -225,11 +298,10 @@ export function clearViewingGoal(world: World, slot: number): void {
 }
 
 function usableViewingTile(world: World, exhibit: number, tile: number): boolean {
-  return (
-    world.scenario.zoo?.enabled === true &&
-    viewingPath(world.map, tile) >= 0 &&
-    world.exhibits.viewingTiles(exhibit).includes(tile)
-  );
+  if (world.scenario.zoo?.enabled !== true || viewingPath(world.map, tile) < 0) return false;
+  if (world.exhibits.viewingTiles(exhibit).includes(tile)) return true;
+  const talk = activeTalkForExhibit(world, exhibit);
+  return talk !== undefined && podiumWalkTile(world, talk.tile) === tile;
 }
 
 /** Revalidate a pending destination before routing or starting the stationary visit. */
@@ -293,13 +365,13 @@ function boxExhibit(world: World, tile: number): number {
 const INFO_SIGN = 1;
 // The upper bits carry the first matching donation-box tile plus one.
 
-function amenitiesAt(world: World, tile: number, exhibit: number): number {
+function amenitiesAt(world: World, tile: number, exhibit: number, walkThrough: boolean): number {
   const { map } = world;
   const path = viewingPath(map, tile);
   let amenities = 0;
   for (let dir = 0; dir < 4; dir++) {
     const neighbor = map.neighbor(tile, dir);
-    if (neighbor < 0 || world.exhibits.exhibitOf(neighbor) !== 0) continue;
+    if (neighbor < 0 || (!walkThrough && world.exhibits.exhibitOf(neighbor) !== 0)) continue;
     const level = map.pathEdgeHeight(path, dir);
     for (let e = map.firstElement(neighbor); e >= 0; e = map.nextElement(e)) {
       if (map.elType[e] !== ElementType.SmallScenery || map.elBase[e] !== level) continue;
@@ -310,6 +382,27 @@ function amenitiesAt(world: World, tile: number, exhibit: number): number {
         boxExhibit(world, neighbor) === exhibit
       )
         amenities |= (neighbor + 1) << 1;
+    }
+  }
+  // Walk-through guests can also drop donations in a Donation Box placed right outside the gate or within 2 tiles.
+  if (walkThrough && !(amenities >> 1)) {
+    const tx = tile % map.width;
+    const ty = Math.floor(tile / map.width);
+    for (let dy = -2; dy <= 2 && !(amenities >> 1); dy++) {
+      for (let dx = -2; dx <= 2 && !(amenities >> 1); dx++) {
+        if (!map.inBounds(tx + dx, ty + dy)) continue;
+        const candidate = map.index(tx + dx, ty + dy);
+        for (let e = map.firstElement(candidate); e >= 0; e = map.nextElement(e)) {
+          if (
+            map.elType[e] === ElementType.SmallScenery &&
+            map.elData[e] === SceneryItem.DonationBox &&
+            boxExhibit(world, candidate) === exhibit
+          ) {
+            amenities |= (candidate + 1) << 1;
+            break;
+          }
+        }
+      }
     }
   }
   return amenities;
@@ -344,26 +437,43 @@ export function updateViewing(world: World, slot: number, node: number): void {
   const happiness = Math.trunc(animals.happiness / animals.count);
   const happy = happiness >= HAPPY_ANIMALS;
   const repeat = exhibit === g.lastExhibit[slot];
-  const change = happy ? (repeat ? 4 : 12) : -12;
+  const walkThrough = isWalkThroughViewingTile(world, exhibit, tile);
+  const pavilion = hasViewingGalleryShelter(world, tile);
+  const change = happy
+    ? (walkThrough ? (repeat ? 8 : 18) : repeat ? 4 : 12) + (pavilion ? 4 : 0)
+    : -12;
   g.happinessTarget[slot] = Math.min(255, Math.max(0, g.happinessTarget[slot] + change));
   recordThought(
     world,
     slot,
-    happy ? GuestThought.EnjoyedAnimals : GuestThought.ConcernedForAnimals,
+    happy
+      ? walkThrough
+        ? GuestThought.WalkThroughCloseEncounter
+        : GuestThought.EnjoyedAnimals
+      : GuestThought.ConcernedForAnimals,
   );
   if (sawPlay) recordThought(world, slot, GuestThought.SawAnimalPlay);
 
-  const amenities = amenitiesAt(world, tile, exhibit);
+  const amenities = amenitiesAt(world, tile, exhibit, walkThrough);
   if (amenities & INFO_SIGN)
     g.education[slot] = Math.min(255, g.education[slot] + EDUCATION_PER_SIGN);
   const box = (amenities >> 1) - 1;
   if (box >= 0) {
-    const probability = Math.trunc((happiness + g.happiness[slot]) / 5) + g.education[slot];
+    const probability =
+      Math.trunc((happiness + g.happiness[slot]) / 5) +
+      g.education[slot] +
+      (walkThrough ? 60 : 0) +
+      (pavilion ? 25 : 0);
     const roll = viewingRoll(world, slot, exhibit, world.tick) & 255;
     const baseAmount = 25 + happiness + g.education[slot] * 4;
     const playBonus = sawPlay ? Math.floor(baseAmount / 2) : 0;
     const babyBonus = animals.juveniles > 0 ? Math.floor(baseAmount / 4) : 0;
-    const amount = Math.min(g.cash[slot], baseAmount + playBonus + babyBonus);
+    const walkThroughBonus = walkThrough ? Math.floor(baseAmount / 2) : 0;
+    const pavilionBonus = pavilion ? Math.floor(baseAmount * 0.15) : 0;
+    const amount = Math.min(
+      g.cash[slot],
+      baseAmount + playBonus + babyBonus + walkThroughBonus + pavilionBonus,
+    );
     if (amount > 0 && roll < probability) {
       g.cash[slot] -= amount;
       earn(world, LedgerCategory.Donations, amount);
@@ -379,9 +489,11 @@ export function updateViewing(world: World, slot: number, node: number): void {
   clearViewingGoal(world, slot);
 }
 
-/** Rating points from viewable species, animal welfare, viewing access and guest education. */
+/** Rating points from viewable species, animal welfare, viewing access, guest education, and conservation releases. */
 export function zooAppeal(world: World): number {
-  if (!world.scenario.zoo?.enabled || world.animals.count === 0) return 0;
+  if (!world.scenario.zoo?.enabled) return 0;
+  const conservationBonus = conservationAppealBonus(world.conservation);
+  if (world.animals.count === 0) return conservationBonus;
   const roster = exhibitRoster(world);
   const species = new Set<number>();
   let wellBeing = 0;
@@ -408,7 +520,7 @@ export function zooAppeal(world: World): number {
       residents++;
     }
   }
-  if (residents === 0) return 0;
+  if (residents === 0) return conservationBonus;
   let education = 0;
   for (let slot = 0; slot < world.guests.count; slot++)
     education += world.guests.cols.education[slot];
@@ -418,6 +530,7 @@ export function zooAppeal(world: World): number {
       exhibits * 8 +
       access * 4 +
       Math.trunc(wellBeing / residents / 3) +
-      Math.trunc(education / Math.max(1, world.guests.count) / 4),
+      Math.trunc(education / Math.max(1, world.guests.count) / 4) +
+      conservationBonus,
   );
 }

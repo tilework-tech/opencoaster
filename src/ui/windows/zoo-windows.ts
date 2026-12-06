@@ -11,6 +11,12 @@ import { AnimalFlag, animalHealthStatus } from '../../sim/zoo/animal-store';
 import { SceneryItem } from '../../sim/map/scenery/definitions';
 import { BARRIER_CATALOG, barrierIssue, FULL_BARRIER_CONDITION } from '../../sim/zoo/barriers';
 import type { BarrierDef, BarrierIssue } from '../../sim/zoo/barriers';
+import {
+  checkReleaseToWildEligibility,
+  conservationGrantCents,
+  rehomeRefundCents,
+} from '../../sim/zoo/conservation';
+import { TalkPhase, type TalkIntervalMonths } from '../../sim/zoo/keeper-talks';
 import { SPECIES_CATALOG, speciesPairing } from '../../sim/zoo/species';
 import type { SpeciesDef } from '../../sim/zoo/species';
 import { Biome, scoreHabitat } from '../../sim/zoo/habitat';
@@ -179,6 +185,7 @@ const SHORT_BARRIER_NAMES: Readonly<Partial<Record<number, string>>> = {
   2: 'Glass',
   3: 'Concrete',
   4: 'Electric',
+  6: 'Walk-Through Gate',
 };
 
 function shortBarrierName(def: Pick<BarrierDef, 'id' | 'name'>): string {
@@ -331,9 +338,25 @@ export function openZooTools(
   const donationsViewing = toolTile(
     'cash',
     'Donations and viewing',
-    'Donations',
-    'Place Exhibit Donation Boxes and Info Signs beside viewing paths.',
+    'Viewing',
+    'Place Donation Boxes, Info Signs, Viewing Gallery Pavilions, and Keeper Talk Podiums.',
     () => ctx.openWindow('zoo-viewing'),
+  );
+  const talkPodium = toolTile(
+    'keeperTalk',
+    'Keeper Talk Podium',
+    'Talk Podium',
+    'Place a Keeper Talk Podium on a footpath beside an exhibit to host feeding shows.',
+    () => {
+      ctx.actions.setSceneryHeight(0);
+      ctx.actions.setSceneryItem(SceneryItem.KeeperTalkPodium);
+      ctx.chooseTool('scenery');
+      updateTool();
+      if (ctx.windows.mobile) {
+        win.setCollapsedSummary('Zoo · Talk Podium');
+        win.setCollapsed(true);
+      }
+    },
   );
   const buyAnimal = toolTile(
     'zoo',
@@ -371,6 +394,7 @@ export function openZooTools(
     ...toolButtons,
     habitatFeatures,
     donationsViewing,
+    talkPodium,
     buyAnimal,
     overlayButton,
     helpToggle,
@@ -379,7 +403,8 @@ export function openZooTools(
   const barrier = picker(controls, 'Barrier type');
   barrier.parentElement?.classList.add('zoo-picker-stack');
   const barrierChoices = BARRIER_CATALOG.map((def) => {
-    const { id, name, cost, strength, height, climbProof, seeThrough, guestOnly } = def;
+    const { id, name, cost, strength, height, climbProof, seeThrough, guestOnly, walkThrough } =
+      def;
     const climb = climbProof ? 'Climb-proof' : 'Climbable';
     const view = seeThrough ? 'See-through' : 'Solid';
     const solidHint =
@@ -390,10 +415,14 @@ export function openZooTools(
       id,
       name: guestOnly
         ? `${name} · Guests only · ${formatMoney(cost)}`
-        : `${name} · Strength ${strength} · H${height} · ${climb} · ${view} · ${formatMoney(cost)}`,
+        : walkThrough
+          ? `${name} · Walk-Through Airlock · ${formatMoney(cost)}`
+          : `${name} · Strength ${strength} · H${height} · ${climb} · ${view} · ${formatMoney(cost)}`,
       details: guestOnly
         ? `${barrierHeldTiers(def)} Pair with a 2+ level sheer-cliff sunken pit so guests can safely view down into the exhibit. Click or drag edges; Shift removes.`
-        : `Strength ${strength} · Height ${height} · ${climb} · ${view}. ${barrierHeldTiers(def)}${solidHint} Click or drag edges; Shift removes.`,
+        : walkThrough
+          ? 'Steel & timber airlock double-gate — lets footpaths & guests walk inside non-predator exhibits for Close Encounters while keeping animals contained. Predators (Lions, Bears, Wolves, Foxes, Snow Leopards) are blocked for safety. Click edges; Shift removes.'
+          : `Strength ${strength} · Height ${height} · ${climb} · ${view}. ${barrierHeldTiers(def)}${solidHint} Click or drag edges; Shift removes.`,
     };
   });
   const barrierDetails = element('p', 'ui-help');
@@ -457,6 +486,11 @@ export function openZooTools(
     'ui-help',
     'Red indicates low suitability. Green indicates high suitability.',
   );
+  const conservationStats = element('div');
+  const talksHeading = element('h3', 'zoo-heading', 'Keeper Talks');
+  talksHeading.hidden = true;
+  const talksList = element('div', 'zoo-actions');
+  talksList.hidden = true;
   const exhibits = element('div', 'zoo-actions');
   const animals = element('div', 'zoo-actions');
   const exhibitNote = element('p', 'ui-help');
@@ -466,6 +500,10 @@ export function openZooTools(
   escapeWarning.hidden = true;
   pane.append(
     legend,
+    element('h3', 'zoo-heading', 'Conservation Program'),
+    conservationStats,
+    talksHeading,
+    talksList,
     element('h3', 'zoo-heading', 'Exhibits'),
     exhibitNote,
     exhibits,
@@ -498,6 +536,31 @@ export function openZooTools(
     update(snapshot) {
       const data = zooView(snapshot);
       updateBarriers(data?.lockedResearchIds ?? []);
+      const conservation = data?.conservation;
+      renderRequirements(conservationStats, [
+        {
+          label: 'Animals Released to Wild',
+          target: String(conservation?.releasedCount ?? 0),
+        },
+        {
+          label: 'Conservation Appeal',
+          target: `+${conservation?.appealBonus ?? 0}`,
+        },
+        {
+          label: 'Conservation Grants',
+          target: formatMoney(conservation?.grantsEarnedCents ?? 0),
+        },
+      ]);
+      const talks = data?.talks ?? [];
+      talksHeading.hidden = talksList.hidden = talks.length === 0;
+      syncLinks(
+        talksList,
+        talks.map((t) => ({
+          id: t.tile,
+          name: `Talk: ${t.exhibitName ?? `(${t.x},${t.y})`}${t.phase === TalkPhase.Active ? ' · LIVE' : t.phase === TalkPhase.Gathering ? ' · Gathering' : ''}`,
+        })),
+        (tile) => ctx.openWindow(`keeper-talk-${tile}`),
+      );
       setText(
         exhibitNote,
         data
@@ -728,7 +791,17 @@ export function openBuyAnimal(
       selected && latest && destination !== null
         ? exhibitPairingWarning(latest, selected, destination)
         : '';
-    if (selected && targetExhibit?.weakestBarrier) {
+    const predatorBlocked =
+      selected !== undefined && !selected.walkThroughSafe && targetExhibit?.walkThrough === true;
+    if (predatorBlocked && selected && targetExhibit) {
+      barrierCallout.hidden = false;
+      barrierCallout.className = 'purchase-note purchase-warning';
+      setText(
+        barrierCallout,
+        `⚠ Predator safety: ${selected.name} cannot enter Walk-Through Exhibit "${targetExhibit.name}". Replace its Walk-Through Gate with a solid barrier or use an elevated viewing bridge.`,
+      );
+      buy.disabled = true;
+    } else if (selected && targetExhibit?.weakestBarrier) {
       const check = exhibitBarrierIssueForSpecies(targetExhibit, selected.barrier);
       barrierCallout.hidden = false;
       if (check) {
@@ -839,6 +912,7 @@ export function openBuyAnimal(
           case AnimalResult.ExhibitFull:
           case AnimalResult.KeeperGateRequired:
           case AnimalResult.IncompatibleSpecies:
+          case AnimalResult.WalkThroughPredatorBlocked:
             refusal = feedback.detail ?? '';
             break;
         }
@@ -1038,6 +1112,9 @@ export function openExhibit(
         current
           ? [
               { label: 'Area', target: `${current.area} tiles` },
+              ...(current.walkThrough
+                ? [{ label: 'Exhibit type', target: 'Walk-Through Exhibit (Guests Welcome)' }]
+                : []),
               ...(perimeterLabel ? [{ label: 'Perimeter', target: perimeterLabel }] : []),
               ...(current.open ? [{ label: 'Status', target: 'Open enclosure' }] : []),
               {
@@ -1128,16 +1205,28 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
   const info = element('div');
   const viewport = entityViewport(ctx, 'Live animal view', { kind: 'animal', id: animalId });
   const meters = ANIMAL_METERS.map(([label, column]) => ({ ...gauge(label), column }));
-  const sell = actionButton('Sell animal', () => submit(ctx, { type: 'adoptOutAnimal', animalId }));
-  const actions = element('div', 'zoo-actions');
-  actions.append(sell);
-  const recovery = element('p', 'purchase-note purchase-warning');
-  recovery.setAttribute('role', 'status');
-  recovery.hidden = true;
   let latest: Snapshot | null = null;
   let feedbackSeq: number | undefined;
   let refusal = '';
   let currentHomeId: number | undefined;
+  const rehome = actionButton('Rehome animal', () => {
+    refusal = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'rehomeAnimal', animalId });
+  });
+  const releaseToWild = actionButton('Release to Wild', () => {
+    refusal = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'releaseToWild', animalId });
+  });
+  releaseToWild.classList.add('build-primary');
+  const actions = element('div', 'zoo-actions');
+  actions.append(rehome, releaseToWild);
+  const lifecycleNote = element('p', 'ui-help');
+  lifecycleNote.hidden = true;
+  const recovery = element('p', 'purchase-note purchase-warning');
+  recovery.setAttribute('role', 'status');
+  recovery.hidden = true;
   const recapture = actionButton('Recapture', () => {
     refusal = '';
     feedbackSeq = latest?.feedback.seq;
@@ -1168,6 +1257,7 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
     name,
     viewport.root,
     actions,
+    lifecycleNote,
     recovery,
     recaptureRow,
     fallback,
@@ -1194,13 +1284,15 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
             case AnimalResult.ExhibitUnavailable:
             case AnimalResult.ExhibitFull:
             case AnimalResult.IncompatibleSpecies:
+            case AnimalResult.WalkThroughPredatorBlocked:
+            case AnimalResult.ReleaseNotEligible:
               refusal = feedback.detail ?? 'That exhibit cannot accept this animal.';
               break;
             case AnimalResult.NotEscaped:
               refusal = 'This animal is already inside an exhibit.';
               break;
             default:
-              refusal = feedback.detail ?? 'Could not recapture this animal.';
+              refusal = feedback.detail ?? 'Could not complete animal action.';
               break;
           }
         }
@@ -1209,6 +1301,7 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
       if (!snapshot || slot < 0) {
         setText(name, 'Animal unavailable');
         actions.hidden =
+          lifecycleNote.hidden =
           info.hidden =
           fallback.hidden =
           recovery.hidden =
@@ -1233,7 +1326,37 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
       const data = zooView(snapshot);
       const flags = detail(AnimalInfo.Flags);
       const age = detail(AnimalInfo.AgeDays);
+      const health = detail(AnimalInfo.Health);
+      const happiness = detail(AnimalInfo.Happiness);
       const species = data?.species.find(({ id }) => id === animalSpecies(snapshot, slot));
+      const exhibitId = detail(AnimalInfo.Exhibit);
+      const escaped = exhibitId === 0;
+      if (species) {
+        const refund = rehomeRefundCents(species, flags);
+        const grant = conservationGrantCents(species, false);
+        setText(rehome, `Rehome (${formatMoney(refund)})`);
+        setText(releaseToWild, `Release to Wild (+${formatMoney(grant)})`);
+        rehome.disabled = escaped;
+        const check = escaped
+          ? { eligible: false, reason: 'Recapture this animal before rehoming or releasing it.' }
+          : checkReleaseToWildEligibility(flags, age, health, happiness, species);
+        releaseToWild.disabled = !check.eligible;
+        releaseToWild.title = check.eligible
+          ? 'Release this healthy adult animal to the wild for a Conservation Grant & Park Rating boost.'
+          : (check.reason ?? '');
+        lifecycleNote.hidden = check.eligible && !refusal;
+        setText(
+          lifecycleNote,
+          refusal ||
+            (check.eligible
+              ? 'Eligible for Conservation Release to Wild (+Grant & Zoo Conservation Appeal).'
+              : (check.reason ?? '')),
+        );
+      } else {
+        rehome.disabled = true;
+        releaseToWild.disabled = true;
+        lifecycleNote.hidden = true;
+      }
       const pregnancy = data?.pregnancyTicks?.[animalId] ?? 0;
       const breeding =
         pregnancy > 0
@@ -1243,7 +1366,6 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
             : data?.pregnancyTicks
               ? 'Adult'
               : 'Unavailable';
-      const exhibitId = detail(AnimalInfo.Exhibit);
       const activity = animalState(snapshot.animals.data[slot * SNAPSHOT_STRIDE + 3]);
       renderRequirements(info, [
         {
@@ -1262,8 +1384,11 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
       const homeId = data?.escapeExhibits?.[animalId];
       const home = data?.exhibits.find(({ id }) => id === homeId);
       currentHomeId = home?.id;
-      const escaped = exhibitId === 0;
-      if (!escaped) refusal = '';
+      if (!escaped && refusal && !lifecycleNote.hidden) {
+        // Keep lifecycle refusal shown in lifecycleNote.
+      } else if (!escaped) {
+        refusal = '';
+      }
       recapture.hidden = !escaped || !home;
       recapture.disabled = !home || !!home.open || !!home.quarantined;
       openHomeExhibit.hidden = !escaped || !home || !home.open;
@@ -1297,6 +1422,125 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
       if (!home || !showingHome) fallback.open = !home;
       showingHome = !!home;
       capture.disabled = choiceId(destination) === null;
+    },
+  };
+}
+
+export function openKeeperTalk(ctx: UiContext, tile: number): WindowController {
+  const { window: win, created } = ctx.windows.open({
+    id: `keeper-talk-${tile}`,
+    title: 'Keeper Talk Podium',
+    kind: 'zoo',
+    width: 320,
+  });
+  const pane = win.pane();
+  if (!created) pane.replaceChildren();
+  const statusBanner = element('p', 'purchase-note');
+  statusBanner.setAttribute('role', 'status');
+  const summary = element('div');
+  const schedule = picker(pane, 'Schedule interval');
+  schedule.append(
+    new Option('Every 2 months', '2'),
+    new Option('Every 3 months', '3'),
+    new Option('Manual', '0'),
+  );
+  let latest: Snapshot | null = null;
+  let linkedExhibitId = 0;
+  let feedbackSeq: number | undefined;
+  let notice = '';
+  schedule.addEventListener('change', () => {
+    const intervalMonths = Number(schedule.value) as TalkIntervalMonths;
+    notice = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'setTalkSchedule', tile, intervalMonths });
+  });
+  const startNow = actionButton('Start Talk Now', () => {
+    notice = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'startKeeperTalk', tile });
+  });
+  startNow.classList.add('build-primary');
+  const openLinked = actionButton('Open exhibit', () => {
+    if (linkedExhibitId > 0) ctx.openWindow(`exhibit-${linkedExhibitId}`);
+  });
+  openLinked.hidden = true;
+  const actions = element('div', 'zoo-actions');
+  actions.append(startNow, openLinked);
+  const note = element('p', 'ui-help');
+  pane.prepend(statusBanner, summary, actions, note);
+
+  return {
+    update(snapshot) {
+      latest = snapshot;
+      const feedback = snapshot?.feedback;
+      if (
+        feedback &&
+        feedbackSeq !== undefined &&
+        feedback.seq !== feedbackSeq &&
+        feedback.domain === FeedbackDomain.Zoo
+      ) {
+        feedbackSeq = undefined;
+        notice = feedback.detail ?? (feedback.code === ZooResult.Ok ? 'Keeper Talk updated.' : '');
+      }
+      const data = zooView(snapshot);
+      const talk = data?.talks?.find((t) => t.tile === tile);
+      if (!talk) {
+        setText(statusBanner, 'Keeper Talk Podium removed.');
+        statusBanner.className = 'purchase-note purchase-warning';
+        startNow.disabled = true;
+        schedule.disabled = true;
+        openLinked.hidden = true;
+        renderRequirements(summary, []);
+        setText(note, '');
+        return;
+      }
+      linkedExhibitId = talk.exhibitId;
+      openLinked.hidden = talk.exhibitId <= 0;
+      schedule.disabled = false;
+      if (schedule.value !== String(talk.intervalMonths)) {
+        schedule.value = String(talk.intervalMonths);
+      }
+      const phaseLabel =
+        talk.phase === TalkPhase.Active
+          ? 'Live Keeper Talk & Feeding Show!'
+          : talk.phase === TalkPhase.Gathering
+            ? 'Gathering crowd & Zookeeper...'
+            : talk.exhibitId > 0
+              ? talk.hasAnimals
+                ? 'Ready for Keeper Talk'
+                : 'Linked exhibit has no animals yet'
+              : 'Not beside a closed exhibit';
+      statusBanner.className =
+        talk.phase === TalkPhase.Active
+          ? 'purchase-note purchase-ok'
+          : talk.exhibitId <= 0 || !talk.hasAnimals
+            ? 'purchase-note purchase-warning'
+            : 'purchase-note';
+      setText(statusBanner, phaseLabel);
+      startNow.disabled = talk.phase !== TalkPhase.Idle || talk.exhibitId <= 0 || !talk.hasAnimals;
+      renderRequirements(summary, [
+        {
+          label: 'Linked exhibit',
+          target: talk.exhibitName ?? 'None (place beside an exhibit)',
+        },
+        {
+          label: 'Zookeeper',
+          target:
+            talk.keeperName ??
+            (talk.phase === TalkPhase.Idle ? 'Auto-assigned on start' : 'Hosting'),
+        },
+        ...(talk.phase !== TalkPhase.Idle
+          ? [{ label: 'Watching now', target: `${talk.currentAttendance} guests` }]
+          : []),
+        { label: 'Talks completed', target: String(talk.talksCompleted) },
+        { label: 'Total attendance', target: `${talk.totalAttendance} guests` },
+        { label: 'Show donations', target: formatMoney(talk.totalDonations) },
+      ]);
+      setText(
+        note,
+        notice ||
+          'Guests gather around the podium, a Zookeeper attends, animals approach for feeding, and watching guests donate generously.',
+      );
     },
   };
 }

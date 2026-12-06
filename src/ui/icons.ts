@@ -101,6 +101,7 @@ export const ICON_NAMES = [
   'zookeeper',
   'barrier',
   'zooGate',
+  'keeperTalk',
   'biomeBrush',
   'habitatOverlay',
   'rename',

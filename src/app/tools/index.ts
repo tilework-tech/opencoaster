@@ -5,8 +5,7 @@ import type { GameUI, GuestSelection, ToolMode } from '../../ui/game-ui';
 import type { SimClient } from '../../worker/sim-client';
 import { findRideIdAtTile, pickTrackPiece } from '../../input/object-picking';
 import type { CoasterPanel } from '../../ui/coaster-panel';
-import type { SceneryItem } from '../../sim/map/scenery';
-import { SCENERY_BY_ID, isWallScenery, sceneryFootprint } from '../../sim/map/scenery';
+import { SCENERY_BY_ID, SceneryItem, isWallScenery, sceneryFootprint } from '../../sim/map/scenery';
 import { elevatedSceneryBase } from './scenery-placement';
 import { nearestWallEdge } from '../../input/wall-edge';
 import {
@@ -1236,6 +1235,15 @@ export function createToolController(deps: ToolControllerDependencies) {
       } else if (object.kind === 'park') {
         deps.gameUi.openWindow('park');
         deps.gameUi.setToolStatus('Park information opened.');
+      } else if (
+        object.kind === 'scenery' &&
+        object.sceneryIndex !== undefined &&
+        deps.sim.latest?.scenario.zooEnabled &&
+        map.sceneryElements?.[object.sceneryIndex * 5 + 4] === SceneryItem.KeeperTalkPodium
+      ) {
+        const podiumTile = object.tileY * map.width + object.tileX;
+        deps.gameUi.openWindow(`keeper-talk-${podiumTile}`);
+        deps.gameUi.setToolStatus('Keeper Talk Podium opened.');
       } else {
         showObjectInfo(object, clientY);
         deps.gameUi.setToolStatus(object.name);

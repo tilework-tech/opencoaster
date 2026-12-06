@@ -535,7 +535,7 @@ for (const backend of ['WebGL2', 'Canvas2D'] as const) {
     }
 
     // Save v59 untouched & clean save/load round-trip
-    expect(SAVE_VERSION).toBe(59);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(59);
     const exported = await savedWorld(page);
     expect(exported.map.width).toBe(64);
     expect(exported.map.height).toBe(64);

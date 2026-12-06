@@ -73,6 +73,8 @@ describe('scenery catalog', () => {
     expect(ids.filter((id) => id >= 9200)).toEqual([
       9200,
       9201,
+      9202,
+      9203,
       ...ids.filter((id) => id >= 10000),
     ]);
     expect(ids).toContain(10000);

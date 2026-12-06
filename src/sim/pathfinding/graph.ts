@@ -77,7 +77,7 @@ export class TileMapPathGraph implements PathGraph {
 function wallBlocks(map: TileMap, tile: number, direction: number): boolean {
   const piece = map.pathElement(tile, -1);
   const level = piece >= 0 ? map.pathEdgeHeight(piece, direction) : map.heights[tile];
-  return map.wallAcrossEdge(tile, direction, level);
+  return map.wallAcrossEdge(tile, direction, level, true);
 }
 
 const adapters = new WeakMap<TileMap, TileMapPathGraph>();

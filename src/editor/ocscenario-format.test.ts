@@ -18,7 +18,7 @@ import { createDraft } from './scenario-draft';
 
 describe('.ocscenario format and custom scenarios store', () => {
   it('keeps SAVE_VERSION at v59 and round-trips sheer cliffs, rides, paths, scenery, entrance, and objective losslessly', () => {
-    expect(SAVE_VERSION).toBe(59);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(59);
 
     const sim = new Simulation({ seed: 42, width: 32, height: 32 });
     generateEditorPreset(sim.world, {

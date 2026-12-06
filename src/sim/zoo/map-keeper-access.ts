@@ -8,6 +8,7 @@ import {
   barrierIsGate,
   FULL_BARRIER_CONDITION,
   gateIsOpen,
+  isWalkThroughGateData,
   withBarrierCondition,
   withGateState,
 } from './barriers';
@@ -48,6 +49,7 @@ class MapKeeperAccess implements KeeperAccess {
     const wall = this.gateElements.get(gate);
     if (wall === undefined) return;
     const { elData } = this.world.map;
+    if (isWalkThroughGateData(elData[wall]!)) return;
     // The caller restores this flag before returning to the simulation. Keep the path and exhibit
     // caches at their closed-gate revisions throughout the crossing.
     elData[wall] = withGateState(elData[wall], true, open);
@@ -79,7 +81,14 @@ class MapKeeperAccess implements KeeperAccess {
       if (row) row.push(barrier);
       else this.repairs.set(pathTile, [barrier]);
     }
-    if (insideTile < 0 || !barrierIsGate(data) || gateIsOpen(data) || condition === 0) return;
+    const isWalkThrough = isWalkThroughGateData(data);
+    if (
+      insideTile < 0 ||
+      (!barrierIsGate(data) && !isWalkThrough) ||
+      gateIsOpen(data) ||
+      condition === 0
+    )
+      return;
     const exhibitId = exhibits.exhibitOf(insideTile);
     if (exhibitId === 0 || Math.abs(map.heights[insideTile] - level) > 1) return;
     const gate = { exhibitId, pathTile, insideTile };
