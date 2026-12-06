@@ -261,13 +261,18 @@ async function exercisePane(page: Page, pane: Locator, mobile: boolean): Promise
       else await control.click({ timeout: 5_000 });
       await expect(menu).toBeVisible();
       await menu.getByRole('button', { name: 'Close', exact: true }).click();
-    } else if (item.label === 'Multiplayer') {
+    } else if (item.label === 'Multiplayer' || item.label === 'Multiplayer / Invite friends') {
       if (mobile) await control.tap({ timeout: 5_000 });
       else await control.click({ timeout: 5_000 });
       const dialog = page.getByRole('dialog', { name: 'Multiplayer' });
       await expect(dialog).toBeVisible();
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(dialog).toBeHidden();
+      if (item.label === 'Multiplayer / Invite friends') {
+        await openFreshGameMenu(page, async () => {
+          await toolbarClick(page, 'Save / Load', mobile);
+        });
+      }
     } else if (item.label === 'Guests +1,000') {
       const guestCount = async () =>
         Number((await page.locator('.hud').innerText()).match(/guests (\d+)/)?.[1]);

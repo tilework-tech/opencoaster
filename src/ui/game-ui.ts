@@ -233,6 +233,7 @@ export class GameUI {
       'zoom-in': () => actions.zoom(1),
       'rotate-clockwise': () => actions.rotate(1),
       'rotate-anticlockwise': () => actions.rotate(-1),
+      multiplayer: () => actions.openMultiplayer?.(),
       'save-load': () => actions.openMenu(),
     };
     const item = (id: string): ToolbarItem => {
@@ -268,6 +269,7 @@ export class GameUI {
       'staff',
       'guests',
       'news',
+      ...(actions.openMultiplayer ? ['multiplayer'] : []),
       'save-load',
     ].map(item);
     this.hints = new ControlHint(parent);
@@ -301,7 +303,11 @@ export class GameUI {
       ? objectiveLines(snapshot.scenario, snapshot.park.loan, snapshot.tick)
       : [];
     this.objective.hidden = lines.length === 0;
-    const objectiveText = lines.join('\n');
+    const parkName = this.actions.parkName?.();
+    const objectiveText =
+      lines.length > 0 && parkName
+        ? [`${parkName} · ${lines[0]}`, ...lines.slice(1)].join('\n')
+        : lines.join('\n');
     if (this.objective.textContent !== objectiveText) this.objective.textContent = objectiveText;
     const now = performance.now();
     if (snapshot) {
@@ -474,6 +480,11 @@ export class GameUI {
 
   syncRotation(rotation: number): void {
     this.toolbar.setRotation(rotation);
+  }
+
+  /** Updates the toolbar Multiplayer button's live indicator dot and tooltip. */
+  syncMultiplayer(state: 'idle' | 'live' | 'warn', tooltip = 'Multiplayer'): void {
+    this.toolbar.setBadge('multiplayer', state, tooltip);
   }
 
   /** Runs a default keyboard shortcut; returns true when the key was handled. */

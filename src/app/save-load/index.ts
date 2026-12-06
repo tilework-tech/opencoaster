@@ -43,7 +43,8 @@ export interface SaveLoadDependencies {
   saveMenu: SaveMenu;
   outcomeDialog: ScenarioDialog;
   syncPause: () => void;
-  beforeReplacingGame?: () => void;
+  beforeReplacingGame?: (reason: 'replace' | 'title') => void;
+  afterReplacingGame?: () => void;
 }
 
 export function readScenarioProgress(): ScenarioProgress {
@@ -84,7 +85,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
   }
 
   function startNewGame(def: ScenarioDef): void {
-    deps.beforeReplacingGame?.();
+    deps.beforeReplacingGame?.('replace');
     deps.sim.startGame({
       seed: def.seed,
       width: def.mapWidth,
@@ -93,10 +94,11 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
       scenario: def,
     });
     begin({ scenarioId: def.id, scenarioName: def.name }, false);
+    deps.afterReplacingGame?.();
   }
 
   function startSandbox(): void {
-    deps.beforeReplacingGame?.();
+    deps.beforeReplacingGame?.('replace');
     deps.sim.startGame({
       seed: 1,
       width: DEFAULT_MAP_SIZE,
@@ -104,11 +106,12 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
       initialGuests: 0,
     });
     begin({ scenarioId: SANDBOX_ID, scenarioName: scenarioDisplayName(SANDBOX_ID) }, false);
+    deps.afterReplacingGame?.();
   }
 
   async function loadBytes(bytes: Uint8Array, game: GameInfo): Promise<void> {
     summarizeSave(bytes);
-    deps.beforeReplacingGame?.();
+    deps.beforeReplacingGame?.('replace');
     const previous = session;
     session = null;
     try {
@@ -118,6 +121,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
       throw err;
     }
     begin(game, true);
+    deps.afterReplacingGame?.();
     if (deps.sim.loadWarnings.length > 0)
       deps.gameUi.setToolStatus(deps.sim.loadWarnings.join(' '));
   }
@@ -165,7 +169,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
   }
 
   function goToTitle(): void {
-    deps.beforeReplacingGame?.();
+    deps.beforeReplacingGame?.('title');
     session = null;
     deps.audio.reset();
     deps.audio.setTitleScreen?.(true);

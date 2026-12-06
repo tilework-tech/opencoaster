@@ -1,7 +1,34 @@
 import type { MultiplayerRoom } from '../multiplayer/room';
 import { normalizeRoomCode } from '../multiplayer/signaling';
-import { button, element, setText } from './dom';
+import type { SaveSlotMeta } from '../save/slot-store';
+import { gameDate } from '../sim/economy/calendar';
+import { scenarioDisplayName } from '../sim/scenario/catalog';
+import type { ScenarioCategory, ScenarioDef } from '../sim/scenario/scenario';
+import { button, element, fileChooser, setText } from './dom';
+import { formatCents } from './hud';
+import { objectiveText } from './title-screen';
 import './multiplayer-modal.css';
+
+export type HostParkSelection =
+  | { kind: 'current' }
+  | { kind: 'sandbox' }
+  | { kind: 'scenario'; scenario: ScenarioDef }
+  | { kind: 'save'; slot: SaveSlotMeta }
+  | { kind: 'import'; file: File };
+
+export interface MultiplayerModalOptions {
+  scenarios: readonly ScenarioDef[];
+  listSaves: () => Promise<SaveSlotMeta[]>;
+  currentPark: () => { name: string; scenarioId: string } | null;
+  startHostPark: (target: HostParkSelection) => Promise<void> | void;
+}
+
+const HOST_CATEGORIES: ReadonlyArray<{ id: ScenarioCategory; label: string }> = [
+  { id: 'beginner', label: 'Beginner Parks' },
+  { id: 'challenging', label: 'Challenging Parks' },
+  { id: 'expert', label: 'Expert Parks' },
+  { id: 'other', label: 'Other Parks' },
+];
 
 function codeField(name: string, readOnly = false) {
   const label = element('label', 'mp-code-field', name);
@@ -31,6 +58,16 @@ export class MultiplayerModal {
   private readonly hostCode = element('div', 'mp-section');
   private readonly hostManual = element('details', 'mp-manual');
   private readonly guestManual = element('details', 'mp-manual');
+  private readonly parkPickerCard = element('div', 'mp-room-card mp-park-picker');
+  private readonly parkSelect = element('select', 'mp-park-select');
+  private readonly parkSummary = element('p', 'mp-park-summary', '');
+  private readonly importButton: HTMLButtonElement;
+  private readonly importChooser: HTMLInputElement;
+  private readonly currentParkCard = element('div', 'mp-room-card mp-current-park');
+  private readonly currentParkTitle = element('strong', 'mp-current-park-name', '');
+  private readonly hostButton: HTMLButtonElement;
+  private readonly activeParkBanner = element('div', 'mp-active-park');
+  private readonly activeParkName = element('strong', 'mp-active-park-name', '');
   private readonly roomCodeDisplay = element('code', 'mp-room-code', '------');
   private readonly relayStatus = element('span', 'mp-relay-status', '');
   private readonly telemetry = element('div', 'mp-telemetry');
@@ -41,6 +78,7 @@ export class MultiplayerModal {
   private readonly status = element('p', 'mp-status');
   private readonly joinCodeInput = element('input', 'mp-room-input');
   private readonly joinButton: HTMLButtonElement;
+  private readonly joinBackButton: HTMLButtonElement;
   private readonly copyCodeButton: HTMLButtonElement;
   private readonly copyLinkButton: HTMLButtonElement;
   private readonly invite = codeField('Invite code', true);
@@ -56,11 +94,14 @@ export class MultiplayerModal {
   private busy = false;
   private autoCloseOnConnect = false;
   private lastFps = 0;
+  private saves: SaveSlotMeta[] = [];
+  private selectedParkValue = '';
+  private savesRequestId = 0;
 
   constructor(
     root: HTMLElement,
     private readonly room: MultiplayerRoom,
-    startHostPark: () => void,
+    private readonly options: MultiplayerModalOptions,
   ) {
     const header = element('div', 'mp-header');
     const title = element('h2', '', 'Multiplayer');
@@ -70,21 +111,41 @@ export class MultiplayerModal {
     this.players.setAttribute('aria-label', 'Players');
     header.append(title, this.headerBadge);
 
-    this.menu.append(
-      element('p', 'mp-lead', 'Build a park together with up to four players.'),
-      element('div', 'mp-action-row'),
+    // Park-to-host selector (shown when hosting from Title Screen with no park running)
+    const parkLabel = element('label', 'mp-join-label', 'Park to host');
+    this.parkSelect.setAttribute('aria-label', 'Park to host');
+    this.parkSelect.addEventListener('change', () => {
+      this.selectedParkValue = this.parkSelect.value;
+      this.refreshParkSummary();
+    });
+    parkLabel.append(this.parkSelect);
+    this.importChooser = fileChooser((file) => {
+      this.hostSelectedPark({ kind: 'import', file });
+    });
+    this.importButton = button(
+      'Import .ocsave & host…',
+      () => this.importChooser.click(),
+      'ui-button mp-import-button',
     );
-    const menuActions = this.menu.querySelector('.mp-action-row') as HTMLElement;
+    const importRow = element('div', 'mp-import-row');
+    importRow.append(this.importButton, this.importChooser);
+    this.parkPickerCard.append(parkLabel, this.parkSummary, importRow);
+
+    // Current-park card (shown when a park is already running)
+    this.currentParkCard.append(
+      element('span', 'mp-field-label', 'Current park'),
+      this.currentParkTitle,
+      element('p', 'mp-hint', 'Friends will join your active park without resetting progress.'),
+    );
+
+    this.hostButton = button(
+      'Host game',
+      () => this.hostSelectedPark(this.resolveHostTarget()),
+      'ui-button mp-primary',
+    );
+    const menuActions = element('div', 'mp-action-row');
     menuActions.append(
-      button(
-        'Host game',
-        () =>
-          this.run(async () => {
-            startHostPark();
-            room.host();
-          }),
-        'ui-button mp-primary',
-      ),
+      this.hostButton,
       button(
         'Join game',
         () => {
@@ -96,6 +157,15 @@ export class MultiplayerModal {
         'ui-button',
       ),
     );
+    this.menu.append(
+      element('p', 'mp-lead', 'Build any scenario, sandbox, or saved park with up to 4 players.'),
+      this.currentParkCard,
+      this.parkPickerCard,
+      menuActions,
+    );
+
+    // Active park banner (shown while hosting or connected as a guest)
+    this.activeParkBanner.append(element('span', 'mp-field-label', 'Park'), this.activeParkName);
 
     // Host automatic room-code panel
     const codeCard = element('div', 'mp-room-card');
@@ -194,9 +264,19 @@ export class MultiplayerModal {
     this.joinButton = button('Join Park', () => this.joinByCode(), 'ui-button mp-primary');
     const joinRow = element('div', 'mp-join-row');
     joinRow.append(joinLabel, this.joinButton);
+    this.joinBackButton = button(
+      'Back to Host / Join',
+      () => {
+        this.joining = false;
+        this.notify('');
+        this.refresh();
+      },
+      'ui-button mp-back-button',
+    );
     joinCard.append(
       joinRow,
       element('p', 'mp-hint', 'Enter the 6-character code or paste a ?join= link.'),
+      this.joinBackButton,
     );
 
     // Manual / offline SDP handshake (Guest)
@@ -251,6 +331,7 @@ export class MultiplayerModal {
     const body = element('div', 'mp-body');
     body.append(
       this.menu,
+      this.activeParkBanner,
       this.telemetry,
       this.players,
       this.host,
@@ -262,6 +343,7 @@ export class MultiplayerModal {
     footer.append(button('Close', () => this.close(), 'ui-button'));
     this.dialog.append(header, body, footer);
     root.append(this.dialog);
+    this.rebuildParkOptions();
     this.refresh();
   }
 
@@ -273,6 +355,20 @@ export class MultiplayerModal {
     if (this.room.role === 'idle') this.joining = false;
     this.refresh();
     if (!this.visible) this.dialog.showModal();
+    if (this.room.role === 'idle' && !this.options.currentPark()) {
+      void this.refreshSaves();
+    }
+  }
+
+  /** Opens the modal and immediately starts hosting the currently loaded park. */
+  openAndHost(): void {
+    this.joining = false;
+    this.notify('');
+    this.refresh();
+    if (!this.visible) this.dialog.showModal();
+    if (this.room.role === 'idle') {
+      this.hostSelectedPark({ kind: 'current' });
+    }
   }
 
   /** Opens directly into Join mode with a pre-filled 6-char room code (e.g. from `?join=XK7P2M`). */
@@ -305,12 +401,34 @@ export class MultiplayerModal {
 
   refresh(): void {
     const { role, guestStatus, players, mySlot, roomCode, signalingStatus } = this.room;
+    const currentPark = this.options.currentPark();
     this.menu.hidden = role !== 'idle' || this.joining;
     this.host.hidden = role !== 'host';
     this.guest.hidden = !(this.joining || role === 'guest') || guestStatus === 'Connected';
     this.players.hidden = players.length === 0;
     this.telemetry.hidden = role === 'idle';
     this.leave.hidden = role === 'idle';
+    this.joinBackButton.hidden = role !== 'idle';
+
+    // Host menu state: active park vs title-screen park selector
+    const hasCurrentPark = currentPark !== null;
+    this.currentParkCard.hidden = !hasCurrentPark;
+    this.parkPickerCard.hidden = hasCurrentPark;
+    if (hasCurrentPark) {
+      setText(this.currentParkTitle, currentPark.name);
+      setText(this.hostButton, 'Host this park');
+    } else {
+      setText(this.hostButton, 'Host game');
+      this.refreshParkSummary();
+    }
+    this.hostButton.disabled = this.busy;
+    this.parkSelect.disabled = this.busy;
+    this.importButton.disabled = this.busy;
+
+    // Active park banner when hosting or connected
+    const activeName = this.room.parkName ?? currentPark?.name ?? null;
+    this.activeParkBanner.hidden = role === 'idle' || !activeName;
+    if (activeName) setText(this.activeParkName, activeName);
 
     // Header badge
     const badge =
@@ -409,6 +527,114 @@ export class MultiplayerModal {
         this.close();
       }
     }
+  }
+
+  private async refreshSaves(): Promise<void> {
+    const req = ++this.savesRequestId;
+    try {
+      const saves = await this.options.listSaves();
+      if (req !== this.savesRequestId) return;
+      this.saves = saves;
+    } catch {
+      if (req !== this.savesRequestId) return;
+      this.saves = [];
+    }
+    this.rebuildParkOptions();
+    this.refreshParkSummary();
+  }
+
+  private rebuildParkOptions(): void {
+    const previous = this.selectedParkValue;
+    const groups: HTMLOptGroupElement[] = [];
+
+    for (const category of HOST_CATEGORIES) {
+      const inCategory = this.options.scenarios.filter(
+        (scenario) => (scenario.category ?? 'beginner') === category.id,
+      );
+      if (inCategory.length === 0) continue;
+      const group = element('optgroup');
+      group.label = category.label;
+      for (const def of inCategory) {
+        const opt = element('option');
+        opt.value = `scenario:${def.id}`;
+        opt.textContent = def.name;
+        group.append(opt);
+      }
+      groups.push(group);
+    }
+
+    const freePlay = element('optgroup');
+    freePlay.label = 'Free Play';
+    const sandboxOpt = element('option');
+    sandboxOpt.value = 'sandbox';
+    sandboxOpt.textContent = 'Sandbox — Free Play';
+    freePlay.append(sandboxOpt);
+    groups.push(freePlay);
+
+    if (this.saves.length > 0) {
+      const savedGroup = element('optgroup');
+      savedGroup.label = 'Saved Parks';
+      for (const slot of this.saves) {
+        const opt = element('option');
+        opt.value = `save:${slot.id}`;
+        opt.textContent = `${slot.name} (${scenarioDisplayName(slot.scenarioId)})`;
+        savedGroup.append(opt);
+      }
+      groups.push(savedGroup);
+    }
+
+    this.parkSelect.replaceChildren(...groups);
+    const valid = Array.from(this.parkSelect.options).some((opt) => opt.value === previous);
+    const fallback =
+      this.options.scenarios[0] !== undefined
+        ? `scenario:${this.options.scenarios[0].id}`
+        : 'sandbox';
+    this.selectedParkValue = valid ? previous : fallback;
+    this.parkSelect.value = this.selectedParkValue;
+  }
+
+  private resolveHostTarget(): HostParkSelection {
+    if (this.options.currentPark()) return { kind: 'current' };
+    const value = this.parkSelect.value || this.selectedParkValue;
+    if (value === 'sandbox') return { kind: 'sandbox' };
+    if (value.startsWith('scenario:')) {
+      const id = value.slice('scenario:'.length);
+      const scenario = this.options.scenarios.find((def) => def.id === id);
+      if (scenario) return { kind: 'scenario', scenario };
+    }
+    if (value.startsWith('save:')) {
+      const id = value.slice('save:'.length);
+      const slot = this.saves.find((entry) => entry.id === id);
+      if (slot) return { kind: 'save', slot };
+    }
+    return { kind: 'sandbox' };
+  }
+
+  private refreshParkSummary(): void {
+    const target = this.resolveHostTarget();
+    if (target.kind === 'scenario') {
+      const def = target.scenario;
+      setText(this.parkSummary, `${objectiveText(def)} · ${def.mapWidth} × ${def.mapHeight} tiles`);
+    } else if (target.kind === 'save') {
+      const slot = target.slot;
+      const date = gameDate(slot.tick);
+      setText(
+        this.parkSummary,
+        `Saved ${scenarioDisplayName(slot.scenarioId)} · Year ${date.year}, ${date.monthName} · cash ${formatCents(slot.cash)}`,
+      );
+    } else {
+      setText(
+        this.parkSummary,
+        'Open sandbox park with unlimited creative building and no deadline.',
+      );
+    }
+  }
+
+  private hostSelectedPark(target: HostParkSelection): void {
+    this.run(async () => {
+      await this.options.startHostPark(target);
+      this.room.host();
+    });
   }
 
   private refreshTelemetry(): void {

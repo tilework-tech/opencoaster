@@ -135,9 +135,29 @@
   cursor: pointer;
 }
 .toolbar-button {
+  position: relative;
   width: 36px;
   height: 36px;
   padding: 0;
+}
+.toolbar-button[data-badge='live']::after,
+.toolbar-button[data-badge='warn']::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid #1a241c;
+  box-shadow: 0 0 3px #00000080;
+  pointer-events: none;
+}
+.toolbar-button[data-badge='live']::after {
+  background: #3cd458;
+}
+.toolbar-button[data-badge='warn']::after {
+  background: #f0b429;
 }
 .toolbar-speed {
   display: flex;
@@ -2572,9 +2592,16 @@ table.ride-list {
   background: #e1ddc9;
   font-weight: 700;
 }
-#app .title-panel .scenario-start {
-  align-self: flex-end;
-  min-width: 120px;
+.scenario-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}
+#app .title-panel .scenario-start,
+#app .title-panel .scenario-host-coop {
+  min-width: 112px;
   text-align: center;
 }
 

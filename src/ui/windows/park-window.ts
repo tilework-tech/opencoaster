@@ -183,9 +183,11 @@ export function openParkWindow(ctx: UiContext): WindowController {
       setText(stats.litter.value, String(visiblePathLitterCount(snapshot.litter)));
       const lines = objectiveLines(snapshot.scenario, snapshot.park.loan, snapshot.tick);
       const rules = restrictionLines(snapshot.scenario.restrictions);
+      const parkName = ctx.actions.parkName?.();
       setText(
         objective,
         [
+          ...(parkName ? [`Park: ${parkName}`, ''] : []),
           lines.length ? lines.join('\n') : 'Sandbox: no objective.',
           ...(rules.length ? ['', 'Park rules:', ...rules.map((rule) => `• ${rule}`)] : []),
         ].join('\n'),

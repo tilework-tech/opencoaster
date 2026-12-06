@@ -28,6 +28,10 @@ export interface TitleActions {
   newGame(def: ScenarioDef): void;
   sandbox(): void;
   multiplayer(): void;
+  /** Starts the chosen scenario and opens Multiplayer hosting immediately with a room code. */
+  hostScenario?(def: ScenarioDef): void;
+  /** Loads the chosen save slot and opens Multiplayer hosting immediately with a room code. */
+  hostSlot?(slot: SaveSlotMeta): void;
   loadSlot(slot: SaveSlotMeta): void;
   importFile(file: File): void;
 }
@@ -215,7 +219,22 @@ export class TitleScreen {
           `Map size: ${selected.mapWidth} × ${selected.mapHeight} tiles`,
         ),
         element('p', 'scenario-meta', `Starting cash ${formatMoney(selected.startingCash)}`),
-        button('Start', () => this.actions.newGame(selected), 'menu-button scenario-start'),
+        (() => {
+          const actionsRow = element('div', 'scenario-preview-actions');
+          if (this.actions.hostScenario) {
+            actionsRow.append(
+              button(
+                'Host Co-op',
+                () => this.actions.hostScenario?.(selected),
+                'menu-button secondary scenario-host-coop',
+              ),
+            );
+          }
+          actionsRow.append(
+            button('Start', () => this.actions.newGame(selected), 'menu-button scenario-start'),
+          );
+          return actionsRow;
+        })(),
       );
     } else {
       preview.append(element('p', 'scenario-empty', 'No parks in this category yet.'));
@@ -243,6 +262,7 @@ export class TitleScreen {
           : saves.map((slot) =>
               slotRow(slot, this.scenarioName(slot.scenarioId), {
                 load: (s) => this.actions.loadSlot(s),
+                host: this.actions.hostSlot ? (s) => this.actions.hostSlot?.(s) : undefined,
                 remove: (s) => {
                   this.slots
                     .remove(s.id)

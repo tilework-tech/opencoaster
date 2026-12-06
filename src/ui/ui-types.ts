@@ -88,6 +88,7 @@ export interface GameUIActions {
   spawnGuests(): void;
   openMenu(): void;
   openMultiplayer?(): void;
+  parkName?(): string | null;
   canControlTime?(): boolean;
   hireStaff(kind: number): void;
   setPatrolStaff(staffId: number | null): void;
