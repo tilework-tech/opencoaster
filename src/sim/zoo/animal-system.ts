@@ -15,6 +15,7 @@ import {
 import { ANIMAL_UPDATE_STRIDE, AnimalPoseState } from './animal-presentation';
 import { ANIMAL_SIRE_MASK, AnimalFlag, AnimalSex, MAX_ANIMALS } from './animal-store';
 import { AnimalWelfare, animalRoll } from './animal-welfare';
+import { exhibitIsAviaryRoofed, findUnroofedEscapeTile } from './aviary';
 import { barrierIssue, type BarrierIssue } from './barriers';
 import { EMPTY_EXHIBIT_INDEX } from './exhibits';
 import { SPECIES_BY_ID } from './species';
@@ -74,6 +75,8 @@ function escapeCause(issue: BarrierIssue, barrierName?: string, isGate?: boolean
       return `${subject} was too weak.`;
     case 'worn':
       return `${subject} wore down and broke.`;
+    case 'unroofed':
+      return 'The exhibit has no Aviary Mesh Canopy roof overhead — flying birds flew out over the barriers.';
   }
 }
 
@@ -107,16 +110,31 @@ function checkBarriers(world: World, checked: Set<number>): void {
     checked.add(exhibit);
     let strongest = -1;
     let power = 0;
+    let unroofedFlier = -1;
+    const isRoofed = exhibitIsAviaryRoofed(world, exhibit);
     for (let other = slot; other < animals.count; other++) {
       if (
         animals.cols.exhibit[other] !== exhibit ||
         exhibits.exhibitOf(animalTile(world, other)) !== exhibit
       )
         continue;
+      const otherSpecies = SPECIES_BY_ID[animals.cols.species[other]];
+      if (!isRoofed && unroofedFlier < 0 && otherSpecies?.avian === 'flier') {
+        unroofedFlier = other;
+      }
       const otherPower = animalEscapePower(world, other);
       if (otherPower > power) {
         strongest = other;
         power = otherPower;
+      }
+    }
+    if (unroofedFlier >= 0) {
+      const outside = findUnroofedEscapeTile(world, exhibit);
+      if (outside >= 0) {
+        const flierSpecies = SPECIES_BY_ID[animals.cols.species[unroofedFlier]]!;
+        placeAnimal(world, unroofedFlier, 0, outside);
+        reportEscape(world, unroofedFlier, exhibit, flierSpecies, 'unroofed');
+        continue;
       }
     }
     if (strongest < 0) continue;

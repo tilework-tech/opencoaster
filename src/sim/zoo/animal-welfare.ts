@@ -5,7 +5,7 @@ import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag } from './animal-store';
 import { AQUARIUM_CLEAR_THRESHOLD, collectAquariumMetrics } from './aquarium';
 import { scoreHabitatValue } from './habitat';
-import { SPECIES_BY_ID } from './species';
+import { SPECIES_BY_ID, speciesCompatibleWith } from './species';
 import type { SpeciesDef } from './species';
 
 const MAX_NEED = 255;
@@ -60,7 +60,7 @@ export class AnimalWelfare {
         residents++;
         areaUsed += neighbor.habitat.tilesPerAnimal;
         if (neighbor.id === species.id) group++;
-        if (!(species.compatibilityMask & (1 << neighbor.id))) incompatible++;
+        if (!speciesCompatibleWith(species, neighbor.id)) incompatible++;
       }
     }
 

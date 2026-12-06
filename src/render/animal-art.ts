@@ -25,6 +25,7 @@ export const SPECIES_WITH_FEMALE_ART: ReadonlySet<AnimalSpriteKey> = new Set([
   'ostrich',
   'western-gorilla',
   'orca',
+  'indian-peafowl',
 ]);
 
 export function animalSpecies(packed: number): AnimalPresentation | undefined {

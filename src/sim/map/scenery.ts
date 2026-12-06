@@ -211,7 +211,11 @@ export function planSceneryPlacement(
 
   if (tiles.length > 1 && ground - low > MAX_SCENERY_FOUNDATION_LEVELS)
     return SceneryResult.TooSteep;
-  const base = z ?? ground;
+  const defaultElevated =
+    z === undefined && definition.id === SceneryItem.AviaryMeshCanopy
+      ? Math.min(MAX_ELEMENT_BASE, ground + 3)
+      : ground;
+  const base = z ?? defaultElevated;
   const foundation = !definition.edgeWall && !sceneryFollowsTerrain(definition) && base === ground;
   const clear = base + Math.max(1, definition.height);
   if (base < ground || base > MAX_ELEMENT_BASE) return SceneryResult.Invalid;

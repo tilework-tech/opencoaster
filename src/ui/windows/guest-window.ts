@@ -58,6 +58,8 @@ export const THOUGHT_LABELS: readonly string[] = [
   'Looking right through the glass at the Orca!',
   'Watching the marine life from the overhead bridge is incredible!',
   'That aquarium tank water looks murky!',
+  'A Scarlet Macaw flew right overhead in the Aviary!',
+  "Look at the Peacock's feathers!",
 ];
 
 export type ThoughtTone = 'positive' | 'negative' | 'neutral';
@@ -68,7 +70,7 @@ export interface ThoughtAdvice {
   windowId?: string;
 }
 
-const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
+const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35]);
 const NEGATIVE_THOUGHTS = new Set([
   1, 2, 3, 4, 5, 7, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 33,
 ]);
@@ -642,8 +644,10 @@ export function openGuestWindow(ctx: UiContext): WindowController {
     const old = control.value;
     const options: Array<[string, string]> = [['all', tab === 'ride' ? 'Any ride' : 'All guests']];
     if (tab === 'thought') {
-      for (let thought = 1; thought < THOUGHT_LABELS.length; thought++)
-        options.push([`thought:${thought}`, THOUGHT_LABELS[thought]!]);
+      for (const [key, label] of Object.entries(THOUGHT_LABELS)) {
+        const thought = Number(key);
+        if (thought > 0 && label) options.push([`thought:${thought}`, label]);
+      }
     } else if (tab === 'location') {
       const locations = new Map<string, string>();
       for (const row of currentRows)

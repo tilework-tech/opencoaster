@@ -1019,6 +1019,12 @@ const ANIMAL_CALLS: Record<AnimalCallVoice, CallProfile> = {
   orca: { seconds: 1.35, fromHz: 420, toHz: 760, vibrato: 48, rasp: 0.24, syllables: 2 },
   shark: { seconds: 0.78, fromHz: 94, toHz: 52, vibrato: 10, rasp: 0.72, syllables: 1 },
   manta: { seconds: 0.92, fromHz: 260, toHz: 390, vibrato: 18, rasp: 0.12, syllables: 1 },
+  'macaw-squawk': { seconds: 0.62, fromHz: 1380, toHz: 760, vibrato: 92, rasp: 0.78, syllables: 2 },
+  'toucan-croak': { seconds: 0.72, fromHz: 520, toHz: 310, vibrato: 44, rasp: 0.84, syllables: 3 },
+  'owl-hoot': { seconds: 1.05, fromHz: 410, toHz: 340, vibrato: 14, rasp: 0.14, syllables: 2 },
+  'eagle-cry': { seconds: 0.88, fromHz: 2150, toHz: 1420, vibrato: 110, rasp: 0.28, syllables: 2 },
+  'peafowl-call': { seconds: 0.96, fromHz: 940, toHz: 1260, vibrato: 64, rasp: 0.46, syllables: 2 },
+  'crane-trumpet': { seconds: 0.84, fromHz: 740, toHz: 560, vibrato: 48, rasp: 0.36, syllables: 3 },
 };
 
 /** Seeded, band-limited calls with a pitch contour and one or more tapered syllables. */

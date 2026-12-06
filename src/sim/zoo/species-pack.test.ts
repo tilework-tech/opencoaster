@@ -20,7 +20,7 @@ function send(sim: Simulation, action: ZooAction): number {
 describe('8 new iconic Zoo species pack (IDs 12–19)', () => {
   it('registers all 8 new species with append-only fixed IDs 12..19 and distinct call voices', () => {
     expect(SPECIES_CATALOG.length).toBeGreaterThanOrEqual(20);
-    expect(ANIMAL_PRESENTATIONS.length).toBeGreaterThanOrEqual(20);
+    expect(ANIMAL_PRESENTATIONS.length).toBe(SPECIES_CATALOG.length);
     const expected = [
       [12, 'bengal-tiger', 'Bengal tiger', 'chuff'],
       [13, 'polar-bear', 'Polar bear', 'bear-growl'],

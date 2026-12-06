@@ -54,11 +54,13 @@ export const enum SceneryItem {
   MazeIce = 9002,
   MazeWood = 9003,
 
-  // Z6 viewing scenery.
+  // Z6 viewing & aviary scenery.
   ExhibitInfoSign = 9200,
   DonationBox = 9201,
   ViewingGalleryShelter = 9202,
   KeeperTalkPodium = 9203,
+  AviaryMeshCanopy = 9204,
+  AviaryPerchTree = 9205,
 
   SavannaAcacia = 10000,
   BroadleafFern = 10001,

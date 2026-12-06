@@ -10,6 +10,7 @@ import {
   withAnimalMealCooldown,
 } from './animal-store';
 import { animalRoll } from './animal-welfare';
+import { tileHasAviaryPerch } from './aviary';
 import { ExhibitGrid } from './exhibit-grid';
 import type { HabitatRole } from './habitat';
 import { activeTalkForExhibit, podiumFeedingTile, TalkPhase } from './keeper-talks';
@@ -25,6 +26,7 @@ const THIRST_FIRST: readonly ResourceNeed[] = ['thirst', 'hunger', 'rest'];
 const HUNGER_FIRST: readonly ResourceNeed[] = ['hunger', 'thirst', 'rest'];
 const CARE_THRESHOLD = 172;
 const WALK_SPEED = 48;
+const FLIGHT_SPEED = 72;
 const CHASE_SPEED = 152;
 const URGENT_NEED = 72;
 const PLAY_CYCLE = 512;
@@ -34,6 +36,8 @@ const MARINE_BREACH_WINDOW = 48;
 const MARINE_STALK_CYCLE = 320;
 const MARINE_STALK_WINDOW = 88;
 const WATER_SURFACE_INSET = 32;
+const AVIAN_PLAY_CYCLE = 256;
+const AVIAN_PLAY_WINDOW = 96;
 
 export class AnimalMovement {
   private readonly grid: ExhibitGrid;
@@ -124,13 +128,26 @@ export class AnimalMovement {
               }
             }
           }
+          const inPlayWindow = species.avian
+            ? (world.tick + id * 29) % AVIAN_PLAY_CYCLE < AVIAN_PLAY_WINDOW
+            : (world.tick + id * 29) % PLAY_CYCLE < PLAY_WINDOW;
           if (
             next < 0 &&
-            (world.tick + id * 29) % PLAY_CYCLE < PLAY_WINDOW &&
+            inPlayWindow &&
             Math.min(cols.hunger[slot], cols.thirst[slot], cols.rest[slot]) >= URGENT_NEED &&
-            world.exhibits.composition(exhibit)?.enrichment !== 0
+            (world.exhibits.composition(exhibit)?.enrichment !== 0 ||
+              species.avian === 'ground-bird')
           ) {
-            next = grid.nextStep(tile, 'enrichment');
+            const enrichmentStep =
+              world.exhibits.composition(exhibit)?.enrichment !== 0
+                ? grid.nextStep(tile, 'enrichment')
+                : -1;
+            if (enrichmentStep >= 0) {
+              next = enrichmentStep;
+            } else if (species.avian === 'ground-bird') {
+              // Peafowl & Crowned Cranes perform courtship fan/dance displays even on open ground.
+              next = tile;
+            }
             if (next === tile) {
               if (cols.state[slot] !== AnimalPoseState.Playing)
                 world.visualEvents.emit(
@@ -143,14 +160,28 @@ export class AnimalMovement {
               cols.enrichment[slot] = 245;
               cols.state[slot] = AnimalPoseState.Playing;
               cols.targetTile[slot] = -1;
+              updateAnimalHeight(world, slot);
               return false;
             }
+          }
+          // Flying birds occasionally pause to perch and preen when passing an Aviary Perch Tree.
+          if (
+            next < 0 &&
+            species.avian === 'flier' &&
+            tileHasAviaryPerch(world.map, tile) &&
+            (world.tick + id * 17) % 128 < 48
+          ) {
+            cols.state[slot] = AnimalPoseState.Idle;
+            cols.targetTile[slot] = -1;
+            updateAnimalHeight(world, slot);
+            return false;
           }
         }
         if (next < 0) next = this.wander(id, tile);
         if (next < 0) {
           cols.state[slot] = AnimalPoseState.Idle;
           cols.targetTile[slot] = -1;
+          updateAnimalHeight(world, slot);
           return false;
         }
         for (let dir = 0; dir < 4; dir++) {
@@ -178,7 +209,8 @@ export class AnimalMovement {
         cols.heading[slot] = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 2) : dy > 0 ? 1 : 3;
       }
     }
-    const speed = chasing ? CHASE_SPEED : exhibit ? WALK_SPEED : WALK_SPEED + 16;
+    const baseMove = species.avian === 'flier' ? FLIGHT_SPEED : WALK_SPEED;
+    const speed = chasing ? CHASE_SPEED : exhibit ? baseMove : baseMove + 16;
     cols.x[slot] += Math.max(-speed, Math.min(speed, x - cols.x[slot]));
     cols.y[slot] += Math.max(-speed, Math.min(speed, y - cols.y[slot]));
     updateAnimalHeight(world, slot);

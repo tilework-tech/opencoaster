@@ -173,7 +173,7 @@ export function barrierContainmentStats(data: number, def: BarrierDef): BarrierC
 }
 
 type BarrierRequirements = Pick<BarrierDef, 'strength' | 'height' | 'climbProof'>;
-export type BarrierIssue = 'short' | 'climbable' | 'weak' | 'worn';
+export type BarrierIssue = 'short' | 'climbable' | 'weak' | 'worn' | 'unroofed';
 
 /** Compares a barrier's current condition and material to a species' needs. */
 export function barrierIssue(

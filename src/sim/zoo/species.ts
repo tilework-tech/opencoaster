@@ -7,6 +7,8 @@ import type { HabitatRequirements } from './habitat';
 export type AnimalNeed =
   'hunger' | 'thirst' | 'rest' | 'social' | 'space' | 'privacy' | 'enrichment' | 'health';
 
+export type AvianMode = 'flier' | 'ground-bird';
+
 /** Numeric catalog indices are append-only. Keys identify entries in scenario JSON. */
 export interface SpeciesDef {
   readonly id: number;
@@ -17,6 +19,8 @@ export interface SpeciesDef {
   readonly predation: 'hunter' | 'prey' | 'none';
   /** True for non-predator species that tolerate walk-through footpaths and guests inside their exhibit. */
   readonly walkThroughSafe: boolean;
+  /** Avian locomotion profile: fliers soar overhead and require an Aviary Mesh Canopy roof; ground birds strut & display. */
+  readonly avian?: AvianMode;
   readonly needsDecay: Readonly<Record<AnimalNeed, number>>;
   readonly habitat: HabitatRequirements;
   readonly swims: boolean;
@@ -31,7 +35,10 @@ export interface SpeciesDef {
     readonly height: number;
     readonly climbProof: boolean;
   };
+  /** Legacy lower-31-bit compatibility mask (for IDs 0..30). Prefer `speciesCompatibleWith`. */
   readonly compatibilityMask: number;
+  /** Authoritative list of compatible species IDs (including self), safe for species IDs >= 32. */
+  readonly compatibleIds: readonly number[];
   readonly popularity: number;
   readonly lifespanDays: number;
   readonly maturityAgeDays: number;
@@ -44,7 +51,19 @@ export interface SpeciesDef {
   readonly callVoice: string;
 }
 
-type Compatibility = Pick<SpeciesDef, 'id' | 'compatibilityMask' | 'predation'>;
+type Compatibility = Pick<SpeciesDef, 'id' | 'compatibilityMask' | 'predation'> & {
+  readonly compatibleIds?: readonly number[];
+};
+
+export function speciesCompatibleWith(
+  species: Pick<SpeciesDef, 'id' | 'compatibilityMask'> & {
+    readonly compatibleIds?: readonly number[];
+  },
+  otherId: number,
+): boolean {
+  if (species.compatibleIds) return species.compatibleIds.includes(otherId);
+  return otherId >= 0 && otherId < 31 && (species.compatibilityMask & (1 << otherId)) !== 0;
+}
 
 export function speciesPairing(
   first: Compatibility,
@@ -55,8 +74,7 @@ export function speciesPairing(
     (second.predation === 'hunter' && first.predation === 'prey')
   )
     return 'predation';
-  return (first.compatibilityMask & (1 << second.id)) !== 0 &&
-    (second.compatibilityMask & (1 << first.id)) !== 0
+  return speciesCompatibleWith(first, second.id) && speciesCompatibleWith(second, first.id)
     ? 'safe'
     : 'incompatible';
 }
@@ -103,6 +121,7 @@ type SpeciesTuning = Omit<
   | 'callVoice'
   | 'needsDecay'
   | 'compatibilityMask'
+  | 'compatibleIds'
   | 'gestationTicks'
   | 'lifespanDays'
   | 'maturityAgeDays'
@@ -127,9 +146,12 @@ function species(id: number, tuning: SpeciesTuning): SpeciesDef {
     ...traits
   } = tuning;
   const presentation = ANIMAL_PRESENTATION_BY_ID[id];
-  if (!presentation) throw new Error(`Missing animal presentation for species ${id}`);
-  let compatibilityMask = 1 << id;
-  for (const other of compatibleWith) compatibilityMask |= 1 << other;
+  if (!presentation) throw new Error(`Missing animal presentation for species ID ${id}`);
+  const compatibleIds = Array.from(new Set([id, ...compatibleWith]));
+  let compatibilityMask = id < 31 ? 1 << id : 0;
+  for (const other of compatibleWith) {
+    if (other >= 0 && other < 31) compatibilityMask |= 1 << other;
+  }
   return {
     id,
     key: presentation.spriteKey,
@@ -141,6 +163,7 @@ function species(id: number, tuning: SpeciesTuning): SpeciesDef {
     ...traits,
     needsDecay: decayByDiet[traits.diet],
     compatibilityMask,
+    compatibleIds,
     gestationTicks: gestationMonths * TICKS_PER_MONTH,
     lifespanDays: Math.round(lifespanYears * 365),
     maturityAgeDays: Math.round(maturityYears * 365),
@@ -575,7 +598,7 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     ),
     groupSize: [4, 20],
     barrier: { strength: 45, height: 1, climbProof: false },
-    compatibleWith: [14],
+    compatibleWith: [14, 32, 33],
     lifespanYears: 35,
     maturityYears: 3,
     gestationMonths: 1,
@@ -713,6 +736,160 @@ export const SPECIES_CATALOG: readonly SpeciesDef[] = [
     litterSize: [1, 1],
     price: 115_000,
     monthlyFoodCost: 2600,
+  }),
+  // 24–27 reserved for Aquariums Phase 1B.
+  // Aviary exotic bird species (IDs 28–33).
+  species(28, {
+    size: 'small',
+    diet: 'herbivore',
+    predation: 'none',
+    walkThroughSafe: true,
+    avian: 'flier',
+    swims: false,
+    power: 28,
+    popularity: 88,
+    habitat: habitat(
+      4,
+      { [LandMaterial.RainforestFloor]: [300, 880] },
+      { [Biome.Rainforest]: [160, 620] },
+      [20, 220],
+    ),
+    groupSize: [2, 10],
+    barrier: { strength: 60, height: 2, climbProof: false },
+    compatibleWith: [29, 30, 31, 32, 33],
+    lifespanYears: 48,
+    maturityYears: 4,
+    gestationMonths: 1,
+    litterSize: [1, 3],
+    price: 48_000,
+    monthlyFoodCost: 1100,
+  }),
+  species(29, {
+    size: 'small',
+    diet: 'omnivore',
+    predation: 'none',
+    walkThroughSafe: true,
+    avian: 'flier',
+    swims: false,
+    power: 24,
+    popularity: 85,
+    habitat: habitat(
+      4,
+      { [LandMaterial.RainforestFloor]: [300, 880] },
+      { [Biome.Rainforest]: [160, 620] },
+      [20, 220],
+    ),
+    groupSize: [2, 8],
+    barrier: { strength: 60, height: 2, climbProof: false },
+    compatibleWith: [28, 30, 31, 32, 33],
+    lifespanYears: 20,
+    maturityYears: 3,
+    gestationMonths: 1,
+    litterSize: [1, 3],
+    price: 44_000,
+    monthlyFoodCost: 1050,
+  }),
+  species(30, {
+    size: 'small',
+    diet: 'carnivore',
+    predation: 'none',
+    walkThroughSafe: true,
+    avian: 'flier',
+    swims: false,
+    power: 42,
+    popularity: 91,
+    habitat: habitat(
+      5,
+      { [LandMaterial.TundraSnow]: [320, 900] },
+      { [Biome.Tundra]: [0, 260] },
+      [20, 180],
+      2,
+    ),
+    groupSize: [1, 4],
+    barrier: { strength: 80, height: 2, climbProof: false },
+    compatibleWith: [28, 29, 31, 32, 33],
+    lifespanYears: 24,
+    maturityYears: 2,
+    gestationMonths: 1,
+    litterSize: [2, 4],
+    price: 78_000,
+    monthlyFoodCost: 1650,
+  }),
+  species(31, {
+    size: 'medium',
+    diet: 'carnivore',
+    predation: 'none',
+    walkThroughSafe: true,
+    avian: 'flier',
+    swims: false,
+    power: 68,
+    popularity: 95,
+    habitat: habitat(
+      6,
+      { [LandMaterial.Grass]: [260, 900] },
+      { [Biome.Tundra]: [60, 360] },
+      [40, 260],
+      2,
+    ),
+    groupSize: [1, 4],
+    barrier: { strength: 90, height: 3, climbProof: false },
+    compatibleWith: [28, 29, 30, 32, 33],
+    lifespanYears: 32,
+    maturityYears: 5,
+    gestationMonths: 1,
+    litterSize: [1, 2],
+    price: 115_000,
+    monthlyFoodCost: 2200,
+  }),
+  species(32, {
+    size: 'small',
+    diet: 'omnivore',
+    predation: 'none',
+    walkThroughSafe: true,
+    avian: 'ground-bird',
+    swims: false,
+    power: 22,
+    popularity: 86,
+    habitat: habitat(
+      4,
+      { [LandMaterial.RainforestFloor]: [240, 860] },
+      { [Biome.Rainforest]: [100, 520] },
+      [20, 180],
+    ),
+    groupSize: [2, 10],
+    barrier: { strength: 45, height: 2, climbProof: false },
+    compatibleWith: [17, 28, 29, 30, 31, 33],
+    lifespanYears: 20,
+    maturityYears: 2,
+    gestationMonths: 1,
+    litterSize: [2, 4],
+    price: 38_000,
+    monthlyFoodCost: 950,
+  }),
+  species(33, {
+    size: 'medium',
+    diet: 'omnivore',
+    predation: 'none',
+    walkThroughSafe: true,
+    avian: 'ground-bird',
+    swims: true,
+    power: 32,
+    popularity: 84,
+    habitat: habitat(
+      5,
+      { [LandMaterial.WetlandMud]: [200, 680] },
+      { [Biome.Wetland]: [80, 420] },
+      [160, 540],
+    ),
+    groupSize: [2, 10],
+    barrier: { strength: 50, height: 2, climbProof: false },
+    compatibleWith: [17, 28, 29, 30, 31, 32],
+    lifespanYears: 26,
+    maturityYears: 3,
+    gestationMonths: 1,
+    litterSize: [1, 3],
+    price: 42_000,
+    monthlyFoodCost: 1000,
   }),
 ];
 

@@ -55,4 +55,28 @@ it('selects dedicated female sprites for dimorphic species and preserves adult/j
   expect(animalSprite(bearFemale, 0, 0, 0)).toBe('animals/brown-bear/adult/stalk/direction-0#0');
   expect(animalSprite(lionCub, 0, 0, 0)).toBe('animals/lion/juvenile/stalk/direction-0#0');
   expect(animalSprite(penguinChick, 0, 0, 0)).toBe('animals/penguin/juvenile/play/direction-0#0');
+
+  // Aviary exotic birds (IDs 28..33) including dimorphic Indian Peafowl (32)
+  const macawFly = (28 << 16) | (AnimalPoseState.Walking << 8) | 0;
+  const toucanIdle = (29 << 16) | (AnimalPoseState.Idle << 8) | 0;
+  const owlFly = (30 << 16) | (AnimalPoseState.Walking << 8) | 0;
+  const eagleFly = (31 << 16) | (AnimalPoseState.Walking << 8) | 0;
+  const peafowlMalePlay = (32 << 16) | (AnimalPoseState.Playing << 8) | 0;
+  const peafowlFemalePlay = (32 << 16) | (AnimalPoseState.Playing << 8) | 2;
+  const peafowlChick = (32 << 16) | (AnimalPoseState.Idle << 8) | 1;
+  const craneDance = (33 << 16) | (AnimalPoseState.Playing << 8) | 0;
+  expect(animalSprite(macawFly, 0, 0, 0)).toBe('animals/scarlet-macaw/adult/walk/direction-0#0');
+  expect(animalSprite(toucanIdle, 0, 0, 0)).toBe('animals/toco-toucan/adult/idle/direction-0#0');
+  expect(animalSprite(owlFly, 0, 0, 0)).toBe('animals/snowy-owl/adult/walk/direction-0#0');
+  expect(animalSprite(eagleFly, 0, 0, 0)).toBe('animals/bald-eagle/adult/walk/direction-0#0');
+  expect(animalSprite(peafowlMalePlay, 0, 0, 0)).toBe(
+    'animals/indian-peafowl/adult/play/direction-0#0',
+  );
+  expect(animalSprite(peafowlFemalePlay, 0, 0, 0)).toBe(
+    'animals/indian-peafowl/female/play/direction-0#0',
+  );
+  expect(animalSprite(peafowlChick, 0, 0, 0)).toBe(
+    'animals/indian-peafowl/juvenile/idle/direction-0#0',
+  );
+  expect(animalSprite(craneDance, 0, 0, 0)).toBe('animals/crowned-crane/adult/play/direction-0#0');
 });

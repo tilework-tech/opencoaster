@@ -1,4 +1,5 @@
 import { stallFloorLevel } from '../sim/rides/stall-front';
+import { SceneryItem } from '../sim/map/scenery/definitions';
 import { hasPathSupportAt, placedRideScaffolding } from './ride-scaffolding';
 import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
 import type { FoundationFace, FoundationSource } from './scenery-foundation';
@@ -1363,7 +1364,8 @@ export class Canvas2DRenderer implements Renderer {
             const z = sceneryDrawZ(definition, tileHeight, mask, base, cam.rotation);
             const [depthX, depthY] = sceneryDepthTile(definition, x, y, facing, cam.rotation, map);
             const seeThrough = isScenerySeeThrough(definition, this.activeVisibility);
-            const alpha = seeThrough ? SEE_THROUGH_ALPHA : 1;
+            const aviaryCanopy = definition.id === SceneryItem.AviaryMeshCanopy;
+            const alpha = seeThrough ? SEE_THROUGH_ALPHA : aviaryCanopy ? 0.72 : 1;
             this.enqueue(
               map,
               cam,
@@ -1371,7 +1373,7 @@ export class Canvas2DRenderer implements Renderer {
               (depthY + 0.5) * TILE_UNITS,
               definition.sprite === 'flower-bed' ? z + 1 : z,
               () => this.drawSceneryElement(ctx, map, cam, offset, z, alpha),
-              seeThrough,
+              seeThrough || aviaryCanopy,
             );
           }
         for (const ghost of this.spriteGhostsAt(map, i)) {
