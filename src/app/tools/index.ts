@@ -176,7 +176,7 @@ export function createToolController(deps: ToolControllerDependencies) {
     }
     if (!walkable && !owned)
       return { ok: false, reason: 'destination must be a path or owned land.' };
-    if ((map.waterLevel?.[index] ?? 0) > map.heights[index]!)
+    if ((map.waterLevel?.[index] ?? 0) > map.heights[index]! && movingPerson?.person !== 'guest')
       return { ok: false, reason: 'destination is underwater.' };
     return { ok: true, reason: '' };
   }
@@ -213,10 +213,12 @@ export function createToolController(deps: ToolControllerDependencies) {
     dropShadow.dataset.valid = String(check.ok);
     if (tile && map) {
       const point = new Float64Array(2);
+      const tileIndex = tile.y * map.width + tile.x;
+      const surfaceLevel = Math.max(map.heights[tileIndex]!, map.waterLevel?.[tileIndex] ?? 0);
       project(
         tile.x * TILE_UNITS + TILE_UNITS / 2,
         tile.y * TILE_UNITS + TILE_UNITS / 2,
-        map.heights[tile.y * map.width + tile.x]! * Z_STEP,
+        surfaceLevel * Z_STEP,
         map.width,
         map.height,
         deps.camera.rotation,

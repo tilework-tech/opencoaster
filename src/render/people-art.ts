@@ -19,7 +19,21 @@ import {
 } from '../worker/snapshot';
 import { EntertainerCostume, isEntertainerCostume, StaffKind } from '../sim/staff/staff-store';
 import { Container, SHOP_ITEMS } from '../sim/rides/shop-items';
+import { DROWNING_GUEST_FRAMES, DROWNING_GUEST_TINTS } from './chaos-effect-art';
 import { PATH_SURFACE_Z } from './ground-anchor';
+
+/** Logical world-pixel size of the animated drowning guest sprite. */
+export const DROWNING_GUEST_SIZE = 32;
+/** Vertical screen-pixel lift so the sprite's waterline aligns with the rendered water plane. */
+export const DROWNING_GUEST_LIFT_PX = 6;
+
+/** Frame offset (relative to `EffectArt.DrowningGuest`) for an animated drowning guest. */
+export function drowningGuestOffset(metadata: number, tick: number, reducedMotion = false): number {
+  const tint =
+    (((metadata & 0xff) % DROWNING_GUEST_TINTS) + DROWNING_GUEST_TINTS) % DROWNING_GUEST_TINTS;
+  const frame = reducedMotion ? 0 : (tick >>> 2) % DROWNING_GUEST_FRAMES;
+  return tint * DROWNING_GUEST_FRAMES + frame;
+}
 
 export function peopleSpriteKey(
   kind: number,

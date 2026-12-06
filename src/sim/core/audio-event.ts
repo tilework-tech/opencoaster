@@ -2,7 +2,7 @@
 export type AudioEvent = { id: number } & (
   | { type: 'build' | 'place' | 'demolish' | 'register' }
   | {
-      type: 'scream' | 'cheer' | 'brake' | 'launch' | 'splash' | 'pop';
+      type: 'scream' | 'cheer' | 'brake' | 'launch' | 'splash' | 'pop' | 'drown' | 'explosion';
       x: number;
       y: number;
       z: number;

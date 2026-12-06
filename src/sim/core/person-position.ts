@@ -1,13 +1,14 @@
-import { TILE_UNITS } from './constants';
+import { TILE_UNITS, Z_STEP } from './constants';
 import type { World } from './world';
 import { OWNED } from '../map/tile-map';
 import { GuestState, HEADING_NONE } from '../guests/guest-store';
 import { releaseSeat } from '../guests/benches';
+import { startDrowning } from '../guests/drowning';
 import { clearViewingGoal } from '../zoo/guest-viewing';
 
 export type PersonKind = 'guest' | 'staff';
 
-/** Moves an eligible person to a path or dry owned tile. Coordinates are map tile indices. */
+/** Moves an eligible person to a path or owned tile (guests may also be dropped into water). */
 export function setPersonPosition(
   world: World,
   person: PersonKind,
@@ -20,11 +21,13 @@ export function setPersonPosition(
     return false;
   const tile = map.index(tileX, tileY);
   if (!map.isWalkable(tile) && (map.ownership[tile]! & OWNED) === 0) return false;
-  if (map.waterLevel[tile]! > map.heights[tile]!) return false;
+  const waterLevel = map.waterLevel[tile]!;
+  const inWater = waterLevel > map.heights[tile]! && !map.isWalkable(tile);
+  if (inWater && person !== 'guest') return false;
 
   const x = tileX * TILE_UNITS + (TILE_UNITS >> 1);
   const y = tileY * TILE_UNITS + (TILE_UNITS >> 1);
-  const z = map.heightAt(x, y);
+  const z = inWater ? waterLevel * Z_STEP : map.heightAt(x, y);
 
   if (person === 'guest') {
     const slot = world.guests.idToSlot[personId] ?? -1;
@@ -34,7 +37,8 @@ export function setPersonPosition(
     if (state === GuestState.Queuing || state === GuestState.Waiting || state === GuestState.Riding)
       return false;
     releaseSeat(world, slot);
-    if (state === GuestState.Sitting) guests.activityTicks[slot] = 0;
+    if (state === GuestState.Sitting || state === GuestState.Drowning)
+      guests.activityTicks[slot] = 0;
     guests.benchGoal[slot] = 0;
     clearViewingGoal(world, slot);
     guests.x[slot] = x;
@@ -43,7 +47,6 @@ export function setPersonPosition(
     guests.targetX[slot] = tileX;
     guests.targetY[slot] = tileY;
     guests.targetRide[slot] = -1;
-    guests.state[slot] = GuestState.Wandering;
     guests.heading[slot] = HEADING_NONE;
     guests.wanderSteps[slot] = 0;
     guests.lostCountdown[slot] = 0;
@@ -55,6 +58,16 @@ export function setPersonPosition(
     guests.pathHistory3[slot] = 0;
     guests.navSteps[slot] = 0;
     guests.lostTicks[slot] = 0;
+    if (inWater) {
+      startDrowning(world, slot, z);
+    } else {
+      guests.state[slot] = GuestState.Wandering;
+      if (state === GuestState.Drowning) {
+        // Rescued from water: drenched and shaken, but alive and wandering again.
+        guests.happiness[slot] = Math.max(0, guests.happiness[slot] - 24);
+        guests.happinessTarget[slot] = Math.max(0, guests.happinessTarget[slot] - 24);
+      }
+    }
     return true;
   }
 

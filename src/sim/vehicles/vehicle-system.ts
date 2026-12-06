@@ -26,7 +26,7 @@ import {
 } from '../rides/boat-hire';
 import { countSceneryNear } from './track-elements';
 import { calculateTrackedRideRatings } from './vehicle-ratings';
-import { TILE_SHIFT, Z_STEP } from '../core/constants';
+import { TILE_SHIFT, TILE_UNITS, Z_STEP } from '../core/constants';
 import { setRideRatings, VehicleState } from './vehicle-store';
 import { golfDwellTicks, golfPuttsForHole } from './golf-putting';
 import {
@@ -36,7 +36,8 @@ import {
   VehicleTrackRegistry,
 } from './vehicle-track';
 import { VehicleKind } from './vehicle-kind';
-import { COLLISION_SPEED_Q8, kmhToSpeedQ8 } from './speed-units';
+import { COLLISION_SPEED_Q8, kmhToSpeedQ8, OPEN_END_SAFE_SPEED_Q8 } from './speed-units';
+import { CRASH_VFX_EMITTED_SENTINEL, emitCrashVfxAndAudio } from '../rides/coaster-crash';
 import type { VehicleTrack } from './vehicle-track';
 
 export { VehicleState } from './vehicle-store';
@@ -83,6 +84,126 @@ export const HOLD_TICKS = 90;
 /** Largest swing of hanging cars, Q8 of the sine of the swing angle (a quarter turn). */
 const MAX_SWING_Q8 = 256;
 const MAX_SPIN_RATE = 4096;
+/** Downward ballistic acceleration (Q8 world units/tick^2) for a train flying off an open end. */
+const BALLISTIC_GRAVITY_Q8 = 128;
+/** Minimum upward velocity kick (Q8 world units/tick) for low/flat launch ends so the arc is visible. */
+const FLAT_FLYOFF_MIN_VZ_Q8 = 768;
+/** Upper safety cap on ballistic flight ticks before forced impact. */
+const MAX_FLYING_TICKS = 90;
+
+/** Marks a train crashed at (x, y, z) and immediately emits explosion VFX and SFX. */
+function triggerTrainCrash(world: World, slot: number, x: number, y: number, z: number): void {
+  const cols = world.vehicles.cols;
+  cols.x[slot] = x;
+  cols.y[slot] = y;
+  cols.z[slot] = z;
+  cols.speed[slot] = 0;
+  cols.state[slot] = VehicleState.Crashed;
+  cols.holdTicks[slot] = CRASH_VFX_EMITTED_SENTINEL;
+  emitCrashVfxAndAudio(world, x, y, z, cols.passengers[slot] > 0);
+}
+
+/** Detaches a high-speed train off an open track end along its outgoing tangent vector. */
+function launchOffOpenEnd(
+  world: World,
+  track: VehicleTrack,
+  slot: number,
+  exitSegment: number,
+  speedQ8: number,
+  testing: boolean,
+): void {
+  const cols = world.vehicles.cols;
+  const p = exitSegment * 3;
+  const ex = track.points[p + 3];
+  const ey = track.points[p + 4];
+  const ez = track.points[p + 5];
+  const dx = ex - track.points[p];
+  const dy = ey - track.points[p + 1];
+  const dz = ez - track.points[p + 2];
+  const len = Math.max(1, track.segmentLengths[exitSegment]);
+  const vxQ8 = Math.trunc((dx * speedQ8) / len);
+  const vyQ8 = Math.trunc((dy * speedQ8) / len);
+  let vzQ8 = Math.trunc((dz * speedQ8) / len);
+
+  const tx = ex >> TILE_SHIFT;
+  const ty = ey >> TILE_SHIFT;
+  const groundZ = world.map.inBounds(tx, ty) ? world.map.heightAt(ex, ey) : 0;
+  if (vzQ8 <= 0 && ez <= groundZ + Z_STEP) {
+    vzQ8 = Math.max(vzQ8, FLAT_FLYOFF_MIN_VZ_Q8);
+  }
+
+  cols.x[slot] = ex;
+  cols.y[slot] = ey;
+  cols.z[slot] = ez;
+  cols.speed[slot] = speedQ8;
+  cols.carMotion2[slot] = vxQ8;
+  cols.carMotion3[slot] = vyQ8;
+  cols.carMotion4[slot] = vzQ8;
+  cols.carMotion5[slot] = (testing ? 1 : 0) | (track.reversedSegments[exitSegment] ? 2 : 0);
+  cols.holdTicks[slot] = 0;
+  cols.lastSegment[slot] = exitSegment;
+  cols.state[slot] = VehicleState.FlyingOff;
+
+  world.audioEvents.push({
+    id: ++world.audioEventSequence,
+    type: 'scream',
+    x: ex,
+    y: ey,
+    z: ez,
+    intensity: 100,
+  });
+}
+
+/** Advances a detached train along its ballistic arc until terrain/water impact triggers explosion. */
+function advanceFlyingTrain(world: World, slot: number): void {
+  const cols = world.vehicles.cols;
+  const vxQ8 = cols.carMotion2[slot];
+  const vyQ8 = cols.carMotion3[slot];
+  const vzQ8 = cols.carMotion4[slot] - BALLISTIC_GRAVITY_Q8;
+  cols.carMotion4[slot] = vzQ8;
+
+  const nx = cols.x[slot] + Math.trunc(vxQ8 / Q8);
+  const ny = cols.y[slot] + Math.trunc(vyQ8 / Q8);
+  const nz = cols.z[slot] + Math.trunc(vzQ8 / Q8);
+  cols.x[slot] = nx;
+  cols.y[slot] = ny;
+  cols.z[slot] = nz;
+  cols.holdTicks[slot] = Math.min(0xfffe, cols.holdTicks[slot] + 1);
+  if (cols.carMotion5[slot] & 1) cols.elapsedTicks[slot]++;
+  cols.speed[slot] = Math.min(0xffff, integerSqrt(vxQ8 * vxQ8 + vyQ8 * vyQ8 + vzQ8 * vzQ8));
+
+  const map = world.map;
+  const tx = nx >> TILE_SHIFT;
+  const ty = ny >> TILE_SHIFT;
+  const outOfBounds = !map.inBounds(tx, ty);
+  let impactZ = 0;
+  if (!outOfBounds) {
+    const tile = map.index(tx, ty);
+    const groundZ = map.heightAt(nx, ny);
+    const waterLevel = map.waterLevel[tile]!;
+    const waterZ = waterLevel > map.heights[tile]! ? waterLevel * Z_STEP : -1;
+    impactZ = Math.max(groundZ, waterZ);
+  }
+
+  const impacted =
+    outOfBounds ||
+    cols.holdTicks[slot] >= MAX_FLYING_TICKS ||
+    (cols.holdTicks[slot] >= 2 && nz <= impactZ);
+  if (!impacted) return;
+
+  let cx = nx;
+  let cy = ny;
+  let cz = Math.max(impactZ, nz);
+  if (outOfBounds) {
+    cx = Math.max(TILE_UNITS >> 1, Math.min((map.width - 1) * TILE_UNITS + (TILE_UNITS >> 1), nx));
+    cy = Math.max(TILE_UNITS >> 1, Math.min((map.height - 1) * TILE_UNITS + (TILE_UNITS >> 1), ny));
+    const cTile = map.index(cx >> TILE_SHIFT, cy >> TILE_SHIFT);
+    const waterLevel = map.waterLevel[cTile]!;
+    const waterZ = waterLevel > map.heights[cTile]! ? waterLevel * Z_STEP : -1;
+    cz = Math.max(map.heightAt(cx, cy), waterZ);
+  }
+  triggerTrainCrash(world, slot, cx, cy, cz);
+}
 
 function integerSqrt(value: number): number {
   if (value <= 0) return 0;
@@ -429,7 +550,12 @@ function otherTrainInZone(world: World, track: VehicleTrack, slot: number, zone:
     if (other === slot || cols.rideId[other] !== track.rideId) continue;
     if (track.serviceLoop === 'hire' && isHireBoatFreeRoaming(cols, other)) continue;
     const state = cols.state[other];
-    if (state === VehicleState.Crashed || state === VehicleState.Stalled) continue;
+    if (
+      state === VehicleState.Crashed ||
+      state === VehicleState.Stalled ||
+      state === VehicleState.FlyingOff
+    )
+      continue;
     if (trainOccupiesZone(track, cols, other, zone)) return true;
   }
   return false;
@@ -484,7 +610,12 @@ function gapToTrainAhead(
     if (other === slot || cols.rideId[other] !== track.rideId) continue;
     if (track.serviceLoop === 'hire' && isHireBoatFreeRoaming(cols, other)) continue;
     const state = cols.state[other];
-    if (state === VehicleState.Crashed || state === VehicleState.Stalled) continue;
+    if (
+      state === VehicleState.Crashed ||
+      state === VehicleState.Stalled ||
+      state === VehicleState.FlyingOff
+    )
+      continue;
     const otherLength = trainLengthQ8(cols, other);
     const rear = Math.min(cols.trackPos[other], total) - otherLength;
     let gap = (((rear - position) % total) + total) % total;
@@ -676,7 +807,14 @@ function enterSegment(
     ((flags & VehicleSegmentFlag.Crest && speed > track.crestCrashSpeedQ8) ||
       (flags & VehicleSegmentFlag.DropStart && speed > track.dropCrashSpeedQ8))
   ) {
-    cols.state[slot] = VehicleState.Crashed;
+    const crashPoint = segment * 3;
+    triggerTrainCrash(
+      world,
+      slot,
+      track.points[crashPoint],
+      track.points[crashPoint + 1],
+      track.points[crashPoint + 2],
+    );
     return false;
   }
   let enteredStationBraking = false;
@@ -873,6 +1011,10 @@ function applyStationDispatch(world: World, track: VehicleTrack, slot: number): 
 function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
   const cols = world.vehicles.cols;
   const state = cols.state[slot];
+  if (state === VehicleState.FlyingOff) {
+    advanceFlyingTrain(world, slot);
+    return;
+  }
   if (state === VehicleState.Waiting) {
     applyStationDispatch(world, track, slot);
     if (cols.state[slot] !== VehicleState.Running) return;
@@ -1035,7 +1177,7 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     const distanceToBoundary = boundary - nextPosition;
     if (availableDistance < distanceToBoundary) {
       if (leavesTrough(track, segment, Math.max(currentSpeed, segmentEndSpeed))) {
-        derailSled(track, cols, slot, segment, nextPosition, currentSpeed);
+        derailSled(world, track, cols, slot, segment, nextPosition, currentSpeed);
         return;
       }
       nextPosition += availableDistance;
@@ -1062,7 +1204,7 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       testing,
     );
     if (leavesTrough(track, segment, Math.max(currentSpeed, boundarySpeed))) {
-      derailSled(track, cols, slot, segment, nextPosition, currentSpeed);
+      derailSled(world, track, cols, slot, segment, nextPosition, currentSpeed);
       return;
     }
     currentSpeed = boundarySpeed;
@@ -1083,10 +1225,15 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
       currentSpeed = 0;
       break;
     }
+    const exitSegment = segment;
     segment = enteredSegment;
     if (enteredFlags & VehicleSegmentFlag.Block) track.blockOccupiedBy[section] = slot;
     if (!enterSegment(world, track, slot, segment, currentSpeed)) return;
     if (enteredFlags & VehicleSegmentFlag.Buffer) {
+      if (track.crashable && currentSpeed > OPEN_END_SAFE_SPEED_Q8) {
+        launchOffOpenEnd(world, track, slot, exitSegment, currentSpeed, testing);
+        return;
+      }
       bufferSpeed = currentSpeed;
       currentSpeed = 0;
       buffered = true;
@@ -1137,7 +1284,7 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
     for (let car = 0; car < carsWithMotion; car++) {
       const centre = carSegment(track, nextPosition, (car + 0.5) * CAR_LENGTH_Q8);
       if (leavesTrough(track, centre, nextSpeed)) {
-        cols.state[slot] = VehicleState.Crashed;
+        triggerTrainCrash(world, slot, cols.x[slot], cols.y[slot], cols.z[slot]);
         return;
       }
       const motion = moveIndependentCar(
@@ -1230,6 +1377,7 @@ function advanceTrain(world: World, track: VehicleTrack, slot: number): void {
 }
 
 function derailSled(
+  world: World,
   track: VehicleTrack,
   cols: World['vehicles']['cols'],
   slot: number,
@@ -1240,7 +1388,7 @@ function derailSled(
   placeTrain(track, cols, slot, segment, position);
   cols.trackPos[slot] = position;
   cols.speed[slot] = speed;
-  cols.state[slot] = VehicleState.Crashed;
+  triggerTrainCrash(world, slot, cols.x[slot], cols.y[slot], cols.z[slot]);
 }
 
 /** Interpolates the train's world position at arclength `positionQ8` on `segment`. */
@@ -1336,8 +1484,15 @@ export function stepVehicles(world: World, tracks: VehicleTrackRegistry): void {
           cols.speed[slot],
         )
       ) {
+        const segOther = segmentAt(track, Math.max(0, cols.trackPos[other]));
+        placeTrain(track, cols, other, segOther, Math.max(0, cols.trackPos[other]));
+        placeTrain(track, cols, slot, segment, Math.max(0, cols.trackPos[slot]));
+        const cx = Math.trunc((cols.x[other] + cols.x[slot]) / 2);
+        const cy = Math.trunc((cols.y[other] + cols.y[slot]) / 2);
+        const cz = Math.trunc((cols.z[other] + cols.z[slot]) / 2);
         cols.state[other] = VehicleState.Crashed;
-        cols.state[slot] = VehicleState.Crashed;
+        cols.holdTicks[other] = CRASH_VFX_EMITTED_SENTINEL;
+        triggerTrainCrash(world, slot, cx, cy, cz);
       }
     }
   }

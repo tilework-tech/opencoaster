@@ -7,7 +7,7 @@ export const VISUAL_EVENT_TICKS = Math.ceil(1.1 * TICK_RATE);
 export interface VisualEvent {
   id: number;
   tick: number;
-  kind: 'cash' | 'splash' | 'celebrate';
+  kind: 'cash' | 'splash' | 'celebrate' | 'explosion';
   x: number;
   y: number;
   z: number;

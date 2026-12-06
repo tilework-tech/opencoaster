@@ -1,6 +1,7 @@
 import type { System } from '../core/system';
 import type { World } from '../core/world';
 import { Container } from '../rides/shop-items';
+import { GuestState } from './guest-store';
 import { LitterKind, containerLitter, dropLitter } from './litter-store';
 
 /** A guest drops trash at roughly one in this many litter checks (every 160 ticks). */
@@ -23,6 +24,7 @@ export function createLitterSystem(): System {
       if (world.tick % 160 !== 0) return;
       const guests = world.guests.cols;
       for (let i = 0; i < world.guests.count; i++) {
+        if (guests.state[i] === GuestState.Drowning) continue;
         const x = (guests.x[i] / TILE_UNITS) | 0;
         const y = (guests.y[i] / TILE_UNITS) | 0;
         if (guests.nausea[i] >= VOMIT_NAUSEA_THRESHOLD) {

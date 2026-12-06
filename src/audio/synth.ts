@@ -6,6 +6,7 @@ import { CORE_LOOPS } from './music/core-themes';
 import { makeRng } from './music/rng';
 import { STYLE_LOOPS } from './music/styles';
 import type { LoopSpec, Note, Voice } from './music/types';
+import { renderDrownSfx, renderExplosionSfx } from './chaos-synth';
 
 /** Original, procedurally generated audio. Pure functions: no Web Audio, no randomness outside the seed. */
 
@@ -462,7 +463,9 @@ export type ParkEffect =
   | 'pop'
   | 'brake'
   | 'launch'
-  | 'splash';
+  | 'splash'
+  | 'drown'
+  | 'explosion';
 
 interface FormantTriple {
   f1: number;
@@ -628,6 +631,8 @@ export function renderParkEffect(effect: ParkEffect, rate: number): Float32Array
 
   if (effect === 'scream') return renderScreamVariation(0, rate);
   if (effect === 'cheer') return renderCheerVariation(0, rate);
+  if (effect === 'drown') return renderDrownSfx(rate);
+  if (effect === 'explosion') return renderExplosionSfx(rate);
 
   if (effect === 'pop') {
     const length = Math.max(4, Math.round(rate * 0.105));

@@ -111,4 +111,26 @@ describe('news tracker', () => {
     expect(news.history).toHaveLength(3);
     expect(news.history[0].text).toContain(' 6 ');
   });
+
+  it('categorizes drowning and coaster crash parkNews items distinctly without colliding on the same tick', () => {
+    const news = new NewsTracker();
+    news.observe(snap(1, [{ id: 1, state: RideState.Open }]));
+    const next = snap(2, [{ id: 1, state: RideState.Broken }]);
+    next.parkNews = [
+      { tick: 2, awardId: 10_005, text: 'Guest 5 has drowned!', positive: false },
+      {
+        tick: 2,
+        awardId: 20_001,
+        text: '4 guests have died in an accident on Steel Looping Coaster 2!',
+        positive: false,
+      },
+    ];
+    const items = news.observe(next);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ category: 'guest', text: 'Guest 5 has drowned!' });
+    expect(items[1]).toMatchObject({
+      category: 'ride',
+      text: '4 guests have died in an accident on Steel Looping Coaster 2!',
+    });
+  });
 });

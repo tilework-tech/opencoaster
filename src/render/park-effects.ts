@@ -15,6 +15,9 @@ export const CASH_POPUP_CAPACITY = 20;
 export const CASH_POPUP_MS = 1100;
 const BURST_CAPACITY = 24;
 const BURST_MS = 760;
+export const EXPLOSION_MS = 2600;
+const EXPLOSION_FIRE_MS = 1050;
+const EXPLOSION_SMOKE_DELAY_MS = 380;
 const BALLOON_POP_CAPACITY = 24;
 export const BALLOON_POP_MS = 640;
 const CASH_MERGE_MS = 180;
@@ -108,7 +111,9 @@ export class ParkEffectEvents {
 
   forEach(now: number, draw: (event: ActiveEvent, age: number) => void): void {
     for (const event of this.bursts.slots) {
-      if (event && now - event.born < BURST_MS) draw(event, now - event.born);
+      if (!event) continue;
+      const limit = event.kind === 'explosion' ? EXPLOSION_MS : BURST_MS;
+      if (now - event.born < limit) draw(event, now - event.born);
     }
     for (const event of this.cash.slots) {
       if (event && now - event.born < CASH_POPUP_MS) draw(event, now - event.born);
@@ -450,12 +455,72 @@ export class ParkEffects {
             start + i * 7,
           );
         }
+      } else if (kind === 'explosion') {
+        // Stage 1: blinding flash + expanding orange-red fireball + shockwave ring
+        if (age < 600) {
+          const shockFrame = Math.min(EFFECT_FRAMES - 1, Math.floor((age / 600) * EFFECT_FRAMES));
+          const shockAlpha = 0.82 * (1 - age / 600);
+          emit(EffectArt.Ripple + shockFrame, 108, 48, 4, shockAlpha, true);
+        }
+        if (age < EXPLOSION_FIRE_MS) {
+          const fireT = age / EXPLOSION_FIRE_MS;
+          const fireFrame = Math.min(EFFECT_FRAMES - 1, Math.floor(fireT * EFFECT_FRAMES));
+          const fireSize = 72 + Math.sin(Math.min(1, fireT * 1.45) * Math.PI * 0.5) * 56;
+          const fireAlpha = Math.min(1, (1 - fireT) * 2.4);
+          // Lift >= half height so the fireball sits cleanly above the ground depth plane.
+          emit(
+            EffectArt.ExplosionFire + fireFrame,
+            fireSize,
+            fireSize,
+            fireSize * 0.48 + fireT * 10,
+            fireAlpha,
+          );
+        }
+        // Stage 2: billowing dark charcoal/black smoke plume rising high above the blast
+        if (age >= EXPLOSION_SMOKE_DELAY_MS) {
+          const smokeAge = age - EXPLOSION_SMOKE_DELAY_MS;
+          const smokeSpan = EXPLOSION_MS - EXPLOSION_SMOKE_DELAY_MS;
+          const smokeT = Math.min(1, smokeAge / smokeSpan);
+          const smokeFrame = Math.min(EFFECT_FRAMES - 1, Math.floor(smokeT * EFFECT_FRAMES));
+          const smokeSize = 76 + smokeT * 62;
+          const smokeAlpha =
+            Math.min(1, smokeAge / 240) * Math.max(0, Math.min(1, (1 - smokeT) * 2.1));
+          // Distinct vertical elevation prevents Canvas2D/WebGL2 depth fighting with Stage 1 fire.
+          emit(
+            EffectArt.ExplosionSmoke + smokeFrame,
+            smokeSize,
+            smokeSize,
+            66 + smokeT * 78,
+            smokeAlpha,
+            false,
+            Math.sin(smokeT * Math.PI) * 6,
+          );
+          if (smokeAge >= 260) {
+            const trailT = Math.min(1, (smokeAge - 260) / (smokeSpan - 260));
+            const trailFrame = Math.min(EFFECT_FRAMES - 1, Math.floor(trailT * EFFECT_FRAMES));
+            const trailSize = 62 + trailT * 54;
+            const trailAlpha =
+              Math.min(1, (smokeAge - 260) / 220) *
+              Math.max(0, Math.min(1, (1 - trailT) * 1.9)) *
+              0.86;
+            emit(
+              EffectArt.ExplosionSmoke + trailFrame,
+              trailSize,
+              trailSize,
+              46 + trailT * 54,
+              trailAlpha,
+              false,
+              -10 - trailT * 8,
+            );
+          }
+        }
       } else {
         const frame = Math.min(EFFECT_FRAMES - 1, Math.floor((age / BURST_MS) * EFFECT_FRAMES));
         const alpha = 0.98 * Math.min(1, (1 - age / BURST_MS) * 3.2);
         if (kind === 'splash') {
-          emit(EffectArt.Ripple + frame, 66, 29, 4.5, alpha, true);
-          emit(EffectArt.Spray + frame, 60, 54, 15, alpha);
+          const big = event.value > 0 ? 1.45 : 1;
+          emit(EffectArt.Ripple + frame, 66 * big, 29 * big, 4.5, alpha, true);
+          emit(EffectArt.Spray + frame, 60 * big, 54 * big, 15 * big, alpha);
         } else {
           emit(EffectArt.Sparkle + frame, 36, 30, 12 + age / 120, alpha);
         }

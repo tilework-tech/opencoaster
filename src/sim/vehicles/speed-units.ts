@@ -19,3 +19,5 @@ export const CREST_CRASH_SPEED_Q8 = kmhToSpeedQ8(50);
 export const DROP_CRASH_SPEED_Q8 = kmhToSpeedQ8(64);
 /** Two trains of one ride crash when they meet with at least this combined speed. */
 export const COLLISION_SPEED_Q8 = kmhToSpeedQ8(48);
+/** Maximum safe speed at which a shuttle train may bounce off an open track end without flying off. */
+export const OPEN_END_SAFE_SPEED_Q8 = kmhToSpeedQ8(25);

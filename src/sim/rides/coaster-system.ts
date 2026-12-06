@@ -24,6 +24,7 @@ import {
 } from '../vehicles/vehicle-system';
 import type { VehicleTrack } from '../vehicles/vehicle-track';
 import { abortCycle, breakDownRide, loadedTrips } from './coaster';
+import { handleCoasterCrash } from './coaster-crash';
 import { goKartTargetCount, isGoKartsType } from './go-karts';
 import { RideMode } from './ride-modes';
 import { recordRideTestMeasurements } from './ride-operations';
@@ -85,12 +86,16 @@ function runTest(world: World, slot: number, rideId: number): void {
       completeTest(world, slot, rideId, train);
       break;
     case VehicleState.Testing:
+    case VehicleState.FlyingOff:
       if (v.elapsedTicks[train] > TEST_TIMEOUT_TICKS) {
         endTest(world, slot, rideId, RideResult.TestFailed);
       }
       break;
     case VehicleState.Stalled:
       endTest(world, slot, rideId, RideResult.TestStalled);
+      break;
+    case VehicleState.Crashed:
+      handleCoasterCrash(world, slot, rideId, true);
       break;
     default:
       endTest(world, slot, rideId, RideResult.TestFailed);
@@ -212,7 +217,11 @@ function showPhase(world: World, slot: number, trains: readonly number[]): void 
   let phase: RidePhase = ride.state[slot] === RideState.Open ? RidePhase.Waiting : RidePhase.Closed;
   for (const train of trains) {
     const state = v.state[train];
-    if (state === VehicleState.Running || state === VehicleState.Arriving) {
+    if (
+      state === VehicleState.Running ||
+      state === VehicleState.Arriving ||
+      state === VehicleState.FlyingOff
+    ) {
       phase = RidePhase.Running;
       break;
     }
@@ -487,9 +496,13 @@ function operate(world: World, slot: number, rideId: number): void {
         completeLiftAscent(world, slot, train, track);
         if (trainOverdue(world, train)) return breakDownRide(world, slot);
         break;
+      case VehicleState.FlyingOff:
+        break;
       case VehicleState.Unloading:
         unloadTrain(world, slot, train);
         break;
+      case VehicleState.Crashed:
+        return handleCoasterCrash(world, slot, rideId, false);
       default:
         return breakDownRide(world, slot);
     }
@@ -515,6 +528,11 @@ function standDown(world: World, slot: number, rideId: number): void {
         completeLiftAscent(world, slot, train, world.vehicleTracks?.get(rideId));
         if (trainOverdue(world, train)) return breakDownRide(world, slot);
         break;
+      case VehicleState.FlyingOff:
+        out = true;
+        break;
+      case VehicleState.Crashed:
+        return handleCoasterCrash(world, slot, rideId, false);
       case VehicleState.Unloading:
         if (goKartsRace) {
           anyUnloading = true;

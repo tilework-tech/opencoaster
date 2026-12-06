@@ -16,6 +16,7 @@ export function exposedGuestTile(world: World, slot: number): number {
   const y = g.y[slot];
   if (
     g.state[slot] === GuestState.Riding ||
+    g.state[slot] === GuestState.Drowning ||
     !world.map.inBounds(x >> TILE_SHIFT, y >> TILE_SHIFT) ||
     Math.abs(g.z[slot] - world.map.terrainHeightAt(x, y)) > Z_STEP / 2
   ) {

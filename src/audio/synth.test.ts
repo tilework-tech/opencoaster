@@ -264,8 +264,15 @@ describe('multi-variation rider screams, cheers, track audio and mechanical SFX'
     expect(woodLow / (woodHigh + 1e-9)).toBeGreaterThan(steelLow / (steelHigh + 1e-9));
   });
 
-  it('synthesizes non-silent, bounded pop, brake, launch and splash effects', () => {
-    const effects: readonly ParkEffect[] = ['pop', 'brake', 'launch', 'splash'];
+  it('synthesizes non-silent, bounded pop, brake, launch, splash, drown and explosion effects', () => {
+    const effects: readonly ParkEffect[] = [
+      'pop',
+      'brake',
+      'launch',
+      'splash',
+      'drown',
+      'explosion',
+    ];
     const buffers = effects.map((effect) => [effect, renderParkEffect(effect, RATE)] as const);
     for (const [effect, buf] of buffers) {
       expect(buf.every(Number.isFinite), effect).toBe(true);
@@ -279,5 +286,8 @@ describe('multi-variation rider screams, cheers, track audio and mechanical SFX'
     // Air-brake hiss should concentrate energy in the upper hiss band over sub-bass
     const brake = buffers.find(([name]) => name === 'brake')![1];
     expect(meanPower(brake, [2400, 3400, 4400])).toBeGreaterThan(meanPower(brake, [80, 140, 200]));
+    // Explosion should pack substantial low-end concussion energy
+    const explosion = buffers.find(([name]) => name === 'explosion')![1];
+    expect(meanPower(explosion, [50, 90, 140])).toBeGreaterThan(1);
   });
 });

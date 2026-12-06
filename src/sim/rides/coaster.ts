@@ -5,6 +5,7 @@ import { circuitStatus } from '../track/construction';
 import { removeRideTrains, rideTrainSlots, spawnRideTrain } from '../vehicles/ride-trains';
 import { VehicleState } from '../vehicles/vehicle-store';
 import { RidePhase, RideState } from './ride-store';
+import { RideMode } from './ride-modes';
 import { RIDE_CATALOG } from './ride-types';
 import type { RideType } from './ride-types';
 import { RideResult } from './ride-results';
@@ -14,6 +15,25 @@ export function isTrackRide(world: World, rideId: number): boolean {
   if (!world.rides.isAlive(rideId)) return false;
   const typeId = world.rides.cols.typeId[world.rides.idToSlot[rideId]] as RideType;
   return RIDE_CATALOG[typeId]?.usesTrack === true;
+}
+
+/**
+ * Open-ended Shuttle coasters with at least 2 track pieces beyond the station may be opened
+ * without a passing test run so players can purposely launch trains off unfinished ramps.
+ */
+export function canOpenUntestedOpenShuttle(
+  world: World,
+  rideId: number,
+  status = circuitStatus(world, rideId),
+): boolean {
+  if (!world.rides.isAlive(rideId)) return false;
+  const slot = world.rides.idToSlot[rideId];
+  return (
+    status.complete &&
+    !status.closed &&
+    world.rides.cols.mode[slot] === RideMode.Shuttle &&
+    status.pieces - status.stations >= 2
+  );
 }
 
 function inActiveCycle(phase: number): boolean {

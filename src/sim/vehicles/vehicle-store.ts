@@ -11,6 +11,8 @@ export const enum VehicleState {
   Arriving = 6,
   /** Stopped in the station while riders get off. */
   Unloading = 7,
+  /** Launched off an open track end; arcing ballistically under gravity until terrain/water impact. */
+  FlyingOff = 8,
 }
 
 export interface SpawnTrainOptions {
