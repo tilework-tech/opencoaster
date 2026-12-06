@@ -1,4 +1,5 @@
 import type { Command } from './commands';
+import type { CommandHook } from './undo';
 import { heightCapDetail, rideTypeForbidden } from '../scenario/restrictions';
 import type { System } from './system';
 import { World } from './world';
@@ -191,8 +192,13 @@ function constructionTile(world: World, command: Command): readonly [number, num
 
 export class Simulation {
   readonly world: World;
-  private pending: { command: Command; complete?: (feedback: CommandFeedback | null) => void }[] =
-    [];
+  private commandHook?: CommandHook;
+  private pending: {
+    command: Command;
+    complete?: (feedback: CommandFeedback | null) => void;
+    groupId?: number;
+    groupLabel?: string;
+  }[] = [];
 
   /** Accepts options for a new world, or an existing world (for example one just deserialised). */
   constructor(opts: WorldOptions | World) {
@@ -200,8 +206,18 @@ export class Simulation {
     refreshExhibits(this.world);
   }
 
-  enqueue(command: Command, complete?: (feedback: CommandFeedback | null) => void): void {
-    this.pending.push({ command, complete });
+  /** Attaches or removes a hook called around each applied command (used by UndoManager). */
+  setCommandHook(hook?: CommandHook): void {
+    this.commandHook = hook;
+  }
+
+  enqueue(
+    command: Command,
+    complete?: (feedback: CommandFeedback | null) => void,
+    groupId?: number,
+    groupLabel?: string,
+  ): void {
+    this.pending.push({ command, complete, groupId, groupLabel });
   }
 
   /** Applies accepted commands without advancing time or running simulation systems. */
@@ -215,14 +231,16 @@ export class Simulation {
     let batchAudioEmitted = false;
     const isBatch = commands.length > 3;
     for (let i = 0; i < commands.length; i++) {
-      const { command, complete } = commands[i]!;
+      const { command, complete, groupId, groupLabel } = commands[i]!;
       const priorFeedback = complete ? { ...w.feedback } : null;
       const mapRevision = w.map.revision;
       const rides = w.rides.count;
       const tracks = w.track.pieces.count;
       const cash = w.economy.cash;
       const anchor = constructionTile(w, command);
+      const hookToken = this.commandHook?.beforeCommand(w, command, groupId, groupLabel);
       this.apply(command);
+      this.commandHook?.afterCommand(w, command, hookToken);
       if (anchor && w.economy.cash !== cash)
         cashAtTile(w, anchor[0], anchor[1], w.economy.cash - cash);
       const placedBoardingTile =

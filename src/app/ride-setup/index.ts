@@ -749,18 +749,19 @@ export function createRideSetup(deps: RideSetupDependencies) {
         } else if (def?.usesTrack && pending.starterStation) {
           const { pieceId, tiles, z, dir } = pending.starterStation;
           coasterPanel.setStartDir(dir);
-          for (const [tx, ty] of tiles) {
-            sim.command({
-              type: 'placeTrack',
-              rideId,
-              pieceType: pieceId,
-              x: tx,
-              y: ty,
-              z,
-              dir,
-              mode: PieceMode.Normal,
-            });
-          }
+          const stationCommands = tiles.map(([tx, ty]) => ({
+            type: 'placeTrack' as const,
+            rideId,
+            pieceType: pieceId,
+            x: tx,
+            y: ty,
+            z,
+            dir,
+            mode: PieceMode.Normal,
+          }));
+          if (typeof sim.commandBatch === 'function')
+            sim.commandBatch(stationCommands, 'Starter station');
+          else for (const cmd of stationCommands) sim.command(cmd);
           coasterPanel.prepareForTrackContinuation(rideId);
         } else if (def?.usesTrack) {
           coasterPanel.setStartDir(placementDir);
@@ -1026,7 +1027,10 @@ export function createRideSetup(deps: RideSetupDependencies) {
     pendingDesign = null;
     designHover = null;
     if (sim.sharedPark) return;
-    sim.commandBatch(design.plan.commands.map((command) => ({ ...command, rideId })));
+    sim.commandBatch(
+      design.plan.commands.map((command) => ({ ...command, rideId })),
+      design.name,
+    );
     rideSetupNotice = `Laying ${design.name}. If a piece is blocked, finish the circuit in the construction window.`;
     gameUi.setToolStatus(rideSetupNotice);
   }

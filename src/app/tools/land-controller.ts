@@ -123,6 +123,7 @@ export class LandController {
   dragStart(clientX: number, clientY: number): void {
     const selection = this.point(clientX, clientY);
     if (!selection) return;
+    this.deps.sim.beginUndoGroup?.();
     this.drag = {
       selection,
       referenceY: clientY,
@@ -164,6 +165,7 @@ export class LandController {
   }
 
   dragEnd(): void {
+    if (this.drag) this.deps.sim.endUndoGroup?.();
     this.drag = null;
   }
 

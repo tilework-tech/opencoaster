@@ -1,5 +1,6 @@
 import { MAX_ANIMALS } from '../sim/zoo/animal-store';
 import { Simulation } from '../sim/core/simulation';
+import { UndoManager } from '../sim/core/undo';
 import type { World } from '../sim/core/world';
 import { MAX_GUESTS, MAX_LITTER, MAX_STAFF, MAX_VEHICLES } from '../sim/core/constants';
 import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
@@ -94,6 +95,9 @@ export class SimRunner {
   private snapshotDue = false;
   private sharedPark = false;
   private pausedCommands: Extract<ToWorker, { type: 'command' }>[] = [];
+  private readonly undoManager = new UndoManager();
+  private nextUndoGroupId = 0;
+  private activeUndoGroup: { id: number; label?: string } | null = null;
 
   constructor(
     private readonly port: Port,
@@ -111,23 +115,37 @@ export class SimRunner {
             this.pausedCommands.push(msg);
             break;
           }
-          this.enqueue(this.sim, msg);
+          this.enqueue(this.sim, msg, this.activeUndoGroup?.id, this.activeUndoGroup?.label);
           if (this.sched.paused) this.flush(this.sim);
         }
         break;
       case 'commandBatch':
         if (this.sim && msg.commands.length > 0) {
+          const groupId = this.activeUndoGroup?.id ?? ++this.nextUndoGroupId;
+          const groupLabel = msg.label ?? this.activeUndoGroup?.label;
           let enqueued = false;
           for (const command of msg.commands) {
             if (this.sched.paused && !this.sharedPark && !isConstructionCommand(command)) {
               this.pausedCommands.push({ type: 'command', command });
             } else {
-              this.enqueue(this.sim, { type: 'command', command });
+              this.enqueue(this.sim, { type: 'command', command }, groupId, groupLabel);
               enqueued = true;
             }
           }
           if (this.sched.paused && enqueued) this.flush(this.sim);
         }
+        break;
+      case 'beginUndoGroup':
+        if (!this.sharedPark) {
+          this.activeUndoGroup = { id: ++this.nextUndoGroupId, label: msg.label };
+        }
+        break;
+      case 'endUndoGroup':
+        this.activeUndoGroup = null;
+        break;
+      case 'undo':
+      case 'redo':
+        this.handleUndoRedo(msg.type);
         break;
       case 'setSpeed':
         this.sched.speed = msg.multiplier;
@@ -144,6 +162,13 @@ export class SimRunner {
         break;
       case 'setSharedPark':
         this.sharedPark = msg.enabled;
+        if (msg.enabled) {
+          this.undoManager.clear();
+          this.activeUndoGroup = null;
+          this.sim?.setCommandHook(undefined);
+        } else {
+          this.sim?.setCommandHook(this.undoManager);
+        }
         if (this.sim && this.sched.paused && msg.enabled) {
           this.enqueuePaused(this.sim);
           this.flush(this.sim);
@@ -235,7 +260,12 @@ export class SimRunner {
     this.port.post({ type: 'saved', bytes }, [bytes.buffer as ArrayBuffer]);
   }
 
-  private enqueue(sim: Simulation, msg: Extract<ToWorker, { type: 'command' }>): void {
+  private enqueue(
+    sim: Simulation,
+    msg: Extract<ToWorker, { type: 'command' }>,
+    groupId?: number,
+    groupLabel?: string,
+  ): void {
     const { command, requestId } = msg;
     sim.enqueue(
       command,
@@ -244,7 +274,45 @@ export class SimRunner {
         : (feedback) => {
             this.port.post({ type: 'commandResult', requestId, feedback });
           },
+      groupId,
+      groupLabel,
     );
+  }
+
+  private handleUndoRedo(direction: 'undo' | 'redo'): void {
+    if (!this.sim) return;
+    if (this.sharedPark) {
+      this.port.post({
+        type: 'undoResult',
+        direction,
+        ok: false,
+        message:
+          direction === 'undo'
+            ? 'Undo is not available in multiplayer.'
+            : 'Redo is not available in multiplayer.',
+        canUndo: false,
+        canRedo: false,
+      });
+      return;
+    }
+    this.activeUndoGroup = null;
+    this.flush(this.sim);
+    const result =
+      direction === 'undo'
+        ? this.undoManager.undo(this.sim.world)
+        : this.undoManager.redo(this.sim.world);
+    if (result.ok) {
+      if (this.sim.world.map.revision !== this.mapRevision) this.postMap(this.sim);
+      this.snapshotDue = true;
+    }
+    this.port.post({
+      type: 'undoResult',
+      direction,
+      ok: result.ok,
+      message: result.message,
+      canUndo: this.undoManager.canUndo,
+      canRedo: this.undoManager.canRedo,
+    });
   }
 
   private enqueuePaused(sim: Simulation): void {
@@ -294,6 +362,9 @@ export class SimRunner {
   private start(sim: Simulation): void {
     this.sim = sim;
     this.pausedCommands = [];
+    this.undoManager.clear();
+    this.activeUndoGroup = null;
+    sim.setCommandHook(this.sharedPark ? undefined : this.undoManager);
     this.ensurePool(sim.world.map.width, sim.world.map.height);
     this.lastSnapshot = -Infinity;
     this.snapshotDue = this.sched.paused;

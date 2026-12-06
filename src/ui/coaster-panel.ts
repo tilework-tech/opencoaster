@@ -1386,8 +1386,13 @@ export class CoasterPanel {
 
     if (!relocationCompleted) {
       const closedJustCompleted = switchedRide ? closed : !prev.closed && closed;
+      const circuitReopened = !switchedRide && prev.closed && !closed;
       const entranceJustPlaced = !switchedRide && !prev.hasEntrance && hasEntrance;
       const exitJustPlaced = !switchedRide && !prev.hasExit && hasExit;
+
+      if (circuitReopened && this.buildMode !== 'track') {
+        this.buildMode = 'track';
+      }
 
       if (switchedRide) {
         if (closed && !hasEntrance) {
