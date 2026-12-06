@@ -323,3 +323,56 @@ describe('grand monumental scenery pack (IDs 2600–2610)', () => {
     },
   );
 });
+
+describe('Desert & Oasis biome decoration pack', () => {
+  const expectedDesertIds: readonly [SceneryItem, string, number][] = [
+    [SceneryItem.GiantSaguaroCactus, 'giant-saguaro-cactus', 10060],
+    [SceneryItem.PricklyPearCluster, 'prickly-pear-cluster', 10061],
+    [SceneryItem.OasisDatePalm, 'oasis-date-palm', 10062],
+    [SceneryItem.JoshuaTree, 'joshua-tree', 10063],
+    [SceneryItem.RedRockArch, 'red-rock-arch', 10064],
+    [SceneryItem.CanyonMesaSpire, 'canyon-mesa-spire', 10065],
+    [SceneryItem.DesertBones, 'desert-bones', 10066],
+    [SceneryItem.DesertOasisPool, 'desert-oasis-pool', 10067],
+    [SceneryItem.AdobeShelter, 'adobe-shelter', 10068],
+    [SceneryItem.SandstonePyramid, 'sandstone-pyramid', 10069],
+    [SceneryItem.CaravanTent, 'caravan-tent', 10070],
+  ];
+
+  it('registers all 11 Desert & Oasis items at fixed IDs 10060-10070 with Biome.Desert tags', () => {
+    expect(expectedDesertIds).toHaveLength(11);
+    for (const [enumId, sprite, numericId] of expectedDesertIds) {
+      expect(enumId).toBe(numericId);
+      expect(catalogIdOwner('scenery', numericId)).toBe('Z2');
+      const def = SCENERY_BY_ID[numericId];
+      expect(def, sprite).toBeDefined();
+      expect(def!.sprite).toBe(sprite);
+      expect(def!.category).toBe(SceneryCategory.Habitat);
+      expect(def!.native).toBe(true);
+      expect(def!.biome).toBe(Biome.Desert);
+      expect(def!.theme).toBeUndefined();
+      expect(def!.habitat).toBeDefined();
+    }
+  });
+
+  it('preserves multi-tile footprints, directional flags, tree flags, and shelter capacities', () => {
+    expect(SCENERY_BY_ID[SceneryItem.GiantSaguaroCactus]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.OasisDatePalm]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.JoshuaTree]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.RedRockArch]!.footprint).toEqual([2, 1]);
+    expect(SCENERY_BY_ID[SceneryItem.RedRockArch]!.directional).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.DesertBones]!.directional).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.AdobeShelter]!.footprint).toEqual([2, 1]);
+    expect(SCENERY_BY_ID[SceneryItem.AdobeShelter]!.directional).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.AdobeShelter]!.shelterCapacity).toBe(4);
+    expect(SCENERY_BY_ID[SceneryItem.CaravanTent]!.directional).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.CaravanTent]!.shelterCapacity).toBe(2);
+  });
+
+  it.each(expectedDesertIds)('places and removes Desert decoration %s (%i)', (item) => {
+    const world = ownedWorld();
+    expect(sceneryPlacementResult(world.map, 5, 5, item, 0)).toBe(SceneryResult.Ok);
+    expect(placeScenery(world.map, 5, 5, item, 0)).toBe(true);
+    expect(removeScenery(world.map, 5, 5)).toBe(item);
+  });
+});

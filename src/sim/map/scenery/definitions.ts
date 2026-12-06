@@ -97,6 +97,19 @@ export const enum SceneryItem {
   InukshukCairn = 10048,
   ArcticWoodenSled = 10049,
   FrozenLanternPost = 10050,
+
+  // Desert & Oasis biome pack (10060–10070).
+  GiantSaguaroCactus = 10060,
+  PricklyPearCluster = 10061,
+  OasisDatePalm = 10062,
+  JoshuaTree = 10063,
+  RedRockArch = 10064,
+  CanyonMesaSpire = 10065,
+  DesertBones = 10066,
+  DesertOasisPool = 10067,
+  AdobeShelter = 10068,
+  SandstonePyramid = 10069,
+  CaravanTent = 10070,
 }
 
 export interface SceneryDefinition {
