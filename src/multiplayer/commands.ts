@@ -177,10 +177,16 @@ function allowed(command: Record<string, unknown>): boolean {
       return (
         area(command) &&
         optional(command.corner, dir) &&
-        optional(command.corners, (v) => integer(v, 1, 15))
+        optional(command.corners, (v) => integer(v, 1, 15)) &&
+        optional(command.sheer, bool)
       );
     case 'flattenLand':
-      return area(command) && tile(command.anchorX) && tile(command.anchorY);
+      return (
+        area(command) &&
+        tile(command.anchorX) &&
+        tile(command.anchorY) &&
+        optional(command.sheer, bool)
+      );
     case 'smoothLand':
     case 'raiseWater':
     case 'lowerWater':
@@ -336,7 +342,8 @@ function preview(value: Record<string, unknown>): boolean {
           landAppearance(value.edit.material, value.edit.edge)) &&
         optional(value.edit.corners, (v) => integer(v, 1, 15)) &&
         optional(value.edit.anchorX, tile) &&
-        optional(value.edit.anchorY, tile)
+        optional(value.edit.anchorY, tile) &&
+        optional(value.edit.sheer, bool)
       );
     case 'previewArea':
       return (

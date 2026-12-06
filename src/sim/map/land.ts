@@ -334,6 +334,154 @@ export function landEditCostCents(
   return planLandEdit(m, x, y, w, h, up, corner).costCents;
 }
 
+/** A sheer per-tile terrain edit already applied to the map; `rollback` restores previous heights. */
+export interface SheerTerrainEdit {
+  /** Tile indexes whose height or slope ended up different. */
+  tiles: Int32Array;
+  /** Base heights of `tiles` before the edit. */
+  beforeHeights: Uint8Array;
+  /** Slope masks of `tiles` before the edit. */
+  beforeSlopes: Uint8Array;
+  /** Resulting flat base heights of `tiles` after the edit. */
+  afterHeights: Uint8Array;
+  /** Total height-level steps moved across changed tiles. */
+  units: number;
+  rollback(): void;
+}
+
+/**
+ * Computes per-tile flat target heights for a sheer cliff raise, lower, or flatten edit.
+ * Only tiles in `selected` are included; neighbouring tiles are never sloped.
+ */
+export function sheerLandTargets(
+  m: TileMap,
+  selected: Int32Array,
+  action: 'raise' | 'lower' | 'flatten',
+  anchorX?: number,
+  anchorY?: number,
+): Array<{ tile: number; height: number }> {
+  if (selected.length === 0) return [];
+  const targets: Array<{ tile: number; height: number }> = [];
+  if (action === 'flatten') {
+    const ax = anchorX ?? selected[0]! % m.width;
+    const ay = anchorY ?? (selected[0]! / m.width) | 0;
+    const level = m.inBounds(ax, ay) ? m.heights[m.index(ax, ay)]! : m.heights[selected[0]!]!;
+    for (const tile of selected) {
+      if (m.heights[tile] !== level || m.slope[tile] !== 0) targets.push({ tile, height: level });
+    }
+    return targets;
+  }
+  const up = action === 'raise';
+  if (up) {
+    let extreme = MAX_HEIGHT;
+    for (const tile of selected) {
+      const h = m.heights[tile]!;
+      if (h < extreme) extreme = h;
+    }
+    if (extreme >= MAX_HEIGHT) return [];
+    const next = Math.min(MAX_HEIGHT, extreme + 1);
+    for (const tile of selected) {
+      if (m.heights[tile] === extreme) targets.push({ tile, height: next });
+    }
+    return targets;
+  }
+  let extreme = 0;
+  for (const tile of selected) {
+    const top = m.heights[tile]! + (m.slope[tile]! !== 0 ? 1 : 0);
+    if (top > extreme) extreme = top;
+  }
+  if (extreme <= 0) return [];
+  for (const tile of selected) {
+    const base = m.heights[tile]!;
+    const sloped = m.slope[tile]! !== 0;
+    const top = base + (sloped ? 1 : 0);
+    if (top !== extreme) continue;
+    const next = sloped ? base : Math.max(0, base - 1);
+    targets.push({ tile, height: next });
+  }
+  return targets;
+}
+
+/**
+ * Applies sheer per-tile elevation changes without dragging neighbouring vertices into ramps.
+ * Keeps `vertexHeights` synced wherever all incident tiles agree on a shared vertex height.
+ */
+export function editSheerTerrain(
+  m: TileMap,
+  targets: ReadonlyArray<{ tile: number; height: number }>,
+): SheerTerrainEdit {
+  const revision = m.revision;
+  const changedTiles: number[] = [];
+  const beforeHeights: number[] = [];
+  const beforeSlopes: number[] = [];
+  const afterHeights: number[] = [];
+  let units = 0;
+  for (const { tile, height } of targets) {
+    const next = Math.max(0, Math.min(MAX_HEIGHT, height));
+    const oldHeight = m.heights[tile]!;
+    const oldSlope = m.slope[tile]!;
+    if (oldHeight === next && oldSlope === 0) continue;
+    changedTiles.push(tile);
+    beforeHeights.push(oldHeight);
+    beforeSlopes.push(oldSlope);
+    afterHeights.push(next);
+    units += Math.max(1, Math.abs(next - oldHeight));
+    m.setTileElevation(tile, next, 0);
+  }
+  const savedVertices: Array<[number, number]> = [];
+  if (changedTiles.length > 0) {
+    const touchedVertices = new Set<number>();
+    const w = m.width;
+    for (const tile of changedTiles) {
+      const tx = tile % w;
+      const ty = (tile / w) | 0;
+      for (let c = 0; c < 4; c++) {
+        touchedVertices.add(m.vertexIndex(tx + CORNER_DX[c]!, ty + CORNER_DY[c]!));
+      }
+    }
+    const w1 = w + 1;
+    for (const v of touchedVertices) {
+      const vx = v % w1;
+      const vy = (v / w1) | 0;
+      let agreed = -1;
+      let matches = true;
+      for (let c = 0; c < 4; c++) {
+        const tx = vx - CORNER_DX[c]!;
+        const ty = vy - CORNER_DY[c]!;
+        if (!m.inBounds(tx, ty)) continue;
+        const ch = m.cornerHeight(tx, ty, c);
+        if (agreed < 0) agreed = ch;
+        else if (agreed !== ch) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches && agreed >= 0 && m.vertexHeights[v] !== agreed) {
+        savedVertices.push([v, m.vertexHeights[v]!]);
+        m.vertexHeights[v] = agreed;
+      }
+    }
+  }
+  const tilesArr = Int32Array.from(changedTiles);
+  const beforeH = Uint8Array.from(beforeHeights);
+  const beforeS = Uint8Array.from(beforeSlopes);
+  const afterH = Uint8Array.from(afterHeights);
+  return {
+    tiles: tilesArr,
+    beforeHeights: beforeH,
+    beforeSlopes: beforeS,
+    afterHeights: afterH,
+    units,
+    rollback() {
+      for (const [v, old] of savedVertices) m.vertexHeights[v] = old;
+      for (let k = 0; k < tilesArr.length; k++) {
+        m.setTileElevation(tilesArr[k]!, beforeH[k]!, beforeS[k]!);
+      }
+      m.revision = revision;
+    },
+  };
+}
+
 /** Raises a rectangle of owned tiles one level (or one corner of a single tile). */
 export function raiseLand(
   m: TileMap,
@@ -342,7 +490,23 @@ export function raiseLand(
   w: number,
   h: number,
   corner?: number,
+  sheer = false,
 ): boolean {
+  if (sheer && corner === undefined) {
+    if (!rectOwned(m, x, y, w, h)) return false;
+    const selected: number[] = [];
+    for (let ty = y; ty < y + h; ty++)
+      for (let tx = x; tx < x + w; tx++) selected.push(m.index(tx, ty));
+    const edit = editSheerTerrain(m, sheerLandTargets(m, Int32Array.from(selected), 'raise'));
+    if (edit.tiles.length === 0) return false;
+    for (const tile of edit.tiles) {
+      if (!tileFitsGround(m, tile)) {
+        edit.rollback();
+        return false;
+      }
+    }
+    return true;
+  }
   return shiftLand(m, x, y, w, h, corner, true);
 }
 
@@ -353,7 +517,23 @@ export function lowerLand(
   w: number,
   h: number,
   corner?: number,
+  sheer = false,
 ): boolean {
+  if (sheer && corner === undefined) {
+    if (!rectOwned(m, x, y, w, h)) return false;
+    const selected: number[] = [];
+    for (let ty = y; ty < y + h; ty++)
+      for (let tx = x; tx < x + w; tx++) selected.push(m.index(tx, ty));
+    const edit = editSheerTerrain(m, sheerLandTargets(m, Int32Array.from(selected), 'lower'));
+    if (edit.tiles.length === 0) return false;
+    for (const tile of edit.tiles) {
+      if (!tileFitsGround(m, tile)) {
+        edit.rollback();
+        return false;
+      }
+    }
+    return true;
+  }
   return shiftLand(m, x, y, w, h, corner, false);
 }
 
@@ -405,7 +585,7 @@ export function setWaterLevel(
       const i = m.index(tx, ty);
       if (m.waterLevel[i] === lv) continue;
       m.waterLevel[i] = lv;
-      m.refreshTile(i);
+      m.refreshTileSurface(i);
       changed = true;
     }
   }
@@ -438,7 +618,7 @@ export function paintLand(
       const appearance = terrainAppearance(surface, m.terrain[i]!, edge);
       if (m.terrain[i] === appearance) continue;
       m.terrain[i] = appearance;
-      m.refreshTile(i);
+      m.refreshTileSurface(i);
       changed = true;
     }
   }

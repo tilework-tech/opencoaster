@@ -1,10 +1,12 @@
 import type { Command } from '../sim/core/commands';
 import { TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import {
+  editSheerTerrain,
   editTerrain,
   paintLand,
   setTileHeight,
   setWaterLevel,
+  sheerLandTargets,
   tileFitsGround,
 } from '../sim/map/land';
 import { ownedSelection } from '../sim/map/land-tool';
@@ -371,6 +373,37 @@ function applyOptimisticTerrain(
 ): boolean {
   const tiles = ownedSelection(map, command);
   if (typeof tiles === 'number' || tiles.length === 0) return false;
+  if (
+    command.type !== 'smoothLand' &&
+    command.sheer === true &&
+    (command.type === 'flattenLand' ||
+      command.width !== 1 ||
+      command.height !== 1 ||
+      ((command.corners ?? (command.corner !== undefined ? 1 << (command.corner & 3) : 0b1111)) &
+        0b1111) ===
+        0b1111)
+  ) {
+    const mode =
+      command.type === 'raiseLand' ? 'raise' : command.type === 'lowerLand' ? 'lower' : 'flatten';
+    const edit = editSheerTerrain(
+      map,
+      sheerLandTargets(
+        map,
+        tiles,
+        mode,
+        command.type === 'flattenLand' ? command.anchorX : undefined,
+        command.type === 'flattenLand' ? command.anchorY : undefined,
+      ),
+    );
+    if (edit.tiles.length === 0) return false;
+    for (const tile of edit.tiles) {
+      if (!tileFitsGround(map, tile)) {
+        edit.rollback();
+        return false;
+      }
+    }
+    return true;
+  }
   const w = map.width;
   const vertexOf = (tile: number, c: number): [number, number] => [
     (tile % w) + CORNER_DX[c]!,

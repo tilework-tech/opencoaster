@@ -26,7 +26,7 @@ import {
 } from './barriers';
 import type { BarrierDef } from './barriers';
 import { readoptEnclosedAnimals } from './animal-system';
-import { CLIFF_CONTAIN_LEVELS, refreshExhibits } from './exhibits';
+import { crossesCliff, refreshExhibits } from './exhibits';
 
 interface BarrierEdge {
   x: number;
@@ -289,20 +289,6 @@ function placeBarrier(
   return { code: ZooResult.Ok };
 }
 
-function edgeHeightSum(map: TileMap, tile: number, edge: number): number {
-  const x = tile % map.width;
-  const y = Math.floor(tile / map.width);
-  const [a, b] = EDGE_CORNERS[edge];
-  return map.cornerHeight(x, y, a) + map.cornerHeight(x, y, b);
-}
-
-function crossesCliffEdge(map: TileMap, tile: number, neighbor: number, edge: number): boolean {
-  return (
-    Math.abs(edgeHeightSum(map, tile, edge ^ 2) - edgeHeightSum(map, neighbor, edge)) >=
-    CLIFF_CONTAIN_LEVELS * 2
-  );
-}
-
 function hasWallSceneryOnEdge(map: TileMap, tile: number, edge: number): boolean {
   const x = tile % map.width;
   const y = Math.floor(tile / map.width);
@@ -366,7 +352,11 @@ export function collectExhibitPerimeterBarriers(
     for (const tile of tiles) {
       for (let edge = 0; edge < 4; edge++) {
         const outside = map.neighbor(tile, edge);
-        if (outside >= 0 && exhibits.exhibitOf(outside) === id) continue;
+        if (
+          outside >= 0 &&
+          (exhibits.exhibitOf(outside) === id || crossesCliff(map, tile, outside, edge))
+        )
+          continue;
         const insideEl = findContainmentCatalogBarrier(map, tile, edge);
         if (insideEl >= 0) record(tile, insideEl, edge);
         if (outside >= 0) {
@@ -401,7 +391,7 @@ export function collectExhibitPerimeterBarriers(
         continue;
       }
       if (
-        crossesCliffEdge(map, tile, neighbor, edge) ||
+        crossesCliff(map, tile, neighbor, edge) ||
         hasWallSceneryOnEdge(map, tile, edge) ||
         hasWallSceneryOnEdge(map, neighbor, edge ^ 2)
       )

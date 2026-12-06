@@ -60,7 +60,7 @@ interface Drag {
  * tap, and turns vertical drags into repeated raise or lower steps on a fixed selection.
  */
 export class LandController {
-  settings: LandSettings = { size: 1, mode: 'raise', corners: true };
+  settings: LandSettings = { size: 1, mode: 'raise', corners: true, sheer: false };
   private readonly overlay: LandOverlay;
   private readonly tip: HTMLElement;
   private selection: LandSelection | null = null;
@@ -261,7 +261,9 @@ export class LandController {
       this.deps.camera,
       { width: rect.width, height: rect.height },
       this.settings.size,
-      this.settings.corners && (this.settings.mode === 'raise' || this.settings.mode === 'lower'),
+      !this.settings.sheer &&
+        this.settings.corners &&
+        (this.settings.mode === 'raise' || this.settings.mode === 'lower'),
     );
   }
 
@@ -280,7 +282,10 @@ export class LandController {
       width: selection.width,
       height: selection.height,
     };
-    if (mode === 'raise' || mode === 'lower') edit.corners = selection.corners;
+    if (mode === 'raise' || mode === 'lower') {
+      edit.corners = selection.corners;
+      if (this.settings.sheer) edit.sheer = true;
+    }
     if (mode === 'paint') {
       edit.material = this.settings.material;
       edit.edge = this.settings.edge;
@@ -288,6 +293,7 @@ export class LandController {
     if (mode === 'flatten') {
       edit.anchorX = anchor.cursorX;
       edit.anchorY = anchor.cursorY;
+      if (this.settings.sheer) edit.sheer = true;
     }
     return edit;
   }
@@ -304,11 +310,13 @@ export class LandController {
     if (this.deps.paused()) this.flash(PAUSED_TEXT);
     const { x, y, width, height } = selection;
     const area = { x, y, width, height };
+    const sheer = this.settings.sheer ? { sheer: true } : {};
     if (mode === 'raise' || mode === 'lower')
       this.deps.sim.command({
         type: mode === 'raise' ? 'raiseLand' : 'lowerLand',
         ...area,
         corners: selection.corners,
+        ...sheer,
       });
     else if (mode === 'flatten')
       this.deps.sim.command({
@@ -316,6 +324,7 @@ export class LandController {
         ...area,
         anchorX: anchor.cursorX,
         anchorY: anchor.cursorY,
+        ...sheer,
       });
     else if (
       mode === 'paint' &&

@@ -2625,7 +2625,10 @@ export class WebGL2Renderer implements Renderer {
         trench ? 1 + ((trench.axis + rotation) & 1) : 0,
       );
     } else {
-      const depth = 2 * (rx + ry) - height;
+      // Ground chunks paint back-to-front with depth testing off, so order strictly by view
+      // diagonal (rx + ry) so raised mesas and front cliff rims always paint over tiles and
+      // vertical cliff faces behind them regardless of sheer height drops.
+      const depth = (rx + ry) * 4;
       const shade = terrainLightFactor(corners);
       const contours = this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0;
       this.append(
@@ -2651,7 +2654,7 @@ export class WebGL2Renderer implements Renderer {
           TILE_W,
           TILE_H,
           terrainFeatherSprite(blend, (edge + rotation) & 3),
-          depth + 0.125,
+          depth + 0.5,
           TERRAIN_FEATHER_MODE,
           corners,
           shade,
@@ -2690,8 +2693,8 @@ export class WebGL2Renderer implements Renderer {
           (face.end.x - face.start.x) * TILE_UNITS,
           (face.end.y - face.start.y) * TILE_UNITS,
           terrainTileCliffSprite(appearance, (direction + rotation) & 3),
-          // Cliff faces paint over the tile tops behind them in the ground cache.
-          2 * (rx + ry) - height - bottom + 0.25,
+          // Paint immediately after this tile's top and before any tile closer to the viewer.
+          (rx + ry) * 4 + 1,
           4,
           cliffCorners,
         );
@@ -2710,7 +2713,7 @@ export class WebGL2Renderer implements Renderer {
         44,
         24,
         pathSpriteName(surface === 6 ? 'queue' : 'tarmac', 0),
-        2 * (rx + ry) - height + 1,
+        (rx + ry) * 4 + 1.5,
       );
   }
 

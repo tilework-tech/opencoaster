@@ -308,17 +308,30 @@ export class TileMap {
     return vy * (this.width + 1) + vx;
   }
 
-  /** Height level of one of a tile's four corners. */
+  /** Height level of one of a tile's four corners (authoritative from per-tile heights and slope). */
   cornerHeight(x: number, y: number, corner: number): number {
-    const vx = x + (corner === 1 || corner === 2 ? 1 : 0);
-    const vy = y + (corner >= 2 ? 1 : 0);
-    return this.vertexHeights[this.vertexIndex(vx, vy)];
+    const i = y * this.width + x;
+    return this.heights[i] + ((this.slope[i] >> corner) & 1);
+  }
+
+  private tileCornerKey(tile: number): number {
+    const base = this.heights[tile];
+    const mask = this.slope[tile];
+    return (
+      ((base + (mask & 1)) |
+        ((base + ((mask >> 1) & 1)) << 8) |
+        ((base + ((mask >> 2) & 1)) << 16) |
+        ((base + ((mask >> 3) & 1)) << 24)) >>>
+      0
+    );
   }
 
   /** Sets every vertex to `level` and resets derived data; for fresh maps and tests. */
   fillFlat(level: number): void {
     this.vertexHeights.fill(level);
-    for (let i = 0; i < this.heights.length; i++) this.refreshTile(i);
+    this.heights.fill(level);
+    this.slope.fill(0);
+    for (let i = 0; i < this.heights.length; i++) this.refreshTileSurface(i);
   }
 
   /** Collect topology changes after the exhibit index has been initialized. */
@@ -326,16 +339,32 @@ export class TileMap {
     this.exhibitDirtyTiles = new Set<number>();
     this.exhibitTerrain = new Uint32Array(this.heights.length);
     for (let tile = 0; tile < this.heights.length; tile++) {
-      const o = ((tile / this.width) | 0) * (this.width + 1) + (tile % this.width);
-      const v = this.vertexHeights;
-      this.exhibitTerrain[tile] =
-        (v[o] | (v[o + 1] << 8) | (v[o + this.width + 2] << 16) | (v[o + this.width + 1] << 24)) >>>
-        0;
+      this.exhibitTerrain[tile] = this.tileCornerKey(tile);
     }
     return this.exhibitDirtyTiles;
   }
 
-  /** Recomputes `heights`, `slope` and `surface` of a tile from its corners and elements. */
+  /** Updates derived surface and exhibit topology without overwriting per-tile heights or slope. */
+  refreshTileSurface(i: number): void {
+    if (this.exhibitTerrain) {
+      const corners = this.tileCornerKey(i);
+      if (this.exhibitTerrain[i] !== corners) {
+        this.exhibitTerrain[i] = corners;
+        this.exhibitDirtyTiles?.add(i);
+      }
+    }
+    this.surface[i] = this.deriveSurface(i);
+    this.revision++;
+  }
+
+  /** Directly sets a tile's per-tile base height and corner slope mask (supporting sheer cliffs). */
+  setTileElevation(i: number, base: number, slopeMask: number): void {
+    this.heights[i] = base;
+    this.slope[i] = slopeMask & 0b1111;
+    this.refreshTileSurface(i);
+  }
+
+  /** Recomputes `heights`, `slope` and `surface` of a tile from its shared vertices and elements. */
   refreshTile(i: number): void {
     const w1 = this.width + 1;
     const v = this.vertexHeights;
@@ -344,13 +373,6 @@ export class TileMap {
     const c1 = v[o + 1];
     const c2 = v[o + 1 + w1];
     const c3 = v[o + w1];
-    if (this.exhibitTerrain) {
-      const corners = (c0 | (c1 << 8) | (c2 << 16) | (c3 << 24)) >>> 0;
-      if (this.exhibitTerrain[i] !== corners) {
-        this.exhibitTerrain[i] = corners;
-        this.exhibitDirtyTiles?.add(i);
-      }
-    }
     let base = c0;
     if (c1 < base) base = c1;
     if (c2 < base) base = c2;
@@ -358,8 +380,7 @@ export class TileMap {
     this.heights[i] = base;
     this.slope[i] =
       (c0 > base ? 1 : 0) | (c1 > base ? 2 : 0) | (c2 > base ? 4 : 0) | (c3 > base ? 8 : 0);
-    this.surface[i] = this.deriveSurface(i);
-    this.revision++;
+    this.refreshTileSurface(i);
   }
 
   private deriveSurface(i: number): number {
@@ -422,7 +443,7 @@ export class TileMap {
     else this.elNext[prev] = e;
     meta[META_COUNT]++;
     this.elementTopologyChanged(i, type, data);
-    this.refreshTile(i);
+    this.refreshTileSurface(i);
     return e;
   }
 
@@ -442,7 +463,7 @@ export class TileMap {
     this.elNext[e] = this.meta[META_FREE];
     this.meta[META_FREE] = e;
     this.meta[META_COUNT]--;
-    this.refreshTile(i);
+    this.refreshTileSurface(i);
   }
 
   private elementTopologyChanged(tile: number, type: number, data: number): void {
@@ -679,11 +700,15 @@ export class TileMap {
     const py = yu < 0 ? 0 : yu > maxY ? maxY : yu;
     const fx = px & 255;
     const fy = py & 255;
-    const o = (py >> 8) * (this.width + 1) + (px >> 8);
-    const v = this.vertexHeights;
-    const w1 = this.width + 1;
-    const top = v[o] * (256 - fx) + v[o + 1] * fx;
-    const bottom = v[o + w1] * (256 - fx) + v[o + w1 + 1] * fx;
+    const tile = (py >> 8) * this.width + (px >> 8);
+    const base = this.heights[tile];
+    const mask = this.slope[tile];
+    const c0 = base + (mask & 1);
+    const c1 = base + ((mask >> 1) & 1);
+    const c2 = base + ((mask >> 2) & 1);
+    const c3 = base + ((mask >> 3) & 1);
+    const top = c0 * (256 - fx) + c1 * fx;
+    const bottom = c3 * (256 - fx) + c2 * fx;
     return ((top * (256 - fy) + bottom * fy) * Z_STEP) >> 16;
   }
 

@@ -101,7 +101,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     m.elData[e] &= PATH_KEPT_BITS;
   }
   for (const cells of scenery.values()) for (const [tile, e] of cells) m.removeElement(tile, e);
-  for (const tile of tiles) m.refreshTile(tile);
+  for (const tile of tiles) m.refreshTileSurface(tile);
   return plan;
 }
 
@@ -252,7 +252,7 @@ function moveWater(w: World, selected: Int32Array, lower: boolean, commit: boole
   if (!commit) return plan;
   for (const t of changed) {
     m.waterLevel[t] = target > m.heights[t] ? target : 0;
-    m.refreshTile(t);
+    m.refreshTileSurface(t);
   }
   return plan;
 }
@@ -298,7 +298,7 @@ export function flattenWaterBodies(m: TileMap): void {
     }
     for (const t of body) {
       m.waterLevel[t] = surface > m.heights[t] ? surface : 0;
-      m.refreshTile(t);
+      m.refreshTileSurface(t);
     }
   }
 }

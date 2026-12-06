@@ -372,15 +372,8 @@ describe('render snapshot', () => {
 
   it('publishes each flat ride orientation and the level its floor sits at', () => {
     const world = flatWorld(24);
-    const raised = world.map.vertexIndex(9, 6);
-    world.map.vertexHeights[raised] = world.map.vertexHeights[raised] + 2;
-    for (const [x, y] of [
-      [8, 5],
-      [9, 5],
-      [8, 6],
-      [9, 6],
-    ])
-      world.map.refreshTile(world.map.index(x, y));
+    const raised = world.map.index(8, 6);
+    world.map.setTileElevation(raised, world.map.heights[raised] + 2, 0);
     createRide(world, RideType.SwingingShip, 8, 6, 3);
     const snapshot = createSnapshot({ guests: 1, staff: 0, vehicles: 0, litter: 0 });
 
@@ -390,14 +383,7 @@ describe('render snapshot', () => {
     expect(snapshot.rideInfo[RideInfo.BaseLevel]).toBe(6);
 
     // Lowering terrain beneath the placed ride preserves its stored BaseLevel for scaffolding.
-    world.map.vertexHeights[raised] = 2;
-    for (const [x, y] of [
-      [8, 5],
-      [9, 5],
-      [8, 6],
-      [9, 6],
-    ])
-      world.map.refreshTile(world.map.index(x, y));
+    world.map.setTileElevation(raised, 2, 0);
     writeSnapshot(world, snapshot);
     expect(snapshot.rideInfo[RideInfo.BaseLevel]).toBe(6);
   });

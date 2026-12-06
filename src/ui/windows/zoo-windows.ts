@@ -303,9 +303,12 @@ export function openZooTools(
   for (const [label, hint] of [
     [
       'Enclose',
-      'Close a loop with barriers. Big cats & bears need climb-proof Glass, Concrete, or Electric barriers — including their Keeper Gate!',
+      'Two ways to contain strong animals (big cats & bears): (1) flat ground with climb-proof Glass, Concrete, or Electric barriers (including the Keeper Gate), or (2) a sunken pit using Land → Sheer cliffs lowered 2+ levels (unbreakable, zero-wear, and guests view down from the rim).',
     ],
-    ['Add a gate', 'Face a closed keeper gate onto a regular footpath.'],
+    [
+      'Add a gate',
+      'Face a closed keeper gate onto a regular footpath (for a sunken pit, run a sloped footpath down to a floor-level Keeper Gate and optionally add a Decorative rail along the top rim).',
+    ],
     ['Buy an animal', 'Choose a species and its exhibit.'],
     ['Care for it', 'Match its biome, add a feeder and enrichment, and assign a Zookeeper.'],
     [
@@ -387,7 +390,7 @@ export function openZooTools(
         ? `${name} · Guests only · ${formatMoney(cost)}`
         : `${name} · Strength ${strength} · H${height} · ${climb} · ${view} · ${formatMoney(cost)}`,
       details: guestOnly
-        ? barrierHeldTiers(def)
+        ? `${barrierHeldTiers(def)} Pair with a 2+ level sheer-cliff sunken pit so guests can safely view down into the exhibit.`
         : `Strength ${strength} · Height ${height} · ${climb} · ${view}. ${barrierHeldTiers(def)}${solidHint} Barriers lose strength as they wear.`,
     };
   });
@@ -491,7 +494,7 @@ export function openZooTools(
         data
           ? data.exhibits.length
             ? ''
-            : 'An exhibit appears here when the barrier loop is closed.'
+            : 'Close an enclosure with barriers or lower a 2+ level sheer-cliff pit (Land → Sheer cliffs) to create an exhibit.'
           : 'Exhibit data unavailable.',
       );
       exhibitNote.hidden = !!data?.exhibits.length;
@@ -657,7 +660,12 @@ export function openBuyAnimal(
   const details = element('details', 'species-details');
   const requirements = element('div');
   details.append(element('summary', undefined, 'Habitat and care requirements'), requirements);
-  card.append(name, facts, details);
+  const containmentTip = element(
+    'p',
+    'ui-help',
+    'Tip for strong animals (e.g. Lions): enclose with Glass, Concrete, or Electric barriers (including the Keeper Gate), OR dig a 2+ level sunken pit with Land → Sheer cliffs (unbreakable, zero-wear — guests view down from the rim; add a Decorative rail and run a sloped footpath down to a Keeper Gate).',
+  );
+  card.append(name, facts, details, containmentTip);
   pane.append(card);
   const exhibit = picker(pane, 'Exhibit');
   const barrierCallout = element('p', 'purchase-note');
@@ -721,6 +729,13 @@ export function openBuyAnimal(
           `✓ Escape-proof: ${targetExhibit.name} barriers (${formatBarrierSpecs(wb, wb.condition < FULL_BARRIER_CONDITION)}) can hold ${selected.name}.`,
         );
       }
+    } else if (selected && targetExhibit?.perimeter === 'sheer-cliffs') {
+      barrierCallout.hidden = false;
+      barrierCallout.className = 'purchase-note purchase-ok';
+      setText(
+        barrierCallout,
+        `✓ Escape-proof: ${targetExhibit.name} sheer cliffs (2+ levels, zero wear) can hold ${selected.name}.`,
+      );
     } else {
       barrierCallout.hidden = true;
     }
@@ -732,7 +747,7 @@ export function openBuyAnimal(
           : unavailable
             ? destinations.length
               ? 'Choose a closed exhibit from the list.'
-              : 'Close a loop with barriers and leave dry ground inside to create an exhibit.'
+              : 'Close an enclosure with barriers or dig a 2+ level sheer-cliff pit (Land → Sheer cliffs) with a Keeper Gate to create an exhibit.'
             : !affordable
               ? 'Insufficient park funds.'
               : warning || 'The animal will be placed inside the selected exhibit.'),
@@ -988,17 +1003,34 @@ export function openExhibit(
       const residentsCount = snapshot ? animalChoices(snapshot, exhibitId).length : 0;
       const linkedEscapee = Object.values(data?.escapeExhibits ?? {}).includes(exhibitId);
       deleteExhibitBtn.hidden = !current || !current.open || residentsCount > 0 || linkedEscapee;
+      const perimeterLabel =
+        current && !current.open
+          ? current.perimeter === 'sheer-cliffs'
+            ? 'Sheer cliffs (escape-proof!)'
+            : current.perimeter === 'sheer-cliffs-with-gate'
+              ? current.barrierRisks?.length
+                ? 'Sheer cliffs + weak Keeper Gate'
+                : 'Sheer cliffs + Keeper Gate (escape-proof!)'
+              : current.perimeter === 'mixed-cliffs'
+                ? current.barrierRisks?.length
+                  ? 'Sheer cliffs + weak barrier'
+                  : 'Sheer cliffs + barriers (escape-proof!)'
+                : undefined
+          : undefined;
       renderRequirements(
         summary,
         current
           ? [
               { label: 'Area', target: `${current.area} tiles` },
+              ...(perimeterLabel ? [{ label: 'Perimeter', target: perimeterLabel }] : []),
               ...(current.open ? [{ label: 'Status', target: 'Open enclosure' }] : []),
               {
                 label: 'Weakest barrier',
                 target: current.weakestBarrier
                   ? formatBarrierSpecs(current.weakestBarrier)
-                  : 'None',
+                  : current.perimeter === 'sheer-cliffs'
+                    ? 'None (sheer cliffs)'
+                    : 'None',
               },
               {
                 label: 'Suitability',

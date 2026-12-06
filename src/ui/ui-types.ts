@@ -63,6 +63,8 @@ export interface LandSettings {
   mode: LandMode;
   /** Whether a size-1 pick near a corner or edge selects only that corner or edge. */
   corners: boolean;
+  /** When true, raise/lower/flatten cuts sheer vertical cliff walls without sloping neighbours. */
+  sheer?: boolean;
   material?: number;
   edge?: number;
 }
