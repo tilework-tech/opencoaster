@@ -159,26 +159,26 @@ import {
   waterShoreViewEdges,
 } from './terrain-geometry';
 
-/** Colour of terrain under water, seen as the bank above the lowered water surface. */
-const LAKE_BED_COLOR = '#d6c184';
+/** Colour of terrain under water, seen as the damp bank above the lowered water surface. */
+const LAKE_BED_COLOR = '#b6a176';
 
 /**
- * Applies the same hue-shifted warm-sun / cool-shadow terrain and cliff lighting as WebGL2
- * onto the currently traced path: warm golden sunlight lift above 1, cool sky-lit multiply below 1.
+ * Applies the same gentle warm-sun / cool-shadow terrain and cliff lighting as WebGL2
+ * onto the currently traced path: soft golden sunlight lift above 1, cool forest-shadow multiply below 1.
  */
 function applyTerrainShade(ctx: CanvasRenderingContext2D, shade: number): void {
   if (shade > 1.001) {
     const lift = shade - 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = `rgba(255, 240, 152, ${Math.min(0.36, lift * 0.44)})`;
+    ctx.fillStyle = `rgba(236, 210, 110, ${Math.min(0.16, lift * 0.4)})`;
     ctx.fill();
     ctx.restore();
   } else if (shade < 0.999) {
     const dim = 1 - shade;
-    const r = Math.max(0, Math.round(255 * (1 - dim * 1.24)));
-    const g = Math.max(0, Math.round(255 * (1 - dim * 0.86)));
-    const b = Math.max(0, Math.round(255 * (1 - dim * 0.52)));
+    const r = Math.max(0, Math.round(255 * (1 - dim * 1.12)));
+    const g = Math.max(0, Math.round(255 * (1 - dim * 0.84)));
+    const b = Math.max(0, Math.round(255 * (1 - dim * 0.62)));
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
@@ -1085,6 +1085,46 @@ export class Canvas2DRenderer implements Renderer {
         this.drawCliffFaces(ctx, map, cam, x, y, i, mask, appearance);
         const aquariumGeo = aquariumMapGeometry(map);
         const isAquariumWater = aquariumGeo.hasTanks && aquariumGeo.tankTiles[i] === 1;
+        if (!hideTerrain && isAquariumWater && waterLevel > tileHeight) {
+          // Luminous tropical turquoise underwater light absorption + caustic shimmer on submerged tank seabed
+          const aqPalette = aquariumWaterPalette(tileAquariumClarity(snapshot, i));
+          const br = (aqPalette.seabedRgb >> 16) & 255;
+          const bg = (aqPalette.seabedRgb >> 8) & 255;
+          const bb = aqPalette.seabedRgb & 255;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - liftTop - SEAM);
+          ctx.lineTo(sx + TILE_W / 2 + SEAM * 2, sy + TILE_H / 2 - liftRight);
+          ctx.lineTo(sx, sy + TILE_H - liftBottom + SEAM);
+          ctx.lineTo(sx - TILE_W / 2 - SEAM * 2, sy + TILE_H / 2 - liftLeft);
+          ctx.closePath();
+          ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${aqPalette.seabedAlpha})`;
+          ctx.fill();
+          if (aqPalette.causticAlpha > 0.02) {
+            ctx.clip();
+            const cr = (aqPalette.causticRgb >> 16) & 255;
+            const cg = (aqPalette.causticRgb >> 8) & 255;
+            const cb = aqPalette.causticRgb & 255;
+            const tAnim = (this.reducedMotion?.matches ? 0 : this.tick) * 0.06;
+            // Soft organic radial underwater caustic light dapples (smooth, zero boxy tile lines)
+            const ox = Math.sin(tAnim + x * 1.3 + y * 0.9) * 5;
+            const oy = Math.cos(tAnim * 0.8 + x * 0.7 - y * 1.4) * 2.5;
+            const grad = ctx.createRadialGradient(
+              sx + ox,
+              sy + TILE_H * 0.5 - lift + oy,
+              2,
+              sx + ox,
+              sy + TILE_H * 0.5 - lift + oy,
+              TILE_W * 0.46,
+            );
+            grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${aqPalette.causticAlpha * 1.45})`);
+            grad.addColorStop(0.5, `rgba(${cr}, ${cg}, ${cb}, ${aqPalette.causticAlpha * 0.52})`);
+            grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+            ctx.fillStyle = grad;
+            ctx.fillRect(sx - TILE_W / 2, sy - lift, TILE_W, TILE_H);
+          }
+          ctx.restore();
+        }
         if (waterLevel > 0 && !isAquariumWater && !isBaseAboveCutAway(waterLevel, cutHeight)) {
           const waterLift = waterLevel * Z_PIXELS - WATER_BANK.surfaceInset / (Z_STEP / Z_PIXELS);
           const waterHeight = waterLevel - WATER_BANK.surfaceInset / 64;
@@ -1115,10 +1155,27 @@ export class Canvas2DRenderer implements Renderer {
                 ctx.closePath();
               }
             };
+            const maxTileCornerH =
+              mask === 0 ? tileHeight : mask === 15 ? tileHeight + 2 : tileHeight + 1;
+            const fullWaterTile = maxTileCornerH <= waterHeight;
             ctx.beginPath();
-            traceWater(clipped);
+            if (fullWaterTile) {
+              // Overlap fully submerged water tiles by SEAM px (matching terrain tiles) so zero hairline grid seams appear
+              ctx.moveTo(sx, sy - waterLift - SEAM);
+              ctx.lineTo(sx + TILE_W / 2 + SEAM * 2, sy + TILE_H / 2 - waterLift);
+              ctx.lineTo(sx, sy + TILE_H - waterLift + SEAM);
+              ctx.lineTo(sx - TILE_W / 2 - SEAM * 2, sy + TILE_H / 2 - waterLift);
+              ctx.closePath();
+            } else {
+              traceWater(clipped);
+            }
             ctx.clip();
-            ctx.globalAlpha = 0.85;
+            // Fill solid sunlit lake-blue base on fully submerged tiles so adjacent water tiles never show subpixel seams
+            if (fullWaterTile) {
+              ctx.fillStyle = '#2c71a4';
+              ctx.fillRect(sx - TILE_W / 2 - 2, sy - waterLift - 2, TILE_W + 4, TILE_H + 4);
+            }
+            ctx.globalAlpha = fullWaterTile ? 1 : 0.92;
             const drawn = this.atlas
               ? drawTileTexture(
                   ctx,
@@ -1126,13 +1183,13 @@ export class Canvas2DRenderer implements Renderer {
                   'water/surface',
                   waterFrameIndex(this.reducedMotion?.matches ? 0 : this.tick),
                   sx,
-                  sy - waterLift,
-                  TILE_W,
-                  TILE_H,
+                  sy - waterLift - (fullWaterTile ? SEAM : 0),
+                  TILE_W + (fullWaterTile ? SEAM * 4 : 0),
+                  TILE_H + (fullWaterTile ? SEAM * 2 : 0),
                 )
               : false;
             if (!drawn) {
-              ctx.fillStyle = 'rgba(27, 156, 201, 0.85)';
+              ctx.fillStyle = 'rgba(46, 114, 166, 0.9)';
               ctx.beginPath();
               ctx.moveTo(sx, sy - waterLift);
               ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - waterLift);
@@ -1162,12 +1219,12 @@ export class Canvas2DRenderer implements Renderer {
                 ),
               );
               if (shallowFrac > 0) {
-                ctx.fillStyle = `rgba(66, 220, 224, ${shallowFrac * 0.3})`;
-                ctx.fillRect(sx - TILE_W / 2, sy - waterLift, TILE_W, TILE_H);
+                ctx.fillStyle = `rgba(66, 158, 204, ${shallowFrac * 0.28})`;
+                ctx.fillRect(sx - TILE_W / 2 - 2, sy - waterLift - 2, TILE_W + 4, TILE_H + 4);
               }
               if (deepFrac > 0) {
-                ctx.fillStyle = `rgba(10, 69, 140, ${deepFrac * 0.46})`;
-                ctx.fillRect(sx - TILE_W / 2, sy - waterLift, TILE_W, TILE_H);
+                ctx.fillStyle = `rgba(20, 66, 122, ${deepFrac * 0.34})`;
+                ctx.fillRect(sx - TILE_W / 2 - 2, sy - waterLift - 2, TILE_W + 4, TILE_H + 4);
               }
             } else {
               const belowDepth = (depth: number) =>
@@ -1176,29 +1233,29 @@ export class Canvas2DRenderer implements Renderer {
                   waterHeight - depth / Z_STEP,
                   cam.rotation,
                 );
-              // Sunlit turquoise shallows band near sloping shores
+              // Gentle cerulean shallows band near sloping wet banks
               ctx.beginPath();
               traceWater(clipped);
               traceWater(belowDepth(WATER_BANK.shallowDepth));
-              ctx.fillStyle = 'rgba(66, 220, 224, 0.28)';
+              ctx.fillStyle = 'rgba(62, 142, 184, 0.20)';
               ctx.fill('evenodd');
-              // Deep sapphire water gradient
+              // Rich deep sunlit lake-blue gradient
               ctx.beginPath();
               traceWater(belowDepth(WATER_BANK.shallowDepth));
-              ctx.fillStyle = 'rgba(10, 69, 140, 0.16)';
+              ctx.fillStyle = 'rgba(22, 68, 122, 0.12)';
               ctx.fill();
               ctx.beginPath();
               traceWater(belowDepth(WATER_BANK.deepDepth));
-              ctx.fillStyle = 'rgba(10, 69, 140, 0.36)';
+              ctx.fillStyle = 'rgba(22, 68, 122, 0.28)';
               ctx.fill();
-              // Crisp sunlit shoreline foam ribbon along sloped banks
+              // Soft natural wet-bank shoreline ribbon along sloped banks
               ctx.beginPath();
               traceWater(clipped);
               traceWater(belowDepth(WATER_BANK.foamDepth));
-              ctx.fillStyle = 'rgba(232, 252, 255, 0.76)';
+              ctx.fillStyle = 'rgba(194, 226, 242, 0.32)';
               ctx.fill('evenodd');
             }
-            // Crisp lapping waterline foam where water meets dry banks or sheer cliffs
+            // Soft natural wet-bank shoreline edging where water meets dry banks or cliffs
             const shoreEdges = waterShoreViewEdges(map, x, y, waterLevel, cam.rotation);
             if (shoreEdges !== 0) {
               const waterVerts = [
@@ -1207,8 +1264,8 @@ export class Canvas2DRenderer implements Renderer {
                 [sx, sy + TILE_H - waterLift],
                 [sx - TILE_W / 2, sy + TILE_H / 2 - waterLift],
               ] as const;
-              ctx.strokeStyle = 'rgba(232, 252, 255, 0.76)';
-              ctx.lineWidth = 3.2;
+              ctx.strokeStyle = 'rgba(194, 226, 242, 0.34)';
+              ctx.lineWidth = 2.0;
               ctx.lineCap = 'round';
               ctx.beginPath();
               for (let edge = 0; edge < 4; edge++) {

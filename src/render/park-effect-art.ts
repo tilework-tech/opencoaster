@@ -574,39 +574,27 @@ function soaringBird(ctx: CanvasRenderingContext2D, at: number): void {
 }
 
 function waterGlint(ctx: CanvasRenderingContext2D, at: number): void {
-  const spots: readonly [number, number, number, number][] = [
-    [18, 28, 0.0, 1.0],
-    [44, 22, 0.37, 0.85],
-    [32, 42, 0.68, 0.92],
+  // Subtle sunlit horizontal ripple sheen (no bright white confetti stars)
+  const streaks: readonly [number, number, number, number][] = [
+    [22, 26, 0.0, 1.0],
+    [42, 34, 0.42, 0.85],
+    [30, 42, 0.72, 0.9],
   ];
-  for (const [gx, gy, phase, scale] of spots) {
+  for (const [gx, gy, phase, scale] of streaks) {
     const t = (at + phase) % 1;
     const pulse = Math.sin(t * Math.PI);
     const intensity = pulse * pulse;
-    if (intensity < 0.05) continue;
-    const rx = (5.5 + 4.5 * intensity) * scale;
-    const ry = (2.4 + 2.2 * intensity) * scale;
-
-    // Soft aqua-gold sunlit halo
+    if (intensity < 0.08) continue;
+    const rx = (8 + 6 * intensity) * scale;
+    const ry = (1.3 + 0.7 * intensity) * scale;
     ctx.save();
-    ctx.globalAlpha = intensity * 0.42;
-    ctx.fillStyle = '#d4fbff';
-    ellipse(ctx, gx, gy, rx * 0.9, ry * 1.1);
+    ctx.globalAlpha = intensity * 0.45;
+    ctx.fillStyle = '#9fd8f2';
+    ellipse(ctx, gx + t * 4 - 2, gy, rx, ry);
     ctx.fill();
-
-    // Crisp 4-point warm cream-white diamond star
-    ctx.globalAlpha = intensity * 0.96;
-    ctx.fillStyle = '#fffef0';
-    ctx.beginPath();
-    ctx.moveTo(gx - rx, gy);
-    ctx.lineTo(gx - rx * 0.2, gy - ry * 0.24);
-    ctx.lineTo(gx, gy - ry * 1.55);
-    ctx.lineTo(gx + rx * 0.2, gy - ry * 0.24);
-    ctx.lineTo(gx + rx, gy);
-    ctx.lineTo(gx + rx * 0.2, gy + ry * 0.24);
-    ctx.lineTo(gx, gy + ry * 1.55);
-    ctx.lineTo(gx - rx * 0.2, gy + ry * 0.24);
-    ctx.closePath();
+    ctx.globalAlpha = intensity * 0.55;
+    ctx.fillStyle = '#d8f1fc';
+    ellipse(ctx, gx + t * 4 - 2, gy, rx * 0.55, ry * 0.6);
     ctx.fill();
     ctx.restore();
   }

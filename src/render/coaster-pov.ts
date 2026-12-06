@@ -295,11 +295,10 @@ void main() {
 
   // Crisp procedural surface micro-detail by material
   if (vMat < 0.5) {
-    // Terrain: subtle mowed lawn stripe variation + sunlit grass/earth micro-grain
-    float mow = (mod(floor(vWorldPos.x), 2.0) < 0.5) ? 0.032 : -0.028;
-    float grain = sin(vWorldPos.x * 11.0) * cos(vWorldPos.z * 11.0) * 0.032 +
-                  (hash21(floor(vWorldPos.xz * 7.0)) - 0.5) * 0.05;
-    albedo *= (1.0 + grain + mow);
+    // Terrain: fine organic meadow/earth micro-grain without loud mowing stripes
+    float grain = sin(vWorldPos.x * 11.0) * cos(vWorldPos.z * 11.0) * 0.022 +
+                  (hash21(floor(vWorldPos.xz * 7.0)) - 0.5) * 0.04;
+    albedo *= (1.0 + grain);
   } else if (vMat < 1.5) {
     // Cliff walls: crisp horizontal terracotta/rock geological strata & crevice shadows
     float layer = vWorldPos.y * 14.0 + sin(vWorldPos.x * 2.5 + vWorldPos.z * 2.5) * 0.6;
@@ -308,11 +307,11 @@ void main() {
     float strata = sin(layer * 6.28318) * 0.06 + ledge;
     albedo *= (1.0 + strata);
   } else if (vMat < 2.5) {
-    // Footpaths: crisp paving stone grid & aggregate micro-grain
+    // Footpaths: calm fine-grained paving seams & aggregate micro-grain
     vec2 tileUv = fract(vWorldPos.xz * 4.0);
-    float seam = smoothstep(0.0, 0.07, tileUv.x) * smoothstep(0.0, 0.07, tileUv.y);
-    float agg = (hash21(floor(vWorldPos.xz * 18.0)) - 0.5) * 0.05;
-    albedo *= (mix(0.84, 1.05, seam) + agg);
+    float seam = smoothstep(0.0, 0.06, tileUv.x) * smoothstep(0.0, 0.06, tileUv.y);
+    float agg = (hash21(floor(vWorldPos.xz * 18.0)) - 0.5) * 0.035;
+    albedo *= (mix(0.92, 1.03, seam) + agg);
   } else if (vMat > 4.5 && vMat < 5.5) {
     // Timber wood grain
     float wood = sin((vWorldPos.x + vWorldPos.y * 2.5 + vWorldPos.z) * 26.0) * 0.05;
@@ -437,8 +436,8 @@ void main() {
 
   float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.0);
   float caustic = pow(max(0.0, 1.0 - abs(w1 * 0.5 + w2 * 0.5)), 4.0);
-  vec3 deepCol = mix(vec3(0.05, 0.44, 0.66), vec3(0.11, 0.14, 0.28), uGolden);
-  vec3 reflCol = mix(vec3(0.36, 0.86, 0.96), vec3(0.98, 0.58, 0.30), uGolden);
+  vec3 deepCol = mix(vec3(0.14, 0.37, 0.56), vec3(0.11, 0.14, 0.28), uGolden);
+  vec3 reflCol = mix(vec3(0.32, 0.62, 0.80), vec3(0.98, 0.58, 0.30), uGolden);
   vec3 color = mix(deepCol, reflCol, clamp(0.32 + fresnel * 0.64, 0.0, 0.95));
   color += mix(vec3(0.12, 0.28, 0.30), vec3(0.18, 0.12, 0.06), uGolden) * caustic * 0.55;
 

@@ -74,74 +74,74 @@ function surfaceMaterial(style: PathStyle, direction: number, sloped = false): M
               (coarse > 0.78 ? 0.6 : coarse < 0.22 ? -0.6 : 0),
           );
         case 'asphalt': {
-          // Crisp mineral aggregate tarmac with subtle stone-flagged expansion seams & curb gutter recess
-          const nearCurb = Math.abs(x) > 0.385 || Math.abs(y) > 0.385;
+          // Calm fine-grained mineral aggregate tarmac with restrained expansion seams & curb recess
+          const nearCurb = Math.abs(x) > 0.39 || Math.abs(y) > 0.39;
           const expansion =
-            Math.abs(Math.abs(x) - 0.485) < 0.015 || Math.abs(Math.abs(y) - 0.485) < 0.015;
-          const pebble = grain > 0.84 ? 1.5 : grain < 0.15 ? -1.4 : 0;
-          const mottle = (coarse - 0.5) * 1.4;
-          const gutter = nearCurb ? -1.0 : 0;
-          const seam = expansion ? -1.6 : 0;
-          return shade(base + 0.4 + pebble + mottle + gutter + seam + stairOffset);
+            Math.abs(Math.abs(x) - 0.485) < 0.014 || Math.abs(Math.abs(y) - 0.485) < 0.014;
+          const pebble = grain > 0.85 ? 0.9 : grain < 0.14 ? -0.85 : 0;
+          const mottle = (coarse - 0.5) * 0.95;
+          const gutter = nearCurb ? -0.65 : 0;
+          const seam = expansion ? -1.0 : 0;
+          return shade(base + 0.3 + pebble + mottle + gutter + seam + stairOffset);
         }
         case 'gravel': {
-          // Tactile compacted earth/sandstone gravel with scattered sun-lit pebbles & worn track center
+          // Calm compacted earth/sandstone gravel with subtle pebbles & worn track center
           const cluster = hash2(gx >> 1, gy >> 1, 17);
-          const wornCenter = Math.abs(across) < 0.2 ? 0.85 : -0.35;
-          const pebble = cluster > 0.74 ? 1.8 : cluster < 0.18 ? -1.5 : 0;
-          return shade(base + wornCenter + pebble + (grain - 0.5) * 3.6);
+          const wornCenter = Math.abs(across) < 0.2 ? 0.55 : -0.25;
+          const pebble = cluster > 0.76 ? 1.15 : cluster < 0.16 ? -0.95 : 0;
+          return shade(base + wornCenter + pebble + (grain - 0.5) * 2.2);
         }
         case 'paving': {
-          // Warm sunlit cobblestone / crazy-paving flagstones with deep dark mortar & crisp top-left bevels
+          // Calm, refined sunlit cobblestone / crazy-paving flagstones with soft warm grout (~52% lower contrast)
           const cell = voronoi(x, y, 4.5, 5);
-          if (cell.gap < 0.115) return shade(base - 4.4);
-          const stone = (hash2(cell.id, 1, 9) - 0.5) * 4.4;
-          const bevel = cell.gap < 0.3 ? (cell.light > 0 ? 2.1 : -1.8) : 0;
-          return shade(base + 0.5 + stone + bevel + (grain - 0.5) * 1.4 + stairOffset);
+          if (cell.gap < 0.09) return shade(base - 2.0);
+          const stone = (hash2(cell.id, 1, 9) - 0.5) * 1.65;
+          const bevel = cell.gap < 0.24 ? (cell.light > 0 ? 0.75 : -0.65) : 0;
+          return shade(base + 0.25 + stone + bevel + (grain - 0.5) * 0.7 + stairOffset);
         }
         case 'brick': {
-          // Bold, clearly-readable queue-line pattern: bright high-contrast edge guide stripes + chamfered queue pavers
-          const edgeStripe = Math.abs(Math.abs(across) - 0.34) < 0.036;
+          // Clean, readable queue-line pavers with restrained mortar so guests & rails pop cleanly
+          const edgeStripe = Math.abs(Math.abs(across) - 0.34) < 0.034;
           if (edgeStripe) return white[stairOffset < -1 ? 1 : 4]!;
           const course = (y + 0.5) * 6;
           const row = Math.floor(course);
           const brick = (x + 0.5) * 4 + (row & 1) * 0.5;
           const jointY = course - row;
           const jointX = brick - Math.floor(brick);
-          if (jointY < 0.14 || jointX < 0.1) return shade(base - 4.2);
-          const bevel = jointY < 0.28 || jointX > 0.86 ? 1.7 : jointY > 0.84 ? -1.2 : 0;
-          const checkerAccent = ((Math.floor(brick) + row) & 1) === 0 ? 0.8 : -0.6;
-          return shade(base + 0.6 + checkerAccent + bevel + (grain - 0.5) * 1.2 + stairOffset);
+          if (jointY < 0.12 || jointX < 0.085) return shade(base - 2.0);
+          const bevel = jointY < 0.26 || jointX > 0.87 ? 0.85 : jointY > 0.85 ? -0.6 : 0;
+          const checkerAccent = ((Math.floor(brick) + row) & 1) === 0 ? 0.45 : -0.35;
+          return shade(base + 0.45 + checkerAccent + bevel + (grain - 0.5) * 0.7 + stairOffset);
         }
         case 'brickwork': {
-          // Warm sunlit kiln-fired terracotta brickwork with crisp mortar & varied clay tones
+          // Refined warm terracotta brickwork with calm, low-contrast mortar & gentle clay variation
           const course = (y + 0.5) * 6;
           const row = Math.floor(course);
           const brick = (x + 0.5) * 4 + (row & 1) * 0.5;
           const jointY = course - row;
           const jointX = brick - Math.floor(brick);
-          if (jointY < 0.14 || jointX < 0.1) return shade(base - 4.5);
-          const bevel = jointY < 0.28 || jointX > 0.86 ? 1.8 : jointY > 0.84 ? -1.2 : 0;
-          const fired = (hash2(Math.floor(brick) % 4, row, 23) - 0.5) * 3.4;
-          return shade(base + 0.4 + fired + bevel + (grain - 0.5) * 1.6 + stairOffset);
+          if (jointY < 0.115 || jointX < 0.085) return shade(base - 2.15);
+          const bevel = jointY < 0.26 || jointX > 0.87 ? 0.85 : jointY > 0.85 ? -0.6 : 0;
+          const fired = (hash2(Math.floor(brick) % 4, row, 23) - 0.5) * 1.6;
+          return shade(base + 0.35 + fired + bevel + (grain - 0.5) * 0.85 + stairOffset);
         }
         case 'planks': {
-          // Sunlit cedar boardwalk planks with crisp bevelled gaps, wood grain & end bolts
+          // Refined sunlit cedar boardwalk planks with clean restrained seams & gentle wood grain
           const course = (y + 0.5) * 7;
           const board = Math.floor(course);
           const seam = course - board;
           const end = (x + 0.5 + (board % 3) / 3) % 1;
-          if (seam < 0.14 || end < 0.03) return shade(base - 4.4);
+          if (seam < 0.115 || end < 0.025) return shade(base - 2.25);
           const bolt =
-            ((end > 0.05 && end < 0.095) || (end > 0.92 && end < 0.965)) &&
-            (Math.abs(seam - 0.34) < 0.09 || Math.abs(seam - 0.72) < 0.09);
-          if (bolt) return shade(base - 3.2);
+            ((end > 0.05 && end < 0.09) || (end > 0.92 && end < 0.96)) &&
+            (Math.abs(seam - 0.34) < 0.08 || Math.abs(seam - 0.72) < 0.08);
+          if (bolt) return shade(base - 1.7);
           const fibre = hash2(Math.floor(x * 10), Math.floor(y * 116), 42);
-          const knot = hash2(board, Math.floor(x * 21), 59) > 0.94;
-          const edge = seam < 0.27 ? 1.4 : seam > 0.85 ? -1.2 : 0;
-          const boardTint = (hash2(board, 0, 8) - 0.5) * 2.2;
+          const knot = hash2(board, Math.floor(x * 21), 59) > 0.95;
+          const edge = seam < 0.25 ? 0.8 : seam > 0.86 ? -0.65 : 0;
+          const boardTint = (hash2(board, 0, 8) - 0.5) * 1.25;
           return shade(
-            base + 0.4 + edge + fibre * 2.0 - 1.0 + (knot ? -1.6 : 0) + boardTint + stairOffset,
+            base + 0.35 + edge + fibre * 1.2 - 0.6 + (knot ? -1.0 : 0) + boardTint + stairOffset,
           );
         }
       }

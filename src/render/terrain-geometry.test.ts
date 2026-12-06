@@ -302,11 +302,10 @@ describe('terrain edge face bases', () => {
     expect([0, 1, 2, 3].filter((d) => terrainEdgeFacesViewer(d, 2))).toEqual([2, 3]);
   });
 
-  it('alternates mowed grass stripes in world coordinates and keeps other biomes neutral', () => {
-    expect(terrainMowFactor('grass', 0, 5)).toBeGreaterThan(1);
-    expect(terrainMowFactor('grass', 1, 5)).toBeLessThan(1);
-    expect(terrainMowFactor('grass', 2, 5)).toBe(terrainMowFactor('grass', 0, 5));
-    expect(terrainMowFactor('meadow', 0, 0)).toBeGreaterThan(1);
+  it('keeps natural turf neutral without loud stadium mowing stripes across biomes', () => {
+    expect(terrainMowFactor('grass', 0, 5)).toBe(1);
+    expect(terrainMowFactor('grass', 1, 5)).toBe(1);
+    expect(terrainMowFactor('meadow', 0, 0)).toBe(1);
     expect(terrainMowFactor('sand', 0, 0)).toBe(1);
     expect(terrainMowFactor('rock', 3, 4)).toBe(1);
   });

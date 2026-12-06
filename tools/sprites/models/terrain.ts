@@ -32,112 +32,119 @@ function terrainSample(key: TerrainMaterialKey, x: number, y: number): TerrainDe
 
   switch (key) {
     case 'grass': {
-      // Lush sunlit emerald mowed turf: subtle micro-mow brush + crisp sunlit blades + cool emerald depth.
-      const mowMicro = Math.sin(u * Math.PI * 4) * 3.5;
-      const bladeField = periodicNoise(u + Math.sin(v * Math.PI * 2) * 0.02, v * 1.0, 32, 19);
-      const sunlitTip = bladeField > 0.67 ? 1 : 0;
-      const deepRoot = bladeField < 0.28 ? 1 : 0;
-      const clover = clumps > 0.14 && hash2(x >> 1, y >> 1, 7) > 0.62 ? 1 : 0;
-      const base = patches * 14 + clumps * 13 + fine * 10 + grit * 9 + mowMicro + dither;
-      const dr = base * 0.88 + sunlitTip * 16 + clover * 10 - deepRoot * 11;
-      const dg = base * 1.12 + sunlitTip * 22 + clover * 14 - deepRoot * 8;
-      const db = base * 0.62 + sunlitTip * 2 + clover * 4 + deepRoot * 3;
+      // Classic sunlit botanical meadow turf: crisp fine-grained grass blades, subtle clover & earth stipple (no stripes, no neon).
+      const bladeField = periodicNoise(u + Math.sin(v * Math.PI * 2) * 0.015, v, 32, 19);
+      const crispTuft = hash2(x, y, 61);
+      const sunlitTip = bladeField > 0.68 || crispTuft > 0.87 ? 1 : 0;
+      const deepRoot = bladeField < 0.28 || crispTuft < 0.14 ? 1 : 0;
+      const earthFleck = clumps < -0.16 && grit < -0.2 ? 1 : 0;
+      const clover = clumps > 0.14 && hash2(x >> 1, y >> 1, 7) > 0.66 ? 1 : 0;
+      const base = patches * 11 + clumps * 10 + fine * 9 + grit * 12 + dither * 0.9;
+      const dr = base * 0.96 + sunlitTip * 11 + clover * 5 + earthFleck * 12 - deepRoot * 10;
+      const dg = base * 1.02 + sunlitTip * 12 + clover * 7 - earthFleck * 4 - deepRoot * 9;
+      const db = base * 0.64 + sunlitTip * 2 + clover * 2 - earthFleck * 6 + deepRoot * 2;
       return [dr, dg, db];
     }
     case 'meadow': {
-      // Sunlit wildflower-kissed spring meadow with rich golden-chartreuse blades and dappled depth.
+      // Sunlit spring pasture with crisp organic grass grain & delicate understated wildflower flecks.
       const blade = periodicNoise(u, v, 28, 31);
-      const tip = blade > 0.63 ? 1 : 0;
-      const blossom = hash2(x >> 1, y >> 1, 91) > 0.968 ? 1 : 0;
-      const base = patches * 18 + clumps * 16 + fine * 11 + grit * 10 + dither;
+      const crispTuft = hash2(x, y, 79);
+      const tip = blade > 0.66 || crispTuft > 0.88 ? 1 : 0;
+      const root = blade < 0.27 || crispTuft < 0.13 ? 1 : 0;
+      const blossom = hash2(x >> 1, y >> 1, 91) > 0.976 ? 1 : 0;
+      const base = patches * 12 + clumps * 11 + fine * 9 + grit * 11 + dither * 0.85;
       return [
-        base * 1.05 + tip * 18 + blossom * 56,
-        base * 1.12 + tip * 20 + blossom * 48,
-        base * 0.55 + tip * 2 + blossom * 8,
+        base * 1.0 + tip * 11 - root * 9 + blossom * 36,
+        base * 1.04 + tip * 12 - root * 8 + blossom * 32,
+        base * 0.62 + tip * 2 + root * 1 + blossom * 10,
       ];
     }
     case 'savanna-grass': {
-      // Warm sunlit golden-ochre savanna tufts with sun-bleached dry grass tips and terracotta soil specks.
-      const stalk = periodicNoise(u * 1.0, v + Math.sin(u * Math.PI * 2) * 0.03, 24, 23);
-      const goldenTip = stalk > 0.66 ? 1 : 0;
-      const soil = clumps < -0.18 && grit < -0.15 ? 1 : 0;
-      const base = patches * 20 + clumps * 16 + fine * 12 + grit * 12 + dither;
+      // Warm grounded golden-ochre savanna tufts with sun-dried tips and terracotta earth flecks.
+      const stalk = periodicNoise(u, v + Math.sin(u * Math.PI * 2) * 0.02, 24, 23);
+      const goldenTip = stalk > 0.7 ? 1 : 0;
+      const soil = clumps < -0.18 && grit < -0.16 ? 1 : 0;
+      const base = patches * 12 + clumps * 10 + fine * 8 + grit * 8 + dither * 0.75;
       return [
-        base * 1.12 + goldenTip * 22 + soil * 6,
-        base * 0.98 + goldenTip * 17 - soil * 14,
-        base * 0.52 + goldenTip * 4 - soil * 12,
+        base * 1.08 + goldenTip * 12 + soil * 5,
+        base * 0.96 + goldenTip * 9 - soil * 9,
+        base * 0.58 + goldenTip * 3 - soil * 8,
       ];
     }
     case 'sand':
     case 'desert-sand': {
-      // Sun-baked diagonal wind-carved sand ripples with warm sunlit crests and fine quartz sparkle.
-      const freq = key === 'desert-sand' ? 6 : 8;
-      const wave = Math.sin(((u * 0.35 + v) * freq + patches * 0.45) * Math.PI * 2);
-      const crest = wave > 0.55 ? (wave - 0.55) * 28 : 0;
-      const trough = wave < -0.55 ? (-wave - 0.55) * 18 : 0;
-      const sparkle = grit > 0.47 ? 16 : 0;
-      const pebble = grit < -0.45 ? -14 : 0;
-      const base = patches * 14 + fine * 8 + grit * 10 + pebble + dither;
+      // Warm natural sunlit wind-rippled sand with fine quartz grain (grounded, never blinding).
+      const freq = key === 'desert-sand' ? 5 : 6;
+      const wave = Math.sin(((u * 0.35 + v) * freq + patches * 0.4) * Math.PI * 2);
+      const crest = wave > 0.5 ? (wave - 0.5) * 14 : 0;
+      const trough = wave < -0.5 ? (-wave - 0.5) * 12 : 0;
+      const sparkle = grit > 0.48 ? 8 : 0;
+      const pebble = grit < -0.45 ? -9 : 0;
+      const base = patches * 9 + fine * 6 + grit * 7 + pebble + dither * 0.7;
       return [
-        base + crest * 1.05 - trough * 0.72 + sparkle,
-        base * 0.94 + crest * 0.92 - trough * 0.95 + sparkle,
-        base * 0.72 + crest * 0.55 - trough * 0.85 + sparkle * 0.8,
+        base + crest * 1.02 - trough * 0.78 + sparkle,
+        base * 0.94 + crest * 0.9 - trough * 0.92 + sparkle,
+        base * 0.74 + crest * 0.58 - trough * 0.84 + sparkle * 0.75,
       ];
     }
     case 'rose-sand': {
-      // Warm sunlit Martian / red-rock terracotta sand with sculpted crimson-ochre wind ripples.
-      const wave = Math.sin(((u * 0.25 + v) * 7 + patches * 0.4) * Math.PI * 2);
-      const crest = wave > 0.45 ? (wave - 0.45) * 24 : 0;
-      const trough = wave < -0.45 ? (-wave - 0.45) * 22 : 0;
-      const ironPebble = grit < -0.43 ? -18 : grit > 0.46 ? 12 : 0;
-      const base = patches * 18 + clumps * 12 + grit * 12 + ironPebble + dither;
+      // Natural terracotta red-rock sand with soft ochre wind ripples.
+      const wave = Math.sin(((u * 0.25 + v) * 6 + patches * 0.35) * Math.PI * 2);
+      const crest = wave > 0.45 ? (wave - 0.45) * 14 : 0;
+      const trough = wave < -0.45 ? (-wave - 0.45) * 13 : 0;
+      const ironPebble = grit < -0.43 ? -12 : grit > 0.46 ? 8 : 0;
+      const base = patches * 11 + clumps * 8 + grit * 8 + ironPebble + dither * 0.7;
       return [
-        base * 1.12 + crest * 1.15 - trough * 0.78,
-        base * 0.82 + crest * 0.78 - trough * 1.02,
-        base * 0.65 + crest * 0.42 - trough * 0.82,
+        base * 1.08 + crest * 1.05 - trough * 0.8,
+        base * 0.84 + crest * 0.78 - trough * 0.98,
+        base * 0.68 + crest * 0.48 - trough * 0.82,
       ];
     }
     case 'dirt': {
-      // Rich sunlit terracotta-loam earth with scattered river pebbles and organic clods.
-      const pebble = periodicNoise(u, v, 24, 71) > 0.76 ? 14 : 0;
-      const crack = clumps < -0.22 ? -14 : 0;
-      const base = patches * 24 + clumps * 18 + grit * 15 + crack + dither;
-      return [base * 1.08 + pebble * 1.1, base * 0.94 + pebble * 0.95, base * 0.76 + pebble * 0.75];
+      // Rich earthy loam soil with subtle pebbles and organic clods.
+      const pebble = periodicNoise(u, v, 24, 71) > 0.78 ? 9 : 0;
+      const crack = clumps < -0.22 ? -9 : 0;
+      const base = patches * 14 + clumps * 11 + grit * 10 + crack + dither * 0.7;
+      return [
+        base * 1.06 + pebble * 1.05,
+        base * 0.94 + pebble * 0.92,
+        base * 0.78 + pebble * 0.75,
+      ];
     }
     case 'rainforest-floor': {
-      // Lush tropical mossy humus with vibrant emerald moss cushions and warm fallen leaves.
+      // Rich mossy tropical humus with subdued emerald moss cushions and fallen leaves.
       const moss = periodicNoise(u, v, 8, 61);
-      const mossPatch = moss > 0.56 ? (moss - 0.56) * 65 : 0;
-      const leaf = periodicNoise(u, v, 22, 73) > 0.74 ? 1 : 0;
-      const base = patches * 22 + clumps * 16 + grit * 14 + dither;
+      const mossPatch = moss > 0.58 ? (moss - 0.58) * 38 : 0;
+      const leaf = periodicNoise(u, v, 22, 73) > 0.78 ? 1 : 0;
+      const base = patches * 13 + clumps * 10 + grit * 9 + dither * 0.7;
       return [
-        base * 0.92 - mossPatch * 0.35 + leaf * 28,
-        base * 1.04 + mossPatch * 0.95 + leaf * 22,
-        base * 0.72 - mossPatch * 0.25 + leaf * 4,
+        base * 0.94 - mossPatch * 0.25 + leaf * 16,
+        base * 1.02 + mossPatch * 0.7 + leaf * 13,
+        base * 0.76 - mossPatch * 0.2 + leaf * 3,
       ];
     }
     case 'rock':
     case 'basalt': {
-      // Chiseled polygonal stone facets with crisp sunlit bevels and cool blue-slate crevices.
+      // Grounded weathered stone facets with restrained sunlit bevels and cool slate seams.
       const facet = voronoi(u - 0.5, v - 0.5, 6, 21);
-      const face = (hash2(facet.id, 1, 7) - 0.5) * 34;
-      const crevice = facet.gap < 0.095 ? 1 : 0;
-      const bevel = !crevice && facet.gap < 0.23 ? (facet.light > 0 ? 18 : -10) : 0;
-      const base = face + bevel + patches * 12 + clumps * 10 + grit * 14 + dither;
-      return [base * 0.96 - crevice * 30, base * 0.99 - crevice * 26, base * 1.08 - crevice * 18];
+      const face = (hash2(facet.id, 1, 7) - 0.5) * 20;
+      const crevice = facet.gap < 0.085 ? 1 : 0;
+      const bevel = !crevice && facet.gap < 0.21 ? (facet.light > 0 ? 10 : -6) : 0;
+      const base = face + bevel + patches * 8 + clumps * 7 + grit * 9 + dither * 0.7;
+      return [base * 0.97 - crevice * 18, base * 0.99 - crevice * 16, base * 1.05 - crevice * 12];
     }
     case 'frost':
     case 'tundra-snow': {
-      // Sunlit sparkling snow & glacier crust with crisp sky-blue shadow pockets and ice glints.
-      const drift = Math.sin((u * 3 + v * 5 + patches * 0.5) * Math.PI * 2) * 8;
-      const crust = clumps > 0.14 ? 12 : 0;
-      const glint = grit > 0.45 ? 24 : 0;
-      const hollow = patches < -0.1 ? (-patches - 0.1) * 48 : 0;
-      const base = patches * 18 + clumps * 14 + drift + grit * 6 + crust + dither;
+      // Natural sunlit snowpack with soft cool sky-shadow hollows and restrained ice grain.
+      const drift = Math.sin((u * 3 + v * 5 + patches * 0.45) * Math.PI * 2) * 5;
+      const crust = clumps > 0.16 ? 7 : 0;
+      const glint = grit > 0.47 ? 11 : 0;
+      const hollow = patches < -0.1 ? (-patches - 0.1) * 30 : 0;
+      const base = patches * 11 + clumps * 9 + drift + grit * 5 + crust + dither * 0.6;
       return [
-        base * 0.88 - hollow * 1.1 + glint,
+        base * 0.9 - hollow * 0.95 + glint,
         base * 0.96 - hollow * 0.45 + glint,
-        base * 1.08 + hollow * 0.55 + glint,
+        base * 1.06 + hollow * 0.4 + glint,
       ];
     }
     case 'wetland-mud': {
