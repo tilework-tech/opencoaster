@@ -26,6 +26,7 @@ import { pathAdditionGroundZ, pathAdditionPlacements } from './ground-anchor';
 import type { Rotation } from './projection';
 import type { MapData } from './renderer';
 import { rideHutFacingForFootprint, rideSpriteFrame, rideStationTiles } from './world-art';
+import { hasPathSupportAt } from './ride-scaffolding';
 
 import { beam, box, cylinder, material, PHYSICAL_Z, polygon, quad } from '../../tools/sprites/mesh';
 import type { Material, Mesh, Vec3 as ModelVec3 } from '../../tools/sprites/mesh';
@@ -210,6 +211,91 @@ class LitVertexAccumulator {
       dst[o + 9] = mat;
       o += LIT_VERTEX_STRIDE;
     }
+    this.len = o;
+  }
+
+  /** Appends an axis-aligned 3D box in POV world space (X, Y up, Z) for scaffolding and plinths. */
+  appendBox(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    r: number,
+    g: number,
+    b: number,
+    mat: number = PovMaterial.SteelTrack,
+  ): void {
+    const floatCount = 36 * LIT_VERTEX_STRIDE;
+    if (y1 <= y0 || !this.ensure(floatCount)) return;
+    const dst = this.buf;
+    let o = this.len;
+    const pushTri = (
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      cx: number,
+      cy: number,
+      cz: number,
+      nx: number,
+      ny: number,
+      nz: number,
+    ) => {
+      const verts = [
+        [ax, ay, az],
+        [bx, by, bz],
+        [cx, cy, cz],
+      ] as const;
+      for (const [vx, vy, vz] of verts) {
+        dst[o] = vx;
+        dst[o + 1] = vy;
+        dst[o + 2] = vz;
+        dst[o + 3] = nx;
+        dst[o + 4] = ny;
+        dst[o + 5] = nz;
+        dst[o + 6] = r;
+        dst[o + 7] = g;
+        dst[o + 8] = b;
+        dst[o + 9] = mat;
+        o += LIT_VERTEX_STRIDE;
+      }
+    };
+    const pushQuad = (
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      cx: number,
+      cy: number,
+      cz: number,
+      dx: number,
+      dy: number,
+      dz: number,
+      nx: number,
+      ny: number,
+      nz: number,
+    ) => {
+      pushTri(ax, ay, az, bx, by, bz, cx, cy, cz, nx, ny, nz);
+      pushTri(ax, ay, az, cx, cy, cz, dx, dy, dz, nx, ny, nz);
+    };
+    // +Y top
+    pushQuad(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, 0, 1, 0);
+    // -Y bottom
+    pushQuad(x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1, 0, -1, 0);
+    // +X
+    pushQuad(x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, 1, 0, 0);
+    // -X
+    pushQuad(x0, y0, z1, x0, y1, z1, x0, y1, z0, x0, y0, z0, -1, 0, 0);
+    // +Z
+    pushQuad(x1, y0, z1, x1, y1, z1, x0, y1, z1, x0, y0, z1, 0, 0, 1);
+    // -Z
+    pushQuad(x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, 0, 0, -1);
     this.len = o;
   }
 
@@ -1116,7 +1202,128 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
     const isService =
       def.category === 'stall' || def.category === 'shop' || def.category === 'facility';
 
+    const appendPovScaffolding = (
+      tiles: ReadonlyArray<readonly [number, number]>,
+      floorLevel: number,
+      masonry: boolean,
+    ): void => {
+      const floorY = floorLevel * LEVEL_TO_Y;
+      for (const [tx, ty] of tiles) {
+        if (tx < 0 || ty < 0 || tx >= mapW || ty >= mapH) continue;
+        const ground = map.heights[ty * mapW + tx]!;
+        if (floorLevel <= ground) continue;
+        const minY = ground * LEVEL_TO_Y;
+        if (masonry) {
+          acc.appendBox(
+            tx + 0.04,
+            minY,
+            ty + 0.04,
+            tx + 0.96,
+            floorY,
+            ty + 0.96,
+            0.48,
+            0.46,
+            0.39,
+            PovMaterial.Masonry,
+          );
+          continue;
+        }
+        // Underside steel deck platform
+        acc.appendBox(
+          tx + 0.03,
+          floorY - 0.08,
+          ty + 0.03,
+          tx + 0.97,
+          floorY - 0.005,
+          ty + 0.97,
+          0.36,
+          0.4,
+          0.44,
+          PovMaterial.SteelTrack,
+        );
+        // Four corner vertical steel piers down to terrain
+        for (const [ox, oz] of [
+          [0.09, 0.09],
+          [0.91, 0.09],
+          [0.91, 0.91],
+          [0.09, 0.91],
+        ] as const) {
+          const cx = tx + ox;
+          const cz = ty + oz;
+          const colY = terrainHeightAt3D(map, cx, cz);
+          if (colY < floorY - 0.02) {
+            acc.appendBox(
+              cx - 0.045,
+              colY,
+              cz - 0.045,
+              cx + 0.045,
+              floorY - 0.02,
+              cz + 0.045,
+              0.44,
+              0.49,
+              0.54,
+              PovMaterial.SteelTrack,
+            );
+          }
+        }
+        // Horizontal cross-beams every level down
+        for (let lvl = floorLevel - 1; lvl > ground; lvl--) {
+          const by = lvl * LEVEL_TO_Y;
+          acc.appendBox(
+            tx + 0.09,
+            by - 0.03,
+            ty + 0.06,
+            tx + 0.91,
+            by + 0.03,
+            ty + 0.12,
+            0.4,
+            0.45,
+            0.5,
+            PovMaterial.SteelTrack,
+          );
+          acc.appendBox(
+            tx + 0.09,
+            by - 0.03,
+            ty + 0.88,
+            tx + 0.91,
+            by + 0.03,
+            ty + 0.94,
+            0.4,
+            0.45,
+            0.5,
+            PovMaterial.SteelTrack,
+          );
+          acc.appendBox(
+            tx + 0.06,
+            by - 0.03,
+            ty + 0.09,
+            tx + 0.12,
+            by + 0.03,
+            ty + 0.91,
+            0.4,
+            0.45,
+            0.5,
+            PovMaterial.SteelTrack,
+          );
+          acc.appendBox(
+            tx + 0.88,
+            by - 0.03,
+            ty + 0.09,
+            tx + 0.94,
+            by + 0.03,
+            ty + 0.91,
+            0.4,
+            0.45,
+            0.5,
+            PovMaterial.SteelTrack,
+          );
+        }
+      }
+    };
+
     if (!def.usesTrack) {
+      const footprint = rideFootprintTiles(def, rx, ry, dir, mazeSize);
+      appendPovScaffolding(footprint, baseLevel, isService);
       if (isModularTowerRide(type)) {
         const [cx, cz] = footprintCenterWorld(type, rx, ry, dir, mazeSize);
         const baseY = baseLevel * LEVEL_TO_Y;
@@ -1198,8 +1405,15 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
             stationTiles,
           );
           const hutBaked = resolveStationHutBaked(type, 'entrance', style);
-          const groundY = terrainHeightAt3D(map, ex + 0.5, ey + 0.5);
-          acc.appendBaked(hutBaked, ex + 0.5, groundY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+          const entLevel = Math.max(
+            info[o + RideInfo.EntranceBaseLevel]!,
+            map.heights[ey * mapW + ex]!,
+          );
+          const hutY = entLevel * LEVEL_TO_Y;
+          if (!hasPathSupportAt(map, ex, ey, entLevel)) {
+            appendPovScaffolding([[ex, ey]], entLevel, false);
+          }
+          acc.appendBaked(hutBaked, ex + 0.5, hutY, ey + 0.5, ((facing + 3) & 3) as Rotation);
         }
       }
       if (flags & RideFlag.ExitPlaced) {
@@ -1219,8 +1433,15 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
             stationTiles,
           );
           const hutBaked = resolveStationHutBaked(type, 'exit', style);
-          const groundY = terrainHeightAt3D(map, ex + 0.5, ey + 0.5);
-          acc.appendBaked(hutBaked, ex + 0.5, groundY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+          const extLevel = Math.max(
+            info[o + RideInfo.ExitBaseLevel]!,
+            map.heights[ey * mapW + ex]!,
+          );
+          const hutY = extLevel * LEVEL_TO_Y;
+          if (!hasPathSupportAt(map, ex, ey, extLevel)) {
+            appendPovScaffolding([[ex, ey]], extLevel, false);
+          }
+          acc.appendBaked(hutBaked, ex + 0.5, hutY, ey + 0.5, ((facing + 3) & 3) as Rotation);
         }
       }
     }

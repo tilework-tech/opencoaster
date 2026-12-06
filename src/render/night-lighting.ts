@@ -262,7 +262,7 @@ export function collectParkLights(
       draw.add(
         (x + 0.5) * TILE_UNITS,
         (y + 0.5) * TILE_UNITS,
-        map.heights[y * map.width + x]! * Z_STEP,
+        Math.max(info[o + RideInfo.EntranceBaseLevel]!, map.heights[y * map.width + x]!) * Z_STEP,
         15,
       );
     }

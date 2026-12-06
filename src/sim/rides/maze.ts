@@ -213,6 +213,7 @@ function setOwnWallElement(
   edge: number,
   on: boolean,
   item: number,
+  baseLevel?: number,
 ): boolean {
   if (!map.inBounds(x, y)) return false;
   const tile = map.index(x, y);
@@ -229,7 +230,7 @@ function setOwnWallElement(
     markPathsChanged(map);
     return true;
   }
-  const base = map.heights[tile]! + (map.slope[tile] ? 1 : 0);
+  const base = baseLevel ?? map.heights[tile]! + (map.slope[tile] ? 1 : 0);
   const clear = Math.min(MAX_ELEMENT_BASE, base + (SCENERY_BY_ID[item]?.height ?? 2));
   if (map.addElement(tile, ElementType.SmallScenery, base, clear, edge, item) < 0) return false;
   markPathsChanged(map);
@@ -406,6 +407,7 @@ export function syncMazePerimeter(world: World, slot: number): boolean {
     (ride.entrancePlaced[slot] === 1 && ride.entranceX[slot] === x && ride.entranceY[slot] === y) ||
     (ride.exitPlaced[slot] === 1 && ride.exitX[slot] === x && ride.exitY[slot] === y);
 
+  const baseLevel = ride.baseLevel[slot]!;
   let ok = true;
   for (const [tile, rawMask] of layout.tiles) {
     const x = tile % map.width;
@@ -420,12 +422,12 @@ export function syncMazePerimeter(world: World, slot: number): boolean {
         const walled = !isGate(nx, ny);
         if (walled) mask |= 1 << edge;
         else mask &= ~(1 << edge);
-        if (!setOwnWallElement(map, x, y, edge, walled, item)) ok = false;
+        if (!setOwnWallElement(map, x, y, edge, walled, item, baseLevel)) ok = false;
       } else {
         const walled = (mask & (1 << edge)) !== 0;
         // Canonical interior side: edges 0 (+x) and 1 (+y) hold the rendered map wall element.
         if (edge === 0 || edge === 1) {
-          if (!setOwnWallElement(map, x, y, edge, walled, item)) ok = false;
+          if (!setOwnWallElement(map, x, y, edge, walled, item, baseLevel)) ok = false;
         } else {
           // Remove any redundant opposite-side element so shared walls draw once.
           if (clearOwnWallElement(map, x, y, edge)) markPathsChanged(map);
@@ -497,8 +499,7 @@ export function validateMazeTilePlacement(
   let hasAdjacent = layout.tiles.size === 0;
   let mazeHeight = map.heights[tile]!;
   if (layout.tiles.size > 0) {
-    const firstTile = layout.tiles.keys().next().value!;
-    mazeHeight = map.heights[firstTile]!;
+    mazeHeight = world.rides.cols.baseLevel[slot]!;
     if (map.heights[tile]! !== mazeHeight) return RideResult.TooSteep;
     for (let dir = 0; dir < 4; dir++) {
       const nx = x + DX[dir]!;

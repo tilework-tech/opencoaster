@@ -148,6 +148,12 @@ export const RIDE_SCHEMA = {
   lastBreakdownReason: Uint8Array,
   /** Laps per race for Go-Karts in Race Mode (1-10, default 2; introduced in save version 57). */
   raceLaps: Uint8Array,
+  /** Floor height level of the ride (flat rides, stalls, facilities, mazes) or station (introduced in save version 59). */
+  baseLevel: Uint8Array,
+  /** Floor height level of the placed ride entrance hut (introduced in save version 59). */
+  entranceBaseLevel: Uint8Array,
+  /** Floor height level of the placed ride exit hut (introduced in save version 59). */
+  exitBaseLevel: Uint8Array,
 } as const;
 
 /** Columns `RIDE_SCHEMA` gained in save version 37: the second price and per-item sales. */

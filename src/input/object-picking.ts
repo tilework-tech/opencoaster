@@ -234,9 +234,10 @@ export function buildObjectPickTargets(
           ? facilitySpriteKey(type, snapshot.rideInfo[offset + RideInfo.Dir]!, camera.rotation)
           : rideSpriteKey(type, camera.rotation);
         const tile = y * map.width + x;
-        const level = facility
-          ? stallFloorLevel(map.heights[tile], map.slope[tile])
-          : map.heights[tile];
+        const level = Math.max(
+          snapshot.rideInfo[offset + RideInfo.BaseLevel]!,
+          facility ? stallFloorLevel(map.heights[tile]!, map.slope[tile]!) : map.heights[tile]!,
+        );
         add(
           `${key}#${rideSpriteFrame(snapshot.rideInfo[offset + RideInfo.Phase]!, snapshot.tick, atlas.resolve(key)?.frames.length ?? 1, snapshot.rideInfo[offset + RideInfo.PhaseProgress]!)}`,
           x * TILE_UNITS + 128,
@@ -256,6 +257,8 @@ export function buildObjectPickTargets(
         if (!(flags & placed)) continue;
         const xField = part === 'entrance' ? RideInfo.EntranceX : RideInfo.ExitX;
         const yField = part === 'entrance' ? RideInfo.EntranceY : RideInfo.ExitY;
+        const levelField =
+          part === 'entrance' ? RideInfo.EntranceBaseLevel : RideInfo.ExitBaseLevel;
         const px = snapshot.rideInfo[offset + xField]!;
         const py = snapshot.rideInfo[offset + yField]!;
         if (px < 0 || py < 0 || px >= map.width || py >= map.height) continue;
@@ -279,16 +282,20 @@ export function buildObjectPickTargets(
           camera.rotation,
           snapshot.rideInfo[offset + RideInfo.StationStyle],
         );
+        const hutLevel = Math.max(
+          snapshot.rideInfo[offset + levelField]!,
+          map.heights[py * map.width + px]!,
+        );
         add(
           key,
           px * TILE_UNITS + 128,
           py * TILE_UNITS + 128,
-          groundZ(px, py),
+          hutLevel * Z_STEP,
           'ride',
           definition.name,
           px,
           py,
-          depth(px, py, map.heights[py * map.width + px]!, 2),
+          depth(px, py, hutLevel, 2),
           { rideId: id },
         );
       }

@@ -1,6 +1,8 @@
 import { stallFloorLevel } from '../sim/rides/stall-front';
+import { hasPathSupportAt, placedRideScaffolding } from './ride-scaffolding';
 import { placedSceneryFoundation, sceneryFoundation } from './scenery-foundation';
-import type { FoundationSource } from './scenery-foundation';
+import type { FoundationFace, FoundationSource } from './scenery-foundation';
+import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import {
   HABITAT_HEATMAP_ALPHA,
   HABITAT_HEATMAP_HIGH,
@@ -18,7 +20,7 @@ import {
   isRidingGuestRow,
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
-import { RideFlag, RideInfo, RIDE_INFO_STRIDE } from '../worker/snapshot';
+import { RideFlag, RideInfo, RIDE_INFO_STRIDE, snapshotMazeLayout } from '../worker/snapshot';
 import { hasPathAddition, PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
 import { renderedScenery } from './barrier-art';
@@ -2989,17 +2991,8 @@ export class WebGL2Renderer implements Renderer {
     }
   }
 
-  private appendFoundation(
-    map: MapData,
-    camera: Camera,
-    x: number,
-    y: number,
-    level: number,
-    source: FoundationSource,
-    depth: number,
-  ): void {
-    const geometry = this.ghostMode === 0 ? placedSceneryFoundation : sceneryFoundation;
-    for (const { kind, points, colour } of geometry(map, x, y, level, camera.rotation, source)) {
+  private appendFoundationFaces(faces: readonly FoundationFace[], depth: number): void {
+    for (const { kind, points, colour } of faces) {
       const [a, b, c, d] = points;
       const cap = kind === 'cap';
       this.append(
@@ -3017,6 +3010,19 @@ export class WebGL2Renderer implements Renderer {
         { colour },
       );
     }
+  }
+
+  private appendFoundation(
+    map: MapData,
+    camera: Camera,
+    x: number,
+    y: number,
+    level: number,
+    source: FoundationSource,
+    depth: number,
+  ): void {
+    const geometry = this.ghostMode === 0 ? placedSceneryFoundation : sceneryFoundation;
+    this.appendFoundationFaces(geometry(map, x, y, level, camera.rotation, source), depth);
   }
 
   /** Ride and scenery previews, sorted with the built piece each one stands in for. */
@@ -3322,12 +3328,15 @@ export class WebGL2Renderer implements Renderer {
         const index = y * map.width + x;
         const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
         const liftRise = (snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS) * Z_STEP;
-        const z =
+        const levelField =
+          part === 'entrance' ? RideInfo.EntranceBaseLevel : RideInfo.ExitBaseLevel;
+        const hutLevel =
           type === RideType.TerraceLift
-            ? snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
-              (part === 'exit' ? liftRise : 0) +
-              1
-            : map.heights[index] * Z_STEP + 1;
+            ? (snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
+                (part === 'exit' ? liftRise : 0)) /
+              Z_STEP
+            : Math.max(snapshot.rideInfo[o + levelField]!, map.heights[index]!);
+        const z = hutLevel * Z_STEP + 1;
         const centerX = x * TILE_UNITS + 128;
         const centerY = y * TILE_UNITS + 128;
         const depth = anchorKey(map, camera.rotation, centerX, centerY, z);
@@ -3344,6 +3353,19 @@ export class WebGL2Renderer implements Renderer {
           )
         ) {
           const rideId = snapshot.rideInfo[o + RideInfo.Id];
+          if (hutLevel > map.heights[index]! && !hasPathSupportAt(map, x, y, hutLevel)) {
+            this.appendFoundationFaces(
+              placedRideScaffolding(
+                map,
+                `hut:${x}:${y}`,
+                [[x, y]],
+                hutLevel,
+                camera.rotation,
+                type === RideType.Maze ? 'timber' : 'steel',
+              ),
+              depth - 0.5,
+            );
+          }
           const facing = rideHutFacingForFootprint(
             type,
             snapshot.rideInfo[o + RideInfo.RideX],
@@ -3665,6 +3687,83 @@ export class WebGL2Renderer implements Renderer {
     }
   }
 
+  private appendSlicedRideScaffolding(
+    snapshot: Snapshot,
+    map: MapData,
+    camera: Camera,
+    viewportWidth: number,
+    viewportHeight: number,
+  ): void {
+    const info = snapshot.rideInfo;
+    for (let i = 0; i < snapshot.rides.count; i++) {
+      const o = i * RIDE_INFO_STRIDE;
+      const type = info[o + RideInfo.Type] as RideType;
+      if (!isSlicedRide(type)) continue;
+      const definition = RIDE_CATALOG[type];
+      if (!definition) continue;
+      const base = info[o + RideInfo.BaseLevel]!;
+      if (base <= 0) continue;
+      const rideId = info[o + RideInfo.Id]!;
+      const rx = info[o + RideInfo.RideX]!;
+      const ry = info[o + RideInfo.RideY]!;
+      const dir = info[o + RideInfo.Dir]!;
+      const mazeSize = info[o + RideInfo.MazeSize]!;
+      let tiles: Array<[number, number]>;
+      if (type === RideType.Maze) {
+        const custom = snapshotMazeLayout(snapshot, rideId);
+        if (custom && custom.tiles.length >= 3) {
+          tiles = [];
+          for (let k = 0; k + 2 < custom.tiles.length; k += 3) {
+            tiles.push([custom.tiles[k]!, custom.tiles[k + 1]!]);
+          }
+        } else {
+          tiles = rideFootprintTiles(definition, rx, ry, dir, mazeSize);
+        }
+      } else {
+        tiles = rideFootprintTiles(definition, rx, ry, dir, mazeSize);
+      }
+      let anyElevated = false;
+      let anyVisible = false;
+      let maxDepth = -Infinity;
+      for (const [tx, ty] of tiles) {
+        if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
+        const ground = map.heights[ty * map.width + tx]!;
+        if (base <= ground) continue;
+        anyElevated = true;
+        const wx = tx * TILE_UNITS + 128;
+        const wy = ty * TILE_UNITS + 128;
+        const d = anchorKey(map, camera.rotation, wx, wy, base * Z_STEP);
+        if (d > maxDepth) maxDepth = d;
+        if (!anyVisible) {
+          project(wx, wy, ground * Z_STEP, map.width, map.height, camera.rotation, this.projected);
+          if (
+            inViewport(
+              this.projected[0],
+              this.projected[1],
+              camera,
+              viewportWidth,
+              viewportHeight,
+              TILE_W * 2,
+              TILE_H * 4 + (base - ground) * Z_PIXELS,
+            )
+          ) {
+            anyVisible = true;
+          }
+        }
+      }
+      if (!anyElevated || !anyVisible) continue;
+      const faces = placedRideScaffolding(
+        map,
+        `ride:${rideId}:${rx}:${ry}:${dir}:${tiles.length}`,
+        tiles,
+        base,
+        camera.rotation,
+        type === RideType.Maze ? 'timber' : 'steel',
+      );
+      if (faces.length > 0) this.appendFoundationFaces(faces, maxDepth - 0.5);
+    }
+  }
+
   private appendRides(
     snapshot: Snapshot,
     map: MapData,
@@ -3672,6 +3771,7 @@ export class WebGL2Renderer implements Renderer {
     viewportWidth: number,
     viewportHeight: number,
   ): void {
+    this.appendSlicedRideScaffolding(snapshot, map, camera, viewportWidth, viewportHeight);
     this.appendRideCells(snapshot, map, camera, viewportWidth, viewportHeight);
     for (let i = 0; i < snapshot.rides.count; i++) {
       const offset = i * RIDE_INFO_STRIDE;
@@ -3694,9 +3794,10 @@ export class WebGL2Renderer implements Renderer {
       const worldY = tileY * TILE_UNITS + TILE_UNITS / 2;
       const tile = tileY * map.width + tileX;
       const isFacility = ['shop', 'stall', 'facility'].includes(definition.category);
-      const level = isFacility
-        ? stallFloorLevel(map.heights[tile], map.slope[tile])
-        : map.heights[tile];
+      const level = Math.max(
+        snapshot.rideInfo[offset + RideInfo.BaseLevel]!,
+        isFacility ? stallFloorLevel(map.heights[tile]!, map.slope[tile]!) : map.heights[tile]!,
+      );
       const z = level * Z_STEP;
       const key = isFacility
         ? facilitySpriteKey(type, snapshot.rideInfo[offset + RideInfo.Dir], camera.rotation)
@@ -3725,7 +3826,20 @@ export class WebGL2Renderer implements Renderer {
         )
       )
         continue;
-      if (isFacility) this.appendFoundation(map, camera, tileX, tileY, level, { facing: 0 }, depth);
+      if (isFacility) {
+        this.appendFoundation(map, camera, tileX, tileY, level, { facing: 0 }, depth);
+      } else if (level > map.heights[tile]!) {
+        this.appendFoundationFaces(
+          placedRideScaffolding(
+            map,
+            `flat:${tileX}:${tileY}`,
+            [[tileX, tileY]],
+            level,
+            camera.rotation,
+          ),
+          depth - 0.5,
+        );
+      }
       this.spriteTint = isFacility
         ? 0
         : rideColourRgb(snapshot.rideInfo[offset + RideInfo.VehicleColour]);

@@ -3,8 +3,11 @@ import type { World } from '../core/world';
 import { exceedsHeightCap, landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { rideOccupiedTiles } from '../rides/ride-footprint';
+import { isMazeWallScenery } from '../rides/maze-store';
+import { defaultRideHeight, isModularTowerRide } from '../rides/observation-tower';
 import { RIDE_CATALOG } from '../rides/ride-types';
 import type { RideType } from '../rides/ride-types';
+import { liftLandingLevel } from '../rides/special-courses';
 import { PIECES_BY_ID } from '../track/catalog';
 import { rotateTile } from '../track/construction';
 import { ElementType, MAX_HEIGHT, OWNED, PathFlag, SLOPE_DIR_SHIFT } from './tile-map';
@@ -18,10 +21,10 @@ import {
   rampMask,
 } from './land';
 import type { TerrainEdit, VertexMover } from './land';
-import { recomputePathEdges, PATH_CLEARANCE } from './paths';
 import { isTreeScenery, SCENERY_BY_ID, sceneryTileSupportLevel } from './scenery';
 import type { SceneryItem } from './scenery';
 import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
+import { BOARDING_CLEARANCE_WORLD, RIDE_CLEARANCE_WORLD } from './occupancy-constants';
 
 export const enum LandAction {
   Raise = 0,
@@ -228,18 +231,26 @@ function affectedTiles(m: TileMap, vertices: Int32Array): Int32Array {
 }
 
 /**
- * First tile among `tiles` a ride, stall, ride entrance or exit, or the park entrance occupies.
- * Track is only in the way where it runs within two steps of `oldTop` (or the ground).
+ * First tile among `tiles` where the proposed edit (or a water flood when `flood` is true)
+ * collides with a ride, stall, ride entrance or exit, track piece, or the park entrance.
+ *
+ * For land edits (`flood = false`), lowering terrain beneath above-ground track, stations, flat
+ * rides, stalls, facilities, mazes, or ride entrances/exits is allowed so structures remain
+ * standing at their stored elevation on automatic scaffolding; raising terrain into or above them,
+ * modifying terrain over underground/tunnel track, or changing land at the park entrance is still
+ * refused.
  */
 export function structureConflict(
   w: World,
   tiles: Int32Array,
   oldTop: Map<number, number>,
+  flood = false,
 ): LandPlan | null {
   const m = w.map;
   const flagged = new Uint8Array(m.width * m.height);
   for (const t of tiles) flagged[t] = 1;
   const hit = (result: LandResult, tile: number): LandPlan => refuse(result, tile);
+  const tileNewTop = (t: number): number => m.heights[t]! + (m.slope[t]! !== 0 ? 1 : 0);
   if (m.inBounds(w.park.entranceX, w.park.entranceY)) {
     const t = m.index(w.park.entranceX, w.park.entranceY);
     if (flagged[t]) return hit(LandResult.EntranceInTheWay, t);
@@ -248,17 +259,30 @@ export function structureConflict(
   for (let slot = 0; slot < w.rides.count; slot++) {
     const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
     if (!def) continue;
+    const rideId = w.rides.slotToId[slot]!;
+    const base = ride.baseLevel[slot]!;
     for (const [x, y] of rideOccupiedTiles(w, slot)) {
-      if (m.inBounds(x, y) && flagged[m.index(x, y)])
-        return hit(LandResult.RideInTheWay, m.index(x, y));
+      if (!m.inBounds(x, y)) continue;
+      const t = m.index(x, y);
+      if (!flagged[t]) continue;
+      if (flood || tileNewTop(t) > base) return hit(LandResult.RideInTheWay, t);
     }
-    if (ride.entrancePlaced[slot] && m.inBounds(ride.entranceX[slot], ride.entranceY[slot])) {
-      const t = m.index(ride.entranceX[slot], ride.entranceY[slot]);
-      if (flagged[t]) return hit(LandResult.EntranceInTheWay, t);
-    }
-    if (ride.exitPlaced[slot] && m.inBounds(ride.exitX[slot], ride.exitY[slot])) {
-      const t = m.index(ride.exitX[slot], ride.exitY[slot]);
-      if (flagged[t]) return hit(LandResult.EntranceInTheWay, t);
+    const isShop = def.category === 'stall' || def.category === 'facility';
+    if (!isShop) {
+      if (ride.entrancePlaced[slot] && m.inBounds(ride.entranceX[slot], ride.entranceY[slot])) {
+        const t = m.index(ride.entranceX[slot], ride.entranceY[slot]);
+        if (flagged[t]) {
+          const entLevel = liftLandingLevel(w, rideId, false) ?? ride.entranceBaseLevel[slot]!;
+          if (flood || tileNewTop(t) > entLevel) return hit(LandResult.EntranceInTheWay, t);
+        }
+      }
+      if (ride.exitPlaced[slot] && m.inBounds(ride.exitX[slot], ride.exitY[slot])) {
+        const t = m.index(ride.exitX[slot], ride.exitY[slot]);
+        if (flagged[t]) {
+          const extLevel = liftLandingLevel(w, rideId, true) ?? ride.exitBaseLevel[slot]!;
+          if (flood || tileNewTop(t) > extLevel) return hit(LandResult.EntranceInTheWay, t);
+        }
+      }
     }
   }
   const pieces = w.track.pieces;
@@ -271,21 +295,25 @@ export function structureConflict(
       if (!m.inBounds(x, y)) continue;
       const t = m.index(x, y);
       if (!flagged[t]) continue;
-      const top = Math.max(oldTop.get(t) ?? 0, m.heights[t] + (m.slope[t] !== 0 ? 1 : 0));
-      if (pieces.cols.z[s] * TRACK_Z_STEP + cell.zMin <= (top + 2) * Z_STEP)
-        return hit(LandResult.RideInTheWay, t);
+      const pieceBase = pieces.cols.z[s]! * TRACK_Z_STEP + cell.zMin;
+      const prevTop = oldTop.get(t) ?? 0;
+      const newTop = tileNewTop(t);
+      if (flood) {
+        const top = Math.max(prevTop, newTop);
+        if (pieceBase <= (top + 2) * Z_STEP) return hit(LandResult.RideInTheWay, t);
+      } else {
+        // Underground/tunnel track cannot have terrain above it modified (burying or exposing it).
+        if (pieceBase < prevTop * Z_STEP) return hit(LandResult.RideInTheWay, t);
+        // Raising terrain into or within clearance of track is refused; lowering beneath it is allowed.
+        if (newTop > prevTop && pieceBase <= (newTop + 2) * Z_STEP)
+          return hit(LandResult.RideInTheWay, t);
+      }
     }
   }
   return null;
 }
 
-interface PathFix {
-  tile: number;
-  element: number;
-  dir: number;
-}
-
-/** Elements of changed tiles: what must go, what must move, or what blocks the edit. */
+/** Elements of changed tiles: what must go, or what blocks the edit. */
 function elementEffects(
   w: World,
   tiles: Int32Array,
@@ -294,68 +322,77 @@ function elementEffects(
 ): {
   block: LandPlan | null;
   scenery: Array<[number, number]>;
-  paths: PathFix[];
   sceneryCents: number;
 } {
   const m = w.map;
   const keepTrees = treesProtected(w);
   const scenery: Array<[number, number]> = [];
-  const paths: PathFix[] = [];
   let sceneryCents = 0;
   for (const tile of tiles) {
-    const base = m.heights[tile];
+    const base = m.heights[tile]!;
     const top = base + Number(m.slope[tile] !== 0);
-    let dir = -1;
-    let rampOk = m.slope[tile] === 0;
-    for (let d = 0; d < 4 && !rampOk; d++)
-      if (rampMask(d) === m.slope[tile]) {
-        dir = d;
-        rampOk = true;
-      }
+    const tx = tile % m.width;
+    const ty = (tile / m.width) | 0;
     for (let e = m.firstElement(tile); e >= 0; e = m.nextElement(e)) {
       const type = m.elType[e];
       if (type === ElementType.SmallScenery) {
         const item = m.elData[e] as SceneryItem;
         const definition = SCENERY_BY_ID[item];
+        if (isMazeWallScenery(item)) {
+          if (m.elBase[e]! < top)
+            return { block: refuse(LandResult.RideInTheWay, tile), scenery, sceneryCents };
+          if (exceedsHeightCap(w, tile, m.elClear[e]! * Z_STEP))
+            return { block: refuse(LandResult.HeightLimit, tile), scenery, sceneryCents };
+          continue;
+        }
         if (
           (definition?.edgeWall || definition?.roof) &&
-          m.elBase[e] >
+          m.elBase[e]! >
             sceneryTileSupportLevel(
               definition,
               oldBase.get(tile) ?? base,
-              oldSlopes.get(tile) ?? m.slope[tile],
-              m.elFlags[e],
+              oldSlopes.get(tile) ?? m.slope[tile]!,
+              m.elFlags[e]!,
             )
         ) {
-          if (exceedsHeightCap(w, tile, m.elClear[e] * Z_STEP))
-            return { block: refuse(LandResult.HeightLimit, tile), scenery, paths, sceneryCents };
+          if (exceedsHeightCap(w, tile, m.elClear[e]! * Z_STEP))
+            return { block: refuse(LandResult.HeightLimit, tile), scenery, sceneryCents };
           continue;
         }
         if (keepTrees && isTreeScenery(item))
-          return { block: refuse(LandResult.TreesProtected, tile), scenery, paths, sceneryCents };
+          return { block: refuse(LandResult.TreesProtected, tile), scenery, sceneryCents };
         scenery.push([tile, e]);
         sceneryCents += definition?.removalPriceCents ?? 0;
       } else if (type === ElementType.Path) {
-        const elevated = m.elBase[e] > (oldBase.get(tile) ?? base);
-        if (elevated) {
-          if (m.elBase[e] < top)
-            return { block: refuse(LandResult.PathInTheWay, tile), scenery, paths, sceneryCents };
-        } else if (!rampOk) {
-          return { block: refuse(LandResult.PathInTheWay, tile), scenery, paths, sceneryCents };
-        } else {
-          paths.push({ tile, element: e, dir });
+        const sloped = (m.elFlags[e]! & PathFlag.Sloped) !== 0;
+        const slopeDir = (m.elFlags[e]! & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT;
+        const slopeMask = sloped ? rampMask(slopeDir) : 0;
+        for (let c = 0; c < 4; c++) {
+          const pathCorner = m.elBase[e]! + ((slopeMask & (1 << c)) !== 0 ? 1 : 0);
+          if (m.cornerHeight(tx, ty, c) > pathCorner) {
+            return { block: refuse(LandResult.PathInTheWay, tile), scenery, sceneryCents };
+          }
+        }
+        // Keep the footpath at its current elBase[e] so lowering terrain bridges it with supports.
+      } else if (type === ElementType.LargeScenery) {
+        const item = m.elData[e] as SceneryItem;
+        if (m.elBase[e]! < top || isTreeScenery(item)) {
+          return { block: refuse(LandResult.ObjectInTheWay, tile), scenery, sceneryCents };
+        }
+        if (exceedsHeightCap(w, tile, m.elClear[e]! * Z_STEP)) {
+          return { block: refuse(LandResult.HeightLimit, tile), scenery, sceneryCents };
         }
       } else {
-        return { block: refuse(LandResult.ObjectInTheWay, tile), scenery, paths, sceneryCents };
+        return { block: refuse(LandResult.ObjectInTheWay, tile), scenery, sceneryCents };
       }
     }
   }
-  return { block: null, scenery, paths, sceneryCents };
+  return { block: null, scenery, sceneryCents };
 }
 
 /**
- * First of `tiles` where a raised footpath or a track piece would stand more than the scenario's
- * height cap above `groundAt(tile)`, or -1. `keepsPath` skips paths that follow the ground down.
+ * First of `tiles` where a raised footpath, track piece, large scenery, flat ride, stall, or
+ * boarding hut would stand more than the scenario's height cap above `groundAt(tile)`, or -1.
  */
 export function capBreachTile(
   w: World,
@@ -368,36 +405,65 @@ export function capBreachTile(
   const m = w.map;
   const above = (tile: number, top: number) => top > (groundAt(tile) + cap) * Z_STEP;
   const affected = new Set<number>();
-  for (let k = 0; k < tiles.length; k++) affected.add(tiles[k]);
+  for (let k = 0; k < tiles.length; k++) affected.add(tiles[k]!);
   for (const tile of affected)
     for (let e = m.firstElement(tile); e >= 0; e = m.nextElement(e)) {
-      if (m.elType[e] !== ElementType.Path || keepsPath(tile, e)) continue;
-      const top = m.elBase[e] + ((m.elFlags[e] & PathFlag.Sloped) !== 0 ? 1 : 0);
-      if (above(tile, top * Z_STEP)) return tile;
+      if (m.elType[e] === ElementType.Path && !keepsPath(tile, e)) {
+        const top = m.elBase[e]! + ((m.elFlags[e]! & PathFlag.Sloped) !== 0 ? 1 : 0);
+        if (above(tile, top * Z_STEP)) return tile;
+      } else if (m.elType[e] === ElementType.LargeScenery) {
+        if (above(tile, m.elClear[e]! * Z_STEP)) return tile;
+      }
     }
   const cols = w.track.pieces.cols;
   for (let slot = 0; slot < w.track.pieces.count; slot++) {
-    const base = cols.z[slot] * TRACK_Z_STEP;
-    for (const cell of PIECES_BY_ID[cols.pieceType[slot]].footprint) {
-      const [rx, ry] = rotateTile(cell.i, cell.j, cols.dir[slot]);
-      const x = cols.x[slot] + rx;
-      const y = cols.y[slot] + ry;
+    const base = cols.z[slot]! * TRACK_Z_STEP;
+    for (const cell of PIECES_BY_ID[cols.pieceType[slot]!].footprint) {
+      const [rx, ry] = rotateTile(cell.i, cell.j, cols.dir[slot]!);
+      const x = cols.x[slot]! + rx;
+      const y = cols.y[slot]! + ry;
       if (!m.inBounds(x, y)) continue;
       const tile = m.index(x, y);
       if (affected.has(tile) && above(tile, base + cell.zMax)) return tile;
     }
   }
+  const rides = w.rides.cols;
+  for (let slot = 0; slot < w.rides.count; slot++) {
+    const type = rides.typeId[slot] as RideType;
+    const def = RIDE_CATALOG[type];
+    if (!def) continue;
+    const rideId = w.rides.slotToId[slot]!;
+    if (!def.usesTrack) {
+      const height = isModularTowerRide(type)
+        ? (rides.towerHeight[slot] || defaultRideHeight(type)) * Z_STEP
+        : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD);
+      const topWorld = rides.baseLevel[slot]! * Z_STEP + height;
+      for (const [x, y] of rideOccupiedTiles(w, slot)) {
+        if (!m.inBounds(x, y)) continue;
+        const tile = m.index(x, y);
+        if (affected.has(tile) && above(tile, topWorld)) return tile;
+      }
+    }
+    const isShop = def.category === 'stall' || def.category === 'facility';
+    if (!isShop) {
+      if (
+        rides.entrancePlaced[slot] &&
+        m.inBounds(rides.entranceX[slot]!, rides.entranceY[slot]!)
+      ) {
+        const tile = m.index(rides.entranceX[slot]!, rides.entranceY[slot]!);
+        const entLevel = liftLandingLevel(w, rideId, false) ?? rides.entranceBaseLevel[slot]!;
+        if (affected.has(tile) && above(tile, entLevel * Z_STEP + BOARDING_CLEARANCE_WORLD))
+          return tile;
+      }
+      if (rides.exitPlaced[slot] && m.inBounds(rides.exitX[slot]!, rides.exitY[slot]!)) {
+        const tile = m.index(rides.exitX[slot]!, rides.exitY[slot]!);
+        const extLevel = liftLandingLevel(w, rideId, true) ?? rides.exitBaseLevel[slot]!;
+        if (affected.has(tile) && above(tile, extLevel * Z_STEP + BOARDING_CLEARANCE_WORLD))
+          return tile;
+      }
+    }
+  }
   return -1;
-}
-
-function seatPath(m: TileMap, fix: PathFix): void {
-  const e = fix.element;
-  const ramp = fix.dir >= 0;
-  m.elBase[e] = m.heights[fix.tile];
-  m.elClear[e] = m.heights[fix.tile] + PATH_CLEARANCE + (ramp ? 1 : 0);
-  m.elFlags[e] =
-    (m.elFlags[e] & ~(PathFlag.Sloped | PathFlag.SlopeDir)) |
-    (ramp ? PathFlag.Sloped | (fix.dir << SLOPE_DIR_SHIFT) : 0);
 }
 
 function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
@@ -492,13 +558,7 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   }
   const effects = elementEffects(w, tiles, oldBase, oldSlopes);
   if (effects.block) return fail(effects.block);
-  const reseated = new Set(effects.paths.map((fix) => fix.element));
-  const breach = capBreachTile(
-    w,
-    tiles,
-    (t) => Math.max(m.heights[t], m.waterLevel[t]),
-    (_t, element) => reseated.has(element),
-  );
+  const breach = capBreachTile(w, tiles, (t) => Math.max(m.heights[t]!, m.waterLevel[t]!));
   if (breach >= 0) return fail(refuse(LandResult.HeightLimit, breach));
   let units = 0;
   edited.changed.forEach((v, k) => {
@@ -520,8 +580,6 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
     return plan;
   }
   for (const [tile, element] of effects.scenery) m.removeElement(tile, element);
-  for (const fix of effects.paths) seatPath(m, fix);
-  for (const fix of effects.paths) recomputePathEdges(m, fix.tile);
   for (const t of tiles) m.refreshTile(t);
   return plan;
 }

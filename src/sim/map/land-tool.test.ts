@@ -11,11 +11,15 @@ import {
   STATION_X,
   STATION_Y,
 } from '../rides/coaster-fixtures';
-import { LandAction, LandResult, planLand } from './land-tool';
+import { LandAction, LandResult, applyLand, planLand } from './land-tool';
 import { LAND_HEIGHT_STEP_COST_CENTS } from './land';
-import { OWNED } from './tile-map';
-import { SceneryItem } from './scenery';
+import { ElementType, OWNED } from './tile-map';
+import { isTreeScenery, placeScenery, SCENERY_CATALOG, SceneryItem } from './scenery';
 import { placePath } from './paths';
+import { guestAt } from '../integration/fixtures';
+import { RideState } from '../rides/ride-store';
+import { deserialize, SAVE_VERSION, serialize } from '../../save/save';
+import { allWorldViews, withoutColumns } from '../../save/legacy-save-fixtures';
 
 function sim(): Simulation {
   const s = new Simulation({ seed: 3, width: 32, height: 32, maxGuests: 10 });
@@ -167,7 +171,7 @@ describe('land tool and structures', () => {
     }
   });
 
-  it('refuses under ground-level track and stations but allows land far below elevated track', () => {
+  it('allows lowering land under ground-level track and stations while refusing raises into them', () => {
     const s = flatOwnedSim();
     const rideId = createCoaster(s, RideType.SteelLoopingCoaster);
     buildCircuit(s, rideId);
@@ -178,19 +182,27 @@ describe('land tool and structures', () => {
       width: 1,
       height: 1,
     });
-    expect(station.result).toBe(LandResult.RideInTheWay);
+    expect(station.result).toBe(LandResult.Ok);
     const heightBefore = s.world.map.heights.slice();
     s.enqueue({ type: 'raiseLand', x: STATION_X, y: STATION_Y, width: 1, height: 1 });
     s.step();
     expect(s.world.map.heights).toEqual(heightBefore);
     expect(GROUND).toBeGreaterThan(0);
+
+    // Lowering the station tile succeeds and keeps the track elevated above the lowered ground.
+    s.enqueue({ type: 'lowerLand', x: STATION_X, y: STATION_Y, width: 1, height: 1 });
+    s.step();
+    expect(s.world.map.heights[s.world.map.index(STATION_X, STATION_Y)]).toBe(GROUND - 1);
   });
 
-  it('refuses to change land at the park entrance', () => {
+  it('refuses to change land at the park entrance (both raise and lower)', () => {
     const s = sim();
     s.world.park.entranceX = 8;
     s.world.park.entranceY = 8;
     expect(edit(s, { action: LandAction.Raise, x: 8, y: 8, width: 1, height: 1 }).result).toBe(
+      LandResult.EntranceInTheWay,
+    );
+    expect(edit(s, { action: LandAction.Lower, x: 8, y: 8, width: 1, height: 1 }).result).toBe(
       LandResult.EntranceInTheWay,
     );
   });
@@ -207,7 +219,7 @@ describe('land tool and structures', () => {
     expect(m.pathElement(i, 4)).toBeGreaterThanOrEqual(0);
   });
 
-  it('blocks a change that would make the ground under a footpath neither flat nor a ramp', () => {
+  it('blocks raising corners into a footpath', () => {
     const s = sim();
     placePath(s.world.map, { x: 8, y: 8 });
     const ramp = edit(s, {
@@ -220,5 +232,269 @@ describe('land tool and structures', () => {
     });
     expect(ramp.result).toBe(LandResult.PathInTheWay);
     expect(s.world.map.heights[s.world.map.index(8, 8)]).toBe(4);
+  });
+});
+
+describe('lowering land underneath structures with automatic scaffolding', () => {
+  it('allows lowering land under a flat ride and its entrance/exit while keeping guests riding', () => {
+    const s = flatOwnedSim();
+    s.world.map.fillFlat(6);
+    s.world.research.unlocked.add(RideType.MerryGoRound);
+    s.enqueue({ type: 'createRide', rideType: RideType.MerryGoRound, x: 16, y: 16, dir: 0 });
+    s.step();
+    const rideId = s.world.rides.slotToId[0]!;
+    const slot = s.world.rides.idToSlot[rideId]!;
+    const originalBase = s.world.rides.cols.baseLevel[slot]!;
+    expect(originalBase).toBe(6);
+
+    // Build path, entrance, exit, and open the Carousel
+    const tiles = rideFootprintTiles(RIDE_CATALOG[RideType.MerryGoRound], 16, 16, 0);
+    const minX = Math.min(...tiles.map(([tx]) => tx));
+    const maxX = Math.max(...tiles.map(([tx]) => tx));
+    const entX = minX - 1;
+    const entY = 16;
+    const extX = maxX + 1;
+    const extY = 16;
+    for (let x = entX - 3; x <= entX - 1; x++) placePath(s.world.map, { x, y: entY });
+    for (let x = extX + 1; x <= extX + 3; x++) placePath(s.world.map, { x, y: extY });
+    s.enqueue({ type: 'placeRideEntrance', rideId, x: entX, y: entY });
+    s.enqueue({ type: 'placeRideExit', rideId, x: extX, y: extY });
+    s.enqueue({ type: 'setRideStatus', rideId, status: 'open' });
+    s.step();
+    expect(s.world.rides.cols.state[slot]).toBe(RideState.Open);
+    expect(s.world.rides.cols.entranceBaseLevel[slot]).toBe(6);
+    expect(s.world.rides.cols.exitBaseLevel[slot]).toBe(6);
+
+    // Lower terrain under the entire flat ride and both boarding huts by 2 levels
+    for (let step = 0; step < 2; step++) {
+      const lowered = applyLand(s.world, {
+        action: LandAction.Lower,
+        x: entX,
+        y: 16 - 1,
+        width: extX - entX + 1,
+        height: 3,
+      });
+      expect(lowered.result).toBe(LandResult.Ok);
+    }
+
+    // Terrain moved down, while ride & huts stay at their original elevation
+    expect(s.world.map.heights[s.world.map.index(16, 16)]).toBe(4);
+    expect(s.world.map.heights[s.world.map.index(entX, entY)]).toBe(4);
+    expect(s.world.map.heights[s.world.map.index(extX, extY)]).toBe(4);
+    expect(s.world.rides.cols.baseLevel[slot]).toBe(6);
+    expect(s.world.rides.cols.entranceBaseLevel[slot]).toBe(6);
+    expect(s.world.rides.cols.exitBaseLevel[slot]).toBe(6);
+    // Entrance and exit path elements stayed elevated at 6
+    expect(s.world.map.pathElement(s.world.map.index(entX, entY), 6)).toBeGreaterThanOrEqual(0);
+    expect(s.world.map.pathElement(s.world.map.index(extX, extY), 6)).toBeGreaterThanOrEqual(0);
+
+    // Raising terrain back above baseLevel is still refused
+    const s2 = flatOwnedSim();
+    s2.world.research.unlocked.add(RideType.MerryGoRound);
+    s2.enqueue({ type: 'createRide', rideType: RideType.MerryGoRound, x: 16, y: 16, dir: 0 });
+    s2.step();
+    const r2 = s2.world.rides.slotToId[0]!;
+    s2.enqueue({ type: 'placeRideEntrance', rideId: r2, x: entX, y: entY });
+    s2.step();
+    expect(edit(s2, { action: LandAction.Raise, x: 16, y: 16, width: 1, height: 1 }).result).toBe(
+      LandResult.RideInTheWay,
+    );
+    expect(
+      edit(s2, {
+        action: LandAction.Raise,
+        x: entX,
+        y: entY,
+        width: 1,
+        height: 1,
+        corners: 0b1001,
+      }).result,
+    ).toBe(LandResult.EntranceInTheWay);
+
+    // A guest on the adjacent footpath can still walk onto the elevated entrance and ride!
+    const guest = guestAt(s.world, entX - 2, entY);
+    s.world.guests.cols.cash[guest] = 5000;
+    s.world.rides.cols.price[slot] = 0;
+    for (let tick = 0; tick < 2500 && s.world.rides.cols.guestsServed[slot] === 0; tick++) {
+      s.step();
+    }
+    expect(s.world.rides.cols.guestsServed[slot]).toBeGreaterThan(0);
+  });
+
+  it('allows lowering land under a stall while keeping its floor level and front service intact', () => {
+    const s = flatOwnedSim();
+    s.world.research.unlocked.add(RideType.FoodStall);
+    placePath(s.world.map, { x: 11, y: 10 });
+    placePath(s.world.map, { x: 12, y: 10 });
+    s.enqueue({ type: 'createRide', rideType: RideType.FoodStall, x: 10, y: 10, dir: 0 });
+    s.step();
+    const slot = 0;
+    expect(s.world.rides.cols.baseLevel[slot]).toBe(GROUND);
+    expect(s.world.rides.cols.entrancePlaced[slot]).toBe(1);
+
+    // Raising land into the stall is refused
+    expect(edit(s, { action: LandAction.Raise, x: 10, y: 10, width: 1, height: 1 }).result).toBe(
+      LandResult.RideInTheWay,
+    );
+
+    // Lowering land beneath the stall and its front footpath succeeds and preserves floor level
+    const plan = applyLand(s.world, {
+      action: LandAction.Lower,
+      x: 10,
+      y: 10,
+      width: 2,
+      height: 1,
+    });
+    expect(plan.result).toBe(LandResult.Ok);
+    expect(s.world.map.heights[s.world.map.index(10, 10)]).toBe(GROUND - 1);
+    expect(s.world.rides.cols.baseLevel[slot]).toBe(GROUND);
+    expect(s.world.map.pathElement(s.world.map.index(11, 10), GROUND)).toBeGreaterThanOrEqual(0);
+    // Hungry guest on the bridged path still buys from the stall
+    const guest = guestAt(s.world, 12, 10);
+    s.world.guests.cols.hunger[guest] = 5;
+    s.world.guests.cols.cash[guest] = 5000;
+    for (let tick = 0; tick < 2000 && s.world.rides.cols.guestsServed[slot] === 0; tick++) {
+      s.step();
+    }
+    expect(s.world.rides.cols.guestsServed[slot]).toBeGreaterThan(0);
+  });
+
+  it('keeps footpaths elevated as bridged walkways when lowering full tiles or single corners', () => {
+    const s = sim();
+    placePath(s.world.map, { x: 7, y: 8 });
+    placePath(s.world.map, { x: 8, y: 8 });
+    placePath(s.world.map, { x: 9, y: 8 });
+
+    // Lower a single corner under (8, 8)
+    const cornerLower = applyLand(s.world, {
+      action: LandAction.Lower,
+      x: 8,
+      y: 8,
+      width: 1,
+      height: 1,
+      corners: 0b0001,
+    });
+    expect(cornerLower.result).toBe(LandResult.Ok);
+    expect(s.world.map.heights[s.world.map.index(8, 8)]).toBe(3);
+    expect(s.world.map.pathElement(s.world.map.index(8, 8), 4)).toBeGreaterThanOrEqual(0);
+
+    // Lower full tile under (8, 8) twice more -> bridged 2+ levels above ground, still connected!
+    expect(
+      applyLand(s.world, { action: LandAction.Lower, x: 8, y: 8, width: 1, height: 1 }).result,
+    ).toBe(LandResult.Ok);
+    expect(
+      applyLand(s.world, { action: LandAction.Lower, x: 8, y: 8, width: 1, height: 1 }).result,
+    ).toBe(LandResult.Ok);
+    const tile8 = s.world.map.index(8, 8);
+    expect(s.world.map.heights[tile8]).toBe(1);
+    expect(s.world.map.pathElement(tile8, 4)).toBeGreaterThanOrEqual(0);
+    // Neighboring path connections (+x and -x) remain intact
+    expect(s.world.map.pathEdges(tile8) & 0b0101).toBe(0b0101);
+  });
+
+  it('allows lowering land underneath LargeScenery while refusing raises into it', () => {
+    const s = sim();
+    const largeItem = SCENERY_CATALOG.find(
+      (entry) => entry.footprint !== undefined && !isTreeScenery(entry.id),
+    )!;
+    expect(placeScenery(s.world.map, 10, 10, largeItem.id)).toBe(true);
+    const tile = s.world.map.index(10, 10);
+    let el = -1;
+    for (let e = s.world.map.firstElement(tile); e >= 0; e = s.world.map.nextElement(e)) {
+      if (s.world.map.elType[e] === ElementType.LargeScenery) el = e;
+    }
+    expect(el).toBeGreaterThanOrEqual(0);
+    expect(s.world.map.elBase[el]).toBe(4);
+
+    // Raising terrain into LargeScenery is still refused
+    expect(edit(s, { action: LandAction.Raise, x: 10, y: 10, width: 1, height: 1 }).result).toBe(
+      LandResult.ObjectInTheWay,
+    );
+
+    // Lowering terrain beneath LargeScenery succeeds and keeps elBase at 4
+    expect(
+      applyLand(s.world, { action: LandAction.Lower, x: 10, y: 10, width: 2, height: 2 }).result,
+    ).toBe(LandResult.Ok);
+    expect(s.world.map.heights[tile]).toBe(3);
+    expect(s.world.map.elBase[el]).toBe(4);
+  });
+
+  it('enforces maxConstructionHeight when lowering land under an elevated flat ride', () => {
+    const s = flatOwnedSim();
+    s.world.research.unlocked.add(RideType.MerryGoRound);
+    s.world.scenario.restrictions.maxConstructionHeight = 3;
+    s.enqueue({ type: 'createRide', rideType: RideType.MerryGoRound, x: 16, y: 16, dir: 0 });
+    s.step();
+    // MerryGoRound clearance is 3 levels above ground: lowering land by 1 would make top 4 > cap 3
+    const lowered = edit(s, { action: LandAction.Lower, x: 16, y: 16, width: 1, height: 1 });
+    expect(lowered.result).toBe(LandResult.HeightLimit);
+  });
+
+  it('round-trips stored ride elevations in current saves and migrates legacy v58 saves cleanly', () => {
+    const s = flatOwnedSim();
+    s.world.research.unlocked.add(RideType.MerryGoRound);
+    s.world.research.unlocked.add(RideType.FoodStall);
+    s.enqueue({ type: 'createRide', rideType: RideType.MerryGoRound, x: 16, y: 16, dir: 0 });
+    s.enqueue({ type: 'createRide', rideType: RideType.FoodStall, x: 10, y: 10, dir: 0 });
+    s.step();
+    const rideId = s.world.rides.slotToId[0]!;
+    const tiles = rideFootprintTiles(RIDE_CATALOG[RideType.MerryGoRound], 16, 16, 0);
+    const entX = Math.min(...tiles.map(([tx]) => tx)) - 1;
+    const extX = Math.max(...tiles.map(([tx]) => tx)) + 1;
+    s.enqueue({ type: 'placeRideEntrance', rideId, x: entX, y: 16 });
+    s.enqueue({ type: 'placeRideExit', rideId, x: extX, y: 16 });
+    s.step();
+
+    // Lower land under Carousel, entrance, exit, and Food Stall
+    expect(
+      applyLand(s.world, {
+        action: LandAction.Lower,
+        x: entX,
+        y: 15,
+        width: extX - entX + 1,
+        height: 3,
+      }).result,
+    ).toBe(LandResult.Ok);
+    expect(
+      applyLand(s.world, { action: LandAction.Lower, x: 10, y: 10, width: 1, height: 1 }).result,
+    ).toBe(LandResult.Ok);
+
+    // Current save (v59) preserves elevated baseLevel / entranceBaseLevel / exitBaseLevel
+    const bytes = serialize(s.world);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(59);
+    const loaded = deserialize(bytes);
+    const rSlot = loaded.rides.idToSlot[rideId]!;
+    expect(loaded.rides.cols.baseLevel[rSlot]).toBe(GROUND);
+    expect(loaded.rides.cols.entranceBaseLevel[rSlot]).toBe(GROUND);
+    expect(loaded.rides.cols.exitBaseLevel[rSlot]).toBe(GROUND);
+    expect(loaded.rides.cols.baseLevel[1]).toBe(GROUND);
+    expect(loaded.map.heights[loaded.map.index(16, 16)]).toBe(GROUND - 1);
+    expect(loaded.map.heights[loaded.map.index(10, 10)]).toBe(GROUND - 1);
+
+    // Legacy v58 save (without the 3 elevation columns) migrates cleanly from map heights
+    const legacyWorld = flatOwnedSim();
+    legacyWorld.world.research.unlocked.add(RideType.MerryGoRound);
+    legacyWorld.enqueue({
+      type: 'createRide',
+      rideType: RideType.MerryGoRound,
+      x: 16,
+      y: 16,
+      dir: 0,
+    });
+    legacyWorld.step();
+    const legacyRideId = legacyWorld.world.rides.slotToId[0]!;
+    legacyWorld.enqueue({ type: 'placeRideEntrance', rideId: legacyRideId, x: entX, y: 16 });
+    legacyWorld.enqueue({ type: 'placeRideExit', rideId: legacyRideId, x: extX, y: 16 });
+    legacyWorld.step();
+    const v58Bytes = withoutColumns(
+      serialize(legacyWorld.world),
+      58,
+      allWorldViews(legacyWorld.world),
+      [],
+    );
+    const migrated = deserialize(v58Bytes);
+    const mSlot = migrated.rides.idToSlot[legacyRideId]!;
+    expect(migrated.rides.cols.baseLevel[mSlot]).toBe(GROUND);
+    expect(migrated.rides.cols.entranceBaseLevel[mSlot]).toBe(GROUND);
+    expect(migrated.rides.cols.exitBaseLevel[mSlot]).toBe(GROUND);
   });
 });

@@ -16,7 +16,7 @@ import { RELIABILITY_MAX, isRideInspectionDueAt } from './ride-maintenance';
 import { DEFAULT_MAZE_SIZE, isValidMazeSize } from './maze-size';
 import { DEFAULT_RACE_LAPS, effectiveRaceLaps, isGoKartsType, isValidRaceLaps } from './go-karts';
 import { occupanciesAboveCap, rideBaseLevel, rideOccupiedTiles } from './ride-footprint';
-import { syncStallFront } from './stall-front';
+import { stallFloorLevel, syncStallFront } from './stall-front';
 import { inferBoardingFronts } from './boarding-front';
 import {
   INSPECTION_INTERVAL_MINUTES,
@@ -37,7 +37,7 @@ import {
 } from '../map/occupancy';
 import { exceedsHeightCap } from '../scenario/restrictions';
 import { canOpenUntestedOpenShuttle } from './coaster';
-import { liftExitPath } from './special-courses';
+import { liftExitPath, liftLandingLevel } from './special-courses';
 import {
   TOWER_LOAD_TICKS,
   TOWER_UNLOAD_TICKS,
@@ -100,8 +100,9 @@ export interface RideOperations {
   unloadTicks?: number;
 }
 
-function isFootpathSurface(surface: number): boolean {
-  return surface === Surface.Path || surface === Surface.Queue;
+function isFootpathTile(world: World, tile: number): boolean {
+  const surface = world.map.surface[tile];
+  return world.map.isWalkable(tile) || surface === Surface.Path || surface === Surface.Queue;
 }
 
 /** Stalls and facilities are used at their entrance tile and need no queue line or exit. */
@@ -160,6 +161,14 @@ export function createRide(
   ride.rideX[slot] = x;
   ride.rideY[slot] = y;
   ride.dir[slot] = dir & 3;
+  const anchorTile = world.map.index(x, y);
+  ride.baseLevel[slot] = isShopCategory(definition.category)
+    ? stallFloorLevel(world.map.heights[anchorTile]!, world.map.slope[anchorTile]!)
+    : definition.usesTrack
+      ? world.map.heights[anchorTile]!
+      : rideBaseLevel(world.map, definition, x, y, ride.dir[slot]!, mazeSize);
+  ride.entranceBaseLevel[slot] = 0;
+  ride.exitBaseLevel[slot] = 0;
   ride.capacity[slot] = definition.capacity;
   const observation = type === RideTypeId.ObservationTower;
   const loadTicks = observation ? TOWER_LOAD_TICKS : definition.loadTicks;
@@ -258,7 +267,7 @@ export function setObservationTowerHeight(
     const tile = world.map.index(x, y);
     if (!world.map.canBuild(tile)) return RideResult.NotOwned;
 
-    const base = rideBaseLevel(world.map, def, x, y, rides.dir[slot]) * Z_STEP;
+    const base = rides.baseLevel[slot]! * Z_STEP;
     const candidates = ridePlacementOccupancies(type, x, y, rides.dir[slot], base, height);
     if (height > currentHeight && occupanciesAboveCap(world, candidates))
       return RideResult.HeightLimit;
@@ -325,6 +334,16 @@ export function placeRideEntranceExit(
   ride.entranceY[slot] = entrance.y;
   ride.exitX[slot] = exit.x;
   ride.exitY[slot] = exit.y;
+  const entTile = world.map.index(entrance.x, entrance.y);
+  const entPath = world.map.pathElement(entTile, -1);
+  ride.entranceBaseLevel[slot] =
+    liftLandingLevel(world, rideId, false) ??
+    (entPath >= 0 ? world.map.elBase[entPath]! : world.map.heights[entTile]!);
+  const extTile = world.map.index(exit.x, exit.y);
+  const extPath = world.map.pathElement(extTile, -1);
+  ride.exitBaseLevel[slot] =
+    liftLandingLevel(world, rideId, true) ??
+    (extPath >= 0 ? world.map.elBase[extPath]! : world.map.heights[extTile]!);
   ride.entrancePlaced[slot] = 1;
   ride.exitPlaced[slot] = 1;
   inferBoardingFronts(world, slot);
@@ -361,13 +380,13 @@ export function connectRideQueue(
         if (tiles[j].x === tile.x && tiles[j].y === tile.y) return false;
       }
     }
-    if (i > 0 && !isFootpathSurface(world.map.surface[world.map.index(tile.x, tile.y)])) {
+    if (i > 0 && !isFootpathTile(world, world.map.index(tile.x, tile.y))) {
       return false;
     }
   }
 
   const endpoint = tiles[tiles.length - 1];
-  if (!isFootpathSurface(world.map.surface[world.map.index(endpoint.x, endpoint.y)])) return false;
+  if (!isFootpathTile(world, world.map.index(endpoint.x, endpoint.y))) return false;
   const queueLineTiles = Math.min(Math.max(0, tiles.length - 2), 0xffff);
   if (ride.queueLength[slot] > queueLineTiles * QUEUE_GUESTS_PER_TILE) return false;
   ride.queueConnected[slot] = 1;

@@ -11,6 +11,8 @@ export const WATER_ART: readonly TrackRideArt[] = WATER_RIDES.map(({ ride, famil
   family,
   track: `rides/water/${family}/track`,
   car: `rides/water/${family}/vehicles/car`,
+  support:
+    ride === RideType.LogFlume ? 'rides/coaster/wood/support' : 'rides/coaster/steel/support',
   carFrames: 'passengers',
   seatedRiders: false,
 }));

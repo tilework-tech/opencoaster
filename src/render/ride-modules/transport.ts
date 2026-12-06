@@ -3,9 +3,24 @@ import { RideType } from '../../sim/rides/ride-types/ids';
 import type { TrackRideArt } from './types';
 
 export const TRANSPORT_RIDES = [
-  { ride: RideType.Chairlift, family: 'chairlift', seatedRiders: false },
-  { ride: RideType.MiniatureRailway, family: 'miniature-railway', seatedRiders: true },
-  { ride: RideType.Monorail, family: 'monorail', seatedRiders: true },
+  {
+    ride: RideType.Chairlift,
+    family: 'chairlift',
+    seatedRiders: false,
+    support: 'rides/coaster/steel/support',
+  },
+  {
+    ride: RideType.MiniatureRailway,
+    family: 'miniature-railway',
+    seatedRiders: true,
+    support: 'rides/coaster/wood/support',
+  },
+  {
+    ride: RideType.Monorail,
+    family: 'monorail',
+    seatedRiders: true,
+    support: 'rides/coaster/steel/support',
+  },
   {
     ride: RideType.GoKarts,
     family: 'go-karts',

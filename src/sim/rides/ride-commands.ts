@@ -204,11 +204,16 @@ function placeBoardingTile(
   const tile = world.map.index(x, y);
   const name = `${def.name} ${rideId + 1}`;
   const liftLevel = liftLandingLevel(world, rideId, kind === 'exit');
-  const base = (liftLevel ?? world.map.heights[tile]) * Z_STEP;
+  const existingPath = world.map.pathElement(tile, -1);
+  const boardingLevel =
+    liftLevel ?? (existingPath >= 0 ? world.map.elBase[existingPath]! : world.map.heights[tile]!);
+  const base = boardingLevel * Z_STEP;
   if (liftLevel !== undefined) {
     if (exceedsHeightCap(world, tile, base + Z_STEP)) return RideResult.HeightLimit;
-    const path = world.map.pathElement(tile, -1);
-    if (path >= 0 && (world.map.elBase[path] !== liftLevel || world.map.pathSlopeDir(path) >= 0))
+    if (
+      existingPath >= 0 &&
+      (world.map.elBase[existingPath] !== liftLevel || world.map.pathSlopeDir(existingPath) >= 0)
+    )
       return RideResult.LiftLanding;
   }
   const obstruction = firstOccupancyBlocker(
@@ -234,12 +239,13 @@ function placeBoardingTile(
   if (rideFootprintAt(world, x, y)) return RideResult.Blocked;
 
   const wanted = kind === 'entrance' ? Surface.Queue : Surface.Path;
-  const surface = world.map.surface[tile];
-  const alreadyRight =
-    kind === 'entrance'
-      ? surface === Surface.Queue
-      : surface === Surface.Path || surface === Surface.Queue;
-  if (kind === 'entrance' && surface === Surface.Path && popcount4(world.map.pathEdges(tile)) >= 2)
+  const alreadyRight = kind === 'entrance' ? world.map.isQueue(tile) : world.map.isWalkable(tile);
+  if (
+    kind === 'entrance' &&
+    world.map.isWalkable(tile) &&
+    !world.map.isQueue(tile) &&
+    popcount4(world.map.pathEdges(tile)) >= 2
+  )
     return RideResult.CutsPath;
   if (!alreadyRight) {
     if (world.economy.cash < PATH_COST_CENTS) return RideResult.InsufficientFunds;
@@ -247,15 +253,20 @@ function placeBoardingTile(
       return liftLevel === undefined ? RideResult.Blocked : RideResult.LiftLanding;
     charge(world, LedgerCategory.Landscaping, PATH_COST_CENTS);
   }
+  const placedPath = world.map.pathElement(tile, -1);
+  const finalLevel =
+    liftLevel ?? (placedPath >= 0 ? world.map.elBase[placedPath]! : world.map.heights[tile]!);
   if (kind === 'entrance') {
     ride.entranceX[slot] = x;
     ride.entranceY[slot] = y;
+    ride.entranceBaseLevel[slot] = finalLevel;
     ride.entrancePlaced[slot] = 1;
     faceBoardingAwayFromRide(world, slot);
     connectQueueFromEntrance(world, slot);
   } else {
     ride.exitX[slot] = x;
     ride.exitY[slot] = y;
+    ride.exitBaseLevel[slot] = finalLevel;
     ride.exitPlaced[slot] = 1;
     faceBoardingAwayFromRide(world, slot);
     if (ride.entrancePlaced[slot]) connectQueueFromEntrance(world, slot);

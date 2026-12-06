@@ -3371,8 +3371,10 @@ export function collectPovBillboards(
             stationTiles,
           );
           const key = rideHutSpriteKey(type, 'entrance', facing, viewRot, style);
-          const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
-          builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);
+          const hutY =
+            Math.max(info[o + RideInfo.EntranceBaseLevel]!, map.heights[ey * map.width + ex] ?? 0) *
+            LEVEL_TO_Y;
+          builder.addSprite(pages, key, 0, ex + 0.5, hutY, ey + 0.5);
         }
       }
       if (flags & RideFlag.ExitPlaced) {
@@ -3391,8 +3393,10 @@ export function collectPovBillboards(
             stationTiles,
           );
           const key = rideHutSpriteKey(type, 'exit', facing, viewRot, style);
-          const groundY = (map.heights[ey * map.width + ex] ?? 0) * LEVEL_TO_Y;
-          builder.addSprite(pages, key, 0, ex + 0.5, groundY, ey + 0.5);
+          const hutY =
+            Math.max(info[o + RideInfo.ExitBaseLevel]!, map.heights[ey * map.width + ex] ?? 0) *
+            LEVEL_TO_Y;
+          builder.addSprite(pages, key, 0, ex + 0.5, hutY, ey + 0.5);
         }
       }
     }
