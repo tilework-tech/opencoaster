@@ -13,6 +13,7 @@ import {
   openBuyAnimal,
   openExhibit,
   openKeeperTalk,
+  openMarineShow,
   openZooTools,
 } from './windows/zoo-windows';
 import { ControlHint } from './control-hint';
@@ -162,7 +163,7 @@ function isZooWindow(id: string): boolean {
     id === 'zoo' ||
     id === 'habitat-features' ||
     id === 'zoo-viewing' ||
-    /^(buy-animal(?:-\d+)?|exhibit-\d+|animal-\d+|keeper-talk-\d+)$/.test(id)
+    /^(buy-animal(?:-\d+)?|exhibit-\d+|animal-\d+|keeper-talk-\d+|marine-show-\d+)$/.test(id)
   );
 }
 
@@ -865,6 +866,8 @@ export class GameUI {
     if (animalId !== undefined) return openAnimal(this.ctx, Number(animalId));
     const talkTile = /^keeper-talk-(\d+)$/.exec(id)?.[1];
     if (talkTile !== undefined) return openKeeperTalk(this.ctx, Number(talkTile));
+    const marineShowTile = /^marine-show-(\d+)$/.exec(id)?.[1];
+    if (marineShowTile !== undefined) return openMarineShow(this.ctx, Number(marineShowTile));
     const guestId = /^guest-(\d+)$/.exec(id)?.[1];
     if (guestId !== undefined) return openIndividualGuestWindow(this.ctx, Number(guestId));
     const workerId = /^worker-(\d+)$/.exec(id)?.[1];

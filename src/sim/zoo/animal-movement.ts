@@ -14,6 +14,13 @@ import { tileHasAviaryPerch } from './aviary';
 import { ExhibitGrid } from './exhibit-grid';
 import type { HabitatRole } from './habitat';
 import { activeTalkForExhibit, podiumFeedingTile, TalkPhase } from './keeper-talks';
+import {
+  activeShowForExhibit,
+  SHOW_ACT_TICKS,
+  SHOW_ACTIVE_TICKS,
+  ShowPhase,
+  showStageWaterTiles,
+} from './marine-shows';
 import type { SpeciesDef } from './species';
 
 type ResourceNeed = 'hunger' | 'thirst' | 'rest';
@@ -288,12 +295,32 @@ export class AnimalMovement {
     if (cols.thirst[slot]! < 245) cols.thirst[slot] = 250;
     grid.configure(world.exhibits, exhibit, true, true);
 
+    const activeShow = activeShowForExhibit(world, exhibit);
+    const isDolphin = species.id === 20;
+    const isOrca = species.id === 21;
+    const isShark = species.id === 22;
+    const isManta = species.id === 23;
+    const isBeluga = species.id === 26;
+    const isAcrobaticStar = isDolphin || isOrca || isBeluga;
+
     let next = cols.targetTile[slot]!;
     if (next >= 0 && next !== tile && !(grid.edgeMask(tile) & (1 << cols.heading[slot]!))) {
       next = -1;
     }
     if (next < 0) {
-      next = this.pickMarineStep(id, tile, cols.heading[slot]!);
+      if (activeShow) {
+        // Swim into synchronized formation near the Marine Show Podium & Splash Zone bleachers!
+        const stageTiles = showStageWaterTiles(world, activeShow.tile, exhibit);
+        if (stageTiles.length > 0) {
+          const slotIdx = (id + activeShow.choreographyStep) % stageTiles.length;
+          const stageTarget = stageTiles[slotIdx]!;
+          if (stageTarget !== tile) {
+            const stepTowardStage = grid.nextStep(tile, stageTarget);
+            if (stepTowardStage >= 0) next = stepTowardStage;
+          }
+        }
+      }
+      if (next < 0) next = this.pickMarineStep(id, tile, cols.heading[slot]!);
       if (next < 0) {
         cols.state[slot] = AnimalPoseState.Idle;
         cols.targetTile[slot] = -1;
@@ -311,16 +338,16 @@ export class AnimalMovement {
 
     const tick = world.tick;
     const breachClock = (tick + id * 41) % MARINE_BREACH_CYCLE;
-    const isDolphin = species.id === 20;
-    const isOrca = species.id === 21;
-    const isShark = species.id === 22;
-    const isManta = species.id === 23;
     const sharkProwl = isShark && (tick + id * 53) % MARINE_STALK_CYCLE < MARINE_STALK_WINDOW;
 
     const targetX = (next % map.width) * TILE_UNITS + TILE_UNITS / 2;
     const targetY = Math.floor(next / map.width) * TILE_UNITS + TILE_UNITS / 2;
-    const baseSpeed = isDolphin ? 64 : isShark ? 60 : isOrca ? 56 : 44;
-    const speed = sharkProwl ? Math.round(baseSpeed * 1.45) : baseSpeed;
+    const baseSpeed = isDolphin ? 64 : isShark ? 60 : isOrca ? 56 : isBeluga ? 54 : 44;
+    const speed = activeShow
+      ? Math.round(baseSpeed * 1.32)
+      : sharkProwl
+        ? Math.round(baseSpeed * 1.45)
+        : baseSpeed;
     cols.x[slot] += Math.max(-speed, Math.min(speed, targetX - cols.x[slot]!));
     cols.y[slot] += Math.max(-speed, Math.min(speed, targetY - cols.y[slot]!));
     if (cols.x[slot] === targetX && cols.y[slot] === targetY) cols.targetTile[slot] = -1;
@@ -331,12 +358,81 @@ export class AnimalMovement {
     const surfaceZ = waterLevel * Z_STEP - WATER_SURFACE_INSET;
     const depth = Math.max(0, surfaceZ - floorZ);
 
+    // Choreographed Marine Splash Show: synchronized high-arc leaps, flips, and tail-slaps!
+    if (activeShow && activeShow.phase === ShowPhase.Active && depth >= Z_STEP) {
+      const elapsed = Math.max(0, SHOW_ACTIVE_TICKS - activeShow.phaseTicks);
+      const actTick = elapsed % SHOW_ACT_TICKS;
+      const leapWindow = 40;
+      cols.enrichment[slot] = Math.min(255, Math.max(cols.enrichment[slot]!, 248));
+      if ((tick & 7) === 0) {
+        cols.hunger[slot] = Math.min(255, cols.hunger[slot]! + 6);
+        cols.happiness[slot] = Math.min(255, cols.happiness[slot]! + 3);
+      }
+      if (actTick < leapWindow && (isAcrobaticStar || isShark)) {
+        const progress = actTick / leapWindow;
+        // High dramatic synchronized parabolic breach arc soaring well above the glass tank wall!
+        const arc = Math.sin(progress * Math.PI);
+        const showPeak = isOrca
+          ? Z_STEP * 2.15
+          : isDolphin
+            ? Z_STEP * 1.85
+            : isBeluga
+              ? Z_STEP * 1.65
+              : Z_STEP * 1.25;
+        cols.z[slot] = Math.round(surfaceZ - 10 + arc * showPeak);
+        cols.state[slot] = AnimalPoseState.Playing;
+        // Mid-air acrobatic flip spin at the apex!
+        if (actTick === 18 && isAcrobaticStar) {
+          cols.heading[slot] = (cols.heading[slot]! + 2) & 3;
+        }
+        // Launch & splashdown giant wave plumes!
+        if (actTick === 2 || actTick === leapWindow - 3) {
+          world.visualEvents.emit(
+            tick,
+            'splash',
+            cols.x[slot]!,
+            cols.y[slot]!,
+            surfaceZ,
+            isOrca ? 3 : 2,
+          );
+          world.audioEvents.push({
+            id: ++world.audioEventSequence,
+            type: 'splash',
+            x: cols.x[slot]!,
+            y: cols.y[slot]!,
+            z: surfaceZ,
+            intensity: isOrca ? 100 : 88,
+          });
+        }
+        return;
+      }
+      if (actTick >= leapWindow && actTick < SHOW_ACT_TICKS && isAcrobaticStar) {
+        // Dramatic surface tail-slap bob right before the next synchronized jump!
+        const tailProgress = (actTick - leapWindow) / (SHOW_ACT_TICKS - leapWindow);
+        const bob = Math.sin(tailProgress * Math.PI * 2) * Z_STEP * 0.36;
+        cols.z[slot] = Math.round(surfaceZ - 10 + Math.max(0, bob));
+        cols.state[slot] = AnimalPoseState.Playing;
+        if (actTick === leapWindow + 10) {
+          world.visualEvents.emit(tick, 'splash', cols.x[slot]!, cols.y[slot]!, surfaceZ, 2);
+        }
+        return;
+      }
+      // Other marine species (Manta Ray, Sea Turtle, Octopus, Reef Fish) glide near the upper glass!
+      cols.z[slot] = Math.max(
+        floorZ + 12,
+        Math.min(surfaceZ - 12, Math.round(floorZ + depth * (0.62 + 0.16 * Math.sin(tick * 0.08)))),
+      );
+      cols.state[slot] = AnimalPoseState.Playing;
+      return;
+    }
+
     const canBreach = depth >= Z_STEP && cols.happiness[slot]! >= 70;
     const breaching =
       canBreach &&
       breachClock < MARINE_BREACH_WINDOW &&
       (isDolphin ||
         isOrca ||
+        isBeluga ||
         (isShark && (Math.floor((tick + id * 41) / MARINE_BREACH_CYCLE) & 1) === 0));
 
     if (breaching) {

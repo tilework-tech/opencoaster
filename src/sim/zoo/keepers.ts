@@ -20,6 +20,7 @@ import { keeperAccessFor } from './map-keeper-access';
 import { cleanWastePile, FEEDER_CAPACITY, feederStock } from './keeper-state';
 import type { KeeperVisit } from './keeper-state';
 import { keeperTalkTarget, notifyKeeperArrivedAtTalk } from './keeper-talks';
+import { keeperMarineShowTarget, notifyKeeperArrivedAtShow } from './marine-shows';
 import { SPECIES_BY_ID } from './species';
 
 const FOOD_REFILL_LEVEL = FEEDER_CAPACITY / 2;
@@ -484,9 +485,10 @@ export function updateKeeper(
   }
   const orders = world.staff.cols.orderFlags[slot];
   const talk = keeperTalkTarget(world, staffId);
+  const marineShow = talk ? null : keeperMarineShowTarget(world, staffId);
   const visit = world.keepers.visits.get(staffId);
   if (visit) {
-    if (talk) visit.returning = true;
+    if (talk || marineShow) visit.returning = true;
     updateVisit(world, slot, staffId, access, visit, patrol, orders, step);
     return -1;
   }
@@ -503,6 +505,20 @@ export function updateKeeper(
     }
     if (isReachable(world, from, talk.walkTile, patrol)) return talk.walkTile;
     if (isReachable(world, from, talk.walkTile)) return talk.walkTile;
+  }
+  if (marineShow) {
+    world.staffTasks[staffId] = StaffTask.HostingMarineShow;
+    const fx = from % world.map.width;
+    const fy = Math.floor(from / world.map.width);
+    const tx = marineShow.walkTile % world.map.width;
+    const ty = Math.floor(marineShow.walkTile / world.map.width);
+    if (Math.abs(fx - tx) + Math.abs(fy - ty) <= 1) {
+      notifyKeeperArrivedAtShow(world, marineShow.podium);
+      walkToCenter(world, slot, marineShow.walkTile, step);
+      return -1;
+    }
+    if (isReachable(world, from, marineShow.walkTile, patrol)) return marineShow.walkTile;
+    if (isReachable(world, from, marineShow.walkTile)) return marineShow.walkTile;
   }
   const gate = chooseGate(world, access, from, staffId, orders, patrol);
   if (gate) {

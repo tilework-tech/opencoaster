@@ -1,6 +1,7 @@
 import { restoreConservation } from '../sim/zoo/conservation';
 import { restoreKeepers } from '../sim/zoo/keeper-persistence';
 import { restoreKeeperTalks } from '../sim/zoo/keeper-talks';
+import { restoreMarineShows } from '../sim/zoo/marine-shows';
 import type { World } from '../sim/core/world';
 import type { SaveHeader } from './header';
 import { appendedColumnsAbsent } from './migrations';
@@ -74,5 +75,6 @@ export function restoreZooSection(
   }
   if (section.keepers !== undefined) restoreKeepers(world, section.keepers);
   if (section.talks !== undefined) restoreKeeperTalks(world, section.talks);
+  if (section.marineShows !== undefined) restoreMarineShows(world, section.marineShows);
   if (section.conservation !== undefined) restoreConservation(world, section.conservation);
 }

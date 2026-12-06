@@ -1244,6 +1244,33 @@ export function createToolController(deps: ToolControllerDependencies) {
         const podiumTile = object.tileY * map.width + object.tileX;
         deps.gameUi.openWindow(`keeper-talk-${podiumTile}`);
         deps.gameUi.setToolStatus('Keeper Talk Podium opened.');
+      } else if (
+        object.kind === 'scenery' &&
+        object.sceneryIndex !== undefined &&
+        deps.sim.latest?.scenario.zooEnabled &&
+        map.sceneryElements?.[object.sceneryIndex * 5 + 4] === SceneryItem.MarineShowPodium
+      ) {
+        const podiumTile = object.tileY * map.width + object.tileX;
+        deps.gameUi.openWindow(`marine-show-${podiumTile}`);
+        deps.gameUi.setToolStatus('Marine Show Podium opened.');
+      } else if (
+        object.kind === 'scenery' &&
+        object.sceneryIndex !== undefined &&
+        deps.sim.latest?.scenario.zooEnabled &&
+        map.sceneryElements?.[object.sceneryIndex * 5 + 4] === SceneryItem.AquariumBleachers
+      ) {
+        // Clicking Aquarium Bleachers opens the linked Marine Show Podium if nearby, else the adjacent tank.
+        const shows = deps.sim.latest.zoo?.marineShows ?? [];
+        const nearbyShow = shows.find(
+          (s) => Math.abs(s.x - object.tileX) <= 6 && Math.abs(s.y - object.tileY) <= 6,
+        );
+        if (nearbyShow) {
+          deps.gameUi.openWindow(`marine-show-${nearbyShow.tile}`);
+          deps.gameUi.setToolStatus('Marine Show Podium opened.');
+        } else {
+          showObjectInfo(object, clientY);
+          deps.gameUi.setToolStatus(object.name);
+        }
       } else {
         showObjectInfo(object, clientY);
         deps.gameUi.setToolStatus(object.name);

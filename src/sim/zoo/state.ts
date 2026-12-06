@@ -8,6 +8,7 @@ export function hasZooState(world: World): boolean {
     world.exhibitMetadata.size > 0 ||
     world.exhibitMetadata.nextId > 1 ||
     world.keeperTalks.podiums.size > 0 ||
+    world.marineShows.podiums.size > 0 ||
     world.conservation.releasedCount > 0 ||
     world.conservation.grantsEarnedCents > 0
   );

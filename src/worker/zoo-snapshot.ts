@@ -22,6 +22,17 @@ import {
   type TalkIntervalMonths,
   type TalkPhase,
 } from '../sim/zoo/keeper-talks';
+import {
+  BLEACHER_SEATS_PER_SECTION,
+  BLEACHER_SPLASH_SEATS_PER_SECTION,
+  exhibitBleacherTiles,
+  exhibitMarinePerformers,
+  showPodiumExhibit,
+  showTankBannerAnchor,
+  syncMarineShowPodiums,
+  type ShowIntervalMonths,
+  type ShowPhase,
+} from '../sim/zoo/marine-shows';
 import { SPECIES_BY_ID, SPECIES_CATALOG, type SpeciesDef } from '../sim/zoo/species';
 import { lockedZooResearch } from '../sim/research/zoo-research';
 
@@ -109,6 +120,41 @@ export interface KeeperTalkView {
   readonly hasAnimals: boolean;
 }
 
+export interface MarineShowPerformerSummary {
+  readonly speciesId: number;
+  readonly name: string;
+  readonly count: number;
+}
+
+export interface MarineShowView {
+  readonly tile: number;
+  readonly x: number;
+  readonly y: number;
+  readonly exhibitId: number;
+  readonly exhibitName?: string;
+  readonly bannerX: number;
+  readonly bannerY: number;
+  readonly bannerLevel: number;
+  readonly intervalMonths: ShowIntervalMonths;
+  readonly phase: ShowPhase;
+  readonly phaseTicks: number;
+  readonly keeperId: number;
+  readonly keeperName?: string;
+  readonly nextShowTick: number;
+  readonly showsCompleted: number;
+  readonly totalAttendance: number;
+  readonly totalSplashZoneGuests: number;
+  readonly totalDonations: number;
+  readonly currentAttendance: number;
+  readonly currentSplashZoneGuests: number;
+  readonly bleacherCount: number;
+  readonly bleacherSeats: number;
+  readonly splashZoneSeats: number;
+  readonly performers: readonly MarineShowPerformerSummary[];
+  readonly hasWater: boolean;
+  readonly hasPerformers: boolean;
+}
+
 export interface ZooConservationView {
   readonly releasedCount: number;
   readonly grantsEarnedCents: number;
@@ -134,6 +180,8 @@ export interface ZooView {
   readonly escapeExhibits?: Readonly<Record<number, number>>;
   /** Placed Keeper Talk podiums and their schedules/live states. */
   readonly talks?: readonly KeeperTalkView[];
+  /** Placed Marine Show podiums and their schedules, bleachers, performers, and live states. */
+  readonly marineShows?: readonly MarineShowView[];
   /** Park-wide Conservation Release-to-Wild counters. */
   readonly conservation?: ZooConservationView;
 }
@@ -454,6 +502,63 @@ export function projectZoo(world: World): ZooView {
       hasAnimals: exhibitId > 0 && (residents.get(exhibitId)?.length ?? 0) > 0,
     });
   }
+  syncMarineShowPodiums(world);
+  const marineShows: MarineShowView[] = [];
+  for (const podium of Array.from(world.marineShows.podiums.values()).sort(
+    (a, b) => a.tile - b.tile,
+  )) {
+    const exhibitId = showPodiumExhibit(world, podium.tile);
+    const exhibitMeta = exhibitId > 0 ? world.exhibitMetadata.get(exhibitId) : undefined;
+    const exhibitName = exhibitId > 0 ? (exhibitMeta?.name ?? `Exhibit ${exhibitId}`) : undefined;
+    const keeperName =
+      podium.keeperId >= 0
+        ? (world.staffNames.get(podium.keeperId) ?? `Zookeeper ${podium.keeperId + 1}`)
+        : undefined;
+    const aqMetrics = exhibitId > 0 ? collectAquariumMetrics(world, exhibitId) : undefined;
+    const bleacherCount = exhibitId > 0 ? exhibitBleacherTiles(world, exhibitId).length : 0;
+    const performerSlots = exhibitId > 0 ? exhibitMarinePerformers(world, exhibitId) : [];
+    const bySpecies = new Map<number, number>();
+    for (const slot of performerSlots) {
+      const sid = world.animals.cols.species[slot]!;
+      bySpecies.set(sid, (bySpecies.get(sid) ?? 0) + 1);
+    }
+    const performers: MarineShowPerformerSummary[] = Array.from(bySpecies.entries()).map(
+      ([speciesId, count]) => ({
+        speciesId,
+        name: SPECIES_BY_ID[speciesId]?.name ?? `Marine Species ${speciesId}`,
+        count,
+      }),
+    );
+    const anchor = showTankBannerAnchor(world, podium.tile, exhibitId);
+    marineShows.push({
+      tile: podium.tile,
+      x: podium.tile % width,
+      y: Math.floor(podium.tile / width),
+      exhibitId,
+      ...(exhibitName ? { exhibitName } : {}),
+      bannerX: anchor.x,
+      bannerY: anchor.y,
+      bannerLevel: anchor.level,
+      intervalMonths: podium.intervalMonths,
+      phase: podium.phase,
+      phaseTicks: podium.phaseTicks,
+      keeperId: podium.keeperId,
+      ...(keeperName ? { keeperName } : {}),
+      nextShowTick: podium.nextShowTick,
+      showsCompleted: podium.showsCompleted,
+      totalAttendance: podium.totalAttendance,
+      totalSplashZoneGuests: podium.totalSplashZoneGuests,
+      totalDonations: podium.totalDonations,
+      currentAttendance: podium.currentAttendance,
+      currentSplashZoneGuests: podium.currentSplashZoneGuests,
+      bleacherCount,
+      bleacherSeats: bleacherCount * BLEACHER_SEATS_PER_SECTION,
+      splashZoneSeats: bleacherCount * BLEACHER_SPLASH_SEATS_PER_SECTION,
+      performers,
+      hasWater: (aqMetrics?.waterTiles ?? 0) > 0,
+      hasPerformers: performerSlots.length > 0,
+    });
+  }
   const conservation: ZooConservationView = {
     releasedCount: world.conservation.releasedCount,
     grantsEarnedCents: world.conservation.grantsEarnedCents,
@@ -469,6 +574,7 @@ export function projectZoo(world: World): ZooView {
     escapeExhibits,
     lockedResearchIds: lockedZooResearch(world.research),
     talks,
+    marineShows,
     conservation,
   };
 }

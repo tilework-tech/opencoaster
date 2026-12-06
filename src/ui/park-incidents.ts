@@ -1,6 +1,7 @@
 import { worldToScreen } from '../render/projection';
 import type { Camera, MapData } from '../render/renderer';
 import { TalkPhase } from '../sim/zoo/keeper-talks';
+import { ShowPhase } from '../sim/zoo/marine-shows';
 import type { Snapshot } from '../worker/snapshot';
 import { button, element, setText } from './dom';
 import { icon } from './icons';
@@ -29,6 +30,7 @@ export class ParkIncidents {
   private readonly mapMarkers = element('div', 'park-incident-markers');
   private readonly groups = new Map<IncidentKind, IncidentGroup>();
   private readonly talkMarkers: Array<{ root: HTMLElement; label: HTMLElement }> = [];
+  private readonly marineShowMarkers: Array<{ root: HTMLElement; label: HTMLElement }> = [];
   private snapshot: Snapshot | null = null;
   private map: MapData | null = null;
   private incidents = collectParkIncidents(null, null);
@@ -113,10 +115,51 @@ export class ParkIncidents {
       }
     }
     while (this.talkMarkers.length > talksDrawn) this.talkMarkers.pop()?.root.remove();
+    let showsDrawn = 0;
+    const shows = snapshot?.zoo?.marineShows;
+    if (shows && map) {
+      for (const show of shows) {
+        if (show.phase === ShowPhase.Idle) continue;
+        const [worldX, worldY] = worldToScreen(
+          show.bannerX,
+          show.bannerY,
+          show.bannerLevel,
+          this.camera.rotation,
+          map,
+        );
+        const x = viewport.width / 2 + (worldX - this.camera.x) * this.camera.zoom;
+        const y = viewport.height / 2 + (worldY - this.camera.y) * this.camera.zoom;
+        if (x < -120 || x > viewport.width + 120 || y < 0 || y > viewport.height + 50) continue;
+        let marker = this.marineShowMarkers[showsDrawn];
+        if (!marker) {
+          const root = element('span', 'marine-show-marker');
+          const pill = element('span', 'marine-show-pill');
+          const label = element('span');
+          pill.append(icon('water', 16), label);
+          root.append(pill);
+          this.mapMarkers.append(root);
+          marker = { root, label };
+          this.marineShowMarkers.push(marker);
+        }
+        const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+        if (marker.root.style.transform !== transform) marker.root.style.transform = transform;
+        marker.root.dataset.phase = show.phase === ShowPhase.Active ? 'active' : 'gathering';
+        const splashText =
+          show.currentSplashZoneGuests > 0 ? ` · ${show.currentSplashZoneGuests} Splash Zone` : '';
+        const text =
+          show.phase === ShowPhase.Active
+            ? `LIVE Splash Show! · ${show.currentAttendance} watching${splashText}`
+            : `Splash Show Starting · ${show.currentAttendance} seated`;
+        setText(marker.label, text);
+        showsDrawn++;
+      }
+    }
+    while (this.marineShowMarkers.length > showsDrawn) this.marineShowMarkers.pop()?.root.remove();
   }
 
   dispose(): void {
     this.talkMarkers.length = 0;
+    this.marineShowMarkers.length = 0;
     this.hud.remove();
     this.mapMarkers.remove();
   }

@@ -25,6 +25,12 @@ import { exhibitIsAviaryRoofed } from './aviary';
 import { conservationAppealBonus } from './conservation';
 import type { ExhibitIndex } from './exhibits';
 import { activeTalkForExhibit, podiumWalkTile, TALK_GUEST_SEEK_RADIUS } from './keeper-talks';
+import {
+  activeShowForExhibit,
+  exhibitBleacherWalkTiles,
+  SHOW_GUEST_SEEK_RADIUS,
+  showPodiumWalkTile,
+} from './marine-shows';
 import { SPECIES_BY_ID } from './species';
 import { VIEW_RANGE, viewingPath } from './viewing';
 
@@ -264,26 +270,33 @@ export function selectViewingDestination(
   if (!world.scenario.zoo?.enabled || world.animals.count === 0) return;
   const onCooldown = g.viewingCooldown[slot]! > 0;
   const hasAnyTalk = world.keeperTalks.podiums.size > 0;
-  if (onCooldown && !hasAnyTalk) return;
+  const hasAnyShow = world.marineShows.podiums.size > 0;
+  if (onCooldown && !hasAnyTalk && !hasAnyShow) return;
   const roster = exhibitRoster(world);
   const width = world.map.width;
   const fromX = fromTile % width;
   const fromY = Math.floor(fromTile / width);
   const raining =
     world.weather.kind >= WeatherKind.Rain && world.umbrellas[world.guests.slotToId[slot]!] === 0;
-  const considerTile = (exhibit: number, tile: number, talkBonus: number, novelty: number) => {
+  const considerTile = (
+    exhibit: number,
+    tile: number,
+    eventBonus: number,
+    novelty: number,
+    maxRadius = SEEK_RANGE,
+  ) => {
     const distance = Math.max(
       Math.abs((tile % width) - fromX),
       Math.abs(Math.floor(tile / width) - fromY),
     );
-    if (distance > (talkBonus > 0 ? TALK_GUEST_SEEK_RADIUS : SEEK_RANGE)) return;
+    if (distance > maxRadius) return;
     const base = baseViewingScore(world, roster, exhibit, tile);
     const effectiveBase =
-      base > 0 ? base : talkBonus > 0 && viewingPath(world.map, tile) >= 0 ? 350 : 0;
+      base > 0 ? base : eventBonus > 0 && viewingPath(world.map, tile) >= 0 ? 380 : 0;
     if (effectiveBase === 0) return;
     const sheltered = hasViewingGalleryShelter(world, tile);
     const weatherMod = raining ? (sheltered ? 240 : -100) : 0;
-    const score = effectiveBase + novelty + talkBonus + weatherMod - distance * 25;
+    const score = effectiveBase + novelty + eventBonus + weatherMod - distance * 25;
     if (
       score <= 0 ||
       score < best.score ||
@@ -298,21 +311,44 @@ export function selectViewingDestination(
   };
   for (const exhibit of roster.exhibits) {
     const talk = activeTalkForExhibit(world, exhibit);
-    if (onCooldown && !talk) continue;
+    const show = activeShowForExhibit(world, exhibit);
+    if (onCooldown && !talk && !show) continue;
     const novelty = exhibit === g.lastExhibit[slot] ? -300 : 350;
     const talkX = talk ? talk.tile % width : -1;
     const talkY = talk ? Math.floor(talk.tile / width) : -1;
+    const showX = show ? show.tile % width : -1;
+    const showY = show ? Math.floor(show.tile / width) : -1;
     for (const tile of world.exhibits.viewingTiles(exhibit)) {
       const nearTalk =
         talk !== undefined &&
         Math.abs((tile % width) - talkX) <= 2 &&
         Math.abs(Math.floor(tile / width) - talkY) <= 2;
-      if (onCooldown && !nearTalk) continue;
-      considerTile(exhibit, tile, nearTalk ? 900 : 0, novelty);
+      const nearShow =
+        show !== undefined &&
+        Math.abs((tile % width) - showX) <= 3 &&
+        Math.abs(Math.floor(tile / width) - showY) <= 3;
+      if (onCooldown && !nearTalk && !nearShow) continue;
+      const bonus = nearShow ? 1050 : nearTalk ? 900 : 0;
+      const radius = nearShow
+        ? SHOW_GUEST_SEEK_RADIUS
+        : nearTalk
+          ? TALK_GUEST_SEEK_RADIUS
+          : SEEK_RANGE;
+      considerTile(exhibit, tile, bonus, novelty, radius);
     }
     if (talk) {
       const walkTile = podiumWalkTile(world, talk.tile);
-      if (walkTile >= 0) considerTile(exhibit, walkTile, 950, novelty);
+      if (walkTile >= 0) considerTile(exhibit, walkTile, 950, novelty, TALK_GUEST_SEEK_RADIUS);
+    }
+    if (show) {
+      const walkTile = showPodiumWalkTile(world, show.tile);
+      if (walkTile >= 0) considerTile(exhibit, walkTile, 1080, novelty, SHOW_GUEST_SEEK_RADIUS);
+      // Pack guests onto the Aquarium Bleachers / Splash Zone seats!
+      for (const bleacherWalk of exhibitBleacherWalkTiles(world, exhibit)) {
+        // Spread guests cleanly across multiple bleacher sections using a deterministic guest salt.
+        const spread = (viewingRoll(world, slot, exhibit, bleacherWalk) & 63) - 32;
+        considerTile(exhibit, bleacherWalk, 1180 + spread, novelty, SHOW_GUEST_SEEK_RADIUS);
+      }
     }
   }
 }
@@ -337,7 +373,15 @@ function usableViewingTile(world: World, exhibit: number, tile: number): boolean
   if (world.scenario.zoo?.enabled !== true || viewingPath(world.map, tile) < 0) return false;
   if (world.exhibits.viewingTiles(exhibit).includes(tile)) return true;
   const talk = activeTalkForExhibit(world, exhibit);
-  return talk !== undefined && podiumWalkTile(world, talk.tile) === tile;
+  if (talk !== undefined && podiumWalkTile(world, talk.tile) === tile) return true;
+  const show = activeShowForExhibit(world, exhibit);
+  if (
+    show !== undefined &&
+    (showPodiumWalkTile(world, show.tile) === tile ||
+      exhibitBleacherWalkTiles(world, exhibit).includes(tile))
+  )
+    return true;
+  return false;
 }
 
 /** Revalidate a pending destination before routing or starting the stationary visit. */

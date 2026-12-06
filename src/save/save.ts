@@ -27,6 +27,7 @@ import { restoreZooSection } from './zoo-section';
 import { saveConservation } from '../sim/zoo/conservation';
 import { saveKeepers } from '../sim/zoo/keeper-persistence';
 import { saveKeeperTalks } from '../sim/zoo/keeper-talks';
+import { saveMarineShows } from '../sim/zoo/marine-shows';
 import { ZOO_FOUNDATIONS_SAVE_VERSION } from './migrations/v44-zoo-foundations';
 import { restoreResearch, saveResearch, upgradeLegacyResearchSave } from '../sim/research/research';
 import type { LegacyResearchSave } from '../sim/research/research';
@@ -376,6 +377,9 @@ export function serialize(world: World): Uint8Array {
             keepers: saveKeepers(world.keepers),
             ...(world.keeperTalks.podiums.size > 0
               ? { talks: saveKeeperTalks(world.keeperTalks) }
+              : {}),
+            ...(world.marineShows.podiums.size > 0
+              ? { marineShows: saveMarineShows(world.marineShows) }
               : {}),
             ...(world.conservation.releasedCount > 0 || world.conservation.grantsEarnedCents > 0
               ? { conservation: saveConservation(world.conservation) }

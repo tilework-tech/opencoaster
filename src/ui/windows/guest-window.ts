@@ -60,6 +60,10 @@ export const THOUGHT_LABELS: readonly string[] = [
   'That aquarium tank water looks murky!',
   'A Scarlet Macaw flew right overhead in the Aviary!',
   "Look at the Peacock's feathers!",
+  'Got soaked in the Splash Zone — amazing!',
+  'The Orca jumped SO high!',
+  'Those synchronized Dolphin leaps were incredible!',
+  'What an unforgettable Marine Splash Show!',
 ];
 
 export type ThoughtTone = 'positive' | 'negative' | 'neutral';
@@ -70,7 +74,9 @@ export interface ThoughtAdvice {
   windowId?: string;
 }
 
-const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35]);
+const POSITIVE_THOUGHTS = new Set([
+  6, 10, 11, 21, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38, 39,
+]);
 const NEGATIVE_THOUGHTS = new Set([
   1, 2, 3, 4, 5, 7, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 33,
 ]);

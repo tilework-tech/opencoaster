@@ -70,6 +70,7 @@ export const enum StaffTask {
   LeavingExhibit,
   Idle,
   HostingKeeperTalk,
+  HostingMarineShow,
 }
 
 export const enum StaffOrder {

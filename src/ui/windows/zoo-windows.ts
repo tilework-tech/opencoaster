@@ -17,6 +17,7 @@ import {
   rehomeRefundCents,
 } from '../../sim/zoo/conservation';
 import { TalkPhase, type TalkIntervalMonths } from '../../sim/zoo/keeper-talks';
+import { ShowPhase, type ShowIntervalMonths } from '../../sim/zoo/marine-shows';
 import { SPECIES_CATALOG, speciesPairing } from '../../sim/zoo/species';
 import type { SpeciesDef } from '../../sim/zoo/species';
 import { Biome, scoreHabitat } from '../../sim/zoo/habitat';
@@ -31,7 +32,12 @@ import { icon } from '../icons';
 import { entityViewport, exhibitViewport } from './viewport-window';
 import type { UiContext, WindowController } from '../ui-types';
 import { animalDetail, animalName, animalSlot, animalSpecies, zooView } from '../zoo-data';
-import type { ExhibitBarrierSummary, ZooExhibitView, ZooSpecies } from '../zoo-data';
+import type {
+  ExhibitBarrierSummary,
+  MarineShowView,
+  ZooExhibitView,
+  ZooSpecies,
+} from '../zoo-data';
 
 const BUILD_TOOLS = [
   [
@@ -343,7 +349,7 @@ export function openZooTools(
     'cash',
     'Donations and viewing',
     'Viewing',
-    'Place Donation Boxes, Info Signs, Viewing Gallery Pavilions, Keeper Talk Podiums, and Aquarium Water Filters.',
+    'Place Donation Boxes, Info Signs, Viewing Gallery Pavilions, Keeper Talk Podiums, Aquarium Water Filters, Bleachers & Show Podiums.',
     () => ctx.openWindow('zoo-viewing'),
   );
   const talkPodium = toolTile(
@@ -512,6 +518,10 @@ export function openZooTools(
   talksHeading.hidden = true;
   const talksList = element('div', 'zoo-actions');
   talksList.hidden = true;
+  const showsHeading = element('h3', 'zoo-heading', 'Marine Splash Shows');
+  showsHeading.hidden = true;
+  const showsList = element('div', 'zoo-actions');
+  showsList.hidden = true;
   const exhibits = element('div', 'zoo-actions');
   const animals = element('div', 'zoo-actions');
   const exhibitNote = element('p', 'ui-help');
@@ -525,6 +535,8 @@ export function openZooTools(
     conservationStats,
     talksHeading,
     talksList,
+    showsHeading,
+    showsList,
     element('h3', 'zoo-heading', 'Exhibits'),
     exhibitNote,
     exhibits,
@@ -581,6 +593,16 @@ export function openZooTools(
           name: `Talk: ${t.exhibitName ?? `(${t.x},${t.y})`}${t.phase === TalkPhase.Active ? ' · LIVE' : t.phase === TalkPhase.Gathering ? ' · Gathering' : ''}`,
         })),
         (tile) => ctx.openWindow(`keeper-talk-${tile}`),
+      );
+      const marineShows = data?.marineShows ?? [];
+      showsHeading.hidden = showsList.hidden = marineShows.length === 0;
+      syncLinks(
+        showsList,
+        marineShows.map((s) => ({
+          id: s.tile,
+          name: `Splash Show: ${s.exhibitName ?? `(${s.x},${s.y})`}${s.phase === ShowPhase.Active ? ' · LIVE' : s.phase === ShowPhase.Gathering ? ' · Gathering' : ''}`,
+        })),
+        (tile) => ctx.openWindow(`marine-show-${tile}`),
       );
       setText(
         exhibitNote,
@@ -972,13 +994,31 @@ export function openExhibit(
   exhibitId: number,
   initial: ZooExhibitView | undefined,
 ): WindowController {
+  const isAquarium = Boolean(initial?.aquarium);
   const { window: win } = ctx.windows.open({
     id: `exhibit-${exhibitId}`,
     title: initial?.name ?? `Exhibit ${exhibitId}`,
     kind: 'zoo',
     width: 384,
+    ...(isAquarium
+      ? {
+          tabs: [
+            { id: 'overview', label: 'Overview', icon: 'zoo' },
+            { id: 'show', label: 'Show', icon: 'water' },
+          ],
+        }
+      : {}),
   });
-  const pane = win.pane();
+  const pane = win.pane(isAquarium ? 'overview' : undefined);
+  const showPane = isAquarium ? win.pane('show') : null;
+  const showPanel = showPane
+    ? createMarineShowPanel(
+        ctx,
+        showPane,
+        (snapshot) => zooView(snapshot)?.marineShows?.find((s) => s.exhibitId === exhibitId),
+        { showOpenExhibitButton: false },
+      )
+    : null;
   const viewport = exhibitViewport(ctx, exhibitId);
   const summary = element('div');
   const barrierWarning = element('p', 'purchase-note purchase-warning');
@@ -1020,6 +1060,18 @@ export function openExhibit(
     ctx.chooseTool('scenery');
   });
   placeWaterFilter.hidden = true;
+  const placeBleachers = actionButton('Place Bleachers', () => {
+    ctx.actions.setSceneryHeight(0);
+    ctx.actions.setSceneryItem(SceneryItem.AquariumBleachers);
+    ctx.chooseTool('scenery');
+  });
+  placeBleachers.hidden = true;
+  const placeShowPodium = actionButton('Place Show Podium', () => {
+    ctx.actions.setSceneryHeight(0);
+    ctx.actions.setSceneryItem(SceneryItem.MarineShowPodium);
+    ctx.chooseTool('scenery');
+  });
+  placeShowPodium.hidden = true;
   const deleteExhibitBtn = actionButton('Delete exhibit', () => {
     submit(ctx, { type: 'deleteExhibit', exhibitId });
     ctx.windows.close(`exhibit-${exhibitId}`);
@@ -1031,6 +1083,8 @@ export function openExhibit(
     locateWeakestBarrier,
     placeDonationBox,
     placeWaterFilter,
+    placeBleachers,
+    placeShowPodium,
     deleteExhibitBtn,
   );
   const animals = element('div', 'zoo-actions');
@@ -1141,6 +1195,8 @@ export function openExhibit(
       donationTip.hidden = !current || (current.donations ?? 0) > 0;
       placeDonationBox.hidden = !current;
       placeWaterFilter.hidden = !current?.aquarium;
+      placeBleachers.hidden = !current?.aquarium;
+      placeShowPodium.hidden = !current?.aquarium;
       const aq = current?.aquarium;
       const clarityText = aq
         ? `${aq.clarity}% (${aq.clarity >= 80 ? 'Sparkling' : aq.clarity >= 50 ? 'Cloudy' : 'Murky'})`
@@ -1254,6 +1310,7 @@ export function openExhibit(
       );
       updateAssignment();
       buy.disabled = !current || current.open === true || current.quarantined === true;
+      showPanel?.update(snapshot);
     },
   };
 }
@@ -1638,6 +1695,210 @@ export function openKeeperTalk(ctx: UiContext, tile: number): WindowController {
         notice ||
           'Guests gather around the podium, a Zookeeper attends, animals approach for feeding, and watching guests donate generously.',
       );
+    },
+  };
+}
+
+function formatPerformers(show: MarineShowView): string {
+  if (show.performers.length === 0) return 'None (adopt Dolphins, Orcas, or Belugas)';
+  return show.performers
+    .map((p) => `${p.count} ${p.count === 1 ? p.name : `${p.name}s`}`)
+    .join(', ');
+}
+
+function createMarineShowPanel(
+  ctx: UiContext,
+  pane: HTMLElement,
+  resolveShow: (snapshot: Snapshot | null) => MarineShowView | undefined,
+  options: { showOpenExhibitButton: boolean },
+): { update(snapshot: Snapshot | null): void } {
+  const statusBanner = element('p', 'purchase-note');
+  statusBanner.setAttribute('role', 'status');
+  const summary = element('div');
+  const schedule = picker(pane, 'Schedule interval');
+  schedule.append(
+    new Option('Every 2 months', '2'),
+    new Option('Every 3 months', '3'),
+    new Option('Manual', '0'),
+  );
+  let latest: Snapshot | null = null;
+  let currentTile = -1;
+  let linkedExhibitId = 0;
+  let feedbackSeq: number | undefined;
+  let notice = '';
+
+  schedule.addEventListener('change', () => {
+    if (currentTile < 0) return;
+    const intervalMonths = Number(schedule.value) as ShowIntervalMonths;
+    notice = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'setMarineShowSchedule', tile: currentTile, intervalMonths });
+  });
+
+  const startNow = actionButton('Start Splash Show Now', () => {
+    if (currentTile < 0) return;
+    notice = '';
+    feedbackSeq = latest?.feedback.seq;
+    submit(ctx, { type: 'startMarineShow', tile: currentTile });
+  });
+  startNow.classList.add('build-primary');
+
+  const openLinked = actionButton('Open tank', () => {
+    if (linkedExhibitId > 0) ctx.openWindow(`exhibit-${linkedExhibitId}`);
+  });
+  openLinked.hidden = !options.showOpenExhibitButton;
+
+  const placeBleachers = actionButton('Place Bleachers', () => {
+    ctx.actions.setSceneryHeight(0);
+    ctx.actions.setSceneryItem(SceneryItem.AquariumBleachers);
+    ctx.chooseTool('scenery');
+  });
+
+  const placePodium = actionButton('Place Show Podium', () => {
+    ctx.actions.setSceneryHeight(0);
+    ctx.actions.setSceneryItem(SceneryItem.MarineShowPodium);
+    ctx.chooseTool('scenery');
+  });
+  placePodium.hidden = true;
+
+  const actions = element('div', 'zoo-actions');
+  actions.append(startNow, openLinked, placeBleachers, placePodium);
+  const note = element('p', 'ui-help');
+  pane.prepend(statusBanner, summary, actions, note);
+
+  return {
+    update(snapshot) {
+      latest = snapshot;
+      const feedback = snapshot?.feedback;
+      if (
+        feedback &&
+        feedbackSeq !== undefined &&
+        feedback.seq !== feedbackSeq &&
+        feedback.domain === FeedbackDomain.Zoo
+      ) {
+        feedbackSeq = undefined;
+        notice =
+          feedback.detail ?? (feedback.code === ZooResult.Ok ? 'Marine Splash Show updated.' : '');
+      }
+      const show = resolveShow(snapshot);
+      if (!show) {
+        currentTile = -1;
+        linkedExhibitId = 0;
+        setText(
+          statusBanner,
+          options.showOpenExhibitButton
+            ? 'Marine Show Podium removed.'
+            : 'No Marine Show Podium beside this tank yet.',
+        );
+        statusBanner.className = 'purchase-note purchase-warning';
+        startNow.disabled = true;
+        schedule.disabled = true;
+        openLinked.hidden = true;
+        placePodium.hidden = options.showOpenExhibitButton;
+        renderRequirements(summary, []);
+        setText(
+          note,
+          options.showOpenExhibitButton
+            ? ''
+            : 'Place a Marine Show Podium and Aquarium Bleachers along the tank edge to host live Dolphin, Orca & Beluga Splash Shows!',
+        );
+        return;
+      }
+      currentTile = show.tile;
+      linkedExhibitId = show.exhibitId;
+      openLinked.hidden = !options.showOpenExhibitButton || show.exhibitId <= 0;
+      placePodium.hidden = true;
+      schedule.disabled = false;
+      if (schedule.value !== String(show.intervalMonths)) {
+        schedule.value = String(show.intervalMonths);
+      }
+      const phaseLabel =
+        show.phase === ShowPhase.Active
+          ? 'LIVE Marine Splash Show!'
+          : show.phase === ShowPhase.Gathering
+            ? 'Gathering crowd & Aquarist...'
+            : show.exhibitId <= 0
+              ? 'Place beside a water-filled Aquarium tank'
+              : !show.hasWater
+                ? 'Linked tank needs deep water'
+                : !show.hasPerformers
+                  ? 'Adopt Dolphins, Orcas, or Belugas to perform'
+                  : 'Ready for Marine Splash Show';
+      statusBanner.className =
+        show.phase === ShowPhase.Active
+          ? 'purchase-note purchase-ok'
+          : show.exhibitId <= 0 || !show.hasWater || !show.hasPerformers
+            ? 'purchase-note purchase-warning'
+            : 'purchase-note';
+      setText(statusBanner, phaseLabel);
+      startNow.disabled =
+        show.phase !== ShowPhase.Idle ||
+        show.exhibitId <= 0 ||
+        !show.hasWater ||
+        !show.hasPerformers;
+      const bleacherText =
+        show.bleacherCount > 0
+          ? `${show.bleacherCount} section${show.bleacherCount === 1 ? '' : 's'} (${show.bleacherSeats} seats · ${show.splashZoneSeats} Splash Zone)`
+          : 'None (add Aquarium Bleachers for Splash Zone!)';
+      renderRequirements(summary, [
+        {
+          label: 'Linked tank',
+          target: show.exhibitName ?? 'None (place beside an Aquarium tank)',
+        },
+        {
+          label: 'Performing stars',
+          target: formatPerformers(show),
+        },
+        {
+          label: 'Bleacher seating',
+          target: bleacherText,
+        },
+        {
+          label: 'Aquarist',
+          target:
+            show.keeperName ??
+            (show.phase === ShowPhase.Idle ? 'Auto-assigned on start' : 'Hosting'),
+        },
+        ...(show.phase !== ShowPhase.Idle
+          ? [
+              {
+                label: 'Watching now',
+                target: `${show.currentAttendance} guests (${show.currentSplashZoneGuests} Splash Zone)`,
+              },
+            ]
+          : []),
+        { label: 'Shows completed', target: String(show.showsCompleted) },
+        { label: 'Total attendance', target: `${show.totalAttendance} guests` },
+        { label: 'Splash Zone soaked', target: `${show.totalSplashZoneGuests} guests` },
+        { label: 'Show donations', target: formatMoney(show.totalDonations) },
+      ]);
+      setText(
+        note,
+        notice ||
+          'Guests pack the Aquarium Bleachers & Splash Zone as an Aquarist cues synchronized jumps, tail-slap wave plumes, and huge show donations!',
+      );
+    },
+  };
+}
+
+export function openMarineShow(ctx: UiContext, tile: number): WindowController {
+  const { window: win, created } = ctx.windows.open({
+    id: `marine-show-${tile}`,
+    title: 'Marine Show Podium',
+    kind: 'zoo',
+    width: 336,
+  });
+  const pane = win.pane();
+  if (!created) pane.replaceChildren();
+  const panel = createMarineShowPanel(
+    ctx,
+    pane,
+    (snapshot) => zooView(snapshot)?.marineShows?.find((s) => s.tile === tile),
+    { showOpenExhibitButton: true },
+  );
+  return {
+    update(snapshot) {
+      panel.update(snapshot);
     },
   };
 }

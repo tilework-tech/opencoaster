@@ -2,6 +2,7 @@ import type { SpeciesDef } from '../zoo/species';
 import { ConservationState } from '../zoo/conservation';
 import { KeeperState } from '../zoo/keeper-state';
 import { KeeperTalkState } from '../zoo/keeper-talks';
+import { MarineShowState } from '../zoo/marine-shows';
 import { AnimalStore } from '../zoo/animal-store';
 import { SPECIES_BY_ID } from '../zoo/species';
 import { EMPTY_EXHIBIT_INDEX, ExhibitMetadataStore } from '../zoo/exhibits';
@@ -75,6 +76,7 @@ export class World {
   readonly exhibitMetadata = new ExhibitMetadataStore();
   readonly keepers = new KeeperState();
   readonly keeperTalks = new KeeperTalkState();
+  readonly marineShows = new MarineShowState();
   readonly conservation = new ConservationState();
   /** Player-given staff names by stable staff id; not simulated, saved with the game. */
   readonly staffNames = new Map<number, string>();

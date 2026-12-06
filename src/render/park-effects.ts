@@ -729,9 +729,49 @@ export class ParkEffects {
         const frame = Math.min(EFFECT_FRAMES - 1, Math.floor((age / BURST_MS) * EFFECT_FRAMES));
         const alpha = 0.98 * Math.min(1, (1 - age / BURST_MS) * 3.2);
         if (kind === 'splash') {
-          const big = event.value > 0 ? 1.45 : 1;
-          emit(EffectArt.Ripple + frame, 66 * big, 29 * big, 4.5, alpha, true);
-          emit(EffectArt.Spray + frame, 60 * big, 54 * big, 15 * big, alpha);
+          if (event.value >= 3) {
+            // Extra-tall choreographed Marine Splash Show wave plume + concentric rings!
+            const showScale = 1.95;
+            emit(EffectArt.Ripple + frame, 74 * showScale, 33 * showScale, 4.5, alpha, true);
+            emit(
+              EffectArt.Ripple + Math.max(0, frame - 1),
+              54 * showScale,
+              24 * showScale,
+              5.5,
+              alpha * 0.85,
+              true,
+            );
+            emit(
+              EffectArt.Spray + frame,
+              66 * showScale,
+              68 * showScale,
+              26 * showScale * 0.62,
+              alpha,
+            );
+            emit(
+              EffectArt.Spray + frame,
+              48 * showScale,
+              46 * showScale,
+              19 * showScale * 0.58,
+              alpha * 0.85,
+              false,
+              -20,
+            );
+            emit(
+              EffectArt.Spray + frame,
+              48 * showScale,
+              46 * showScale,
+              19 * showScale * 0.58,
+              alpha * 0.85,
+              false,
+              20,
+            );
+            emit(EffectArt.Sparkle + frame, 44, 38, 38 + age / 90, alpha * 0.9);
+          } else {
+            const big = event.value > 0 ? 1.45 : 1;
+            emit(EffectArt.Ripple + frame, 66 * big, 29 * big, 4.5, alpha, true);
+            emit(EffectArt.Spray + frame, 60 * big, 54 * big, 15 * big, alpha);
+          }
         } else {
           emit(EffectArt.Sparkle + frame, 36, 30, 12 + age / 120, alpha);
         }

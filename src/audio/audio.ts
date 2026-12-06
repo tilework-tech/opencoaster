@@ -129,6 +129,9 @@ export class AudioEngine {
   private lastDrownTime = Number.NEGATIVE_INFINITY;
   private lastExplosionTime = Number.NEGATIVE_INFINITY;
   private lastPredationTime = Number.NEGATIVE_INFINITY;
+  private lastWhistleTime = Number.NEGATIVE_INFINITY;
+  private lastMarineChorusTime = Number.NEGATIVE_INFINITY;
+  private lastApplauseTime = Number.NEGATIVE_INFINITY;
   private screamVariantCursor = 0;
   private cheerVariantCursor = 0;
   private detuneCursor = 0;
@@ -341,7 +344,10 @@ export class AudioEngine {
         event.type === 'pop' ||
         event.type === 'drown' ||
         event.type === 'explosion' ||
-        event.type === 'predation'
+        event.type === 'predation' ||
+        event.type === 'whistle' ||
+        event.type === 'marineChorus' ||
+        event.type === 'applause'
       ) {
         this.cuePosition.place(event.x, event.y, event.z, viewport, camera);
         const proximity = this.cuePosition.proximity;
@@ -367,6 +373,15 @@ export class AudioEngine {
         } else if (event.type === 'predation') {
           if (now - this.lastPredationTime < 0.35) continue;
           this.lastPredationTime = now;
+        } else if (event.type === 'whistle') {
+          if (now - this.lastWhistleTime < (hyperSpeed ? 0.65 : 0.35)) continue;
+          this.lastWhistleTime = now;
+        } else if (event.type === 'marineChorus') {
+          if (now - this.lastMarineChorusTime < (hyperSpeed ? 0.85 : 0.45)) continue;
+          this.lastMarineChorusTime = now;
+        } else if (event.type === 'applause') {
+          if (now - this.lastApplauseTime < (hyperSpeed ? 0.9 : 0.5)) continue;
+          this.lastApplauseTime = now;
         }
         const scale = Math.max(0.4, Math.min(1, (event.intensity ?? 90) / 100));
         const baseGain =
@@ -378,11 +393,17 @@ export class AudioEngine {
                 ? 0.52
                 : event.type === 'splash'
                   ? 0.5
-                  : event.type === 'launch'
-                    ? 0.44
-                    : event.type === 'brake'
-                      ? 0.38
-                      : 0.42;
+                  : event.type === 'applause'
+                    ? 0.48
+                    : event.type === 'marineChorus'
+                      ? 0.46
+                      : event.type === 'whistle'
+                        ? 0.42
+                        : event.type === 'launch'
+                          ? 0.44
+                          : event.type === 'brake'
+                            ? 0.38
+                            : 0.42;
         this.playEffect(
           event.type,
           proximity * scale * baseGain * sfxHyperDuck,

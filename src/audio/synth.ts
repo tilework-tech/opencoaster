@@ -466,7 +466,10 @@ export type ParkEffect =
   | 'splash'
   | 'drown'
   | 'explosion'
-  | 'predation';
+  | 'predation'
+  | 'whistle'
+  | 'marineChorus'
+  | 'applause';
 
 interface FormantTriple {
   f1: number;
@@ -836,6 +839,104 @@ export function renderParkEffect(effect: ParkEffect, rate: number): Float32Array
     const out = new Float32Array(length);
     for (let i = 0; i < length; i++)
       out[i] = impact[i]! * 1.1 + spray[i]! * 0.92 + drops[i]! * 0.28;
+    return normalize(out, LOOP_PEAK);
+  }
+
+  if (effect === 'whistle') {
+    // Bright poolside trainer pea-whistle trill (dual-chirp modulated 3.0–3.4 kHz + airy breath).
+    const duration = 0.56;
+    const length = Math.max(4, Math.round(rate * duration));
+    const rng = makeRng(389);
+    const out = new Float32Array(length);
+    const twoPi = 2 * Math.PI;
+    let phase = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      // Two brisk trainer whistle pulses (0..0.19s and 0.25..0.54s)
+      const pulse1 = t < 0.19 ? Math.sin(Math.PI * (t / 0.19)) : 0;
+      const pulse2 = t >= 0.25 ? Math.sin(Math.PI * Math.min(1, (t - 0.25) / 0.29)) : 0;
+      const env = Math.max(pulse1, pulse2);
+      const peaFlutter = 0.72 + 0.28 * Math.sin(twoPi * 29 * t);
+      const freq = Math.min(
+        rate * 0.4,
+        3050 + 260 * Math.sin(twoPi * 6 * t) + (t >= 0.25 ? 220 : 0),
+      );
+      phase += (twoPi * freq) / rate;
+      const tone = Math.sin(phase) * 0.85 + Math.sin(phase * 2) * 0.12;
+      const breath = (rng() * 2 - 1) * 0.16;
+      out[i] = (tone + breath) * env * peaFlutter;
+    }
+    return normalize(out, LOOP_PEAK);
+  }
+
+  if (effect === 'marineChorus') {
+    // Harmonized Bottlenose Dolphin chirps + resonant Orca vocal call for live Splash Shows.
+    const duration = 1.15;
+    const length = Math.max(4, Math.round(rate * duration));
+    const rng = makeRng(419);
+    const mix = new Float64Array(length);
+    const twoPi = 2 * Math.PI;
+    let dPhase = 0;
+    let oPhase = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      const p = t / duration;
+      // Dolphin sparkling upward FM whistle-chirps (3 playful bursts)
+      const dCycle = (t * 3.1) % 1;
+      const dEnv = Math.sin(Math.PI * dCycle) * (1 - p * 0.25);
+      const dFreq = Math.min(rate * 0.4, 1850 + 1650 * dCycle + 320 * Math.sin(twoPi * 18 * t));
+      dPhase += (twoPi * dFreq) / rate;
+      const dolphin = Math.sin(dPhase) * dEnv * 0.58;
+      // Deep resonant Orca harmonic glide underneath
+      const oEnv = Math.sin(Math.PI * Math.min(1, t / 0.96));
+      const oFreq = Math.min(
+        rate * 0.35,
+        390 + 260 * Math.sin(Math.PI * Math.min(1, t / 0.9)) - 80 * p,
+      );
+      oPhase += (twoPi * oFreq) / rate;
+      const orca =
+        (Math.sin(oPhase) * 0.65 + Math.sin(oPhase * 2) * 0.28 + Math.sin(oPhase * 3) * 0.12) *
+        oEnv *
+        0.62;
+      // Subtle echolocation click shimmer
+      const click = rng() < 26 / Math.max(16, rate) ? (rng() * 2 - 1) * 0.35 : 0;
+      mix[i] = dolphin + orca + click;
+    }
+    if (rate >= 4000) {
+      filter(mix, biquad('bandpass', 1400, rate, 0.7));
+    }
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = mix[i]!;
+    return normalize(out, LOOP_PEAK);
+  }
+
+  if (effect === 'applause') {
+    // Warm stadium bleacher applause burst + joyful crowd swell.
+    const duration = 1.25;
+    const length = Math.max(4, Math.round(rate * duration));
+    const rng = makeRng(463);
+    const claps = new Float64Array(length);
+    const swell = new Float64Array(length);
+    const clapDecay = Math.exp(-85 / Math.max(16, rate));
+    let clapEnv = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      const p = t / duration;
+      const env = Math.min(1, t / 0.12) * Math.pow(Math.max(0, 1 - p), 0.75);
+      if (rng() < 95 / Math.max(16, rate)) {
+        clapEnv = Math.min(1.4, clapEnv + 0.45 + rng() * 0.55);
+      }
+      const n = rng() * 2 - 1;
+      claps[i] = n * clapEnv * env;
+      clapEnv *= clapDecay;
+      swell[i] = n * env * 0.45;
+    }
+    if (rate >= 4000) {
+      filter(claps, biquad('bandpass', 1750, rate, 0.9));
+      filter(swell, biquad('bandpass', 920, rate, 0.8));
+    }
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = claps[i]! * 0.9 + swell[i]! * 0.55;
     return normalize(out, LOOP_PEAK);
   }
 

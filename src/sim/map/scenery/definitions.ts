@@ -116,7 +116,10 @@ export const enum SceneryItem {
   CaravanTent = 10070,
 
   // Aquarium filtration & marine exhibit facilities (10080–10089).
+  // 10081–10084 reserved for marine tank enrichment props (Phase 1B).
   WaterFilter = 10080,
+  AquariumBleachers = 10085,
+  MarineShowPodium = 10086,
 }
 
 export interface SceneryDefinition {

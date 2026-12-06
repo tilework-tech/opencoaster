@@ -219,6 +219,14 @@ function assignKeeperForTalk(world: World, podium: KeeperTalkPodiumState): numbe
         break;
       }
     }
+    if (!busyOnOtherTalk) {
+      for (const show of world.marineShows.podiums.values()) {
+        if (show.phase !== 0 && show.keeperId === staffId) {
+          busyOnOtherTalk = true;
+          break;
+        }
+      }
+    }
     if (busyOnOtherTalk) continue;
     const sx = Math.floor(staff.cols.x[slot]! / TILE_UNITS);
     const sy = Math.floor(staff.cols.y[slot]! / TILE_UNITS);

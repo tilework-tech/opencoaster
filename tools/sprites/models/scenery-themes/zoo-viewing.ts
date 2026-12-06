@@ -371,6 +371,157 @@ function aviaryPerchTree(): Mesh {
   return pathsideProp(mesh);
 }
 
+/**
+ * Sculpted 2× Retina Aquarium Bleachers / Splash Zone facing -y (rotated to +x at rotation 0).
+ * Three ascending marine-blue stadium tiers, bright blue-and-white front-row "Splash Zone" railing
+ * with aquatic wave placard, and a striped ocean-blue & cream shade awning overhead.
+ */
+function aquariumBleachers(): Mesh {
+  const mesh: Mesh = [];
+  const halfW = 0.44;
+  // Marine concrete & steel stepped stadium deck descending toward the tank edge (-y).
+  mesh.push(
+    // Ground foundation pad (low in front so pass-through guests stand cleanly in the Splash Zone)
+    ...box([-halfW, -0.42, 0], [halfW, 0.44, 0.12], stone),
+    // Side concrete stair stringers & blue fascia trim
+    ...box([-halfW, -0.34, 0.1], [-halfW + 0.065, 0.44, 0.44], stone),
+    ...box([halfW - 0.065, -0.34, 0.1], [halfW, 0.44, 0.44], stone),
+    ...box([-halfW, 0.04, 0.42], [-halfW + 0.065, 0.44, 0.96], stone),
+    ...box([halfW - 0.065, 0.04, 0.42], [halfW, 0.44, 0.96], stone),
+    // Tier 1 (Front-row Splash Zone bench, closest to the tank)
+    ...box([-halfW + 0.05, -0.22, 0.12], [halfW - 0.05, -0.02, 0.36], steelLight),
+    ...box([-halfW + 0.04, -0.25, 0.34], [halfW - 0.04, -0.01, 0.44], aquaGlass),
+    // Tier 2 (Middle stadium tier — vibrant ocean blue)
+    ...box([-halfW + 0.05, 0.0, 0.12], [halfW - 0.05, 0.22, 0.68], steel),
+    ...box([-halfW + 0.04, -0.02, 0.66], [halfW - 0.04, 0.22, 0.78], marineBlue),
+    ...box([-halfW + 0.06, 0.18, 0.78], [halfW - 0.06, 0.24, 0.94], cream),
+    // Tier 3 (Top stadium tier — deep marine blue with rear safety rail)
+    ...box([-halfW + 0.05, 0.22, 0.12], [halfW - 0.05, 0.43, 1.04], steel),
+    ...box([-halfW + 0.04, 0.2, 1.02], [halfW - 0.04, 0.43, 1.15], pipeBlue),
+    ...box([-halfW + 0.04, 0.38, 1.15], [halfW - 0.04, 0.44, 1.4], cream),
+    ...box([-halfW + 0.04, 0.39, 1.38], [halfW - 0.04, 0.44, 1.46], marineBlue),
+  );
+  // Central white aisle steps cutting crisply up the tiers.
+  mesh.push(
+    ...box([-0.08, -0.28, 0.12], [0.08, -0.04, 0.24], cream),
+    ...box([-0.08, -0.04, 0.24], [0.08, 0.18, 0.56], cream),
+    ...box([-0.08, 0.18, 0.56], [0.08, 0.4, 0.9], cream),
+  );
+  // Front-row blue-and-white "SPLASH ZONE" safety railing & striped banner along -y tank edge!
+  const railY = -0.38;
+  for (const px of [-halfW + 0.05, -0.15, 0.15, halfW - 0.05]) {
+    mesh.push(
+      ...cylinder(px, railY, 0.12, 0.76, 0.024, 0.024, 8, steelLight),
+      ...cylinder(px, railY, 0.74, 0.82, 0.032, 0.024, 8, brass),
+    );
+  }
+  mesh.push(
+    // Top crisp white handrail & lower safety rail
+    ...box([-halfW + 0.04, railY - 0.025, 0.7], [halfW - 0.04, railY + 0.025, 0.78], cream),
+    ...box([-halfW + 0.04, railY - 0.02, 0.44], [halfW - 0.04, railY + 0.02, 0.5], pipeBlue),
+    // Vibrant blue-and-white front Splash Zone placard panels
+    ...box([-halfW + 0.06, railY - 0.035, 0.22], [halfW - 0.06, railY + 0.015, 0.66], marineBlue),
+    ...box([-halfW + 0.1, railY - 0.045, 0.3], [halfW - 0.1, railY - 0.025, 0.58], cream),
+    // Bold aqua wave stripes across the front Splash Zone sign
+    ...box([-0.3, railY - 0.052, 0.46], [0.3, railY - 0.038, 0.53], pipeBlue),
+    ...box([-0.26, railY - 0.052, 0.34], [0.26, railY - 0.038, 0.41], aquaGlass),
+  );
+  // Brushed-steel canopy columns & colorful striped marine shade awning over the upper tiers.
+  const eaveBackZ = 2.18;
+  const eaveFrontZ = 2.48;
+  for (const sx of [-1, 1]) {
+    const px = sx * (halfW - 0.05);
+    mesh.push(
+      ...cylinder(px, 0.38, 1.04, eaveBackZ + 0.06, 0.03, 0.028, 8, steelLight),
+      ...beam([px, 0.38, eaveBackZ], [px, -0.18, eaveFrontZ], 0.034, steel),
+      ...beam([px, 0.38, 1.64], [px, 0.04, eaveBackZ + 0.16], 0.024, dark),
+    );
+  }
+  // Alternating marine-blue, crisp white, and bright aqua awning stripes + coral accent valance.
+  const stripeCount = 6;
+  const totalW = halfW * 2 + 0.04;
+  const stripeW = totalW / stripeCount;
+  const stripeMats = [pipeBlue, cream, aquaGlass, cream, marineBlue, cream] as const;
+  for (let i = 0; i < stripeCount; i++) {
+    const x0 = -halfW - 0.02 + i * stripeW;
+    const x1 = x0 + stripeW;
+    const mat = stripeMats[i % stripeMats.length]!;
+    mesh.push(
+      ...polygon(
+        [
+          [x0, 0.44, eaveBackZ],
+          [x1, 0.44, eaveBackZ],
+          [x1, -0.2, eaveFrontZ],
+          [x0, -0.2, eaveFrontZ],
+        ],
+        mat,
+      ),
+      // Front scalloped valance drop facing the tank
+      ...box([x0, -0.22, eaveFrontZ - 0.14], [x1, -0.18, eaveFrontZ + 0.02], mat),
+    );
+  }
+  // Golden brass crest bar along the front eave of the canopy.
+  mesh.push(
+    ...box(
+      [-halfW - 0.02, -0.23, eaveFrontZ - 0.02],
+      [halfW + 0.02, -0.18, eaveFrontZ + 0.04],
+      brass,
+    ),
+  );
+  return pathsideProp(mesh);
+}
+
+/**
+ * Sculpted 2× Retina Marine Show Podium facing -y (rotated to +x at rotation 0).
+ * Elevated poolside trainer deck with marine-blue lectern, microphone & whistle stand,
+ * overflowing fish feeding bucket, and tall aquatic show pennant mast.
+ */
+function marineShowPodium(): Mesh {
+  const mesh: Mesh = [];
+  const oy = -0.18;
+  // Poolside non-slip trainer stage platform with white-and-blue safety trim & rear step.
+  mesh.push(
+    ...box([-0.38, oy - 0.22, 0], [0.38, oy + 0.24, 0.18], stone),
+    ...box([-0.36, oy - 0.2, 0.16], [0.36, oy + 0.22, 0.28], steelLight),
+    // Bright marine-blue & white poolside trim strip along the front edge
+    ...box([-0.38, oy - 0.23, 0.18], [0.38, oy - 0.18, 0.29], marineBlue),
+    ...box([-0.34, oy - 0.24, 0.22], [0.34, oy - 0.21, 0.27], cream),
+    // Rear entry step for the Aquarist
+    ...box([-0.2, oy + 0.22, 0], [0.2, oy + 0.34, 0.12], stone),
+    // Sculpted ocean-blue trainer lectern cabinet with crisp white front panel & brass wave emblem
+    ...box([-0.2, oy - 0.14, 0.28], [0.2, oy + 0.1, 1.12], pipeBlue),
+    ...box([-0.22, oy - 0.16, 0.28], [0.22, oy + 0.12, 0.4], dark),
+    ...box([-0.23, oy - 0.16, 1.04], [0.23, oy + 0.12, 1.18], cream),
+    ...box([-0.14, oy - 0.165, 0.52], [0.14, oy - 0.13, 0.94], cream),
+    ...box([-0.1, oy - 0.175, 0.62], [0.1, oy - 0.155, 0.84], aquaGlass),
+    ...box([-0.08, oy - 0.182, 0.7], [0.08, oy - 0.165, 0.77], brass),
+    // Angled clipboard / show cue sheet on top of lectern
+    ...box([-0.16, oy - 0.08, 1.18], [0.14, oy + 0.08, 1.26], marineBlue),
+    ...box([-0.12, oy - 0.05, 1.25], [0.1, oy + 0.06, 1.29], cream),
+    // Gooseneck microphone & brass whistle/megaphone speaker horn
+    ...cylinder(0.15, oy - 0.06, 1.18, 1.62, 0.018, 0.018, 8, dark),
+    ...cylinder(0.15, oy - 0.06, 1.58, 1.72, 0.048, 0.026, 10, brass),
+    // Silver/brass trainer whistle resting on front rail
+    ...cylinder(-0.14, oy - 0.1, 1.18, 1.27, 0.028, 0.022, 8, brass),
+    // Stainless-steel & marine-blue fish feeding bucket beside the lectern, brimming with silver fish!
+    ...cylinder(0.29, oy + 0.02, 0.28, 0.72, 0.1, 0.13, 10, steelLight),
+    ...cylinder(0.29, oy + 0.02, 0.64, 0.72, 0.135, 0.135, 10, marineBlue),
+    ...cylinder(0.29, oy + 0.02, 0.7, 0.82, 0.11, 0.085, 8, aquaGlass),
+    // Sculpted protruding silver fish tails inside the bucket
+    ...box([0.24, oy - 0.02, 0.76], [0.33, oy + 0.04, 0.89], steelLight),
+    ...box([0.28, oy + 0.02, 0.78], [0.36, oy + 0.07, 0.91], cream),
+    // Tall aquatic show banner mast with vibrant marine-blue & aqua pennant + brass finial
+    ...cylinder(-0.29, oy + 0.02, 0.28, 2.58, 0.028, 0.024, 8, steelLight),
+    ...cylinder(-0.29, oy + 0.02, 2.54, 2.66, 0.052, 0.024, 10, brass),
+    // Dual-tone marine show pennant banner (vivid ocean blue + aqua wave + golden trim)
+    ...box([-0.42, oy - 0.03, 1.9], [-0.12, oy + 0.05, 2.44], pipeBlue),
+    ...box([-0.39, oy - 0.042, 1.98], [-0.15, oy + 0.062, 2.36], aquaGlass),
+    ...box([-0.36, oy - 0.05, 2.1], [-0.18, oy + 0.07, 2.24], cream),
+    ...box([-0.42, oy - 0.035, 2.4], [-0.12, oy + 0.055, 2.47], brass),
+  );
+  return pathsideProp(mesh);
+}
+
 export const ZOO_VIEWING_MODELS = {
   'exhibit-info-sign': infoSign,
   'exhibit-donation-box': donationBox,
@@ -379,4 +530,6 @@ export const ZOO_VIEWING_MODELS = {
   'aquarium-water-filter': waterFilter,
   'aviary-mesh-canopy': aviaryMeshCanopy,
   'aviary-perch-tree': aviaryPerchTree,
+  'aquarium-bleachers': aquariumBleachers,
+  'marine-show-podium': marineShowPodium,
 };
