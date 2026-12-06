@@ -161,7 +161,7 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
     },
     onClose: () => {
       ctx.actions.setAlternate(false);
-      ctx.chooseTool('select');
+      if (!ctx.windows.get('area-blueprints')) ctx.chooseTool('select');
     },
   });
   if (created) {

@@ -27,7 +27,8 @@ import {
   decodeCursor,
 } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
-import type { ToolMode } from './ui-types';
+import type { ToolMode, TrackHeatmapUiBridge } from './ui-types';
+import type { TrackHeatmapMode } from '../render/track-heatmap';
 import { element as el } from './dom';
 import { icon } from './icons';
 import type { IconName } from './icons';
@@ -69,6 +70,10 @@ export interface CoasterPanelActions {
   status(text: string): void;
   /** Brings a newly selected piece into view when windows or the screen edge hide it. */
   reveal?(pieceId: number): void;
+  /** Optional track speed/G-force heatmap bridge. */
+  trackHeatmap?: TrackHeatmapUiBridge;
+  /** Called when the construction window closes for `rideId`. */
+  onClosed?(rideId: number): void;
 }
 
 /** What the track tool would place right now, for the hover preview. */
@@ -320,6 +325,8 @@ export class CoasterPanel {
   private readonly buildBeforeButton: HTMLButtonElement;
   private readonly removeButton: HTMLButtonElement;
   private readonly circuitButton: HTMLButtonElement;
+  private readonly heatmapButtons = new Map<TrackHeatmapMode, HTMLButtonElement>();
+  private readonly heatmapRow: HTMLElement;
   private circuitKey = '';
   private circuitRequest = 0;
   private findingCircuit = false;
@@ -566,6 +573,35 @@ export class CoasterPanel {
       this.button('Close', () => this.setStatus('close')),
     );
 
+    this.heatmapRow = document.createElement('div');
+    this.heatmapRow.className = 'track-heatmap-selector coaster-heatmap-selector';
+    const hmLabel = document.createElement('span');
+    hmLabel.className = 'track-heatmap-selector-label';
+    hmLabel.textContent = 'Heatmap';
+    const hmGroup = document.createElement('div');
+    hmGroup.className = 'track-heatmap-selector-group';
+    hmGroup.setAttribute('role', 'group');
+    hmGroup.setAttribute('aria-label', 'Construction track heatmap');
+    for (const [mode, label] of [
+      ['off', 'Off'],
+      ['speed', 'Speed'],
+      ['verticalG', 'Vert G'],
+      ['lateralG', 'Lat G'],
+    ] as const) {
+      const btn = this.button(label, () => {
+        const ride = this.activeRide();
+        if (ride) this.actions.trackHeatmap?.setMode(ride.id, mode);
+      });
+      btn.classList.add('track-heatmap-btn');
+      btn.dataset.heatmapMode = mode;
+      btn.setAttribute('aria-pressed', String(mode === 'off'));
+      this.heatmapButtons.set(mode, btn);
+      hmGroup.append(btn);
+    }
+    this.heatmapRow.append(hmLabel, hmGroup);
+    this.heatmapRow.hidden = !this.actions.trackHeatmap;
+    this.actions.trackHeatmap?.subscribe(() => this.syncHeatmapButtons());
+
     this.trackControls = document.createElement('div');
     this.trackControls.className = 'coaster-section';
     const buildRow = document.createElement('div');
@@ -605,6 +641,7 @@ export class CoasterPanel {
       modes,
       this.trackControls,
       actionsRow,
+      this.heatmapRow,
       this.rideInfo,
       this.feedbackLine,
     );
@@ -635,7 +672,9 @@ export class CoasterPanel {
         kind: 'build',
         width: 320,
         onClose: () => {
+          const closingRideId = this.activeRideId;
           this.window = null;
+          if (closingRideId >= 0) this.actions.onClosed?.(closingRideId);
           if (this.tool === 'track') this.actions.selectTool('select');
         },
       });
@@ -653,11 +692,25 @@ export class CoasterPanel {
   /** Makes a track ride the one the construction controls act on. */
   setActiveRide(rideId: number): void {
     if (rideId !== this.activeRideId) {
+      const prevRide = this.activeRideId;
       this.clearSelection();
       this.buildMode = 'track';
       this.pendingBoardingMove = null;
+      const hm = this.actions.trackHeatmap?.state();
+      if (hm && hm.mode !== 'off' && hm.rideId === prevRide) {
+        this.actions.trackHeatmap?.setMode(rideId, hm.mode);
+      }
     }
     this.activeRideId = rideId;
+    this.syncHeatmapButtons();
+  }
+
+  private syncHeatmapButtons(): void {
+    const hm = this.actions.trackHeatmap?.state();
+    const active: TrackHeatmapMode = hm && hm.rideId === this.activeRideId ? hm.mode : 'off';
+    for (const [mode, btn] of this.heatmapButtons) {
+      btn.setAttribute('aria-pressed', String(mode === active));
+    }
   }
 
   /** Sets the starting station direction (0..3) used before the first piece is placed. */

@@ -15,6 +15,32 @@ import type { PathRailing, PathStyle } from '../sim/map/styles';
 import type { TrackDesign } from '../designs/format';
 import type { ZooTool } from '../app/tools/zoo-tools';
 import type { SceneryHeightLock } from '../app/tools/scenery-pro';
+import type { TrackHeatmapMode } from '../render/track-heatmap';
+import type { TrackHeatmapState } from '../app/tools/track-heatmap-controller';
+import type {
+  AreaBlueprintState,
+  AreaBlueprintToolMode,
+} from '../app/tools/area-blueprint-controller';
+import type { AreaBlueprint } from '../sim/map/area-blueprint';
+
+export interface TrackHeatmapUiBridge {
+  state(): TrackHeatmapState;
+  setMode(rideId: number, mode: TrackHeatmapMode): void;
+  clear(onlyRideId?: number): void;
+  toggleSpeedUnit(): void;
+  subscribe(listener: (state: TrackHeatmapState) => void): () => void;
+}
+
+export interface AreaBlueprintUiBridge {
+  state(): AreaBlueprintState;
+  setMode(mode: AreaBlueprintToolMode): void;
+  loadBlueprint(blueprint: AreaBlueprint, enterStamp?: boolean): void;
+  setActiveBlueprintName(name: string): void;
+  rotateClockwise(): boolean;
+  adjustVerticalOffset(delta: number): boolean;
+  resetVerticalOffset(): void;
+  subscribe(listener: (state: AreaBlueprintState) => void): () => void;
+}
 
 export type ToolMode =
   | 'select'
@@ -22,6 +48,7 @@ export type ToolMode =
   | 'path'
   | 'scenery'
   | 'tile-inspector'
+  | 'blueprint'
   | 'bin'
   | 'bench'
   | 'shelter'
@@ -149,6 +176,14 @@ export interface GameUIActions {
   editTrack(rideId: number, pieceId?: number): void;
   /** Opens the First-Person 3D Coaster Cam ("Ride POV") for a tracked ride. */
   openCoasterPov?(rideId: number): void;
+  /** Controls the Coaster Track Speed & G-Force Heatmap overlay. */
+  trackHeatmap?: TrackHeatmapUiBridge;
+  /** Called when a ride inspector window is closed so active overlays can clear cleanly. */
+  onRideWindowClosed?(rideId: number): void;
+  /** Controls the Area Blueprints (copy/paste multi-tile stamps) tool. */
+  areaBlueprints?: AreaBlueprintUiBridge;
+  /** Opens the floating Area Blueprints window. */
+  openAreaBlueprints?(): void;
   /** Arms the Maze tool and opens Maze Construction for a Hedge Maze. */
   editMaze(rideId: number): void;
   /** Active Maze Construction mode ('build' | 'fill' | 'bulldoze'). */

@@ -33,6 +33,13 @@ import { drawRidePreview } from '../ride-preview';
 import { InspectionViewport } from '../live-viewport';
 import { rideViewportTargets } from './viewport-window';
 import { trackArtByRide } from '../../render/ride-modules';
+import {
+  formatLateralG,
+  formatSignedG,
+  formatSpeed,
+  type TrackHeatmapMode,
+} from '../../render/track-heatmap';
+import { speedQ8ToKmh } from '../../sim/vehicles/speed-units';
 import { saveRideDesign } from '../../designs/save-ride';
 
 export const RIDE_WINDOW_TABS: readonly TabSpec[] = [
@@ -97,12 +104,18 @@ function seconds(ticks: number): string {
 /** A ride's window with the eight information tabs. Closes itself when the ride is demolished. */
 export function openRideWindow(ctx: UiContext, rideId: number): WindowController {
   const id = `ride-${rideId}`;
+  let unsubscribeHeatmap: (() => void) | null = null;
   const { window: win, created } = ctx.windows.open({
     id,
     title: `Ride ${rideId + 1}`,
     kind: 'ride',
     width: 340,
     tabs: RIDE_WINDOW_TABS,
+    onClose: () => {
+      unsubscribeHeatmap?.();
+      unsubscribeHeatmap = null;
+      ctx.actions.onRideWindowClosed?.(rideId);
+    },
   });
   const queueSeries = new SampleSeries(120, GRAPH_INTERVAL_TICKS);
   const servedSeries = new SampleSeries(120, GRAPH_INTERVAL_TICKS);
@@ -475,7 +488,69 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     intensity: statRow('Intensity'),
     nausea: statRow('Nausea'),
     pieces: statRow('Track'),
+    maxSpeed: statRow('Peak speed'),
+    verticalG: statRow('Vertical G'),
+    lateralG: statRow('Max lateral G'),
   };
+  measurements.maxSpeed.row.hidden = true;
+  measurements.verticalG.row.hidden = true;
+  measurements.lateralG.row.hidden = true;
+
+  const heatmapButtons: Array<{ mode: TrackHeatmapMode; btn: HTMLButtonElement }> = [];
+  const buildHeatmapSelector = (label: string): HTMLElement => {
+    const wrap = element('div', 'track-heatmap-selector');
+    const caption = element('span', 'track-heatmap-selector-label', label);
+    const group = element('div', 'track-heatmap-selector-group');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Track heatmap');
+    const modes: ReadonlyArray<readonly [TrackHeatmapMode, string]> = [
+      ['off', 'Off'],
+      ['speed', 'Speed'],
+      ['verticalG', 'Vertical G'],
+      ['lateralG', 'Lateral G'],
+    ];
+    for (const [mode, text] of modes) {
+      const btn = button(
+        text,
+        () => ctx.actions.trackHeatmap?.setMode(rideId, mode),
+        'ui-button track-heatmap-btn',
+      );
+      btn.dataset.heatmapMode = mode;
+      btn.setAttribute('aria-pressed', String(mode === 'off'));
+      heatmapButtons.push({ mode, btn });
+      group.append(btn);
+    }
+    wrap.append(caption, group);
+    wrap.hidden = true;
+    return wrap;
+  };
+  const mainHeatmapSelector = buildHeatmapSelector('Heatmap');
+  const statsHeatmapSelector = buildHeatmapSelector('Track overlay');
+
+  const syncHeatmapUi = (): void => {
+    const hmState = ctx.actions.trackHeatmap?.state();
+    const activeMode: TrackHeatmapMode =
+      hmState && hmState.rideId === rideId ? hmState.mode : 'off';
+    for (const { mode, btn } of heatmapButtons) {
+      btn.setAttribute('aria-pressed', String(mode === activeMode));
+    }
+    const telemetry = hmState && hmState.rideId === rideId ? hmState.telemetry : null;
+    const unit = hmState?.speedUnit ?? 'kmh';
+    if (telemetry) {
+      measurements.maxSpeed.row.hidden = false;
+      measurements.verticalG.row.hidden = false;
+      measurements.lateralG.row.hidden = false;
+      setText(measurements.maxSpeed.value, formatSpeed(speedQ8ToKmh(telemetry.maxSpeedQ8), unit));
+      setText(
+        measurements.verticalG.value,
+        `${formatSignedG(telemetry.minVerticalGQ8 / 256)} / ${formatSignedG(telemetry.maxVerticalGQ8 / 256)}`,
+      );
+      setText(measurements.lateralG.value, formatLateralG(telemetry.maxLateralGQ8 / 256));
+    }
+  };
+  if (ctx.actions.trackHeatmap) {
+    unsubscribeHeatmap = ctx.actions.trackHeatmap.subscribe(() => syncHeatmapUi());
+  }
   const queueChart = element('canvas', 'chart');
   queueChart.width = 300;
   queueChart.height = 90;
@@ -536,6 +611,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     p('main').append(
       viewport.root,
       statusBar,
+      mainHeatmapSelector,
       towerHeightRow,
       towerHeightNote,
       excitement.row,
@@ -584,11 +660,15 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       callMechanicRow,
     );
     p('measurements').append(
+      statsHeatmapSelector,
       measurements.tested.row,
       measurements.excitement.row,
       measurements.intensity.row,
       measurements.nausea.row,
       measurements.pieces.row,
+      measurements.maxSpeed.row,
+      measurements.verticalG.row,
+      measurements.lateralG.row,
     );
     p('graphs').append(
       element('p', 'ui-help', 'Queue length'),
@@ -818,6 +898,10 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
         (state === RideState.Open || state === RideState.Testing || hasTrainOnTrack)
       );
       buildTrack.hidden = !def?.usesTrack;
+      const showHeatmap = Boolean(def?.usesTrack && ctx.actions.trackHeatmap);
+      mainHeatmapSelector.hidden = !showHeatmap;
+      statsHeatmapSelector.hidden = !showHeatmap;
+      if (showHeatmap) syncHeatmapUi();
       editMaze.hidden = def?.id !== RideType.Maze;
       saveDesignButton.hidden = !def?.usesTrack;
       designStatus.hidden = !def?.usesTrack;

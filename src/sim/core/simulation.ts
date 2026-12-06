@@ -118,6 +118,7 @@ function constructionCue(command: Command): 'build' | 'place' | 'demolish' {
     case 'setMazeWall':
       return command.on ? 'place' : 'demolish';
     case 'sceneryBrush':
+    case 'stampBlueprint':
     case 'placeScenery':
     case 'placeRideEntrance':
     case 'placeRideExit':

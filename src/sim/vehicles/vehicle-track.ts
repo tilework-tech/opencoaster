@@ -102,6 +102,8 @@ export interface VehicleTrackInput {
     pieceType: number;
     ballPath: Int32Array;
   }[];
+  /** Stable track piece id per segment (derived from TrackPath; -1 when synthetic). */
+  pieceIds?: Int32Array;
 }
 
 export interface VehicleTrack extends Required<VehicleTrackInput> {
@@ -202,6 +204,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
   }
 
   const segmentFlags = new Uint16Array(segmentCount);
+  const pieceIds = new Int32Array(segmentCount);
   const lateralCurvatureQ8 = new Int16Array(segmentCount);
   const verticalCurvatureQ8 = new Int16Array(segmentCount);
   const bankSinQ8 = new Int16Array(segmentCount);
@@ -224,6 +227,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
   let facing = 0;
   for (let segment = 0; segment < segmentCount; segment++) {
     const pieceId = path.piece[segment];
+    pieceIds[segment] = pieceId;
     const pieceSlot = world.track.pieces.idToSlot[pieceId];
     const pieceDef = PIECES_BY_ID[pieceCols.pieceType[pieceSlot]];
     const firstPieceSegment = pieceId !== currentPiece;
@@ -322,6 +326,7 @@ export function createVehicleTrackFromPath(world: World, path: TrackPath): Vehic
     sourceVersion: path.version,
     photoSegments,
     golfHoleSpecs,
+    pieceIds,
   };
   const route = !path.closed && rideIsShuttle(world, path.rideId) ? unfoldShuttle(input) : input;
   // Splash pieces belong to water circuits. Open dry shuttles have no marked water track.
@@ -365,6 +370,7 @@ function unfoldShuttle(input: VehicleTrackInput): VehicleTrackInput {
     points.set(input.points.subarray(from, from + 3), k * 3);
   }
   const segmentFlags = new Uint16Array(total);
+  const pieceIds = new Int32Array(total).fill(-1);
   const lateral = new Int16Array(total);
   const vertical = new Int16Array(total);
   const sin = new Int16Array(total);
@@ -375,6 +381,7 @@ function unfoldShuttle(input: VehicleTrackInput): VehicleTrackInput {
   const sourcePhotos = new Set(input.photoSegments);
   for (let k = 0; k < total; k++) {
     const { segment, back } = source(k);
+    pieceIds[k] = input.pieceIds?.[segment] ?? -1;
     const flags = input.segmentFlags[segment];
     if (sourcePhotos.has(segment)) photoSegments.push(k);
     const sign = back ? -1 : 1;
@@ -411,6 +418,7 @@ function unfoldShuttle(input: VehicleTrackInput): VehicleTrackInput {
     photoSegments,
     shuttle: true,
     shuttleOffsetQ8: offset,
+    pieceIds,
   };
 }
 
@@ -576,6 +584,10 @@ export function createVehicleTrack(input: VehicleTrackInput): VehicleTrack {
     shuttle: input.shuttle ?? false,
     shuttleOffsetQ8: input.shuttleOffsetQ8 ?? 0,
     golfHoleSpecs: input.golfHoleSpecs ?? [],
+    pieceIds:
+      input.pieceIds && input.pieceIds.length === segmentCount
+        ? input.pieceIds
+        : new Int32Array(segmentCount).fill(-1),
     holdEndsQ8: Int32Array.from(holdEnds),
     golfHoles,
     segmentLengths,

@@ -28,6 +28,8 @@ import { findGuestAt } from './selection';
 import type { PathFeedback } from './path-feedback';
 import type { LandController } from './land-controller';
 import type { AreaController } from './area-controller';
+import type { AreaBlueprintController } from './area-blueprint-controller';
+import type { TrackHeatmapController } from './track-heatmap-controller';
 import type { PathTool } from './path/controller';
 import { pickPathElement, pickTileAtLevel } from './path/pick';
 import type { PickedPathElement } from './path/pick';
@@ -96,6 +98,8 @@ export interface ToolControllerDependencies {
   alternate: () => boolean;
   land: LandController;
   areaTools: Record<'clear' | 'water', AreaController>;
+  areaBlueprint?: AreaBlueprintController;
+  trackHeatmap?: TrackHeatmapController;
   pathFeedback: PathFeedback;
   pathTool: PathTool;
   sceneryItem: () => SceneryItem;
@@ -354,9 +358,12 @@ export function createToolController(deps: ToolControllerDependencies) {
     }
     if (deps.selectedTool() !== 'select') {
       clearObjectHover();
+      const target = deps.selectedTool() === 'track' ? pickedObject(clientX, clientY) : null;
+      deps.trackHeatmap?.hover(clientX, clientY, target);
       return;
     }
     const target = pickedObject(clientX, clientY);
+    deps.trackHeatmap?.hover(clientX, clientY, target);
     if (!target) {
       clearObjectHover();
       return;
@@ -735,6 +742,13 @@ export function createToolController(deps: ToolControllerDependencies) {
   const wallDrag = {
     start(clientX: number, clientY: number, shiftKey: boolean): boolean {
       const tool = deps.selectedTool();
+      if (tool === 'blueprint' && deps.areaBlueprint) {
+        if (deps.areaBlueprint.dragStart(clientX, clientY)) {
+          wallDragTool = 'blueprint';
+          return true;
+        }
+        return false;
+      }
       const map = deps.sim.map;
       if (tool === 'maze' && map) {
         const rideId = deps.mazeRideId();
@@ -801,6 +815,10 @@ export function createToolController(deps: ToolControllerDependencies) {
       return true;
     },
     move(clientX: number, clientY: number): void {
+      if (wallDragTool === 'blueprint') {
+        deps.areaBlueprint?.dragMove(clientX, clientY);
+        return;
+      }
       const tile = tileAt(clientX, clientY);
       if (!tile) return;
       if (wallDragTool === 'maze' && mazeDragLast) {
@@ -849,6 +867,11 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDragLast = tile;
     },
     end(): void {
+      if (wallDragTool === 'blueprint') {
+        deps.areaBlueprint?.dragEnd();
+        wallDragTool = null;
+        return;
+      }
       if (sceneryStroke) {
         const tool = 'flowers' in sceneryStroke.settings.paint ? 'flowerbed' : 'scenery';
         if (deps.selectedTool() === tool) paintSceneryBrush(sceneryStroke.brush());
@@ -906,6 +929,7 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDrag.cancel();
     },
     cancel(): void {
+      if (wallDragTool === 'blueprint') deps.areaBlueprint?.dragCancel();
       if (wallDragTool === 'maze') deps.sim.endUndoGroup?.();
       sceneryStroke = null;
       brushPreview = null;
@@ -1015,6 +1039,10 @@ export function createToolController(deps: ToolControllerDependencies) {
       deps.gameUi.openWindow(`exhibit-${id}`);
       deps.gameUi.update(deps.sim.latest, deps.sim.stats, null);
     };
+    if (selectedTool === 'blueprint' && !forceSelect) {
+      deps.areaBlueprint?.tap(clientX, clientY);
+      return;
+    }
     if (selectedTool === 'zoo-inspect' && !forceSelect) {
       if (exhibitId) openExhibit(exhibitId);
       else deps.gameUi.setToolStatus('Click inside a closed exhibit to inspect it.');

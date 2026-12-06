@@ -340,7 +340,15 @@ function wallPlacement(value: unknown): boolean {
 function preview(value: Record<string, unknown>): boolean {
   switch (value.type) {
     case 'previewCircuit':
+    case 'requestTrackTelemetry':
       return integer(value.rideId, 0, MAX_TRACK_RIDES - 1);
+    case 'previewBlueprint':
+      return (
+        integer(value.originX, -64, 512) &&
+        integer(value.originY, -64, 512) &&
+        integer(value.verticalOffset, -64, 64) &&
+        record(value.blueprint)
+      );
     case 'previewPaths':
       return pathRun(value.placements);
     case 'previewWalls':

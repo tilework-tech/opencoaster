@@ -38,6 +38,7 @@ import { RidePhase, RideState } from './ride-store';
 import { rideCourse } from './special-courses';
 import { RIDE_CATALOG } from './ride-types';
 import type { RideType } from './ride-types';
+import { finalizeLiveTestTelemetry, resetLiveTestTelemetry } from '../vehicles/track-telemetry';
 import { RideResult } from './ride-results';
 
 /** A test lap that has not finished after five game minutes is abandoned. */
@@ -48,6 +49,8 @@ function clampRating(value: number): number {
 }
 
 function endTest(world: World, slot: number, rideId: number, result: RideResult): void {
+  if (result === RideResult.TestPassed) finalizeLiveTestTelemetry(world, rideId);
+  else resetLiveTestTelemetry(world, rideId);
   removeRideTrains(world, rideId);
   world.rides.cols.state[slot] = RideState.Closed;
   world.rides.cols.phase[slot] = RidePhase.Closed;

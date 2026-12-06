@@ -265,6 +265,7 @@ export function isUndoableCommand(command: Command): boolean {
     case 'setPathAddition':
     case 'placeScenery':
     case 'sceneryBrush':
+    case 'stampBlueprint':
     case 'removeScenery':
     case 'editTileElement':
     case 'setFlowerBed':
@@ -336,6 +337,8 @@ export function commandUndoLabel(command: Command): string {
           ? 'Place flower bed'
           : 'Remove flower bed'
         : 'Place scenery';
+    case 'stampBlueprint':
+      return `Stamp ${command.blueprint.name || 'blueprint'}`;
     case 'removeScenery':
       return 'Remove scenery';
     case 'editTileElement':

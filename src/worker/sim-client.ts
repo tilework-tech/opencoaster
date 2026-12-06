@@ -1,4 +1,6 @@
 import type { CircuitPlan } from '../sim/track/circuit-search';
+import type { AreaBlueprint, BlueprintPreview } from '../sim/map/area-blueprint';
+import type { RideTrackTelemetry } from '../sim/vehicles/track-telemetry';
 import type { Command } from '../sim/core/commands';
 import type { AudioEvent } from '../sim/core/audio-event';
 import type { PathPlacement } from '../sim/map/paths';
@@ -45,6 +47,11 @@ export class SimClient {
   private brushPreviews = new Map<number, (tiles: SceneryBrushPreview[]) => void>();
   private wallPreviews = new Map<number, (walls: WallPreview[]) => void>();
   private circuitPreviews = new Map<number, (plan: CircuitPlan | null) => void>();
+  private trackTelemetryRequests = new Map<
+    number,
+    (telemetry: RideTrackTelemetry | null) => void
+  >();
+  private blueprintPreviews = new Map<number, (preview: BlueprintPreview | null) => void>();
   private nextPreviewId = 1;
   private nextPeerRequest = 0;
   private peerPreviews = new Map<number, (reply: PreviewReply) => void>();
@@ -129,6 +136,14 @@ export class SimClient {
       case 'circuitPreview':
         this.circuitPreviews.get(msg.id)?.(msg.plan);
         this.circuitPreviews.delete(msg.id);
+        break;
+      case 'trackTelemetry':
+        this.trackTelemetryRequests.get(msg.id)?.(msg.telemetry);
+        this.trackTelemetryRequests.delete(msg.id);
+        break;
+      case 'blueprintPreview':
+        this.blueprintPreviews.get(msg.id)?.(msg.preview);
+        this.blueprintPreviews.delete(msg.id);
         break;
       case 'pathPreview':
         this.previews.get(msg.id)?.(msg.pieces);
@@ -619,6 +634,33 @@ export class SimClient {
       if (this.remoteInput)
         setTimeout(() => {
           if (this.circuitPreviews.delete(id)) resolve(null);
+        }, 2_500);
+    });
+  }
+  requestTrackTelemetry(rideId: number): Promise<RideTrackTelemetry | null> {
+    const id = this.nextPreviewId++;
+    return new Promise((resolve) => {
+      this.trackTelemetryRequests.set(id, resolve);
+      this.input({ type: 'requestTrackTelemetry', id, rideId });
+      if (this.remoteInput)
+        setTimeout(() => {
+          if (this.trackTelemetryRequests.delete(id)) resolve(null);
+        }, 2_500);
+    });
+  }
+  previewBlueprint(
+    originX: number,
+    originY: number,
+    verticalOffset: number,
+    blueprint: AreaBlueprint,
+  ): Promise<BlueprintPreview | null> {
+    const id = this.nextPreviewId++;
+    return new Promise((resolve) => {
+      this.blueprintPreviews.set(id, resolve);
+      this.input({ type: 'previewBlueprint', id, originX, originY, verticalOffset, blueprint });
+      if (this.remoteInput)
+        setTimeout(() => {
+          if (this.blueprintPreviews.delete(id)) resolve(null);
         }, 2_500);
     });
   }
