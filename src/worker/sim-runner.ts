@@ -30,9 +30,12 @@ export interface Port {
 
 const SNAPSHOT_POOL = 3;
 const STATS_INTERVAL_MS = 500;
+/** Max wall-clock time spent stepping inside one pump() call so 8×/16× Hyper-Speed never stalls frames. */
+const PUMP_BUDGET_MS = 14;
 
 function isConstructionCommand(command: Command): boolean {
   switch (command.type) {
+    case 'cheat':
     case 'setEditorMode':
     case 'setLandOwnership':
     case 'placeEditorEntrance':
@@ -117,6 +120,7 @@ export class SimRunner {
         break;
       case 'command':
         if (this.sim) {
+          if (msg.command.type === 'cheat' && this.sharedPark) break;
           if (this.sched.paused && !this.sharedPark && !isConstructionCommand(msg.command)) {
             this.pausedCommands.push(msg);
             break;
@@ -131,6 +135,7 @@ export class SimRunner {
           const groupLabel = msg.label ?? this.activeUndoGroup?.label;
           let enqueued = false;
           for (const command of msg.commands) {
+            if (command.type === 'cheat' && this.sharedPark) continue;
             if (this.sched.paused && !this.sharedPark && !isConstructionCommand(command)) {
               this.pausedCommands.push({ type: 'command', command });
             } else {
@@ -438,9 +443,17 @@ export class SimRunner {
     const n = this.sched.advance(now);
     if (n > 0) {
       const t0 = this.clock();
-      for (let i = 0; i < n; i++) sim.step();
+      let executed = 0;
+      for (let i = 0; i < n; i++) {
+        if (i > 0 && this.clock() - t0 >= PUMP_BUDGET_MS) {
+          this.sched.droppedTicks += n - i;
+          break;
+        }
+        sim.step();
+        executed++;
+      }
       if (sim.world.map.revision !== this.mapRevision) this.postMap(sim);
-      const per = (this.clock() - t0) / n;
+      const per = (this.clock() - t0) / Math.max(1, executed);
       this.emaMs = this.emaMs === 0 ? per : this.emaMs * 0.9 + per * 0.1;
       if (per > this.maxMs) this.maxMs = per;
       this.snapshotDue = true;

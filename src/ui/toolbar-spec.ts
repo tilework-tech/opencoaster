@@ -154,6 +154,7 @@ export const TOOLBAR_BUTTON_SPECS: readonly ToolbarButtonSpec[] = [
   { id: 'multiplayer', icon: 'multiplayer', label: 'Multiplayer' },
   { id: 'save-load', icon: 'saveLoad', label: 'Save / Load' },
   { id: 'zoo', icon: 'zoo', label: 'Zoo tools', windowId: 'zoo' },
+  { id: 'cheats', icon: 'cheats', label: 'Creative & Cheats', windowId: 'cheats' },
 ];
 
 export function toolbarButtonSpec(id: string): ToolbarButtonSpec {

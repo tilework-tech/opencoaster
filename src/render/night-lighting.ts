@@ -50,15 +50,28 @@ function interpolateRgb(a: Rgb, b: Rgb, t: number): Rgb {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-/** Uses snapshot time for lighting and snapshot weather for the overcast wash. */
+/** Uses snapshot time (or optional frozen hour) for lighting and snapshot weather for the overcast wash. */
 export function atmosphereAt(
   tick: number,
   weather: number,
   cycle: boolean,
   reducedMotion: boolean,
+  frozenHour?: number,
 ): Atmosphere {
   let phase: Atmosphere = DAY;
-  if (cycle && !reducedMotion) {
+  if (frozenHour !== undefined && Number.isFinite(frozenHour)) {
+    const hour = ((frozenHour % 24) + 24) % 24;
+    const end = PHASES.findIndex(({ hour: boundary }) => boundary > hour);
+    const next = PHASES[end > 0 ? end : PHASES.length - 1]!;
+    const prev = PHASES[end > 0 ? end - 1 : PHASES.length - 2]!;
+    const t = (hour - prev.hour) / Math.max(0.001, next.hour - prev.hour);
+    const eased = t * t * (3 - 2 * t);
+    phase = {
+      sky: interpolateRgb(prev.sky, next.sky, eased),
+      tint: interpolateRgb(prev.tint, next.tint, eased),
+      light: prev.light + (next.light - prev.light) * eased,
+    };
+  } else if (cycle && !reducedMotion) {
     const hour = (8 + ((tick % TICKS_PER_NIGHT_CYCLE) / TICKS_PER_NIGHT_CYCLE) * 24) % 24;
     const end = PHASES.findIndex(({ hour: boundary }) => boundary > hour);
     const next = PHASES[end]!;

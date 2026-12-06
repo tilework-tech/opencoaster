@@ -43,6 +43,7 @@ export function collectLiveViewports(
           mainCamera.rotation,
         ),
         dayNight: mainCamera.dayNight,
+        frozenHour: mainCamera.frozenHour,
         lampLights: mainCamera.lampLights,
       },
       rect: {

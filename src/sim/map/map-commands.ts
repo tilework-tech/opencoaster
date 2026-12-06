@@ -1,5 +1,6 @@
 import type { PathRailing } from './styles';
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { LedgerCategory, post } from '../economy/ledger';
 import { FeedbackDomain, reportFeedback } from '../core/feedback';
 import { planSetTileHeight, setTileHeight, setWaterLevel } from './land';
@@ -132,8 +133,12 @@ export type MapCommand =
 /** Places one footpath piece, charging for it and reporting a refusal to the UI. */
 function applyPathPlacement(w: World, c: PathPlacement): void {
   const m = w.map;
-  const plan = planPathPlacement(m, c);
-  const blocker = plan.result === PathResult.Ok ? pathOccupancyBlocker(w, m, c, plan) : undefined;
+  const ignoreClearance = w.cheats.zeroClearance;
+  const plan = planPathPlacement(m, c, ignoreClearance);
+  const blocker =
+    plan.result === PathResult.Ok && !ignoreClearance
+      ? pathOccupancyBlocker(w, m, c, plan)
+      : undefined;
   const cost = pathAlreadyPlaced(m, plan) ? 0 : PATH_COST_CENTS;
   const result = !canAfford(w, cost)
     ? PathResult.InsufficientFunds
@@ -143,7 +148,7 @@ function applyPathPlacement(w: World, c: PathPlacement): void {
         ? PathResult.HeightLimit
         : blocker
           ? PathResult.Blocked
-          : placePathOutcome(m, c);
+          : placePathOutcome(m, c, ignoreClearance);
   if (result === PathResult.Ok) {
     if (cost) charge(w, LedgerCategory.Landscaping, cost);
   } else
@@ -199,11 +204,11 @@ function pathOccupancyBlocker(
 }
 
 function canAfford(w: World, cents: number): boolean {
-  return w.editorMode || w.economy.cash >= cents;
+  return isFreeMoneyMode(w) || w.economy.cash >= cents;
 }
 
 function charge(w: World, category: LedgerCategory, cents: number): void {
-  if (w.editorMode) return;
+  if (isFreeMoneyMode(w)) return;
   post(w.economy, category, -cents);
 }
 
@@ -401,7 +406,7 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       for (const placement of withDragLinks(c.placements)) applyPathPlacement(w, placement);
       break;
     case 'removePath':
-      if (removePath(m, c) && !w.editorMode)
+      if (removePath(m, c) && !isFreeMoneyMode(w))
         post(w.economy, LedgerCategory.Landscaping, PATH_REFUND_CENTS);
       break;
     case 'setPathAddition':
@@ -423,6 +428,7 @@ export function applyMapCommand(w: World, c: MapCommand): void {
           w.editorMode,
           c.primaryColor ?? 0,
           c.secondaryColor ?? 0,
+          w.cheats.zeroClearance,
         )
       ) {
         charge(w, LedgerCategory.Landscaping, item.priceCents);
@@ -436,7 +442,21 @@ export function applyMapCommand(w: World, c: MapCommand): void {
           setFlowerBed(w, x, y, c.brush.flowers);
         } else {
           const { item, rotation } = c.brush;
-          if (placeScenery(m, x, y, item, rotation, undefined, undefined, w.editorMode))
+          if (
+            placeScenery(
+              m,
+              x,
+              y,
+              item,
+              rotation,
+              undefined,
+              undefined,
+              w.editorMode,
+              0,
+              0,
+              w.cheats.zeroClearance,
+            )
+          )
             charge(w, LedgerCategory.Landscaping, SCENERY_BY_ID[item].priceCents);
         }
       }
@@ -544,30 +564,33 @@ export function previewScenery(
     spot.rotation,
     spot.z,
     w.editorMode,
+    w.cheats.zeroClearance,
   );
   if (typeof plan === 'number') return plan;
   const top = plan.clear * Z_STEP;
   if (!isTreeScenery(spot.item) && plan.tiles.some((tile) => exceedsHeightCap(w, tile, top)))
     return SceneryResult.HeightLimit;
-  const candidates: OccupancyVolume[] = plan.tiles.map((tile) => ({
-    tileX: tile % w.map.width,
-    tileY: Math.floor(tile / w.map.width),
-    base: (plan.foundation ? w.map.heights[tile] : plan.base) * Z_STEP,
-    clearance: top,
-    kind: item.edgeWall ? 'wall' : 'scenery',
-    name: item.name,
-    edgeMask: item.edgeWall ? 1 << spot.rotation : undefined,
-    ...(item.passThrough && !item.edgeWall
-      ? {
-          passThrough: true as const,
-          ...(plan.foundation && w.map.heights[tile] < plan.base
-            ? { passThroughBase: plan.base * Z_STEP }
-            : {}),
-        }
-      : {}),
-  }));
-  if (firstOccupancyBlocker(candidates, occupancy())) return SceneryResult.Blocked;
-  return w.editorMode || cash >= item.priceCents
+  if (!w.cheats.zeroClearance) {
+    const candidates: OccupancyVolume[] = plan.tiles.map((tile) => ({
+      tileX: tile % w.map.width,
+      tileY: Math.floor(tile / w.map.width),
+      base: (plan.foundation ? w.map.heights[tile] : plan.base) * Z_STEP,
+      clearance: top,
+      kind: item.edgeWall ? 'wall' : 'scenery',
+      name: item.name,
+      edgeMask: item.edgeWall ? 1 << spot.rotation : undefined,
+      ...(item.passThrough && !item.edgeWall
+        ? {
+            passThrough: true as const,
+            ...(plan.foundation && w.map.heights[tile] < plan.base
+              ? { passThroughBase: plan.base * Z_STEP }
+              : {}),
+          }
+        : {}),
+    }));
+    if (firstOccupancyBlocker(candidates, occupancy())) return SceneryResult.Blocked;
+  }
+  return isFreeMoneyMode(w) || cash >= item.priceCents
     ? SceneryResult.Ok
     : SceneryResult.InsufficientFunds;
 }
@@ -607,10 +630,11 @@ export function previewSceneryBrush(w: World, brush: SceneryBrush): SceneryBrush
         brush.flowers && (w.grounds[tile] & FLOWER_BED) === 0 ? FLOWER_BED_COST_CENTS : 0;
       if (!w.editorMode && !map.canBuild(tile)) result = SceneryResult.NotOwned;
       else if (!isGrassSite(w, tile)) result = SceneryResult.Blocked;
-      else if (!w.editorMode && cost > 0 && cash < cost) result = SceneryResult.InsufficientFunds;
+      else if (!isFreeMoneyMode(w) && cost > 0 && cash < cost)
+        result = SceneryResult.InsufficientFunds;
       else {
         result = SceneryResult.Ok;
-        if (!w.editorMode) cash -= cost;
+        if (!isFreeMoneyMode(w)) cash -= cost;
       }
     } else {
       result =
@@ -620,7 +644,7 @@ export function previewSceneryBrush(w: World, brush: SceneryBrush): SceneryBrush
             )
           : SceneryResult.Blocked;
       if (result === SceneryResult.Ok) {
-        cash -= SCENERY_BY_ID[brush.item].priceCents;
+        if (!isFreeMoneyMode(w)) cash -= SCENERY_BY_ID[brush.item].priceCents;
         free--;
       }
     }
@@ -651,15 +675,18 @@ export interface PathPiecePreview {
 export function previewPathRun(w: World, placements: readonly PathPlacement[]): PathPiecePreview[] {
   const m = w.map.clone();
   let cash = w.economy.cash;
+  const ignoreClearance = w.cheats.zeroClearance;
+  const freeMoney = isFreeMoneyMode(w);
   const plans = withDragLinks(placements).map((p) => {
-    const plan = planPathPlacement(m, p);
+    const plan = planPathPlacement(m, p, ignoreClearance);
     if (plan.result !== PathResult.Ok) return plan;
     if (pathAboveCap(w, p, plan)) return { ...plan, result: PathResult.HeightLimit };
-    if (pathOccupancyBlocker(w, m, p, plan)) return { ...plan, result: PathResult.Blocked };
+    if (!ignoreClearance && pathOccupancyBlocker(w, m, p, plan))
+      return { ...plan, result: PathResult.Blocked };
     const cost = pathAlreadyPlaced(m, plan) ? 0 : PATH_COST_CENTS;
-    if (!w.editorMode && cash < cost) return { ...plan, result: PathResult.InsufficientFunds };
-    placePathOutcome(m, p);
-    if (!w.editorMode) cash -= cost;
+    if (!freeMoney && cash < cost) return { ...plan, result: PathResult.InsufficientFunds };
+    placePathOutcome(m, p, ignoreClearance);
+    if (!freeMoney) cash -= cost;
     return plan;
   });
   return plans.map((plan) => {

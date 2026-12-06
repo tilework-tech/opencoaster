@@ -4,6 +4,7 @@ import { appendedColumnsAbsent, runSaveMigrations, SAVE_VERSION } from './migrat
 import type { StoreName } from './migrations/types';
 import { parseRestrictions } from '../sim/scenario/restrictions';
 import { World } from '../sim/core/world';
+import { restoreCheats, saveCheats } from '../sim/core/cheats';
 import { EntityStore } from '../sim/core/entity-store';
 import type { Schema } from '../sim/core/entity-store';
 import {
@@ -375,6 +376,7 @@ export function serialize(world: World): Uint8Array {
         }
       : {}),
     ...(world.mazes.size > 0 ? { mazes: serializeMazes(world.mazes) } : {}),
+    ...(saveCheats(world.cheats) ? { cheats: saveCheats(world.cheats) } : {}),
     track: {
       pieces: {
         capacity: world.track.pieces.capacity,
@@ -601,6 +603,7 @@ export function deserialize(bytes: Uint8Array): World {
   }
   runSaveMigrations(header.version, 'stores', world);
   Object.assign(world.weather, header.weather);
+  restoreCheats(world.cheats, header.cheats);
   const research =
     header.version < RESEARCH_UNITS_SAVE_VERSION
       ? upgradeLegacyResearchSave(header.research as unknown as LegacyResearchSave)

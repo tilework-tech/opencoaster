@@ -126,8 +126,11 @@ export class StatusBar {
 
   update(snapshot: Snapshot | null, stats: Stats | null): void {
     if (!snapshot) return;
-    this.cash.lastElementChild!.textContent = formatMoney(snapshot.park.cash);
-    this.cash.classList.toggle('negative', snapshot.park.cash < 0);
+    const noMoney = snapshot.cheats?.noMoney === true;
+    this.cash.lastElementChild!.textContent = noMoney
+      ? `${formatMoney(snapshot.park.cash)} (Free)`
+      : formatMoney(snapshot.park.cash);
+    this.cash.classList.toggle('negative', !noMoney && snapshot.park.cash < 0);
     this.guests.lastElementChild!.textContent = String(stats?.guests ?? snapshot.guests.count);
     this.rating.set(
       snapshot.scenario.parkRating / MAX_PARK_RATING,

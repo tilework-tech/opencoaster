@@ -25,9 +25,13 @@ export class FixedStepScheduler {
     this.acc += dt * this.speed;
     let n = Math.floor(this.acc / this.tickMs);
     this.acc -= n * this.tickMs;
-    if (n > this.maxCatchUp) {
-      this.droppedTicks += n - this.maxCatchUp;
-      n = this.maxCatchUp;
+    const limit =
+      this.speed > 4
+        ? Math.max(this.maxCatchUp, Math.ceil((this.maxCatchUp * this.speed) / 4))
+        : this.maxCatchUp;
+    if (n > limit) {
+      this.droppedTicks += n - limit;
+      n = limit;
     }
     return n;
   }

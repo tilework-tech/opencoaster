@@ -194,6 +194,7 @@ export function validateRidePlacement(
       volume.base = map.heights[map.index(volume.tileX, volume.tileY)] * Z_STEP;
   }
   if (occupanciesAboveCap(world, candidates)) return RideResult.HeightLimit;
+  if (world.cheats.zeroClearance) return RideResult.Ok;
   return firstOccupancyBlocker(candidates, worldOccupancies(world))
     ? RideResult.Blocked
     : RideResult.Ok;

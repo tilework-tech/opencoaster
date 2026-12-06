@@ -6,6 +6,10 @@ import { writeCarPoses } from './car-poses';
 import type { ScenarioRestrictions } from '../sim/scenario/restrictions';
 import { MAX_CARS } from '../sim/vehicles/ride-trains';
 import type { World } from '../sim/core/world';
+import { createCheats } from '../sim/core/cheats';
+import type { CheatState } from '../sim/core/cheats';
+import { describeRideSync } from '../sim/rides/station-sync';
+import type { RideSyncStatus } from '../sim/rides/station-sync';
 import type { EntityStore, Schema } from '../sim/core/entity-store';
 import type { RideType } from '../sim/rides/ride-types';
 import { INSPECTION_MINUTE_TICKS, isWoodTrackCoaster, RIDE_CATALOG } from '../sim/rides/ride-types';
@@ -398,6 +402,10 @@ export interface Snapshot {
   economy: SnapshotEconomy;
   research: SnapshotResearch;
   zoo?: ZooView;
+  /** Live Creative / Cheats toggles. */
+  cheats?: CheatState;
+  /** Live adjacent-station synchronization status keyed by ride ID (coasters only). */
+  rideSync?: Record<number, RideSyncStatus>;
   activeAwards: ActiveAward[];
   parkNews: ParkNewsItem[];
 }
@@ -575,6 +583,8 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
       unlockedRides: new Uint8Array(RIDE_TYPE_SLOTS),
       lockedSceneryThemes: [],
     },
+    cheats: createCheats(),
+    rideSync: {},
   };
 }
 
@@ -1089,4 +1099,11 @@ export function writeSnapshot(world: World, out: Snapshot): void {
     )
       lockedScenery.push(invention.itemId);
   }
+  out.cheats = { ...world.cheats };
+  const rideSync: Record<number, RideSyncStatus> = {};
+  for (let slot = 0; slot < world.rides.count; slot++) {
+    const sync = describeRideSync(world, slot);
+    if (sync) rideSync[world.rides.slotToId[slot]!] = sync;
+  }
+  out.rideSync = rideSync;
 }

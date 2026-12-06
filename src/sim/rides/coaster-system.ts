@@ -14,7 +14,11 @@ import {
   spawnRideTrain,
 } from '../vehicles/ride-trains';
 import { MAX_TRACK_RIDES } from '../track/track-store';
-import { invalidateStationSyncRatings, synchronizedStationPartner } from './station-sync';
+import {
+  invalidateStationSyncRatings,
+  SYNC_MAX_WAIT_TICKS,
+  synchronizedStationGroup,
+} from './station-sync';
 import { MAX_RATING } from '../vehicles/vehicle-ratings';
 import { VehicleState } from '../vehicles/vehicle-store';
 import {
@@ -594,25 +598,50 @@ function parkTrain(world: World, slot: number, rideId: number, trains: readonly 
   spawnRideTrain(world, rideId, VehicleState.Waiting, ride.capacity[slot]);
 }
 
-/** Resolve departures after both stations have advanced through their loading logic. */
+/** Resolve departures after all stations have advanced through their loading logic. */
 function dispatchReadyTrains(world: World): void {
+  world.syncHoldingRides.clear();
   if (readyCount === 0) return;
   const rides = world.rides;
+  const v = world.vehicles.cols;
   for (let slot = 0; slot < rides.count; slot++) {
     const id = rides.slotToId[slot];
     const train = world.vehicles.idToSlot[readyTrains[id]] ?? -1;
     if (train < 0 || rides.cols.state[slot] !== RideState.Open) continue;
-    const other = synchronizedStationPartner(world, slot, true);
-    if (other >= 0) {
-      const otherId = rides.slotToId[other];
-      const otherTrain = world.vehicles.idToSlot[readyTrains[otherId]] ?? -1;
-      if (otherTrain < 0) continue;
-      readyTrains[otherId] = -1;
-      depart(world, otherTrain);
-      rides.cols.phase[other] = RidePhase.Running;
+    const group = synchronizedStationGroup(world, slot, true);
+    if (group.length <= 1) {
+      readyTrains[id] = -1;
+      depart(world, train);
+      rides.cols.phase[slot] = RidePhase.Running;
+      continue;
     }
-    depart(world, train);
-    rides.cols.phase[slot] = RidePhase.Running;
+    const readyMembers: Array<{ slot: number; id: number; train: number }> = [];
+    let allReady = true;
+    for (const memberSlot of group) {
+      const memberId = rides.slotToId[memberSlot];
+      const memberTrain = world.vehicles.idToSlot[readyTrains[memberId]] ?? -1;
+      if (memberTrain < 0) {
+        allReady = false;
+        break;
+      }
+      readyMembers.push({ slot: memberSlot, id: memberId, train: memberTrain });
+    }
+    if (allReady) {
+      for (const member of readyMembers) {
+        readyTrains[member.id] = -1;
+        depart(world, member.train);
+        rides.cols.phase[member.slot] = RidePhase.Running;
+      }
+      continue;
+    }
+    // Max-wait timeout fallback so an empty or stalled partner never permanently deadlocks this ride.
+    if (v.dispatchTicks[train] >= rides.cols.loadTicks[slot] + SYNC_MAX_WAIT_TICKS) {
+      readyTrains[id] = -1;
+      depart(world, train);
+      rides.cols.phase[slot] = RidePhase.Running;
+      continue;
+    }
+    world.syncHoldingRides.add(id);
   }
 }
 

@@ -417,6 +417,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
   );
   const stationSync = element('input');
   stationSync.type = 'checkbox';
+  let lastSyncEnabled: boolean | null = null;
   stationSync.addEventListener('change', () =>
     ctx.actions.command({ type: 'setRideStationSync', rideId, enabled: stationSync.checked }),
   );
@@ -425,6 +426,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     stationSync,
     document.createTextNode('Synchronize with Adjacent Stations'),
   );
+  const stationSyncStatus = element('p', 'ui-help station-sync-status');
+  stationSyncStatus.hidden = true;
   const reliability = gauge('Reliability');
   const maintenance = {
     downtime: statRow('Downtime'),
@@ -564,6 +567,7 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
       lapsRow,
       modeReason,
       stationSyncLabel,
+      stationSyncStatus,
       operating.load.row,
       operating.run.row,
       operating.unload.row,
@@ -946,8 +950,66 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
         def?.usesTrack ? 'set by the track' : seconds(def?.runTicks ?? 0),
       );
       setText(operating.unload.value, seconds(def?.unloadTicks ?? 0));
-      stationSyncLabel.hidden = def?.category !== 'coaster' || !def.usesTrack;
-      stationSync.checked = info[o + RideInfo.SyncAdjacentStations] !== 0;
+      const isCoasterTrack = def?.category === 'coaster' && def.usesTrack;
+      stationSyncLabel.hidden = !isCoasterTrack;
+      const syncEnabled = info[o + RideInfo.SyncAdjacentStations] !== 0;
+      if (syncEnabled !== lastSyncEnabled) {
+        lastSyncEnabled = syncEnabled;
+        stationSync.checked = syncEnabled;
+      }
+      const rideNameById = (targetId: number): string => {
+        for (let r = 0; r < snapshot.rides.count; r++) {
+          const ro = r * RIDE_INFO_STRIDE;
+          if (info[ro + RideInfo.Id] === targetId) {
+            const partnerDef = RIDE_CATALOG[info[ro + RideInfo.Type] as RideType];
+            return `${partnerDef?.name ?? 'Coaster'} ${targetId + 1}`;
+          }
+        }
+        return `Coaster ${targetId + 1}`;
+      };
+      const syncInfo = isCoasterTrack ? snapshot.rideSync?.[rideId] : undefined;
+      if (!isCoasterTrack) {
+        stationSyncStatus.hidden = true;
+      } else if (syncEnabled && syncInfo && syncInfo.syncedWith.length > 0) {
+        const names = syncInfo.syncedWith.map(rideNameById).join(', ');
+        stationSyncStatus.hidden = false;
+        stationSyncStatus.dataset.state = syncInfo.holding ? 'holding' : 'synced';
+        setText(
+          stationSyncStatus,
+          syncInfo.holding
+            ? `Holding for ${names} — lockstep launch ready`
+            : `Synced with ${names} (+0.40 Excitement)`,
+        );
+      } else if (syncEnabled && syncInfo && syncInfo.adjacentIds.length > 0) {
+        const names = syncInfo.adjacentIds.map(rideNameById).join(', ');
+        const anyPartnerOptedIn = syncInfo.adjacentIds.some((pid) => {
+          for (let r = 0; r < snapshot.rides.count; r++) {
+            const ro = r * RIDE_INFO_STRIDE;
+            if (info[ro + RideInfo.Id] === pid)
+              return info[ro + RideInfo.SyncAdjacentStations] !== 0;
+          }
+          return false;
+        });
+        stationSyncStatus.hidden = false;
+        stationSyncStatus.dataset.state = 'pending';
+        setText(
+          stationSyncStatus,
+          anyPartnerOptedIn
+            ? `Adjacent: ${names} (open or test partner to sync)`
+            : `Adjacent: ${names} (enable sync on partner to duel)`,
+        );
+      } else if (syncEnabled) {
+        stationSyncStatus.hidden = false;
+        stationSyncStatus.dataset.state = 'idle';
+        setText(stationSyncStatus, 'No adjacent station within 1 tile');
+      } else if (syncInfo && syncInfo.adjacentIds.length > 0) {
+        const names = syncInfo.adjacentIds.map(rideNameById).join(', ');
+        stationSyncStatus.hidden = false;
+        stationSyncStatus.dataset.state = 'hint';
+        setText(stationSyncStatus, `Adjacent station detected: ${names}`);
+      } else {
+        stationSyncStatus.hidden = true;
+      }
       callMechanicRow.hidden = (def?.breakdowns.length ?? 0) === 0;
       callMechanic.disabled = state === RideState.Testing;
       const reliabilityPercent = info[o + RideInfo.Reliability];

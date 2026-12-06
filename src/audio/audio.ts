@@ -119,6 +119,7 @@ export class AudioEngine {
   private lastTick = -1;
   private lastAudioEvent = 0;
   private lastRegisterTime = Number.NEGATIVE_INFINITY;
+  private lastBellTime = Number.NEGATIVE_INFINITY;
   private lastAnimalCallTime = Number.NEGATIVE_INFINITY;
   private lastRiderCueTime = Number.NEGATIVE_INFINITY;
   private lastBrakeTime = Number.NEGATIVE_INFINITY;
@@ -194,6 +195,7 @@ export class AudioEngine {
     this.lastTick = -1;
     this.lastAudioEvent = 0;
     this.lastRegisterTime = Number.NEGATIVE_INFINITY;
+    this.lastBellTime = Number.NEGATIVE_INFINITY;
     this.lastAnimalCallTime = Number.NEGATIVE_INFINITY;
     this.lastRiderCueTime = Number.NEGATIVE_INFINITY;
     this.lastBrakeTime = Number.NEGATIVE_INFINITY;
@@ -278,7 +280,7 @@ export class AudioEngine {
     snapshot: Snapshot,
     viewport: AudioViewport,
     camera: Camera,
-    options: { guestTotal?: number; paused?: boolean } = {},
+    options: { guestTotal?: number; paused?: boolean; speed?: number } = {},
   ): void {
     const ctx = this.context;
     if (this.onTitleScreen) {
@@ -293,6 +295,8 @@ export class AudioEngine {
     }
     this.updateFrame++;
     const now = ctx.currentTime;
+    const hyperSpeed = (options.speed ?? 1) >= 8;
+    const sfxHyperDuck = hyperSpeed ? 0.65 : 1;
     const level = soundLevels(this.settings);
     const sfxAudible = level.master > 0 && level.sfx > 0;
     const rideMusicAudible = level.master > 0 && level.music > 0 && this.settings.musicOn;
@@ -315,18 +319,18 @@ export class AudioEngine {
       this.lastAudioEvent = event.id;
       if (!sfxAudible) continue;
       if (event.type === 'register') {
-        if (now - this.lastRegisterTime < 0.16) continue;
+        if (now - this.lastRegisterTime < (hyperSpeed ? 0.38 : 0.16)) continue;
         this.lastRegisterTime = now;
         this.playUiCue('register');
       } else if (event.type === 'scream' || event.type === 'cheer') {
         this.cuePosition.place(event.x, event.y, event.z, viewport, camera);
         const proximity = this.cuePosition.proximity;
-        if (proximity <= 0 || now - this.lastRiderCueTime < 0.22) continue;
+        if (proximity <= 0 || now - this.lastRiderCueTime < (hyperSpeed ? 0.55 : 0.22)) continue;
         this.lastRiderCueTime = now;
         const scale = Math.max(0.35, Math.min(1, (event.intensity ?? 100) / 100));
         this.playRiderVocal(
           event.type,
-          proximity * scale * 0.48,
+          proximity * scale * 0.48 * sfxHyperDuck,
           this.buses!.sfx,
           this.cuePosition.pan,
         );
@@ -343,16 +347,16 @@ export class AudioEngine {
         const proximity = this.cuePosition.proximity;
         if (proximity <= 0) continue;
         if (event.type === 'brake') {
-          if (now - this.lastBrakeTime < 0.18) continue;
+          if (now - this.lastBrakeTime < (hyperSpeed ? 0.42 : 0.18)) continue;
           this.lastBrakeTime = now;
         } else if (event.type === 'launch') {
-          if (now - this.lastLaunchTime < 0.25) continue;
+          if (now - this.lastLaunchTime < (hyperSpeed ? 0.5 : 0.25)) continue;
           this.lastLaunchTime = now;
         } else if (event.type === 'splash') {
-          if (now - this.lastSplashTime < 0.2) continue;
+          if (now - this.lastSplashTime < (hyperSpeed ? 0.45 : 0.2)) continue;
           this.lastSplashTime = now;
         } else if (event.type === 'pop') {
-          if (now - this.lastPopTime < 0.03) continue;
+          if (now - this.lastPopTime < (hyperSpeed ? 0.12 : 0.03)) continue;
           this.lastPopTime = now;
         } else if (event.type === 'drown') {
           if (now - this.lastDrownTime < 0.28) continue;
@@ -381,13 +385,13 @@ export class AudioEngine {
                       : 0.42;
         this.playEffect(
           event.type,
-          proximity * scale * baseGain,
+          proximity * scale * baseGain * sfxHyperDuck,
           this.buses!.sfx,
           this.cuePosition.pan,
           this.nextPlaybackRate(0.95, 1.06),
         );
       } else {
-        this.playEffect(event.type, 0.34, this.buses!.sfx);
+        this.playEffect(event.type, 0.34 * sfxHyperDuck, this.buses!.sfx);
       }
     }
     if (snapshot.tick !== this.lastTick) {
@@ -427,8 +431,16 @@ export class AudioEngine {
       const distance = Math.sqrt(dx * dx + dy * dy);
       const key = (state << 8) | phase;
       if (this.rideStates.get(id) !== undefined && this.rideStates.get(id) !== key) {
-        if (phase === 5 && sfxAudible && Math.abs(dx) <= 1 && Math.abs(dy) <= 1)
+        if (
+          phase === 5 &&
+          sfxAudible &&
+          Math.abs(dx) <= 1 &&
+          Math.abs(dy) <= 1 &&
+          now - this.lastBellTime >= (hyperSpeed ? 1.0 : 0.45)
+        ) {
+          this.lastBellTime = now;
           this.playUiCue('bell');
+        }
       }
       this.rideStates.set(id, key);
       if (

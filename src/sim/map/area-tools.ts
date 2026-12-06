@@ -1,4 +1,5 @@
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import {
   ElementType,
   MAX_HEIGHT,
@@ -86,7 +87,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
           continue;
         scenery.set(anchor, cells);
         if (type === ElementType.SmallScenery && isWallScenery(item)) removedWallScenery = true;
-        if (!w.editorMode) costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
+        if (!isFreeMoneyMode(w)) costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
         for (const [memberTile] of cells) tiles.add(memberTile);
       } else if (type === ElementType.Wall) {
         if (!walls.has(e)) {
@@ -134,7 +135,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     level: -1,
     removed: scenery.size + walls.size + paths.length,
   };
-  if (!w.editorMode && costCents > 0 && w.economy.cash < costCents)
+  if (!isFreeMoneyMode(w) && costCents > 0 && w.economy.cash < costCents)
     return { ...plan, result: LandResult.InsufficientFunds };
   if (!commit) return plan;
   for (const e of paths) {
@@ -294,13 +295,13 @@ function moveWater(w: World, selected: Int32Array, lower: boolean, commit: boole
   const plan: AreaPlan = {
     result: LandResult.Ok,
     subject: -1,
-    costCents: w.editorMode ? 0 : changed.length * WATER_TILE_ACTION_COST_CENTS,
+    costCents: isFreeMoneyMode(w) ? 0 : changed.length * WATER_TILE_ACTION_COST_CENTS,
     selected,
     tiles: changed,
     level: target,
     removed: 0,
   };
-  if (!w.editorMode && w.economy.cash < plan.costCents)
+  if (!isFreeMoneyMode(w) && w.economy.cash < plan.costCents)
     return { ...plan, result: LandResult.InsufficientFunds };
   if (!commit) return plan;
   for (const t of changed) {

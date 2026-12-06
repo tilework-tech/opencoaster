@@ -406,6 +406,7 @@ export class Canvas2DRenderer implements Renderer {
       snapshot?.weather.kind ?? 0,
       !this.recordIds && Boolean(cam.dayNight),
       this.reducedMotion?.matches ?? false,
+      this.recordIds ? undefined : cam.frozenHour,
     );
     ctx.fillStyle = `rgb(${atmosphere.sky.join(',')})`;
     ctx.fillRect(0, 0, this.cw, this.ch);

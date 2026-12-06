@@ -1119,14 +1119,15 @@ export class CoasterPanel {
       ride.type === RideType.TerraceLift
         ? info[RideInfo.TowerHeight] || DEFAULT_LIFT_RISE_LEVELS
         : undefined;
+    const freeMoney = Boolean(snap.cheats?.noMoney || snap.scenario.editorMode);
     const status = previewStatus(
       map,
       snap.buildable,
       piece!,
       placement,
-      snap.park.cash,
+      freeMoney ? Number.MAX_SAFE_INTEGER : snap.park.cash,
       level,
-      snap.occupancies,
+      snap.cheats?.zeroClearance ? [] : snap.occupancies,
       ride.type,
       snap.scenario.restrictions.maxConstructionHeight,
       liftRise,

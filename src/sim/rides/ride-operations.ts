@@ -1,5 +1,6 @@
 import { initMazeLayout, refreshMaze, syncMazePerimeter } from './maze';
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { stationSyncExcitement } from './station-sync';
 import { Surface } from '../map/tile-map';
 import {
@@ -253,7 +254,8 @@ export function setObservationTowerHeight(
         },
       ];
       const existing = worldOccupancies(world).filter((volume) => volume.name !== currentRideName);
-      if (firstOccupancyBlocker(candidates, existing)) return RideResult.Blocked;
+      if (!world.cheats.zeroClearance && firstOccupancyBlocker(candidates, existing))
+        return RideResult.Blocked;
     } else {
       const x = rides.rideX[slot];
       const y = rides.rideY[slot];
@@ -272,15 +274,16 @@ export function setObservationTowerHeight(
     if (height > currentHeight && occupanciesAboveCap(world, candidates))
       return RideResult.HeightLimit;
     const existing = worldOccupancies(world).filter((volume) => volume.name !== currentRideName);
-    if (firstOccupancyBlocker(candidates, existing)) return RideResult.Blocked;
+    if (!world.cheats.zeroClearance && firstOccupancyBlocker(candidates, existing))
+      return RideResult.Blocked;
   }
 
   const delta = height - currentHeight;
   const amount = Math.abs(delta) * spec.sectionCost;
-  if (delta > 0 && !world.editorMode && world.economy.cash < amount)
+  if (delta > 0 && !isFreeMoneyMode(world) && world.economy.cash < amount)
     return RideResult.InsufficientFunds;
   if (delta > 0) charge(world, LedgerCategory.RideConstruction, amount);
-  else if (delta < 0 && !world.editorMode)
+  else if (delta < 0 && !isFreeMoneyMode(world))
     earn(world, LedgerCategory.RideConstruction, Math.floor((amount * spec.refundPercent) / 100));
   rides.towerHeight[slot] = height;
   if (type === RideTypeId.TerraceLift) {

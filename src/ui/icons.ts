@@ -111,6 +111,7 @@ export const ICON_NAMES = [
   'help',
   'eyedropper',
   'tileInspector',
+  'cheats',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];

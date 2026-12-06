@@ -59,6 +59,7 @@ import { openMazeWindow } from './windows/maze-window';
 import { openClearWindow, openWaterWindow } from './windows/area-windows';
 import { openPathWindow } from './windows/path-window';
 import { openViewportWindow } from './windows/viewport-window';
+import { openCheatsWindow } from './windows/cheats-window';
 import { displayOptionEnabled, setDisplayOption } from './display-options';
 import type { DisplayOption } from './display-options';
 import { shortcutFor } from './shortcuts';
@@ -152,6 +153,7 @@ export class GameUI {
   private readonly toolbar: Toolbar;
   private readonly statusBar: StatusBar;
   private readonly status: HTMLElement;
+  private readonly zeroClearanceBadge: HTMLButtonElement;
   private readonly undoToast: HTMLElement;
   private undoToastTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly objective: HTMLElement;
@@ -176,6 +178,7 @@ export class GameUI {
   private readonly speedNote: HTMLElement;
   private nextViewportId = 1;
   private readonly inspectionViews = new InspectionViewportRenderer();
+  private latestSnapshot: Snapshot | null = null;
   private zooSnapshot: Snapshot | null = null;
   private zooFeedbackSeq = 0;
   readonly zooOverlay = { enabled: false };
@@ -213,8 +216,16 @@ export class GameUI {
       openWindow: (id) => this.openWindow(id),
       chooseTool: (tool) => this.chooseTool(tool),
       currentTool: () => this.tool,
+      currentSpeed: () => this.speed as GameSpeed,
+      setSpeed: (speed) => this.setSpeed(speed),
     };
     this.status = element('output', 'tool-status');
+    this.zeroClearanceBadge = element('button', 'zero-clearance-badge', 'ZERO CLEARANCE');
+    this.zeroClearanceBadge.type = 'button';
+    this.zeroClearanceBadge.title = 'Zero Clearance is active — click to open Creative & Cheats';
+    this.zeroClearanceBadge.setAttribute('aria-label', 'Zero Clearance active');
+    this.zeroClearanceBadge.hidden = true;
+    this.zeroClearanceBadge.addEventListener('click', () => this.openWindow('cheats'));
     this.undoToast = element('div', 'undo-toast');
     this.undoToast.setAttribute('role', 'status');
     this.undoToast.setAttribute('aria-live', 'polite');
@@ -232,12 +243,20 @@ export class GameUI {
       `Max ${BUILD_SPEED_CAP}× while building`,
     );
     for (const speed of GAME_SPEEDS) {
-      const b = element('button', 'toolbar-button toolbar-speed-button');
+      const b = element(
+        'button',
+        speed >= 8
+          ? 'toolbar-button toolbar-speed-button toolbar-speed-hyper'
+          : 'toolbar-button toolbar-speed-button',
+      );
       const speedIcon =
         speed === 1 ? 'play' : speed === 2 ? 'fastForwardDouble' : 'fastForwardTriple';
       b.append(icon(speedIcon), element('span', 'toolbar-speed-label', `${speed}×`));
       b.type = 'button';
-      b.title = `Game speed ${speedLabel(speed)} (key ${speed})`;
+      b.title =
+        speed <= 8
+          ? `Game speed ${speedLabel(speed)} (key ${speed})`
+          : `Game speed ${speedLabel(speed)}`;
       b.setAttribute('aria-label', `Game speed ${speed}×`);
       b.addEventListener('click', () => this.setSpeed(speed));
       this.speedButtons.set(speed, b);
@@ -271,6 +290,7 @@ export class GameUI {
       item('view'),
       item('map'),
       item('tile-inspector'),
+      item('cheats'),
     ];
     const right: ToolbarItem[] = [
       'clear',
@@ -305,7 +325,7 @@ export class GameUI {
       this.hints,
     );
     this.parkNotices.append(this.objective);
-    parent.append(this.status, this.undoToast, this.parkNotices);
+    parent.append(this.status, this.zeroClearanceBadge, this.undoToast, this.parkNotices);
     this.statusBar.setMessage(null);
     this.chooseTool('select');
   }
@@ -315,6 +335,7 @@ export class GameUI {
     stats: Stats | null,
     selectedGuest: GuestSelection | null,
   ): void {
+    this.latestSnapshot = snapshot;
     this.selectedGuest = selectedGuest;
     this.updateZoo(snapshot);
     const lines = snapshot
@@ -346,6 +367,13 @@ export class GameUI {
       if (controller.viewport?.root.isConnected) viewports.push(controller.viewport);
     }
     this.inspectionViews.update(viewports, snapshot, this.actions, now);
+    const zcActive = snapshot?.cheats?.zeroClearance === true;
+    this.zeroClearanceBadge.hidden = !zcActive;
+    this.toolbar.setBadge(
+      'cheats',
+      zcActive ? 'warn' : 'idle',
+      zcActive ? 'Creative & Cheats (Zero Clearance ACTIVE)' : 'Creative & Cheats',
+    );
     for (const button of this.toolbarWindowIds())
       this.toolbar.setPressed(button, !!this.windows.get(button));
   }
@@ -448,6 +476,7 @@ export class GameUI {
     this.undoToast.hidden = true;
     this.undoToast.classList.remove('is-fading');
     this.selectedGuest = null;
+    this.latestSnapshot = null;
     this.zooSnapshot = null;
     this.zooFeedbackSeq = 0;
     this.zooOverlay.enabled = false;
@@ -658,7 +687,10 @@ export class GameUI {
     }
     if (CONSTRUCTION_WINDOWS.includes(id)) this.closeConstruction();
     const controller = this.createController(id);
-    if (controller) this.controllers.set(id, controller);
+    if (controller) {
+      this.controllers.set(id, controller);
+      if (this.latestSnapshot) controller.update(this.latestSnapshot, null);
+    }
   }
 
   closeTopWindow(): boolean {
@@ -687,6 +719,7 @@ export class GameUI {
       this.undoToastTimer = null;
     }
     this.status.remove();
+    this.zeroClearanceBadge.remove();
     this.undoToast.remove();
     this.parkNotices.remove();
     this.windows.dispose();
@@ -713,6 +746,7 @@ export class GameUI {
       'guests',
       'news',
       'zoo',
+      'cheats',
     ];
   }
 
@@ -810,6 +844,8 @@ export class GameUI {
         });
       case 'options':
         return this.openOptions();
+      case 'cheats':
+        return openCheatsWindow(this.ctx);
       case 'view':
         return this.openNotice(
           'view',
@@ -892,6 +928,13 @@ export class GameUI {
         multiplayer.prepend(icon('multiplayer', 16));
         gamePane.append(multiplayer);
       }
+      const cheatsBtn = button(
+        'Creative & Cheats…',
+        () => this.openWindow('cheats'),
+        'ui-button button-with-icon',
+      );
+      cheatsBtn.prepend(icon('cheats', 16));
+      gamePane.append(cheatsBtn);
       gamePane.append(element('p', 'ui-help', 'Game speed'));
       const row = element('div', 'button-row');
       for (const speed of GAME_SPEEDS) {
@@ -973,7 +1016,7 @@ export class GameUI {
         ]),
         shortcutGroup('Simulation & Windows', [
           ['Space', 'Pause or resume'],
-          ['1 / 2 / 4', 'Set game speed (+ / - steps)'],
+          ['1 / 2 / 4 / 8', 'Set game speed (+ / - up to 16×)'],
           ['Esc', 'Cancel active tool'],
           ['Backspace', 'Close top window (Shift closes all)'],
           ['Q', 'dismisses the current message'],

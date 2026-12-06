@@ -1,5 +1,6 @@
 import { terrainAppearance } from './styles';
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { exceedsHeightCap, landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { rideOccupiedTiles } from '../rides/ride-footprint';
@@ -582,7 +583,9 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   const breach = capBreachTile(w, tiles, (t) => Math.max(m.heights[t]!, m.waterLevel[t]!));
   if (breach >= 0) return fail(refuse(LandResult.HeightLimit, breach));
   const units = sheerEdit ? sheerEdit.units : edited!.units;
-  const costCents = w.editorMode ? 0 : units * LAND_HEIGHT_STEP_COST_CENTS + effects.sceneryCents;
+  const costCents = isFreeMoneyMode(w)
+    ? 0
+    : units * LAND_HEIGHT_STEP_COST_CENTS + effects.sceneryCents;
   const plan: LandPlan = {
     result: LandResult.Ok,
     subject: -1,
@@ -593,7 +596,7 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
     selected,
     ...(sheerEdit ? { tileHeights: sheerEdit.afterHeights } : {}),
   };
-  if (!w.editorMode && w.economy.cash < costCents)
+  if (!isFreeMoneyMode(w) && w.economy.cash < costCents)
     return fail({ ...plan, result: LandResult.InsufficientFunds });
   if (!commit) {
     rollback();

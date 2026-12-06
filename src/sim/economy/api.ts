@@ -1,4 +1,5 @@
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { PriceMode, post } from './ledger';
 import { LedgerCategory } from './ledger';
 import type { EconomyInputs } from './ledger';
@@ -29,7 +30,7 @@ export function earn(world: World, category: LedgerCategory, cents: number): voi
 /** Money spent: cash down, category total down. Cash may go negative. Free ($0) in Scenario Editor. */
 export function charge(world: World, category: LedgerCategory, cents: number): void {
   assertAmount(cents);
-  if (world.editorMode) return;
+  if (isFreeMoneyMode(world)) return;
   post(world.economy, category, -cents);
 }
 

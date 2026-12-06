@@ -35,6 +35,8 @@ import type { VehicleTrackRegistry } from '../vehicles/vehicle-track';
 import { createFeedback } from './feedback';
 import type { CommandFeedback } from './feedback';
 import type { AudioEvent } from './audio-event';
+import { createCheats } from './cheats';
+import type { CheatState } from './cheats';
 import { VisualEvents } from './visual-events';
 
 export interface WorldOptions {
@@ -99,6 +101,10 @@ export class World {
   audioRegisterTick = -1;
   /** Runtime-only Scenario Editor flag (never serialized or hashed): free $0 edits, all unlocked. */
   editorMode = false;
+  /** Optional Creative / Cheats toggles; omitted from Save v59 when all default. */
+  readonly cheats: CheatState = createCheats();
+  /** Runtime-only ride IDs whose trains are currently holding in station for synced partner(s). */
+  readonly syncHoldingRides = new Set<number>();
 
   constructor(opts: WorldOptions) {
     this.seed = opts.seed;

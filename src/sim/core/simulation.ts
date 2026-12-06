@@ -1,4 +1,5 @@
 import type { Command } from './commands';
+import { applyCheatCommand, isFreeMoneyMode } from './cheats';
 import type { CommandHook } from './undo';
 import { heightCapDetail, rideTypeForbidden } from '../scenario/restrictions';
 import type { System } from './system';
@@ -156,7 +157,7 @@ function applyCreateRide(
     return report(RideResult.Blocked);
   if (rideTypeForbidden(w, type)) return report(RideResult.RideTypeForbidden);
   if (!isUnlocked(w, type)) return report(RideResult.ResearchRequired);
-  if (!w.editorMode && w.economy.cash < cost) return report(RideResult.InsufficientFunds);
+  if (!isFreeMoneyMode(w) && w.economy.cash < cost) return report(RideResult.InsufficientFunds);
   const placement = validateRidePlacement(w, type, x, y, dir & 3, resolvedHeight, mazeSize);
   if (placement !== RideResult.Ok) return report(placement);
 
@@ -310,6 +311,9 @@ export class Simulation {
   private apply(c: Command): void {
     const w = this.world;
     switch (c.type) {
+      case 'cheat':
+        applyCheatCommand(w, c.action);
+        break;
       case 'setEditorMode':
         if (c.enabled) enterEditorMode(w);
         else w.editorMode = false;

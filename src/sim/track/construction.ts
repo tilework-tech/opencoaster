@@ -265,23 +265,25 @@ export function checkTrackSpace(
     before && (vertical(def.exitSlope) || vertical(PIECES_BY_ID[before.pieceType].entrySlope))
       ? before.id
       : undefined;
-  for (const candidate of candidates) {
-    for (const blocker of occupied(candidate)) {
-      if (
-        blocker.trackPiece !== undefined &&
-        (blocker.trackPiece === afterExempt || blocker.trackPiece === beforeExempt)
-      )
-        continue;
-      if (
-        candidate.trackCorner &&
-        blocker.trackCorner &&
-        blocker.trackPiece !== undefined &&
-        (blocker.trackPiece === after?.id || blocker.trackPiece === before?.id)
-      )
-        continue;
-      if (occupancyConflict(candidate, blocker)) {
-        reportBlocker(describeBlocker(blocker, candidates));
-        return TrackResult.Blocked;
+  if (!world.cheats.zeroClearance) {
+    for (const candidate of candidates) {
+      for (const blocker of occupied(candidate)) {
+        if (
+          blocker.trackPiece !== undefined &&
+          (blocker.trackPiece === afterExempt || blocker.trackPiece === beforeExempt)
+        )
+          continue;
+        if (
+          candidate.trackCorner &&
+          blocker.trackCorner &&
+          blocker.trackPiece !== undefined &&
+          (blocker.trackPiece === after?.id || blocker.trackPiece === before?.id)
+        )
+          continue;
+        if (occupancyConflict(candidate, blocker)) {
+          reportBlocker(describeBlocker(blocker, candidates));
+          return TrackResult.Blocked;
+        }
       }
     }
   }

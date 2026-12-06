@@ -211,6 +211,7 @@ export class InspectionViewport {
       center.y,
       center.z,
       mainCamera.dayNight,
+      mainCamera.frozenHour ?? '',
       mainCamera.lampLights,
     ].join(':');
     if (this.renderedMap === map && this.frameKey === frameKey) return false;
@@ -218,6 +219,7 @@ export class InspectionViewport {
     const camera = {
       ...cameraForFollowPosition(center, map.width, map.height, zoom, rotation),
       dayNight: mainCamera.dayNight,
+      frozenHour: mainCamera.frozenHour,
       lampLights: mainCamera.lampLights,
     };
     const frame = draw(camera, width, height, this.targets[this.selection].guestId);

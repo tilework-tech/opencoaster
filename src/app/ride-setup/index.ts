@@ -404,9 +404,11 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const baseCost = isVariableHeightRide(type)
       ? variableHeightRideCost(type, def.cost, placementTowerHeight)
       : def.cost;
-    let remainingCash = snapshot.park.cash - baseCost;
+    const freeMoney = Boolean(snapshot.cheats?.noMoney || snapshot.scenario.editorMode);
+    let remainingCash = freeMoney ? Number.MAX_SAFE_INTEGER : snapshot.park.cash - baseCost;
     const maxCount = starterStationMaxCount(type);
     const maxHeight = snapshot.scenario.restrictions.maxConstructionHeight;
+    const occupancies = snapshot.cheats?.zeroClearance ? [] : snapshot.occupancies;
     const tiles: Array<[number, number]> = [];
     for (let step = 0; step < maxCount; step++) {
       const tx = x + DIR_DX[d]! * step;
@@ -418,14 +420,14 @@ export function createRideSetup(deps: RideSetupDependencies) {
         { x: tx, y: ty, dir: d },
         remainingCash,
         level,
-        snapshot.occupancies,
+        occupancies,
         type,
         maxHeight,
         liftRise,
       );
       if (status !== TrackResult.Ok) break;
       tiles.push([tx, ty]);
-      remainingCash -= piece.cost;
+      if (!freeMoney) remainingCash -= piece.cost;
     }
     if (tiles.length === 0) {
       return { pieceId, tiles: [[x, y]], level, dir: d, valid: false };

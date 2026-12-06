@@ -402,7 +402,7 @@ function refusedPlan(result: PathResult, i = -1): PathPlan {
  * a flat tile, or a ramp on a matching slope) or float at or above the tile's highest corner,
  * must not be under water, and must not overlap another element's volume.
  */
-export function planPathPlacement(m: TileMap, p: PathPlacement): PathPlan {
+export function planPathPlacement(m: TileMap, p: PathPlacement, ignoreClearance = false): PathPlan {
   if (!m.inBounds(p.x, p.y)) return refusedPlan(PathResult.OutOfBounds);
   const i = m.index(p.x, p.y);
   if (!m.canBuild(i)) return refusedPlan(PathResult.NotOwned, i);
@@ -433,16 +433,18 @@ export function planPathPlacement(m: TileMap, p: PathPlacement): PathPlan {
 
   const clear = z + PATH_CLEARANCE + (ramp ? 1 : 0);
   const existing = m.pathElement(i, z);
-  for (let e = m.firstElement(i); e >= 0; e = m.nextElement(e)) {
-    if (isWallElement(m.elType[e]!, m.elData[e]!) && m.elBase[e] === z) continue;
-    if (
-      isPassThroughSceneryElement(m.elType[e]!, m.elData[e]!) &&
-      z >= m.elBase[e] &&
-      z < m.elClear[e] - 1
-    )
-      continue;
-    if (e !== existing && m.elBase[e] < clear && z < m.elClear[e])
-      return refusedPlan(PathResult.Blocked, i);
+  if (!ignoreClearance) {
+    for (let e = m.firstElement(i); e >= 0; e = m.nextElement(e)) {
+      if (isWallElement(m.elType[e]!, m.elData[e]!) && m.elBase[e] === z) continue;
+      if (
+        isPassThroughSceneryElement(m.elType[e]!, m.elData[e]!) &&
+        z >= m.elBase[e] &&
+        z < m.elClear[e] - 1
+      )
+        continue;
+      if (e !== existing && m.elBase[e] < clear && z < m.elClear[e])
+        return refusedPlan(PathResult.Blocked, i);
+    }
   }
   if (existing >= 0) {
     const marks = m.elData[existing];
@@ -479,8 +481,12 @@ export function pathAlreadyPlaced(map: TileMap, plan: PathPlan): boolean {
  * Places (or replaces in place) a path piece and reports the outcome. Validation is
  * `planPathPlacement`; this applies the plan.
  */
-export function placePathOutcome(m: TileMap, p: PathPlacement): PathResult {
-  const plan = planPathPlacement(m, p);
+export function placePathOutcome(
+  m: TileMap,
+  p: PathPlacement,
+  ignoreClearance = false,
+): PathResult {
+  const plan = planPathPlacement(m, p, ignoreClearance);
   if (plan.result !== PathResult.Ok) return plan.result;
   const { i, z, clear, existing, flags, style } = plan;
   repairPathElement(m, existing);
@@ -513,8 +519,8 @@ export function placePathOutcome(m: TileMap, p: PathPlacement): PathResult {
 }
 
 /** Boolean form of `placePathOutcome` for callers that only need to know whether it was placed. */
-export function placePath(m: TileMap, p: PathPlacement): boolean {
-  return placePathOutcome(m, p) === PathResult.Ok;
+export function placePath(m: TileMap, p: PathPlacement, ignoreClearance = false): boolean {
+  return placePathOutcome(m, p, ignoreClearance) === PathResult.Ok;
 }
 
 export function removePath(m: TileMap, p: PathRemoval): boolean {
