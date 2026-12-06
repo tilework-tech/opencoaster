@@ -31,6 +31,10 @@ test('every toolbar button and window tab has an accessible name and a tooltip',
   expect(await controls.count()).toBeGreaterThan(0);
   for (const control of await controls.all()) {
     await expect(control).toHaveAccessibleName(/\S/);
+    if (await control.isDisabled()) {
+      await expect(control).toHaveAttribute('title', /\S/);
+      continue;
+    }
     await control.focus();
     await expect(control).toHaveAccessibleDescription(/\S/);
     await expect(page.getByRole('tooltip')).toBeVisible();
@@ -47,6 +51,8 @@ test('every toolbar button and window tab has an accessible name and a tooltip',
     if (
       [
         'pause',
+        'undo',
+        'redo',
         'zoom-out',
         'zoom-in',
         'rotate-clockwise',

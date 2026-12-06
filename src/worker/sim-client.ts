@@ -18,6 +18,7 @@ import type {
   PreviewRequest,
   PreviewReply,
   UndoResultMessage,
+  UndoState,
 } from './protocol';
 import { createFeedback } from '../sim/core/feedback';
 import type { CommandFeedback } from '../sim/core/feedback';
@@ -85,6 +86,15 @@ export class SimClient {
   onMap: ((m: MapMessage, newGame: boolean) => void) | null = null;
   /** Called immediately when the local simulation worker publishes a snapshot (not throttled in background tabs). */
   onSnapshot: ((snapshot: Snapshot) => void) | null = null;
+  /** Current worker undo/redo stack availability and next action labels. */
+  undoState: UndoState = {
+    canUndo: false,
+    canRedo: false,
+    nextUndoLabel: null,
+    nextRedoLabel: null,
+  };
+  /** Called whenever undo/redo stack availability or next action labels change. */
+  onUndoState: ((state: UndoState) => void) | null = null;
   /** Called whenever an undo or redo request settles. */
   onUndoResult: ((result: UndoResultMessage) => void) | null = null;
   loadWarnings: string[] = [];
@@ -202,7 +212,11 @@ export class SimClient {
       case 'ready':
         this.starting = false;
         break;
+      case 'undoState':
+        this.setUndoState(msg);
+        break;
       case 'undoResult':
+        this.setUndoState(msg);
         this.onUndoResult?.(msg);
         break;
     }
@@ -253,6 +267,33 @@ export class SimClient {
     this.suppressedRemoteCues.length = 0;
   }
 
+  private setUndoState(next: UndoState): void {
+    if (
+      this.undoState.canUndo === next.canUndo &&
+      this.undoState.canRedo === next.canRedo &&
+      this.undoState.nextUndoLabel === next.nextUndoLabel &&
+      this.undoState.nextRedoLabel === next.nextRedoLabel
+    ) {
+      return;
+    }
+    this.undoState = {
+      canUndo: next.canUndo,
+      canRedo: next.canRedo,
+      nextUndoLabel: next.nextUndoLabel,
+      nextRedoLabel: next.nextRedoLabel,
+    };
+    this.onUndoState?.(this.undoState);
+  }
+
+  private clearUndoState(): void {
+    this.setUndoState({
+      canUndo: false,
+      canRedo: false,
+      nextUndoLabel: null,
+      nextRedoLabel: null,
+    });
+  }
+
   /** Answers the oldest request of this kind; the worker replies to requests in order. */
   private settle(kind: 'save' | 'load'): PendingRequest | undefined {
     const index = this.pending.findIndex((p) => p.kind === kind);
@@ -286,6 +327,7 @@ export class SimClient {
     this.recycleLatest();
     this.resetPresentationEvents();
     this.resetPreviews();
+    this.clearUndoState();
     this.interpolator.reset();
     this.remoteUpdateTimes.length = 0;
     this.send({ type: 'setPaused', paused: true });
@@ -299,6 +341,7 @@ export class SimClient {
   leaveRemote(): void {
     this.resetPreviews();
     this.resetPresentationEvents();
+    this.clearUndoState();
     this.interpolator.reset();
     this.remoteUpdateTimes.length = 0;
     this.latest = null;
@@ -451,6 +494,7 @@ export class SimClient {
   startGame(init: Omit<InitMessage, 'type'>): void {
     this.recycleLatest();
     this.resetPresentationEvents();
+    this.clearUndoState();
     this.peerCommands.clear();
     this.peerPreviews.clear();
     this.starting = true;
@@ -474,6 +518,7 @@ export class SimClient {
     const copy = bytes.slice();
     this.recycleLatest();
     this.resetPresentationEvents();
+    this.clearUndoState();
     this.starting = true;
     return new Promise((resolve, reject) => {
       this.pending.push({ kind: 'load', resolve: resolve as (v: unknown) => void, reject });
@@ -537,6 +582,8 @@ export class SimClient {
         message: 'Undo is not available in multiplayer.',
         canUndo: false,
         canRedo: false,
+        nextUndoLabel: null,
+        nextRedoLabel: null,
       });
       return;
     }
@@ -553,6 +600,8 @@ export class SimClient {
         message: 'Redo is not available in multiplayer.',
         canUndo: false,
         canRedo: false,
+        nextUndoLabel: null,
+        nextRedoLabel: null,
       });
       return;
     }
@@ -674,6 +723,7 @@ export class SimClient {
     if (this.remoteInput) return;
     this.sharing = enabled;
     this.rideCreation = null;
+    if (enabled) this.clearUndoState();
     this.send({ type: 'setSharedPark', enabled });
   }
   setSnapshotInterval(ms: number): void {

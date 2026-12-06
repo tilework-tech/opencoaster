@@ -98,6 +98,11 @@ export class ControlHint {
     if (this.active === button) this.show(button);
   }
 
+  /** Dismisses the tooltip if it is currently anchored to `button` (e.g. when disabled). */
+  dismissIf(button: HTMLButtonElement): void {
+    if (this.active === button) this.dismiss();
+  }
+
   dispose(): void {
     this.dismiss();
     this.lifecycle.abort();

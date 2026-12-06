@@ -180,6 +180,36 @@
 }
 
 /* Color-coded tactile toolbar categories */
+/* 1b. History Controls (Undo / Redo): Warm Brass-Amber Enamel */
+.toolbar-button[data-action='undo'],
+.toolbar-button[data-action='redo'] {
+  --tb-top: #fdf4df;
+  --tb-mid: #ecd8ae;
+  --tb-bot: #d8bc82;
+  --tb-light: #fffbee;
+  --tb-dark: #5e441c;
+  --tb-stripe: #b0802e;
+  --tb-hover-top: #fffaf0;
+  --tb-hover-bot: #e6cb92;
+  color: #2c1e0e;
+}
+.toolbar-button[data-action='undo']:disabled,
+.toolbar-button[data-action='redo']:disabled {
+  filter: grayscale(0.88);
+  opacity: 0.44;
+  cursor: not-allowed;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -2px 0 rgba(87, 66, 42, 0.45);
+}
+.toolbar-svg-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  pointer-events: none;
+}
+
 /* 1. Camera & System Controls: Crisp Slate-Pewter */
 .toolbar-button[data-action='options'],
 .toolbar-button[data-action='zoom-out'],
@@ -387,6 +417,23 @@
 }
 .toolbar-speed-note[hidden] {
   display: none;
+}
+@media (1220px <= width < 1360px) {
+  .game-toolbar {
+    gap: 4px;
+    padding: 3px 4px;
+  }
+  .toolbar-button {
+    width: 33px;
+  }
+  .toolbar-speed-button {
+    width: auto;
+    min-width: 32px;
+    padding: 0 2px;
+  }
+  .toolbar-button[data-action='zoo'] {
+    width: 58px;
+  }
 }
 .glyph-button[aria-pressed='true'],
 .ui-button[aria-pressed='true'] {
@@ -3537,6 +3584,10 @@ table.ride-list {
     touch-action: manipulation;
   }
   .toolbar-button .ui-icon {
+    width: 18px;
+    height: 18px;
+  }
+  .toolbar-button .toolbar-svg-icon {
     width: 18px;
     height: 18px;
   }
