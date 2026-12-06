@@ -441,7 +441,10 @@ export async function bootstrap(): Promise<void> {
     setSceneryEyedropper(active) {
       sceneryPro.eyedropper = active;
       canvas.classList.toggle('cursor-eyedropper', active);
-      if (active) sceneryPro.clearTransientModifiers();
+      if (active) {
+        alternate = false;
+        sceneryPro.clearTransientModifiers();
+      }
     },
     sceneryHeightLock: () => sceneryPro.heightLock,
     clearSceneryHeightLock() {
@@ -522,6 +525,7 @@ export async function bootstrap(): Promise<void> {
       if (pieceId !== undefined) gameUi.setToolStatus(coasterPanel.selectPiece(rideId, pieceId));
     },
     openCoasterPov(rideId) {
+      heatmapHolder.controller?.clearHover();
       coasterPov.open(rideId);
     },
     trackHeatmap: trackHeatmapBridge,
@@ -695,6 +699,21 @@ export async function bootstrap(): Promise<void> {
 
   let hostParkEpoch = 0;
 
+  function resetTransientParkState(): void {
+    coasterPov.close();
+    heatmapHolder.controller?.clear();
+    blueprintHolder.controller?.dragCancel();
+    blueprintHolder.controller?.leave();
+    sceneryPro.resetAll();
+    sceneryPrimaryColor = 0;
+    scenerySecondaryColor = 0;
+    inspectedTile = null;
+    alternate = false;
+    canvas.classList.remove('cursor-eyedropper');
+    gameUi.resetAllViewToggles(true);
+    renderer.setGhosts([]);
+  }
+
   const viewport = { width: 0, height: 0 };
   const scenarioEditor = new IsometricScenarioEditor({
     root,
@@ -714,6 +733,7 @@ export async function bootstrap(): Promise<void> {
       renderer.draw(sim.latest, camera);
     },
     onEnterEditor: () => {
+      resetTransientParkState();
       audio.reset();
       audio.setTitleScreen?.(false);
       selectedGuest = null;
@@ -724,9 +744,11 @@ export async function bootstrap(): Promise<void> {
       syncPause();
     },
     onExitToTitle: () => {
+      resetTransientParkState();
       saveLoad.goToTitle();
     },
     onPlayLiveScenario: (def) => {
+      resetTransientParkState();
       userPaused = false;
       gameUi.syncPaused(false);
       persistSettings();
@@ -803,12 +825,7 @@ export async function bootstrap(): Promise<void> {
     syncPause: () => syncPause(),
     beforeReplacingGame: (reason) => {
       scenarioEditor.deactivate();
-      coasterPov.close();
-      sceneryPro.resetAll();
-      sceneryPrimaryColor = 0;
-      scenerySecondaryColor = 0;
-      inspectedTile = null;
-      canvas.classList.remove('cursor-eyedropper');
+      resetTransientParkState();
       if (reason === 'title') {
         if (room.role !== 'idle') room.leave();
       } else if (room.role === 'guest') {

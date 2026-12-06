@@ -4496,7 +4496,8 @@ export class WebGL2Renderer implements Renderer {
       }
     } else {
       if (fallbackIndex < 0) {
-        fallbackIndex = typeof sprite === 'string' ? (fallbackTerrainTextures.get(sprite) ?? 0) : 0;
+        fallbackIndex =
+          typeof sprite === 'string' ? (fallbackTerrainTextures.get(sprite) ?? -1) : 0;
         if (typeof sprite === 'string') {
           if (sprite.startsWith('paths/')) fallbackIndex = sprite.includes('/queue/') ? 10 : 9;
           else if (sprite.startsWith('water/')) fallbackIndex = 8;
@@ -4524,6 +4525,13 @@ export class WebGL2Renderer implements Renderer {
             fallbackIndex = 11 + Math.floor(frameIndex / 4);
           else if (sprite.startsWith('people/staff-costumes'))
             fallbackIndex = 19 + Math.floor(frameIndex / 4);
+        }
+        if (fallbackIndex < 0) {
+          // Upright sprites (animals, coasters, rides, scenery, barriers) whose lazy atlas page
+          // is still downloading or queued for GPU upload have no procedural fallback cell; skip
+          // drawing instead of flashing a giant grass diamond (cell 0).
+          if (meshMode === 0) return;
+          fallbackIndex = 0;
         }
       }
       const x = (fallbackIndex % ATLAS_COLUMNS) * CELL;

@@ -34,7 +34,11 @@ export function openViewWindow(ctx: UiContext, callbacks: ViewWindowCallbacks): 
   });
 
   if (!created) {
-    return { update() {} };
+    return (
+      (win.root as unknown as { __viewController?: WindowController }).__viewController ?? {
+        update() {},
+      }
+    );
   }
 
   const pane = win.pane();
@@ -225,5 +229,7 @@ export function openViewWindow(ctx: UiContext, callbacks: ViewWindowCallbacks): 
   };
 
   sync();
-  return { update: sync };
+  const controller: WindowController = { update: sync };
+  (win.root as unknown as { __viewController?: WindowController }).__viewController = controller;
+  return controller;
 }

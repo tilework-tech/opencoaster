@@ -345,7 +345,14 @@ export class IsometricScenarioEditor {
     this.draggingOwnership = false;
     this.hoverTile = null;
     this.hoverClient = null;
+    this.lastChecklistSig = '';
+    if (this.toastTimer) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    this.undoStack.clear();
     this.deps.root.classList.remove('editor-mode', 'editor-step-2');
+    this.deps.root.style.removeProperty('--editor-bar-h');
     this.bar.hidden = true;
     this.floatingPanel.hidden = true;
     this.toast.hidden = true;

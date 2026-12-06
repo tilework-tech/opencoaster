@@ -160,8 +160,11 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
       }
     },
     onClose: () => {
-      ctx.actions.setAlternate(false);
-      if (!ctx.windows.get('area-blueprints')) ctx.chooseTool('select');
+      const ownedTools = new Set(spec.tabs.map((tab) => tab.tool));
+      if (ownedTools.has(ctx.currentTool())) {
+        ctx.actions.setAlternate(false);
+        ctx.chooseTool('select');
+      }
     },
   });
   if (created) {
@@ -173,6 +176,9 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
           tab.alternate,
           () => {
             const on = toggle.getAttribute('aria-pressed') !== 'true';
+            if (on && ctx.actions.sceneryEyedropper?.()) {
+              ctx.actions.setSceneryEyedropper?.(false);
+            }
             toggle.setAttribute('aria-pressed', String(on));
             ctx.actions.setAlternate(on);
           },
@@ -189,6 +195,13 @@ export function openToolWindow(ctx: UiContext, spec: ToolWindowSpec): WindowCont
   }
   return {
     update(snapshot) {
+      if (ctx.actions.sceneryEyedropper?.()) {
+        for (const toggle of toggles) {
+          if (toggle.getAttribute('aria-pressed') === 'true') {
+            toggle.setAttribute('aria-pressed', 'false');
+          }
+        }
+      }
       pickersByWindow.get(win.root)?.update(snapshot);
     },
   };

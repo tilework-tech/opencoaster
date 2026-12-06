@@ -4,6 +4,9 @@ import { FeedbackDomain, reportFeedback } from '../core/feedback';
 import { LedgerCategory, post } from '../economy/ledger';
 import { sceneryResearchAvailable } from '../research/scenery-research';
 import { exceedsHeightCap } from '../scenario/restrictions';
+import { refreshExhibits } from '../zoo/exhibits';
+import { syncKeeperTalkPodiums } from '../zoo/keeper-talks';
+import { syncMarineShowPodiums } from '../zoo/marine-shows';
 import { firstOccupancyBlocker, worldOccupancies, type OccupancyVolume } from './occupancy';
 import {
   linkQueuePieces,
@@ -24,8 +27,8 @@ import {
   planSceneryPlacement,
   SCENERY_BY_ID,
   sceneryFootprint,
+  SceneryItem,
   SceneryResult,
-  type SceneryItem,
 } from './scenery';
 import {
   clampSceneryColour,
@@ -1024,6 +1027,23 @@ export function applyAreaBlueprint(
   const applied = executeBlueprintOnMap(world, world.map, ox, oy, vo, blueprint);
   if (!world.editorMode && !world.cheats.noMoney && applied.totalCostCents > 0) {
     post(world.economy, LedgerCategory.Landscaping, -applied.totalCostCents);
+  }
+  if (applied.placeableCount > 0 && world.scenario.zoo?.enabled) {
+    const hasZooTrigger = applied.scenery.some(
+      (s) =>
+        s.ok &&
+        (SCENERY_BY_ID[s.item]?.edgeWall ||
+          s.item === SceneryItem.AviaryMeshCanopy ||
+          s.item === SceneryItem.WaterFilter ||
+          s.item === SceneryItem.AquariumBleachers ||
+          s.item === SceneryItem.KeeperTalkPodium ||
+          s.item === SceneryItem.MarineShowPodium),
+    );
+    if (hasZooTrigger || applied.paths.some((p) => p.ok)) {
+      refreshExhibits(world, true);
+      syncKeeperTalkPodiums(world, true);
+      syncMarineShowPodiums(world, true);
+    }
   }
   return applied.placeableCount > 0;
 }

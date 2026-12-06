@@ -1097,7 +1097,7 @@ export function createToolController(deps: ToolControllerDependencies) {
     if (selectedTool !== 'select' && !forceSelect) {
       if (selectedTool === 'scenery' && deps.sceneryEyedropper?.()) {
         const picked = pickedObject(clientX, clientY);
-        const sampled = sampleSceneryAt(map, tile, picked);
+        const sampled = sampleSceneryAt(map, tile, picked, deps.camera.viewVisibility);
         if (sampled) {
           deps.onEyedropperSample?.(sampled);
         } else {

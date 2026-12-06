@@ -1,6 +1,11 @@
 import type { ObjectPickTarget } from '../../input/object-picking';
 import { Z_PIXELS } from '../../render/projection';
 import type { Camera, MapData } from '../../render/renderer';
+import {
+  cutAwayLimit,
+  isScenerySeeThrough,
+  type ViewVisibility,
+} from '../../render/view-visibility';
 import { Z_STEP } from '../../sim/core/constants';
 import {
   isRideOnlyScenery,
@@ -99,14 +104,16 @@ export function sampleElementHeightAt(
     };
   }
 
-  // 3. Tile stack fallback (topmost non-surface element on the hovered tile)
+  // 3. Tile stack fallback (topmost visible non-surface element on the hovered tile, Cut-Away aware)
   if (!tile) return null;
   const [tx, ty] = tile;
   if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return null;
+  const cutHeight = cutAwayLimit(camera.viewVisibility);
   const stack = inspectTileElements(map, snapshot, tx, ty);
   for (let i = stack.length - 1; i >= 0; i--) {
     const entry = stack[i]!;
     if (entry.category !== 'surface') {
+      if (cutHeight !== null && entry.base > cutHeight) continue;
       return { z: entry.copyHeight, sourceLabel: entry.typeLabel, fromElement: true };
     }
   }
@@ -116,16 +123,19 @@ export function sampleElementHeightAt(
 
 /**
  * Samples a placed scenery item, wall/fence, roof, or biome prop under the pointer or on `(tx, ty)`
- * for the Scenery Eyedropper. Copies item ID, rotation, and primary/secondary colours.
+ * for the Scenery Eyedropper. Copies item ID, rotation, and primary/secondary colours while
+ * respecting active Cut-Away View height slices and See-Through filters.
  */
 export function sampleSceneryAt(
   map: MapData,
   tile: readonly [number, number] | null,
   pickedObject: ObjectPickTarget | null,
+  visibility?: ViewVisibility,
 ): SampledScenery | null {
   const scenery = map.sceneryElements;
   const count = Math.min(map.sceneryCount ?? 0, scenery ? scenery.length / 5 : 0);
   if (!scenery || count === 0) return null;
+  const cutHeight = cutAwayLimit(visibility);
 
   const readIndex = (index: number): SampledScenery | null => {
     if (index < 0 || index >= count) return null;
@@ -135,13 +145,15 @@ export function sampleSceneryAt(
     const item = rawId as SceneryItem;
     const def = SCENERY_BY_ID[item];
     if (!def || isRideOnlyScenery(item)) return null;
+    const base = scenery[o + 2]!;
+    if (cutHeight !== null && base > cutHeight) return null;
     const colourByte = map.sceneryColours?.[index] ?? 0;
     return {
       item,
       rotation: scenery[o + 3]! & 3,
       primaryColor: unpackSceneryPrimary(colourByte),
       secondaryColor: unpackScenerySecondary(colourByte),
-      base: scenery[o + 2]!,
+      base,
       name: def.name,
     };
   };
@@ -154,6 +166,7 @@ export function sampleSceneryAt(
   if (!tile) return null;
   const [tx, ty] = tile;
   let best: SampledScenery | null = null;
+  let bestSeeThrough = true;
   for (let i = 0; i < count; i++) {
     const o = i * 5;
     const sx = scenery[o]!;
@@ -174,7 +187,16 @@ export function sampleSceneryAt(
     }
     if (!covers) continue;
     const candidate = readIndex(i);
-    if (candidate && (!best || candidate.base >= best.base)) best = candidate;
+    if (!candidate) continue;
+    const seeThrough = isScenerySeeThrough(def, visibility);
+    if (
+      !best ||
+      (!seeThrough && bestSeeThrough) ||
+      (seeThrough === bestSeeThrough && candidate.base >= best.base)
+    ) {
+      best = candidate;
+      bestSeeThrough = seeThrough;
+    }
   }
   return best;
 }

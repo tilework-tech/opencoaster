@@ -256,6 +256,7 @@ export function buildSceneryPicker(
   eyedropper.title = 'Sample any placed scenery, wall, roof, or prop (hotkey I).';
   eyedropper.addEventListener('click', () => {
     const next = !ctx.actions.sceneryEyedropper?.();
+    if (next) ctx.actions.setAlternate(false);
     ctx.actions.setSceneryEyedropper?.(next);
     if (next) ctx.chooseTool('scenery');
     eyedropper.setAttribute('aria-pressed', String(next));
@@ -368,6 +369,10 @@ export function buildSceneryPicker(
           : 'scenery',
     );
   const choose = (entry: SceneryEntry): void => {
+    if (ctx.actions.sceneryEyedropper?.()) {
+      ctx.actions.setSceneryEyedropper?.(false);
+      eyedropper.setAttribute('aria-pressed', 'false');
+    }
     if (entry.index !== selected) {
       height.value = entry.definition.roof ? '3' : '0';
       ctx.actions.setSceneryHeight(Number(height.value));
