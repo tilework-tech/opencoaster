@@ -5,6 +5,10 @@ import { renderWorldMesh, TRANSPARENT } from '../../../tools/sprites/raster';
 import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, Z_STEP } from '../core/constants';
 import { hashWorld } from '../core/hash';
 import { Simulation } from '../core/simulation';
+import { GuestState, spawnGuest } from '../guests/guest-store';
+import { setWaterLevel } from '../map/land';
+import { applyLand, LandAction, LandResult } from '../map/land-tool';
+import { overlappingRideNames } from '../map/occupancy';
 import { Surface } from '../map/tile-map';
 import { pieceByName, PieceId } from '../track/catalog';
 import { circuitStatus, getConstructionCursor } from '../track/construction';
@@ -13,15 +17,19 @@ import { PieceMode, TrackResult } from '../track/track-types';
 import { VehicleState } from '../vehicles/vehicle-store';
 import { stepVehicles, syncVehicleTracks, VehicleTrackRegistry } from '../vehicles/vehicle-system';
 import { writeCarPoses } from '../../worker/car-poses';
+import { extractMapData } from '../../worker/map-data';
+import { rideHutPlacement } from '../../render/world-art';
 import {
   getHireLakeNav,
   HireBoatPhase,
   hireBoatFreeRoamPhase,
   hireBoatSpeed,
   hireBoatVariant,
+  hireDockAutoDir,
   hireWaterSnapLevel,
   isHireGuidedCircuit,
 } from './boat-hire';
+import { validateRidePlacement } from './ride-footprint';
 import { RideResult } from './ride-results';
 import { FeedbackDomain } from '../core/feedback';
 import { feedbackMessage, previewStatus } from '../../ui/track-tool';
@@ -592,5 +600,273 @@ describe('Harbor Boat Hire — free-roaming lake & guided water track', () => {
     expect(feedbackMessage(FeedbackDomain.Ride, RideResult.DockNeedsWater).text).toMatch(
       /open water/i,
     );
+  });
+
+  it('works end-to-end on a real player-dug lake (sloped banks + water 1 level below dry land)', () => {
+    const sim = flatOwnedSim(123);
+    const { world } = sim;
+    const { map } = world;
+    map.fillFlat(4);
+    world.economy.cash = 5_000_000;
+    world.research.unlocked.add(RideType.HarborBoatHire);
+    world.research.unlocked.add(RideType.Twist);
+
+    // Dig a real basin using applyLand twice (ground=4 -> bed=2 with 2 rings of sloped banks).
+    for (let pass = 0; pass < 2; pass++) {
+      const plan = applyLand(world, {
+        action: LandAction.Lower,
+        x: 20,
+        y: 18,
+        width: 7,
+        height: 7,
+      });
+      expect(plan.result).toBe(LandResult.Ok);
+    }
+    // Fill water to level 3 (1 level below the surrounding dry park at level 4!).
+    expect(setWaterLevel(map, 19, 17, 9, 9, 3)).toBe(true);
+
+    // Confirm real sloped lake geometry: center bed=2 with water=3, inner wet sloped bank=2..3,
+    // outer dry sloped bank=3..4, surrounding flat dry ground=4.
+    const lakeTile = map.index(22, 21);
+    expect(map.heights[lakeTile]).toBe(2);
+    expect(map.waterLevel[lakeTile]).toBe(3);
+    expect(map.surface[lakeTile]).toBe(Surface.Water);
+    const drySlopedBank = map.index(18, 21);
+    expect(map.heights[drySlopedBank]).toBe(3);
+    expect(map.slope[drySlopedBank]).not.toBe(0);
+    expect(map.waterLevel[drySlopedBank]).toBe(0);
+
+    // 1. Creating Harbor Boat Hire directly on the lake succeeds; non-water flat ride still fails.
+    expect(validateRidePlacement(world, RideType.HarborBoatHire, 22, 21, 0)).toBe(RideResult.Ok);
+    expect(validateRidePlacement(world, RideType.Twist, 22, 21, 0)).toBe(RideResult.Underwater);
+
+    // 2. Smart snap & auto-facing work both on dry shoreline (water 1 level below bank) and on water.
+    expect(hireWaterSnapLevel(map, 18, 21, 2)).toBe(4);
+    expect(hireDockAutoDir(map, 18, 21, 2)).toBe(0); // auto-turns from dry -x toward open lake +x!
+    expect(hireWaterSnapLevel(map, 19, 21, 2)).toBe(3);
+    expect(hireDockAutoDir(map, 19, 21, 2)).toBe(0); // wet bank auto-turns away from shore into lake!
+
+    // 3. Create Harbor Boat Hire directly on the lake tile!
+    sim.enqueue({ type: 'createRide', rideType: RideType.HarborBoatHire, x: 20, y: 18, dir: 0 });
+    sim.step();
+    expect(world.feedback.code).toBe(RideResult.Ok);
+    const rideId = world.rides.slotToId[world.rides.count - 1]!;
+
+    // 4. Place dock on the lake corner (20, 18) with preferred dir 3 (facing wet bank -> still valid)
+    //    or on (19, 21) with preferred dir 2 (dry) auto-turning to +x (0).
+    const dockX = 20;
+    const dockY = 18;
+    const dockDir = 0; // faces +x across open lake (21..26, 18..24)
+    const dockLevel = hireWaterSnapLevel(map, dockX, dockY, dockDir);
+    expect(dockLevel).toBe(3);
+    buildCircuit(sim, rideId, [['harborDock', normal]], {
+      x: dockX,
+      y: dockY,
+      z: dockLevel * TRACK_STEPS_PER_LEVEL,
+      dir: dockDir,
+    });
+    expect(world.track.lastResult).toBe(TrackResult.Ok);
+    expect(circuitStatus(world, rideId)).toMatchObject({ closed: false, complete: true });
+
+    // 5. Place Entrance on adjacent WET sloped north bank (20, 17) AND Exit on adjacent WET sloped west bank (19, 18)!
+    //    Entrance doorway faces -y (north) up the dry sloped bank (20, 16) to flat park ground (20, 15).
+    //    Exit doorway faces -x (west) up the dry sloped bank (18, 18) to flat park ground (17, 18).
+    const entX = 20;
+    const entY = 17;
+    const extX = 19;
+    const extY = 18;
+    expect(map.surface[map.index(entX, entY)]).toBe(Surface.Water);
+    expect(map.surface[map.index(extX, extY)]).toBe(Surface.Water);
+
+    sim.enqueue({ type: 'placeRideEntrance', rideId, x: entX, y: entY });
+    sim.step();
+    expect(world.feedback.code).toBe(RideResult.Ok);
+
+    sim.enqueue({ type: 'placeRideExit', rideId, x: extX, y: extY });
+    sim.step();
+    expect(world.feedback.code).toBe(RideResult.Ok);
+
+    // Entrance & Exit sit at pier level 3 (water surface), NOT sunk at lakebed height 2!
+    const entPath = map.pathElement(map.index(entX, entY), -1);
+    const extPath = map.pathElement(map.index(extX, extY), -1);
+    expect(entPath).toBeGreaterThanOrEqual(0);
+    expect(extPath).toBeGreaterThanOrEqual(0);
+    expect(map.elBase[entPath]).toBe(3);
+    expect(map.elBase[extPath]).toBe(3);
+    expect(overlappingRideNames(world)).toEqual([]);
+
+    // Renderer hut helper puts both huts at pier level 3 (not seabed 2) and faces them away from the dock!
+    const mapData = extractMapData(map);
+    const entHut = rideHutPlacement(
+      mapData,
+      RideType.HarborBoatHire,
+      dockX,
+      dockY,
+      0,
+      entX,
+      entY,
+      'entrance',
+    );
+    const extHut = rideHutPlacement(
+      mapData,
+      RideType.HarborBoatHire,
+      dockX,
+      dockY,
+      0,
+      extX,
+      extY,
+      'exit',
+    );
+    expect(entHut.level).toBe(3);
+    expect(extHut.level).toBe(3);
+    expect(entHut.facing).toBe(3); // -y, away from dock at (20, 18)
+    expect(extHut.facing).toBe(2); // -x, away from dock at (20, 18)
+
+    // 6. Connect queue up the dry sloped bank (20, 16) onto flat park ground (20, 15) and exit footpath
+    //    up the dry sloped bank (18, 18) -> (17, 18), joined by a main park path!
+    sim.enqueue({
+      type: 'placePathRun',
+      placements: [
+        { x: 17, y: 18 },
+        { x: 17, y: 17 },
+        { x: 17, y: 16 },
+        { x: 17, y: 15 },
+        { x: 18, y: 15 },
+        { x: 19, y: 15 },
+        { x: 20, y: 15 },
+      ],
+    });
+    sim.enqueue({ type: 'placePath', x: 18, y: 18 }); // ramp from pier exit (z=3) up to main path (z=4)
+    sim.enqueue({
+      type: 'placePathRun',
+      placements: [
+        { x: 20, y: 16, queue: true }, // ramp queue from pier entrance (z=3) up to main path (z=4)
+      ],
+    });
+    sim.step();
+
+    const slot = world.rides.idToSlot[rideId]!;
+    expect(world.rides.cols.queueConnected[slot]).toBe(1);
+
+    // Also verify pier entrance/exit tiles are excluded from navigable lake so boats never clip huts.
+    const nav = getHireLakeNav(world, rideId);
+    expect(nav).not.toBeNull();
+    expect(Array.from(nav!.lakeTiles)).not.toContain(map.index(entX, entY));
+    expect(Array.from(nav!.lakeTiles)).not.toContain(map.index(extX, extY));
+
+    // 7. Test -> Open -> real guests walk from main path onto the pier, board boats, roam lake, and return!
+    waitForTest(sim, rideId);
+    sim.enqueue({ type: 'setRideStatus', status: 'open', rideId });
+    sim.step();
+    expect(world.rides.cols.state[slot]).toBe(RideState.Open);
+
+    // Spawn 6 real walking guests right on the main path (20, 15) at ground level 4.
+    const g = world.guests.cols;
+    for (let i = 0; i < 6; i++) {
+      expect(spawnGuest(world)).toBe(true);
+      const gs = world.guests.count - 1;
+      g.x[gs] = 20 * TILE_UNITS + 128;
+      g.y[gs] = 15 * TILE_UNITS + 128;
+      g.z[gs] = map.heightAt(g.x[gs], g.y[gs]);
+      g.state[gs] = GuestState.Wandering;
+      g.cash[gs] = 10_000;
+    }
+
+    let sawBoatRoaming = false;
+    let sawGuestOnPier = false;
+    for (let t = 0; t < 4500; t++) {
+      sim.step();
+      for (let gs = 0; gs < world.guests.count; gs++) {
+        const gx = g.x[gs] >> 8;
+        const gy = g.y[gs] >> 8;
+        if ((gx === entX && gy === entY) || (gx === extX && gy === extY)) {
+          sawGuestOnPier = true;
+          expect(g.z[gs]).toBe(3 * Z_STEP); // standing ON the pier, never sunk at lakebed!
+        }
+      }
+      for (let s = 0; s < world.vehicles.count; s++) {
+        if (world.vehicles.cols.rideId[s] !== rideId) continue;
+        if (hireBoatFreeRoamPhase(world.vehicles.cols, s) === HireBoatPhase.Roaming) {
+          sawBoatRoaming = true;
+          const bx = world.vehicles.cols.x[s] >> 8;
+          const by = world.vehicles.cols.y[s] >> 8;
+          expect(bx === entX && by === entY).toBe(false);
+          expect(bx === extX && by === extY).toBe(false);
+        }
+      }
+      if (world.rides.cols.guestsServed[slot] >= 2 && sawBoatRoaming && sawGuestOnPier) break;
+    }
+
+    expect(sawGuestOnPier).toBe(true);
+    expect(sawBoatRoaming).toBe(true);
+    expect(world.rides.cols.guestsServed[slot]).toBeGreaterThanOrEqual(2);
+  });
+
+  it('works end-to-end on a 1-deep lake filled with raiseWater and dry sloped bank boarding', () => {
+    const sim = flatOwnedSim(124);
+    const { world } = sim;
+    const { map } = world;
+    map.fillFlat(4);
+    world.economy.cash = 5_000_000;
+    world.research.unlocked.add(RideType.HarborBoatHire);
+
+    // Lower a 5x5 basin by 1 level and fill with the real Water tool command (`raiseWater`).
+    const plan = applyLand(world, {
+      action: LandAction.Lower,
+      x: 20,
+      y: 19,
+      width: 5,
+      height: 5,
+    });
+    expect(plan.result).toBe(LandResult.Ok);
+    sim.enqueue({ type: 'raiseWater', x: 22, y: 21, width: 1, height: 1 });
+    sim.step();
+
+    // Lake surface is level 4 across center (heights=3) and sloped wet banks (heights=3, slope!=0).
+    expect(map.waterLevel[map.index(22, 21)]).toBe(4);
+    expect(map.surface[map.index(19, 21)]).toBe(Surface.Water);
+    expect(map.slope[map.index(19, 21)]).not.toBe(0);
+
+    // Create Harbor Boat Hire directly on the lake center tile (21, 21) and place dock on the edge (19, 21).
+    sim.enqueue({ type: 'createRide', rideType: RideType.HarborBoatHire, x: 21, y: 21, dir: 0 });
+    sim.step();
+    expect(world.feedback.code).toBe(RideResult.Ok);
+    const rideId = world.rides.slotToId[world.rides.count - 1]!;
+
+    const dir = hireDockAutoDir(map, 19, 21, 2); // preferred -x faces dry land -> auto-turns into lake +x (0)
+    const level = hireWaterSnapLevel(map, 19, 21, dir);
+    expect(dir).toBe(0);
+    expect(level).toBe(4);
+    buildCircuit(sim, rideId, [['harborDock', normal]], {
+      x: 19,
+      y: 21,
+      z: level * TRACK_STEPS_PER_LEVEL,
+      dir,
+    });
+    expect(world.track.lastResult).toBe(TrackResult.Ok);
+
+    // Place Entrance on flat dry ground (18, 21) behind the dock AND Exit on wet sloped bank (19, 22).
+    sim.enqueue({ type: 'placeRideEntrance', rideId, x: 18, y: 21 });
+    sim.enqueue({ type: 'placeRideExit', rideId, x: 19, y: 22 });
+    sim.enqueue({
+      type: 'placePathRun',
+      placements: [
+        { x: 17, y: 21 },
+        { x: 17, y: 22 },
+        { x: 18, y: 22 },
+      ],
+    });
+    sim.step();
+
+    const slot = world.rides.idToSlot[rideId]!;
+    expect(world.rides.cols.entrancePlaced[slot]).toBe(1);
+    expect(world.rides.cols.exitPlaced[slot]).toBe(1);
+    expect(world.rides.cols.queueConnected[slot]).toBe(1);
+    expect(map.elBase[map.pathElement(map.index(19, 22), -1)]).toBe(4);
+
+    waitForTest(sim, rideId);
+    sim.enqueue({ type: 'setRideStatus', status: 'open', rideId });
+    sim.step();
+    expect(world.rides.cols.state[slot]).toBe(RideState.Open);
   });
 });

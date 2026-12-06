@@ -6,7 +6,7 @@ import { acceptsCircuit, nearCircuitStart } from '../sim/track/circuit-search';
 import type { CircuitPlan } from '../sim/track/circuit-search';
 import type { Direction } from '../sim/track/track-types';
 import { FeedbackDomain } from '../sim/core/feedback';
-import { hireWaterSnapLevel } from '../sim/rides/boat-hire';
+import { hireDockAutoDir, hireWaterSnapLevel } from '../sim/rides/boat-hire';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import type { RideTypeDef } from '../sim/rides/ride-types';
 import {
@@ -118,6 +118,8 @@ export interface PanelMap {
   width: number;
   height: number;
   heights: Uint8Array;
+  slope?: Uint8Array;
+  waterLevel?: Uint8Array;
 }
 
 interface RideSummary {
@@ -290,6 +292,7 @@ export class CoasterPanel {
   private readonly heightLine: HTMLElement;
   private readonly modeButtons = new Map<BuildMode, HTMLButtonElement>();
   private readonly costLine: HTMLElement;
+  private readonly guideLine: HTMLElement;
   private readonly rideInfo: HTMLElement;
   private readonly feedbackLine: HTMLElement;
   private readonly selectionBox: HTMLElement;
@@ -329,6 +332,11 @@ export class CoasterPanel {
   private pendingFollow: { from: number; end: BuildEnd } | null = null;
   /** A removal of the selected piece: select a neighbour once it is gone. */
   private pendingRemoval: { pieceId: number; prev: number; next: number } | null = null;
+  /** One-shot auto-advance state for Harbor Boat Hire (keeps optional Track building unlocked). */
+  private hirePrompt: { rideId: number; stage: 'none' | 'entrance' | 'exit' | 'done' } = {
+    rideId: -1,
+    stage: 'none',
+  };
 
   constructor(
     private readonly windows: WindowManager,
@@ -538,13 +546,13 @@ export class CoasterPanel {
     this.feedbackLine.className = 'coaster-feedback';
     this.feedbackLine.setAttribute('role', 'status');
 
-    const guide = document.createElement('p');
-    guide.className = 'build-guide coaster-guide';
-    guide.textContent =
+    this.guideLine = document.createElement('p');
+    this.guideLine.className = 'build-guide coaster-guide';
+    this.guideLine.textContent =
       'Complete the circuit, place an entrance and exit by the station, then test the ride before opening.';
     this.root.append(
       rideRow,
-      guide,
+      this.guideLine,
       modes,
       this.trackControls,
       actionsRow,
@@ -1004,11 +1012,14 @@ export class CoasterPanel {
       placement = { x: info[RideInfo.CursorX], y: info[RideInfo.CursorY], dir: cursor.dir };
       level = info[RideInfo.CursorZ] / TRACK_STEPS_PER_LEVEL;
     } else if (this.hover) {
-      placement = { x: this.hover[0], y: this.hover[1], dir: this.startDir };
-      const baseLevel =
-        ride.def.trackRules?.course === 'hire'
-          ? hireWaterSnapLevel(map, this.hover[0], this.hover[1], this.startDir)
-          : map.heights[this.hover[1] * map.width + this.hover[0]];
+      const isHire = ride.def.trackRules?.course === 'hire';
+      const dir = isHire
+        ? hireDockAutoDir(map, this.hover[0], this.hover[1], this.startDir, this.startRaise)
+        : this.startDir;
+      placement = { x: this.hover[0], y: this.hover[1], dir };
+      const baseLevel = isHire
+        ? hireWaterSnapLevel(map, this.hover[0], this.hover[1], dir)
+        : map.heights[this.hover[1] * map.width + this.hover[0]];
       level = baseLevel + this.startRaise;
     } else {
       return null;
@@ -1082,10 +1093,13 @@ export class CoasterPanel {
       if (!this.hover || !map)
         return this.showPlacementFeedback('Click a tile to start the track.');
       const [x, y] = this.hover;
-      const baseLevel =
-        ride.def.trackRules?.course === 'hire'
-          ? hireWaterSnapLevel(map, x, y, this.startDir)
-          : map.heights[y * map.width + x];
+      const isHire = ride.def.trackRules?.course === 'hire';
+      const dir = isHire
+        ? hireDockAutoDir(map, x, y, this.startDir, this.startRaise)
+        : this.startDir;
+      const baseLevel = isHire
+        ? hireWaterSnapLevel(map, x, y, dir)
+        : map.heights[y * map.width + x];
       command = {
         type: 'placeTrack',
         rideId: ride.id,
@@ -1093,7 +1107,7 @@ export class CoasterPanel {
         x,
         y,
         z: (baseLevel + this.startRaise) * TRACK_STEPS_PER_LEVEL,
-        dir: this.startDir,
+        dir,
         mode: this.mode,
       };
     }
@@ -1164,6 +1178,11 @@ export class CoasterPanel {
     this.rides = rides;
     if (created) {
       this.activeRideId = created.id;
+      if (created.def.trackRules?.course === 'hire') {
+        this.choice = { turn: 'station', slope: Slope.Flat, bank: Bank.None };
+        this.buildMode = 'track';
+        this.hirePrompt = { rideId: created.id, stage: 'none' };
+      }
       this.actions.selectTool('track');
     }
     if (!rides.some((ride) => ride.id === this.activeRideId)) {
@@ -1213,10 +1232,29 @@ export class CoasterPanel {
     const course = ride.def.trackRules?.course;
     const singlePlatform = this.singlePlatformBuilt(ride);
     const closed = (flags & RideFlag.CircuitClosed) !== 0 || singlePlatform;
+    const hireDockReady =
+      course === 'hire' &&
+      (flags & RideFlag.CircuitComplete) !== 0 &&
+      (flags & RideFlag.CircuitClosed) === 0;
     const layout = singlePlatform ? circuitLabel(flags, course) : 'Circuit complete';
     const hasEntrance = (flags & RideFlag.EntrancePlaced) !== 0;
     const hasExit = (flags & RideFlag.ExitPlaced) !== 0;
     const tested = (flags & RideFlag.Tested) !== 0;
+    this.guideLine.textContent =
+      course === 'hire'
+        ? flags & RideFlag.CircuitClosed
+          ? 'Guided water circuit complete! Place Entrance & Exit beside the dock, then Test before opening.'
+          : hireDockReady
+            ? !hasEntrance || !hasExit
+              ? 'Dock ready! Place Entrance & Exit beside the dock, or add optional water track.'
+              : 'Dock ready! Connect a queue & footpath, then Test and Open so boats can roam the lake.'
+            : 'Place dock on a lake or shoreline (boats roam freely, or add optional water track), then place Entrance & Exit.'
+        : 'Complete the circuit, place an entrance and exit by the station, then test the ride before opening.';
+    if (this.hirePrompt.rideId !== ride.id) {
+      this.hirePrompt = { rideId: ride.id, stage: 'none' };
+    } else if (!hireDockReady && this.hirePrompt.stage !== 'none') {
+      this.hirePrompt.stage = 'none';
+    }
     if (closed && !hasEntrance && this.buildMode !== 'entrance') {
       this.buildMode = 'entrance';
       this.actions.status(`${layout}. Place entrance next to the station.`);
@@ -1239,6 +1277,28 @@ export class CoasterPanel {
     } else if (closed && hasEntrance && hasExit && tested && this.buildMode !== 'track') {
       this.buildMode = 'track';
       this.actions.status('Ride setup complete.');
+    } else if (hireDockReady) {
+      if (!hasEntrance && this.hirePrompt.stage === 'none') {
+        this.hirePrompt.stage = 'entrance';
+        this.buildMode = 'entrance';
+        this.actions.status(
+          'Dock ready! Place Entrance beside the dock, or switch to Track for optional water track.',
+        );
+        if (this.windows.mobile) this.window?.setCollapsed(true);
+      } else if (hasEntrance && !hasExit && this.hirePrompt.stage !== 'exit') {
+        this.hirePrompt.stage = 'exit';
+        this.buildMode = 'exit';
+        this.actions.status('Entrance placed. Now place Exit beside the dock.');
+        if (this.windows.mobile) this.window?.setCollapsed(true);
+      } else if (hasEntrance && hasExit && this.hirePrompt.stage !== 'done') {
+        this.hirePrompt.stage = 'done';
+        this.buildMode = 'track';
+        this.actions.status(
+          flags & RideFlag.QueueConnected
+            ? 'Dock setup complete. Test the ride, then open it.'
+            : 'Dock setup complete. Connect a queue to a path, then Test & Open.',
+        );
+      }
     }
     const cursor = decodeCursor(info[RideInfo.Cursor]);
     const palette = rideTrackPalette(ride.type);
@@ -1381,19 +1441,23 @@ export class CoasterPanel {
           ? openEnds(selected).length === 0
             ? 'This piece is joined on both sides: demolish it to rebuild this section.'
             : 'Press Build before this piece to extend the track backward from here.'
-          : closed && !this.selection
-            ? !hasEntrance
-              ? `${layout}. Place an entrance next to the station.`
-              : !hasExit
-                ? course === 'lift'
-                  ? 'Place the upper exit beside the shaft.'
-                  : 'Place an exit next to the station.'
-                : !tested
-                  ? 'Test the ride before opening it.'
-                  : `${layout}. Remove a piece to change the layout.`
-            : piece
-              ? `${circuitLabel(flags, course)}. ${piece.name}: ${dollars(piece.cost)} of ${dollars(snapshot.park.cash)} cash`
-              : 'No piece fits those controls here.');
+          : hireDockReady && this.buildMode !== 'track'
+            ? this.buildMode === 'entrance'
+              ? 'Dock ready! Click a highlighted tile beside the dock to place the Entrance, or switch to Track for optional water track.'
+              : 'Click a highlighted tile beside the dock to place the Exit.'
+            : closed && !this.selection
+              ? !hasEntrance
+                ? `${layout}. Place an entrance next to the station.`
+                : !hasExit
+                  ? course === 'lift'
+                    ? 'Place the upper exit beside the shaft.'
+                    : 'Place an exit next to the station.'
+                  : !tested
+                    ? 'Test the ride before opening it.'
+                    : `${layout}. Remove a piece to change the layout.`
+              : piece
+                ? `${circuitLabel(flags, course)}. ${piece.name}: ${dollars(piece.cost)} of ${dollars(snapshot.park.cash)} cash`
+                : 'No piece fits those controls here.');
     const win = this.window;
     if (win) {
       const summary =

@@ -30,11 +30,17 @@ export function ridePlacementLevel(
   mazeSize = 0,
 ): number {
   const definition = RIDE_CATALOG[type];
+  const footprint = rideFootprintTiles(definition, x, y, dir, mazeSize);
+  const tiles: ReadonlyArray<readonly [number, number]> =
+    footprint.length > 0 ? footprint : [[x, y]];
   let top = 0;
-  for (const [tx, ty] of rideFootprintTiles(definition, x, y, dir, mazeSize)) {
+  for (const [tx, ty] of tiles) {
     if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
     const tile = ty * map.width + tx;
     top = Math.max(top, map.heights[tile] + (map.slope[tile] !== 0 ? 1 : 0));
+    if (definition.usesTrack && definition.allowsWater) {
+      top = Math.max(top, map.waterLevel?.[tile] ?? 0);
+    }
   }
   return top;
 }
@@ -68,12 +74,15 @@ export function ridePlacementValid(
       snapshot.buildable[tile] !== 1 ||
       surface === Surface.Path ||
       surface === Surface.Queue ||
-      surface === Surface.Water
+      (surface === Surface.Water && !(definition.usesTrack && definition.allowsWater))
     ) {
       return false;
     }
     low = Math.min(low, map.heights[tile]);
     high = Math.max(high, map.heights[tile] + (map.slope[tile] !== 0 ? 1 : 0));
+    if (definition.usesTrack && definition.allowsWater) {
+      high = Math.max(high, map.waterLevel?.[tile] ?? 0);
+    }
   }
   if (high - low > (definition.supportLevels ?? DEFAULT_SUPPORT_LEVELS)) return false;
 

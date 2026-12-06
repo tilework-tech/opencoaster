@@ -83,7 +83,7 @@ import {
   facilitySpriteKey,
   LITTER_SPRITE_SIZE,
   RIDE_HUT_SPRITE_BOUNDS,
-  rideHutFacingForFootprint,
+  rideHutPlacement,
   rideHutSpriteKey,
   rideStationTiles,
   waterFrameIndex,
@@ -1907,20 +1907,43 @@ export class Canvas2DRenderer implements Renderer {
         const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
         const worldX = x * TILE_UNITS + 128;
         const worldY = y * TILE_UNITS + 128;
-        const liftRise = (snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS) * Z_STEP;
+        const liftRiseLevels = snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS;
         const levelField =
           part === 'entrance' ? RideInfo.EntranceBaseLevel : RideInfo.ExitBaseLevel;
+        const preferredLevel =
+          type === RideType.TerraceLift
+            ? (snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP) / Z_STEP +
+              (part === 'exit' ? liftRiseLevels : 0)
+            : undefined;
+        const rideId = snapshot.rideInfo[o + RideInfo.Id]!;
+        const hut = rideHutPlacement(
+          map,
+          type,
+          snapshot.rideInfo[o + RideInfo.RideX]!,
+          snapshot.rideInfo[o + RideInfo.RideY]!,
+          snapshot.rideInfo[o + RideInfo.Dir]!,
+          x,
+          y,
+          part,
+          snapshot.rideInfo[o + RideInfo.MazeSize],
+          type === RideType.Maze
+            ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
+            : undefined,
+          preferredLevel,
+          RIDE_CATALOG[type]?.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined,
+        );
         const hutLevel =
           type === RideType.TerraceLift
-            ? (snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
-                (part === 'exit' ? liftRise : 0)) /
-              Z_STEP
-            : Math.max(snapshot.rideInfo[o + levelField]!, map.heights[y * map.width + x]!);
+            ? hut.level
+            : Math.max(
+                hut.level,
+                snapshot.rideInfo[o + levelField]!,
+                map.heights[y * map.width + x]!,
+              );
         const z = hutLevel * Z_STEP;
         this.enqueue(map, cam, worldX, worldY, z, () => {
           this.anchor(worldX, worldY, z, map.width, map.height, cam.rotation, this.tmp);
           if (!this.isVisible(this.tmp[0]!, this.tmp[1]!, cam, RIDE_HUT_SPRITE_BOUNDS.y)) return;
-          const rideId = snapshot.rideInfo[o + RideInfo.Id]!;
           if (
             hutLevel > map.heights[y * map.width + x]! &&
             !hasPathSupportAt(map, x, y, hutLevel)
@@ -1939,19 +1962,6 @@ export class Canvas2DRenderer implements Renderer {
               ),
             );
           }
-          const facing = rideHutFacingForFootprint(
-            type,
-            snapshot.rideInfo[o + RideInfo.RideX]!,
-            snapshot.rideInfo[o + RideInfo.RideY]!,
-            snapshot.rideInfo[o + RideInfo.Dir]!,
-            x,
-            y,
-            snapshot.rideInfo[o + RideInfo.MazeSize],
-            type === RideType.Maze
-              ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
-              : undefined,
-            RIDE_CATALOG[type]?.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined,
-          );
           if (
             !this.atlas ||
             !drawAnchoredSprite(
@@ -1960,7 +1970,7 @@ export class Canvas2DRenderer implements Renderer {
               rideHutSpriteKey(
                 type,
                 part,
-                facing,
+                hut.facing,
                 cam.rotation,
                 snapshot.rideInfo[o + RideInfo.StationStyle],
               ),

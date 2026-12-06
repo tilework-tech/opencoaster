@@ -25,7 +25,7 @@ import type { LitMeshData } from './coaster-pov-mesh';
 import { pathAdditionGroundZ, pathAdditionPlacements } from './ground-anchor';
 import type { Rotation } from './projection';
 import type { MapData } from './renderer';
-import { rideHutFacingForFootprint, rideSpriteFrame, rideStationTiles } from './world-art';
+import { rideHutPlacement, rideSpriteFrame, rideStationTiles } from './world-art';
 import { hasPathSupportAt } from './ride-scaffolding';
 
 import { beam, box, cylinder, material, PHYSICAL_Z, polygon, quad } from '../../tools/sprites/mesh';
@@ -1393,27 +1393,31 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
         const ey = info[o + RideInfo.EntranceY]!;
         if (ex >= 0 && ey >= 0 && ex < mapW && ey < mapH) {
           markTile(ex, ey, TILE_BLOCKED);
-          const facing = rideHutFacingForFootprint(
+          const hut = rideHutPlacement(
+            map,
             type,
             rx,
             ry,
             dir,
             ex,
             ey,
+            'entrance',
             mazeSize,
             mazeTiles,
+            undefined,
             stationTiles,
           );
           const hutBaked = resolveStationHutBaked(type, 'entrance', style);
           const entLevel = Math.max(
+            hut.level,
             info[o + RideInfo.EntranceBaseLevel]!,
             map.heights[ey * mapW + ex]!,
           );
-          const hutY = entLevel * LEVEL_TO_Y;
+          const hutY = Math.max(terrainHeightAt3D(map, ex + 0.5, ey + 0.5), entLevel * LEVEL_TO_Y);
           if (!hasPathSupportAt(map, ex, ey, entLevel)) {
             appendPovScaffolding([[ex, ey]], entLevel, false);
           }
-          acc.appendBaked(hutBaked, ex + 0.5, hutY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+          acc.appendBaked(hutBaked, ex + 0.5, hutY, ey + 0.5, ((hut.facing + 3) & 3) as Rotation);
         }
       }
       if (flags & RideFlag.ExitPlaced) {
@@ -1421,27 +1425,31 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
         const ey = info[o + RideInfo.ExitY]!;
         if (ex >= 0 && ey >= 0 && ex < mapW && ey < mapH) {
           markTile(ex, ey, TILE_BLOCKED);
-          const facing = rideHutFacingForFootprint(
+          const hut = rideHutPlacement(
+            map,
             type,
             rx,
             ry,
             dir,
             ex,
             ey,
+            'exit',
             mazeSize,
             mazeTiles,
+            undefined,
             stationTiles,
           );
           const hutBaked = resolveStationHutBaked(type, 'exit', style);
           const extLevel = Math.max(
+            hut.level,
             info[o + RideInfo.ExitBaseLevel]!,
             map.heights[ey * mapW + ex]!,
           );
-          const hutY = extLevel * LEVEL_TO_Y;
+          const hutY = Math.max(terrainHeightAt3D(map, ex + 0.5, ey + 0.5), extLevel * LEVEL_TO_Y);
           if (!hasPathSupportAt(map, ex, ey, extLevel)) {
             appendPovScaffolding([[ex, ey]], extLevel, false);
           }
-          acc.appendBaked(hutBaked, ex + 0.5, hutY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+          acc.appendBaked(hutBaked, ex + 0.5, hutY, ey + 0.5, ((hut.facing + 3) & 3) as Rotation);
         }
       }
     }

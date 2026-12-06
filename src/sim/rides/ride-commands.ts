@@ -4,15 +4,17 @@ import { popcount4 } from '../pathfinding/directions';
 import type { World } from '../core/world';
 import { invalidateStationSyncRatings } from './station-sync';
 import { callRideMechanic } from '../staff/mechanic-dispatch';
-import { TILE_UNITS, Z_STEP } from '../core/constants';
+import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, Z_STEP } from '../core/constants';
 import { FeedbackDomain, reportFeedback } from '../core/feedback';
 import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { cancelCampaignsForRide } from '../economy/marketing';
 import { VoucherKind } from '../economy/vouchers';
-import { PATH_COST_CENTS, Surface } from '../map/tile-map';
+import { PATH_COST_CENTS, PathFlag, Surface } from '../map/tile-map';
 import { placePath } from '../map/paths';
-import { circuitStatus } from '../track/construction';
+import { PIECES_BY_ID } from '../track/catalog';
+import { circuitStatus, rotateTile } from '../track/construction';
+import { PieceFlag } from '../track/track-types';
 import {
   abortCycle,
   abortRideTest,
@@ -109,9 +111,35 @@ export type RideCommand =
 
 function rideFootprintAt(world: World, x: number, y: number): boolean {
   for (let slot = 0; slot < world.rides.count; slot++) {
+    const def = RIDE_CATALOG[world.rides.cols.typeId[slot] as RideType];
+    if (def?.usesTrack) continue;
     if (rideCoversTile(world, slot, x, y)) return true;
   }
   return false;
+}
+
+/** Land level of the station tile of `rideId` orthogonally adjacent to `(x, y)`, if any. */
+function adjacentStationLevel(
+  world: World,
+  rideId: number,
+  x: number,
+  y: number,
+): number | undefined {
+  const pieces = world.track.pieces;
+  for (let s = 0; s < pieces.count; s++) {
+    if (pieces.cols.rideId[s] !== rideId) continue;
+    const piece = PIECES_BY_ID[pieces.cols.pieceType[s]];
+    if (!(piece.flags & PieceFlag.Station)) continue;
+    for (const cell of piece.footprint) {
+      const [rx, ry] = rotateTile(cell.i, cell.j, pieces.cols.dir[s]);
+      const sx = pieces.cols.x[s] + rx;
+      const sy = pieces.cols.y[s] + ry;
+      if (Math.abs(sx - x) + Math.abs(sy - y) === 1) {
+        return Math.round(pieces.cols.z[s] / TRACK_STEPS_PER_LEVEL);
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Open, testing, or mid-cycle (loading, running or unloading). */
@@ -206,11 +234,38 @@ function placeBoardingTile(
   const name = `${def.name} ${rideId + 1}`;
   const liftLevel = liftLandingLevel(world, rideId, kind === 'exit');
   const existingPath = world.map.pathElement(tile, -1);
+  const ground = world.map.heights[tile]!;
+  const sloped = world.map.slope[tile] !== 0;
+  const groundTop = ground + (sloped ? 1 : 0);
+  const water = world.map.waterLevel[tile]!;
+  const wet = water > ground;
+  let pierLevel: number | undefined;
+  if (
+    liftLevel === undefined &&
+    def.usesTrack &&
+    (def.trackRules?.course === 'hire' || def.allowsWater)
+  ) {
+    const stationLevel = adjacentStationLevel(world, rideId, x, y);
+    if (stationLevel !== undefined) {
+      if (wet || sloped) {
+        pierLevel = Math.max(stationLevel, groundTop, water);
+      } else if (
+        stationLevel > ground &&
+        world.map.pathElement(tile, ground) < 0 &&
+        world.map.pathElement(tile, stationLevel) >= 0
+      ) {
+        pierLevel = stationLevel;
+      }
+    }
+  }
+  const targetLevel = liftLevel ?? pierLevel;
   const boardingLevel =
-    liftLevel ?? (existingPath >= 0 ? world.map.elBase[existingPath]! : world.map.heights[tile]!);
+    targetLevel ?? (existingPath >= 0 ? world.map.elBase[existingPath]! : ground);
   const base = boardingLevel * Z_STEP;
+  if (targetLevel !== undefined && exceedsHeightCap(world, tile, base + Z_STEP)) {
+    return RideResult.HeightLimit;
+  }
   if (liftLevel !== undefined) {
-    if (exceedsHeightCap(world, tile, base + Z_STEP)) return RideResult.HeightLimit;
     if (
       existingPath >= 0 &&
       (world.map.elBase[existingPath] !== liftLevel || world.map.pathSlopeDir(existingPath) >= 0)
@@ -240,7 +295,15 @@ function placeBoardingTile(
   if (rideFootprintAt(world, x, y)) return RideResult.Blocked;
 
   const wanted = kind === 'entrance' ? Surface.Queue : Surface.Path;
-  const alreadyRight = kind === 'entrance' ? world.map.isQueue(tile) : world.map.isWalkable(tile);
+  const existingAtLevel = targetLevel !== undefined ? world.map.pathElement(tile, targetLevel) : -1;
+  const alreadyRight =
+    targetLevel !== undefined
+      ? existingAtLevel >= 0 &&
+        world.map.pathSlopeDir(existingAtLevel) < 0 &&
+        (kind === 'entrance' ? (world.map.elFlags[existingAtLevel] & PathFlag.Queue) !== 0 : true)
+      : kind === 'entrance'
+        ? world.map.isQueue(tile)
+        : world.map.isWalkable(tile);
   if (
     kind === 'entrance' &&
     world.map.isWalkable(tile) &&
@@ -250,13 +313,16 @@ function placeBoardingTile(
     return RideResult.CutsPath;
   if (!alreadyRight) {
     if (world.economy.cash < PATH_COST_CENTS) return RideResult.InsufficientFunds;
-    if (!placePath(world.map, { x, y, z: liftLevel, queue: wanted === Surface.Queue }))
+    if (!placePath(world.map, { x, y, z: targetLevel, queue: wanted === Surface.Queue }))
       return liftLevel === undefined ? RideResult.Blocked : RideResult.LiftLanding;
     charge(world, LedgerCategory.Landscaping, PATH_COST_CENTS);
   }
-  const placedPath = world.map.pathElement(tile, -1);
+  const placedPath =
+    targetLevel !== undefined
+      ? world.map.pathElement(tile, targetLevel)
+      : world.map.pathElement(tile, -1);
   const finalLevel =
-    liftLevel ?? (placedPath >= 0 ? world.map.elBase[placedPath]! : world.map.heights[tile]!);
+    targetLevel ?? (placedPath >= 0 ? world.map.elBase[placedPath]! : world.map.heights[tile]!);
   if (kind === 'entrance') {
     ride.entranceX[slot] = x;
     ride.entranceY[slot] = y;

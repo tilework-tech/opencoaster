@@ -58,7 +58,7 @@ import {
   facilitySpriteKey,
   pathAdditionSpriteName,
   placedSceneryKey,
-  rideHutFacingForFootprint,
+  rideHutPlacement,
   rideHutSpriteKey,
   rideStationTiles,
   ridePreviewSpriteKey,
@@ -3359,21 +3359,27 @@ export function collectPovBillboards(
         const ex = info[o + RideInfo.EntranceX]!;
         const ey = info[o + RideInfo.EntranceY]!;
         if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
-          const facing = rideHutFacingForFootprint(
+          const hut = rideHutPlacement(
+            map,
             type,
             rx,
             ry,
             dir,
             ex,
             ey,
+            'entrance',
             mazeSize,
             mazeTiles,
+            undefined,
             stationTiles,
           );
-          const key = rideHutSpriteKey(type, 'entrance', facing, viewRot, style);
+          const key = rideHutSpriteKey(type, 'entrance', hut.facing, viewRot, style);
           const hutY =
-            Math.max(info[o + RideInfo.EntranceBaseLevel]!, map.heights[ey * map.width + ex] ?? 0) *
-            LEVEL_TO_Y;
+            Math.max(
+              hut.level,
+              info[o + RideInfo.EntranceBaseLevel]!,
+              map.heights[ey * map.width + ex] ?? 0,
+            ) * LEVEL_TO_Y;
           builder.addSprite(pages, key, 0, ex + 0.5, hutY, ey + 0.5);
         }
       }
@@ -3381,21 +3387,27 @@ export function collectPovBillboards(
         const ex = info[o + RideInfo.ExitX]!;
         const ey = info[o + RideInfo.ExitY]!;
         if (ex >= 0 && ey >= 0 && ex < map.width && ey < map.height) {
-          const facing = rideHutFacingForFootprint(
+          const hut = rideHutPlacement(
+            map,
             type,
             rx,
             ry,
             dir,
             ex,
             ey,
+            'exit',
             mazeSize,
             mazeTiles,
+            undefined,
             stationTiles,
           );
-          const key = rideHutSpriteKey(type, 'exit', facing, viewRot, style);
+          const key = rideHutSpriteKey(type, 'exit', hut.facing, viewRot, style);
           const hutY =
-            Math.max(info[o + RideInfo.ExitBaseLevel]!, map.heights[ey * map.width + ex] ?? 0) *
-            LEVEL_TO_Y;
+            Math.max(
+              hut.level,
+              info[o + RideInfo.ExitBaseLevel]!,
+              map.heights[ey * map.width + ex] ?? 0,
+            ) * LEVEL_TO_Y;
           builder.addSprite(pages, key, 0, ex + 0.5, hutY, ey + 0.5);
         }
       }

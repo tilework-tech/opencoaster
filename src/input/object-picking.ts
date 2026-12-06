@@ -30,7 +30,7 @@ import {
   facilitySpriteKey,
   parkEntranceSpriteKey,
   pathAdditionSpriteName,
-  rideHutFacingForFootprint,
+  rideHutPlacement,
   rideHutSpriteKey,
   rideStationTiles,
   rideSpriteFrame,
@@ -262,27 +262,31 @@ export function buildObjectPickTargets(
         const px = snapshot.rideInfo[offset + xField]!;
         const py = snapshot.rideInfo[offset + yField]!;
         if (px < 0 || py < 0 || px >= map.width || py >= map.height) continue;
-        const facing = rideHutFacingForFootprint(
+        const hut = rideHutPlacement(
+          map,
           type,
           x,
           y,
           snapshot.rideInfo[offset + RideInfo.Dir],
           px,
           py,
+          part,
           snapshot.rideInfo[offset + RideInfo.MazeSize],
           type === RideType.Maze
             ? snapshot.mazeLayouts?.find((m) => m.rideId === id)?.tiles
             : undefined,
+          undefined,
           definition.usesTrack ? rideStationTiles(snapshot.tracks, id) : undefined,
         );
         const key = rideHutSpriteKey(
           type,
           part,
-          facing,
+          hut.facing,
           camera.rotation,
           snapshot.rideInfo[offset + RideInfo.StationStyle],
         );
         const hutLevel = Math.max(
+          hut.level,
           snapshot.rideInfo[offset + levelField]!,
           map.heights[py * map.width + px]!,
         );

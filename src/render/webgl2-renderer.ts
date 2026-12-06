@@ -143,7 +143,7 @@ import {
   facilitySpriteKey,
   LITTER_SPRITE_SIZE,
   RIDE_HUT_SPRITE_BOUNDS,
-  rideHutFacingForFootprint,
+  rideHutPlacement,
   rideHutSpriteKey,
   rideStationTiles,
   terrainTileAppearance,
@@ -3317,7 +3317,7 @@ export class WebGL2Renderer implements Renderer {
       const category = RIDE_CATALOG[snapshot.rideInfo[o + RideInfo.Type] as RideType]?.category;
       if (['shop', 'stall', 'facility'].includes(category ?? '')) continue;
       const flags = snapshot.rideInfo[o + RideInfo.Flags];
-      const markers: [number, number, number, string][] = [
+      const markers: [number, number, number, 'entrance' | 'exit'][] = [
         [RideFlag.EntrancePlaced, RideInfo.EntranceX, RideInfo.EntranceY, 'entrance'],
         [RideFlag.ExitPlaced, RideInfo.ExitX, RideInfo.ExitY, 'exit'],
       ];
@@ -3325,17 +3325,38 @@ export class WebGL2Renderer implements Renderer {
         if ((flags & flag) === 0) continue;
         const x = snapshot.rideInfo[o + xField];
         const y = snapshot.rideInfo[o + yField];
-        const index = y * map.width + x;
+        if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
         const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
-        const liftRise = (snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS) * Z_STEP;
+        const liftRiseLevels = snapshot.rideInfo[o + RideInfo.TowerHeight] || LIFT_RISE_LEVELS;
         const levelField =
           part === 'entrance' ? RideInfo.EntranceBaseLevel : RideInfo.ExitBaseLevel;
+        const preferredLevel =
+          type === RideType.TerraceLift
+            ? (snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP) / Z_STEP +
+              (part === 'exit' ? liftRiseLevels : 0)
+            : undefined;
+        const rideId = snapshot.rideInfo[o + RideInfo.Id];
+        const hut = rideHutPlacement(
+          map,
+          type,
+          snapshot.rideInfo[o + RideInfo.RideX],
+          snapshot.rideInfo[o + RideInfo.RideY],
+          snapshot.rideInfo[o + RideInfo.Dir],
+          x,
+          y,
+          part,
+          snapshot.rideInfo[o + RideInfo.MazeSize],
+          type === RideType.Maze
+            ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
+            : undefined,
+          preferredLevel,
+          RIDE_CATALOG[type]?.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined,
+        );
+        const index = y * map.width + x;
         const hutLevel =
           type === RideType.TerraceLift
-            ? (snapshot.rideInfo[o + RideInfo.CursorZ] * TRACK_Z_STEP +
-                (part === 'exit' ? liftRise : 0)) /
-              Z_STEP
-            : Math.max(snapshot.rideInfo[o + levelField]!, map.heights[index]!);
+            ? hut.level
+            : Math.max(hut.level, snapshot.rideInfo[o + levelField]!, map.heights[index]!);
         const z = hutLevel * Z_STEP + 1;
         const centerX = x * TILE_UNITS + 128;
         const centerY = y * TILE_UNITS + 128;
@@ -3352,7 +3373,6 @@ export class WebGL2Renderer implements Renderer {
             RIDE_HUT_SPRITE_BOUNDS.y,
           )
         ) {
-          const rideId = snapshot.rideInfo[o + RideInfo.Id];
           if (hutLevel > map.heights[index]! && !hasPathSupportAt(map, x, y, hutLevel)) {
             this.appendFoundationFaces(
               placedRideScaffolding(
@@ -3366,19 +3386,6 @@ export class WebGL2Renderer implements Renderer {
               depth - 0.5,
             );
           }
-          const facing = rideHutFacingForFootprint(
-            type,
-            snapshot.rideInfo[o + RideInfo.RideX],
-            snapshot.rideInfo[o + RideInfo.RideY],
-            snapshot.rideInfo[o + RideInfo.Dir],
-            x,
-            y,
-            snapshot.rideInfo[o + RideInfo.MazeSize],
-            type === RideType.Maze
-              ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
-              : undefined,
-            RIDE_CATALOG[type]?.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined,
-          );
           this.append(
             centerX,
             centerY,
@@ -3387,8 +3394,8 @@ export class WebGL2Renderer implements Renderer {
             28,
             rideHutSpriteKey(
               type,
-              part as 'entrance' | 'exit',
-              facing,
+              part,
+              hut.facing,
               camera.rotation,
               snapshot.rideInfo[o + RideInfo.StationStyle],
             ),
