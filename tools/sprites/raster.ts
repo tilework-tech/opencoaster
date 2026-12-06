@@ -53,6 +53,8 @@ export interface Sprite {
   anchor: { x: number; y: number };
   /** Palette indices, row-major; `TRANSPARENT` where nothing is drawn. */
   pixels: Uint8Array;
+  /** Optional full-RGBA colour buffer (width * height * 4) for smooth-shaded sprites. */
+  rgba?: Uint8Array;
   /**
    * Height in levels, relative to the model origin, of the surface seen at each pixel; NaN where
    * nothing is drawn. Every point on one screen pixel's view ray has a distinct height (the ray

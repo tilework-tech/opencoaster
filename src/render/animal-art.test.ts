@@ -22,3 +22,15 @@ it('loops the play pose across multiple animal updates', () => {
   expect(sprite(10)).toBe('animals/lion/adult/play/direction-0#2');
   expect(sprite(40)).toBe(sprite(0));
 });
+
+it('selects dedicated female sprites for dimorphic species and preserves adult/juvenile keys', () => {
+  // Lion (species 0) and Moose (species 5) support dedicated female art when variant bits === 2.
+  const lionFemale = (0 << 16) | (AnimalPoseState.Idle << 8) | 2;
+  const mooseFemale = (5 << 16) | (AnimalPoseState.Walking << 8) | 2;
+  const zebraFemale = (1 << 16) | (AnimalPoseState.Idle << 8) | 2;
+  const lionCub = (0 << 16) | (AnimalPoseState.Stalking << 8) | 1;
+  expect(animalSprite(lionFemale, 0, 0, 0)).toBe('animals/lion/female/idle/direction-0#0');
+  expect(animalSprite(mooseFemale, 0, 0, 0)).toBe('animals/moose/female/walk/direction-0#0');
+  expect(animalSprite(zebraFemale, 0, 0, 0)).toBe('animals/zebra/adult/idle/direction-0#0');
+  expect(animalSprite(lionCub, 0, 0, 0)).toBe('animals/lion/juvenile/stalk/direction-0#0');
+});

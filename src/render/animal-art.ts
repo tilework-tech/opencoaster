@@ -16,6 +16,10 @@ export const ANIMAL_POSES = {
   play: { frames: 8, ticksPerFrame: 5 },
 } as const;
 export type AnimalPose = keyof typeof ANIMAL_POSES;
+export type AnimalSpriteVariant = 'adult' | 'juvenile' | 'female';
+
+/** Species that bake a dedicated sculpted adult female sprite sheet alongside adult (male) and juvenile. */
+export const SPECIES_WITH_FEMALE_ART: ReadonlySet<AnimalSpriteKey> = new Set(['lion', 'moose']);
 
 export function animalSpecies(packed: number): (typeof ANIMAL_PRESENTATIONS)[number] | undefined {
   return ANIMAL_PRESENTATIONS[packed >>> 16];
@@ -25,13 +29,21 @@ export function animalState(packed: number): number {
   return (packed >>> 8) & 0xff;
 }
 
+export function animalVariant(packed: number, spriteKey: AnimalSpriteKey): AnimalSpriteVariant {
+  const bits = packed & 3;
+  if (bits === 1) return 'juvenile';
+  if (bits === 2 && SPECIES_WITH_FEMALE_ART.has(spriteKey)) return 'female';
+  return 'adult';
+}
+
 export function animalSpriteKey(
   species: AnimalSpriteKey,
   pose: AnimalPose,
-  juvenile: boolean,
+  variant: boolean | AnimalSpriteVariant,
   direction: number,
 ): string {
-  return `animals/${species}/${juvenile ? 'juvenile' : 'adult'}/${pose}/direction-${direction}`;
+  const folder = typeof variant === 'boolean' ? (variant ? 'juvenile' : 'adult') : variant;
+  return `animals/${species}/${folder}/${pose}/direction-${direction}`;
 }
 
 const POSE_FOR_STATE: Readonly<Partial<Record<number, AnimalPose>>> = {
@@ -62,5 +74,6 @@ export function animalSprite(
       ? Math.floor((tick + animalId * 13) / animation.ticksPerFrame) % animation.frames
       : Math.floor((age * animation.frames) / ANIMAL_UPDATE_STRIDE);
   const direction = rotateDirection((packed >>> 2) & 3, rotation);
-  return `${animalSpriteKey(species.spriteKey, pose, (packed & 3) === 1, direction)}#${frame}`;
+  const variant = animalVariant(packed, species.spriteKey);
+  return `${animalSpriteKey(species.spriteKey, pose, variant, direction)}#${frame}`;
 }

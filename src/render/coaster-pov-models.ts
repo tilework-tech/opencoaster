@@ -10,7 +10,7 @@ import { stationStyle } from '../sim/rides/station-styles';
 import { ANIMAL_UPDATE_STRIDE, AnimalPoseState } from '../sim/zoo/animal-presentation';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE, SNAPSHOT_STRIDE } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
-import { ANIMAL_POSES, animalSpecies, animalState } from './animal-art';
+import { ANIMAL_POSES, animalSpecies, animalState, animalVariant } from './animal-art';
 import type { AnimalPose } from './animal-art';
 import { renderedScenery } from './barrier-art';
 import { worldToPov3D } from './coaster-pov-camera';
@@ -1875,13 +1875,14 @@ function buildDynamicPropsMesh(
       'ticksPerFrame' in animation
         ? Math.floor((snapshot.tick + animalId * 13) / animation.ticksPerFrame) % animation.frames
         : Math.floor((age * animation.frames) / ANIMAL_UPDATE_STRIDE);
-    const juvenile = (packed & 3) === 1;
+    const variant = animalVariant(packed, species.spriteKey);
+    const juvenile = variant === 'juvenile';
     const heading = ((packed >>> 2) & 3) as Rotation;
 
     const distSq = dx * dx + dz * dz;
     const lod = distSq > 26 * 26 ? 'far' : 'near';
-    const key = `animal:${species.spriteKey}:${pose}:${frame}:${lod}`;
-    const baked = getOrBake(key, () => animalMesh(species.spriteKey, pose, frame), {
+    const key = `animal:${species.spriteKey}:${variant}:${pose}:${frame}:${lod}`;
+    const baked = getOrBake(key, () => animalMesh(species.spriteKey, pose, frame, variant), {
       maxTriangles: lod === 'far' ? 240 : 420,
     });
     const scale = (juvenile ? 0.65 : 1.0) * ANIMAL_WORLD_SCALE;
