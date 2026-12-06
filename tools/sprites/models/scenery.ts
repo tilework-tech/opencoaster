@@ -1,4 +1,5 @@
 import type { Mesh } from '../mesh';
+import { ARCTIC_BIOME_MODELS } from './scenery-themes/biome-arctic';
 import { BASE_MODELS } from './scenery-themes/base';
 import { RAINFOREST_BIOME_MODELS } from './scenery-themes/biome-rainforest';
 import { HABITAT_MODELS } from './scenery-themes/habitat';
@@ -15,5 +16,6 @@ export const SCENERY_MODELS: Readonly<Record<string, () => Mesh>> = {
   ...MAZE_MODELS,
   ...HABITAT_MODELS,
   ...RAINFOREST_BIOME_MODELS,
+  ...ARCTIC_BIOME_MODELS,
   ...ZOO_VIEWING_MODELS,
 };

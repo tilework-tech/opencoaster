@@ -203,3 +203,49 @@ describe('rainforest biome decoration pack', () => {
     expect(removeScenery(map, 5, 5)).toBe(SceneryItem.ThatchedRainforestHut);
   });
 });
+
+describe('Arctic & Tundra biome decoration pack (10040–10050)', () => {
+  const ARCTIC_IDS = [
+    SceneryItem.SnowyPineTree,
+    SceneryItem.FrostyBirchTree,
+    SceneryItem.GlacierIceSpire,
+    SceneryItem.IcebergCluster,
+    SceneryItem.SnowCappedBoulders,
+    SceneryItem.ArcticIgloo,
+    SceneryItem.IceCaveDen,
+    SceneryItem.JollySnowman,
+    SceneryItem.InukshukCairn,
+    SceneryItem.ArcticWoodenSled,
+    SceneryItem.FrozenLanternPost,
+  ] as const;
+
+  it('registers all 11 Arctic items at fixed Z2 IDs 10040–10050 with Biome.Tundra and Day-1 habitat availability', () => {
+    expect(ARCTIC_IDS).toEqual([
+      10040, 10041, 10042, 10043, 10044, 10045, 10046, 10047, 10048, 10049, 10050,
+    ]);
+    for (const id of ARCTIC_IDS) {
+      const def = SCENERY_BY_ID[id];
+      expect(def, `missing scenery ID ${id}`).toBeDefined();
+      expect(catalogIdOwner('scenery', id)).toBe('Z2');
+      expect(def!.category).toBe(SceneryCategory.Habitat);
+      expect(def!.native).toBe(true);
+      expect(def!.biome).toBe(Biome.Tundra);
+      expect(def!.theme).toBeUndefined();
+      expect(def!.rideOnly).toBeUndefined();
+    }
+    expect(SCENERY_BY_ID[SceneryItem.SnowyPineTree]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.FrostyBirchTree]!.tree).toBe(true);
+    expect(SCENERY_BY_ID[SceneryItem.ArcticIgloo]!.shelterCapacity).toBe(3);
+    expect(SCENERY_BY_ID[SceneryItem.IceCaveDen]!.footprint).toEqual([2, 1]);
+    expect(SCENERY_BY_ID[SceneryItem.IceCaveDen]!.shelterCapacity).toBe(4);
+  });
+
+  it.each(ARCTIC_IDS)('places and removes Arctic item %i cleanly on owned land', (id) => {
+    const world = ownedWorld();
+    const map = world.map;
+    expect(sceneryPlacementResult(map, 5, 5, id, 0)).toBe(SceneryResult.Ok);
+    expect(placeScenery(map, 5, 5, id, 0)).toBe(true);
+    expect(removeScenery(map, 5, 5)).toBe(id);
+    expect(map.firstElement(map.index(5, 5))).toBe(-1);
+  });
+});

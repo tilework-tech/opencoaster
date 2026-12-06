@@ -164,6 +164,7 @@ export const SCENERY_LANTERNS = new Map<string, number>([
   ['cinderworks-mine', 14],
   ['moonseed-station-small', 29],
   ['tiki-torch-stand', 27],
+  ['frozen-lantern-post', 24],
 ]);
 
 interface AmbientAccent {
