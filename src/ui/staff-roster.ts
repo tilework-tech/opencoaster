@@ -30,6 +30,7 @@ const STAFF_TASK_LABELS: Record<StaffTask, string> = {
   [StaffTask.TreatingAnimal]: 'Treating an animal',
   [StaffTask.LeavingExhibit]: 'Leaving an exhibit',
   [StaffTask.Idle]: 'Idle',
+  [StaffTask.HostingKeeperTalk]: 'Hosting Keeper Talk',
 };
 
 export function staffTaskLabel(metadata: number): string {

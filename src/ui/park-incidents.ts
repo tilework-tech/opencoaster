@@ -1,5 +1,6 @@
 import { worldToScreen } from '../render/projection';
 import type { Camera, MapData } from '../render/renderer';
+import { TalkPhase } from '../sim/zoo/keeper-talks';
 import type { Snapshot } from '../worker/snapshot';
 import { button, element, setText } from './dom';
 import { icon } from './icons';
@@ -27,6 +28,7 @@ export class ParkIncidents {
   private readonly hud = element('section', 'park-incidents');
   private readonly mapMarkers = element('div', 'park-incident-markers');
   private readonly groups = new Map<IncidentKind, IncidentGroup>();
+  private readonly talkMarkers: Array<{ root: HTMLElement; label: HTMLElement }> = [];
   private snapshot: Snapshot | null = null;
   private map: MapData | null = null;
   private incidents = collectParkIncidents(null, null);
@@ -78,9 +80,43 @@ export class ParkIncidents {
       }
       while (group.markers.length > drawn) group.markers.pop()?.remove();
     }
+    let talksDrawn = 0;
+    const talks = snapshot?.zoo?.talks;
+    if (talks && map) {
+      for (const talk of talks) {
+        if (talk.phase === TalkPhase.Idle) continue;
+        const level = (map.heights[talk.tile] ?? 0) + 2;
+        const [worldX, worldY] = worldToScreen(talk.x, talk.y, level, this.camera.rotation, map);
+        const x = viewport.width / 2 + (worldX - this.camera.x) * this.camera.zoom;
+        const y = viewport.height / 2 + (worldY - this.camera.y) * this.camera.zoom;
+        if (x < -80 || x > viewport.width + 80 || y < 0 || y > viewport.height + 40) continue;
+        let marker = this.talkMarkers[talksDrawn];
+        if (!marker) {
+          const root = element('span', 'keeper-talk-marker');
+          const pill = element('span', 'keeper-talk-pill');
+          const label = element('span');
+          pill.append(icon('keeperTalk', 16), label);
+          root.append(pill);
+          this.mapMarkers.append(root);
+          marker = { root, label };
+          this.talkMarkers.push(marker);
+        }
+        const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+        if (marker.root.style.transform !== transform) marker.root.style.transform = transform;
+        marker.root.dataset.phase = talk.phase === TalkPhase.Active ? 'active' : 'gathering';
+        const text =
+          talk.phase === TalkPhase.Active
+            ? `Keeper Talk Live · ${talk.currentAttendance} watching`
+            : `Keeper Talk Starting...`;
+        setText(marker.label, text);
+        talksDrawn++;
+      }
+    }
+    while (this.talkMarkers.length > talksDrawn) this.talkMarkers.pop()?.root.remove();
   }
 
   dispose(): void {
+    this.talkMarkers.length = 0;
     this.hud.remove();
     this.mapMarkers.remove();
   }

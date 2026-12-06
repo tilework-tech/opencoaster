@@ -12,6 +12,7 @@ import {
 import { animalRoll } from './animal-welfare';
 import { ExhibitGrid } from './exhibit-grid';
 import type { HabitatRole } from './habitat';
+import { activeTalkForExhibit, podiumFeedingTile, TalkPhase } from './keeper-talks';
 import type { SpeciesDef } from './species';
 
 type ResourceNeed = 'hunger' | 'thirst' | 'rest';
@@ -91,6 +92,29 @@ export class AnimalMovement {
         if (exhibit) {
           if (this.satisfyResource(slot, tile)) return false;
           next = this.careStep(slot, tile);
+          if (next < 0) {
+            const talk = activeTalkForExhibit(world, exhibit);
+            if (talk) {
+              const feedTile = podiumFeedingTile(world, talk.tile, exhibit);
+              if (feedTile >= 0) {
+                if (feedTile === tile) {
+                  if (talk.phase === TalkPhase.Active) {
+                    cols.hunger[slot] = Math.min(255, cols.hunger[slot]! + 12);
+                    cols.enrichment[slot] = Math.min(255, cols.enrichment[slot]! + 12);
+                    cols.state[slot] =
+                      (world.tick + id) % 32 < 16
+                        ? AnimalPoseState.Eating
+                        : AnimalPoseState.Playing;
+                    cols.targetTile[slot] = -1;
+                    return false;
+                  }
+                } else {
+                  const stepTowardFeed = grid.nextStep(tile, feedTile);
+                  if (stepTowardFeed >= 0) next = stepTowardFeed;
+                }
+              }
+            }
+          }
           if (
             next < 0 &&
             (world.tick + id * 29) % PLAY_CYCLE < PLAY_WINDOW &&

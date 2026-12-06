@@ -28,6 +28,7 @@ import {
 import type { BarrierDef } from './barriers';
 import { readoptEnclosedAnimals } from './animal-system';
 import { crossesCliff, refreshExhibits } from './exhibits';
+import { SPECIES_BY_ID } from './species';
 
 interface BarrierEdge {
   x: number;
@@ -119,7 +120,7 @@ function replaceableBarrierAt(
   const existingDef = barrierDefinition(data);
   if (!existingDef) return null;
   if (barrierCondition(data) > 0 && existingDef.id === def.id) return null;
-  const gate = barrierIsGate(data) && !def.guestOnly;
+  const gate = barrierIsGate(data) && !def.guestOnly && !def.walkThrough;
   return { existing, data, gate, open: gate && gateIsOpen(data) };
 }
 
@@ -129,7 +130,24 @@ function addsClosedGate(action: Extract<BarrierAction, { type: 'setGate' }>): bo
 
 function gateEditResult(map: TileMap, tile: number, data: number, gate: boolean): ZooResult {
   if (!map.canBuild(tile)) return ZooResult.NotOwned;
-  return gate && barrierDefinition(data)?.guestOnly ? ZooResult.Invalid : ZooResult.Ok;
+  const def = barrierDefinition(data);
+  return gate && (def?.guestOnly || def?.walkThrough) ? ZooResult.Invalid : ZooResult.Ok;
+}
+
+function walkThroughPredatorAtEdge(world: World, tile: number, edge: number): string | null {
+  const { map, exhibits, animals } = world;
+  const neighbor = map.neighbor(tile, edge);
+  const exhibitA = exhibits.exhibitOf(tile);
+  const exhibitB = neighbor >= 0 ? exhibits.exhibitOf(neighbor) : 0;
+  if (exhibitA === 0 && exhibitB === 0) return null;
+  const { cols, count } = animals;
+  for (let slot = 0; slot < count; slot++) {
+    const id = cols.exhibit[slot]!;
+    if (id === 0 || (id !== exhibitA && id !== exhibitB)) continue;
+    const species = SPECIES_BY_ID[cols.species[slot]!];
+    if (species && !species.walkThroughSafe) return species.name;
+  }
+  return null;
 }
 
 function barrierRank(def: BarrierDef): number {
@@ -153,7 +171,7 @@ function resolveStandaloneGateBarrierId(
   const { map } = world;
   let bestDef: BarrierDef | undefined;
   const consider = (def: BarrierDef | undefined) => {
-    if (!def || def.guestOnly) return;
+    if (!def || def.guestOnly || def.walkThrough) return;
     if (!bestDef || barrierRank(def) > barrierRank(bestDef)) bestDef = def;
   };
   if (preferredId !== undefined && preferredId !== BarrierId.Wood) {
@@ -161,6 +179,7 @@ function resolveStandaloneGateBarrierId(
     if (
       preferred &&
       !preferred.guestOnly &&
+      !preferred.walkThrough &&
       zooResearchAvailable(world.research, barrierResearchId(preferred.id))
     )
       consider(preferred);
@@ -170,7 +189,12 @@ function resolveStandaloneGateBarrierId(
     const found = existingBarrierAt(map, candidateTile, candidateEdge);
     if (!found) return;
     const def = barrierDefinition(map.elData[found.element]);
-    if (!def || def.guestOnly || !zooResearchAvailable(world.research, barrierResearchId(def.id)))
+    if (
+      !def ||
+      def.guestOnly ||
+      def.walkThrough ||
+      !zooResearchAvailable(world.research, barrierResearchId(def.id))
+    )
       return;
     consider(def);
   };
@@ -222,6 +246,15 @@ function checkBarrierPlacement(
   if (!zooResearchAvailable(world.research, barrierResearchId(def.id)))
     return { code: ZooResult.ResearchRequired };
   if (!map.canBuild(tile)) return { code: ZooResult.NotOwned };
+  if (def.walkThrough) {
+    const predator = walkThroughPredatorAtEdge(world, tile, edge);
+    if (predator) {
+      return {
+        code: ZooResult.Invalid,
+        detail: `Cannot place a Walk-Through Gate on an exhibit with ${predator}. Predators need solid barriers or elevated viewing bridges.`,
+      };
+    }
+  }
   const { base, clear } = levels;
   if (exceedsHeightCap(world, tile, clear * Z_STEP))
     return { code: ZooResult.HeightLimit, detail: heightCapDetail(world) };

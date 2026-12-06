@@ -69,6 +69,7 @@ export const enum StaffTask {
   TreatingAnimal,
   LeavingExhibit,
   Idle,
+  HostingKeeperTalk,
 }
 
 export const enum StaffOrder {

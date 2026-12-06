@@ -287,7 +287,7 @@ test('zoo controls send build and animal commands and remain visible after impor
   const live = animal.getByRole('img', { name: 'Live animal view' });
   await expect(live).toBeVisible();
   await expect(live.locator('canvas')).toBeVisible();
-  await animal.getByRole('button', { name: 'Sell animal' }).click();
+  await animal.getByRole('button', { name: /^Rehome/ }).click();
   await animal.getByRole('button', { name: 'Close Animal' }).click();
   await exhibitWindow.getByRole('button', { name: `Close ${exhibit.name}` }).click();
   await tools
@@ -314,7 +314,7 @@ test('zoo controls send build and animal commands and remain visible after impor
       }),
       { type: 'assignKeeper', staffId: 4, exhibitId: exhibit.id, assigned: true },
       { type: 'buyAnimal', speciesId: species.id, exhibitId: exhibit.id },
-      { type: 'adoptOutAnimal', animalId },
+      { type: 'rehomeAnimal', animalId },
       { type: 'captureAnimal', animalId: escapedId, exhibitId: exhibit.id },
     ]);
   const saved = await savedWorld(page);

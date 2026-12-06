@@ -3,6 +3,7 @@ import { hasActiveCheats } from './cheats';
 import { HISTORY_MONTHS, LedgerCategory, LEGACY_LEDGER_CATEGORY_COUNT } from '../economy/ledger';
 import { GUEST_CONSUMPTION_SCHEMA, GUEST_ZOO_SCHEMA } from '../guests/guest-store';
 import { saveKeepers } from '../zoo/keeper-persistence';
+import { saveKeeperTalks } from '../zoo/keeper-talks';
 import { hasZooState } from '../zoo/state';
 
 const rideMotionColumns = [
@@ -239,6 +240,18 @@ export function hashWorld(world: World): number {
       const data = JSON.stringify(keepers);
       mix(data.length);
       for (let i = 0; i < data.length; i++) mix(data.charCodeAt(i));
+    }
+    const talks = saveKeeperTalks(world.keeperTalks);
+    if (talks) {
+      mix(0x54414c4b); // TALK
+      const data = JSON.stringify(talks);
+      mix(data.length);
+      for (let i = 0; i < data.length; i++) mix(data.charCodeAt(i));
+    }
+    if (world.conservation.releasedCount > 0 || world.conservation.grantsEarnedCents > 0) {
+      mix(0x434f4e53); // CONS
+      mix(world.conservation.releasedCount);
+      mix(world.conservation.grantsEarnedCents);
     }
   }
   // Older worlds have no active consumables and keep their original hash.

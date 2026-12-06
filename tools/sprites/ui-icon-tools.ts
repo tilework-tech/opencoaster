@@ -1971,6 +1971,38 @@ export const toolDrawings = {
     a.pixel(19, 18, c.brass[3]);
     a.pixel(18, 19, c.brass[4]);
   },
+  keeperTalk: (a) => {
+    // Sculpted lectern podium with microphone and brass acoustic waves.
+    a.plate(4, 19, 12, 3, c.stone);
+    a.plate(6, 11, 8, 8, c.green);
+    a.plate(4, 8, 12, 3, c.timber);
+    a.rect(8, 13, 4, 4, c.brass[3]);
+    a.stroke(
+      [
+        [12, 8],
+        [13, 5],
+      ],
+      c.steel,
+    );
+    a.oval(14, 5, 3, 2, c.brass);
+    // Soundwave arcs radiating from the podium mic.
+    a.line(
+      [
+        [17, 4],
+        [19, 6],
+        [17, 8],
+      ],
+      c.brass[3],
+    );
+    a.line(
+      [
+        [19, 2],
+        [22, 6],
+        [19, 10],
+      ],
+      c.brass[4],
+    );
+  },
   next: (a) => arrow(a, false),
   prev: (a) => arrow(a, false),
   raise: (a) => arrow(a, true),

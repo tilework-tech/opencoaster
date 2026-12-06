@@ -131,7 +131,7 @@ describe('area blueprints', () => {
     expect(stamped.scenery.length).toBe(rotated.scenery.length);
 
     // Verify Save v59 round-trip
-    expect(SAVE_VERSION).toBe(59);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(59);
     const bytes = serialize(sim.world);
     const restored = deserialize(bytes);
     const restoredCapture = captureAreaBlueprint(

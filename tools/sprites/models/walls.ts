@@ -247,20 +247,78 @@ export function zooWallMesh(style: string, edge: number, slopeMask: number): Mes
   const electric = style === 'barrier-electric';
   const wooden = style === 'barrier-wood';
   const decorative = style === 'barrier-decorative-rail';
+  const walkThrough = style === 'barrier-walk-through-gate';
   const gate = style.startsWith('keeper-gate-');
   const broken = style === 'broken-barrier';
   const height =
-    solid || electric ? 0.55 : gate || glass || chain ? 0.45 : decorative || broken ? 0.19 : 0.33;
+    solid || electric
+      ? 0.55
+      : walkThrough
+        ? 0.5
+        : gate || glass || chain
+          ? 0.45
+          : decorative || broken
+            ? 0.19
+            : 0.33;
   const posts = wooden || broken ? TIMBER : ZOO_STEEL;
   const rails = wooden || broken ? WOOD : decorative ? ZOO_IRON : ZOO_STEEL;
   const up = ([x, y, z]: Point, rise: number): Point => [x, y, z + rise];
   const mesh: Mesh = [];
   for (const post of [postA, postB]) {
     mesh.push(
-      ...beam(post, up(post, height + 0.017), wooden ? 0.079 : 0.055, posts),
-      ...beam(post, up(post, 0.05), 0.093, wooden ? WOOD : ZOO_IRON),
+      ...beam(post, up(post, height + 0.017), wooden ? 0.079 : walkThrough ? 0.068 : 0.055, posts),
+      ...beam(post, up(post, 0.055), walkThrough ? 0.105 : 0.093, wooden ? WOOD : ZOO_IRON),
       ...beam(up(post, height), up(post, height + 0.03), 0.08, wooden ? WOOD : ZOO_ZINC),
     );
+  }
+  if (walkThrough) {
+    const alongEdge = (fraction: number, rise: number): Point =>
+      up(lerp(postA, postB, fraction), rise);
+    const green = material(ramp('green'));
+    // Overhead steel & warm-timber double-airlock arch lintel clearing guest height.
+    mesh.push(
+      ...beam(up(postA, height - 0.02), up(postB, height - 0.02), 0.062, TIMBER),
+      ...beam(up(postA, height + 0.02), up(postB, height + 0.02), 0.044, ZOO_IRON),
+      ...beam(alongEdge(0.18, height - 0.055), alongEdge(0.82, height - 0.055), 0.034, ZOO_ZINC),
+      // Centered emerald & brass Walk-Through archway crest sign.
+      ...beam(alongEdge(0.32, height + 0.042), alongEdge(0.68, height + 0.042), 0.056, green),
+      ...beam(alongEdge(0.36, height + 0.048), alongEdge(0.64, height + 0.048), 0.028, LATCH),
+    );
+    // Flanking timber/steel jamb posts framing the central double-airlock doorway.
+    for (const frac of [0.22, 0.78]) {
+      const p = lerp(postA, postB, frac);
+      mesh.push(
+        ...beam(p, up(p, height - 0.02), 0.046, ZOO_STEEL),
+        ...beam(p, up(p, 0.045), 0.066, ZOO_IRON),
+      );
+    }
+    // Side infill panels (0..0.22 and 0.78..1.0) with timber lower kickplate and glass upper panes.
+    for (const [f0, f1] of [
+      [0.02, 0.22],
+      [0.78, 0.98],
+    ] as const) {
+      mesh.push(
+        ...beam(alongEdge(f0, 0.07), alongEdge(f1, 0.07), 0.045, WOOD),
+        ...beam(alongEdge(f0, 0.16), alongEdge(f1, 0.16), 0.036, TIMBER),
+        ...beam(alongEdge(f0, 0.34), alongEdge(f1, 0.34), 0.026, ZOO_STEEL),
+        ...beam(alongEdge((f0 + f1) / 2, 0.18), alongEdge((f0 + f1) / 2, 0.33), 0.018, GLASS_EDGE),
+      );
+    }
+    // Twin spring-hinged airlock saloon doors (leaving a crisp center seam) with brass push plates.
+    for (const [f0, f1, latchF] of [
+      [0.24, 0.48, 0.44],
+      [0.52, 0.76, 0.56],
+    ] as const) {
+      mesh.push(
+        ...beam(alongEdge(f0, 0.08), alongEdge(f1, 0.08), 0.038, TIMBER),
+        ...beam(alongEdge(f0, 0.25), alongEdge(f1, 0.25), 0.034, WOOD),
+        ...beam(alongEdge(f0, 0.08), alongEdge(f0, 0.27), 0.026, ZOO_IRON),
+        ...beam(alongEdge(f1, 0.08), alongEdge(f1, 0.27), 0.026, ZOO_ZINC),
+        ...beam(alongEdge((f0 + f1) / 2, 0.11), alongEdge((f0 + f1) / 2, 0.23), 0.02, GLASS_EDGE),
+        ...beam(alongEdge(latchF, 0.16), alongEdge(latchF, 0.21), 0.032, LATCH),
+      );
+    }
+    return mesh;
   }
   if (broken) {
     mesh.push(

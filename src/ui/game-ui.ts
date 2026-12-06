@@ -8,7 +8,13 @@ import { AnimalResult } from '../sim/zoo/animal-actions';
 import { isZooTool } from '../app/tools/zoo-tools';
 import type { ZooToolSettings } from '../app/tools/zoo-tools';
 import { zooView } from './zoo-data';
-import { openAnimal, openBuyAnimal, openExhibit, openZooTools } from './windows/zoo-windows';
+import {
+  openAnimal,
+  openBuyAnimal,
+  openExhibit,
+  openKeeperTalk,
+  openZooTools,
+} from './windows/zoo-windows';
 import { ControlHint } from './control-hint';
 import { button, element } from './dom';
 import { icon } from './icons';
@@ -156,7 +162,7 @@ function isZooWindow(id: string): boolean {
     id === 'zoo' ||
     id === 'habitat-features' ||
     id === 'zoo-viewing' ||
-    /^(buy-animal(?:-\d+)?|exhibit-\d+|animal-\d+)$/.test(id)
+    /^(buy-animal(?:-\d+)?|exhibit-\d+|animal-\d+|keeper-talk-\d+)$/.test(id)
   );
 }
 
@@ -452,7 +458,7 @@ export class GameUI {
       [ZooResult.Disabled]: 'Zoo tools are disabled in this park.',
       [ZooResult.NotImplemented]: 'This zoo action is unavailable.',
       [ZooResult.PaintRefused]: feedback.detail || 'The biome brush could not paint that area.',
-      [ZooResult.Invalid]: 'That zoo action is invalid.',
+      [ZooResult.Invalid]: feedback.detail || 'That zoo action is invalid.',
       [ZooResult.NotOwned]: 'The park does not have construction rights there.',
       [ZooResult.Blocked]: feedback.detail
         ? `Barrier placement is blocked by ${feedback.detail}.`
@@ -463,6 +469,10 @@ export class GameUI {
         feedback.detail || 'Choose a closed exhibit with dry land for the animal.',
       [AnimalResult.ExhibitFull]: feedback.detail || 'The exhibit needs more room for this animal.',
       [AnimalResult.InsufficientFunds]: 'Insufficient park funds for this animal.',
+      [AnimalResult.WalkThroughPredatorBlocked]:
+        feedback.detail || 'Predators cannot live in a Walk-Through Exhibit.',
+      [AnimalResult.ReleaseNotEligible]:
+        feedback.detail || 'Only healthy, high-welfare adult animals can be released to the wild.',
     };
     this.setToolStatus(messages[feedback.code] || feedback.detail || 'Zoo action refused.');
     if (feedback.code !== ZooResult.Ok || (this.tool !== 'zoo-barrier' && this.tool !== 'zoo-gate'))
@@ -852,6 +862,8 @@ export class GameUI {
       );
     const animalId = /^animal-(\d+)$/.exec(id)?.[1];
     if (animalId !== undefined) return openAnimal(this.ctx, Number(animalId));
+    const talkTile = /^keeper-talk-(\d+)$/.exec(id)?.[1];
+    if (talkTile !== undefined) return openKeeperTalk(this.ctx, Number(talkTile));
     const guestId = /^guest-(\d+)$/.exec(id)?.[1];
     if (guestId !== undefined) return openIndividualGuestWindow(this.ctx, Number(guestId));
     const workerId = /^worker-(\d+)$/.exec(id)?.[1];

@@ -2,7 +2,7 @@ import { Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
 import { rideAndEntranceOccupancies } from '../map/occupancy';
 import { isRideOnlyScenery, isWallScenery } from '../map/scenery/catalog';
-import { EDGE_CORNERS, ElementType } from '../map/tile-map';
+import { EDGE_CORNERS, ElementType, isBoardingGate, PathFlag } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
 import { refreshRideQueueConnections } from '../rides/ride-commands';
 import {
@@ -12,6 +12,7 @@ import {
   barrierIsGate,
   barrierIssue,
   FULL_BARRIER_CONDITION,
+  isWalkThroughGateData,
   wallBlocksCrossing,
   withBarrierCondition,
 } from './barriers';
@@ -69,6 +70,8 @@ export interface ExhibitIndex {
   takeFood?(tile: number): boolean;
   /** Whether a known exhibit has lost containment. */
   isOpen?(id: number): boolean;
+  /** Whether the closed exhibit has an intact Walk-Through Gate on its perimeter. */
+  isWalkThrough?(id: number): boolean;
 }
 
 /** Persistent player settings keyed by stable exhibit id. Geometry belongs to ExhibitIndex. */
@@ -99,10 +102,12 @@ export const CLIFF_CONTAIN_LEVELS = 2;
 interface Component {
   tiles: number[];
   enclosed: boolean;
+  walkThrough: boolean;
 }
 
 interface Region {
   tiles: readonly number[];
+  walkThrough: boolean;
   composition?: HabitatComposition;
   compositionRevision?: number;
 }
@@ -192,19 +197,21 @@ function tileGroundTop(map: TileMap, tile: number): number {
   return map.heights[tile]! + (map.slope[tile]! !== 0 ? 1 : 0);
 }
 
-/** True when a tile contains a ground-level / low path, low track, or park entrance that disqualifies exhibit membership. */
-function tileHasLowObstacle(map: TileMap, tile: number): boolean {
+/** Classifies low obstacles on a tile: hard obstacles disqualify any exhibit; regular footpaths are allowed in Walk-Through Exhibits. */
+function tileLowPathKind(map: TileMap, tile: number): 'none' | 'regular-path' | 'hard-obstacle' {
   const overheadClearance = tileGroundTop(map, tile) + CLIFF_CONTAIN_LEVELS;
+  let hasRegularPath = false;
   for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
     const type = map.elType[e]!;
-    if (type === ElementType.Entrance) return true;
-    if (
-      (type === ElementType.Path || type === ElementType.Track) &&
-      map.elBase[e]! < overheadClearance
-    )
-      return true;
+    if (type === ElementType.Entrance) return 'hard-obstacle';
+    if (type === ElementType.Track && map.elBase[e]! < overheadClearance) return 'hard-obstacle';
+    if (type === ElementType.Path && map.elBase[e]! < overheadClearance) {
+      if ((map.elFlags[e]! & PathFlag.Queue) !== 0 || isBoardingGate(map, e))
+        return 'hard-obstacle';
+      hasRegularPath = true;
+    }
   }
-  return false;
+  return hasRegularPath ? 'regular-path' : 'none';
 }
 
 class MapExhibits implements ExhibitIndex {
@@ -266,6 +273,10 @@ class MapExhibits implements ExhibitIndex {
 
   isOpen(id: number): boolean {
     return this.world.exhibitMetadata.get(id)?.anchorTile !== undefined && !this.regions.has(id);
+  }
+
+  isWalkThrough(id: number): boolean {
+    return this.regions.get(id)?.walkThrough === true;
   }
 
   composition(id: number): HabitatComposition | undefined {
@@ -400,27 +411,50 @@ class MapExhibits implements ExhibitIndex {
     const tiles = [seed];
     this.componentAt[seed] = id;
     let enclosed = true;
+    let hasLowRegularPath = false;
+    let nonPathTiles = 0;
+    let hasWalkThroughGate = false;
     for (let i = 0; i < tiles.length; i++) {
       const tile = tiles[i];
-      if (this.occupied.has(tile) || tileHasLowObstacle(map, tile)) enclosed = false;
+      const pathKind = tileLowPathKind(map, tile);
+      if (this.occupied.has(tile) || pathKind === 'hard-obstacle') enclosed = false;
+      if (pathKind === 'regular-path') hasLowRegularPath = true;
+      else nonPathTiles++;
       for (let edge = 0; edge < 4; edge++) {
         const neighbor = map.neighbor(tile, edge);
         if (neighbor < 0) {
           enclosed = false;
           continue;
         }
+        const insideEl = containingEdgeElement(map, tile, edge);
+        const outsideEl = containingEdgeElement(map, neighbor, edge ^ 2);
+        if (
+          (insideEl >= 0 &&
+            map.elType[insideEl] === ElementType.Wall &&
+            isWalkThroughGateData(map.elData[insideEl]!)) ||
+          (outsideEl >= 0 &&
+            map.elType[outsideEl] === ElementType.Wall &&
+            isWalkThroughGateData(map.elData[outsideEl]!))
+        ) {
+          hasWalkThroughGate = true;
+        }
         if (
           this.componentAt[neighbor] !== 0 ||
           crossesCliff(map, tile, neighbor, edge) ||
-          containingEdgeElement(map, tile, edge) >= 0 ||
-          containingEdgeElement(map, neighbor, edge ^ 2) >= 0
+          insideEl >= 0 ||
+          outsideEl >= 0
         )
           continue;
         this.componentAt[neighbor] = id;
         tiles.push(neighbor);
       }
     }
-    const candidate = { tiles, enclosed: enclosed && tiles.length >= MIN_EXHIBIT_TILES };
+    const pathValid = !hasLowRegularPath || (hasWalkThroughGate && nonPathTiles >= 1);
+    const candidate: Component = {
+      tiles,
+      enclosed: enclosed && pathValid && tiles.length >= MIN_EXHIBIT_TILES,
+      walkThrough: hasWalkThroughGate,
+    };
     this.components.set(id, candidate);
     return candidate;
   }
@@ -431,13 +465,17 @@ class MapExhibits implements ExhibitIndex {
     if (!initial && this.dirty.size === 0) return;
     const { map } = this.world;
     const oldRegions = new Map<number, Region>();
-    const candidates: number[][] = [];
+    const candidates: Array<{ tiles: number[]; walkThrough: boolean }> = [];
     const rebuilt: Component[] = [];
     const visit = (tile: number) => {
       if (this.componentAt[tile] !== 0) return;
       const component = this.flood(tile);
       rebuilt.push(component);
-      if (component.enclosed) candidates.push(component.tiles.sort((a, b) => a - b));
+      if (component.enclosed)
+        candidates.push({
+          tiles: component.tiles.sort((a, b) => a - b),
+          walkThrough: component.walkThrough,
+        });
     };
     if (initial) {
       for (let tile = 0; tile < this.componentAt.length; tile++) visit(tile);
@@ -475,12 +513,12 @@ class MapExhibits implements ExhibitIndex {
   }
 
   private assignRegions(
-    candidates: number[][],
+    candidates: Array<{ tiles: number[]; walkThrough: boolean }>,
     rebuilt: Component[],
     oldRegions: Map<number, Region>,
   ): void {
     const metadata = this.world.exhibitMetadata;
-    candidates.sort((a, b) => a[0] - b[0]);
+    candidates.sort((a, b) => a.tiles[0]! - b.tiles[0]!);
     const byAnchor = new Map<number, number[]>();
     for (const [id, info] of metadata) {
       const tile = info.anchorTile;
@@ -490,7 +528,7 @@ class MapExhibits implements ExhibitIndex {
       else byAnchor.set(tile, [id]);
     }
     const matches: { index: number; id: number; overlap: number }[] = [];
-    for (const [index, tiles] of candidates.entries()) {
+    for (const [index, { tiles }] of candidates.entries()) {
       const overlap = new Map<number, number>();
       for (const tile of tiles) {
         const id = this.membership[tile];
@@ -511,7 +549,7 @@ class MapExhibits implements ExhibitIndex {
     }
 
     for (const component of rebuilt) for (const tile of component.tiles) this.membership[tile] = 0;
-    for (const [index, tiles] of candidates.entries()) {
+    for (const [index, { tiles, walkThrough }] of candidates.entries()) {
       let id = assigned[index];
       if (id === 0) {
         if (metadata.nextId > 0xffff) continue;
@@ -522,10 +560,11 @@ class MapExhibits implements ExhibitIndex {
       this.regions.set(
         id,
         old &&
+          old.walkThrough === walkThrough &&
           tiles.length === old.tiles.length &&
           tiles.every((tile, offset) => tile === old.tiles[offset])
           ? old
-          : { tiles },
+          : { tiles, walkThrough },
       );
       const info = metadata.get(id) ?? {};
       if (info.anchorTile === undefined || !tiles.includes(info.anchorTile))

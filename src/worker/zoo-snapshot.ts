@@ -11,8 +11,15 @@ import {
 } from '../sim/zoo/barriers';
 import { barrierRepairCost, collectExhibitPerimeterBarriers } from '../sim/zoo/barrier-actions';
 import { crossesCliff, type BarrierLocation } from '../sim/zoo/exhibits';
+import { conservationAppealBonus } from '../sim/zoo/conservation';
 import { scoreHabitatValue, type HabitatComposition } from '../sim/zoo/habitat';
 import { exhibitWaste, feederStock } from '../sim/zoo/keeper-state';
+import {
+  podiumExhibit,
+  syncKeeperTalkPodiums,
+  type TalkIntervalMonths,
+  type TalkPhase,
+} from '../sim/zoo/keeper-talks';
 import { SPECIES_BY_ID, SPECIES_CATALOG, type SpeciesDef } from '../sim/zoo/species';
 import { lockedZooResearch } from '../sim/research/zoo-research';
 
@@ -24,6 +31,7 @@ export type ZooSpecies = Pick<
   | 'popularity'
   | 'compatibilityMask'
   | 'predation'
+  | 'walkThroughSafe'
   | 'diet'
   | 'habitat'
   | 'groupSize'
@@ -56,6 +64,7 @@ export interface ZooExhibitView {
   /** Aggregate of the resident species' scores, in thousandths. */
   readonly suitability?: number;
   readonly open?: boolean;
+  readonly walkThrough?: boolean;
   readonly quarantined?: boolean;
   readonly perimeter?: ExhibitPerimeterKind;
   readonly viewingTiles?: readonly number[];
@@ -70,6 +79,31 @@ export interface ZooExhibitView {
   readonly food?: number;
   readonly donations?: number;
   readonly keeperIds: readonly number[];
+}
+
+export interface KeeperTalkView {
+  readonly tile: number;
+  readonly x: number;
+  readonly y: number;
+  readonly exhibitId: number;
+  readonly exhibitName?: string;
+  readonly intervalMonths: TalkIntervalMonths;
+  readonly phase: TalkPhase;
+  readonly phaseTicks: number;
+  readonly keeperId: number;
+  readonly keeperName?: string;
+  readonly nextTalkTick: number;
+  readonly talksCompleted: number;
+  readonly totalAttendance: number;
+  readonly totalDonations: number;
+  readonly currentAttendance: number;
+  readonly hasAnimals: boolean;
+}
+
+export interface ZooConservationView {
+  readonly releasedCount: number;
+  readonly grantsEarnedCents: number;
+  readonly appealBonus: number;
 }
 
 /** Optional snapshot projection. The worker owns exhibit geometry, maintenance and inventory. */
@@ -89,6 +123,10 @@ export interface ZooView {
   readonly pregnancyTicks?: Readonly<Record<number, number>>;
   /** Former exhibit IDs for current escapees with a known home. */
   readonly escapeExhibits?: Readonly<Record<number, number>>;
+  /** Placed Keeper Talk podiums and their schedules/live states. */
+  readonly talks?: readonly KeeperTalkView[];
+  /** Park-wide Conservation Release-to-Wild counters. */
+  readonly conservation?: ZooConservationView;
 }
 
 interface BarrierRisk {
@@ -333,6 +371,7 @@ export function projectZoo(world: World): ZooView {
       area: composition?.area ?? 0,
       composition,
       open,
+      ...(!open && world.exhibits.isWalkThrough?.(id) ? { walkThrough: true } : {}),
       quarantined: metadata.quarantined ?? false,
       ...(!open && geometry.perimeterKinds.has(id)
         ? { perimeter: geometry.perimeterKinds.get(id) }
@@ -358,6 +397,43 @@ export function projectZoo(world: World): ZooView {
       keeperIds: assignments.get(id) ?? [],
     });
   }
+  syncKeeperTalkPodiums(world);
+  const talks: KeeperTalkView[] = [];
+  const width = world.map.width;
+  for (const podium of Array.from(world.keeperTalks.podiums.values()).sort(
+    (a, b) => a.tile - b.tile,
+  )) {
+    const exhibitId = podiumExhibit(world, podium.tile);
+    const exhibitMeta = exhibitId > 0 ? world.exhibitMetadata.get(exhibitId) : undefined;
+    const exhibitName = exhibitId > 0 ? (exhibitMeta?.name ?? `Exhibit ${exhibitId}`) : undefined;
+    const keeperName =
+      podium.keeperId >= 0
+        ? (world.staffNames.get(podium.keeperId) ?? `Zookeeper ${podium.keeperId + 1}`)
+        : undefined;
+    talks.push({
+      tile: podium.tile,
+      x: podium.tile % width,
+      y: Math.floor(podium.tile / width),
+      exhibitId,
+      ...(exhibitName ? { exhibitName } : {}),
+      intervalMonths: podium.intervalMonths,
+      phase: podium.phase,
+      phaseTicks: podium.phaseTicks,
+      keeperId: podium.keeperId,
+      ...(keeperName ? { keeperName } : {}),
+      nextTalkTick: podium.nextTalkTick,
+      talksCompleted: podium.talksCompleted,
+      totalAttendance: podium.totalAttendance,
+      totalDonations: podium.totalDonations,
+      currentAttendance: podium.currentAttendance,
+      hasAnimals: exhibitId > 0 && (residents.get(exhibitId)?.length ?? 0) > 0,
+    });
+  }
+  const conservation: ZooConservationView = {
+    releasedCount: world.conservation.releasedCount,
+    grantsEarnedCents: world.conservation.grantsEarnedCents,
+    appealBonus: conservationAppealBonus(world.conservation),
+  };
   return {
     species: SPECIES_CATALOG,
     exhibits,
@@ -367,5 +443,7 @@ export function projectZoo(world: World): ZooView {
     pregnancyTicks,
     escapeExhibits,
     lockedResearchIds: lockedZooResearch(world.research),
+    talks,
+    conservation,
   };
 }

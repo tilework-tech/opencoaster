@@ -96,6 +96,47 @@
 .park-incident-marker[data-kind='animal'] {
   z-index: 1;
 }
+.keeper-talk-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+}
+.keeper-talk-pill {
+  position: absolute;
+  bottom: 10px;
+  left: 0;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  border-radius: 12px;
+  border: 1px solid #f4d378;
+  background: linear-gradient(180deg, #1f6b47 0%, #144930 100%);
+  color: #fff8de;
+  font:
+    700 11px/1.2 Arial,
+    sans-serif;
+  box-shadow: 0 2px 6px #000b;
+}
+.keeper-talk-marker[data-phase='active'] .keeper-talk-pill {
+  animation: keeper-talk-pulse 1.4s ease-in-out infinite;
+}
+@keyframes keeper-talk-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 2px 6px #000b,
+      0 0 0 0 rgba(244, 211, 120, 0.55);
+  }
+  50% {
+    box-shadow:
+      0 2px 8px #000c,
+      0 0 0 5px rgba(244, 211, 120, 0);
+  }
+}
 .park-incidents[hidden],
 .park-incident-control[hidden],
 #app.title-open .park-notices,

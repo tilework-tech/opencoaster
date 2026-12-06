@@ -52,9 +52,13 @@ export function createViewingIndex(
       if (path < 0) continue;
       const ownExhibit = exhibitOf(tile);
       if (ownExhibit !== 0) {
-        // Elevated viewing skybridge directly over an exhibit allows guests to watch animals below.
+        // Elevated viewing skybridges and ground-level Walk-Through Exhibit paths both allow viewing.
         const groundTop = map.heights[tile]! + (map.slope[tile]! !== 0 ? 1 : 0);
-        if (map.elBase[path]! >= groundTop + overheadClearanceLevels) addTile(ownExhibit, tile);
+        if (
+          map.elBase[path]! >= groundTop + overheadClearanceLevels ||
+          map.elBase[path]! <= groundTop
+        )
+          addTile(ownExhibit, tile);
         continue;
       }
       for (let dir = 0; dir < 4; dir++) {

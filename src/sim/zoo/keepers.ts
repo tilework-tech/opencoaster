@@ -13,6 +13,7 @@ import type { KeeperAccess, KeeperGate } from './keeper-access';
 import { keeperAccessFor } from './map-keeper-access';
 import { cleanWastePile, FEEDER_CAPACITY, feederStock } from './keeper-state';
 import type { KeeperVisit } from './keeper-state';
+import { keeperTalkTarget, notifyKeeperArrivedAtTalk } from './keeper-talks';
 
 const FOOD_REFILL_LEVEL = FEEDER_CAPACITY / 2;
 const FOOD_CENTS_PER_UNIT = 5;
@@ -343,10 +344,26 @@ export function updateKeeper(
     return -1;
   }
   const orders = world.staff.cols.orderFlags[slot];
+  const talk = keeperTalkTarget(world, staffId);
   const visit = world.keepers.visits.get(staffId);
   if (visit) {
+    if (talk) visit.returning = true;
     updateVisit(world, slot, staffId, access, visit, patrol, orders, step);
     return -1;
+  }
+  if (talk) {
+    world.staffTasks[staffId] = StaffTask.HostingKeeperTalk;
+    const fx = from % world.map.width;
+    const fy = Math.floor(from / world.map.width);
+    const tx = talk.walkTile % world.map.width;
+    const ty = Math.floor(talk.walkTile / world.map.width);
+    if (Math.abs(fx - tx) + Math.abs(fy - ty) <= 1) {
+      notifyKeeperArrivedAtTalk(world, talk.podium);
+      walkToCenter(world, slot, talk.walkTile, step);
+      return -1;
+    }
+    if (isReachable(world, from, talk.walkTile, patrol)) return talk.walkTile;
+    if (isReachable(world, from, talk.walkTile)) return talk.walkTile;
   }
   const gate = chooseGate(world, access, from, staffId, orders, patrol);
   world.staffTasks[staffId] = gate ? StaffTask.HeadingToExhibit : StaffTask.Patrolling;

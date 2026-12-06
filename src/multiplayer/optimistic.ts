@@ -339,7 +339,7 @@ function applyOptimisticBarrier(map: TileMap, action: BarrierAction): boolean {
       const existingDef = barrierDefinition(data);
       const condition = (data >>> 8) & 0xff;
       if (!existingDef || (condition > 0 && existingDef.id === def.id)) return false;
-      const keepGate = barrierIsGate(data) && !def.guestOnly;
+      const keepGate = barrierIsGate(data) && !def.guestOnly && !def.walkThrough;
       const keepOpen = keepGate && (data & (1 << 17)) !== 0;
       return place(existing.tile, existing.edge, action.barrierId, keepGate, keepOpen, existing);
     }
@@ -347,7 +347,9 @@ function applyOptimisticBarrier(map: TileMap, action: BarrierAction): boolean {
   }
   if (!existing && action.type === 'setGate' && action.gate && !action.open) {
     const fallbackId =
-      action.barrierId !== undefined && action.barrierId !== BarrierId.Wood
+      action.barrierId !== undefined &&
+      action.barrierId !== BarrierId.Wood &&
+      !BARRIER_CATALOG[action.barrierId]?.walkThrough
         ? action.barrierId
         : BarrierId.Concrete;
     return place(tile, edge, fallbackId, true, false);
@@ -360,7 +362,8 @@ function applyOptimisticBarrier(map: TileMap, action: BarrierAction): boolean {
     map.removeElement(owner, element);
     return true;
   }
-  if (action.gate && barrierDefinition(data)?.guestOnly) return false;
+  if (action.gate && (barrierDefinition(data)?.guestOnly || barrierDefinition(data)?.walkThrough))
+    return false;
   if (!action.gate && !barrierIsGate(data)) return false;
   const nextData = withGateState(data, action.gate, action.open);
   if (nextData === data) return false;

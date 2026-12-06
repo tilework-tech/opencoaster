@@ -1,4 +1,4 @@
-import { box, cylinder, mapMesh, material, polygon, rotateMesh } from '../../mesh';
+import { beam, box, cylinder, mapMesh, material, polygon, rotateMesh } from '../../mesh';
 import type { Mesh, Vec3 } from '../../mesh';
 import { ramp } from '../../palette';
 
@@ -6,8 +6,13 @@ const wood = material(ramp('wood'));
 const trim = material(ramp('timber'));
 const green = material(ramp('green'));
 const dark = material(ramp('animal-slate'));
+const steel = material(ramp('steel'));
+const glassPane = material(ramp('foam'), { levelBias: 1 });
+const skyTint = material(ramp('glass'), { levelBias: 1 });
 const cream = material(ramp('animal-ivory'), { levelBias: 1 });
 const brass = material(ramp('animal-gold'), { levelBias: 1 });
+const stone = material(ramp('stone'));
+const berry = material(ramp('red'));
 
 /** Directional scenery faces +x at rotation zero. */
 function pathsideProp(mesh: Mesh): Mesh {
@@ -95,7 +100,111 @@ function donationBox(): Mesh {
   return pathsideProp(mesh);
 }
 
+/** Glass-roofed steel & timber Viewing Gallery Pavilion that spans over a perimeter footpath. */
+function viewingPavilion(): Mesh {
+  const mesh: Mesh = [];
+  const cx = 0.42;
+  const cy = 0.42;
+  const eaveZ = 1.92;
+  const ridgeZ = 2.42;
+  // Four corner columns on dressed stone plinths, leaving the interior path completely unobstructed.
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const px = sx * cx;
+      const py = sy * cy;
+      mesh.push(
+        ...box([px - 0.065, py - 0.065, 0], [px + 0.065, py + 0.065, 0.22], stone),
+        ...box([px - 0.04, py - 0.04, 0.2], [px + 0.04, py + 0.04, eaveZ], dark),
+        ...box(
+          [px - 0.055, py - 0.055, eaveZ - 0.08],
+          [px + 0.055, py + 0.055, eaveZ + 0.02],
+          brass,
+        ),
+      );
+    }
+  }
+  // Perimeter fascia beams around the canopy eave.
+  mesh.push(
+    ...box([-cx - 0.06, -cy - 0.05, eaveZ - 0.05], [cx + 0.06, -cy + 0.05, eaveZ + 0.07], trim),
+    ...box([-cx - 0.06, cy - 0.05, eaveZ - 0.05], [cx + 0.06, cy + 0.05, eaveZ + 0.07], trim),
+    ...box([-cx - 0.05, -cy - 0.06, eaveZ - 0.05], [-cx + 0.05, cy + 0.06, eaveZ + 0.07], trim),
+    ...box([cx - 0.05, -cy - 0.06, eaveZ - 0.05], [cx + 0.05, cy + 0.06, eaveZ + 0.07], trim),
+    // Ridge beam & skylight rafters.
+    ...box([-cx - 0.04, -0.045, ridgeZ - 0.04], [cx + 0.04, 0.045, ridgeZ + 0.06], dark),
+  );
+  // Sloped glass skylight panes on both sides of the ridge.
+  mesh.push(
+    ...polygon(
+      [
+        [-cx - 0.04, -cy - 0.04, eaveZ + 0.05],
+        [cx + 0.04, -cy - 0.04, eaveZ + 0.05],
+        [cx + 0.04, -0.03, ridgeZ + 0.03],
+        [-cx - 0.04, -0.03, ridgeZ + 0.03],
+      ],
+      skyTint,
+    ),
+    ...polygon(
+      [
+        [-cx - 0.04, 0.03, ridgeZ + 0.03],
+        [cx + 0.04, 0.03, ridgeZ + 0.03],
+        [cx + 0.04, cy + 0.04, eaveZ + 0.05],
+        [-cx - 0.04, cy + 0.04, eaveZ + 0.05],
+      ],
+      glassPane,
+    ),
+  );
+  // Structural glass mullions across the skylight canopy.
+  for (const x of [-cx, -0.14, 0.14, cx]) {
+    mesh.push(
+      ...beam([x, -cy - 0.03, eaveZ + 0.06], [x, 0, ridgeZ + 0.04], 0.038, steel),
+      ...beam([x, cy + 0.03, eaveZ + 0.06], [x, 0, ridgeZ + 0.04], 0.038, steel),
+    );
+  }
+  // Exhibit-facing viewing leaning rail along -y (rotated to +x by pathsideProp) with brass plaque.
+  mesh.push(
+    ...box([-cx + 0.04, -cy - 0.03, 0.68], [cx - 0.04, -cy + 0.03, 0.77], wood),
+    ...box([-cx + 0.04, -cy - 0.02, 0.34], [cx - 0.04, -cy + 0.02, 0.4], dark),
+    ...box([-0.16, -cy - 0.045, 0.56], [0.16, -cy + 0.04, 0.78], green),
+    ...box([-0.12, -cy - 0.055, 0.61], [0.12, -cy - 0.04, 0.73], cream),
+  );
+  return pathsideProp(mesh);
+}
+
+/** Sculpted Keeper Talk Podium & Feeding Point placed neatly at the edge of an exhibit footpath. */
+function keeperTalkPodium(): Mesh {
+  const mesh: Mesh = [];
+  // Offset slightly toward the exhibit-facing edge (-y before pathsideProp rotation) so guests gather freely behind it.
+  const oy = -0.22;
+  // Base plinth & carved emerald/timber lectern cabinet.
+  mesh.push(
+    ...box([-0.24, oy - 0.16, 0], [0.24, oy + 0.16, 0.14], stone),
+    ...box([-0.18, oy - 0.12, 0.12], [0.18, oy + 0.12, 1.05], green),
+    ...box([-0.2, oy - 0.13, 0.12], [0.2, oy + 0.13, 0.24], wood),
+    ...box([-0.2, oy - 0.13, 0.94], [0.2, oy + 0.13, 1.08], trim),
+    // Front wildlife emblem plaque on podium face.
+    ...box([-0.12, oy - 0.14, 0.46], [0.12, oy - 0.12, 0.82], cream),
+    ...box([-0.08, oy - 0.15, 0.56], [0.08, oy - 0.135, 0.74], brass),
+    // Angled speaking desk top & open field guide.
+    ...box([-0.24, oy - 0.16, 1.06], [0.24, oy + 0.15, 1.18], wood),
+    ...box([-0.15, oy - 0.08, 1.17], [0.15, oy + 0.09, 1.24], cream),
+    // Gooseneck microphone & brass speaker horn.
+    ...cylinder(0.14, oy - 0.04, 1.18, 1.54, 0.018, 0.018, 6, dark),
+    ...cylinder(0.14, oy - 0.04, 1.5, 1.62, 0.042, 0.028, 8, brass),
+    // Tall speaker/feeding-schedule mast beside the podium with emerald pennant sign & brass finial.
+    ...cylinder(-0.22, oy, 0.12, 2.48, 0.026, 0.024, 8, dark),
+    ...cylinder(-0.22, oy, 2.44, 2.54, 0.045, 0.022, 8, brass),
+    ...box([-0.34, oy - 0.035, 1.92], [-0.08, oy + 0.035, 2.34], green),
+    ...box([-0.31, oy - 0.045, 1.98], [-0.11, oy + 0.045, 2.28], brass),
+    // Small feeding treat bucket on the ground beside the podium.
+    ...cylinder(0.28, oy + 0.04, 0.02, 0.44, 0.09, 0.12, 8, trim),
+    ...cylinder(0.28, oy + 0.04, 0.4, 0.5, 0.095, 0.075, 8, berry),
+  );
+  return pathsideProp(mesh);
+}
+
 export const ZOO_VIEWING_MODELS = {
   'exhibit-info-sign': infoSign,
   'exhibit-donation-box': donationBox,
+  'zoo-viewing-pavilion': viewingPavilion,
+  'keeper-talk-podium': keeperTalkPodium,
 };

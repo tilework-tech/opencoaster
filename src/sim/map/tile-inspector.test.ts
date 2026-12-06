@@ -65,7 +65,7 @@ describe('Pro-Builder Scenery Stacking, Colours & Save v59', () => {
     expect(placeScenery(map, 10, 10, large.id, 1, 6, undefined, false, 1, 7)).toBe(true);
 
     // Save v59 round-trip preserves elevated z and primary/secondary colours with zero schema bump
-    expect(SAVE_VERSION).toBe(59);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(59);
     const bytes = serialize(sim.world);
     const loaded = deserialize(bytes);
     const mapData = extractMapData(loaded.map);

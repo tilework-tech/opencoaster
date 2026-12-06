@@ -4,6 +4,7 @@ import { ElementType } from '../map/tile-map';
 import { refreshRideQueueConnections } from '../rides/ride-commands';
 import { barrierCondition, barrierDefinition, withBarrierCondition } from './barriers';
 import { refreshExhibits } from './exhibits';
+import { updateKeeperTalks } from './keeper-talks';
 
 export const barrierSystem: System = {
   name: 'barriers',
@@ -24,5 +25,6 @@ export const barrierSystem: System = {
       if (map.wallVersion !== wallVersion) refreshRideQueueConnections(world);
     }
     refreshExhibits(world);
+    updateKeeperTalks(world);
   },
 };

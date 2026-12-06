@@ -9,14 +9,22 @@ import { habitatActions } from './habitat-actions';
 import type { HabitatAction } from './habitat-actions';
 import { keeperActions } from './keeper-actions';
 import type { KeeperAction } from './keeper-actions';
+import { talkActions } from './talk-actions';
+import type { TalkAction } from './talk-actions';
 
 export { ZooResult } from './action';
 export type { ZooActionResult } from './action';
 
-export type ZooAction = AnimalAction | BarrierAction | HabitatAction | KeeperAction;
+export type ZooAction = AnimalAction | BarrierAction | HabitatAction | KeeperAction | TalkAction;
 export type ZooCommand = { type: 'zoo'; action: ZooAction };
 
-const handlers = [barrierActions, habitatActions, animalActions, keeperActions] as const;
+const handlers = [
+  barrierActions,
+  habitatActions,
+  animalActions,
+  keeperActions,
+  talkActions,
+] as const;
 
 export function isZooAction(value: unknown): value is ZooAction {
   return handlers.some((handler) => handler.accepts(value));

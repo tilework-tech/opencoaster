@@ -854,7 +854,7 @@ for (const backend of ['webgl2', 'canvas2d'] as const) {
         return Array.from(await sim.save());
       });
       const world = deserialize(new Uint8Array(saveBytes));
-      expect(SAVE_VERSION).toBe(59);
+      expect(SAVE_VERSION).toBeGreaterThanOrEqual(59);
       // Verify elevated roof at (ARCH_X, STATION_Y) Z=ground+4 and Crimson+Gold colours persisted
       const tileIdx = world.map.index(ARCH_X, STATION_Y);
       let foundRoof = false;

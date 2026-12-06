@@ -15,6 +15,8 @@ export interface SpeciesDef {
   readonly size: 'small' | 'medium' | 'large';
   readonly diet: 'herbivore' | 'omnivore' | 'carnivore';
   readonly predation: 'hunter' | 'prey' | 'none';
+  /** True for non-predator species that tolerate walk-through footpaths and guests inside their exhibit. */
+  readonly walkThroughSafe: boolean;
   readonly needsDecay: Readonly<Record<AnimalNeed, number>>;
   readonly habitat: HabitatRequirements;
   readonly swims: boolean;
@@ -101,8 +103,10 @@ type SpeciesTuning = Omit<
   | 'lifespanDays'
   | 'maturityAgeDays'
   | 'researchCategory'
+  | 'walkThroughSafe'
 > & {
   name?: string;
+  walkThroughSafe?: boolean;
   compatibleWith?: readonly number[];
   gestationMonths: number;
   lifespanYears: number;
@@ -110,7 +114,14 @@ type SpeciesTuning = Omit<
 };
 
 function species(id: number, tuning: SpeciesTuning): SpeciesDef {
-  const { compatibleWith = [], gestationMonths, lifespanYears, maturityYears, ...traits } = tuning;
+  const {
+    compatibleWith = [],
+    gestationMonths,
+    lifespanYears,
+    maturityYears,
+    walkThroughSafe,
+    ...traits
+  } = tuning;
   const presentation = ANIMAL_PRESENTATIONS[id];
   let compatibilityMask = 1 << id;
   for (const other of compatibleWith) compatibilityMask |= 1 << other;
@@ -120,6 +131,8 @@ function species(id: number, tuning: SpeciesTuning): SpeciesDef {
     name: tuning.name ?? presentation.name,
     spriteKey: presentation.spriteKey,
     callVoice: presentation.callVoice,
+    walkThroughSafe:
+      walkThroughSafe ?? (traits.predation !== 'hunter' && presentation.spriteKey !== 'red-fox'),
     ...traits,
     needsDecay: decayByDiet[traits.diet],
     compatibilityMask,

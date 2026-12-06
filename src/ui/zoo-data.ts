@@ -6,6 +6,8 @@ import type { Snapshot } from '../worker/snapshot';
 import type { ZooView } from '../worker/zoo-snapshot';
 export type {
   ExhibitBarrierSummary,
+  KeeperTalkView,
+  ZooConservationView,
   ZooExhibitView,
   ZooSpecies,
   ZooView,
