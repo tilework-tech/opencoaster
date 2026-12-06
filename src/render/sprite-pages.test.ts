@@ -300,4 +300,123 @@ describe('sprite page loading', () => {
       }
     },
   );
+
+  it('resolves sprites per-page without waiting for unrelated pages in a multi-page category', async () => {
+    const multiPageManifest: SpritePageManifest = {
+      pages: [
+        {
+          file: 'atlas/world-0.png',
+          depthFile: 'atlas/world-0.depth.png',
+          width: 64,
+          height: 64,
+          category: 'world',
+        },
+        {
+          file: 'atlas/stalls-0.png',
+          depthFile: 'atlas/stalls-0.depth.png',
+          width: 64,
+          height: 64,
+          category: 'stalls',
+        },
+        {
+          file: 'atlas/stalls-1.png',
+          depthFile: 'atlas/stalls-1.depth.png',
+          width: 64,
+          height: 64,
+          category: 'stalls',
+        },
+        {
+          file: 'atlas/stalls-2.png',
+          depthFile: 'atlas/stalls-2.depth.png',
+          width: 64,
+          height: 64,
+          category: 'stalls',
+        },
+      ],
+      categories: {
+        world: { lazy: false, pages: [0] },
+        stalls: { lazy: true, pages: [1, 2, 3] },
+      },
+      sprites: {
+        'stalls/burger/facing-1/view-0': {
+          category: 'stalls',
+          frames: [{ page: 1, x: 0, y: 0, width: 16, height: 16 }],
+          anchor: { x: 8, y: 16 },
+          footprint: { width: 1, height: 1 },
+        },
+        'stalls/drink/facing-1/view-0': {
+          category: 'stalls',
+          frames: [{ page: 2, x: 0, y: 0, width: 16, height: 16 }],
+          anchor: { x: 8, y: 16 },
+          footprint: { width: 1, height: 1 },
+        },
+        'stalls/multi/facing-1/view-0': {
+          category: 'stalls',
+          frames: [
+            { page: 1, x: 0, y: 0, width: 16, height: 16 },
+            { page: 3, x: 0, y: 0, width: 16, height: 16 },
+          ],
+          anchor: { x: 8, y: 16 },
+          footprint: { width: 1, height: 1 },
+        },
+      },
+    };
+    const image = vi.fn(
+      async (url: string) =>
+        ({
+          url,
+          width: 64,
+          height: 64,
+          close: vi.fn(),
+        }) as unknown as PageImage,
+    );
+    const store = new SpritePages('/sprites/', {
+      manifest: async () => multiPageManifest,
+      image,
+    });
+    store.start();
+    await settle();
+
+    expect(store.hasSprite('stalls/burger/facing-1/view-0')).toBe(true);
+    expect(store.hasSprite('stalls/missing')).toBe(false);
+    expect(store.peek('stalls/burger/facing-1/view-0')).toBeUndefined();
+    expect(image.mock.calls.map(([url]) => url)).toEqual(['/sprites/atlas/world-0.png']);
+
+    // Resolving burger stall requests ONLY page 1, NOT pages 2 or 3.
+    expect(store.resolve('stalls/burger/facing-1/view-0')).toBeUndefined();
+    expect(store.resolve('stalls/burger/facing-1/view-0')).toBeUndefined();
+    await settle();
+
+    expect(image.mock.calls.map(([url]) => url)).toEqual([
+      '/sprites/atlas/world-0.png',
+      '/sprites/atlas/stalls-0.png',
+    ]);
+    expect(store.resolve('stalls/burger/facing-1/view-0')).toBeDefined();
+    expect(store.peek('stalls/burger/facing-1/view-0')).toBeDefined();
+    expect(store.isLoaded('stalls')).toBe(false);
+    expect(store.pageImage(2)).toBeUndefined();
+    expect(store.pageImage(3)).toBeUndefined();
+
+    // Resolving a multi-frame sprite across pages 1 and 3 fetches only missing page 3.
+    expect(store.resolve('stalls/multi/facing-1/view-0')).toBeUndefined();
+    await settle();
+    expect(image.mock.calls.map(([url]) => url)).toEqual([
+      '/sprites/atlas/world-0.png',
+      '/sprites/atlas/stalls-0.png',
+      '/sprites/atlas/stalls-2.png',
+    ]);
+    expect(store.resolve('stalls/multi/facing-1/view-0')).toBeDefined();
+    expect(store.pageImage(2)).toBeUndefined();
+
+    // Explicit requestCategory loads only the still-missing page 2 and marks category loaded.
+    store.requestCategory('stalls');
+    await settle();
+    expect(image.mock.calls.map(([url]) => url)).toEqual([
+      '/sprites/atlas/world-0.png',
+      '/sprites/atlas/stalls-0.png',
+      '/sprites/atlas/stalls-2.png',
+      '/sprites/atlas/stalls-1.png',
+    ]);
+    expect(store.isLoaded('stalls')).toBe(true);
+  });
 });

@@ -1,4 +1,5 @@
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
+import { designThumbSpriteKey } from '../render/ride-thumb-keys';
 import { spritePages } from '../render/sprite-pages';
 import { button, element, fileChooser } from '../ui/dom';
 import { formatMoney } from '../ui/format';
@@ -7,7 +8,12 @@ import { isAnyWindowDragging } from '../ui/window-manager';
 import type { UiContext } from '../ui/ui-types';
 import type { Snapshot } from '../worker/snapshot';
 import { BUILTIN_DESIGNS, BUILTIN_RATINGS } from './builtin';
-import { designPreview, drawDesignPreview, hasCachedDesignPreview } from './design-preview';
+import {
+  designCacheKey,
+  designPreview,
+  drawDesignPreview,
+  hasCachedDesignPreview,
+} from './design-preview';
 import { DESIGN_EXTENSION, parseDesign, serializeDesign } from './format';
 import type { TrackDesign } from './format';
 import { designsRevision, loadDesigns, removeDesign, saveDesign } from './library';
@@ -36,7 +42,7 @@ interface DesignRowEntry {
 export function designsPane(
   pane: HTMLElement,
   ctx: UiContext,
-): { update(snapshot: Snapshot): void; dispose?(): void } {
+): { update(snapshot: Snapshot): void; onShow?(): void; dispose?(): void } {
   const status = element('p', 'ui-help');
   status.setAttribute('role', 'status');
   const builtIn = element('div', 'design-list');
@@ -156,7 +162,14 @@ export function designsPane(
       }
       const width = entry.cssWidth || entry.canvas.clientWidth;
       const height = entry.cssHeight || entry.canvas.clientHeight;
-      const cached = hasCachedDesignPreview(entry.design, previewRotation, width, height);
+      const cached = hasCachedDesignPreview(
+        entry.design,
+        previewRotation,
+        width,
+        height,
+        undefined,
+        spritePages,
+      );
       const wasPending = entry.canvas.dataset.preview?.startsWith('pending:') ?? false;
       if (!cached && !wasPending) {
         fresh.push(entry);
@@ -219,7 +232,10 @@ export function designsPane(
         )
           continue;
       }
-      if (cull && sRect) {
+      const hasPrebaked =
+        previewRotation === 0 &&
+        spritePages.peek(designThumbSpriteKey(designCacheKey(entry.design))) !== undefined;
+      if (!hasPrebaked && cull && sRect) {
         const rect = entry.canvas.getBoundingClientRect();
         if (
           rect.height === 0 ||
@@ -436,9 +452,13 @@ export function designsPane(
       ensureScrollListener();
       const active = pane.classList.contains('active');
       if (active && (!wasActive || rowsChanged)) {
-        queueVisiblePreviews();
+        queueVisiblePreviews(true);
       }
       wasActive = active;
+    },
+    onShow() {
+      pendingQueue.clear();
+      queueVisiblePreviews(true);
     },
     dispose() {
       unsubscribePages();

@@ -8,6 +8,7 @@ function validResponse(request, response) {
   if (!path.includes('/sprites/')) return true;
   const contentType = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
   if (path.endsWith('.png')) return contentType === 'image/png';
+  if (path.endsWith('.webp')) return contentType === 'image/webp';
   if (path.endsWith('/manifest.json')) return contentType === 'application/json';
   return true;
 }

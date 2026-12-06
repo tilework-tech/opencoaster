@@ -120,7 +120,7 @@ interface ProbeStats {
   bitmapPeak: number;
 }
 
-test('browsing all New Attraction tabs never uploads menu pages to WebGL2, never fetches depth pages, and evicts preview bitmaps', async ({
+test('browsing all New Attraction tabs uses pre-baked thumbnails with zero lazy atlas fetches, zero depth fetches, and zero menu GPU uploads', async ({
   browser,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -177,16 +177,16 @@ test('browsing all New Attraction tabs never uploads menu pages to WebGL2, never
     `WebGL2 texture count must stay bounded (baseline=${baseline.gpuTexPeak}, after=${afterMenus.gpuTexPeak})`,
   ).toBeLessThanOrEqual(baseline.gpuTexPeak + 2);
 
-  // 3. Preview color pages loaded during browsing must be evicted with bitmap.close().
+  // 3. Browsing all 7 New Attraction tabs serves from the eager ride-thumbs sheet with ZERO
+  // lazy gameplay atlas fetches and strictly bounded ImageBitmaps.
   expect(
     colorDuringMenus,
-    'browsing all 7 tabs should lazily load preview color pages',
-  ).toBeGreaterThan(0);
-  expect(afterMenus.bitmapClosed, 'LRU eviction must call ImageBitmap.close()').toBeGreaterThan(0);
+    'browsing all 7 New Attraction tabs must not fetch lazy gameplay atlas color pages',
+  ).toBe(0);
   expect(
     afterMenus.bitmapCurrent,
     `live ImageBitmap count must stay strictly bounded (baseline=${baseline.bitmapCurrent}, after=${afterMenus.bitmapCurrent})`,
-  ).toBeLessThanOrEqual(baseline.bitmapCurrent + 16);
+  ).toBeLessThanOrEqual(baseline.bitmapCurrent + 2);
 
   // 4. Visible thumbnails on Coasters tab actually render (not stuck on fallback icons).
   await win.getByRole('tab', { name: 'Roller Coasters' }).click();

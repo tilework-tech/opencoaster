@@ -61,9 +61,9 @@ export interface SpritePagesMemoryStats {
 }
 
 const RETRY_DELAY_MS = 2_000;
-const DEFAULT_MAX_CONCURRENT_LOADS = 4;
-/** Max resident preview-only (non-world-park) lazy color ImageBitmaps before category LRU eviction. */
-const DEFAULT_MAX_LAZY_COLOR_PAGES = 8;
+const DEFAULT_MAX_CONCURRENT_LOADS = 8;
+/** Max resident preview-only (non-world-park) lazy color ImageBitmaps before LRU eviction. */
+const DEFAULT_MAX_LAZY_COLOR_PAGES = 16;
 /** Max resident non-world lazy height ImageBitmaps before LRU eviction. */
 const DEFAULT_MAX_LAZY_HEIGHT_PAGES = 16;
 
@@ -106,6 +106,9 @@ export class SpritePages {
   private readonly loaded = new Set<string>();
   private readonly requested = new Set<string>();
   private readonly retryAfter = new Map<string, number>();
+  private readonly colorRequested = new Set<number>();
+  private readonly colorInFlight = new Map<number, Promise<void>>();
+  private readonly colorRetryAfter = new Map<number, number>();
   private readonly heightRequested = new Set<number>();
   private readonly heightRetryAfter = new Map<number, number>();
   private manifestRetryAfter = 0;
@@ -129,8 +132,8 @@ export class SpritePages {
   /** Pages and categories actively drawn by the live park viewport; never evicted by menus. */
   private readonly worldPages = new Set<number>();
   private readonly worldCategories = new Set<string>();
-  /** Categories loaded in the current frame wave; protected until listeners draw and cache them. */
-  private readonly pendingEvictProtect = new Set<string>();
+  /** Pages loaded in the current frame wave; protected until listeners draw and cache them. */
+  private readonly pendingEvictProtectPages = new Set<number>();
   private evictedPages = 0;
 
   constructor(
@@ -148,6 +151,12 @@ export class SpritePages {
     if (this.manifest) {
       for (const [category] of this.retryAfter) {
         if (!this.manifest.categories[category]?.lazy) this.requestCategory(category, 'high');
+      }
+      for (const [page] of this.colorRetryAfter) {
+        const info = this.manifest.pages[page];
+        if (info && !this.manifest.categories[info.category]?.lazy) {
+          this.requestPageColor(page, 'high');
+        }
       }
       return;
     }
@@ -168,6 +177,12 @@ export class SpritePages {
     this.manifest = manifest;
     this.started = true;
     this.loaded.clear();
+    this.requested.clear();
+    this.retryAfter.clear();
+    this.colorRequested.clear();
+    this.colorInFlight.clear();
+    this.colorRetryAfter.clear();
+    this.pendingEvictProtectPages.clear();
     this.images.clear();
     this.heights.clear();
     this.colorUse.clear();
@@ -221,15 +236,22 @@ export class SpritePages {
     return (
       (!this.manifest && this.started) ||
       this.requested.size > 0 ||
+      this.colorRequested.size > 0 ||
       this.heightRequested.size > 0 ||
       this.inFlightLoads > 0 ||
       this.loadQueue.length > 0
     );
   }
 
-  /** Number of lazy categories currently being fetched/decoded. */
+  /** Number of distinct categories currently having color pages fetched/decoded. */
   get inFlightCategoryCount(): number {
-    return this.requested.size;
+    if (this.colorRequested.size === 0) return this.requested.size;
+    const categories = new Set(this.requested);
+    for (const page of this.colorRequested) {
+      const category = this.manifest?.pages[page]?.category;
+      if (category) categories.add(category);
+    }
+    return categories.size;
   }
 
   /** Resets the active park's pinned world-page set when loading a new park/map. */
@@ -278,28 +300,60 @@ export class SpritePages {
   }
 
   /**
-   * The sprite entry when its category's color pages are loaded. Looking up a sprite of an
-   * unloaded category starts loading that category's color pages and returns undefined.
+   * Non-triggering lookup: returns the sprite entry only when all of its frame pages are already
+   * loaded in memory, without starting any network fetches.
+   */
+  peek(name: string): SpriteEntry | undefined {
+    const entry = this.manifest?.sprites[name];
+    if (!entry) return undefined;
+    for (const frame of entry.frames) {
+      if (!this.images.has(frame.page)) return undefined;
+    }
+    return entry;
+  }
+
+  /**
+   * Returns true if `name` is present in the loaded manifest (whether or not its page is loaded).
+   */
+  hasSprite(name: string): boolean {
+    return this.manifest?.sprites[name] !== undefined;
+  }
+
+  /**
+   * The sprite entry when all color pages referenced by `entry.frames` are loaded. Looking up a
+   * sprite with unloaded frame pages starts loading ONLY those missing page(s) (deduplicated per
+   * page) without waiting for unrelated pages in the same category, and returns undefined.
    */
   resolve(name: string, priority: 'high' | 'normal' = 'normal'): SpriteEntry | undefined {
     if (!this.manifest) this.start();
     const entry = this.manifest?.sprites[name];
     if (!entry) return undefined;
-    if (this.loaded.has(entry.category)) {
-      const stamp = ++this.useClock;
-      this.categoryUse.set(entry.category, stamp);
-      for (const frame of entry.frames) {
-        if (this.images.has(frame.page)) this.colorUse.set(frame.page, stamp);
+    let allPresent = true;
+    for (const frame of entry.frames) {
+      if (!this.images.has(frame.page)) {
+        allPresent = false;
+        this.requestPageColor(frame.page, priority);
       }
-      return entry;
     }
-    if (priority === 'high') this.requestCategory(entry.category, 'high');
-    else this.requestCategory(entry.category);
-    return undefined;
+    if (!allPresent) return undefined;
+    const stamp = ++this.useClock;
+    this.categoryUse.set(entry.category, stamp);
+    for (const frame of entry.frames) {
+      this.colorUse.set(frame.page, stamp);
+    }
+    return entry;
   }
 
   /**
-   * Starts loading a category's color pages if they are not loaded or in flight.
+   * Starts loading a single color page on demand (deduplicated per page).
+   * Height (`.depth.png`) pages are NEVER fetched here.
+   */
+  requestPageColor(page: number, priority: 'high' | 'normal' = 'normal'): void {
+    void this.ensurePageColor(page, priority).catch(() => {});
+  }
+
+  /**
+   * Starts loading all color pages of a category if they are not loaded or in flight.
    * Height (`.depth.png`) pages are NOT fetched here — call `requestPageHeights(page)` when a
    * world renderer actually needs depth occlusion for a page.
    */
@@ -313,9 +367,17 @@ export class SpritePages {
     )
       return;
     this.requested.add(category);
-    const rank = priority === 'high' || !info.lazy ? 0 : 1;
-    void this.loadCategoryColor(category, info.pages, rank)
-      .catch(() => this.retryAfter.set(category, Date.now() + RETRY_DELAY_MS))
+    const effectivePriority: 'high' | 'normal' =
+      priority === 'high' || !info.lazy ? 'high' : 'normal';
+    void Promise.allSettled(info.pages.map((page) => this.ensurePageColor(page, effectivePriority)))
+      .then((results) => {
+        if (results.some((result) => result.status === 'rejected')) {
+          this.retryAfter.set(category, Date.now() + RETRY_DELAY_MS);
+        } else if (info.pages.every((page) => this.images.has(page))) {
+          this.retryAfter.delete(category);
+          this.loaded.add(category);
+        }
+      })
       .finally(() => this.requested.delete(category));
   }
 
@@ -367,58 +429,48 @@ export class SpritePages {
   }
 
   /**
-   * Evicts whole least-recently-used preview-only (non-world-pinned) lazy categories via
-   * `bitmap.close()` so browsing all 70+ rides stays strictly bounded in memory without ever
-   * breaking a partial category or thrashing active park pages.
+   * Evicts least-recently-used preview-only (non-world-pinned) lazy color pages via
+   * `bitmap.close()` so memory stays strictly bounded without thrashing active park pages.
    */
-  evictPreviewPages(protectCategories?: ReadonlySet<string>): void {
+  evictPreviewPages(protectPages?: ReadonlySet<number>): void {
     const manifest = this.manifest;
     if (!manifest) return;
-    let previewColorCount = 0;
-    const categoryPages = new Map<string, number[]>();
+    const candidates: Array<{ page: number; category: string; lastUse: number }> = [];
     for (const page of this.images.keys()) {
       if (!this.isLazyPage(page) || this.isWorldPinned(page)) continue;
       const category = manifest.pages[page]!.category;
-      previewColorCount++;
-      let list = categoryPages.get(category);
-      if (!list) {
-        list = [];
-        categoryPages.set(category, list);
-      }
-      list.push(page);
-    }
-    if (previewColorCount <= this.maxLazyColorPages) return;
-    const candidates = [...categoryPages.entries()]
-      .filter(
-        ([category]) =>
-          !this.requested.has(category) &&
-          !this.worldCategories.has(category) &&
-          !protectCategories?.has(category),
-      )
-      .map(([category, pages]) => ({
+      candidates.push({
+        page,
         category,
-        pages,
-        lastUse: this.categoryUse.get(category) ?? 0,
-      }))
-      .sort((a, b) => a.lastUse - b.lastUse);
-
-    for (const { category, pages } of candidates) {
-      if (previewColorCount <= this.maxLazyColorPages) break;
-      for (const page of pages) {
-        const bitmap = this.images.get(page);
-        if (bitmap) {
-          bitmap.close();
-          this.images.delete(page);
-          this.colorUse.delete(page);
-          this.evictedPages++;
-          previewColorCount--;
-        }
-        const heightBitmap = this.heights.get(page);
-        if (heightBitmap) {
-          heightBitmap.close();
-          this.heights.delete(page);
-          this.heightUse.delete(page);
-        }
+        lastUse: this.colorUse.get(page) ?? this.categoryUse.get(category) ?? 0,
+      });
+    }
+    if (candidates.length <= this.maxLazyColorPages) return;
+    candidates.sort((a, b) => a.lastUse - b.lastUse);
+    let excess = candidates.length - this.maxLazyColorPages;
+    for (const { page, category } of candidates) {
+      if (excess <= 0) break;
+      if (
+        this.colorRequested.has(page) ||
+        this.requested.has(category) ||
+        this.worldCategories.has(category) ||
+        protectPages?.has(page)
+      ) {
+        continue;
+      }
+      const bitmap = this.images.get(page);
+      if (bitmap) {
+        bitmap.close();
+        this.images.delete(page);
+        this.colorUse.delete(page);
+        this.evictedPages++;
+        excess--;
+      }
+      const heightBitmap = this.heights.get(page);
+      if (heightBitmap) {
+        heightBitmap.close();
+        this.heights.delete(page);
+        this.heightUse.delete(page);
       }
       this.loaded.delete(category);
     }
@@ -483,9 +535,9 @@ export class SpritePages {
     const flush = () => {
       this.notifyScheduled = false;
       for (const listener of this.listeners) listener();
-      // Evict old preview-only categories AFTER listeners have drawn & cached their thumbnails.
-      const protect = new Set(this.pendingEvictProtect);
-      this.pendingEvictProtect.clear();
+      // Evict old preview-only pages AFTER listeners have drawn & cached their thumbnails.
+      const protect = new Set(this.pendingEvictProtectPages);
+      this.pendingEvictProtectPages.clear();
       this.evictPreviewPages(protect);
     };
     if (typeof requestAnimationFrame === 'function') {
@@ -509,50 +561,56 @@ export class SpritePages {
     }
   }
 
-  private async loadCategoryColor(
-    category: string,
-    pages: readonly number[],
-    priority: number,
-  ): Promise<void> {
-    const manifest = this.manifest!;
-    const reload = this.retryAfter.has(category);
-    const missing = pages.filter((page) => !this.images.has(page));
-    const downloads = missing.map((page) => {
-      const info = manifest.pages[page]!;
-      return this.enqueueImageLoad(priority, async () => {
-        const image = await this.source.image(`${this.baseUrl}${info.file}`, reload);
-        if (image.width !== info.width || image.height !== info.height) {
-          image.close();
-          throw new Error(`Sprite page dimensions do not match the manifest: ${info.file}`);
-        }
-        return { page, image };
-      });
-    });
-    const results = await Promise.allSettled(downloads);
-    const loadedEntries = results.flatMap((result) =>
-      result.status === 'fulfilled' ? [result.value] : [],
-    );
-    if (loadedEntries.length !== downloads.length) {
-      for (const { image } of loadedEntries) image.close();
-      throw new Error(`Could not load sprite category: ${category}`);
+  private ensurePageColor(page: number, priority: 'high' | 'normal'): Promise<void> {
+    const manifest = this.manifest;
+    const info = manifest?.pages[page];
+    if (!manifest || !info || this.images.has(page)) return Promise.resolve();
+    const existing = this.colorInFlight.get(page);
+    if (existing) return existing;
+    if (Date.now() < (this.colorRetryAfter.get(page) ?? 0)) {
+      return Promise.reject(new Error(`Sprite page backing off: ${info.file}`));
     }
-    const stamp = ++this.useClock;
-    for (const { page, image } of loadedEntries) {
+    const category = info.category;
+    const lazy = manifest.categories[category]?.lazy ?? false;
+    const rank = priority === 'high' || !lazy ? 0 : 1;
+    const reload = this.colorRetryAfter.has(page) || this.retryAfter.has(category);
+    this.colorRequested.add(page);
+    const promise = this.enqueueImageLoad(rank, async () => {
+      const image = await this.source.image(`${this.baseUrl}${info.file}`, reload);
+      if (image.width !== info.width || image.height !== info.height) {
+        image.close();
+        throw new Error(`Sprite page dimensions do not match the manifest: ${info.file}`);
+      }
+      const stamp = ++this.useClock;
       this.images.set(page, image);
       this.colorUse.set(page, stamp);
-    }
-    this.categoryUse.set(category, stamp);
-    this.retryAfter.delete(category);
-    this.loaded.add(category);
-    if (manifest.categories[category]?.lazy) {
-      if (this.listeners.size === 0) {
-        this.evictPreviewPages(new Set([category]));
-      } else {
-        this.pendingEvictProtect.add(category);
+      this.categoryUse.set(category, stamp);
+      this.colorRetryAfter.delete(page);
+      const catInfo = manifest.categories[category];
+      if (catInfo && catInfo.pages.every((p) => this.images.has(p))) {
+        this.loaded.add(category);
+        this.retryAfter.delete(category);
       }
-    }
-    this.version++;
-    this.scheduleNotify();
+      if (lazy) {
+        if (this.listeners.size === 0) {
+          this.evictPreviewPages(new Set([page]));
+        } else {
+          this.pendingEvictProtectPages.add(page);
+        }
+      }
+      this.version++;
+      this.scheduleNotify();
+    })
+      .catch((error) => {
+        this.colorRetryAfter.set(page, Date.now() + RETRY_DELAY_MS);
+        throw error;
+      })
+      .finally(() => {
+        this.colorRequested.delete(page);
+        this.colorInFlight.delete(page);
+      });
+    this.colorInFlight.set(page, promise);
+    return promise;
   }
 }
 
