@@ -12,9 +12,17 @@ export interface PointerInputActions {
   tool(): PointerTool;
   pan(dx: number, dy: number): void;
   zoomStart(x: number, y: number): void;
-  zoom(scale: number, x: number, y: number): void;
+  /**
+   * Two-finger pinch zoom update.
+   * `scale` is the cumulative distance ratio since pinch start (`currDist / startDist`);
+   * `scaleDelta` is the incremental frame ratio (`currDist / prevDist`) for smooth clamping.
+   */
+  zoom(scale: number, x: number, y: number, scaleDelta?: number): void;
   zoomEnd(): void;
-  rotate(direction: -1 | 1): void;
+  /** Rotates 90° CW (+1) or CCW (-1), optionally anchored at the pinch midpoint `(x, y)`. */
+  rotate(direction: -1 | 1, x?: number, y?: number): void;
+  /** Called when entering a multi-touch gesture so tools can clear hover/press previews. */
+  multiTouchStart?(): void;
   tap(x: number, y: number, shiftKey: boolean): void;
   hold(x: number, y: number): void;
   /** Starts moving a person; true means the gesture should follow the pointer instead of panning. */
@@ -38,6 +46,7 @@ export interface PointerInputActions {
   landDragStart?(x: number, y: number): void;
   landDragMove?(x: number, y: number): void;
   landDragEnd?(): void;
+  landDragCancel?(): void;
 }
 
 interface ActivePointer {
@@ -56,19 +65,39 @@ interface ActivePointer {
 
 const DRAG_THRESHOLD = 4;
 const HOLD_DELAY_MS = 900;
-const ROTATE_THRESHOLD_RADIANS = Math.PI / 4;
+/** Cumulative two-finger twist required to trigger the first 90° camera turn (~37°). */
+export const ROTATE_THRESHOLD_RADIANS = 0.65;
+/** Additional same-direction twist required for a subsequent 90° step in one gesture (~60°). */
+export const ROTATE_REPEAT_THRESHOLD_RADIANS = 1.05;
+/** Opposite-direction twist required to reverse rotation after a step (hysteresis ~49°). */
+export const ROTATE_REVERSE_THRESHOLD_RADIANS = 0.85;
+/** Minimum finger separation (CSS px) used for stable distance ratios and twist angles. */
+const MIN_PINCH_DISTANCE = 8;
 
 export class PointerInput {
   private readonly pointers = new Map<number, ActivePointer>();
   private pinchStartDistance = 0;
+  private pinchPrevDistance = 0;
   private pinchLastAngle = 0;
   private rotationRemainder = 0;
   private rotating = false;
+  private lastRotateDirection: -1 | 0 | 1 = 0;
+  private multiTouchActive = false;
   private landDragging = false;
-  /** Two-finger midpoint, tracked so the land tool (whose one-finger drag edits terrain) can pan. */
+  /** Two-finger midpoint tracked across moves so simultaneous two-finger pan works in all tools. */
   private lastMidpoint: [number, number] | null = null;
 
   constructor(private readonly actions: PointerInputActions) {}
+
+  /** True from the moment a second pointer lands until ALL active pointers have lifted. */
+  isMultiTouch(): boolean {
+    return this.multiTouchActive;
+  }
+
+  /** True if `pointerId` is currently tracked as an active pointer. */
+  hasPointer(pointerId: number): boolean {
+    return this.pointers.has(pointerId);
+  }
 
   pointerDown(sample: PointerSample): void {
     if (this.pointers.has(sample.pointerId)) return;
@@ -76,7 +105,7 @@ export class PointerInput {
       sample,
       startX: sample.x,
       startY: sample.y,
-      moved: false,
+      moved: this.multiTouchActive,
       held: false,
       pathDrag: false,
       wallDrag: false,
@@ -85,36 +114,36 @@ export class PointerInput {
       timer: null,
     };
     this.pointers.set(sample.pointerId, active);
-    if (this.pointers.size === 1) this.actions.press?.(sample.x, sample.y);
 
-    if (this.pointers.size === 1 && sample.pointerType === 'touch') {
-      active.timer = setTimeout(() => {
-        if (!active.moved && this.pointers.get(sample.pointerId) === active) {
-          active.personDrag =
-            this.actions.tool() === 'select' &&
-            (this.actions.personDragStart?.(active.sample.x, active.sample.y) ?? false);
-          active.held = true;
-          if (!active.personDrag) this.actions.hold(active.sample.x, active.sample.y);
-        }
-      }, HOLD_DELAY_MS);
-    } else if (this.pointers.size === 2) {
-      this.cancelHolds();
-      this.endLandDrag();
-      const [first, second] = this.twoPointers();
-      if (first.wallDrag) {
-        this.actions.wallDragCancel?.();
-        first.wallDrag = false;
+    if (this.pointers.size === 1 && !this.multiTouchActive) {
+      this.actions.press?.(sample.x, sample.y);
+      if (sample.pointerType === 'touch') {
+        active.timer = setTimeout(() => {
+          if (
+            !this.multiTouchActive &&
+            !active.moved &&
+            this.pointers.get(sample.pointerId) === active
+          ) {
+            active.personDrag =
+              this.actions.tool() === 'select' &&
+              (this.actions.personDragStart?.(active.sample.x, active.sample.y) ?? false);
+            active.held = true;
+            if (!active.personDrag) this.actions.hold(active.sample.x, active.sample.y);
+          }
+        }, HOLD_DELAY_MS);
       }
-      first.moved = second.moved = true;
-      this.lastMidpoint = this.midpoint(first.sample, second.sample);
-      const distance = this.distance(first.sample, second.sample);
-      this.pinchStartDistance = Math.max(distance, 1);
-      this.pinchLastAngle = this.angle(first.sample, second.sample);
-      this.rotationRemainder = 0;
-      this.rotating = false;
-      this.actions.zoomStart(...this.midpoint(first.sample, second.sample));
+      return;
+    }
+
+    if (this.pointers.size === 2) {
+      const enteringMultiTouch = !this.multiTouchActive;
+      this.multiTouchActive = true;
+      this.cancelActiveDrags();
+      if (enteringMultiTouch) this.actions.multiTouchStart?.();
+      this.initPinchAnchor(true);
     } else if (this.pointers.size > 2) {
-      this.cancelHolds();
+      this.multiTouchActive = true;
+      this.cancelActiveDrags();
     }
   }
 
@@ -126,30 +155,63 @@ export class PointerInput {
 
     if (this.pointers.size >= 2) {
       const [first, second] = this.twoPointers();
-      for (const pointer of [first, second]) pointer.moved = true;
+      first.moved = true;
+      second.moved = true;
       this.cancelHolds();
-      const distance = Math.max(this.distance(first.sample, second.sample), 1);
-      const [centerX, centerY] = this.midpoint(first.sample, second.sample);
-      if (this.actions.tool() === 'land' && this.lastMidpoint)
-        this.actions.pan(centerX - this.lastMidpoint[0], centerY - this.lastMidpoint[1]);
-      this.lastMidpoint = [centerX, centerY];
-      this.actions.zoom(distance / this.pinchStartDistance, centerX, centerY);
 
-      const angle = this.angle(first.sample, second.sample);
-      this.rotationRemainder += this.normalizeAngle(angle - this.pinchLastAngle);
-      if (this.rotationRemainder >= ROTATE_THRESHOLD_RADIANS) {
-        this.actions.rotate(1);
-        this.rotationRemainder = 0;
-        this.rotating = true;
+      const rawDistance = this.distance(first.sample, second.sample);
+      const safeDistance = Math.max(rawDistance, MIN_PINCH_DISTANCE);
+      const [centerX, centerY] = this.midpoint(first.sample, second.sample);
+
+      if (this.lastMidpoint) {
+        const panDx = centerX - this.lastMidpoint[0];
+        const panDy = centerY - this.lastMidpoint[1];
+        if (panDx !== 0 || panDy !== 0) this.actions.pan(panDx, panDy);
       }
-      if (this.rotationRemainder <= -ROTATE_THRESHOLD_RADIANS) {
-        this.actions.rotate(-1);
-        this.rotationRemainder = 0;
-        this.rotating = true;
+      this.lastMidpoint = [centerX, centerY];
+
+      if (this.pinchStartDistance > 0 && this.pinchPrevDistance > 0) {
+        const scale = safeDistance / this.pinchStartDistance;
+        const scaleDelta = safeDistance / this.pinchPrevDistance;
+        this.pinchPrevDistance = safeDistance;
+        this.actions.zoom(scale, centerX, centerY, scaleDelta);
       }
-      this.pinchLastAngle = angle;
+
+      if (rawDistance >= MIN_PINCH_DISTANCE) {
+        const angle = this.angle(first.sample, second.sample);
+        this.rotationRemainder += this.normalizeAngle(angle - this.pinchLastAngle);
+        this.pinchLastAngle = angle;
+
+        const cwThreshold =
+          this.lastRotateDirection === 1
+            ? ROTATE_REPEAT_THRESHOLD_RADIANS
+            : this.lastRotateDirection === -1
+              ? ROTATE_REVERSE_THRESHOLD_RADIANS
+              : ROTATE_THRESHOLD_RADIANS;
+        const ccwThreshold =
+          this.lastRotateDirection === -1
+            ? ROTATE_REPEAT_THRESHOLD_RADIANS
+            : this.lastRotateDirection === 1
+              ? ROTATE_REVERSE_THRESHOLD_RADIANS
+              : ROTATE_THRESHOLD_RADIANS;
+
+        if (this.rotationRemainder >= cwThreshold) {
+          this.actions.rotate(1, centerX, centerY);
+          this.rotationRemainder = 0;
+          this.rotating = true;
+          this.lastRotateDirection = 1;
+        } else if (this.rotationRemainder <= -ccwThreshold) {
+          this.actions.rotate(-1, centerX, centerY);
+          this.rotationRemainder = 0;
+          this.rotating = true;
+          this.lastRotateDirection = -1;
+        }
+      }
       return;
     }
+
+    // Keep single-finger tool/pan suppressed until ALL pointers lift after a multi-touch gesture.
+    if (this.multiTouchActive) return;
 
     const dx = sample.x - active.startX;
     const dy = sample.y - active.startY;
@@ -204,24 +266,29 @@ export class PointerInput {
     active.sample = sample;
     this.cancelHold(active);
     this.pointers.delete(sample.pointerId);
+
+    if (this.multiTouchActive) {
+      if (this.pointers.size >= 2) {
+        this.initPinchAnchor(false);
+        return;
+      }
+      if (this.pointers.size === 1) {
+        const [remaining] = this.pointers.values();
+        remaining.moved = true;
+        this.endPinch();
+        return;
+      }
+      this.endPinch();
+      this.multiTouchActive = false;
+      this.rotating = false;
+      this.lastRotateDirection = 0;
+      return;
+    }
+
     if (active.pathDrag) this.actions.pathDragEnd();
     if (active.wallDrag) this.actions.wallDragEnd?.();
     if (active.personDrag) this.actions.personDragEnd?.(sample.x, sample.y);
     this.endLandDrag();
-
-    if (this.pointers.size === 1) {
-      const [remaining] = this.pointers.values();
-      remaining.moved = true;
-      if (this.rotating) this.rotating = false;
-      this.actions.zoomEnd();
-      this.pinchStartDistance = 0;
-      return;
-    }
-
-    if (this.pointers.size === 0 && this.pinchStartDistance > 0) {
-      this.actions.zoomEnd();
-      this.pinchStartDistance = 0;
-    }
 
     if (!active.moved && !active.held && !this.rotating)
       this.actions.tap(sample.x, sample.y, sample.shiftKey);
@@ -230,15 +297,73 @@ export class PointerInput {
 
   pointerCancel(pointerId: number): void {
     const active = this.pointers.get(pointerId);
-    if (active) this.cancelHold(active);
-    if (active?.pathDrag) this.actions.pathDragCancel();
-    if (active?.wallDrag) this.actions.wallDragCancel?.();
-    if (active?.personDrag) this.actions.personDragCancel?.();
-    this.endLandDrag();
-    this.pointers.clear();
+    if (!active) return;
+    this.cancelHold(active);
+    if (active.pathDrag) this.actions.pathDragCancel();
+    if (active.wallDrag) this.actions.wallDragCancel?.();
+    if (active.personDrag) this.actions.personDragCancel?.();
+    this.cancelLandDrag();
+    this.pointers.delete(pointerId);
+
+    if (this.pointers.size >= 2) {
+      this.initPinchAnchor(false);
+      return;
+    }
+    if (this.pointers.size === 1) {
+      const [remaining] = this.pointers.values();
+      remaining.moved = true;
+      this.endPinch();
+      return;
+    }
+    this.endPinch();
+    this.multiTouchActive = false;
+    this.rotating = false;
+    this.lastRotateDirection = 0;
+  }
+
+  private initPinchAnchor(notifyStart: boolean): void {
+    const [first, second] = this.twoPointers();
+    first.moved = true;
+    second.moved = true;
+    const mid = this.midpoint(first.sample, second.sample);
+    this.lastMidpoint = mid;
+    const distance = Math.max(this.distance(first.sample, second.sample), MIN_PINCH_DISTANCE);
+    this.pinchStartDistance = distance;
+    this.pinchPrevDistance = distance;
+    this.pinchLastAngle = this.angle(first.sample, second.sample);
+    this.rotationRemainder = 0;
+    this.rotating = false;
+    this.lastRotateDirection = 0;
+    if (notifyStart) this.actions.zoomStart(mid[0], mid[1]);
+  }
+
+  private endPinch(): void {
     if (this.pinchStartDistance > 0) this.actions.zoomEnd();
     this.pinchStartDistance = 0;
-    this.rotating = false;
+    this.pinchPrevDistance = 0;
+    this.rotationRemainder = 0;
+    this.lastMidpoint = null;
+  }
+
+  private cancelActiveDrags(): void {
+    this.cancelHolds();
+    this.cancelLandDrag();
+    for (const pointer of this.pointers.values()) {
+      pointer.moved = true;
+      if (pointer.pathDrag) {
+        this.actions.pathDragCancel();
+        pointer.pathDrag = false;
+      }
+      if (pointer.wallDrag) {
+        this.actions.wallDragCancel?.();
+        pointer.wallDrag = false;
+      }
+      if (pointer.personDrag) {
+        this.actions.personDragCancel?.();
+        pointer.personDrag = false;
+      }
+      pointer.paintDrag = false;
+    }
   }
 
   private landDragTool(): boolean {
@@ -250,6 +375,12 @@ export class PointerInput {
     if (!this.landDragging) return;
     this.landDragging = false;
     this.actions.landDragEnd?.();
+  }
+
+  private cancelLandDrag(): void {
+    if (!this.landDragging) return;
+    this.landDragging = false;
+    (this.actions.landDragCancel ?? this.actions.landDragEnd)?.();
   }
 
   private twoPointers(): [ActivePointer, ActivePointer] {

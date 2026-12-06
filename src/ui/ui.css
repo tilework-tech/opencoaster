@@ -14,6 +14,14 @@
   --ink: #1e1811;
 }
 
+/* Main game canvas owns multi-touch pinch/rotate/pan; sheets and lists keep natural scroll. */
+canvas#game {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .ui-icon {
   flex: none;
   image-rendering: pixelated;
