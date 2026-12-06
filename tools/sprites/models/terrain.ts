@@ -32,43 +32,72 @@ function terrainSample(key: TerrainMaterialKey, x: number, y: number): TerrainDe
 
   switch (key) {
     case 'grass': {
-      // Classic sunlit botanical meadow turf: crisp fine-grained grass blades, subtle clover & earth stipple (no stripes, no neon).
+      // Classic 1px speckled botanical meadow turf matching OpenRCT2 micro-grain (|dx| p50 ~13.5, p75 ~26.5):
+      // crisp sunlit blade tips, deep cool-forest root shadows, organic clover & subtle soil flecks (zero stripes).
       const bladeField = periodicNoise(u + Math.sin(v * Math.PI * 2) * 0.015, v, 32, 19);
-      const crispTuft = hash2(x, y, 61);
-      const sunlitTip = bladeField > 0.68 || crispTuft > 0.87 ? 1 : 0;
-      const deepRoot = bladeField < 0.28 || crispTuft < 0.14 ? 1 : 0;
-      const earthFleck = clumps < -0.16 && grit < -0.2 ? 1 : 0;
-      const clover = clumps > 0.14 && hash2(x >> 1, y >> 1, 7) > 0.66 ? 1 : 0;
-      const base = patches * 11 + clumps * 10 + fine * 9 + grit * 12 + dither * 0.9;
-      const dr = base * 0.96 + sunlitTip * 11 + clover * 5 + earthFleck * 12 - deepRoot * 10;
-      const dg = base * 1.02 + sunlitTip * 12 + clover * 7 - earthFleck * 4 - deepRoot * 9;
-      const db = base * 0.64 + sunlitTip * 2 + clover * 2 - earthFleck * 6 + deepRoot * 2;
+      const tuftA = hash2(x, y, 61);
+      const tuftB = hash2(x, y, 97);
+      const sunlitTip = tuftA > 0.75 || (bladeField > 0.66 && tuftB > 0.5) ? 1 : 0;
+      const brightBlade = tuftA > 0.89 ? 1 : 0;
+      const deepRoot = tuftA < 0.29 || (bladeField < 0.34 && tuftB < 0.52) ? 1 : 0;
+      const darkPocket = tuftA < 0.15 ? 1 : 0;
+      const earthFleck = clumps < -0.18 && tuftB < 0.11 ? 1 : 0;
+      const clover = clumps > 0.1 && hash2(x, y, 7) > 0.82 ? 1 : 0;
+      const base = patches * 15 + clumps * 13 + fine * 9 + grit * 18 + dither * 1.1;
+      const dr =
+        base * 0.69 +
+        sunlitTip * 12 +
+        brightBlade * 12 +
+        clover * 5 +
+        earthFleck * 9 -
+        deepRoot * 15 -
+        darkPocket * 13;
+      const dg =
+        base * 1.04 +
+        sunlitTip * 18 +
+        brightBlade * 16 +
+        clover * 8 -
+        earthFleck * 4 -
+        deepRoot * 22 -
+        darkPocket * 19;
+      const db =
+        base * 0.62 +
+        sunlitTip * 11 +
+        brightBlade * 8 +
+        clover * 5 -
+        earthFleck * 4 -
+        deepRoot * 12 -
+        darkPocket * 10;
       return [dr, dg, db];
     }
     case 'meadow': {
-      // Sunlit spring pasture with crisp organic grass grain & delicate understated wildflower flecks.
+      // Sunlit spring pasture with crisp 1px organic grass grain & delicate understated wildflower flecks.
       const blade = periodicNoise(u, v, 28, 31);
-      const crispTuft = hash2(x, y, 79);
-      const tip = blade > 0.66 || crispTuft > 0.88 ? 1 : 0;
-      const root = blade < 0.27 || crispTuft < 0.13 ? 1 : 0;
-      const blossom = hash2(x >> 1, y >> 1, 91) > 0.976 ? 1 : 0;
-      const base = patches * 12 + clumps * 11 + fine * 9 + grit * 11 + dither * 0.85;
+      const tuftA = hash2(x, y, 79);
+      const tuftB = hash2(x, y, 103);
+      const tip = tuftA > 0.76 || (blade > 0.66 && tuftB > 0.5) ? 1 : 0;
+      const bright = tuftA > 0.9 ? 1 : 0;
+      const root = tuftA < 0.28 || (blade < 0.33 && tuftB < 0.5) ? 1 : 0;
+      const darkPocket = tuftA < 0.14 ? 1 : 0;
+      const blossom = hash2(x, y, 91) > 0.986 ? 1 : 0;
+      const base = patches * 14 + clumps * 12 + fine * 8 + grit * 20 + dither * 1.1;
       return [
-        base * 1.0 + tip * 11 - root * 9 + blossom * 36,
-        base * 1.04 + tip * 12 - root * 8 + blossom * 32,
-        base * 0.62 + tip * 2 + root * 1 + blossom * 10,
+        base * 0.69 + tip * 12 + bright * 11 - root * 14 - darkPocket * 12 + blossom * 26,
+        base * 1.04 + tip * 18 + bright * 15 - root * 21 - darkPocket * 17 + blossom * 24,
+        base * 0.62 + tip * 11 + bright * 8 - root * 11 - darkPocket * 9 + blossom * 12,
       ];
     }
     case 'savanna-grass': {
-      // Warm grounded golden-ochre savanna tufts with sun-dried tips and terracotta earth flecks.
+      // Warm grounded golden-ochre savanna tufts with crisp 1px sun-dried tips and terracotta earth flecks.
       const stalk = periodicNoise(u, v + Math.sin(u * Math.PI * 2) * 0.02, 24, 23);
-      const goldenTip = stalk > 0.7 ? 1 : 0;
-      const soil = clumps < -0.18 && grit < -0.16 ? 1 : 0;
-      const base = patches * 12 + clumps * 10 + fine * 8 + grit * 8 + dither * 0.75;
+      const tuft = hash2(x, y, 83);
+      const goldenTip = stalk > 0.68 || tuft > 0.82 ? 1 : 0;
+      const soil = (clumps < -0.16 && grit < -0.14) || tuft < 0.18 ? 1 : 0;
+      const base = patches * 12 + clumps * 10 + fine * 8 + grit * 20 + dither * 1.1;
       return [
-        base * 1.08 + goldenTip * 12 + soil * 5,
-        base * 0.96 + goldenTip * 9 - soil * 9,
-        base * 0.58 + goldenTip * 3 - soil * 8,
+        base * 1.04 + goldenTip * 14 - soil * 8,
+        base * 0.94 + goldenTip * 12 - soil * 14,
+        base * 0.56 + goldenTip * 5 - soil * 10,
       ];
     }
     case 'sand':

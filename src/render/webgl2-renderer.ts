@@ -681,12 +681,12 @@ void main() {
       outColor = vec4(menColor, 0.64);
     } else {
       float depthFrac = clamp((vTileUv.y - waterTopUv) / max(0.05, 1.0 - waterTopUv), 0.0, 1.0);
-      vec3 clearCol = mix(vec3(0.14, 0.59, 0.82), vec3(0.06, 0.38, 0.66), depthFrac);
-      vec3 murkyCol = mix(vec3(0.18, 0.45, 0.30), vec3(0.10, 0.28, 0.19), depthFrac);
+      vec3 clearCol = mix(vec3(0.14, 0.37, 0.46), vec3(0.09, 0.29, 0.38), depthFrac);
+      vec3 murkyCol = mix(vec3(0.16, 0.35, 0.25), vec3(0.10, 0.24, 0.17), depthFrac);
       vec3 col = mix(murkyCol, clearCol, clarity);
       float caustic = (0.5 + 0.5 * sin(vTileUv.x * 16.0 + vTileUv.y * 8.0)) * (1.0 - depthFrac * 0.65) * clarity;
-      col = mix(col, vec3(0.62, 0.92, 0.99), caustic * 0.18 + sheen * 0.16);
-      float alpha = mix(0.72, 0.37, clarity) + depthFrac * 0.08 + sheen * 0.08;
+      col = mix(col, vec3(0.54, 0.78, 0.85), caustic * 0.16 + sheen * 0.15);
+      float alpha = mix(0.72, 0.38, clarity) + depthFrac * 0.08 + sheen * 0.08;
       outColor = vec4(col, clamp(alpha, 0.26, 0.85));
     }
   }
@@ -696,17 +696,17 @@ void main() {
   }
   if (vMeshMode > 2.5 && vMeshMode < 3.5) {
     if (vTerrainShade >= 3.5) {
-      // Submerged Aquarium tank seabed underwater tropical turquoise light + silky caustic shimmer
+      // Submerged Aquarium tank seabed clear deep tropical teal light (sat ~0.40, lum ~96 over sand) + crisp caustic shimmer
       float clarity = clamp(vTerrainShade - 4.0, 0.0, 1.0);
       float phase = vGridlines * 0.785398;
       float c1 = sin((vTileUv.x + vTileUv.y) * 12.56637 - phase + sin((vTileUv.x - vTileUv.y) * 6.28318) * 0.75);
       float c2 = cos((vTileUv.x - vTileUv.y) * 12.56637 + phase * 0.7 + cos((vTileUv.x + vTileUv.y) * 6.28318) * 0.65);
       float caustic = pow(max(0.0, 0.5 + 0.5 * (c1 * c2)), 2.0) * clarity;
-      vec3 clearBed = vec3(0.09, 0.58, 0.81);
-      vec3 murkyBed = vec3(0.17, 0.39, 0.25);
+      vec3 clearBed = vec3(0.11, 0.35, 0.43);
+      vec3 murkyBed = vec3(0.16, 0.34, 0.23);
       vec3 bedCol = mix(murkyBed, clearBed, clarity);
-      bedCol = mix(bedCol, vec3(0.62, 0.94, 1.0), caustic * 0.44);
-      outColor = vec4(bedCol, mix(0.72, 0.64, clarity));
+      bedCol = mix(bedCol, vec3(0.52, 0.76, 0.84), caustic * 0.28);
+      outColor = vec4(bedCol, mix(0.74, 0.73, clarity));
     } else {
       float depth = vWaterDepth;
       float waveEdge = sin((vTileUv.x + vTileUv.y) * 12.56637) * 0.8;
@@ -725,32 +725,32 @@ void main() {
       float shallow = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth)}, ${glslFloat(WATER_BANK.shallowDepth)}, depth);
       float deep = smoothstep(${glslFloat(WATER_BANK.shallowDepth)}, ${glslFloat(WATER_BANK.deepDepth)}, depth);
       if (vTerrainShade >= 1.5) {
-        // Luminous clear tropical turquoise-blue Aquarium top water surface with gentle caustic glints
+        // Clear deep tropical teal Aquarium top water surface (sat 0.38..0.43) so underwater marine animals read crisply
         float clarity = clamp(vTerrainShade - 2.0, 0.0, 1.0);
         float cRipple = 0.5 + 0.5 * sin((vTileUv.x + vTileUv.y) * 18.84955 + sin((vTileUv.x - vTileUv.y) * 6.28318));
-        vec3 clearSurf = mix(vec3(0.13, 0.62, 0.84), vec3(0.09, 0.50, 0.76), deep * 0.42);
-        clearSurf = mix(clearSurf, vec3(0.58, 0.93, 1.0), pow(cRipple, 3.6) * 0.28 * clarity);
-        vec3 murkySurf = mix(vec3(0.20, 0.45, 0.29), vec3(0.13, 0.32, 0.21), deep * 0.5);
-        outColor.rgb = mix(outColor.rgb, mix(murkySurf, clearSurf, clarity), 0.80);
-        outColor.rgb = mix(outColor.rgb, vec3(0.84, 0.97, 1.0), foam * (0.26 + clarity * 0.22));
-        outColor.a = mix(mix(0.76, 0.42, clarity), 0.72, foam * 0.34);
+        vec3 clearSurf = mix(vec3(0.14, 0.39, 0.47), vec3(0.10, 0.31, 0.39), deep * 0.42);
+        clearSurf = mix(clearSurf, vec3(0.54, 0.78, 0.85), pow(cRipple, 3.8) * 0.18 * clarity);
+        vec3 murkySurf = mix(vec3(0.19, 0.38, 0.26), vec3(0.13, 0.27, 0.19), deep * 0.5);
+        outColor.rgb = mix(outColor.rgb, mix(murkySurf, clearSurf, clarity), 0.78);
+        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.86, 0.90), foam * (0.20 + clarity * 0.14));
+        outColor.a = mix(mix(0.76, 0.42, clarity), 0.70, foam * 0.32);
       } else {
-        // Rich, deep sunlit lake-blue (#266494-#3c84b8) with smooth depth/sky gradient & soft wet-bank edging
-        outColor.rgb = mix(outColor.rgb, vec3(0.08, 0.26, 0.48), deep * 0.36);
-        outColor.rgb = mix(outColor.rgb, vec3(0.26, 0.62, 0.80), shallow * 0.32);
-        outColor.rgb = mix(outColor.rgb, vec3(0.78, 0.91, 0.97), foam * 0.30);
-        outColor.a = mix(mix(0.76, 0.92, deep), 0.84, foam * 0.32);
+        // Classic OpenRCT2 slate-teal lake water (exact parity with Canvas2D: R/G ~0.72, B/G ~1.06, sat ~0.31, lum ~92)
+        outColor.rgb = mix(outColor.rgb, vec3(0.19, 0.29, 0.33), deep * 0.24);
+        outColor.rgb = mix(outColor.rgb, vec3(0.28, 0.40, 0.44), shallow * 0.18);
+        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.82, 0.86), foam * 0.20);
+        outColor.a = mix(0.96, 1.0, smoothstep(0.0, 20.0, depth));
       }
     }
   }
   if ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5)) {
     if (vTerrainShade > 1.0) {
       float lift = vTerrainShade - 1.0;
-      outColor.rgb = outColor.rgb * vec3(1.0 + lift * 0.84, 1.0 + lift * 0.68, 1.0 + lift * 0.38)
-        + vec3(0.020, 0.015, 0.0) * lift;
+      outColor.rgb = outColor.rgb * vec3(1.0 + lift * 1.08, 1.0 + lift * 1.06, 1.0 + lift * 0.86)
+        + vec3(0.020, 0.020, 0.009) * lift;
     } else if (vTerrainShade < 1.0) {
       float dim = 1.0 - vTerrainShade;
-      outColor.rgb *= vec3(1.0 - dim * 1.12, 1.0 - dim * 0.84, 1.0 - dim * 0.62);
+      outColor.rgb *= vec3(1.0 - dim * 1.18, 1.0 - dim * 1.08, 1.0 - dim * 0.94);
     }
   }
   if (vGhost > 5.5) {

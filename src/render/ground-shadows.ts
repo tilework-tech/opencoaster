@@ -286,14 +286,14 @@ export class GroundShadows {
         );
         const isShrub = item.category === SceneryCategory.Shrubs;
         const radius = tree
-          ? Math.max(0.45, Math.max(w, h) * 0.46)
+          ? Math.max(0.58, Math.max(w, h) * 0.58)
           : isLarge
-            ? Math.max(0.38, Math.max(w, h) * 0.48)
+            ? Math.max(0.4, Math.max(w, h) * 0.5)
             : isShrub
-              ? 0.34
+              ? 0.38
               : 0.28;
         const isAviaryCanopy = item.id === SceneryItem.AviaryMeshCanopy;
-        const opacity = isAviaryCanopy ? 0.1 : tree ? 0.35 : isLarge ? 0.33 : isShrub ? 0.3 : 0.28;
+        const opacity = isAviaryCanopy ? 0.1 : tree ? 0.52 : isLarge ? 0.42 : isShrub ? 0.38 : 0.3;
         const alphaScale = isScenerySeeThrough(item, visibility) ? SEE_THROUGH_ALPHA : 1;
         caster(
           scenery[o]! + 0.5 + dx,

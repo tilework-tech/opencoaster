@@ -12,10 +12,10 @@ export interface TerrainEdgeFace {
 }
 
 /** How strongly a slope's lean toward the light darkens or brightens a tile. */
-const LIGHT_ACROSS = 0.16;
-const LIGHT_VERTICAL = 0.04;
-const LIGHT_MIN = 0.78;
-const LIGHT_MAX = 1.18;
+const LIGHT_ACROSS = 0.44;
+const LIGHT_VERTICAL = 0.08;
+const LIGHT_MIN = 0.4;
+const LIGHT_MAX = 1.6;
 
 /**
  * Brightness multiplier for a terrain tile from its corner heights in view order (top, right,
@@ -50,8 +50,8 @@ export function terrainMowFactor(_materialKey: string, _x: number, _y: number): 
  */
 export function cliffFaceShade(edgeKey: string, viewDirection: number): number {
   const shaded = (viewDirection & 1) === 0;
-  if (edgeKey === 'natural') return shaded ? 0.92 : 1.04;
-  return shaded ? 0.78 : 1.08;
+  if (edgeKey === 'natural') return shaded ? 0.78 : 1.12;
+  return shaded ? 0.68 : 1.15;
 }
 
 export interface ContourMap {

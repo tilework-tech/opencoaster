@@ -160,25 +160,25 @@ import {
 } from './terrain-geometry';
 
 /** Colour of terrain under water, seen as the damp bank above the lowered water surface. */
-const LAKE_BED_COLOR = '#b6a176';
+const LAKE_BED_COLOR = '#9c8a66';
 
 /**
- * Applies the same gentle warm-sun / cool-shadow terrain and cliff lighting as WebGL2
- * onto the currently traced path: soft golden sunlight lift above 1, cool forest-shadow multiply below 1.
+ * Applies the same rich warm-sun / cool-shadow terrain and cliff lighting as WebGL2
+ * onto the currently traced path: crisp sunlit slope lift above 1, deep forest-shadow multiply below 1.
  */
 function applyTerrainShade(ctx: CanvasRenderingContext2D, shade: number): void {
   if (shade > 1.001) {
     const lift = shade - 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = `rgba(236, 210, 110, ${Math.min(0.16, lift * 0.4)})`;
+    ctx.fillStyle = `rgba(94, 136, 68, ${Math.min(0.56, lift * 0.96)})`;
     ctx.fill();
     ctx.restore();
   } else if (shade < 0.999) {
     const dim = 1 - shade;
-    const r = Math.max(0, Math.round(255 * (1 - dim * 1.12)));
-    const g = Math.max(0, Math.round(255 * (1 - dim * 0.84)));
-    const b = Math.max(0, Math.round(255 * (1 - dim * 0.62)));
+    const r = Math.max(0, Math.round(255 * (1 - dim * 1.18)));
+    const g = Math.max(0, Math.round(255 * (1 - dim * 1.08)));
+    const b = Math.max(0, Math.round(255 * (1 - dim * 0.94)));
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
@@ -1170,12 +1170,12 @@ export class Canvas2DRenderer implements Renderer {
               traceWater(clipped);
             }
             ctx.clip();
-            // Fill solid sunlit lake-blue base on fully submerged tiles so adjacent water tiles never show subpixel seams
+            // Fill solid slate-teal base on fully submerged tiles so adjacent water tiles never show subpixel seams
             if (fullWaterTile) {
-              ctx.fillStyle = '#2c71a4';
+              ctx.fillStyle = '#476570';
               ctx.fillRect(sx - TILE_W / 2 - 2, sy - waterLift - 2, TILE_W + 4, TILE_H + 4);
             }
-            ctx.globalAlpha = fullWaterTile ? 1 : 0.92;
+            ctx.globalAlpha = fullWaterTile ? 1 : 0.94;
             const drawn = this.atlas
               ? drawTileTexture(
                   ctx,
@@ -1189,7 +1189,7 @@ export class Canvas2DRenderer implements Renderer {
                 )
               : false;
             if (!drawn) {
-              ctx.fillStyle = 'rgba(46, 114, 166, 0.9)';
+              ctx.fillStyle = 'rgba(71, 101, 112, 0.94)';
               ctx.beginPath();
               ctx.moveTo(sx, sy - waterLift);
               ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - waterLift);
@@ -1219,11 +1219,11 @@ export class Canvas2DRenderer implements Renderer {
                 ),
               );
               if (shallowFrac > 0) {
-                ctx.fillStyle = `rgba(66, 158, 204, ${shallowFrac * 0.28})`;
+                ctx.fillStyle = `rgba(82, 120, 134, ${shallowFrac * 0.2})`;
                 ctx.fillRect(sx - TILE_W / 2 - 2, sy - waterLift - 2, TILE_W + 4, TILE_H + 4);
               }
               if (deepFrac > 0) {
-                ctx.fillStyle = `rgba(20, 66, 122, ${deepFrac * 0.34})`;
+                ctx.fillStyle = `rgba(48, 78, 92, ${deepFrac * 0.26})`;
                 ctx.fillRect(sx - TILE_W / 2 - 2, sy - waterLift - 2, TILE_W + 4, TILE_H + 4);
               }
             } else {

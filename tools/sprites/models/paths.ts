@@ -22,9 +22,9 @@ export const PATH_MATERIALS = Object.fromEntries(
 const PX = 1 / 16;
 /** Height of the path surface above the ground. */
 const SURFACE = PX;
-/** Kerb top above the ground. */
-const KERB_TOP = 3 * PX;
-const KERB_WIDTH = 0.09;
+/** Flush low-profile path edge lip above the ground (no tall glowing curb border). */
+const KERB_TOP = 1.45 * PX;
+const KERB_WIDTH = 0.048;
 const HALF = 0.5;
 
 /** Unit direction vectors of connection bits: 0 = +x, 1 = +y, 2 = -x, 3 = -y. */
@@ -150,10 +150,20 @@ function surfaceMaterial(style: PathStyle, direction: number, sloped = false): M
 }
 
 function kerbMaterial(style: PathStyle): Material {
+  const spec = PATH_MATERIALS[style];
   const wood = style === 'dirt' || style === 'boardwalk';
-  return material(ramp(wood ? 'wood' : 'stone'), {
+  const palette = wood
+    ? 'wood'
+    : spec.pattern === 'asphalt' || spec.pattern === 'road'
+      ? 'asphalt'
+      : spec.pattern === 'brickwork' || style === 'terracotta'
+        ? 'brick'
+        : spec.pattern === 'paving'
+          ? 'paving'
+          : 'stone';
+  return material(ramp(palette), {
     finish: wood ? 'wood' : 'masonry',
-    levelBias: wood ? 0 : 1,
+    levelBias: -1,
   });
 }
 
@@ -217,7 +227,7 @@ function queueRails(
   const postMaterial = material(ramp(style.post), { finish });
   const [dx, dy] = DIRECTIONS[direction];
   const mesh: Mesh = [];
-  const inset = HALF - KERB_WIDTH / 2;
+  const inset = HALF - 0.045;
   const top = 8 * PX;
   const post = PX * 1.5;
   const bar = PX * 1.5;

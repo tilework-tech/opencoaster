@@ -295,10 +295,11 @@ void main() {
 
   // Crisp procedural surface micro-detail by material
   if (vMat < 0.5) {
-    // Terrain: fine organic meadow/earth micro-grain without loud mowing stripes
+    // Terrain: fine organic meadow/earth micro-grain without loud mowing stripes,
+    // lifted gently in daylight so isometric turf albedos match 3D sky exposure
     float grain = sin(vWorldPos.x * 11.0) * cos(vWorldPos.z * 11.0) * 0.022 +
                   (hash21(floor(vWorldPos.xz * 7.0)) - 0.5) * 0.04;
-    albedo *= (1.0 + grain);
+    albedo *= (1.0 + grain) * mix(1.18, 1.04, uGolden);
   } else if (vMat < 1.5) {
     // Cliff walls: crisp horizontal terracotta/rock geological strata & crevice shadows
     float layer = vWorldPos.y * 14.0 + sin(vWorldPos.x * 2.5 + vWorldPos.z * 2.5) * 0.6;
@@ -341,9 +342,10 @@ void main() {
     // Self-illuminated warm lantern glass, fairground chasing bulbs, beacons & lit windows
     color = albedo * mix(1.08, 1.48, uGolden) + vec3(0.24, 0.15, 0.04) * uGolden;
   } else {
-    float wrapAmt = isFoliage ? 0.42 : 0.26;
+    float wrapAmt = isFoliage ? 0.52 : 0.26;
     float wrapDiff = max(0.0, (dot(N, L) + wrapAmt) / (1.0 + wrapAmt));
-    color = albedo * (hemi * mix(0.68, 0.52, uGolden) + sunColor * wrapDiff * mix(0.76, 0.94, uGolden));
+    float hemiWeight = isFoliage ? mix(0.84, 0.54, uGolden) : mix(0.68, 0.52, uGolden);
+    color = albedo * (hemi * hemiWeight + sunColor * wrapDiff * mix(0.76, 0.94, uGolden));
 
     // Specular highlights on steel rails, glossy cars, glass panes, water channels & painted rides
     float specPower = isGlass ? 64.0 : ((vMat > 2.5 && vMat < 4.5) ? 44.0 : (isPaint ? 24.0 : 14.0));
@@ -436,10 +438,10 @@ void main() {
 
   float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.0);
   float caustic = pow(max(0.0, 1.0 - abs(w1 * 0.5 + w2 * 0.5)), 4.0);
-  vec3 deepCol = mix(vec3(0.14, 0.37, 0.56), vec3(0.11, 0.14, 0.28), uGolden);
-  vec3 reflCol = mix(vec3(0.32, 0.62, 0.80), vec3(0.98, 0.58, 0.30), uGolden);
+  vec3 deepCol = mix(vec3(0.22, 0.31, 0.35), vec3(0.11, 0.14, 0.28), uGolden);
+  vec3 reflCol = mix(vec3(0.37, 0.48, 0.53), vec3(0.98, 0.58, 0.30), uGolden);
   vec3 color = mix(deepCol, reflCol, clamp(0.32 + fresnel * 0.64, 0.0, 0.95));
-  color += mix(vec3(0.12, 0.28, 0.30), vec3(0.18, 0.12, 0.06), uGolden) * caustic * 0.55;
+  color += mix(vec3(0.08, 0.14, 0.16), vec3(0.18, 0.12, 0.06), uGolden) * caustic * 0.48;
 
   vec3 H = normalize(L + V);
   float sparkle = pow(max(0.0, dot(N, H)), 96.0);

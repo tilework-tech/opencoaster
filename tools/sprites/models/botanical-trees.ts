@@ -129,25 +129,28 @@ export function botanicalFoliageMaterial(
       // Crisp 3D directional leaf-tuft bump shading along the sun vector.
       const n0 = leafField(x, y, z);
       const nL = leafField(x + LIGHT_X * eps, y + LIGHT_Y * eps, z + LIGHT_Z * eps);
-      const bumpSun = (n0 - nL) * 3.4;
+      const bumpSun = (n0 - nL) * 4.2;
 
-      // Crisp 2px pixel-scale leaf blade stippling (classic pre-rendered botanical grain).
-      const fine = hash2(Math.floor(x * 46 + z * 17), Math.floor(y * 46 - z * 15), s2) * 2 - 1;
+      // Crisp 1px pixel-scale dappled leaf-blade stippling matching OpenRCT2 foliage |dx| (11..16)
+      const fine = hash2(Math.floor(x * 64 + z * 27), Math.floor(y * 64 - z * 23), s2) * 2 - 1;
+      const speck = hash2(Math.floor(x * 96 - z * 19), Math.floor(y * 96 + z * 31), s3);
+      const leafSpeck = speck > 0.84 ? 0.16 : speck < 0.17 ? -0.18 : 0;
       const heightT = Math.max(0, Math.min(1, (z - options.zMin) / zSpan));
-      const underTuck = normal[2] < -0.15 ? (normal[2] + 0.15) * 0.28 : 0;
+      const underTuck = normal[2] < -0.1 ? (normal[2] + 0.1) * 0.36 : 0;
       const radDist = Math.hypot(x, y) / canopyR;
-      const innerPocket = Math.max(0, 0.52 - radDist) * -0.16;
+      const innerPocket = Math.max(0, 0.6 - radDist) * -0.26;
 
       const t = Math.max(
         0,
         Math.min(
           1,
-          0.36 +
-            macroSun * 0.28 +
-            heightT * 0.22 +
-            bumpSun * 0.38 +
-            n0 * 0.2 +
-            fine * 0.11 +
+          0.24 +
+            macroSun * 0.44 +
+            heightT * 0.23 +
+            bumpSun * 0.46 +
+            n0 * 0.24 +
+            fine * 0.18 +
+            leafSpeck +
             underTuck +
             innerPocket +
             shadeShift,
@@ -155,19 +158,19 @@ export function botanicalFoliageMaterial(
       );
 
       let rgb =
-        t < 0.46 ? mixRgb(shadowRgb, midRgb, t / 0.46) : mixRgb(midRgb, sunRgb, (t - 0.46) / 0.54);
+        t < 0.48 ? mixRgb(shadowRgb, midRgb, t / 0.48) : mixRgb(midRgb, sunRgb, (t - 0.48) / 0.52);
 
       if (accent && accentStrength > 0) {
-        const mottle = Math.max(0, Math.min(1, 0.5 + noise3(x * 3.2, y * 3.2, z * 2.6, s3) * 0.95));
+        const mottle = Math.max(0, Math.min(1, 0.5 + noise3(x * 3.8, y * 3.8, z * 3.2, s3) * 0.95));
         rgb = mixRgb(rgb, accent, mottle * accentStrength);
       }
 
       // Warm sunlit catch on crisp uppermost individual leaf tips (without blowing out to flat white).
-      const sparkle = t > 0.86 ? (t - 0.86) / 0.14 : 0;
+      const sparkle = t > 0.88 ? (t - 0.88) / 0.12 : 0;
       return [
-        clampByte(rgb[0] + sparkle * 12),
-        clampByte(rgb[1] + sparkle * 10),
-        clampByte(rgb[2] + sparkle * 4),
+        clampByte(rgb[0] + sparkle * 10),
+        clampByte(rgb[1] + sparkle * 11),
+        clampByte(rgb[2] + sparkle * 5),
       ];
     },
   });
@@ -310,60 +313,61 @@ const MOSS_COLLAR = material(ramp('green'), {
  * crowned with a lofty, lush, multi-tiered billowing olive-emerald canopy with crisp leafy grain.
  */
 export function oakTreeMesh(): Mesh {
-  const bark = botanicalBarkMaterial('wood', [52, 36, 24], [88, 62, 42], [118, 88, 58], {
+  const bark = botanicalBarkMaterial('wood', [44, 31, 22], [74, 52, 36], [98, 72, 48], {
     seed: 101,
   });
-  const leafCore = botanicalFoliageMaterial('green', [14, 34, 16], [28, 56, 22], [48, 82, 32], {
+  // OpenRCT2 Ref #2 botanical olive-forest greens (B/G ~0.55, R/G ~0.68, deep dark interior shadows)
+  const leafCore = botanicalFoliageMaterial('green', [15, 25, 15], [25, 41, 23], [42, 65, 36], {
     seed: 102,
     zMin: 0.78,
     zMax: 2.55,
-    freq: 16.5,
+    freq: 17.5,
     canopyR: 0.84,
     fringe: 0,
-    shadeShift: -0.22,
+    shadeShift: -0.28,
   });
-  const leafUnder = botanicalFoliageMaterial('green', [18, 42, 18], [38, 72, 28], [68, 104, 40], {
+  const leafUnder = botanicalFoliageMaterial('green', [19, 31, 18], [35, 55, 31], [62, 91, 49], {
     seed: 103,
     zMin: 0.78,
     zMax: 2.55,
-    freq: 16.5,
+    freq: 17.5,
     canopyR: 0.86,
     fringe: 0.44,
-    shadeShift: -0.1,
+    shadeShift: -0.16,
   });
-  const leafMain = botanicalFoliageMaterial('green', [22, 50, 20], [54, 94, 34], [118, 152, 54], {
+  const leafMain = botanicalFoliageMaterial('green', [22, 37, 21], [54, 82, 45], [100, 140, 74], {
     seed: 103,
     zMin: 0.84,
     zMax: 2.6,
-    freq: 16.8,
+    freq: 18.0,
     canopyR: 0.86,
     fringe: 0.48,
   });
 
   const out: Mesh = [
-    ...cylinder(0, 0, 0, 0.055, 0.34, 0.25, 10, EARTH_MOUND, { capBottom: true }),
-    ...cylinder(0, 0, 0.04, 0.085, 0.25, 0.19, 10, MOSS_COLLAR),
+    ...cylinder(0, 0, 0, 0.045, 0.25, 0.18, 10, EARTH_MOUND, { capBottom: true }),
+    ...cylinder(0, 0, 0.035, 0.072, 0.18, 0.135, 10, MOSS_COLLAR),
     ...trunkTube(
       [
-        { at: [0, 0, 0.02], r: 0.19 },
-        { at: [0.01, -0.01, 0.28], r: 0.14 },
-        { at: [-0.02, 0.02, 0.64], r: 0.122 },
-        { at: [-0.01, 0.01, 0.96], r: 0.104 },
-        { at: [0.02, -0.01, 1.32], r: 0.07 },
+        { at: [0, 0, 0.02], r: 0.128 },
+        { at: [0.01, -0.01, 0.3], r: 0.098 },
+        { at: [-0.015, 0.015, 0.66], r: 0.086 },
+        { at: [-0.01, 0.01, 0.98], r: 0.074 },
+        { at: [0.015, -0.01, 1.32], r: 0.052 },
       ],
       10,
       bark,
     ),
   ];
 
-  // Flared root buttresses anchoring the oak into the turf.
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.35;
+  // Restrained natural root flares anchoring the oak into the turf (~11-13% of canopy width).
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.35;
     out.push(
       ...beam(
-        [Math.cos(a) * 0.085, Math.sin(a) * 0.085, 0.3],
-        [Math.cos(a) * 0.27, Math.sin(a) * 0.27, 0.03],
-        0.07,
+        [Math.cos(a) * 0.06, Math.sin(a) * 0.06, 0.24],
+        [Math.cos(a) * 0.19, Math.sin(a) * 0.19, 0.025],
+        0.044,
         bark,
       ),
     );
@@ -371,11 +375,11 @@ export function oakTreeMesh(): Mesh {
 
   // Spreading gnarled primary oak limbs clearly visible under the lush overhanging canopy!
   const limbs: readonly [Vec3, Vec3, number][] = [
-    [[-0.01, 0.01, 0.78], [-0.52, 0.24, 1.36], 0.08],
-    [[0.0, 0.0, 0.84], [0.52, 0.22, 1.36], 0.078],
-    [[0.01, -0.01, 0.8], [0.38, -0.38, 1.4], 0.074],
-    [[-0.01, 0.0, 0.86], [-0.4, -0.36, 1.44], 0.072],
-    [[0.01, 0.01, 1.02], [0.04, 0.08, 1.7], 0.068],
+    [[-0.01, 0.01, 0.82], [-0.5, 0.22, 1.36], 0.056],
+    [[0.0, 0.0, 0.86], [0.5, 0.2, 1.36], 0.054],
+    [[0.01, -0.01, 0.84], [0.36, -0.36, 1.4], 0.05],
+    [[-0.01, 0.0, 0.88], [-0.38, -0.34, 1.44], 0.05],
+    [[0.01, 0.01, 1.04], [0.04, 0.08, 1.7], 0.046],
   ];
   for (const [a, b, w] of limbs) out.push(...beam(a, b, w, bark));
 
@@ -448,62 +452,63 @@ export function oakTreeMesh(): Mesh {
  * drooping evergreen bough tiers tapering cleanly to a fine spire (zero detached discs or origami!).
  */
 export function coniferTreeMesh(): Mesh {
-  const bark = botanicalBarkMaterial('wood', [52, 34, 24], [88, 56, 38], [118, 78, 54], {
+  const bark = botanicalBarkMaterial('wood', [44, 30, 22], [74, 48, 34], [98, 66, 46], {
     seed: 201,
   });
-  const pineCore = botanicalFoliageMaterial('green', [10, 28, 22], [20, 48, 34], [34, 70, 46], {
+  // Harmonized deep alpine spruce pine greens (rich shadow pockets, classic olive-pine highlights)
+  const pineCore = botanicalFoliageMaterial('green', [14, 26, 17], [25, 43, 27], [43, 69, 41], {
     seed: 202,
     zMin: 0.65,
     zMax: 3.32,
-    freq: 18.0,
+    freq: 19.0,
     canopyR: 0.62,
     fringe: 0,
-    shadeShift: -0.22,
+    shadeShift: -0.25,
     needleAspect: 1.5,
   });
-  const pineUnder = botanicalFoliageMaterial('green', [14, 34, 26], [26, 60, 42], [46, 86, 54], {
+  const pineUnder = botanicalFoliageMaterial('green', [18, 33, 21], [35, 58, 35], [60, 91, 52], {
     seed: 203,
     zMin: 0.65,
     zMax: 3.32,
-    freq: 18.2,
+    freq: 19.2,
     canopyR: 0.64,
     fringe: 0.5,
-    shadeShift: -0.1,
+    shadeShift: -0.14,
     needleAspect: 1.5,
   });
-  const pineMain = botanicalFoliageMaterial('green', [16, 42, 30], [38, 82, 50], [82, 126, 72], {
+  const pineMain = botanicalFoliageMaterial('green', [22, 41, 25], [49, 80, 47], [94, 134, 74], {
     seed: 203,
     zMin: 0.68,
     zMax: 3.35,
-    freq: 18.5,
+    freq: 19.5,
     canopyR: 0.64,
     fringe: 0.54,
     needleAspect: 1.5,
   });
 
   const out: Mesh = [
-    ...cylinder(0, 0, 0, 0.05, 0.28, 0.2, 10, EARTH_MOUND, { capBottom: true }),
+    ...cylinder(0, 0, 0, 0.04, 0.22, 0.16, 10, EARTH_MOUND, { capBottom: true }),
     ...trunkTube(
       [
-        { at: [0, 0, 0.02], r: 0.155 },
-        { at: [0, 0, 0.62], r: 0.112 },
-        { at: [0, 0, 1.45], r: 0.082 },
-        { at: [0, 0, 2.45], r: 0.048 },
-        { at: [0, 0, 3.22], r: 0.016 },
+        { at: [0, 0, 0.02], r: 0.11 },
+        { at: [0, 0, 0.62], r: 0.084 },
+        { at: [0, 0, 1.45], r: 0.064 },
+        { at: [0, 0, 2.45], r: 0.038 },
+        { at: [0, 0, 3.22], r: 0.014 },
       ],
       8,
       bark,
     ),
   ];
 
-  // Flared root spurs grounding the visible reddish-brown trunk.
+  // Restrained root spurs grounding the visible reddish-brown trunk.
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2 + 0.2;
     out.push(
       ...beam(
-        [Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0.28],
-        [Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0.02],
-        0.052,
+        [Math.cos(a) * 0.05, Math.sin(a) * 0.05, 0.22],
+        [Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0.02],
+        0.036,
         bark,
       ),
     );
@@ -578,48 +583,57 @@ export function coniferTreeMesh(): Mesh {
  * crowned with airy feathered sunlit chartreuse-olive birch foliage clouds.
  */
 export function birchTreeMesh(): Mesh {
-  const bark = botanicalBarkMaterial('white', [44, 38, 34], [202, 194, 182], [238, 232, 220], {
+  const bark = botanicalBarkMaterial('white', [44, 38, 34], [186, 179, 168], [218, 212, 200], {
     seed: 301,
     birchLenticels: true,
   });
-  const leafUnder = botanicalFoliageMaterial('green', [32, 60, 20], [60, 94, 32], [102, 134, 48], {
-    seed: 302,
-    zMin: 1.25,
-    zMax: 3.1,
-    freq: 17.0,
-    canopyR: 0.62,
-    fringe: 0.48,
-    shadeShift: -0.1,
+  const leafCore = botanicalFoliageMaterial('green', [20, 33, 19], [36, 56, 32], [60, 88, 48], {
+    seed: 304,
+    zMin: 0.92,
+    zMax: 2.9,
+    freq: 18.0,
+    canopyR: 0.72,
+    fringe: 0.32,
+    shadeShift: -0.22,
   });
-  const leafMain = botanicalFoliageMaterial('grass', [40, 74, 24], [88, 124, 42], [164, 190, 78], {
+  const leafUnder = botanicalFoliageMaterial('green', [25, 42, 24], [46, 71, 40], [78, 110, 60], {
     seed: 302,
-    zMin: 1.25,
-    zMax: 3.12,
-    freq: 17.5,
-    canopyR: 0.64,
+    zMin: 0.92,
+    zMax: 2.95,
+    freq: 18.2,
+    canopyR: 0.74,
     fringe: 0.52,
+    shadeShift: -0.12,
+  });
+  const leafMain = botanicalFoliageMaterial('grass', [32, 52, 30], [64, 94, 52], [110, 148, 80], {
+    seed: 302,
+    zMin: 0.95,
+    zMax: 3.0,
+    freq: 18.8,
+    canopyR: 0.76,
+    fringe: 0.56,
   });
 
   const out: Mesh = [
-    ...cylinder(0, 0, 0, 0.045, 0.25, 0.18, 10, EARTH_MOUND, { capBottom: true }),
-    ...cylinder(0, 0, 0.035, 0.07, 0.19, 0.14, 10, MOSS_COLLAR),
+    ...cylinder(0, 0, 0, 0.04, 0.21, 0.15, 10, EARTH_MOUND, { capBottom: true }),
+    ...cylinder(0, 0, 0.03, 0.06, 0.15, 0.11, 10, MOSS_COLLAR),
     ...trunkTube(
       [
-        { at: [0, 0, 0.02], r: 0.118 },
-        { at: [0.02, -0.01, 0.56], r: 0.08 },
-        { at: [0.05, 0.02, 1.32], r: 0.062 },
-        { at: [0.02, 0.04, 2.02], r: 0.044 },
-        { at: [-0.03, 0.02, 2.58], r: 0.024 },
+        { at: [0, 0, 0.02], r: 0.092 },
+        { at: [0.02, -0.01, 0.52], r: 0.066 },
+        { at: [0.04, 0.02, 1.18], r: 0.052 },
+        { at: [0.01, 0.03, 1.85], r: 0.036 },
+        { at: [-0.02, 0.02, 2.42], r: 0.02 },
       ],
       9,
       bark,
     ),
     ...trunkTube(
       [
-        { at: [-0.02, -0.01, 0.34], r: 0.07 },
-        { at: [-0.15, -0.08, 1.12], r: 0.05 },
-        { at: [-0.21, -0.1, 1.88], r: 0.032 },
-        { at: [-0.18, -0.06, 2.42], r: 0.018 },
+        { at: [-0.02, -0.01, 0.28], r: 0.056 },
+        { at: [-0.14, -0.07, 0.98], r: 0.042 },
+        { at: [-0.2, -0.09, 1.68], r: 0.028 },
+        { at: [-0.17, -0.05, 2.24], r: 0.016 },
       ],
       8,
       bark,
@@ -627,52 +641,53 @@ export function birchTreeMesh(): Mesh {
   ];
 
   const branches: readonly [Vec3, Vec3, number][] = [
-    [[0.04, 0.01, 1.26], [0.34, 0.2, 1.82], 0.032],
-    [[0.03, 0.02, 1.54], [0.26, -0.26, 2.08], 0.028],
-    [[-0.15, -0.08, 1.38], [-0.36, 0.18, 1.94], 0.028],
-    [[-0.19, -0.09, 1.68], [-0.34, -0.24, 2.2], 0.024],
-    [[0.0, 0.03, 1.96], [0.22, 0.14, 2.52], 0.022],
+    [[0.03, 0.01, 0.98], [0.46, 0.24, 1.56], 0.026],
+    [[0.02, 0.02, 1.24], [0.36, -0.34, 1.82], 0.024],
+    [[-0.14, -0.07, 1.06], [-0.46, 0.22, 1.64], 0.024],
+    [[-0.18, -0.08, 1.38], [-0.42, -0.32, 1.92], 0.022],
+    [[0.0, 0.03, 1.72], [0.28, 0.18, 2.34], 0.02],
   ];
   for (const [a, b, w] of branches) out.push(...beam(a, b, w, bark));
 
-  // Airy, feathery multi-tier silver-birch foliage clouds lifted cleanly to showcase the white bark!
+  // Graceful, airy, gently spreading deciduous silver-birch crown (NOT a tall stick!).
+  out.push(...leafCluster([0, 0, 1.75], [0.34, 0.32, 0.36], leafCore, leafCore, 315, 8));
   const clusters: readonly [number, number, number, number][] = [
-    [-0.36, 0.18, 1.58, 0.19],
-    [-0.22, 0.28, 1.72, 0.18],
-    [0.34, 0.22, 1.62, 0.2],
-    [0.22, 0.3, 1.78, 0.18],
-    [0.3, -0.24, 1.68, 0.19],
-    [0.14, -0.32, 1.8, 0.18],
-    [-0.32, -0.22, 1.72, 0.19],
-    [-0.16, -0.3, 1.86, 0.18],
-    [0.06, -0.24, 1.92, 0.19],
-    [-0.12, 0.26, 1.96, 0.2],
-    [-0.4, -0.02, 2.0, 0.2],
-    [-0.32, 0.14, 2.1, 0.19],
-    [0.38, 0.02, 2.02, 0.2],
-    [0.3, -0.14, 2.12, 0.18],
-    [0.2, 0.26, 2.2, 0.2],
-    [-0.26, 0.2, 2.22, 0.2],
-    [-0.26, -0.22, 2.26, 0.19],
-    [0.22, -0.18, 2.26, 0.19],
-    [0.0, 0.02, 2.16, 0.22],
-    [-0.32, -0.04, 2.36, 0.18],
-    [0.3, 0.1, 2.36, 0.18],
-    [-0.16, 0.14, 2.48, 0.21],
-    [0.18, 0.1, 2.5, 0.2],
-    [-0.1, -0.18, 2.52, 0.19],
-    [0.14, -0.14, 2.58, 0.18],
-    [-0.2, 0.02, 2.62, 0.18],
-    [0.12, 0.18, 2.66, 0.17],
-    [-0.08, 0.08, 2.76, 0.2],
-    [0.1, -0.04, 2.78, 0.18],
-    [-0.04, -0.12, 2.84, 0.17],
-    [0.02, 0.04, 2.96, 0.19],
-    [-0.06, 0.02, 3.08, 0.15],
+    [-0.48, 0.2, 1.26, 0.22],
+    [-0.28, 0.38, 1.38, 0.22],
+    [0.48, 0.22, 1.28, 0.23],
+    [0.28, 0.38, 1.42, 0.22],
+    [0.42, -0.3, 1.34, 0.22],
+    [0.18, -0.44, 1.46, 0.21],
+    [-0.42, -0.3, 1.38, 0.22],
+    [-0.18, -0.42, 1.5, 0.21],
+    [0.04, -0.36, 1.66, 0.22],
+    [-0.08, 0.36, 1.68, 0.23],
+    [-0.52, -0.04, 1.64, 0.23],
+    [-0.38, 0.22, 1.78, 0.22],
+    [0.5, 0.02, 1.66, 0.23],
+    [0.38, -0.2, 1.78, 0.22],
+    [0.24, 0.32, 1.92, 0.22],
+    [-0.32, 0.26, 1.94, 0.22],
+    [-0.32, -0.26, 1.96, 0.22],
+    [0.28, -0.24, 1.96, 0.22],
+    [0.0, 0.02, 1.92, 0.24],
+    [-0.4, -0.04, 2.08, 0.21],
+    [0.38, 0.08, 2.1, 0.21],
+    [-0.22, 0.2, 2.22, 0.22],
+    [0.22, 0.16, 2.24, 0.22],
+    [-0.14, -0.24, 2.26, 0.21],
+    [0.18, -0.2, 2.3, 0.2],
+    [-0.26, 0.04, 2.38, 0.2],
+    [0.18, 0.2, 2.42, 0.19],
+    [-0.1, 0.12, 2.54, 0.21],
+    [0.12, -0.06, 2.56, 0.2],
+    [-0.06, -0.14, 2.64, 0.18],
+    [0.02, 0.04, 2.78, 0.2],
+    [-0.04, 0.02, 2.9, 0.16],
   ];
   clusters.forEach(([x, y, z, r], i) => {
     out.push(
-      ...leafCluster([x, y, z], [r * 1.04, r * 0.96, r * 0.92], leafMain, leafUnder, 330 + i, 9),
+      ...leafCluster([x, y, z], [r * 1.12, r * 1.04, r * 0.86], leafMain, leafUnder, 330 + i, 9),
     );
   });
 
@@ -681,54 +696,69 @@ export function birchTreeMesh(): Mesh {
 
 /**
  * 4. Spring Cherry Blossom Tree (`trees/tree-blossom`):
- * Graceful dark-cherry bark spreading limbs clearly visible under billowing clouds of rich
- * sakura blush-pink blossoms (warm dusty-rose pockets, pearl-blush highlights — zero neon!).
+ * Delicate airy OpenRCT2 Ref #2 sakura: slim dark-cherry trunk & visible spreading forked boughs
+ * beneath airy clouds of soft dusty-rose/pale-blush petals over shadowed dark branches & twigs.
  */
 export function blossomTreeMesh(): Mesh {
-  const bark = botanicalBarkMaterial('wood', [46, 28, 26], [76, 48, 42], [104, 68, 58], {
+  const bark = botanicalBarkMaterial('wood', [40, 25, 24], [68, 44, 40], [92, 62, 54], {
     seed: 401,
     cherryBands: true,
   });
-  const petalCore = botanicalFoliageMaterial(
-    'pink',
-    [118, 54, 80],
-    [166, 90, 118],
-    [206, 134, 158],
-    { seed: 402, zMin: 0.78, zMax: 2.5, freq: 17.0, canopyR: 0.84, fringe: 0, shadeShift: -0.22 },
-  );
+  // Dark shadowed branch-and-leaf interior core peeking through airy sakura blossoms (NOT a solid pink dome!)
+  const branchCore = botanicalFoliageMaterial('wood', [42, 30, 32], [66, 48, 50], [98, 72, 76], {
+    seed: 402,
+    zMin: 0.88,
+    zMax: 2.35,
+    freq: 18.0,
+    canopyR: 0.78,
+    fringe: 0.45,
+    shadeShift: -0.25,
+    accentRgb: [46, 58, 38],
+    accentStrength: 0.25,
+  });
   const petalUnder = botanicalFoliageMaterial(
     'pink',
-    [130, 62, 90],
-    [186, 108, 136],
-    [224, 158, 180],
-    { seed: 403, zMin: 0.78, zMax: 2.5, freq: 17.0, canopyR: 0.86, fringe: 0.44, shadeShift: -0.1 },
+    [92, 54, 66],
+    [144, 96, 110],
+    [194, 148, 160],
+    {
+      seed: 403,
+      zMin: 0.88,
+      zMax: 2.42,
+      freq: 19.0,
+      canopyR: 0.84,
+      fringe: 0.62,
+      shadeShift: -0.14,
+      accentRgb: [62, 48, 46],
+      accentStrength: 0.18,
+    },
   );
   const petalMain = botanicalFoliageMaterial(
     'pink',
-    [146, 74, 104],
-    [216, 138, 166],
-    [248, 214, 226],
+    [118, 74, 86],
+    [186, 134, 148],
+    [234, 202, 210],
     {
       seed: 403,
-      zMin: 0.84,
-      zMax: 2.55,
-      freq: 17.2,
-      canopyR: 0.88,
-      fringe: 0.48,
-      accentRgb: [242, 186, 204],
-      accentStrength: 0.2,
+      zMin: 0.92,
+      zMax: 2.48,
+      freq: 19.5,
+      canopyR: 0.86,
+      fringe: 0.66,
+      accentRgb: [108, 76, 80],
+      accentStrength: 0.18,
     },
   );
 
   const out: Mesh = [
-    ...cylinder(0, 0, 0, 0.05, 0.31, 0.23, 10, EARTH_MOUND, { capBottom: true }),
-    ...cylinder(0, 0, 0.04, 0.075, 0.23, 0.18, 10, MOSS_COLLAR),
+    ...cylinder(0, 0, 0, 0.04, 0.23, 0.16, 10, EARTH_MOUND, { capBottom: true }),
+    ...cylinder(0, 0, 0.03, 0.06, 0.17, 0.13, 10, MOSS_COLLAR),
     ...trunkTube(
       [
-        { at: [0, 0, 0.02], r: 0.17 },
-        { at: [-0.03, 0.01, 0.32], r: 0.122 },
-        { at: [-0.06, 0.03, 0.68], r: 0.1 },
-        { at: [-0.02, 0.02, 1.06], r: 0.074 },
+        { at: [0, 0, 0.02], r: 0.118 },
+        { at: [-0.03, 0.01, 0.34], r: 0.088 },
+        { at: [-0.05, 0.03, 0.72], r: 0.072 },
+        { at: [-0.02, 0.02, 1.08], r: 0.052 },
       ],
       10,
       bark,
@@ -739,85 +769,87 @@ export function blossomTreeMesh(): Mesh {
     const a = (i / 5) * Math.PI * 2 + 0.4;
     out.push(
       ...beam(
-        [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0.28],
-        [Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0.03],
-        0.058,
+        [Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.22],
+        [Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0.025],
+        0.038,
         bark,
       ),
     );
   }
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + 0.15;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.2;
     out.push(
-      ...cylinder(Math.cos(a) * 0.24, Math.sin(a) * 0.24, 0.05, 0.068, 0.046, 0.038, 6, petalMain),
+      ...cylinder(Math.cos(a) * 0.21, Math.sin(a) * 0.21, 0.04, 0.055, 0.036, 0.03, 6, petalMain),
     );
   }
 
+  // Graceful spreading dark cherry limbs & secondary forks peeking out beneath and between airy petals
   const limbs: readonly [Vec3, Vec3, number][] = [
-    [[-0.05, 0.02, 0.76], [-0.54, 0.22, 1.24], 0.07],
-    [[-0.03, 0.02, 0.82], [0.52, 0.18, 1.28], 0.068],
-    [[-0.04, 0.01, 0.84], [0.36, -0.38, 1.32], 0.064],
-    [[-0.05, 0.02, 0.88], [-0.38, -0.36, 1.36], 0.062],
-    [[-0.02, 0.02, 0.98], [0.06, 0.08, 1.58], 0.058],
+    [[-0.04, 0.02, 0.78], [-0.56, 0.22, 1.32], 0.048],
+    [[-0.03, 0.02, 0.84], [0.54, 0.18, 1.36], 0.046],
+    [[-0.04, 0.01, 0.86], [0.38, -0.4, 1.4], 0.044],
+    [[-0.05, 0.02, 0.9], [-0.4, -0.38, 1.44], 0.042],
+    [[-0.02, 0.02, 1.0], [0.06, 0.08, 1.66], 0.04],
+    [[-0.32, 0.14, 1.1], [-0.46, 0.44, 1.62], 0.028],
+    [[0.32, 0.12, 1.14], [0.46, 0.4, 1.66], 0.028],
+    [[0.22, -0.22, 1.16], [0.48, -0.14, 1.68], 0.026],
   ];
   for (const [a, b, w] of limbs) out.push(...beam(a, b, w, bark));
 
+  // Small shadowed branch-and-leaf interior accents
   out.push(
-    ...leafCluster([0, 0, 1.48], [0.48, 0.46, 0.38], petalCore, petalCore, 410, 10),
-    ...leafCluster([-0.24, 0.12, 1.32], [0.34, 0.32, 0.28], petalCore, petalCore, 411, 8),
+    ...leafCluster([0, 0, 1.5], [0.3, 0.28, 0.24], branchCore, branchCore, 410, 8),
+    ...leafCluster([-0.2, 0.1, 1.36], [0.22, 0.2, 0.18], branchCore, branchCore, 411, 7),
   );
 
-  // Cohesive layered clouds of lush sakura blossom.
+  // Airy, spreading tiered sakura blossom boughs (smaller distinct puffs with branch peek-through!)
   const next = prng(420);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + (next() - 0.5) * 0.2;
-    const dist = 0.46 + next() * 0.2;
-    const z = 1.14 + (i % 2) * 0.12 + next() * 0.12;
-    const r = 0.24 + next() * 0.07;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + (next() - 0.5) * 0.25;
+    const dist = 0.48 + next() * 0.22;
+    const z = 1.2 + (i % 2) * 0.14 + next() * 0.12;
+    const r = 0.19 + next() * 0.05;
     out.push(
       ...leafCluster(
         [Math.cos(a) * dist, Math.sin(a) * dist, z],
-        [r * 1.12, r * 1.02, r * 0.84],
+        [r * 1.18, r * 1.05, r * 0.72],
         petalMain,
         petalUnder,
         430 + i,
-        10,
+        9,
       ),
     );
   }
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + 0.25 + (next() - 0.5) * 0.2;
-    const dist = 0.3 + next() * 0.24;
-    const z = 1.56 + next() * 0.26;
-    const r = 0.24 + next() * 0.07;
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2 + 0.28 + (next() - 0.5) * 0.22;
+    const dist = 0.32 + next() * 0.24;
+    const z = 1.6 + next() * 0.26;
+    const r = 0.19 + next() * 0.055;
     out.push(
       ...leafCluster(
         [Math.cos(a) * dist, Math.sin(a) * dist, z],
-        [r * 1.1, r * 1.02, r * 0.88],
+        [r * 1.16, r * 1.04, r * 0.76],
         petalMain,
         petalUnder,
         460 + i,
-        10,
+        9,
       ),
     );
   }
   const crownSpecs: readonly [number, number, number, number][] = [
-    [-0.26, 0.2, 1.98, 0.25],
-    [0.22, 0.22, 2.0, 0.24],
-    [-0.18, -0.22, 1.98, 0.23],
-    [0.24, -0.16, 1.94, 0.23],
-    [-0.04, 0.06, 2.2, 0.26],
-    [0.14, -0.02, 2.14, 0.22],
-    [-0.2, 0.02, 2.16, 0.21],
-    [0.02, 0.24, 2.1, 0.2],
-    [0.04, -0.2, 2.1, 0.2],
-    [-0.08, 0.12, 2.32, 0.21],
-    [0.08, 0.08, 2.3, 0.2],
-    [0.0, 0.0, 2.4, 0.2],
+    [-0.28, 0.22, 1.98, 0.2],
+    [0.24, 0.24, 2.0, 0.2],
+    [-0.2, -0.24, 1.98, 0.19],
+    [0.26, -0.18, 1.94, 0.19],
+    [-0.04, 0.06, 2.18, 0.21],
+    [0.16, -0.02, 2.12, 0.18],
+    [-0.22, 0.02, 2.14, 0.18],
+    [-0.06, 0.14, 2.3, 0.17],
+    [0.08, 0.08, 2.28, 0.16],
   ];
   crownSpecs.forEach(([x, y, z, r], i) => {
     out.push(
-      ...leafCluster([x, y, z], [r * 1.08, r, r * 0.84], petalMain, petalUnder, 490 + i, 10),
+      ...leafCluster([x, y, z], [r * 1.12, r * 1.02, r * 0.74], petalMain, petalUnder, 490 + i, 9),
     );
   });
 
@@ -826,88 +858,82 @@ export function blossomTreeMesh(): Mesh {
 
 /**
  * 5. Autumn Maple Tree (`trees/tree-autumn`):
- * Majestic broad-crowned sugar/red maple in a seamless natural tapestry of deep burgundy-russet
- * shadows, burnt crimson-sienna midtones, and warm sunlit golden-amber crown leaves (zero neon!).
+ * Majestic broad-crowned sugar/red maple in a grounded earthy autumn tapestry of deep mahogany-russet
+ * shadows, burnt sienna midtones, and warm muted ochre-gold crown leaves (zero neon!).
  */
 export function autumnTreeMesh(): Mesh {
-  const bark = botanicalBarkMaterial('wood', [50, 36, 28], [84, 62, 46], [112, 86, 64], {
+  const bark = botanicalBarkMaterial('wood', [44, 32, 24], [74, 54, 40], [98, 74, 54], {
     seed: 501,
   });
-  const mapleCore = botanicalFoliageMaterial('brick', [76, 20, 18], [132, 38, 22], [176, 68, 26], {
+  const mapleCore = botanicalFoliageMaterial('brick', [54, 22, 18], [88, 38, 24], [122, 58, 30], {
     seed: 502,
     zMin: 0.78,
     zMax: 2.55,
-    freq: 16.5,
+    freq: 17.5,
     canopyR: 0.84,
     fringe: 0,
-    shadeShift: -0.22,
+    shadeShift: -0.25,
   });
-  const mapleUnder = botanicalFoliageMaterial(
-    'brick',
-    [88, 24, 20],
-    [156, 52, 24],
-    [206, 104, 34],
-    {
-      seed: 503,
-      zMin: 0.78,
-      zMax: 2.55,
-      freq: 16.5,
-      canopyR: 0.86,
-      fringe: 0.44,
-      shadeShift: -0.1,
-      accentRgb: [148, 36, 24],
-      accentStrength: 0.32,
-    },
-  );
-  // Unified seamless variegated autumn tapestry (deep crimson <-> burnt sienna <-> sunlit amber)!
+  const mapleUnder = botanicalFoliageMaterial('brick', [66, 28, 20], [112, 52, 28], [152, 84, 38], {
+    seed: 503,
+    zMin: 0.78,
+    zMax: 2.55,
+    freq: 17.5,
+    canopyR: 0.86,
+    fringe: 0.44,
+    shadeShift: -0.14,
+    accentRgb: [112, 36, 24],
+    accentStrength: 0.34,
+  });
+  // Grounded earthy autumn russet <-> burnt sienna <-> warm ochre-gold tapestry
   const mapleMain = botanicalFoliageMaterial(
     'orange',
-    [102, 28, 22],
-    [186, 76, 28],
-    [238, 174, 54],
+    [76, 32, 22],
+    [142, 72, 36],
+    [194, 136, 62],
     {
       seed: 503,
       zMin: 0.84,
       zMax: 2.6,
-      freq: 16.8,
+      freq: 18.0,
       canopyR: 0.88,
       fringe: 0.48,
-      accentRgb: [168, 42, 24],
-      accentStrength: 0.38,
+      accentRgb: [128, 44, 28],
+      accentStrength: 0.36,
     },
   );
 
   const out: Mesh = [
-    ...cylinder(0, 0, 0, 0.055, 0.32, 0.24, 10, EARTH_MOUND, { capBottom: true }),
+    ...cylinder(0, 0, 0, 0.045, 0.24, 0.17, 10, EARTH_MOUND, { capBottom: true }),
     ...trunkTube(
       [
-        { at: [0, 0, 0.02], r: 0.18 },
-        { at: [0.02, 0.0, 0.3], r: 0.13 },
-        { at: [0.01, -0.02, 0.66], r: 0.108 },
-        { at: [-0.01, 0.0, 0.98], r: 0.09 },
-        { at: [0.01, 0.01, 1.34], r: 0.062 },
+        { at: [0, 0, 0.02], r: 0.124 },
+        { at: [0.02, 0.0, 0.3], r: 0.094 },
+        { at: [0.01, -0.02, 0.66], r: 0.082 },
+        { at: [-0.01, 0.0, 0.98], r: 0.068 },
+        { at: [0.01, 0.01, 1.34], r: 0.048 },
       ],
       10,
       bark,
     ),
   ];
 
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.18;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.18;
     out.push(
       ...beam(
-        [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0.28],
-        [Math.cos(a) * 0.26, Math.sin(a) * 0.26, 0.03],
-        0.064,
+        [Math.cos(a) * 0.06, Math.sin(a) * 0.06, 0.24],
+        [Math.cos(a) * 0.18, Math.sin(a) * 0.18, 0.025],
+        0.042,
         bark,
       ),
       ...cylinder(
-        Math.cos(a + 0.3) * 0.25,
-        Math.sin(a + 0.3) * 0.25,
-        0.045,
-        0.065,
-        0.052,
+        Math.cos(a + 0.3) * 0.21,
+        Math.sin(a + 0.3) * 0.21,
         0.04,
+        0.055,
+        0.04,
+        0.032,
         6,
         i % 2 === 0 ? mapleMain : mapleUnder,
       ),
@@ -915,11 +941,11 @@ export function autumnTreeMesh(): Mesh {
   }
 
   const limbs: readonly [Vec3, Vec3, number][] = [
-    [[0, 0, 0.8], [-0.48, 0.26, 1.38], 0.076],
-    [[0, 0, 0.84], [0.5, 0.2, 1.38], 0.074],
-    [[0, 0, 0.82], [0.36, -0.36, 1.42], 0.07],
-    [[0, 0, 0.88], [-0.38, -0.34, 1.46], 0.07],
-    [[0, 0, 1.04], [0.02, 0.04, 1.72], 0.064],
+    [[0, 0, 0.82], [-0.46, 0.24, 1.38], 0.054],
+    [[0, 0, 0.86], [0.48, 0.18, 1.38], 0.052],
+    [[0, 0, 0.84], [0.34, -0.34, 1.42], 0.048],
+    [[0, 0, 0.88], [-0.36, -0.32, 1.46], 0.048],
+    [[0, 0, 1.04], [0.02, 0.04, 1.72], 0.044],
   ];
   for (const [a, b, w] of limbs) out.push(...beam(a, b, w, bark));
 
@@ -996,7 +1022,7 @@ export function topiaryTreeMesh(): Mesh {
   const bark = botanicalBarkMaterial('wood', [54, 38, 28], [88, 62, 42], [114, 84, 58], {
     seed: 601,
   });
-  const boxLower = botanicalFoliageMaterial('green', [18, 46, 22], [42, 86, 38], [84, 128, 52], {
+  const boxLower = botanicalFoliageMaterial('green', [20, 34, 20], [42, 66, 36], [74, 108, 56], {
     seed: 602,
     zMin: 0.52,
     zMax: 1.32,
@@ -1004,7 +1030,7 @@ export function topiaryTreeMesh(): Mesh {
     canopyR: 0.46,
     fringe: 0,
   });
-  const boxUpper = botanicalFoliageMaterial('grass', [22, 54, 26], [52, 98, 44], [100, 144, 60], {
+  const boxUpper = botanicalFoliageMaterial('grass', [24, 40, 23], [50, 78, 42], [88, 124, 64], {
     seed: 603,
     zMin: 1.34,
     zMax: 2.16,

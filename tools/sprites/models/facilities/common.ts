@@ -34,10 +34,50 @@ function clampByte(v: number): number {
   return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
 }
 
-/** Extract a representative grounded mid-tone RGB from any facility ramp. */
+/** Extract a harmonized warm-sun / cool-shadow miniature diorama RGB from any facility ramp. */
 function rampMidRgb(mat: Material): readonly [number, number, number] {
   const idx = mat.ramp[Math.min(mat.ramp.length - 1, 2)] ?? mat.ramp[0]!;
-  return PALETTE[idx]!;
+  const rgb = PALETTE[idx]!;
+  // Harmonize stark plastic white -> warm weathered cream stucco & electric cobalt -> vintage slate-navy
+  if (mat.ramp === m.white.ramp) return [186, 176, 156];
+  if (mat.ramp === m.blue.ramp) return [56, 82, 116];
+  return rgb;
+}
+
+/** Weathered textured architectural roof deck slab (never a glaring flat plastic white/blue slab). */
+function weatheredRoofDeckMaterial(trim: Material): Material {
+  const base = rampMidRgb(trim);
+  // Mix trim tint with weathered warm slate-pebble roof deck so flat roofs harmonize with Restroom/Kiosk
+  const deckR = base[0] * 0.42 + 106 * 0.58;
+  const deckG = base[1] * 0.42 + 104 * 0.58;
+  const deckB = base[2] * 0.42 + 98 * 0.58;
+  return material(trim.ramp, {
+    finish: 'masonry',
+    rgbShader: ([x, y]) => {
+      const gx = Math.floor((x + 0.5) * 44);
+      const gy = Math.floor((y + 0.5) * 44);
+      const grit = (hash2(gx, gy, 89) - 0.5) * 24;
+      const panel =
+        Math.abs(((x + 0.5) * 3) % 1) < 0.06 || Math.abs(((y + 0.5) * 3) % 1) < 0.06 ? -18 : 0;
+      const edgeLip = Math.abs(x) > 0.34 || Math.abs(y) > 0.32 ? 10 : 0;
+      const d = grit + panel + edgeLip;
+      return [clampByte(deckR + d), clampByte(deckG + d * 0.98), clampByte(deckB + d * 0.94)];
+    },
+  });
+}
+
+/** Harmonized trim material so white/blue trim sits in the same weathered miniature palette as Restroom/Kiosk. */
+function harmonizedTrimMaterial(trim: Material, levelBias = 0): Material {
+  if (trim.ramp === m.white.ramp) {
+    return material(ramp('animal-ivory'), {
+      finish: trim.finish ?? 'wood',
+      levelBias: levelBias - 0.5,
+    });
+  }
+  if (trim.ramp === m.blue.ramp) {
+    return material(trim.ramp, { finish: trim.finish ?? 'wood', levelBias: levelBias - 0.65 });
+  }
+  return levelBias === 0 ? trim : material(trim.ramp, { finish: trim.finish ?? 'wood', levelBias });
 }
 
 /**
@@ -150,16 +190,20 @@ const WARM_BULB = material(ramp('yellow'), { fixedLevel: 4 });
 /** The serving face is +Y. Leave the upper front open so the counter has real architectural depth. */
 export function counterBooth(wall: Material, trim: Material, frame: number): Mesh {
   const siding = texturedWallMaterial(wall);
-  const darkTrim = material(trim.ramp, { finish: trim.finish ?? 'wood', levelBias: -0.3 });
-  const warmCounter = material(ramp('timber'), { finish: 'wood', levelBias: 0.1 });
+  const softTrim = harmonizedTrimMaterial(trim, 0);
+  const darkTrim = harmonizedTrimMaterial(trim, -0.35);
+  const roofDeck = weatheredRoofDeckMaterial(trim);
+  const warmCounter = material(ramp('timber'), { finish: 'wood', levelBias: -0.05 });
+  const warmIvory = material(ramp('animal-ivory'), { finish: 'wood', levelBias: -0.25 });
+  const stonePlinth = material(ramp('stone'), { finish: 'masonry', levelBias: -0.55 });
   const mesh: Mesh = [
     // Two-step dressed stone foundation plinth with beveled curb
-    ...box([-0.415, -0.375, 0], [0.415, 0.395, 0.032], m.stone),
-    ...box([-0.385, -0.345, 0.032], [0.385, 0.365, 0.056], m.stone),
+    ...box([-0.415, -0.375, 0], [0.415, 0.395, 0.032], stonePlinth),
+    ...box([-0.385, -0.345, 0.032], [0.385, 0.365, 0.056], stonePlinth),
     // Lower clapboard/brick counter skirt + wainscot baseboard & chair-rail molding
     ...box([-0.355, -0.325, 0.056], [0.355, 0.315, 0.2], siding),
     ...box([-0.366, -0.336, 0.054], [0.366, 0.326, 0.082], darkTrim),
-    ...box([-0.365, -0.335, 0.182], [0.365, 0.325, 0.205], trim),
+    ...box([-0.365, -0.335, 0.182], [0.365, 0.325, 0.205], softTrim),
     // Deep shadowed serving booth interior back wall
     ...box([-0.34, -0.32, 0.2], [0.34, -0.22, 0.395], m.dark),
     // Clapboard/brick side walls framing the open serving counter
@@ -170,21 +214,22 @@ export function counterBooth(wall: Material, trim: Material, frame: number): Mes
     ...box([0.03, 0.312, 0.09], [0.26, 0.326, 0.172], darkTrim),
     ...box([-0.24, 0.324, 0.102], [-0.05, 0.332, 0.16], siding),
     ...box([0.05, 0.324, 0.102], [0.24, 0.332, 0.16], siding),
-    // Moulded projecting cornice fascia & roof deck slab
+    // Moulded projecting cornice fascia & weathered textured roof deck slab
     ...box([-0.38, -0.35, 0.39], [0.38, 0.365, 0.415], darkTrim),
-    ...box([-0.395, -0.365, 0.415], [0.395, 0.38, 0.445], trim),
+    ...box([-0.395, -0.365, 0.415], [0.395, 0.38, 0.436], softTrim),
+    ...box([-0.385, -0.355, 0.436], [0.385, 0.37, 0.445], roofDeck),
     // Warm overhanging hardwood serving counter shelf with brass front lip & corbel brackets
     ...box([-0.375, 0.18, 0.188], [0.375, 0.395, 0.225], warmCounter),
     ...box([-0.378, 0.388, 0.196], [0.378, 0.402, 0.218], BRASS_TRIM),
     ...beam([-0.24, 0.32, 0.14], [-0.24, 0.38, 0.19], 0.022, darkTrim),
     ...beam([0.24, 0.32, 0.14], [0.24, 0.38, 0.19], 0.022, darkTrim),
     // Backlit framed menu board inside the recessed serving booth
-    ...box([-0.255, -0.218, 0.26], [0.165, -0.198, 0.37], trim),
+    ...box([-0.255, -0.218, 0.26], [0.165, -0.198, 0.37], softTrim),
     ...box([-0.238, -0.204, 0.274], [0.148, -0.194, 0.356], m.dark),
     // Vintage cash register & counter tray props on the serving ledge
     ...box([0.165, 0.265, 0.225], [0.255, 0.345, 0.272], m.steel),
     ...box([0.18, 0.29, 0.272], [0.24, 0.33, 0.295], BRASS_TRIM),
-    ...box([-0.22, 0.285, 0.225], [-0.12, 0.345, 0.245], m.white),
+    ...box([-0.22, 0.285, 0.225], [-0.12, 0.345, 0.245], warmIvory),
   ];
 
   // Crisp timber/trim corner pilasters on all four corners with base plinths & capitals
@@ -193,7 +238,7 @@ export function counterBooth(wall: Material, trim: Material, frame: number): Mes
       const px = sx * 0.348;
       const py = sy * 0.312;
       mesh.push(
-        ...box([px - 0.028, py - 0.028, 0.056], [px + 0.028, py + 0.028, 0.395], trim),
+        ...box([px - 0.028, py - 0.028, 0.056], [px + 0.028, py + 0.028, 0.395], softTrim),
         ...box([px - 0.034, py - 0.034, 0.056], [px + 0.034, py + 0.034, 0.092], darkTrim),
         ...box([px - 0.034, py - 0.034, 0.368], [px + 0.034, py + 0.034, 0.398], darkTrim),
       );
@@ -207,7 +252,7 @@ export function counterBooth(wall: Material, trim: Material, frame: number): Mes
       ...box(
         [x - 0.024, 0.348, 0.296],
         [x + 0.024, 0.382, 0.352],
-        frame % 4 === 0 ? WARM_BULB : m.white,
+        frame % 4 === 0 ? WARM_BULB : warmIvory,
       ),
       ...box([x - 0.028, 0.344, 0.288], [x + 0.028, 0.386, 0.298], BRASS_TRIM),
     );
@@ -216,7 +261,7 @@ export function counterBooth(wall: Material, trim: Material, frame: number): Mes
   // Illuminated menu board items inside the booth
   for (let i = 0; i < 4; i++) {
     const x = -0.215 + i * 0.092;
-    mesh.push(...box([x, -0.197, 0.288], [x + 0.06, -0.19, 0.342], i % 2 ? m.white : m.lamp));
+    mesh.push(...box([x, -0.197, 0.288], [x + 0.06, -0.19, 0.342], i % 2 ? warmIvory : m.lamp));
   }
 
   // Recessed side shopfront windows with sills, lintels, dark glass panes & crisp cross-muntins (+)
@@ -227,14 +272,14 @@ export function counterBooth(wall: Material, trim: Material, frame: number): Mes
     const x1 = Math.max(x, xOut);
     mesh.push(
       // Projecting window sill & upper cornice lintel
-      ...box([x0 - 0.006, -0.205, 0.222], [x1 + 0.006, 0.125, 0.246], trim),
+      ...box([x0 - 0.006, -0.205, 0.222], [x1 + 0.006, 0.125, 0.246], softTrim),
       ...box([x0 - 0.006, -0.205, 0.352], [x1 + 0.006, 0.125, 0.376], darkTrim),
       // Outer window frame & recessed dark glazed pane
-      ...box([x0, -0.185, 0.246], [x1, 0.105, 0.354], trim),
+      ...box([x0, -0.185, 0.246], [x1, 0.105, 0.354], softTrim),
       ...box([x0 - 0.002, -0.155, 0.26], [x1 + 0.002, 0.075, 0.34], SHOP_GLASS),
       // Crisp cross-muntin glazing bars (+)
-      ...box([x0 - 0.005, -0.05, 0.258], [x1 + 0.005, -0.03, 0.342], m.white),
-      ...box([x0 - 0.005, -0.158, 0.294], [x1 + 0.005, 0.078, 0.31], m.white),
+      ...box([x0 - 0.005, -0.05, 0.258], [x1 + 0.005, -0.03, 0.342], warmIvory),
+      ...box([x0 - 0.005, -0.158, 0.294], [x1 + 0.005, 0.078, 0.31], warmIvory),
     );
   }
   return mesh;

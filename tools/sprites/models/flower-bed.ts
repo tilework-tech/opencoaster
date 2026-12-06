@@ -97,9 +97,9 @@ const TIMBER_EDGE = timberEdgeMaterial();
 const CORNER_CAP_STONE = material(ramp('paving'), { finish: 'masonry', levelBias: 0.4 });
 const CORNER_CAP_WOOD = material(ramp('timber'), { finish: 'wood', levelBias: 0.2 });
 
-const LEAF_SHADOW = leafMaterial([28, 62, 28], 1301);
-const LEAF_MID = leafMaterial([44, 86, 36], 1302);
-const LEAF_SUN = leafMaterial([66, 112, 44], 1303);
+const LEAF_SHADOW = leafMaterial([26, 42, 24], 1301);
+const LEAF_MID = leafMaterial([44, 68, 37], 1302);
+const LEAF_SUN = leafMaterial([64, 96, 51], 1303);
 
 interface GardenPalette {
   primary: Material;

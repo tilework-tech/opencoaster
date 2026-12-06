@@ -574,28 +574,29 @@ function soaringBird(ctx: CanvasRenderingContext2D, at: number): void {
 }
 
 function waterGlint(ctx: CanvasRenderingContext2D, at: number): void {
-  // Subtle sunlit horizontal ripple sheen (no bright white confetti stars)
-  const streaks: readonly [number, number, number, number][] = [
-    [22, 26, 0.0, 1.0],
-    [42, 34, 0.42, 0.85],
-    [30, 42, 0.72, 0.9],
+  // Crisp classic isometric pixel-art sunlit water sparkles
+  const glints: readonly [number, number, number][] = [
+    [22, 26, 0.0],
+    [42, 34, 0.38],
+    [30, 42, 0.72],
   ];
-  for (const [gx, gy, phase, scale] of streaks) {
+  for (const [gx, gy, phase] of glints) {
     const t = (at + phase) % 1;
     const pulse = Math.sin(t * Math.PI);
     const intensity = pulse * pulse;
-    if (intensity < 0.08) continue;
-    const rx = (8 + 6 * intensity) * scale;
-    const ry = (1.3 + 0.7 * intensity) * scale;
+    if (intensity < 0.18) continue;
+    const cx = Math.round(gx + t * 3 - 1.5);
+    const cy = Math.round(gy);
     ctx.save();
-    ctx.globalAlpha = intensity * 0.45;
-    ctx.fillStyle = '#9fd8f2';
-    ellipse(ctx, gx + t * 4 - 2, gy, rx, ry);
-    ctx.fill();
-    ctx.globalAlpha = intensity * 0.55;
-    ctx.fillStyle = '#d8f1fc';
-    ellipse(ctx, gx + t * 4 - 2, gy, rx * 0.55, ry * 0.6);
-    ctx.fill();
+    ctx.globalAlpha = intensity * 0.68;
+    ctx.fillStyle = '#c4dce3';
+    ctx.fillRect(cx - 2, cy, 5, 1);
+    ctx.globalAlpha = intensity * 0.88;
+    ctx.fillStyle = '#eef7fa';
+    ctx.fillRect(cx - 1, cy, 2, 1);
+    if (intensity > 0.65) {
+      ctx.fillRect(cx, cy - 1, 1, 3);
+    }
     ctx.restore();
   }
 }

@@ -6,49 +6,49 @@ import { flower, leaf } from './scenery-themes/park-mesh';
 
 const MULCH = material(ramp('dirt'), { levelBias: -1 });
 const TWIG = material(ramp('wood'), { finish: 'wood', levelBias: -1 });
-const LEAF_SHADOW = botanicalFoliageMaterial('green', [18, 42, 22], [34, 68, 30], [54, 92, 40], {
+const LEAF_SHADOW = botanicalFoliageMaterial('green', [18, 30, 17], [32, 50, 28], [48, 74, 40], {
   seed: 901,
   zMin: 0.04,
   zMax: 0.36,
-  freq: 13.5,
+  freq: 15.0,
   canopyR: 0.36,
   fringe: 0,
-  shadeShift: -0.18,
+  shadeShift: -0.2,
 });
-const LEAF_DEEP = botanicalFoliageMaterial('green', [24, 52, 26], [46, 86, 36], [76, 118, 48], {
+const LEAF_DEEP = botanicalFoliageMaterial('green', [22, 36, 20], [42, 64, 35], [66, 96, 51], {
   seed: 902,
   zMin: 0.06,
   zMax: 0.38,
-  freq: 13.5,
+  freq: 15.0,
   canopyR: 0.36,
   fringe: 0.28,
-  shadeShift: -0.06,
+  shadeShift: -0.08,
 });
-const LEAF_MID = botanicalFoliageMaterial('green', [32, 66, 28], [64, 106, 42], [104, 142, 56], {
+const LEAF_MID = botanicalFoliageMaterial('green', [28, 46, 25], [54, 82, 44], [86, 122, 64], {
   seed: 903,
   zMin: 0.08,
   zMax: 0.4,
-  freq: 13.5,
+  freq: 15.0,
   canopyR: 0.36,
   fringe: 0.3,
 });
-const LEAF_LIGHT = botanicalFoliageMaterial('grass', [42, 78, 32], [78, 122, 48], [122, 158, 64], {
+const LEAF_LIGHT = botanicalFoliageMaterial('grass', [34, 54, 29], [64, 94, 51], [98, 136, 72], {
   seed: 904,
   zMin: 0.12,
   zMax: 0.42,
-  freq: 13.5,
+  freq: 15.0,
   canopyR: 0.36,
   fringe: 0.32,
-  shadeShift: 0.06,
+  shadeShift: 0.05,
 });
-const LEAF_SUN = botanicalFoliageMaterial('grass', [52, 90, 36], [92, 136, 54], [138, 172, 72], {
+const LEAF_SUN = botanicalFoliageMaterial('grass', [40, 62, 33], [72, 106, 56], [110, 150, 78], {
   seed: 905,
   zMin: 0.16,
   zMax: 0.44,
-  freq: 13.5,
+  freq: 15.0,
   canopyR: 0.36,
   fringe: 0.34,
-  shadeShift: 0.12,
+  shadeShift: 0.1,
 });
 
 const BLOOM_PINK = botanicalFoliageMaterial(

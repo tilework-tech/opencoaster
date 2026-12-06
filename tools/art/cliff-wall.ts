@@ -79,44 +79,44 @@ export function stratifyCliff(
   const topRgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
   // Upper-left sun lights left-facing (odd) cliff faces and shades right-facing (even) faces.
   const shadedSide = (direction & 1) === 0;
-  // Hue-shifted directional face lighting: warm sunlit side vs cool sky-shaded side.
-  const dirShift: readonly [number, number, number] = shadedSide ? [-24, -17, -8] : [12, 9, 2];
+  // Hue-shifted directional face lighting: warm sunlit side vs deep cool sky-shaded side.
+  const dirShift: readonly [number, number, number] = shadedSide ? [-30, -22, -13] : [13, 9, 2];
 
   // Rich geological palette per family
   const strataBands: ReadonlyArray<readonly [number, number, number]> = hasSnowLip
     ? [
-        [152, 206, 228],
-        [124, 186, 214],
-        [170, 220, 238],
-        [106, 166, 198],
+        [140, 188, 208],
+        [114, 168, 194],
+        [156, 202, 220],
+        [98, 150, 178],
       ]
     : isRock
       ? [
           [topRgb[0]! * 0.96, topRgb[1]! * 0.97, topRgb[2]! * 1.02],
-          [topRgb[0]! * 0.82, topRgb[1]! * 0.84, topRgb[2]! * 0.91],
+          [topRgb[0]! * 0.8, topRgb[1]! * 0.82, topRgb[2]! * 0.89],
           [topRgb[0]! * 1.04, topRgb[1]! * 1.04, topRgb[2]! * 1.07],
-          [topRgb[0]! * 0.74, topRgb[1]! * 0.77, topRgb[2]! * 0.85],
+          [topRgb[0]! * 0.72, topRgb[1]! * 0.75, topRgb[2]! * 0.83],
         ]
       : isSandstone
         ? material === 'rose-sand'
           ? [
-              [198, 102, 66],
-              [174, 82, 52],
-              [216, 124, 80],
-              [148, 66, 44],
+              [176, 92, 60],
+              [154, 74, 48],
+              [192, 110, 72],
+              [132, 60, 40],
             ]
           : [
-              [206, 152, 88],
-              [184, 128, 70],
-              [220, 172, 106],
-              [162, 108, 58],
+              [184, 136, 80],
+              [162, 114, 64],
+              [198, 152, 94],
+              [142, 96, 52],
             ]
         : [
-            // Warm terracotta / golden-ochre / rich sienna earth strata
-            [184, 118, 68],
-            [156, 94, 52],
-            [198, 138, 82],
-            [134, 78, 44],
+            // Grounded warm terracotta / ochre / umber-sienna earth strata matching OpenRCT2 Ref #2
+            [156, 102, 62],
+            [130, 80, 48],
+            [170, 118, 74],
+            [110, 66, 40],
           ];
 
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -164,12 +164,12 @@ export function stratifyCliff(
       const crackBevel = !isCrack && colPos >= 0.8 && colPos < 1.5 ? 6 : 0;
       const fractureShade = isCrack ? -18 : crackBevel;
 
-      // Tactile micro-grain & embedded sediment pebbles
+      // Crisp tactile 1px pixel-art micro-grain & embedded sediment pebbles
       const pebbleNoise = hash(Math.floor(lx * 0.9), Math.floor(ly * 1.1), 17 + direction);
-      const grain = (hash(x, y, 41) - 0.5) * 12;
-      const pebble = pebbleNoise > 0.92 ? 10 : pebbleNoise < 0.06 ? -11 : 0;
+      const grain = (hash(x, y, 41) - 0.5) * 24;
+      const pebble = pebbleNoise > 0.9 ? 14 : pebbleNoise < 0.08 ? -15 : 0;
       // Gentle depth-from-top grounding gradient
-      const depthGrad = -ly * 0.2;
+      const depthGrad = -ly * 0.24;
 
       const from =
         (Math.floor((y * source.height) / height) * source.width +

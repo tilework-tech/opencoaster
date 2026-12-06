@@ -204,40 +204,41 @@ function packRgb(r: number, g: number, b: number): number {
  */
 export function aquariumWaterPalette(clarityPct: number): AquariumWaterPalette {
   const c = Math.max(0, Math.min(1, clarityPct / 100));
-  // Clarity 1.0: luminous clear tropical turquoise-blue rgba(36, 150, 210, ...); Clarity 0.0: murky algae-teal
-  const topR = mixByte(50, 32, c);
-  const topG = mixByte(114, 156, c);
-  const topB = mixByte(74, 214, c);
+  // Clarity 1.0: clear deep tropical teal (rendered sat ~0.39, lum ~96 over sand, exact parity with WebGL2);
+  // Clarity 0.0: murky algae-teal
+  const topR = mixByte(46, 39, c);
+  const topG = mixByte(96, 91, c);
+  const topB = mixByte(64, 110, c);
 
-  const bedR = mixByte(44, 22, c);
-  const bedG = mixByte(100, 148, c);
-  const bedB = mixByte(64, 206, c);
+  const bedR = mixByte(40, 32, c);
+  const bedG = mixByte(86, 82, c);
+  const bedB = mixByte(56, 102, c);
 
-  const causR = mixByte(116, 138, c);
-  const causG = mixByte(166, 232, c);
-  const causB = mixByte(130, 250, c);
+  const causR = mixByte(108, 134, c);
+  const causG = mixByte(148, 188, c);
+  const causB = mixByte(118, 204, c);
 
-  const colR = mixByte(42, 24, c);
-  const colG = mixByte(102, 146, c);
-  const colB = mixByte(66, 210, c);
+  const colR = mixByte(38, 38, c);
+  const colG = mixByte(88, 88, c);
+  const colB = mixByte(58, 108, c);
 
-  const menR = mixByte(142, 198, c);
-  const menG = mixByte(192, 246, c);
-  const menB = mixByte(158, 255, c);
+  const menR = mixByte(134, 178, c);
+  const menG = mixByte(178, 220, c);
+  const menB = mixByte(148, 232, c);
 
   return {
     topRgb: packRgb(topR, topG, topB),
     topAlpha: 0.76 - c * 0.34, // 0.42 at 100% clarity -> 0.76 at 0% clarity
     seabedRgb: packRgb(bedR, bedG, bedB),
-    seabedAlpha: 0.72 - c * 0.08, // rich luminous tropical turquoise underwater light absorption on seabed
+    seabedAlpha: 0.74 - c * 0.02, // rich clear deep tropical teal underwater light absorption on seabed
     causticRgb: packRgb(causR, causG, causB),
-    causticAlpha: 0.22 * c,
+    causticAlpha: 0.2 * c,
     columnRgb: packRgb(colR, colG, colB),
     columnAlpha: 0.72 - c * 0.34, // 0.38 at 100% clarity -> 0.72 at 0% clarity
-    dryGlassRgb: packRgb(196, 238, 255),
+    dryGlassRgb: packRgb(194, 228, 242),
     dryGlassAlpha: 0.16,
     meniscusRgb: packRgb(menR, menG, menB),
-    meniscusAlpha: 0.68,
+    meniscusAlpha: 0.64,
   };
 }
 
