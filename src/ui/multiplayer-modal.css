@@ -1,30 +1,33 @@
-/* Classic tycoon bevelled Multiplayer modal matching the PR #269 steel-blue window palette. */
+/* Warm tactile Multiplayer modal matching the theme-park marquee chrome. */
 #app .multiplayer-dialog {
-  --mp-body: #c4bfa8;
-  --mp-title: #3b5268;
-  --mp-accent: #7da6c8;
-  --mp-rim-light: color-mix(in srgb, var(--mp-body) 42%, #fff9eb);
-  --mp-rim-dark: color-mix(in srgb, var(--mp-title) 70%, #15120e);
-  --mp-well: color-mix(in srgb, var(--mp-body) 56%, #f8f4e6);
-  --mp-well-deep: #24313d;
-  --mp-btn-top: color-mix(in srgb, var(--mp-body) 54%, #fff8e6);
-  --mp-btn-face: color-mix(in srgb, var(--mp-body) 80%, var(--mp-title));
-  --mp-btn-bottom: color-mix(in srgb, var(--mp-body) 66%, var(--mp-title));
-  --mp-btn-light: color-mix(in srgb, var(--mp-body) 34%, white);
-  --mp-btn-dark: color-mix(in srgb, var(--mp-title) 68%, #221c16);
+  --mp-body: #f3ead5;
+  --mp-title: #24538f;
+  --mp-accent: #e8b03c;
+  --mp-rim-light: #fff9e8;
+  --mp-rim-dark: #45331f;
+  --mp-well: #fcf8ee;
+  --mp-well-deep: #241b13;
+  --mp-btn-top: #faf3e2;
+  --mp-btn-face: #e7d9b8;
+  --mp-btn-bottom: #d6c39b;
+  --mp-btn-light: #fffdf5;
+  --mp-btn-dark: #57422a;
 
   width: min(400px, calc(100% - 20px));
   max-height: calc(100dvh - 24px);
   box-sizing: border-box;
   overflow: auto;
   padding: 0;
-  border: 1px solid var(--mp-rim-dark);
-  background: var(--mp-body);
+  border: 2px solid;
+  border-color: var(--mp-rim-light) var(--mp-rim-dark) var(--mp-rim-dark) var(--mp-rim-light);
+  border-radius: 5px;
+  background: linear-gradient(180deg, #f8f1df 0%, #eadec2 100%);
   color: var(--ink);
   box-shadow:
     inset 1px 1px var(--mp-rim-light),
     inset -1px -1px var(--mp-btn-dark),
-    3px 4px 0 #14110c99;
+    0 18px 46px rgba(14, 9, 4, 0.58),
+    3px 4px 0 rgba(20, 14, 7, 0.52);
   font:
     12px/1.35 system-ui,
     -apple-system,
@@ -32,7 +35,7 @@
 }
 
 #app .multiplayer-dialog::backdrop {
-  background: #14181cb0;
+  background: #17140fb8;
 }
 
 #app .multiplayer-dialog .mp-header {
@@ -40,10 +43,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px 5px 10px;
-  border-bottom: 1px solid var(--mp-rim-dark);
-  background: linear-gradient(180deg, #5d7894 0%, #3b5268 58%, #2e4255 100%);
-  box-shadow: inset 0 1px #9ab6d166;
+  padding: 6px 9px 6px 12px;
+  border-bottom: 3px solid #dfa734;
+  background: linear-gradient(180deg, #3c78bf 0%, #24538f 54%, #183a68 100%);
+  box-shadow: inset 0 1px 0 rgba(214, 234, 255, 0.65);
 }
 
 #app .multiplayer-dialog .mp-header-tools {
