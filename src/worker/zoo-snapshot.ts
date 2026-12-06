@@ -3,6 +3,7 @@ import { SceneryItem } from '../sim/map/scenery';
 import { ElementType } from '../sim/map/tile-map';
 import { StaffKind } from '../sim/staff/staff-store';
 import {
+  barrierContainmentStats,
   barrierIsGate,
   barrierIssue,
   FULL_BARRIER_CONDITION,
@@ -169,27 +170,30 @@ function summarizePerimeter(world: World, id: number): PerimeterSnapshot {
       damagedBarrierCount++;
       repairCost += barrierRepairCost(def, condition);
     }
-    const effectiveStrength = Math.floor((def.strength * condition) / FULL_BARRIER_CONDITION);
+    const stats = barrierContainmentStats(data, def);
+    const isGate = barrierIsGate(data);
+    const effectiveStrength = Math.floor((stats.strength * condition) / FULL_BARRIER_CONDITION);
     const summary: ExhibitBarrierSummary = {
       barrierId: def.id,
-      name: def.name,
-      strength: def.strength,
+      name: stats.name,
+      strength: stats.strength,
       effectiveStrength,
-      height: def.height,
-      climbProof: def.climbProof,
+      height: stats.height,
+      climbProof: stats.climbProof,
       seeThrough: def.seeThrough,
       condition,
-      isGate: barrierIsGate(data),
+      isGate,
       x: tile % width,
       y: Math.floor(tile / width),
     };
-    const prev = worstByMaterial.get(def.id);
+    const materialKey = isGate ? -1 : def.id;
+    const prev = worstByMaterial.get(materialKey);
     if (
       !prev ||
       condition < prev.condition ||
       (condition === prev.condition && summary.isGate && !prev.isGate)
     ) {
-      worstByMaterial.set(def.id, summary);
+      worstByMaterial.set(materialKey, summary);
     }
     if (
       !weakest ||

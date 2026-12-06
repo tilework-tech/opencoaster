@@ -265,11 +265,13 @@ export class LandOverlay {
       }
       return out;
     }
+    const affectedSet = new Set<number>(plan.tiles);
     for (let k = 0; k < plan.vertices.length; k++) {
       const v = plan.vertices[k];
       const vx = v % w1;
       const vy = Math.floor(v / w1);
       let level = 0;
+      let hasFallback = false;
       for (const [dx, dy] of [
         [0, 0],
         [-1, 0],
@@ -281,8 +283,15 @@ export class LandOverlay {
         if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
         const tile = ty * map.width + tx;
         const c = CORNER_DX.findIndex((cx, i) => tx + cx === vx && ty + CORNER_DY[i] === vy);
-        level = this.cornerLevel(map, tile, c);
-        break;
+        const h = this.cornerLevel(map, tile, c);
+        if (affectedSet.has(tile)) {
+          level = h;
+          break;
+        }
+        if (!hasFallback) {
+          level = h;
+          hasFallback = true;
+        }
       }
       const [x, y] = this.corner(state, vx, vy, level);
       const delta = plan.deltas[k];

@@ -1,5 +1,12 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { terrainMeshTriangles, terrainTileCorners } from './terrain-geometry';
+import {
+  terrainEdgeFace,
+  terrainEdgeFacesViewer,
+  terrainMeshTriangles,
+  terrainNeighborEdgeHeights,
+  terrainTileCorners,
+} from './terrain-geometry';
+import type { ContourMap } from './terrain-geometry';
 
 export type Rotation = 0 | 1 | 2 | 3;
 
@@ -237,7 +244,24 @@ export function project(
   out[1] = (rx + ry) * (TILE_H / 2) - (fz / Z_STEP) * Z_PIXELS;
 }
 
-/** Returns the last terrain surface under a viewport-local point in painter order. */
+function neighborEdgeHeightsForPick(
+  map: { width: number; height: number; heights: Uint8Array; slope?: Uint8Array },
+  x: number,
+  y: number,
+  direction: number,
+): readonly [number, number] {
+  if (map.slope) return terrainNeighborEdgeHeights(map as ContourMap, x, y, direction);
+  const nx = x + (direction === 0 ? 1 : direction === 2 ? -1 : 0);
+  const ny = y + (direction === 1 ? 1 : direction === 3 ? -1 : 0);
+  if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return [0, 0];
+  const h = map.heights[ny * map.width + nx]!;
+  return [h, h];
+}
+
+/**
+ * Returns the topmost visible terrain surface (top diamond or viewer-facing vertical cliff face)
+ * under a viewport-local point in exact painter order (matching WebGL2/Canvas2D ground ordering).
+ */
 export function pickTile(
   screenX: number,
   screenY: number,
@@ -250,15 +274,15 @@ export function pickTile(
   const worldX = camera.x + (screenX - viewport.width / 2) / camera.zoom;
   const worldY = camera.y + (screenY - viewport.height / 2) / camera.zoom;
   const axisX = worldX / (TILE_W / 2);
-  const axisY = worldY / (TILE_H / 2) - 1;
-  const centerRx = (axisX + axisY) / 2;
-  const centerRy = (axisY - axisX) / 2;
+  const baseSum = worldY / (TILE_H / 2);
   const [viewW, viewH] = viewSize(map.width, map.height, camera.rotation);
-  const estimatedRx = Math.round(centerRx);
-  const estimatedRy = Math.round(centerRy);
-  let selected: [number, number] | null = null;
-  let selectedDepth = Number.NEGATIVE_INFINITY;
   const projected = [
+    new Float64Array(2),
+    new Float64Array(2),
+    new Float64Array(2),
+    new Float64Array(2),
+  ];
+  const cliffProj = [
     new Float64Array(2),
     new Float64Array(2),
     new Float64Array(2),
@@ -274,15 +298,21 @@ export function pickTile(
   const mapH = map.height;
   const rot = camera.rotation;
 
-  // Elevation can shift the projected tile vertically by at most half the 31-level map range,
-  // while isometric X = (rx - ry) * (TILE_W / 2) is invariant to height so only tiles within
-  // |(rx - ry) - axisX| <= 1.05 can overlap screenX.
-  const minRy = Math.max(0, estimatedRy - 16);
-  const maxRy = Math.min(viewH - 1, estimatedRy + 16);
-  for (let ry = minRy; ry <= maxRy; ry++) {
-    const minRx = Math.max(0, estimatedRx - 16, Math.floor(ry + axisX - 1.05));
-    const maxRx = Math.min(viewW - 1, estimatedRx + 16, Math.ceil(ry + axisX + 1.05));
+  // Isometric X = (rx - ry) * (TILE_W / 2) is invariant to height, so only tiles with
+  // |(rx - ry) - axisX| <= 1.05 can cover screenX. Height z in [0, 32] shifts screenY upward by
+  // z * Z_PIXELS = z * (TILE_H / 2), so rx + ry lies in [baseSum - 2, baseSum + 33].
+  // Iterate front-to-back (descending painter diagonal rx + ry) so foreground tiles and cliff
+  // faces always occlude everything behind them.
+  const minSum = Math.max(0, Math.floor(baseSum) - 2);
+  const maxSum = Math.min(viewW + viewH - 2, Math.ceil(baseSum) + 33);
+  for (let sum = maxSum; sum >= minSum; sum--) {
+    const minRx = Math.max(0, Math.floor((sum + axisX - 1.05) / 2), sum - (viewH - 1));
+    const maxRx = Math.min(viewW - 1, Math.ceil((sum + axisX + 1.05) / 2), sum);
+    let best: [number, number] | null = null;
+    let bestSubDepth = -1;
+    let bestHeight = -1;
     for (let rx = minRx; rx <= maxRx; rx++) {
+      const ry = sum - rx;
       let x: number;
       let y: number;
       switch (rot) {
@@ -304,9 +334,9 @@ export function pickTile(
           break;
       }
       const index = y * mapW + x;
-      const depth = 2 * (rx + ry) - map.heights[index]!;
-      if (depth < selectedDepth) continue;
-      const corners = terrainTileCorners(x, y, map.heights[index]!, map.slope?.[index] ?? 0);
+      const tileHeight = map.heights[index]!;
+      const tileSlope = map.slope?.[index] ?? 0;
+      const corners = terrainTileCorners(x, y, tileHeight, tileSlope);
       for (let corner = 0; corner < 4; corner++)
         project(
           corners[corner]!.x * TILE_UNITS,
@@ -329,13 +359,80 @@ export function pickTile(
         const cx = halfW + (c[0]! - camX) * zoom;
         const cy = halfH + (c[1]! - camY) * zoom;
         if (!pointInTriangle(screenX, screenY, ax, ay, bx, by, cx, cy)) continue;
-        selected = [x, y];
-        selectedDepth = depth;
+        if (bestSubDepth < 0 || (bestSubDepth === 0 && tileHeight > bestHeight)) {
+          best = [x, y];
+          bestSubDepth = 0;
+          bestHeight = tileHeight;
+        }
+      }
+      for (let direction = 0; direction < 4; direction++) {
+        if (!terrainEdgeFacesViewer(direction, rot)) continue;
+        const face = terrainEdgeFace(
+          corners,
+          direction,
+          neighborEdgeHeightsForPick(map, x, y, direction),
+        );
+        if (!face) continue;
+        project(
+          face.start.x * TILE_UNITS,
+          face.start.y * TILE_UNITS,
+          face.start.height * Z_STEP,
+          mapW,
+          mapH,
+          rot,
+          cliffProj[0]!,
+        );
+        project(
+          face.end.x * TILE_UNITS,
+          face.end.y * TILE_UNITS,
+          face.end.height * Z_STEP,
+          mapW,
+          mapH,
+          rot,
+          cliffProj[1]!,
+        );
+        project(
+          face.end.x * TILE_UNITS,
+          face.end.y * TILE_UNITS,
+          face.bottomEnd * Z_STEP,
+          mapW,
+          mapH,
+          rot,
+          cliffProj[2]!,
+        );
+        project(
+          face.start.x * TILE_UNITS,
+          face.start.y * TILE_UNITS,
+          face.bottomStart * Z_STEP,
+          mapW,
+          mapH,
+          rot,
+          cliffProj[3]!,
+        );
+        const p0x = halfW + (cliffProj[0]![0]! - camX) * zoom;
+        const p0y = halfH + (cliffProj[0]![1]! - camY) * zoom;
+        const p1x = halfW + (cliffProj[1]![0]! - camX) * zoom;
+        const p1y = halfH + (cliffProj[1]![1]! - camY) * zoom;
+        const p2x = halfW + (cliffProj[2]![0]! - camX) * zoom;
+        const p2y = halfH + (cliffProj[2]![1]! - camY) * zoom;
+        const p3x = halfW + (cliffProj[3]![0]! - camX) * zoom;
+        const p3y = halfH + (cliffProj[3]![1]! - camY) * zoom;
+        if (
+          !pointInTriangle(screenX, screenY, p0x, p0y, p1x, p1y, p2x, p2y) &&
+          !pointInTriangle(screenX, screenY, p0x, p0y, p2x, p2y, p3x, p3y)
+        )
+          continue;
+        if (bestSubDepth < 1 || (bestSubDepth === 1 && tileHeight > bestHeight)) {
+          best = [x, y];
+          bestSubDepth = 1;
+          bestHeight = tileHeight;
+        }
       }
     }
+    if (best !== null) return best;
   }
 
-  return selected;
+  return null;
 }
 
 function pointInTriangle(

@@ -150,21 +150,21 @@ function tileExtreme(m: TileMap, i: number, up: boolean): number {
   return m.heights[i] + (!up && m.slope[i] !== 0 ? 1 : 0);
 }
 
-/** Moves the selected vertices as the action describes. */
+/** Moves the selected surface-sheet vertices as the action describes. */
 function applyAction(m: TileMap, e: LandEdit, tiles: Int32Array, move: VertexMover): void {
   const w = m.width;
-  const vertexOf = (tile: number, c: number): [number, number] => [
-    (tile % w) + CORNER_DX[c],
-    ((tile / w) | 0) + CORNER_DY[c],
-  ];
+  const tileCoords = (tile: number): [number, number] => [tile % w, (tile / w) | 0];
   if (e.action === LandAction.Raise || e.action === LandAction.Lower) {
     const up = e.action === LandAction.Raise;
     const mask = cornerMask(e);
     if (mask !== 0b1111) {
+      const [tx, ty] = tileCoords(tiles[0]!);
       for (let c = 0; c < 4; c++) {
         if (!(mask & (1 << c))) continue;
-        const [vx, vy] = vertexOf(tiles[0], c);
-        move(vx, vy, m.vertexHeights[m.vertexIndex(vx, vy)] + (up ? 1 : -1), up);
+        const vx = tx + CORNER_DX[c]!;
+        const vy = ty + CORNER_DY[c]!;
+        const h0 = m.cornerHeight(tx, ty, c);
+        move(vx, vy, h0 + (up ? 1 : -1), up, h0);
       }
       return;
     }
@@ -176,64 +176,62 @@ function applyAction(m: TileMap, e: LandEdit, tiles: Int32Array, move: VertexMov
     const seen = new Set<number>();
     for (const tile of tiles) {
       if (tileExtreme(m, tile, up) !== extreme) continue;
+      const [tx, ty] = tileCoords(tile);
       for (let c = 0; c < 4; c++) {
-        const [vx, vy] = vertexOf(tile, c);
-        const v = m.vertexIndex(vx, vy);
-        if (seen.has(v)) continue;
-        seen.add(v);
-        move(vx, vy, m.vertexHeights[v] + (up ? 1 : -1), up);
+        const vx = tx + CORNER_DX[c]!;
+        const vy = ty + CORNER_DY[c]!;
+        const h0 = m.cornerHeight(tx, ty, c);
+        const key = m.vertexIndex(vx, vy) * 32 + h0;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        move(vx, vy, h0 + (up ? 1 : -1), up, h0);
       }
     }
     return;
   }
-  const vertices = new Map<number, [number, number]>();
-  for (const tile of tiles)
+  const sheets = new Map<number, [number, number, number]>();
+  for (const tile of tiles) {
+    const [tx, ty] = tileCoords(tile);
     for (let c = 0; c < 4; c++) {
-      const [vx, vy] = vertexOf(tile, c);
-      vertices.set(m.vertexIndex(vx, vy), [vx, vy]);
+      const vx = tx + CORNER_DX[c]!;
+      const vy = ty + CORNER_DY[c]!;
+      const h0 = m.cornerHeight(tx, ty, c);
+      sheets.set(m.vertexIndex(vx, vy) * 32 + h0, [vx, vy, h0]);
     }
+  }
   if (e.action === LandAction.Flatten) {
-    const ax = e.anchorX ?? tiles[0] % w;
-    const ay = e.anchorY ?? (tiles[0] / w) | 0;
-    const level = m.inBounds(ax, ay) ? m.heights[m.index(ax, ay)] : m.heights[tiles[0]];
-    for (const [vx, vy] of vertices.values())
-      if (m.vertexHeights[m.vertexIndex(vx, vy)] > level) move(vx, vy, level, false);
-    for (const [vx, vy] of vertices.values())
-      if (m.vertexHeights[m.vertexIndex(vx, vy)] < level) move(vx, vy, level, true);
+    const ax = e.anchorX ?? tiles[0]! % w;
+    const ay = e.anchorY ?? (tiles[0]! / w) | 0;
+    const level = m.inBounds(ax, ay) ? m.heights[m.index(ax, ay)]! : m.heights[tiles[0]!]!;
+    for (const [vx, vy, h0] of sheets.values()) if (h0 > level) move(vx, vy, level, false, h0);
+    for (const [vx, vy, h0] of sheets.values()) if (h0 < level) move(vx, vy, level, true, h0);
     return;
   }
-  const targets: Array<[number, number, number]> = [];
-  for (const [vx, vy] of vertices.values()) {
-    let sum = 0;
-    let n = 0;
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = vx + dx;
-        const ny = vy + dy;
-        if (nx < 0 || ny < 0 || nx > m.width || ny > m.height) continue;
-        sum += m.vertexHeights[m.vertexIndex(nx, ny)];
-        n++;
+  // Smooth: average each sheet vertex ONLY with neighbours connected across tiles in the same sheet
+  // so sheer cliff jumps never drag adjacent rims into pits or vice versa.
+  const targets: Array<[number, number, number, number]> = [];
+  for (const [vx, vy, h0] of sheets.values()) {
+    const neighborSum = new Map<number, number>();
+    neighborSum.set(m.vertexIndex(vx, vy), h0);
+    for (let ic = 0; ic < 4; ic++) {
+      const itx = vx - CORNER_DX[ic]!;
+      const ity = vy - CORNER_DY[ic]!;
+      if (!m.inBounds(itx, ity)) continue;
+      if (m.cornerHeight(itx, ity, ic) !== h0) continue;
+      for (let c2 = 0; c2 < 4; c2++) {
+        if (c2 === ic) continue;
+        const nv = m.vertexIndex(itx + CORNER_DX[c2]!, ity + CORNER_DY[c2]!);
+        if (!neighborSum.has(nv)) neighborSum.set(nv, m.cornerHeight(itx, ity, c2));
       }
-    targets.push([vx, vy, Math.floor((2 * sum + n) / (2 * n))]);
+    }
+    let sum = 0;
+    for (const val of neighborSum.values()) sum += val;
+    const n = neighborSum.size;
+    targets.push([vx, vy, h0, Math.floor((2 * sum + n) / (2 * n))]);
   }
-  for (const [vx, vy, target] of targets) {
-    const current = m.vertexHeights[m.vertexIndex(vx, vy)];
-    if (target !== current) move(vx, vy, target, target > current);
+  for (const [vx, vy, h0, target] of targets) {
+    if (target !== h0) move(vx, vy, target, target > h0, h0);
   }
-}
-
-function affectedTiles(m: TileMap, vertices: Int32Array): Int32Array {
-  const w1 = m.width + 1;
-  const mask = new Uint8Array(m.width * m.height);
-  for (const v of vertices) {
-    const vx = v % w1;
-    const vy = (v / w1) | 0;
-    for (let ty = vy - 1; ty <= vy; ty++)
-      for (let tx = vx - 1; tx <= vx; tx++) if (m.inBounds(tx, ty)) mask[m.index(tx, ty)] = 1;
-  }
-  const out: number[] = [];
-  for (let i = 0; i < mask.length; i++) if (mask[i]) out.push(i);
-  return Int32Array.from(out);
 }
 
 /**
@@ -523,39 +521,25 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
       selected,
     );
   }
-  const tiles = sheerEdit ? sheerEdit.tiles : affectedTiles(m, edited!.changed);
+  const tiles = sheerEdit ? sheerEdit.tiles : edited!.tiles;
   const oldBase = new Map<number, number>();
   const oldSlopes = new Map<number, number>();
   const oldTop = new Map<number, number>();
-  if (sheerEdit) {
-    for (let k = 0; k < sheerEdit.tiles.length; k++) {
-      const t = sheerEdit.tiles[k]!;
-      const low = sheerEdit.beforeHeights[k]!;
-      const slope = sheerEdit.beforeSlopes[k]!;
-      oldBase.set(t, low);
-      oldSlopes.set(t, slope);
-      oldTop.set(t, low + Number(slope !== 0));
-    }
-  } else {
-    // Heights of affected tiles before the edit, recovered from the vertices that moved.
-    const w1 = m.width + 1;
-    const beforeVertex = new Map<number, number>();
-    edited!.changed.forEach((v, k) => beforeVertex.set(v, edited!.before[k]));
-    for (const t of tiles) {
-      const o = ((t / m.width) | 0) * w1 + (t % m.width);
-      const corners = [o, o + 1, o + 1 + w1, o + w1].map(
-        (v) => beforeVertex.get(v) ?? m.vertexHeights[v],
-      );
-      const low = Math.min(...corners);
-      oldBase.set(t, low);
-      const slope = corners.reduce((mask, z, corner) => (z > low ? mask | (1 << corner) : mask), 0);
-      oldSlopes.set(t, slope);
-      oldTop.set(t, low + Number(slope !== 0));
-    }
+  const beforeHeights = sheerEdit ? sheerEdit.beforeHeights : edited!.beforeHeights;
+  const beforeSlopes = sheerEdit ? sheerEdit.beforeSlopes : edited!.beforeSlopes;
+  for (let k = 0; k < tiles.length; k++) {
+    const t = tiles[k]!;
+    const low = beforeHeights[k]!;
+    const slope = beforeSlopes[k]!;
+    oldBase.set(t, low);
+    oldSlopes.set(t, slope);
+    oldTop.set(t, low + Number(slope !== 0));
   }
   const blocked = structureConflict(w, tiles, oldTop);
   if (blocked) return fail(blocked);
-  const occupants = worldOccupancies(w);
+  // Path/queue clearance is validated per-corner in elementEffects below so sloped footpaths
+  // allow terrain to raise cleanly up to match their underside slope.
+  const occupants = worldOccupancies(w).filter((o) => o.kind !== 'path' && o.kind !== 'queue');
   for (const tile of tiles) {
     const old = oldTop.get(tile) ?? m.heights[tile];
     const raisedTo = m.heights[tile] + (m.slope[tile] !== 0 ? 1 : 0);
@@ -594,23 +578,14 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   if (effects.block) return fail(effects.block);
   const breach = capBreachTile(w, tiles, (t) => Math.max(m.heights[t]!, m.waterLevel[t]!));
   if (breach >= 0) return fail(refuse(LandResult.HeightLimit, breach));
-  let units = 0;
-  if (sheerEdit) {
-    units = sheerEdit.units;
-  } else {
-    edited!.changed.forEach((v, k) => {
-      units += Math.abs(m.vertexHeights[v] - edited!.before[k]);
-    });
-  }
+  const units = sheerEdit ? sheerEdit.units : edited!.units;
   const costCents = units * LAND_HEIGHT_STEP_COST_CENTS + effects.sceneryCents;
   const plan: LandPlan = {
     result: LandResult.Ok,
     subject: -1,
     costCents,
     vertices: sheerEdit ? NO_TILES : edited!.changed,
-    deltas: sheerEdit
-      ? new Int8Array(0)
-      : Int8Array.from(edited!.changed, (v, k) => m.vertexHeights[v] - edited!.before[k]),
+    deltas: sheerEdit ? new Int8Array(0) : edited!.deltas,
     tiles,
     selected,
     ...(sheerEdit ? { tileHeights: sheerEdit.afterHeights } : {}),

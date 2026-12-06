@@ -199,7 +199,7 @@ function formatQualifyingBarriers(
 }
 
 function barrierEdgeLabel(summary: ExhibitBarrierSummary): string {
-  return summary.isGate ? `${summary.name} keeper gate` : summary.name;
+  return summary.isGate ? 'Keeper gate (Steel)' : summary.name;
 }
 
 function barrierHeldTiers(def: BarrierDef): string {
@@ -424,6 +424,12 @@ export function openZooTools(
     new Option('Remove gate', 'remove'),
   );
   gate.value = settings.gate;
+  const gateDetails = element(
+    'p',
+    'ui-help',
+    'Reinforced steel keeper gate — holds all species when closed & maintained.',
+  );
+  controls.append(gateDetails);
   const material = picker(controls, 'Biome material');
   material.append(...TERRAIN_MATERIALS.map(({ id, label }) => new Option(label, String(id))));
   material.value = String(settings.material);
@@ -471,10 +477,11 @@ export function openZooTools(
     const tool = ctx.currentTool();
     for (const [index, [mode]] of BUILD_TOOLS.entries())
       toolButtons[index]!.setAttribute('aria-pressed', String(mode === tool));
-    barrier.parentElement!.hidden = tool !== 'zoo-barrier' && tool !== 'zoo-gate';
+    barrier.parentElement!.hidden = tool !== 'zoo-barrier';
     barrierDetails.hidden = tool !== 'zoo-barrier';
     removeLabel.hidden = tool !== 'zoo-barrier';
     gate.parentElement!.hidden = tool !== 'zoo-gate';
+    gateDetails.hidden = tool !== 'zoo-gate';
     material.parentElement!.hidden = tool !== 'zoo-biome';
   }
 

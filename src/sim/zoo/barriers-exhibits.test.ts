@@ -181,12 +181,27 @@ describe('zoo barrier commands', () => {
     expect(barrierDefinition(map.elData[strongAdjacentEl])?.id).toBe(BarrierId.Concrete);
     expect(barrierIsGate(map.elData[strongAdjacentEl])).toBe(true);
 
-    // Falls back to Wood when isolated and no barrierId is provided
+    // Falls back to strongest unlocked containment barrier (Concrete, never weak Wood) when isolated
     expect(zoo(sim, { type: 'setGate', x: 9, y: 9, edge: 0, gate: true, open: false })).toBe(
       ZooResult.Ok,
     );
     const fallbackEl = map.firstElement(map.index(9, 9));
-    expect(barrierDefinition(map.elData[fallbackEl])?.id).toBe(BarrierId.Wood);
+    expect(barrierDefinition(map.elData[fallbackEl])?.id).toBe(BarrierId.Concrete);
+
+    // Even when Wood is passed as preferredId on an isolated edge, standalone gate defaults to Concrete
+    expect(
+      zoo(sim, {
+        type: 'setGate',
+        x: 9,
+        y: 8,
+        edge: 0,
+        gate: true,
+        open: false,
+        barrierId: BarrierId.Wood,
+      }),
+    ).toBe(ZooResult.Ok);
+    const woodPreferredEl = map.firstElement(map.index(9, 8));
+    expect(barrierDefinition(map.elData[woodPreferredEl])?.id).toBe(BarrierId.Concrete);
   });
 
   it('repairs all broken and worn exhibit barriers in one click and re-closes an open exhibit', () => {

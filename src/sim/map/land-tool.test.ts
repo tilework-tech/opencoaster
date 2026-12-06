@@ -391,6 +391,142 @@ describe('lowering land underneath structures with automatic scaffolding', () =>
     expect(s.world.map.pathEdges(tile8) & 0b0101).toBe(0b0101);
   });
 
+  it('allows raising lowered land back up beneath both flat and sloped footpaths without false PathInTheWay', () => {
+    const s = sim();
+    const m = s.world.map;
+    // Build a 1-level ramp at (10, 10) rising toward +x (dir 0: corners 1 & 2 raised)
+    expect(
+      applyLand(s.world, {
+        action: LandAction.Raise,
+        x: 11,
+        y: 10,
+        width: 1,
+        height: 1,
+      }).result,
+    ).toBe(LandResult.Ok);
+    expect(placePath(m, { x: 9, y: 10 })).toBe(true);
+    expect(placePath(m, { x: 10, y: 10 })).toBe(true);
+    expect(placePath(m, { x: 11, y: 10 })).toBe(true);
+    const rampTile = m.index(10, 10);
+    const rampEl = m.pathElement(rampTile, 4);
+    expect(rampEl).toBeGreaterThanOrEqual(0);
+
+    // Sheer-lower under the sloped footpath: first step flattens 4..5 -> 4, second lowers 4 -> 3, third 3 -> 2
+    for (let step = 0; step < 3; step++) {
+      expect(
+        applyLand(s.world, {
+          action: LandAction.Lower,
+          x: 10,
+          y: 10,
+          width: 1,
+          height: 1,
+          sheer: true,
+        }).result,
+      ).toBe(LandResult.Ok);
+    }
+    expect(m.heights[rampTile]).toBe(2);
+    expect(m.pathElement(rampTile, 4)).toBe(rampEl);
+    // Neighboring flat paths stay connected and untouched
+    expect(m.heights[m.index(9, 10)]).toBe(4);
+    expect(m.heights[m.index(11, 10)]).toBe(5);
+
+    // Raise sheer terrain back up to 4 (base of the sloped footpath) — allowed!
+    expect(
+      applyLand(s.world, {
+        action: LandAction.Raise,
+        x: 10,
+        y: 10,
+        width: 1,
+        height: 1,
+        sheer: true,
+      }).result,
+    ).toBe(LandResult.Ok);
+    expect(
+      applyLand(s.world, {
+        action: LandAction.Raise,
+        x: 10,
+        y: 10,
+        width: 1,
+        height: 1,
+        sheer: true,
+      }).result,
+    ).toBe(LandResult.Ok);
+    expect(m.heights[rampTile]).toBe(4);
+
+    // Now raise the high edge (corners 1 & 2 = 0b0110) up to match the underside of the sloped path — allowed!
+    expect(
+      applyLand(s.world, {
+        action: LandAction.Raise,
+        x: 10,
+        y: 10,
+        width: 1,
+        height: 1,
+        corners: 0b0110,
+      }).result,
+    ).toBe(LandResult.Ok);
+    expect(m.heights[rampTile]).toBe(4);
+    expect(m.slope[rampTile]).toBe(0b0110);
+
+    // Trying to raise the low edge (0b1001) into the sloped path is still properly refused!
+    expect(
+      edit(s, {
+        action: LandAction.Raise,
+        x: 10,
+        y: 10,
+        width: 1,
+        height: 1,
+        corners: 0b1001,
+      }).result,
+    ).toBe(LandResult.PathInTheWay);
+  });
+
+  it('never collapses a 4-level sheer cliff pit when smoothing or flattening neighbouring terrain', () => {
+    const s = sim();
+    const m = s.world.map;
+    for (let k = 0; k < 4; k++) {
+      expect(
+        applyLand(s.world, {
+          action: LandAction.Lower,
+          x: 10,
+          y: 10,
+          width: 3,
+          height: 3,
+          sheer: true,
+        }).result,
+      ).toBe(LandResult.Ok);
+    }
+    // Raise a 2-level mound beside the pit, then Smooth it, then Flatten the rim to a different height
+    expect(
+      applyLand(s.world, { action: LandAction.Raise, x: 8, y: 10, width: 1, height: 1 }).result,
+    ).toBe(LandResult.Ok);
+    expect(
+      applyLand(s.world, { action: LandAction.Raise, x: 8, y: 10, width: 1, height: 1 }).result,
+    ).toBe(LandResult.Ok);
+    expect(
+      applyLand(s.world, { action: LandAction.Smooth, x: 8, y: 9, width: 2, height: 3 }).result,
+    ).toBe(LandResult.Ok);
+    expect(
+      applyLand(s.world, { action: LandAction.Lower, x: 6, y: 6, width: 1, height: 1 }).result,
+    ).toBe(LandResult.Ok);
+    expect(
+      applyLand(s.world, {
+        action: LandAction.Flatten,
+        x: 8,
+        y: 9,
+        width: 2,
+        height: 3,
+        anchorX: 6,
+        anchorY: 6,
+      }).result,
+    ).toBe(LandResult.Ok);
+    for (let y = 10; y <= 12; y++) {
+      for (let x = 10; x <= 12; x++) {
+        expect(m.heights[m.index(x, y)]).toBe(0);
+        expect(m.slope[m.index(x, y)]).toBe(0);
+      }
+    }
+  });
+
   it('allows lowering land underneath LargeScenery while refusing raises into it', () => {
     const s = sim();
     const largeItem = SCENERY_CATALOG.find(

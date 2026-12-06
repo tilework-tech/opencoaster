@@ -10,8 +10,16 @@ import {
 } from './tile-map';
 import type { TileMap } from './tile-map';
 import { capBreachTile, LandResult, ownedSelection, structureConflict } from './land-tool';
-import { isRideOnlyScenery, isTreeScenery, sceneryObjectCells, SCENERY_BY_ID } from './scenery';
+import {
+  isRideOnlyScenery,
+  isTreeScenery,
+  isWallScenery,
+  sceneryObjectCells,
+  SCENERY_BY_ID,
+} from './scenery';
 import { landscapingForbidden, treesProtected } from '../scenario/restrictions';
+import { refreshRideQueueConnections } from '../rides/ride-commands';
+import { refreshExhibits } from '../zoo/exhibits';
 import type { SceneryItem } from './scenery';
 
 /** Top-left tile and size of the square an area tool acts on. */
@@ -51,14 +59,17 @@ function refuse(result: LandResult, subject = -1, selected: Int32Array = NO_TILE
 function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan {
   const m = w.map;
   const scenery = new Map<number, ReadonlyArray<readonly [number, number]>>();
+  const walls = new Map<number, number>();
   const paths: number[] = [];
   const tiles = new Set<number>();
   let costCents = 0;
   const keepTrees = treesProtected(w);
   let keptTrees = 0;
+  let removedWallScenery = false;
   for (const tile of selected) {
     for (let e = m.firstElement(tile); e >= 0; e = m.nextElement(e)) {
-      if (m.elType[e] === ElementType.SmallScenery || m.elType[e] === ElementType.LargeScenery) {
+      const type = m.elType[e]!;
+      if (type === ElementType.SmallScenery || type === ElementType.LargeScenery) {
         const item = m.elData[e] as SceneryItem;
         if (isRideOnlyScenery(item)) continue;
         if (keepTrees && isTreeScenery(item)) {
@@ -70,15 +81,45 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
         if (
           anchor === undefined ||
           scenery.has(anchor) ||
-          cells.some(([memberTile]) => !(m.ownership[memberTile] & OWNED))
+          cells.some(([memberTile]) => !(m.ownership[memberTile]! & OWNED))
         )
           continue;
         scenery.set(anchor, cells);
+        if (type === ElementType.SmallScenery && isWallScenery(item)) removedWallScenery = true;
         costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
         for (const [memberTile] of cells) tiles.add(memberTile);
-      } else if (m.elType[e] === ElementType.Path && hasPathAddition(m.elFlags[e], m.elData[e])) {
+      } else if (type === ElementType.Wall) {
+        if (!walls.has(e)) {
+          walls.set(e, tile);
+          tiles.add(tile);
+        }
+      } else if (type === ElementType.Path && hasPathAddition(m.elFlags[e]!, m.elData[e]!)) {
         paths.push(e);
         tiles.add(tile);
+      }
+    }
+    // Also clear walls/Zoo barriers owned by adjacent owned tiles on the shared edge bordering `tile`.
+    for (let dir = 0; dir < 4; dir++) {
+      const nbr = m.neighbor(tile, dir);
+      if (nbr < 0 || (m.ownership[nbr]! & OWNED) === 0) continue;
+      const opposite = dir ^ 2;
+      for (let e = m.firstElement(nbr); e >= 0; e = m.nextElement(e)) {
+        if ((m.elFlags[e]! & 3) !== opposite) continue;
+        const type = m.elType[e]!;
+        if (type === ElementType.Wall) {
+          if (!walls.has(e)) {
+            walls.set(e, nbr);
+            tiles.add(nbr);
+          }
+        } else if (type === ElementType.SmallScenery) {
+          const item = m.elData[e] as SceneryItem;
+          if (!isWallScenery(item) || isRideOnlyScenery(item)) continue;
+          if (scenery.has(e)) continue;
+          scenery.set(e, [[nbr, e]]);
+          removedWallScenery = true;
+          costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
+          tiles.add(nbr);
+        }
       }
     }
   }
@@ -91,7 +132,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     selected,
     tiles: Int32Array.from(tiles),
     level: -1,
-    removed: scenery.size + paths.length,
+    removed: scenery.size + walls.size + paths.length,
   };
   if (costCents > 0 && w.economy.cash < costCents)
     return { ...plan, result: LandResult.InsufficientFunds };
@@ -101,7 +142,12 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     m.elData[e] &= PATH_KEPT_BITS;
   }
   for (const cells of scenery.values()) for (const [tile, e] of cells) m.removeElement(tile, e);
+  for (const [e, tile] of walls) m.removeElement(tile, e);
   for (const tile of tiles) m.refreshTileSurface(tile);
+  if (walls.size > 0 || removedWallScenery) {
+    refreshExhibits(w);
+    refreshRideQueueConnections(w);
+  }
   return plan;
 }
 

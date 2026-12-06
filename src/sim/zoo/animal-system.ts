@@ -60,12 +60,10 @@ export function readoptEnclosedAnimals(world: World): void {
 }
 
 function escapeCause(issue: BarrierIssue, barrierName?: string, isGate?: boolean): string {
-  const subject = barrierName
-    ? isGate
-      ? `A ${barrierName.toLowerCase()} keeper gate`
-      : `A ${barrierName.toLowerCase()}`
-    : isGate
-      ? 'A keeper gate'
+  const subject = isGate
+    ? 'A keeper gate'
+    : barrierName
+      ? `A ${barrierName.toLowerCase()}`
       : 'A barrier';
   switch (issue) {
     case 'short':

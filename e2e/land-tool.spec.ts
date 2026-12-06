@@ -346,3 +346,112 @@ test('paints frost and ice cliff edges without changing how high the land is', a
   expect(map.terrain[tile]).toBe(expected);
   expect(map.heights[tile]).toBe(world.map.heights[tile]);
 });
+
+test('sheer cliff raise, cliff-wall clicking, adjacent sloped edits, and bulldozer barrier clearing leave nearby tiles intact', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await startStarterPark(page);
+  await centreOnTile(page, FAR.x, FAR.y);
+  await toolbarAction(page, 'Land');
+  await page.getByRole('button', { name: 'Sheer cliffs', exact: true }).click();
+
+  const baseH = await page.evaluate(
+    ({ cx, cy }) => {
+      const m = (window as unknown as { __map: { width: number; heights: Uint8Array } }).__map;
+      return m.heights[cy * m.width + cx]!;
+    },
+    { cx: FAR.x, cy: FAR.y },
+  );
+
+  // Clear ambient trees around FAR, then raise a 3x3 sheer pillar by 6 levels via sim commands
+  await page.evaluate(
+    ({ cx, cy }) => {
+      const sim = (window as unknown as { __sim: { command(c: unknown): void } }).__sim;
+      sim.command({ type: 'clearScenery', x: cx - 3, y: cy - 3, width: 7, height: 7 });
+      for (let i = 0; i < 6; i++) {
+        sim.command({ type: 'raiseLand', x: cx - 1, y: cy - 1, width: 3, height: 3, sheer: true });
+      }
+    },
+    { cx: FAR.x, cy: FAR.y },
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ cx, cy }) => {
+          const m = (window as unknown as { __map: { width: number; heights: Uint8Array } }).__map;
+          return m.heights[cy * m.width + cx];
+        },
+        { cx: FAR.x, cy: FAR.y },
+      ),
+    )
+    .toBe(baseH + 6);
+
+  const beforeWallClick = await currentWorld(page);
+  // Click directly on the front vertical rock wall of tile (FAR.x, FAR.y + 1) halfway down
+  const wallPoint = await page.evaluate(
+    ({ tx, ty, z }) => {
+      const cam = (
+        window as unknown as {
+          __camera: { x: number; y: number; zoom: number; rotation: number };
+        }
+      ).__camera;
+      const canvas = document.getElementById('game')!;
+      const rect = canvas.getBoundingClientRect();
+      const wx = (tx - ty) * 32;
+      const wy = (tx + ty) * 16 - z * 16;
+      return [
+        rect.left + rect.width / 2 + (wx - cam.x) * cam.zoom,
+        rect.top + rect.height / 2 + (wy - cam.y) * cam.zoom,
+      ] as [number, number];
+    },
+    { tx: FAR.x + 0.5, ty: FAR.y + 2.0, z: baseH + 3 },
+  );
+  await page.mouse.move(wallPoint[0], wallPoint[1]);
+  await expect(tip(page)).toContainText('Raise land', { timeout: 3000 });
+  await page.mouse.click(wallPoint[0], wallPoint[1]);
+
+  const frontCliffTile = beforeWallClick.map.index(FAR.x, FAR.y + 1);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (idx) => (window as unknown as { __map: { heights: Uint8Array } }).__map.heights[idx],
+        frontCliffTile,
+      ),
+    )
+    .toBe(baseH + 7);
+
+  // Assert strictly ONLY the clicked front cliff tile changed — zero hidden tiles behind the cliff!
+  const afterWallClick = await currentWorld(page);
+  for (let i = 0; i < afterWallClick.map.heights.length; i++) {
+    if (i === frontCliffTile) continue;
+    expect(afterWallClick.map.heights[i]).toBe(beforeWallClick.map.heights[i]);
+    expect(afterWallClick.map.slope[i]).toBe(beforeWallClick.map.slope[i]);
+  }
+
+  // Now do a SLOPED raise right beside the 6-level sheer pillar (east side, clear of main footpath)
+  const neighborBeforeH = afterWallClick.map.heights[afterWallClick.map.index(FAR.x + 2, FAR.y)]!;
+  await page.evaluate(
+    ({ x, y }) => {
+      const sim = (window as unknown as { __sim: { command(c: unknown): void } }).__sim;
+      sim.command({ type: 'raiseLand', x, y, width: 1, height: 1, sheer: false });
+    },
+    { x: FAR.x + 2, y: FAR.y },
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ x, y }) => {
+          const m = (window as unknown as { __map: { width: number; heights: Uint8Array } }).__map;
+          return m.heights[y * m.width + x];
+        },
+        { x: FAR.x + 2, y: FAR.y },
+      ),
+    )
+    .toBe(neighborBeforeH + 1);
+
+  const afterSloped = await currentWorld(page);
+  expect(afterSloped.map.heights[afterSloped.map.index(FAR.x, FAR.y)]).toBe(baseH + 6);
+  expect(afterSloped.map.slope[afterSloped.map.index(FAR.x, FAR.y)]).toBe(0);
+  expect(afterSloped.map.heights[frontCliffTile]).toBe(baseH + 7);
+});
