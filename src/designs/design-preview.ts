@@ -13,7 +13,11 @@ import { rotateDirection, viewDepth, worldToScreen } from '../render/projection'
 import type { MapExtent, Rotation } from '../render/projection';
 import { trackArtByRide } from '../render/ride-modules';
 import type { SpritePages } from '../render/sprite-pages';
-import { rideHutFacingForFootprint, rideHutSpriteKey } from '../render/world-art';
+import {
+  designStationTiles,
+  rideHutFacingForFootprint,
+  rideHutSpriteKey,
+} from '../render/world-art';
 import {
   buildTrackPath,
   drawResolvedPreviewItems,
@@ -293,6 +297,7 @@ export function designPreviewScene(design: TrackDesign, rotation: number = 0): D
       const hx = command.x + shiftX;
       const hy = command.y + shiftY;
       const exit = command.type === 'placeRideExit';
+      const stationTiles = designStationTiles(plan.commands, shiftX, shiftY);
       const facing = rideHutFacingForFootprint(
         design.rideType,
         plan.anchor.x + shiftX,
@@ -300,6 +305,9 @@ export function designPreviewScene(design: TrackDesign, rotation: number = 0): D
         plan.anchor.dir,
         hx,
         hy,
+        0,
+        undefined,
+        stationTiles,
       );
       const hutLevel = designHutLevel(design.rideType, 0, 0, exit);
       const [px, py] = worldToScreen(hx + 0.5, hy + 0.5, hutLevel, rot, map);

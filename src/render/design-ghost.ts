@@ -9,7 +9,7 @@ import { rotateDirection } from './projection';
 import type { Rotation } from './projection';
 import type { MapData, SpriteGhost } from './renderer';
 import { trackArtByRide } from './ride-modules';
-import { rideHutFacingForFootprint, rideHutSpriteKey } from './world-art';
+import { designStationTiles, rideHutFacingForFootprint, rideHutSpriteKey } from './world-art';
 
 export function designHutLevel(
   rideType: RideType,
@@ -32,6 +32,7 @@ export function designGhostSprites(
 ): SpriteGhost[] {
   const sprites: SpriteGhost[] = [];
   const art = trackArtByRide.get(rideType);
+  const stationTiles = designStationTiles(plan.commands);
   const add = (x: number, y: number, level: number, sprite: string) => {
     sprites.push({ x, y, level, sprite, kind: 'ride', tone });
   };
@@ -71,7 +72,17 @@ export function designGhostSprites(
       const exit = command.type === 'placeRideExit';
       const inMap = x >= 0 && y >= 0 && x < map.width && y < map.height;
       const ground = inMap ? map.heights[y * map.width + x] : level;
-      const facing = rideHutFacingForFootprint(rideType, sx, sy, dir, x, y);
+      const facing = rideHutFacingForFootprint(
+        rideType,
+        sx,
+        sy,
+        dir,
+        x,
+        y,
+        0,
+        undefined,
+        stationTiles,
+      );
       add(
         x,
         y,

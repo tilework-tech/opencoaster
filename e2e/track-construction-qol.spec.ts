@@ -45,8 +45,9 @@ async function editCoaster(page: Page, count: number, cash?: number) {
 test('Auto-Complete Circuit previews and closes a coaster loop', async ({ page }) => {
   const panel = await editCoaster(page, 12);
   const complete = panel.getByRole('button', { name: 'Auto-Complete Circuit' });
-  // A vertical transition cannot be built off this flat endpoint, so only the route paints a ghost.
-  await panel.getByRole('button', { name: 'Vertical up' }).click();
+  // A climbing small turn cannot be built off this flat endpoint, so only the route paints a ghost.
+  await panel.getByRole('button', { name: 'Left small', exact: true }).click();
+  await panel.getByRole('button', { name: 'Up', exact: true }).click();
   const overlay = page.locator('canvas.track-preview');
   await expect(overlay).toBeHidden();
   const cash = page.getByRole('button', { name: 'Cash', exact: true });

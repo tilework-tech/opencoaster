@@ -143,6 +143,7 @@ import {
   RIDE_HUT_SPRITE_BOUNDS,
   rideHutFacingForFootprint,
   rideHutSpriteKey,
+  rideStationTiles,
   terrainTileAppearance,
   terrainTileCliffSprite,
   sceneryDepthTile,
@@ -3342,6 +3343,7 @@ export class WebGL2Renderer implements Renderer {
             RIDE_HUT_SPRITE_BOUNDS.y,
           )
         ) {
+          const rideId = snapshot.rideInfo[o + RideInfo.Id];
           const facing = rideHutFacingForFootprint(
             type,
             snapshot.rideInfo[o + RideInfo.RideX],
@@ -3351,9 +3353,9 @@ export class WebGL2Renderer implements Renderer {
             y,
             snapshot.rideInfo[o + RideInfo.MazeSize],
             type === RideType.Maze
-              ? snapshot.mazeLayouts?.find((m) => m.rideId === snapshot.rideInfo[o + RideInfo.Id])
-                  ?.tiles
+              ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
               : undefined,
+            RIDE_CATALOG[type]?.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined,
           );
           this.append(
             centerX,

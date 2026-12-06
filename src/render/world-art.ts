@@ -9,13 +9,18 @@ import {
   terrainMaterial,
 } from '../sim/map/styles';
 import type { PathSpriteStyle, TerrainMaterialKey } from '../sim/map/styles';
-import { Z_STEP } from '../sim/core/constants';
+import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { sceneryGroundZ } from './ground-anchor';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { DEFAULT_MAZE_SIZE, isValidMazeSize } from '../sim/rides/maze-size';
+import { frontAwayFrom } from '../sim/rides/ride-boarding';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RidePhase } from '../sim/rides/ride-store';
 import { stationStyle } from '../sim/rides/station-styles';
+import { PIECES_BY_ID } from '../sim/track/catalog';
+import { rotateTile } from '../sim/track/construction';
+import { PieceFlag } from '../sim/track/track-types';
+import { trackDirection, trackPieceType } from '../worker/track-metadata';
 import {
   DIR_DX,
   DIR_DY,
@@ -116,9 +121,61 @@ export function terraceLiftPartSpriteKey(
   return `track/terrace-lift/${part === 'shaft' ? 'liftShaft' : 'liftTop'}/view-${view}`;
 }
 
+/** Station tile coordinates occupied by `rideId` in a published track snapshot. */
+export function rideStationTiles(
+  tracks: { count: number; data: ArrayLike<number> },
+  rideId: number,
+): Array<[number, number]> {
+  const tiles: Array<[number, number]> = [];
+  for (let i = 0; i < tracks.count; i++) {
+    const offset = i * 4;
+    const packed = tracks.data[offset + 3]!;
+    if (packed >>> 16 !== rideId) continue;
+    const piece = PIECES_BY_ID[trackPieceType(packed)];
+    if (!piece || !(piece.flags & PieceFlag.Station)) continue;
+    const tx = Math.floor(tracks.data[offset]! / TILE_UNITS);
+    const ty = Math.floor(tracks.data[offset + 1]! / TILE_UNITS);
+    const dir = trackDirection(packed);
+    for (const cell of piece.footprint) {
+      const [rx, ry] = rotateTile(cell.i, cell.j, dir);
+      tiles.push([tx + rx, ty + ry]);
+    }
+  }
+  return tiles;
+}
+
+/** Station tile coordinates of a planned track design, shifted by `(shiftX, shiftY)`. */
+export function designStationTiles(
+  commands: ReadonlyArray<{
+    type: string;
+    pieceType?: number;
+    x?: number;
+    y?: number;
+    dir?: number;
+  }>,
+  shiftX = 0,
+  shiftY = 0,
+): Array<[number, number]> {
+  const tiles: Array<[number, number]> = [];
+  for (const command of commands) {
+    if (command.type !== 'placeTrack') continue;
+    const piece = command.pieceType === undefined ? undefined : PIECES_BY_ID[command.pieceType];
+    if (!piece || !(piece.flags & PieceFlag.Station)) continue;
+    const x = (command.x ?? 0) + shiftX;
+    const y = (command.y ?? 0) + shiftY;
+    const dir = command.dir ?? 0;
+    for (const cell of piece.footprint) {
+      const [rx, ry] = rotateTile(cell.i, cell.j, dir);
+      tiles.push([x + rx, y + ry]);
+    }
+  }
+  return tiles;
+}
+
 /**
- * Facing (0 = +x, 1 = +y, 2 = -x, 3 = -y) of a hut on (`partX`, `partY`) toward the ride tile it
- * touches. Rides without a footprint list (stalls, track rides) are measured from their anchor.
+ * Facing (0 = +x, 1 = +y, 2 = -x, 3 = -y) of a hut on (`partX`, `partY`) away from the ride tile
+ * it touches. Track rides with `stationTiles` measure against every station tile (matching the
+ * simulation's `frontAwayFrom`); flat rides use their footprint; stalls use their anchor.
  */
 export function rideHutFacingForFootprint(
   type: RideType,
@@ -129,6 +186,7 @@ export function rideHutFacingForFootprint(
   partY: number,
   mazeSize = 0,
   mazeTiles?: readonly number[],
+  stationTiles?: ReadonlyArray<readonly [number, number]>,
 ): number {
   if (type === RideType.Maze && mazeTiles && mazeTiles.length >= 3) {
     for (let i = 0; i + 2 < mazeTiles.length; i += 3) {
@@ -139,6 +197,12 @@ export function rideHutFacingForFootprint(
     }
   }
   const def = RIDE_CATALOG[type];
+  if (def?.usesTrack && stationTiles && stationTiles.length > 0) {
+    if (stationTiles.some(([tx, ty]) => Math.abs(partX - tx) + Math.abs(partY - ty) === 1)) {
+      const facing = frontAwayFrom(stationTiles, partX, partY);
+      if (facing >= 0) return facing;
+    }
+  }
   if (!def || def.usesTrack || def.footprint.length <= 1)
     return rideHutFacing(rideX, rideY, partX, partY);
   for (const [tx, ty] of rideFootprintTiles(def, rideX, rideY, rideDir, mazeSize))

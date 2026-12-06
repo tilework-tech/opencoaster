@@ -104,9 +104,23 @@ async function buildCoaster(
   await clickGameTile(page, world, station);
   const panel = page.locator('[data-panel="construction"]');
   await expect(panel).toBeVisible();
-  for (const [shape, slope, drive] of steps) {
+  let remainingSteps = steps;
+  if (steps[0]?.[0] === 'Station') {
+    await expect(page.locator('.coaster-info')).toContainText(/Track [1-3] pieces/);
+    while (
+      Number(
+        (await page.locator('.coaster-info').innerText()).match(/Track (\d+) pieces/)?.[1] ?? 0,
+      ) > 1
+    ) {
+      const before = await page.locator('.coaster-info').innerText();
+      await panel.getByRole('button', { name: 'Demolish last piece' }).click();
+      await expect(page.locator('.coaster-info')).not.toHaveText(before);
+    }
+    remainingSteps = steps.slice(1);
+  }
+  for (const [shape, slope, drive] of remainingSteps) {
     if (shape === 'Station')
-      await panel.getByLabel('Special elements').selectOption({ label: 'Station' });
+      await panel.getByRole('button', { name: 'Station', exact: true }).click();
     else await panel.getByRole('button', { name: shape, exact: true }).click();
     await panel.getByRole('button', { name: slope, exact: true }).click();
     await panel.getByLabel('Drive').selectOption({ label: drive ?? 'Normal' });

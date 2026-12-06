@@ -319,9 +319,21 @@ async function playStarterRideAccess(
   await clickTile(28, 42);
   const construction = page.locator('[data-panel="construction"]');
   await expect(construction).toBeVisible();
-  let trackPieces = 0;
+  await expect(page.locator('.coaster-info')).toContainText(/Track [1-3] pieces/);
+  while (
+    Number(
+      (await page.locator('.coaster-info').innerText()).match(/Track (\d+) pieces/)?.[1] ?? 0,
+    ) > 1
+  ) {
+    const before = await page.locator('.coaster-info').innerText();
+    await construction.getByRole('button', { name: 'Demolish last piece' }).click();
+    await expect(page.locator('.coaster-info')).not.toHaveText(before);
+  }
+  let trackPieces = 1;
   const placePiece = async (shape: string, slope: string, drive = 'Normal') => {
-    if (['Station', 'Loop right'].includes(shape))
+    if (shape === 'Station')
+      await construction.getByRole('button', { name: 'Station', exact: true }).click();
+    else if (shape === 'Loop right')
       await construction.getByLabel('Special elements').selectOption({ label: shape });
     else await construction.getByRole('button', { name: shape, exact: true }).click();
     await construction.getByRole('button', { name: slope, exact: true }).click();
@@ -342,7 +354,6 @@ async function playStarterRideAccess(
       `Track feedback: ${await page.locator('.coaster-feedback').innerText()}`,
     ).toContainText(`Track ${trackPieces} pieces`);
   };
-  await placePiece('Station', 'Level');
   await placePiece('Straight', 'Up', 'Chain lift');
   await placePiece('Straight', 'Up', 'Chain lift');
   await placePiece('Straight', 'Level', 'Chain lift');
@@ -426,10 +437,6 @@ async function playStarterCoasterOverWater(
   await mapTileClick(page, 28, 39, [28, 43], mobile);
   const construction = page.locator('[data-panel="construction"]');
   await expect(construction).toBeVisible();
-
-  await construction.getByLabel('Special elements').selectOption({ label: 'Station' });
-  await construction.getByRole('button', { name: 'Level', exact: true }).click();
-  await construction.getByRole('button', { name: 'Build piece' }).click();
   await expect(page.locator('.coaster-info')).toContainText('Track 1 pieces');
 
   await construction.getByRole('button', { name: 'Straight', exact: true }).click();

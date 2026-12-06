@@ -20,7 +20,7 @@ import type { LitMeshData } from './coaster-pov-mesh';
 import { pathAdditionGroundZ, pathAdditionPlacements } from './ground-anchor';
 import type { Rotation } from './projection';
 import type { MapData } from './renderer';
-import { rideHutFacingForFootprint, rideSpriteFrame } from './world-art';
+import { rideHutFacingForFootprint, rideSpriteFrame, rideStationTiles } from './world-art';
 
 import { beam, box, cylinder, material, PHYSICAL_Z, polygon, quad } from '../../tools/sprites/mesh';
 import type { Material, Mesh, Vec3 as ModelVec3 } from '../../tools/sprites/mesh';
@@ -1169,26 +1169,54 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
     }
 
     // Ride Entrance & Exit Huts (stalls/shops/facilities render their own booth, never a station hut)
-    if (!isService && flags & RideFlag.EntrancePlaced) {
-      const ex = info[o + RideInfo.EntranceX]!;
-      const ey = info[o + RideInfo.EntranceY]!;
-      if (ex >= 0 && ey >= 0 && ex < mapW && ey < mapH) {
-        markTile(ex, ey, TILE_BLOCKED);
-        const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
-        const hutBaked = resolveStationHutBaked(type, 'entrance', style);
-        const groundY = terrainHeightAt3D(map, ex + 0.5, ey + 0.5);
-        acc.appendBaked(hutBaked, ex + 0.5, groundY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+    if (!isService && (flags & (RideFlag.EntrancePlaced | RideFlag.ExitPlaced)) !== 0) {
+      const rideId = info[o + RideInfo.Id]!;
+      const mazeTiles =
+        type === RideType.Maze
+          ? snapshot.mazeLayouts?.find((m) => m.rideId === rideId)?.tiles
+          : undefined;
+      const stationTiles = def.usesTrack ? rideStationTiles(snapshot.tracks, rideId) : undefined;
+      if (flags & RideFlag.EntrancePlaced) {
+        const ex = info[o + RideInfo.EntranceX]!;
+        const ey = info[o + RideInfo.EntranceY]!;
+        if (ex >= 0 && ey >= 0 && ex < mapW && ey < mapH) {
+          markTile(ex, ey, TILE_BLOCKED);
+          const facing = rideHutFacingForFootprint(
+            type,
+            rx,
+            ry,
+            dir,
+            ex,
+            ey,
+            mazeSize,
+            mazeTiles,
+            stationTiles,
+          );
+          const hutBaked = resolveStationHutBaked(type, 'entrance', style);
+          const groundY = terrainHeightAt3D(map, ex + 0.5, ey + 0.5);
+          acc.appendBaked(hutBaked, ex + 0.5, groundY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+        }
       }
-    }
-    if (!isService && flags & RideFlag.ExitPlaced) {
-      const ex = info[o + RideInfo.ExitX]!;
-      const ey = info[o + RideInfo.ExitY]!;
-      if (ex >= 0 && ey >= 0 && ex < mapW && ey < mapH) {
-        markTile(ex, ey, TILE_BLOCKED);
-        const facing = rideHutFacingForFootprint(type, rx, ry, dir, ex, ey, mazeSize);
-        const hutBaked = resolveStationHutBaked(type, 'exit', style);
-        const groundY = terrainHeightAt3D(map, ex + 0.5, ey + 0.5);
-        acc.appendBaked(hutBaked, ex + 0.5, groundY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+      if (flags & RideFlag.ExitPlaced) {
+        const ex = info[o + RideInfo.ExitX]!;
+        const ey = info[o + RideInfo.ExitY]!;
+        if (ex >= 0 && ey >= 0 && ex < mapW && ey < mapH) {
+          markTile(ex, ey, TILE_BLOCKED);
+          const facing = rideHutFacingForFootprint(
+            type,
+            rx,
+            ry,
+            dir,
+            ex,
+            ey,
+            mazeSize,
+            mazeTiles,
+            stationTiles,
+          );
+          const hutBaked = resolveStationHutBaked(type, 'exit', style);
+          const groundY = terrainHeightAt3D(map, ex + 0.5, ey + 0.5);
+          acc.appendBaked(hutBaked, ex + 0.5, groundY, ey + 0.5, ((facing + 3) & 3) as Rotation);
+        }
       }
     }
   }

@@ -1753,6 +1753,21 @@ table.ride-list {
 .turn-grid {
   flex-wrap: wrap;
 }
+.coaster-panel .coaster-station-button,
+.coaster-panel .coaster-rotate-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.coaster-panel .coaster-station-button {
+  height: 28px;
+  padding: 2px 8px;
+}
+.coaster-panel .coaster-rotate-button {
+  width: 100%;
+}
 .golf-hole-section {
   display: flex;
   flex-direction: column;

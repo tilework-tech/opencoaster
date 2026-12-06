@@ -128,11 +128,21 @@ async function buildCoaster(page: Page, blockBrakes: boolean): Promise<void> {
   await clickGameTile(page, world, STATION);
   const construction = page.locator('[data-panel="construction"]');
   await expect(construction).toBeVisible();
-  let pieces = 0;
+  await expect(page.locator('.coaster-info')).toContainText(/Track [1-3] pieces/);
+  while (
+    Number(
+      (await page.locator('.coaster-info').innerText()).match(/Track (\d+) pieces/)?.[1] ?? 0,
+    ) > 1
+  ) {
+    const before = await page.locator('.coaster-info').innerText();
+    await construction.getByRole('button', { name: 'Demolish last piece' }).click();
+    await expect(page.locator('.coaster-info')).not.toHaveText(before);
+  }
+  let pieces = 1;
   const place = async (shape: string, slope: string, wanted = 'Normal') => {
     const drive = wanted === 'Block brake' && !blockBrakes ? 'Normal' : wanted;
     if (shape === 'Station')
-      await construction.getByLabel('Special elements').selectOption({ label: shape });
+      await construction.getByRole('button', { name: 'Station', exact: true }).click();
     else await construction.getByRole('button', { name: shape, exact: true }).click();
     await construction.getByRole('button', { name: slope, exact: true }).click();
     await construction.getByLabel('Drive').selectOption({ label: drive });
@@ -140,7 +150,6 @@ async function buildCoaster(page: Page, blockBrakes: boolean): Promise<void> {
     pieces++;
     await expect(page.locator('.coaster-info')).toContainText(`Track ${pieces} pieces`);
   };
-  await place('Station', 'Level');
   await place('Straight', 'Up', 'Chain lift');
   await place('Straight', 'Up', 'Chain lift');
   await place('Straight', 'Level', 'Chain lift');

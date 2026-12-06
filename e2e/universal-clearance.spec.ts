@@ -120,8 +120,9 @@ for (const renderer of ['webgl2', 'canvas2d'] as const) {
     );
     await expect(page.locator('.hud')).toContainText(renderer === 'webgl2' ? 'WebGL2' : 'Canvas2D');
     await page
-      .locator('[data-panel="construction"] [aria-label="Special elements"]')
-      .selectOption({ label: 'Station' });
+      .locator('[data-panel="construction"]')
+      .getByRole('button', { name: 'Station', exact: true })
+      .click();
     const titlebar = await page.locator('[data-panel="construction"] .ui-titlebar').boundingBox();
     if (!titlebar) throw new Error('Construction window is missing its title bar');
     await page.mouse.move(titlebar.x + 40, titlebar.y + 12);
