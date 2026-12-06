@@ -3340,7 +3340,9 @@ table.ride-list {
 #app.title-open .status-bar,
 #app.title-open .ui-windows,
 #app.title-open .tool-status,
-#app.title-open .zero-clearance-badge {
+#app.title-open .zero-clearance-badge,
+#app.title-open .track-heatmap-legend,
+#app.title-open .track-heatmap-tooltip {
   display: none;
 }
 
@@ -5867,7 +5869,7 @@ canvas.cursor-eyedropper {
   display: grid;
   gap: 5px;
   min-width: 340px;
-  max-width: min(520px, calc(100vw - 24px));
+  max-width: min(640px, calc(100vw - 24px));
   padding: 7px 11px;
   background: linear-gradient(180deg, rgba(44, 34, 23, 0.95) 0%, rgba(28, 21, 14, 0.96) 100%);
   color: #fff6dc;
@@ -5885,22 +5887,29 @@ canvas.cursor-eyedropper {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .track-heatmap-title {
   font-weight: 800;
   color: #fff9e6;
   margin-inline-end: auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .track-heatmap-summary {
   color: #f3d796;
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .track-heatmap-modes {
   display: inline-flex;
   gap: 3px;
+  flex-shrink: 0;
 }
 .track-heatmap-legend .ui-button {
   min-height: 20px;
@@ -5919,6 +5928,7 @@ canvas.cursor-eyedropper {
 .track-heatmap-legend .track-heatmap-close-btn {
   padding: 1px 6px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 .track-heatmap-scale {
   display: grid;
@@ -6434,4 +6444,50 @@ canvas.cursor-eyedropper {
   width: 0%;
   background: linear-gradient(90deg, #83b85b 0%, #f0b429 100%);
   transition: width 120ms ease;
+}
+
+@media (max-width: 699px) {
+  .view-filter-hud {
+    bottom: calc(env(safe-area-inset-bottom) + var(--status-h) + var(--mobile-sheet-h, 0px) + 6px);
+    max-width: calc(100vw - 16px);
+  }
+  .giant-shot-hud,
+  .undo-toast {
+    bottom: calc(env(safe-area-inset-bottom) + var(--status-h) + var(--mobile-sheet-h, 0px) + 10px);
+  }
+  .track-heatmap-legend {
+    top: calc(env(safe-area-inset-top) + var(--toolbar-h) + 6px);
+    bottom: auto;
+    left: calc(env(safe-area-inset-left) + 8px);
+    right: calc(env(safe-area-inset-right) + 52px);
+    transform: none;
+    min-width: 0;
+    max-width: none;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .track-heatmap-legend-top {
+    flex-wrap: wrap;
+  }
+  .zero-clearance-badge {
+    top: auto;
+    left: auto;
+    right: calc(env(safe-area-inset-right) + 8px);
+    bottom: calc(env(safe-area-inset-bottom) + var(--status-h) + var(--mobile-sheet-h, 0px) + 6px);
+    transform: none;
+    max-width: calc(50vw - 12px);
+    padding: 4px 8px;
+    font-size: 10px;
+    letter-spacing: 0.03em;
+  }
+  .tile-inspector-actions {
+    gap: 3px;
+  }
+  .tile-inspector-action {
+    padding: 4px 2px;
+    font-size: 10px;
+  }
+  .scenery-action-row {
+    flex-wrap: wrap;
+  }
 }

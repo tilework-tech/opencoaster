@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MapData } from '../../render/renderer';
 import { Z_PIXELS } from '../../render/projection';
+import { defaultViewVisibility } from '../../render/view-visibility';
 import { SCENERY_CATALOG, SceneryItem } from '../../sim/map/scenery';
 import { packSceneryColours } from '../../sim/map/scenery-colours';
 import { sampleElementHeightAt, sampleSceneryAt, SceneryProState } from './scenery-pro';
@@ -179,5 +180,47 @@ describe('sampleSceneryAt (Scenery Eyedropper) & sampleElementHeightAt', () => {
       null,
     );
     expect(sampledHeight).toEqual({ z: 5, sourceLabel: 'Small Scenery', fromElement: true });
+  });
+
+  it('ignores hidden elements above Cut-Away height when sampling with Eyedropper or Ctrl-to-Copy-Height', () => {
+    const map = flatMap(16, 2);
+    const roofItem = SCENERY_CATALOG.find((s) => s.roof && !s.rideOnly)!.id;
+    // Stack a ground-level StoneFence (Z=2) underneath an elevated roof (Z=7) on (6, 6)
+    map.sceneryElements = new Int32Array([
+      6,
+      6,
+      2,
+      1,
+      SceneryItem.StoneFence,
+      6,
+      6,
+      7,
+      0,
+      roofItem,
+    ]);
+    map.sceneryCount = 2;
+    map.sceneryColours = new Uint8Array([packSceneryColours(1, 2), packSceneryColours(3, 4)]);
+
+    const cutAway = { ...defaultViewVisibility(), cutAwayEnabled: true, cutAwayHeight: 4 };
+
+    // Without Cut-Away, sampling (6, 6) picks the upper roof at Z=7
+    expect(sampleSceneryAt(map, [6, 6], null)?.item).toBe(roofItem);
+    // With Cut-Away at H=4, Eyedropper ignores the sliced-away Z=7 roof and samples the visible Z=2 fence!
+    const sampledBelow = sampleSceneryAt(map, [6, 6], null, cutAway);
+    expect(sampledBelow?.item).toBe(SceneryItem.StoneFence);
+    expect(sampledBelow?.base).toBe(2);
+
+    // Ctrl-to-Copy-Height also ignores the hidden Z=7 roof and locks to visible Z=2!
+    const heightBelow = sampleElementHeightAt(
+      map,
+      null,
+      { x: 0, y: 0, zoom: 1, rotation: 0, viewVisibility: cutAway },
+      { width: 800, height: 600 },
+      0,
+      0,
+      [6, 6],
+      null,
+    );
+    expect(heightBelow).toEqual({ z: 2, sourceLabel: 'Wall / Fence', fromElement: true });
   });
 });

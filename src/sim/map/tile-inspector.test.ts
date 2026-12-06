@@ -292,4 +292,89 @@ describe('Tile Inspector enumeration, safe edits, Undo/Redo & Zoo re-validation'
       }),
     ).toBeNull();
   });
+
+  it('respects Zero Clearance, drains uncontained aquarium water on glass delete, and bumps pathVersion on path nudge', () => {
+    const { sim } = makeSim();
+    const map = sim.world.map;
+
+    // 1. Zero Clearance allows nudging a statue down into a footpath's clearance (path Z=2..4)
+    expect(placePath(map, { x: 6, y: 6, z: 2 })).toBe(true);
+    sim.enqueue({ type: 'placeScenery', x: 6, y: 6, item: SceneryItem.GardenStatue, z: 4 });
+    sim.applyPendingCommands();
+
+    // Without Zero Clearance, nudging statue from Z=4 down to Z=3 collides with the path at Z=2..4
+    sim.enqueue({
+      type: 'editTileElement',
+      action: 'nudgeDown',
+      target: { kind: 'scenery', x: 6, y: 6, base: 4, item: SceneryItem.GardenStatue, facing: 0 },
+    });
+    sim.applyPendingCommands();
+    expect(
+      inspectTileElements(extractMapData(map), null, 6, 6).find(
+        (e) => e.target?.item === SceneryItem.GardenStatue,
+      )?.base,
+    ).toBe(4);
+
+    // With Zero Clearance enabled, Tile Inspector nudges cleanly into Z=3
+    sim.world.cheats.zeroClearance = true;
+    sim.enqueue({
+      type: 'editTileElement',
+      action: 'nudgeDown',
+      target: { kind: 'scenery', x: 6, y: 6, base: 4, item: SceneryItem.GardenStatue, facing: 0 },
+    });
+    sim.applyPendingCommands();
+    expect(
+      inspectTileElements(extractMapData(map), null, 6, 6).find(
+        (e) => e.target?.item === SceneryItem.GardenStatue,
+      )?.base,
+    ).toBe(3);
+    sim.world.cheats.zeroClearance = false;
+
+    // 2. Deleting an AquariumGlass wall via Tile Inspector drains uncontained deep tank water
+    for (let x = 10; x <= 11; x++) {
+      sim.enqueue({
+        type: 'zoo',
+        action: { type: 'placeBarrier', x, y: 10, edge: 3, barrierId: BarrierId.AquariumGlass },
+      });
+      sim.enqueue({
+        type: 'zoo',
+        action: { type: 'placeBarrier', x, y: 11, edge: 1, barrierId: BarrierId.AquariumGlass },
+      });
+    }
+    for (let y = 10; y <= 11; y++) {
+      sim.enqueue({
+        type: 'zoo',
+        action: { type: 'placeBarrier', x: 10, y, edge: 2, barrierId: BarrierId.AquariumGlass },
+      });
+      sim.enqueue({
+        type: 'zoo',
+        action: { type: 'placeBarrier', x: 11, y, edge: 0, barrierId: BarrierId.AquariumGlass },
+      });
+    }
+    sim.applyPendingCommands();
+    sim.enqueue({ type: 'raiseWater', x: 10, y: 10, width: 1, height: 1 });
+    sim.enqueue({ type: 'raiseWater', x: 10, y: 10, width: 1, height: 1 });
+    sim.applyPendingCommands();
+    expect(map.waterLevel[map.index(10, 10)]).toBe(4);
+
+    const glassWall = inspectTileElements(extractMapData(map), null, 10, 10).find(
+      (e) => e.category === 'barrier' && e.target?.facing === 3,
+    )!;
+    expect(glassWall).toBeDefined();
+    sim.enqueue({ type: 'editTileElement', action: 'delete', target: glassWall.target! });
+    sim.applyPendingCommands();
+    expect(map.waterLevel[map.index(10, 10)]).toBe(0);
+
+    // 3. Nudging a path increments pathVersion so queue/stall connections refresh cleanly
+    sim.enqueue({ type: 'placePath', x: 4, y: 12, z: 2 });
+    sim.applyPendingCommands();
+    const beforePathVersion = map.pathVersion;
+    sim.enqueue({
+      type: 'editTileElement',
+      action: 'nudgeUp',
+      target: { kind: 'path', x: 4, y: 12, base: 2 },
+    });
+    sim.applyPendingCommands();
+    expect(map.pathVersion).toBeGreaterThan(beforePathVersion);
+  });
 });

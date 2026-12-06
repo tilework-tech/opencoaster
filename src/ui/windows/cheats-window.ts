@@ -41,6 +41,14 @@ export function openCheatsWindow(ctx: UiContext): WindowController {
     tabs: CHEATS_TABS,
   });
 
+  if (!created) {
+    return (
+      (win.root as unknown as { __cheatsController?: WindowController }).__cheatsController ?? {
+        update() {},
+      }
+    );
+  }
+
   const guardBanner = element(
     'p',
     'cheats-guard-banner',
@@ -312,7 +320,7 @@ export function openCheatsWindow(ctx: UiContext): WindowController {
   let lastNm: boolean | null = null;
   let lastFw: boolean | null = null;
 
-  return {
+  const controller: WindowController = {
     update(snapshot: Snapshot | null) {
       const blocked = ctx.actions.canUseCheats?.() === false;
       guardBanner.hidden = !blocked;
@@ -391,4 +399,7 @@ export function openCheatsWindow(ctx: UiContext): WindowController {
       }
     },
   };
+  (win.root as unknown as { __cheatsController?: WindowController }).__cheatsController =
+    controller;
+  return controller;
 }

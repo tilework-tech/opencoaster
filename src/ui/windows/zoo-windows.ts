@@ -1172,11 +1172,15 @@ export function openExhibit(
           const def = species.get(speciesId)?.definition;
           const name = def?.name ?? 'Animal';
           const weakEdge = current?.weakestBarrier;
-          const edgeHint = weakEdge
-            ? ` ⚠ Weak edge: ${barrierEdgeLabel(weakEdge)} at (${weakEdge.x}, ${weakEdge.y}).`
-            : '';
-          const upgrade = def ? ` Upgrade to ${formatQualifyingBarriers(def.barrier, 'or')}.` : '';
-          return `${name} escape risk.${edgeHint} ${BARRIER_GUIDE[issue]}${issue === 'worn' ? '' : upgrade}`;
+          const edgeHint =
+            issue !== 'unroofed' && weakEdge
+              ? ` ⚠ Weak edge: ${barrierEdgeLabel(weakEdge)} at (${weakEdge.x}, ${weakEdge.y}).`
+              : '';
+          const upgrade =
+            issue !== 'worn' && issue !== 'unroofed' && def
+              ? ` Upgrade to ${formatQualifyingBarriers(def.barrier, 'or')}.`
+              : '';
+          return `${name} escape risk.${edgeHint} ${BARRIER_GUIDE[issue]}${upgrade}`;
         }) ?? [];
       if (current?.open)
         warnings.unshift(

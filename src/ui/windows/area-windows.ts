@@ -38,7 +38,9 @@ function openAreaWindow(ctx: UiContext, spec: AreaWindowSpec): WindowController 
     title: spec.title,
     kind: 'tool',
     width: 280,
-    onClose: () => ctx.chooseTool('select'),
+    onClose: () => {
+      if (ctx.currentTool() === spec.id) ctx.chooseTool('select');
+    },
   });
   if (created) {
     const pane = win.pane();

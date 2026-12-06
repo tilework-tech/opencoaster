@@ -232,6 +232,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       !typing
     ) {
       event.preventDefault();
+      refreshHoverModifier(false, false);
       if (!event.repeat) deps.giantScreenshot?.();
       return;
     }
@@ -244,6 +245,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       !typing
     ) {
       event.preventDefault();
+      refreshHoverModifier(false, false);
       if (!event.repeat) downloadScreenshot();
       return;
     }

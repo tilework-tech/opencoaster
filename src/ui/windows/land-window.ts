@@ -57,7 +57,9 @@ export function openLandWindow(ctx: UiContext): WindowController {
     title: 'Land',
     kind: 'tool',
     width: 288,
-    onClose: () => ctx.chooseTool('select'),
+    onClose: () => {
+      if (ctx.currentTool() === 'land') ctx.chooseTool('select');
+    },
   });
   if (created) {
     const pane = win.pane();

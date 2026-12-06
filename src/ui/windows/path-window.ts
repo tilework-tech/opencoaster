@@ -56,9 +56,11 @@ export function openPathWindow(ctx: UiContext): WindowController {
     tabs: PATH_TABS,
     onTab: (id) => setMode(id as PathMode),
     onClose: () => {
-      ctx.actions.setAlternate(false);
       footpath.leave();
-      ctx.chooseTool('select');
+      if (ctx.currentTool() === 'path') {
+        ctx.actions.setAlternate(false);
+        ctx.chooseTool('select');
+      }
     },
   });
   if (!created) return { update() {} };

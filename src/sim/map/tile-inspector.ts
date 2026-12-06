@@ -10,8 +10,17 @@ import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
 import { exceedsHeightCap, heightCapDetail, treesProtected } from '../scenario/restrictions';
 import { PIECES_BY_ID } from '../track/catalog';
 import { readoptEnclosedAnimals } from '../zoo/animal-system';
-import { barrierCondition, barrierDefinition, barrierIsGate, gateIsOpen } from '../zoo/barriers';
+import { drainUncontainedTankWater } from '../zoo/aquarium';
+import {
+  barrierCondition,
+  barrierDefinition,
+  barrierIsGate,
+  gateIsOpen,
+  isWatertightBarrierData,
+} from '../zoo/barriers';
 import { refreshExhibits } from '../zoo/exhibits';
+import { syncKeeperTalkPodiums } from '../zoo/keeper-talks';
+import { syncMarineShowPodiums } from '../zoo/marine-shows';
 import { LandResult } from './land-tool';
 import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
 import type { OccupancyVolume } from './occupancy';
@@ -24,10 +33,10 @@ import {
   planSceneryPlacement,
   SCENERY_BY_ID,
   sceneryFootprint,
+  SceneryItem,
   sceneryObjectCells,
   SceneryResult,
   sceneryTileSupportLevel,
-  type SceneryItem,
 } from './scenery';
 import { SCENERY_COLOURS, unpackSceneryPrimary, unpackScenerySecondary } from './scenery-colours';
 import { pathSurfaceAppearance, terrainMaterial } from './styles';
@@ -440,6 +449,23 @@ function findMatchingPath(map: TileMap, target: TileElementTarget): number {
   return map.pathElement(tile, target.base);
 }
 
+function syncZooAfterSceneryEdit(w: World, item: SceneryItem, edgeWall?: boolean): void {
+  if (!w.scenario.zoo?.enabled) return;
+  if (
+    edgeWall ||
+    item === SceneryItem.AviaryMeshCanopy ||
+    item === SceneryItem.WaterFilter ||
+    item === SceneryItem.AquariumBleachers
+  ) {
+    refreshExhibits(w, true);
+    if (edgeWall) readoptEnclosedAnimals(w);
+  }
+  if (item === SceneryItem.KeeperTalkPodium) syncKeeperTalkPodiums(w, true);
+  if (item === SceneryItem.MarineShowPodium || item === SceneryItem.AquariumBleachers) {
+    syncMarineShowPodiums(w, true);
+  }
+}
+
 /**
  * Applies a safe Tile Inspector action (nudge height up/down, rotate, or delete) to a single
  * element on the map. Rolls back atomically if placement constraints, height caps, or occupancy
@@ -447,6 +473,7 @@ function findMatchingPath(map: TileMap, target: TileElementTarget): number {
  */
 export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): boolean {
   const m = w.map;
+  const zeroClearance = w.cheats.zeroClearance;
   const { action, target } = cmd;
   if (!Number.isInteger(target.x) || !Number.isInteger(target.y) || !m.inBounds(target.x, target.y))
     return false;
@@ -478,10 +505,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
       if (def.removalPriceCents > 0 && w.economy.cash >= def.removalPriceCents) {
         post(w.economy, LedgerCategory.Landscaping, -def.removalPriceCents);
       }
-      if (def.edgeWall) {
-        refreshExhibits(w);
-        readoptEnclosedAnimals(w);
-      }
+      syncZooAfterSceneryEdit(w, item, def.edgeWall);
       return true;
     }
 
@@ -520,6 +544,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
       nextRotation,
       nextBase,
       w.editorMode,
+      zeroClearance,
     );
     if (typeof plan === 'number') {
       restore();
@@ -554,7 +579,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
           }
         : {}),
     }));
-    if (firstOccupancyBlocker(candidates, worldOccupancies(w))) {
+    if (!zeroClearance && firstOccupancyBlocker(candidates, worldOccupancies(w))) {
       restore();
       return false;
     }
@@ -570,15 +595,13 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
         w.editorMode,
         oldPrimary,
         oldSecondary,
+        zeroClearance,
       )
     ) {
       restore();
       return false;
     }
-    if (def.edgeWall) {
-      refreshExhibits(w);
-      readoptEnclosedAnimals(w);
-    }
+    syncZooAfterSceneryEdit(w, item, def.edgeWall);
     return true;
   }
 
@@ -588,6 +611,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
     const data = m.elData[element]!;
     const def = barrierDefinition(data);
     if (!def) return false;
+    const wasWatertight = isWatertightBarrierData(data);
     const oldBase = m.elBase[element]!;
     const oldClear = m.elClear[element]!;
     const span = Math.max(1, oldClear - oldBase);
@@ -595,8 +619,12 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
     const oldEdge = oldFlags & 3;
     const slopeBits = oldFlags & ~3;
 
+    const oldNeighbor = m.neighbor(tile, oldEdge);
+    const waterSeeds = oldNeighbor >= 0 ? [tile, oldNeighbor] : [tile];
+
     if (action === 'delete') {
       m.removeElement(tile, element);
+      if (wasWatertight) drainUncontainedTankWater(w, waterSeeds);
       refreshExhibits(w);
       return true;
     }
@@ -635,7 +663,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
       name: def.name,
       edgeMask: 1 << nextEdge,
     };
-    if (firstOccupancyBlocker([candidate], worldOccupancies(w))) {
+    if (!zeroClearance && firstOccupancyBlocker([candidate], worldOccupancies(w))) {
       restore();
       return false;
     }
@@ -651,6 +679,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
       restore();
       return false;
     }
+    if (wasWatertight) drainUncontainedTankWater(w, waterSeeds);
     refreshExhibits(w);
     readoptEnclosedAnimals(w);
     return true;
@@ -709,7 +738,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
       name: (oldFlags & PathFlag.Queue) !== 0 ? 'Queue path' : 'Path',
       levelCrossing: (oldFlags & (PathFlag.Queue | PathFlag.Sloped)) === 0,
     };
-    if (firstOccupancyBlocker([candidate], worldOccupancies(w))) {
+    if (!zeroClearance && firstOccupancyBlocker([candidate], worldOccupancies(w))) {
       restore();
       return false;
     }
@@ -727,6 +756,8 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
     }
     m.pathStyle[added] = oldStyle;
     recomputePathEdges(m, tile);
+    m.pathVersion++;
+    m.revision++;
     refreshExhibits(w);
     return true;
   }

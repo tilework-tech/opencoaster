@@ -637,6 +637,7 @@ export class GameUI {
       (this.tool === 'scenery' || Boolean(this.windows.get('scenery')))
     ) {
       const next = !this.actions.sceneryEyedropper?.();
+      if (next) this.actions.setAlternate(false);
       this.actions.setSceneryEyedropper?.(next);
       if (next) this.chooseTool('scenery');
       this.setToolStatus(
@@ -644,6 +645,7 @@ export class GameUI {
           ? 'Eyedropper active — click any placed scenery, wall, roof, or prop to sample it.'
           : 'Eyedropper off.',
       );
+      if (this.latestSnapshot) this.update(this.latestSnapshot, null, null);
       return true;
     }
     const action = shortcutFor(event);
@@ -1158,14 +1160,14 @@ export class GameUI {
     this.setToolStatus(`Underground / Inside View ON (H = ${height}).`);
   }
 
-  resetAllViewToggles(): void {
+  resetAllViewToggles(silent = false): void {
     const height = this.viewVisibility.cutAwayHeight;
     setDisplayOption('underground-view', false);
     this.viewVisibility = { ...defaultViewVisibility(), cutAwayHeight: height };
     this.actions.setViewVisibility?.(cloneViewVisibility(this.viewVisibility));
     this.syncUndergroundControls();
     this.controllers.get('view')?.update(null, null);
-    this.setToolStatus('All view filters reset.');
+    if (!silent) this.setToolStatus('All view filters reset.');
   }
 
   setGiantScreenshotProgress(progress: GiantScreenshotProgress | null, doneMessage?: string): void {

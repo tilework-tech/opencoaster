@@ -28,6 +28,8 @@ import { arrivalTile, spawnAnimal } from '../zoo/animal-placement';
 import type { AnimalSex } from '../zoo/animal-store';
 import { readoptEnclosedAnimals } from '../zoo/animal-system';
 import { refreshExhibits } from '../zoo/exhibits';
+import { syncKeeperTalkPodiums } from '../zoo/keeper-talks';
+import { syncMarineShowPodiums } from '../zoo/marine-shows';
 import { SPECIES_BY_ID } from '../zoo/species';
 
 /** Maximum number of grouped undo actions retained in memory. */
@@ -667,6 +669,8 @@ function applyTilePatch(world: World, patch: TilePatch, direction: 'undo' | 'red
   if (world.scenario.zoo?.enabled) {
     refreshExhibits(world, true);
     readoptEnclosedAnimals(world);
+    syncKeeperTalkPodiums(world, true);
+    syncMarineShowPodiums(world, true);
   }
 }
 

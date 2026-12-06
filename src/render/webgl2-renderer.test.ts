@@ -271,4 +271,50 @@ describe('WebGL2 object-ID sprites', () => {
     expect(sprite.left + (hdAnchor.x / 2) * camera.zoom * dpr).toBeCloseTo(anchorX, 3);
     expect(sprite.top + (hdAnchor.y / 2) * camera.zoom * dpr).toBeCloseTo(anchorY, 3);
   });
+
+  it('skips upright sprites whose lazy atlas page is still awaiting GPU upload instead of drawing grass fallback', () => {
+    const lazyManifest: SpritePageManifest = {
+      pages: [
+        {
+          file: 'animals-0.png',
+          depthFile: 'animals-0-h.png',
+          width: 256,
+          height: 256,
+          category: 'animals',
+        },
+      ],
+      categories: { animals: { lazy: true, pages: [0] } },
+      sprites: {
+        'animals/dolphin': {
+          category: 'animals',
+          frames: [{ page: 0, x: 0, y: 0, width: 64, height: 64 }],
+          anchor: { x: 32, y: 56 },
+          footprint: { width: 1, height: 1 },
+          native: true,
+        },
+      },
+    };
+    spritePages.install(lazyManifest, new Map([[0, {} as ImageBitmap]]));
+    const renderer = new WebGL2Renderer();
+    const internals = renderer as unknown as {
+      count: number;
+      append(
+        x: number,
+        y: number,
+        z: number,
+        width: number,
+        height: number,
+        sprite: number | string,
+        depth: number,
+        meshMode?: number,
+      ): void;
+    };
+    // Page 0 is not in pageTextures and gl is null -> ensurePageTexture returns false.
+    internals.append(256, 256, 0, 64, 64, 'animals/dolphin#0', 100, 0);
+    expect(internals.count).toBe(0);
+
+    // Known procedural fallbacks (e.g. benches and guests) still draw without an uploaded page.
+    internals.append(256, 256, 0, 32, 32, 'scenery/bench/view-0', 100, 0);
+    expect(internals.count).toBe(1);
+  });
 });

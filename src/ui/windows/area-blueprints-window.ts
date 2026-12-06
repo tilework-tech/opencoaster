@@ -34,7 +34,7 @@ export function openAreaBlueprintsWindow(ctx: UiContext): WindowController {
     onClose: () => {
       unsubscribe?.();
       unsubscribe = null;
-      ctx.chooseTool('select');
+      if (ctx.currentTool() === 'blueprint') ctx.chooseTool('select');
     },
   });
 
