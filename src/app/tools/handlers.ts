@@ -25,6 +25,8 @@ export interface ToolHandlerDependencies {
   sceneryItem: () => SceneryItem;
   sceneryRotation: () => number;
   sceneryHeight: () => number;
+  sceneryLockedZ?: () => number | null;
+  sceneryColours?: () => readonly [number, number];
   sceneryText: () => string;
   patrolStaffId: () => number | null;
 }
@@ -52,16 +54,20 @@ export function handleSceneryTool(
   deps: ToolHandlerDependencies,
   x: number,
   y: number,
-  shiftKey: boolean,
+  _shiftKey: boolean,
   wallEdge?: number,
+  explicitZ?: number,
 ): void {
-  const remove = shiftKey || deps.alternate();
+  const remove = deps.alternate();
   const item = deps.sceneryItem();
   const definition = SCENERY_BY_ID[item];
   if (!remove && !definition) return;
   const rotation = isWallScenery(item)
     ? (wallEdge ?? deps.sceneryRotation())
     : deps.sceneryRotation();
+  const lockedZ = explicitZ ?? deps.sceneryLockedZ?.() ?? null;
+  const z = elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight(), rotation, lockedZ);
+  const [primaryColor, secondaryColor] = deps.sceneryColours?.() ?? [0, 0];
   deps.sim.command(
     remove
       ? { type: 'removeScenery', x, y }
@@ -70,13 +76,15 @@ export function handleSceneryTool(
           x,
           y,
           item,
-          z: elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight(), rotation),
+          z,
           text: definition?.sign ? deps.sceneryText() : undefined,
           rotation,
+          ...(primaryColor ? { primaryColor } : {}),
+          ...(secondaryColor ? { secondaryColor } : {}),
         },
   );
   deps.gameUi.setToolStatus(
-    `${remove ? 'Scenery removal' : 'Scenery placement'} requested at ${x}, ${y}.`,
+    `${remove ? 'Scenery removal' : 'Scenery placement'} requested at ${x}, ${y}${!remove && z !== undefined ? ` (Z ${z})` : ''}.`,
   );
 }
 

@@ -104,9 +104,7 @@ async function browseAndPlace(page: Page): Promise<void> {
     await expect(page.locator('.placement-label')).toHaveAttribute('data-tone', 'refused');
 
     const [x, y] = await tileScreenPoint(page, world, tile);
-    await page.keyboard.down('Shift');
-    await page.mouse.click(x, y);
-    await page.keyboard.up('Shift');
+    await page.mouse.click(x, y, { button: 'right' });
     await expect.poll(() => placedItems(page, tile)).toEqual([]);
   }
 }

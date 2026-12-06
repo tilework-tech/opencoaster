@@ -134,8 +134,25 @@ export function sceneryFoundation(
   const isLarge = item?.footprint !== undefined;
   const anchor = y * map.width + x;
   if (!isLarge && base <= map.heights[anchor]) return NO_FOUNDATION;
-  if (wall && base > sceneryTileSupportLevel(item, map.heights[anchor], map.slope[anchor], facing))
-    return NO_FOUNDATION;
+  if (item) {
+    if (!isLarge) {
+      if (base > sceneryTileSupportLevel(item, map.heights[anchor], map.slope[anchor], facing))
+        return NO_FOUNDATION;
+    } else {
+      let maxSupport = 0;
+      for (const [dx, dy] of sceneryFootprint(item, facing)) {
+        const tx = x + dx;
+        const ty = y + dy;
+        if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) continue;
+        const tile = ty * map.width + tx;
+        maxSupport = Math.max(
+          maxSupport,
+          sceneryTileSupportLevel(item, map.heights[tile], map.slope[tile], facing),
+        );
+      }
+      if (base > maxSupport) return NO_FOUNDATION;
+    }
+  }
 
   const cells = isLarge ? sceneryFootprint(item, facing) : [[0, 0]];
   const minX = Math.min(...cells.map(([dx]) => dx));

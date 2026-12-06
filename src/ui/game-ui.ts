@@ -50,7 +50,10 @@ import {
   SCENERY_WINDOW,
   ZOO_VIEWING_WINDOW,
   openToolWindow,
+  selectSampledInSceneryWindow,
 } from './windows/tool-windows';
+import { openTileInspectorWindow } from './windows/tile-inspector-window';
+import type { SceneryItem } from '../sim/map/scenery';
 import { openLandWindow } from './windows/land-window';
 import { openMazeWindow } from './windows/maze-window';
 import { openClearWindow, openWaterWindow } from './windows/area-windows';
@@ -92,6 +95,7 @@ const TOOL_LABELS: Record<ToolMode, string> = {
   land: 'Land',
   path: 'Path',
   scenery: 'Scenery',
+  'tile-inspector': 'Tile Inspector',
   bin: 'Bin',
   bench: 'Bench',
   shelter: 'Shelter',
@@ -266,6 +270,7 @@ export class GameUI {
       ...['options', 'zoom-out', 'zoom-in', 'rotate-clockwise', 'rotate-anticlockwise'].map(item),
       item('view'),
       item('map'),
+      item('tile-inspector'),
     ];
     const right: ToolbarItem[] = [
       'clear',
@@ -526,6 +531,24 @@ export class GameUI {
 
   /** Runs a default keyboard shortcut; returns true when the key was handled. */
   handleShortcut(event: KeyLike): boolean {
+    if (
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'i' &&
+      (this.tool === 'scenery' || Boolean(this.windows.get('scenery')))
+    ) {
+      const next = !this.actions.sceneryEyedropper?.();
+      this.actions.setSceneryEyedropper?.(next);
+      if (next) this.chooseTool('scenery');
+      this.setToolStatus(
+        next
+          ? 'Eyedropper active — click any placed scenery, wall, roof, or prop to sample it.'
+          : 'Eyedropper off.',
+      );
+      return true;
+    }
     const action = shortcutFor(event);
     if (!action) return false;
     switch (action.type) {
@@ -535,6 +558,11 @@ export class GameUI {
         this.closeAllWindows();
         return true;
       case 'cancel':
+        if (this.actions.sceneryEyedropper?.()) {
+          this.actions.setSceneryEyedropper?.(false);
+          this.setToolStatus('Eyedropper cancelled.');
+          return true;
+        }
         this.closeConstruction();
         this.chooseTool('select');
         return true;
@@ -585,6 +613,17 @@ export class GameUI {
       return;
     }
     this.controllers.set(id, openRideWindow(this.ctx, rideId));
+  }
+
+  /** Opens or updates the Scenery window to select an Eyedropper-sampled scenery item. */
+  applySampledScenery(item: SceneryItem, primaryColor: number, secondaryColor: number): void {
+    if (!this.windows.get('scenery')) this.openWindow('scenery');
+    selectSampledInSceneryWindow(
+      this.windows.get('scenery')?.root,
+      item,
+      primaryColor,
+      secondaryColor,
+    );
   }
 
   /** Opens the compact classic-tycoon Maze Construction panel for `rideId`. */
@@ -659,6 +698,7 @@ export class GameUI {
       'options',
       'view',
       'map',
+      'tile-inspector',
       'clear',
       'land',
       'water',
@@ -751,6 +791,8 @@ export class GameUI {
         return openGuestWindow(this.ctx);
       case 'map':
         return openMapWindow(this.ctx);
+      case 'tile-inspector':
+        return openTileInspectorWindow(this.ctx);
       case 'news':
         return openNewsWindow(this.ctx, {
           history: () => filterMessages(this.news.history, this.actions.messageFilter()),
@@ -817,7 +859,14 @@ export class GameUI {
         },
         'ui-button',
       );
-      win.pane().append(hud, underground, newViewport);
+      const tileInspector = button(
+        'Tile inspector',
+        () => {
+          this.openWindow('tile-inspector');
+        },
+        'ui-button',
+      );
+      win.pane().append(hud, underground, newViewport, tileInspector);
     }
     return { update() {} };
   }
@@ -930,11 +979,14 @@ export class GameUI {
           ['Q', 'dismisses the current message'],
         ]),
         shortcutGroup('Building & Management', [
-          ['Ctrl+Z / Cmd+Z', 'Undo last edit (Shift+Z / Ctrl+Y redoes)'],
+          ['Ctrl+Z / Cmd+Z', 'Undo last edit (Ctrl+Shift+Z / Ctrl+Y redoes)'],
           ['F1 – F5', 'Land · Water · Scenery · Paths · New ride'],
           ['F / N / I / P', 'Finances · Research · Rides · Park'],
           ['G / H / M / K', 'Guests · Staff · Messages · Map'],
           ['R', 'Rotate ride, design, stall, wall or scenery'],
+          ['Shift + Move', 'Scenery: lock tile & adjust elevation'],
+          ['Ctrl / Cmd', 'Scenery: copy hovered element height'],
+          ['I (in Scenery)', 'Toggle Scenery Eyedropper'],
           ['Shift+PgUp/Dn', 'Raise or lower saved design'],
           ['[  \\  ]', 'Path piece slope: down · level · up'],
           ['B / Del / L / V', 'Track: build · demolish · chain · bank'],
@@ -1074,6 +1126,12 @@ export class GameUI {
     this.parent.classList.toggle('tool-active', tool !== 'select');
     this.actions.setTool(tool);
     this.applySpeed();
+    if (tool === 'tile-inspector') {
+      this.setToolStatus(
+        'Tile Inspector: click any map tile to inspect and edit its stacked elements.',
+      );
+      return;
+    }
     if (tool === 'zoo-inspect') {
       this.setToolStatus('Click inside a closed exhibit to inspect it and buy animals.');
       return;

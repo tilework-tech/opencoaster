@@ -14,12 +14,14 @@ import type { PieceSlope } from '../app/tools/path/run';
 import type { PathRailing, PathStyle } from '../sim/map/styles';
 import type { TrackDesign } from '../designs/format';
 import type { ZooTool } from '../app/tools/zoo-tools';
+import type { SceneryHeightLock } from '../app/tools/scenery-pro';
 
 export type ToolMode =
   | 'select'
   | 'land'
   | 'path'
   | 'scenery'
+  | 'tile-inspector'
   | 'bin'
   | 'bench'
   | 'shelter'
@@ -118,6 +120,15 @@ export interface GameUIActions {
   setSceneryBrushSize(tool: 'scenery' | 'flowerbed', size: SceneryBrushSize): void;
   setSceneryHeight(levels: number): void;
   setSceneryText(text: string): void;
+  sceneryColours?(): readonly [number, number];
+  setSceneryColours?(primary: number, secondary: number): void;
+  sceneryEyedropper?(): boolean;
+  setSceneryEyedropper?(active: boolean): void;
+  sceneryHeightLock?(): SceneryHeightLock | null;
+  clearSceneryHeightLock?(): void;
+  copyHeightToScenery?(z: number, sourceLabel: string): void;
+  inspectedTile?(): readonly [number, number] | null;
+  setInspectedTile?(tile: readonly [number, number] | null): void;
   /** Turns the scenery piece the Scenery tool places by a quarter turn. */
   rotatePiece(): void;
   /** Centres the camera on a tile. */

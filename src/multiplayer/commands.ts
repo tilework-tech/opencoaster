@@ -6,6 +6,7 @@ import { LandAction } from '../sim/map/land-tool';
 import { PathAddition } from '../sim/map/paths';
 import { PATH_RAILINGS, PATH_STYLES } from '../sim/map/styles';
 import { isWallScenery, SCENERY_BY_ID, SCENERY_SIGN_LENGTH } from '../sim/map/scenery';
+import { validSceneryColour } from '../sim/map/scenery-colours';
 import { canBrushScenery, MAX_SCENERY_BRUSH_TILES } from '../sim/map/scenery-brush';
 import { MAX_ELEMENT_BASE, MAX_HEIGHT } from '../sim/map/tile-map';
 import { RIDE_CATALOG } from '../sim/rides/ride-types';
@@ -70,10 +71,28 @@ function isSceneryPlacement(value: Record<string, unknown>): boolean {
     scenery(value.item) &&
     optional(value.rotation, dir) &&
     optional(value.z, elementHeight) &&
+    optional(value.primaryColor, validSceneryColour) &&
+    optional(value.secondaryColor, validSceneryColour) &&
     optional(
       value.text,
       (text) => typeof text === 'string' && Array.from(text).length <= SCENERY_SIGN_LENGTH,
     )
+  );
+}
+
+function isTileInspectorEdit(value: Record<string, unknown>): boolean {
+  if (
+    value.action !== 'nudgeUp' &&
+    value.action !== 'nudgeDown' &&
+    value.action !== 'rotate' &&
+    value.action !== 'delete'
+  )
+    return false;
+  if (!record(value.target)) return false;
+  const t = value.target;
+  if (t.kind !== 'scenery' && t.kind !== 'barrier' && t.kind !== 'path') return false;
+  return (
+    position(t) && elementHeight(t.base) && optional(t.item, scenery) && optional(t.facing, dir)
   );
 }
 
@@ -170,6 +189,8 @@ function allowed(command: Record<string, unknown>): boolean {
       return isSceneryBrush(command.brush);
     case 'removeScenery':
       return position(command) && optional(command.edge, dir) && optional(z, elementHeight);
+    case 'editTileElement':
+      return isTileInspectorEdit(command);
     case 'setTileHeight':
       return position(command) && height(command.height);
     case 'raiseLand':

@@ -1,15 +1,32 @@
 import { worldToScreen } from '../render/projection';
 import type { MapData } from '../render/renderer';
-import { SCENERY_BY_ID } from '../sim/map/scenery';
+import { SCENERY_BY_ID, sceneryFootprint } from '../sim/map/scenery';
+import type { SceneryItem } from '../sim/map/scenery';
 import type { Rotation } from '../render/projection';
 import { heightMarkPlacements } from '../render/height-marks';
 import type { HeightMarkKind, HeightMarkMap } from '../render/height-marks';
+import { terrainTileCorners } from '../render/terrain-geometry';
 
 /** Where the construction marker stands: a tile and the level the next piece is built at. */
 export interface ConstructionTarget {
   x: number;
   y: number;
   level: number;
+}
+
+/** Vertical stacking ruler & ground drop-guide shown for Shift-to-stack, Ctrl height-lock, or elevated scenery. */
+export interface SceneryGuideTarget {
+  x: number;
+  y: number;
+  /** Absolute placement level in map height levels. */
+  level: number;
+  /** Support ground level at the footprint. */
+  groundLevel: number;
+  item: SceneryItem;
+  rotation: number;
+  mode: 'shift' | 'ctrl' | 'elevated';
+  refused?: boolean;
+  badgeText?: string;
 }
 
 export interface TerrainAidFrame {
@@ -20,6 +37,8 @@ export interface TerrainAidFrame {
   pixelRatio: number;
   heightMarks: boolean;
   construction: ConstructionTarget | null;
+  sceneryGuide?: SceneryGuideTarget | null;
+  inspectedTile?: readonly [number, number] | null;
 }
 
 const MARK_COLOURS: Record<HeightMarkKind, string> = {
@@ -63,8 +82,16 @@ export class TerrainAidOverlay {
 
   draw(frame: TerrainAidFrame): void {
     const { map, camera, viewport, pixelRatio, heightMarks, construction } = frame;
+    const sceneryGuide = frame.sceneryGuide ?? null;
+    const inspectedTile = frame.inspectedTile ?? null;
     const signs = frame.hideSigns ? undefined : map?.scenerySignText;
-    const active = map !== null && (heightMarks || construction !== null || signs !== undefined);
+    const active =
+      map !== null &&
+      (heightMarks ||
+        construction !== null ||
+        sceneryGuide !== null ||
+        inspectedTile !== null ||
+        signs !== undefined);
     if (!active && !this.hasContent) return;
     const key = [
       camera.x,
@@ -77,6 +104,10 @@ export class TerrainAidOverlay {
       heightMarks,
       frame.hideSigns,
       construction ? `${construction.x},${construction.y},${construction.level}` : '',
+      sceneryGuide
+        ? `${sceneryGuide.x},${sceneryGuide.y},${sceneryGuide.level},${sceneryGuide.groundLevel},${sceneryGuide.item},${sceneryGuide.rotation},${sceneryGuide.mode},${sceneryGuide.refused ? 1 : 0},${sceneryGuide.badgeText ?? ''}`
+        : '',
+      inspectedTile ? `${inspectedTile[0]},${inspectedTile[1]}` : '',
     ].join('|');
     if (map === this.lastMap && key === this.lastKey) return;
     this.lastMap = map;
@@ -94,7 +125,9 @@ export class TerrainAidOverlay {
     canvas.hidden = !active;
     if (!map) return;
     if (heightMarks) this.drawHeightMarks(map, camera, viewport);
+    if (inspectedTile) this.drawInspectedTile(map, camera, viewport, inspectedTile);
     if (construction) this.drawConstructionMarker(map, camera, viewport, construction);
+    if (sceneryGuide) this.drawSceneryGuide(map, camera, viewport, sceneryGuide);
     if (signs && map.sceneryElements && camera.zoom >= 0.6) {
       ctx.font = `600 ${heightMarkFontSize(camera.zoom)}px sans-serif`;
       ctx.textAlign = 'center';
@@ -216,5 +249,235 @@ export class TerrainAidOverlay {
     ctx.fillStyle = MARKER_COLOUR;
     ctx.strokeText(String(target.level), tx + 7, ty);
     ctx.fillText(String(target.level), tx + 7, ty);
+  }
+
+  private drawInspectedTile(
+    map: HeightMarkMap,
+    camera: TerrainAidFrame['camera'],
+    viewport: TerrainAidFrame['viewport'],
+    tile: readonly [number, number],
+  ): void {
+    const [tx, ty] = tile;
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return;
+    const { ctx } = this;
+    const idx = ty * map.width + tx;
+    const corners = terrainTileCorners(tx, ty, map.heights[idx] ?? 0, map.slope[idx] ?? 0);
+    const pts = corners.map((c) => this.screen(map, camera, viewport, c.x, c.y, c.height));
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 214, 92, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12, 18, 22, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffd966';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawSceneryGuide(
+    map: HeightMarkMap,
+    camera: TerrainAidFrame['camera'],
+    viewport: TerrainAidFrame['viewport'],
+    guide: SceneryGuideTarget,
+  ): void {
+    const def = SCENERY_BY_ID[guide.item];
+    if (!def) return;
+    const { ctx } = this;
+    const at = (x: number, y: number, z: number) => this.screen(map, camera, viewport, x, y, z);
+    const cells = sceneryFootprint(def, guide.rotation);
+    const accent = guide.refused ? '#ff6b6b' : guide.mode === 'ctrl' ? '#ffd966' : '#6ef5e4';
+    const fill = guide.refused
+      ? 'rgba(255, 107, 107, 0.22)'
+      : guide.mode === 'ctrl'
+        ? 'rgba(255, 217, 102, 0.20)'
+        : 'rgba(110, 245, 228, 0.20)';
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    let cxSum = 0;
+    let cySum = 0;
+    let cellCount = 0;
+
+    // 1. Ground footprint diamond(s) hugging terrain corners
+    for (const [dx, dy] of cells) {
+      const tx = guide.x + dx;
+      const ty = guide.y + dy;
+      if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
+      cxSum += tx + 0.5;
+      cySum += ty + 0.5;
+      cellCount++;
+      const idx = ty * map.width + tx;
+      const corners = terrainTileCorners(tx, ty, map.heights[idx] ?? 0, map.slope[idx] ?? 0);
+      const pts = corners.map((c) => at(c.x, c.y, c.height));
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(10, 16, 20, 0.8)';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Highlight the specific edge for edge walls on the ground footprint
+      if (def.edgeWall) {
+        const edge = guide.rotation & 3;
+        const a = pts[(edge + 1) & 3]!;
+        const b = pts[(edge + 2) & 3]!;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.strokeStyle = 'rgba(10, 16, 20, 0.9)';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+    }
+
+    if (cellCount === 0) {
+      ctx.restore();
+      return;
+    }
+
+    const cx = cxSum / cellCount;
+    const cy = cySum / cellCount;
+    const anchorIdx = guide.y * map.width + guide.x;
+    const anchorMask = map.slope[anchorIdx] ?? 0;
+    const anchorRise =
+      ((anchorMask & 1) +
+        ((anchorMask >> 1) & 1) +
+        ((anchorMask >> 2) & 1) +
+        ((anchorMask >> 3) & 1)) /
+      4;
+    const groundZ = (map.heights[anchorIdx] ?? 0) + anchorRise;
+    const [gx, gy] = at(cx, cy, groundZ);
+    const [tx, ty] = at(cx, cy, guide.level);
+
+    // 2. Elevated target footprint outline when airborne
+    if (guide.level > guide.groundLevel) {
+      for (const [dx, dy] of cells) {
+        const x0 = guide.x + dx;
+        const y0 = guide.y + dy;
+        const ePts = [
+          at(x0, y0, guide.level),
+          at(x0 + 1, y0, guide.level),
+          at(x0 + 1, y0 + 1, guide.level),
+          at(x0, y0 + 1, guide.level),
+        ];
+        ctx.beginPath();
+        ePts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+        ctx.closePath();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(10, 16, 20, 0.7)';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+    }
+
+    // 3. Vertical dashed drop-guide ruler from ground anchor up to elevated placement level
+    if (guide.level > groundZ) {
+      const drawDropLine = (): void => {
+        ctx.beginPath();
+        ctx.moveTo(gx, gy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+      };
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(10, 16, 20, 0.88)';
+      ctx.lineWidth = 4.2;
+      drawDropLine();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.1;
+      drawDropLine();
+
+      // Integer elevation ticks along the ruler
+      ctx.setLineDash([]);
+      const firstTick = Math.ceil(groundZ);
+      for (let lvl = firstTick; lvl <= guide.level; lvl++) {
+        const [tickX, tickY] = at(cx, cy, lvl);
+        const major = (lvl - Math.floor(guide.groundLevel)) % 2 === 0 || lvl === guide.level;
+        const half = major ? 5 : 3;
+        ctx.beginPath();
+        ctx.moveTo(tickX - half, tickY);
+        ctx.lineTo(tickX + half, tickY);
+        ctx.strokeStyle = 'rgba(10, 16, 20, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    // Ground anchor dot & elevated target dot
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10, 16, 20, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    if (guide.level > groundZ) {
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    // 4. Crisp elevation badge pill
+    const delta = Math.max(0, guide.level - guide.groundLevel);
+    const label =
+      guide.badgeText ??
+      (guide.mode === 'ctrl'
+        ? `Locked Z ${guide.level} (+${delta})`
+        : delta > 0
+          ? `Height +${delta}`
+          : `Ground (Z ${guide.level})`);
+    const fontSize = Math.max(
+      11,
+      Math.min(13, Math.round(11.5 * Math.sqrt(Math.max(1, camera.zoom)))),
+    );
+    ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+    const textW = ctx.measureText(label).width;
+    const padX = 7;
+    const pillW = Math.ceil(textW + padX * 2);
+    const pillH = fontSize + 8;
+    const rawX = tx + 14;
+    const pillX = Math.max(6, Math.min(viewport.width - pillW - 6, rawX));
+    const pillY = Math.max(6, Math.min(viewport.height - pillH - 6, ty - pillH / 2));
+
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, pillW, pillH, 5);
+    ctx.fillStyle = 'rgba(13, 21, 25, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = accent;
+    ctx.fillText(label, pillX + padX, pillY + pillH / 2 + 0.5);
+    ctx.restore();
   }
 }

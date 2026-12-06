@@ -1778,6 +1778,121 @@ export const toolDrawings = {
   smooth,
   pickup,
   help,
+  eyedropper: (a) => {
+    // Crisp angled pipette: rubber bulb top-right, collar, glass barrel, paint droplet tip bottom-left.
+    a.shape(
+      [
+        [15, 3],
+        [20, 3],
+        [21, 5],
+        [21, 9],
+        [18, 11],
+        [13, 6],
+      ],
+      c.scarlet[3],
+    );
+    a.line(
+      [
+        [16, 4],
+        [19, 4],
+      ],
+      c.scarlet[4],
+    );
+    a.shape(
+      [
+        [11, 5],
+        [14, 5],
+        [19, 10],
+        [19, 13],
+        [17, 13],
+        [11, 7],
+      ],
+      c.brass[3],
+    );
+    a.shape(
+      [
+        [11, 8],
+        [16, 13],
+        [9, 20],
+        [5, 20],
+        [4, 19],
+        [4, 15],
+      ],
+      c.linen[3],
+    );
+    a.line(
+      [
+        [6, 16],
+        [12, 10],
+      ],
+      c.linen[4],
+    );
+    a.shape(
+      [
+        [5, 17],
+        [8, 17],
+        [8, 19],
+        [5, 19],
+      ],
+      c.cobalt[3],
+    );
+    a.pixel(4, 21, c.cobalt[4]);
+  },
+  tileInspector: (a) => {
+    // Stacked isometric tile layers (terrain bottom, mid layer, highlighted top layer) + brass badge.
+    a.shape(
+      [
+        [12, 13],
+        [21, 17],
+        [12, 21],
+        [3, 17],
+      ],
+      c.green[3],
+    );
+    a.line(
+      [
+        [4, 17],
+        [12, 20],
+        [20, 17],
+      ],
+      c.green[1],
+    );
+    a.shape(
+      [
+        [12, 8],
+        [21, 12],
+        [12, 16],
+        [3, 12],
+      ],
+      c.cobalt[3],
+    );
+    a.line(
+      [
+        [4, 12],
+        [12, 15],
+        [20, 12],
+      ],
+      c.cobalt[1],
+    );
+    a.shape(
+      [
+        [12, 3],
+        [21, 7],
+        [12, 11],
+        [3, 7],
+      ],
+      c.brass[3],
+    );
+    a.line(
+      [
+        [5, 7],
+        [12, 4],
+        [19, 7],
+      ],
+      c.brass[4],
+    );
+    a.rect(11, 6, 2, 2, c.linen[4]);
+  },
   next: (a) => arrow(a, false),
   prev: (a) => arrow(a, false),
   raise: (a) => arrow(a, true),

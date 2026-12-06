@@ -9,6 +9,7 @@ import {
   sceneryTileSupportLevel,
 } from '../../sim/map/scenery';
 import type { SceneryItem } from '../../sim/map/scenery';
+import { sceneryColourRgb } from '../../sim/map/scenery-colours';
 import type { SimClient } from '../../worker/sim-client';
 import { sceneryBox } from '../../render/ground-anchor';
 import { Z_STEP } from '../../sim/core/constants';
@@ -38,6 +39,9 @@ export interface SceneryHover {
   item: SceneryItem;
   z?: number;
   footprintLevel?: number;
+  primaryColor?: number;
+  secondaryColor?: number;
+  heightBadge?: string;
   /** Facing requested by the player for a rotatable scenery object. */
   rotation: number;
   /** Camera view used to choose the visible tile-centre ground surface. */
@@ -76,7 +80,7 @@ export class ScenerySpotPreview {
       this.hide();
       return null;
     }
-    const key = `${hover.x}:${hover.y}:${hover.item}:${hover.rotation}:${hover.z ?? ''}`;
+    const key = `${hover.x}:${hover.y}:${hover.item}:${hover.rotation}:${hover.z ?? ''}:${hover.primaryColor ?? 0}:${hover.secondaryColor ?? 0}`;
     if (key !== this.key) {
       this.key = key;
       this.result = null;
@@ -93,6 +97,8 @@ export class ScenerySpotPreview {
           item: hover.item,
           rotation: hover.rotation,
           z: hover.z,
+          primaryColor: hover.primaryColor,
+          secondaryColor: hover.secondaryColor,
         })
         .then((result) => {
           this.pending = false;
@@ -121,7 +127,7 @@ export class ScenerySpotPreview {
     this.label.dataset.tone = refused ? 'refused' : 'ok';
     this.label.textContent = refused
       ? (REFUSAL_TEXT[this.result!] ?? 'Scenery cannot go here.')
-      : `${definition.name} · ${formatMoney(definition.priceCents)}${definition.passThrough ? ' · Pass-through' : ''}`;
+      : `${definition.name} · ${formatMoney(definition.priceCents)}${hover.heightBadge ? ` · ${hover.heightBadge}` : ''}${definition.passThrough ? ' · Pass-through' : ''}`;
     positionTooltip(this.label, hover.clientX, hover.clientY);
   }
 }
@@ -138,6 +144,7 @@ export function sceneryPreviewGhost(
     hover.footprintLevel ??
     sceneryTileSupportLevel(definition, hover.level, hover.slopeMask, hover.rotation);
   const slope = scenerySpriteSlope(definition, hover.level, hover.slopeMask, base);
+  const tint = sceneryColourRgb(hover.primaryColor ?? 0, hover.secondaryColor ?? 0);
   return {
     x: hover.x,
     y: hover.y,
@@ -158,6 +165,7 @@ export function sceneryPreviewGhost(
       foundation: { item: hover.item, facing: hover.rotation },
     }),
     edgeWall: definition.edgeWall,
+    ...(tint ? { tint } : {}),
     tone: result === SceneryResult.Ok ? 'ok' : 'refused',
   };
 }

@@ -21,6 +21,8 @@ export interface MapData {
   /** Rows of x, y, base, flags and item ID. Negative IDs encode the full catalog wall payload. */
   sceneryElements?: Int32Array;
   sceneryCount?: number;
+  /** Optional packed primary/secondary colour byte per scenery row. */
+  sceneryColours?: Uint8Array;
   scenerySignText?: Readonly<Record<number, string>>;
 }
 
@@ -63,6 +65,8 @@ export interface SpriteGhost {
   /** Edge previews stay visible over the wall they would replace or that blocks them. */
   edgeWall?: true;
   foundation?: FoundationSource;
+  /** Optional packed 24-bit RGB colour tint for tinted scenery ghosts. */
+  tint?: number;
 }
 
 export interface Camera {

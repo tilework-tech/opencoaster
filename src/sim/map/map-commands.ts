@@ -53,6 +53,7 @@ import { canBrushScenery, MAX_SCENERY_BRUSH_TILES } from './scenery-brush';
 import type { SceneryBrush, SceneryBrushPreview } from './scenery-brush';
 import { FLOWER_BED, FLOWER_BED_COST_CENTS, isGrassSite, setFlowerBed } from '../staff/grounds';
 import { sceneryResearchAvailable } from '../research/scenery-research';
+import { applyTileElementEdit, type TileInspectorEditCommand } from './tile-inspector';
 
 /** Map-owned player commands; the core `Command` union includes this type. */
 export type MapCommand =
@@ -117,12 +118,15 @@ export type MapCommand =
       y: number;
       item: SceneryItem;
       rotation?: number;
-      /** Absolute elevation in map height levels for a wall or roof. */
+      /** Absolute elevation in map height levels for stacked/elevated scenery. */
       z?: number;
       text?: string;
+      primaryColor?: number;
+      secondaryColor?: number;
     }
   | { type: 'sceneryBrush'; brush: SceneryBrush }
   | { type: 'removeScenery'; x: number; y: number; edge?: number; z?: number }
+  | TileInspectorEditCommand
   | { type: 'buyLand'; x: number; y: number; width: number; height: number; rights: boolean };
 
 /** Places one footpath piece, charging for it and reporting a refusal to the UI. */
@@ -408,7 +412,18 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       if (
         item &&
         previewScenery(w, { ...c, rotation: c.rotation ?? 0 }) === SceneryResult.Ok &&
-        placeScenery(m, c.x, c.y, c.item, c.rotation, c.z, c.text, w.editorMode)
+        placeScenery(
+          m,
+          c.x,
+          c.y,
+          c.item,
+          c.rotation,
+          c.z,
+          c.text,
+          w.editorMode,
+          c.primaryColor ?? 0,
+          c.secondaryColor ?? 0,
+        )
       ) {
         charge(w, LedgerCategory.Landscaping, item.priceCents);
       }
@@ -440,6 +455,9 @@ export function applyMapCommand(w: World, c: MapCommand): void {
         );
       break;
     }
+    case 'editTileElement':
+      applyTileElementEdit(w, c);
+      break;
     case 'buyLand': {
       const x = c.x | 0;
       const y = c.y | 0;
@@ -500,6 +518,8 @@ export interface ScenerySpot {
   rotation: number;
   z?: number;
   text?: string;
+  primaryColor?: number;
+  secondaryColor?: number;
 }
 
 /**

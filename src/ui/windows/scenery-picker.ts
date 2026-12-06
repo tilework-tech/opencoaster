@@ -14,6 +14,7 @@ import {
   isWallScenery,
 } from '../../sim/map/scenery';
 import type { SceneryDefinition } from '../../sim/map/scenery';
+import { SCENERY_COLOURS } from '../../sim/map/scenery-colours';
 import { spritePages } from '../../render/sprite-pages';
 import { placedSceneryKey } from '../../render/world-art';
 import { WORLD_THEMES } from '../../sim/map/scenery/themes/world';
@@ -207,6 +208,11 @@ function drawThumbnail(canvas: HTMLCanvasElement, key: string): boolean {
   return true;
 }
 
+export interface SceneryPickerHandle {
+  update(snapshot?: Snapshot | null): void;
+  selectSampled(item: SceneryItem, primaryColor: number, secondaryColor: number): void;
+}
+
 /**
  * Place-scenery pane: group buttons, a grid of picture cards for the chosen group, and a line
  * describing the selected piece. Picking a card arms that item for the Scenery tool.
@@ -215,7 +221,7 @@ export function buildSceneryPicker(
   ctx: UiContext,
   pane: HTMLElement,
   mode: 'all' | 'habitat' | 'zoo-viewing' | boolean = 'all',
-): { update(snapshot?: Snapshot | null): void } {
+): SceneryPickerHandle {
   const pickerMode: 'all' | 'habitat' | 'zoo-viewing' =
     typeof mode === 'boolean' ? (mode ? 'habitat' : 'all') : mode;
   const habitatOnly = pickerMode === 'habitat';
@@ -241,6 +247,70 @@ export function buildSceneryPicker(
   rotate.setAttribute('aria-keyshortcuts', 'R');
   rotate.addEventListener('click', () => ctx.actions.rotatePiece());
 
+  const eyedropper = element('button', 'ui-button build-action scenery-eyedropper-btn');
+  eyedropper.type = 'button';
+  eyedropper.append(icon('eyedropper', 16), document.createTextNode('Eyedropper (I)'));
+  eyedropper.setAttribute('aria-label', 'Scenery eyedropper');
+  eyedropper.setAttribute('aria-keyshortcuts', 'I');
+  eyedropper.setAttribute('aria-pressed', String(Boolean(ctx.actions.sceneryEyedropper?.())));
+  eyedropper.title = 'Sample any placed scenery, wall, roof, or prop (hotkey I).';
+  eyedropper.addEventListener('click', () => {
+    const next = !ctx.actions.sceneryEyedropper?.();
+    ctx.actions.setSceneryEyedropper?.(next);
+    if (next) ctx.chooseTool('scenery');
+    eyedropper.setAttribute('aria-pressed', String(next));
+  });
+
+  const actionRow = element('div', 'scenery-action-row');
+  actionRow.append(rotate);
+  if (!zooRestricted) actionRow.append(eyedropper);
+
+  // Height-lock pill shown when Ctrl-to-copy-height or Tile Inspector Copy Height is active.
+  const heightLockPill = element('div', 'scenery-height-lock-pill');
+  heightLockPill.setAttribute('role', 'status');
+  heightLockPill.hidden = true;
+  const heightLockText = element('span', 'scenery-height-lock-text');
+  const heightLockClear = element('button', 'scenery-height-lock-clear', '×');
+  heightLockClear.type = 'button';
+  heightLockClear.setAttribute('aria-label', 'Clear locked height');
+  heightLockClear.title = 'Clear height lock';
+  heightLockClear.addEventListener('click', () => {
+    ctx.actions.clearSceneryHeightLock?.();
+    syncProControls();
+  });
+  heightLockPill.append(heightLockText, heightLockClear);
+
+  // Compact primary / secondary colour pickers (persisted in Save v59 tile element style byte).
+  const colourRow = element('div', 'scenery-colour-row');
+  const makeColourSelect = (ariaLabel: string) => {
+    const select = element('select', 'ride-mode-select scenery-colour-select');
+    select.setAttribute('aria-label', ariaLabel);
+    SCENERY_COLOURS.forEach((c, idx) => {
+      const opt = element('option', undefined, c.name);
+      opt.value = String(idx);
+      select.append(opt);
+    });
+    return select;
+  };
+  const primarySelect = makeColourSelect('Primary scenery colour');
+  const secondarySelect = makeColourSelect('Secondary scenery colour');
+  const [initPrimary, initSecondary] = ctx.actions.sceneryColours?.() ?? [0, 0];
+  primarySelect.value = String(initPrimary);
+  secondarySelect.value = String(initSecondary);
+  const onColourChange = () => {
+    ctx.actions.setSceneryColours?.(
+      Number(primarySelect.value) || 0,
+      Number(secondarySelect.value) || 0,
+    );
+  };
+  primarySelect.addEventListener('change', onColourChange);
+  secondarySelect.addEventListener('change', onColourChange);
+  const primaryWrap = element('label', 'scenery-colour-field');
+  primaryWrap.append(element('span', 'stat-label', 'Primary'), primarySelect);
+  const secondaryWrap = element('label', 'scenery-colour-field');
+  secondaryWrap.append(element('span', 'stat-label', 'Secondary'), secondarySelect);
+  colourRow.append(primaryWrap, secondaryWrap);
+
   const themes = element('div', 'scenery-themes');
   themes.setAttribute('role', 'group');
   themes.setAttribute('aria-label', 'Scenery theme');
@@ -254,7 +324,9 @@ export function buildSceneryPicker(
   heightRow.append(element('span', 'stat-label', 'Height above ground'), height);
   height.addEventListener('change', () => {
     height.value = String(Math.max(0, Math.min(30, Math.floor(Number(height.value) || 0))));
+    ctx.actions.clearSceneryHeightLock?.();
     ctx.actions.setSceneryHeight(Number(height.value));
+    syncProControls();
   });
   const text = element('input', 'ride-mode-select');
   text.type = 'text';
@@ -295,17 +367,39 @@ export function buildSceneryPicker(
     refreshSelection();
   };
 
+  function syncProControls(): void {
+    if (!zooRestricted) {
+      const eyeOn = Boolean(ctx.actions.sceneryEyedropper?.());
+      eyedropper.setAttribute('aria-pressed', String(eyeOn));
+      const [p, s] = ctx.actions.sceneryColours?.() ?? [0, 0];
+      if (primarySelect.value !== String(p)) primarySelect.value = String(p);
+      if (secondarySelect.value !== String(s)) secondarySelect.value = String(s);
+    }
+    const lock = ctx.actions.sceneryHeightLock?.() ?? null;
+    if (lock) {
+      heightLockPill.hidden = false;
+      heightLockPill.dataset.transient = String(lock.transient);
+      heightLockText.textContent = lock.transient
+        ? `Ctrl height lock · Z ${lock.z} (${lock.sourceLabel})`
+        : `Height locked · Z ${lock.z} (${lock.sourceLabel})`;
+      heightLockClear.hidden = lock.transient;
+    } else {
+      heightLockPill.hidden = true;
+    }
+  }
+
   function refreshSelection(): void {
     for (const card of cards)
       card.button.setAttribute('aria-pressed', String(card.entry.index === selected));
     const definition = SCENERY_BY_ID[selected]!;
     const passThrough = definition.passThrough ? ' · Pass-through (fits over paths & tracks)' : '';
-    const modularCue =
-      definition.edgeWall || definition.roof
+    const proCue = !zooRestricted
+      ? ' · Shift+move stacks height · Ctrl copies height · R rotates'
+      : definition.edgeWall || definition.roof
         ? ' · R rotates · Adjust Height above ground to stack'
         : '';
-    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}${passThrough}${modularCue}`;
-    heightRow.hidden = !definition.edgeWall && !definition.roof;
+    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}${passThrough}${proCue}`;
+    heightRow.hidden = zooRestricted && !definition.edgeWall && !definition.roof;
     textRow.hidden = !definition.sign;
     brush.select.disabled = !canBrushScenery(selected);
     brush.select.title = brush.select.disabled ? 'Choose a plant that supports the brush.' : '';
@@ -315,6 +409,7 @@ export function buildSceneryPicker(
     const turns = sceneryRotates(selected);
     rotate.disabled = !turns;
     rotate.title = turns ? 'Turn the piece before placing it.' : 'Looks the same from every side.';
+    syncProControls();
     const win = parentWindow();
     if (win) {
       const prefix =
@@ -452,15 +547,49 @@ export function buildSceneryPicker(
     biomes.append(biomeButton);
   }
   const footer = element('div', 'scenery-footer');
-  footer.append(detail, rotate);
+  footer.append(detail, actionRow);
   if (!zooRestricted) pane.prepend(themes);
   if (!zooRestricted) pane.append(groups);
-  pane.append(biomes, grid, footer, brush.row, heightRow, textRow);
+  pane.append(
+    biomes,
+    grid,
+    footer,
+    heightLockPill,
+    ...(!zooRestricted ? [colourRow] : []),
+    brush.row,
+    heightRow,
+    textRow,
+  );
   showPieces();
 
   return {
+    selectSampled(item: SceneryItem, primaryColor: number, secondaryColor: number) {
+      const def = SCENERY_BY_ID[item];
+      if (!def || def.rideOnly) return;
+      if (!zooRestricted) {
+        if (def.theme) {
+          themeId = def.theme;
+        } else {
+          themeId = '';
+          category = def.category;
+          if (def.category === SceneryCategory.Habitat) biomeFilter = 0;
+        }
+      }
+      selected = item;
+      ctx.actions.setSceneryColours?.(primaryColor, secondaryColor);
+      primarySelect.value = String(primaryColor);
+      secondarySelect.value = String(secondaryColor);
+      showPieces();
+      const matched = cards.find((c) => c.entry.index === item);
+      if (matched) {
+        choose(matched.entry);
+        matched.button.scrollIntoView({ block: 'nearest' });
+      }
+      syncProControls();
+    },
     /** Draws card pictures once their atlas pages are loaded, and again when the view turns. */
     update(snapshot) {
+      syncProControls();
       const zooIds = snapshot?.zoo?.lockedResearchIds ?? [];
       const themeIds = snapshot?.research.lockedSceneryThemes ?? [];
       const zooChanged =

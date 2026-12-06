@@ -67,6 +67,7 @@ function isConstructionCommand(command: Command): boolean {
     case 'placeScenery':
     case 'sceneryBrush':
     case 'removeScenery':
+    case 'editTileElement':
     case 'buyLand':
     case 'setFlowerBed':
     case 'setPersonPosition':
@@ -424,6 +425,7 @@ export class SimRunner {
         data.waterLevel.buffer as ArrayBuffer,
         data.ownership.buffer as ArrayBuffer,
         data.pathElements.buffer as ArrayBuffer,
+        ...(data.sceneryColours ? [data.sceneryColours.buffer as ArrayBuffer] : []),
       ],
     );
   }

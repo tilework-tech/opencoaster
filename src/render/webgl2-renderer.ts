@@ -26,6 +26,7 @@ import { FLOWER_BED } from '../sim/staff/grounds';
 import { renderedScenery } from './barrier-art';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { rideColourRgb } from '../sim/rides/ride-colours';
+import { packedSceneryColourRgb } from '../sim/map/scenery-colours';
 import {
   terrainEdgeFace,
   terrainEdgeFacesViewer,
@@ -3078,7 +3079,9 @@ export class WebGL2Renderer implements Renderer {
       }
       // Overlapping walls have their own per-pixel depth, which could hide the exact edge preview.
       this.ghostMode = (ghost.tone === 'refused' ? 2 : 1) + (ghost.edgeWall ? 2 : 0);
+      this.spriteTint = ghost.tone === 'ok' ? (ghost.tint ?? 0) : 0;
       this.append(worldX, worldY, z, ghostWidth, ghostHeight, ghost.sprite, depth);
+      this.spriteTint = 0;
       this.ghostMode = 0;
     }
   }
@@ -3256,6 +3259,7 @@ export class WebGL2Renderer implements Renderer {
       const frame = scenerySpriteFrame(tick, spritePages.resolve(key, 'high')?.frames.length ?? 0);
       if (item.id >= 0)
         this.appendFoundation(map, camera, x, y, base, { item: item.id, facing: flags }, depth);
+      this.spriteTint = packedSceneryColourRgb(map.sceneryColours?.[i] ?? 0);
       this.append(
         worldX,
         worldY,
@@ -3265,6 +3269,7 @@ export class WebGL2Renderer implements Renderer {
         frame === 0 ? key : `${key}#${frame}`,
         depth,
       );
+      this.spriteTint = 0;
     }
   }
 
