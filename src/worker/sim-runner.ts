@@ -5,6 +5,7 @@ import type { World } from '../sim/core/world';
 import { MAX_GUESTS, MAX_LITTER, MAX_STAFF, MAX_VEHICLES } from '../sim/core/constants';
 import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
 import { prepareSandbox } from '../sim/scenario/sandbox';
+import { enterEditorMode, generateEditorPreset } from '../sim/editor/editor-commands';
 import { materializeAmbientTrees } from '../sim/map/ambient-trees';
 import { deserialize, serialize } from '../save/save';
 import { FixedStepScheduler } from './scheduler';
@@ -32,6 +33,10 @@ const STATS_INTERVAL_MS = 500;
 
 function isConstructionCommand(command: Command): boolean {
   switch (command.type) {
+    case 'setEditorMode':
+    case 'setLandOwnership':
+    case 'placeEditorEntrance':
+    case 'finalizeEditorScenario':
     case 'zoo':
     case 'createRide':
     case 'setStationStyle':
@@ -184,7 +189,7 @@ export class SimRunner {
         this.save();
         break;
       case 'load':
-        this.load(msg.bytes);
+        this.load(msg.bytes, msg.editorMode === true);
         break;
       case 'previewCircuit':
         this.port.post({
@@ -239,11 +244,13 @@ export class SimRunner {
       height: msg.height,
       maxGuests: msg.maxGuests,
     });
-    if (msg.scenario) prepareScenarioPark(sim.world, msg.scenario);
+    if (msg.editorPreset) generateEditorPreset(sim.world, msg.editorPreset);
+    else if (msg.scenario) prepareScenarioPark(sim.world, msg.scenario);
     else {
       prepareSandbox(sim.world);
       materializeAmbientTrees(sim.world);
     }
+    if (msg.editorMode) enterEditorMode(sim.world);
     sim.enqueue({ type: 'spawnGuests', count: msg.initialGuests });
     this.start(sim);
     this.port.post({ type: 'ready' });
@@ -338,7 +345,7 @@ export class SimRunner {
     this.port.post({ type: 'scenerySpotPreview', id, result });
   }
 
-  private load(bytes: Uint8Array): void {
+  private load(bytes: Uint8Array, editorMode = false): void {
     let world: World;
     try {
       world = deserialize(bytes);
@@ -346,6 +353,7 @@ export class SimRunner {
       this.fail('load', err instanceof Error ? err.message : String(err));
       return;
     }
+    if (editorMode) enterEditorMode(world);
     const rides = overlappingRideNames(world);
     this.start(new Simulation(world));
     this.port.post({

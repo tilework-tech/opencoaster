@@ -18,6 +18,8 @@ import { COMPACT_QUERY } from '../../ui/window-layout';
 import { DEFAULT_ZOOM, stepZoom } from '../../ui/zoom';
 import '../../ui/ui.css';
 import { TitleScreen } from '../../ui/title-screen';
+import { openCustomScenarioStore } from '../../editor/custom-scenarios-store';
+import { IsometricScenarioEditor } from '../../editor/isometric-editor';
 import { SaveMenu } from '../../ui/save-menu';
 import { ScenarioDialog } from '../../ui/scenario-dialog';
 import { loadSettings } from '../../ui/settings';
@@ -86,6 +88,7 @@ export async function bootstrap(): Promise<void> {
   };
 
   const { store: slots, note: storeNote } = await openSlotStore();
+  const customScenarios = await openCustomScenarioStore();
 
   const settings = loadSettings();
   const audio = new AudioEngine(settings);
@@ -463,6 +466,50 @@ export async function bootstrap(): Promise<void> {
 
   let hostParkEpoch = 0;
 
+  const viewport = { width: 0, height: 0 };
+  const scenarioEditor = new IsometricScenarioEditor({
+    root,
+    canvas,
+    sim,
+    camera,
+    gameUi,
+    selectedTool: () => selectedTool,
+    customScenarios,
+    viewport,
+    rotateCamera: (direction) =>
+      rotateCameraAtCenter(camera, sim.map, direction, viewport, sim.latest ?? undefined),
+    zoomCamera: (direction) => {
+      camera.zoom = stepZoom(camera.zoom, direction);
+    },
+    drawFrameNow: () => {
+      renderer.draw(sim.latest, camera);
+    },
+    onEnterEditor: () => {
+      audio.reset();
+      audio.setTitleScreen?.(false);
+      selectedGuest = null;
+      root.classList.remove('title-open');
+      titleScreen.hide();
+      saveMenu.close();
+      outcomeDialog.hide();
+      syncPause();
+    },
+    onExitToTitle: () => {
+      saveLoad.goToTitle();
+    },
+    onPlayLiveScenario: (def) => {
+      userPaused = false;
+      gameUi.syncPaused(false);
+      persistSettings();
+      saveLoad.begin({ scenarioId: def.id, scenarioName: def.name }, false);
+    },
+  });
+  const baseOnUndoResult = sim.onUndoResult;
+  sim.onUndoResult = (result) => {
+    scenarioEditor.syncWorkerUndo(result.canUndo);
+    baseOnUndoResult?.(result);
+  };
+
   const titleScreen = new TitleScreen(
     root,
     SCENARIOS,
@@ -471,6 +518,20 @@ export async function bootstrap(): Promise<void> {
       newGame: (def) => saveLoad.startNewGame(def),
       sandbox: () => saveLoad.startSandbox(),
       multiplayer: () => multiplayer.open(),
+      openScenarioEditor: () => scenarioEditor.openFresh(),
+      playCustomScenario: (record) => {
+        userPaused = false;
+        gameUi.syncPaused(false);
+        void saveLoad.playCustomScenario(record);
+      },
+      hostCustomScenario: (record) => {
+        userPaused = false;
+        gameUi.syncPaused(false);
+        void saveLoad.playCustomScenario(record).then(() => {
+          if (saveLoad.current()) multiplayer.openAndHost();
+        });
+      },
+      editCustomScenario: (record) => void scenarioEditor.openCustomScenario(record),
       hostScenario: (def) => {
         saveLoad.startNewGame(def);
         multiplayer.openAndHost();
@@ -484,6 +545,7 @@ export async function bootstrap(): Promise<void> {
       importFile: (file) => void saveLoad.importFromTitle(file),
     },
     readScenarioProgress,
+    customScenarios,
   );
 
   const saveMenu = new SaveMenu(root, slots, {
@@ -511,6 +573,7 @@ export async function bootstrap(): Promise<void> {
     outcomeDialog,
     syncPause: () => syncPause(),
     beforeReplacingGame: (reason) => {
+      scenarioEditor.deactivate();
       coasterPov.close();
       if (reason === 'title') {
         if (room.role !== 'idle') room.leave();
@@ -622,10 +685,14 @@ export async function bootstrap(): Promise<void> {
     );
   }
 
-  /** The worker pauses while the player has paused or a menu/outcome dialog is open. */
+  /** The worker pauses while the player has paused, a menu/outcome dialog is open, or Scenario Editor is active. */
   function syncPause(): void {
     const menuOpen = titleScreen.visible || saveMenu.isOpen || outcomeDialog.visible;
-    const effective = userPaused || (hiddenPaused && room.role !== 'host') || menuOpen;
+    const effective =
+      userPaused ||
+      scenarioEditor.forcesPause ||
+      (hiddenPaused && room.role !== 'host') ||
+      menuOpen;
     if (effective === lastSentPause) return;
     lastSentPause = effective;
     sim.setPaused(effective);
@@ -639,7 +706,6 @@ export async function bootstrap(): Promise<void> {
   titleScreen.show();
   if (storeNote) titleScreen.showError(storeNote);
 
-  const viewport = { width: 0, height: 0 };
   const biomeBrush = new BiomeBrushPreview(root, sim);
   const landController = new LandController({
     parent: root,
@@ -650,7 +716,8 @@ export async function bootstrap(): Promise<void> {
     viewport,
     active: () => selectedTool === 'land',
     paused: () =>
-      sim.isRemote ? remotePaused : userPaused || (hiddenPaused && room.role !== 'host'),
+      !scenarioEditor.active &&
+      (sim.isRemote ? remotePaused : userPaused || (hiddenPaused && room.role !== 'host')),
   });
   landHolder.controller = landController;
   const areaController = (tool: 'clear' | 'water'): AreaController =>
@@ -749,7 +816,7 @@ export async function bootstrap(): Promise<void> {
     gameUi,
     coasterPanel,
     selectedTool: () => selectedTool,
-    gameActive: () => saveLoad.current() !== null,
+    gameActive: () => saveLoad.current() !== null || scenarioEditor.active,
     overlayOpen,
     setHiddenPaused(value) {
       hiddenPaused = value;
@@ -1073,15 +1140,23 @@ export async function bootstrap(): Promise<void> {
     }
     renderer.setSpriteGhosts(rideGhosts ?? spriteGhosts);
     renderer.setPatrolStaff(selectedTool === 'patrol' ? patrolStaffId : null);
-    renderer.setLandOverlay(showsLandOverlay(selectedTool));
+    renderer.setLandOverlay(showsLandOverlay(selectedTool) || scenarioEditor.wantsLandOverlay);
+    scenarioEditor.renderFrame(capDevicePixelRatio(window.devicePixelRatio || 1));
     renderer.setPatrolPreview(
       selectedTool === 'patrol' ? buildHoverTile : null,
       patrolPreviewRemove || alternate,
     );
     const pathGhost =
       latest && sim.map ? pathFeedback.update(latest.feedback, sim.map.width, now) : null;
+    const editorUnownedOk =
+      scenarioEditor.active &&
+      (selectedTool === 'land' ||
+        selectedTool === 'water' ||
+        selectedTool === 'clear' ||
+        selectedTool === 'scenery' ||
+        selectedTool === 'flowerbed');
     const hoverGhost =
-      latest && sim.map
+      latest && sim.map && !editorUnownedOk
         ? buildHoverGhost(
             selectedTool,
             buildHoverTile,
@@ -1172,6 +1247,7 @@ export async function bootstrap(): Promise<void> {
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    scenarioEditor.dispose();
     coasterPov.dispose();
     parkIncidents.dispose();
     gameUi.dispose();

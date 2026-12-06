@@ -452,7 +452,7 @@ export class SimClient {
   }
 
   /** Replaces the running game with a save. Rejects with the reason when the bytes are not a save. */
-  load(bytes: Uint8Array): Promise<void> {
+  load(bytes: Uint8Array, editorMode = false): Promise<void> {
     if (this.remoteInput) return Promise.reject(new Error('Only the host can load a park.'));
     this.peerCommands.clear();
     this.peerPreviews.clear();
@@ -462,7 +462,9 @@ export class SimClient {
     this.starting = true;
     return new Promise((resolve, reject) => {
       this.pending.push({ kind: 'load', resolve: resolve as (v: unknown) => void, reject });
-      this.worker.postMessage({ type: 'load', bytes: copy } satisfies ToWorker, [copy.buffer]);
+      this.worker.postMessage({ type: 'load', bytes: copy, editorMode } satisfies ToWorker, [
+        copy.buffer,
+      ]);
     });
   }
 

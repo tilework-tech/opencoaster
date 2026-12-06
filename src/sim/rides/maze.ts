@@ -748,7 +748,8 @@ export function buildMazeTile(
 
   const check = validateMazeTilePlacement(world, slot, x, y);
   if (check !== RideResult.Ok) return check;
-  if (world.economy.cash < MAZE_TILE_COST_CENTS) return RideResult.InsufficientFunds;
+  if (!world.editorMode && world.economy.cash < MAZE_TILE_COST_CENTS)
+    return RideResult.InsufficientFunds;
 
   // Insert tile with all 4 walls initially closed.
   let newMask = 0xf;

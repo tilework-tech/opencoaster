@@ -97,6 +97,8 @@ export class World {
   readonly visualEvents = new VisualEvents();
   audioEventSequence = 0;
   audioRegisterTick = -1;
+  /** Runtime-only Scenario Editor flag (never serialized or hashed): free $0 edits, all unlocked. */
+  editorMode = false;
 
   constructor(opts: WorldOptions) {
     this.seed = opts.seed;

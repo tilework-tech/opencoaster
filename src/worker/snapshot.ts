@@ -389,6 +389,8 @@ export interface Snapshot {
     rides: number;
     entranceX: number;
     entranceY: number;
+    /** Number of edge peep spawn points connected to the entrance. */
+    spawnCount?: number;
     /** Queue tiles that no ride entrance owns. */
     orphanQueueTiles: number;
   };
@@ -449,6 +451,8 @@ export interface SnapshotResearch {
 
 export interface SnapshotScenario {
   zooEnabled: boolean;
+  /** True while authoring inside the live Isometric Scenario Editor. */
+  editorMode?: boolean;
   status: ScenarioStatus;
   /** Null for sandbox games, which have no objective. */
   objective: ScenarioObjective | null;
@@ -517,9 +521,18 @@ export function createSnapshot(caps: SnapshotCapacities): Snapshot {
     patrolAreas: new Uint32Array(caps.patrolAreas ?? 0),
     patrolWordsPerArea: caps.patrolWordsPerArea ?? 0,
     patrolAreaIds: new Uint16Array(caps.staff),
-    park: { cash: 0, loan: 0, rides: 0, entranceX: -1, entranceY: -1, orphanQueueTiles: 0 },
+    park: {
+      cash: 0,
+      loan: 0,
+      rides: 0,
+      entranceX: -1,
+      entranceY: -1,
+      spawnCount: 0,
+      orphanQueueTiles: 0,
+    },
     scenario: {
       zooEnabled: false,
+      editorMode: false,
       status: ScenarioStatus.Active,
       objective: null,
       metric: 0,
@@ -985,10 +998,12 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   out.park.rides = rides.count;
   out.park.entranceX = world.park.entranceX;
   out.park.entranceY = world.park.entranceY;
+  out.park.spawnCount = world.park.spawns.length;
   out.park.orphanQueueTiles = world.queues.orphanTiles;
   const scenario = world.scenario;
   out.scenario.status = scenario.status;
   out.scenario.zooEnabled = scenario.zoo?.enabled ?? false;
+  out.scenario.editorMode = world.editorMode;
   if (out.scenario.zooEnabled) out.zoo = projectZoo(world);
   else delete out.zoo;
   out.scenario.objective = scenario.objective ? { ...scenario.objective } : null;

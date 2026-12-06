@@ -318,7 +318,8 @@ function placeBoardingTile(
   )
     return RideResult.CutsPath;
   if (!alreadyRight) {
-    if (world.economy.cash < PATH_COST_CENTS) return RideResult.InsufficientFunds;
+    if (!world.editorMode && world.economy.cash < PATH_COST_CENTS)
+      return RideResult.InsufficientFunds;
     if (!placePath(world.map, { x, y, z: targetLevel, queue: wanted === Surface.Queue }))
       return liftLevel === undefined ? RideResult.Blocked : RideResult.LiftLanding;
     charge(world, LedgerCategory.Landscaping, PATH_COST_CENTS);

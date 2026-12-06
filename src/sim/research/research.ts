@@ -73,7 +73,7 @@ export function createResearch(): ResearchState {
 }
 
 export function isUnlocked(world: World, itemId: number): boolean {
-  return world.research.unlocked.has(itemId);
+  return world.editorMode || world.research.unlocked.has(itemId);
 }
 
 /** Scenario indices in research order: ranked items first, then the rest in scenario order. */

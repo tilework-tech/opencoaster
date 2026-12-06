@@ -121,6 +121,7 @@ function refuse(result: LandResult, subject = -1, selected = NO_TILES): LandPlan
 export function ownedSelection(
   m: TileMap,
   e: Pick<LandEdit, 'x' | 'y' | 'width' | 'height'>,
+  allowUnowned = false,
 ): Int32Array<ArrayBuffer> | LandResult {
   const { x, y, width, height } = e;
   if (![x, y, width, height].every(Number.isInteger)) return LandResult.InvalidEdit;
@@ -133,7 +134,7 @@ export function ownedSelection(
       if (!m.inBounds(tx, ty)) continue;
       inside = true;
       const i = m.index(tx, ty);
-      if ((m.ownership[i] & OWNED) !== 0) out.push(i);
+      if (allowUnowned || (m.ownership[i] & OWNED) !== 0) out.push(i);
     }
   }
   if (!inside) return LandResult.OutOfBounds;
@@ -473,7 +474,7 @@ export function capBreachTile(
 function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   const m = w.map;
   if (landscapingForbidden(w)) return refuse(LandResult.LandscapingForbidden);
-  const selected = ownedSelection(m, e);
+  const selected = ownedSelection(m, e, w.editorMode);
   if (typeof selected === 'number') return refuse(selected);
   if (e.action === LandAction.Paint) {
     const { material, edge, x, y, width, height } = e;
@@ -579,7 +580,7 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
   const breach = capBreachTile(w, tiles, (t) => Math.max(m.heights[t]!, m.waterLevel[t]!));
   if (breach >= 0) return fail(refuse(LandResult.HeightLimit, breach));
   const units = sheerEdit ? sheerEdit.units : edited!.units;
-  const costCents = units * LAND_HEIGHT_STEP_COST_CENTS + effects.sceneryCents;
+  const costCents = w.editorMode ? 0 : units * LAND_HEIGHT_STEP_COST_CENTS + effects.sceneryCents;
   const plan: LandPlan = {
     result: LandResult.Ok,
     subject: -1,
@@ -590,7 +591,8 @@ function evaluate(w: World, e: LandEdit, commit: boolean): LandPlan {
     selected,
     ...(sheerEdit ? { tileHeights: sheerEdit.afterHeights } : {}),
   };
-  if (w.economy.cash < costCents) return fail({ ...plan, result: LandResult.InsufficientFunds });
+  if (!w.editorMode && w.economy.cash < costCents)
+    return fail({ ...plan, result: LandResult.InsufficientFunds });
   if (!commit) {
     rollback();
     return plan;

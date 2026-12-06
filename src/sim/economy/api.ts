@@ -26,9 +26,10 @@ export function earn(world: World, category: LedgerCategory, cents: number): voi
   }
 }
 
-/** Money spent: cash down, category total down. Cash may go negative. */
+/** Money spent: cash down, category total down. Cash may go negative. Free ($0) in Scenario Editor. */
 export function charge(world: World, category: LedgerCategory, cents: number): void {
   assertAmount(cents);
+  if (world.editorMode) return;
   post(world.economy, category, -cents);
 }
 

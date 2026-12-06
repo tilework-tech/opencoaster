@@ -224,7 +224,7 @@ function checkBarrierPlacement(
   const { base, clear } = levels;
   if (exceedsHeightCap(world, tile, clear * Z_STEP))
     return { code: ZooResult.HeightLimit, detail: heightCapDetail(world) };
-  if (cash < def.cost) return { code: ZooResult.InsufficientFunds };
+  if (!world.editorMode && cash < def.cost) return { code: ZooResult.InsufficientFunds };
 
   const volume: OccupancyVolume = {
     tileX: tile % map.width,
@@ -463,7 +463,7 @@ function repairExhibitBarriers(world: World, id: number): ZooActionResult {
     if (!world.map.canBuild(segment.tile)) return { code: ZooResult.NotOwned };
     totalCost += barrierRepairCost(segment.def, segment.condition);
   }
-  if (world.economy.cash < totalCost) {
+  if (!world.editorMode && world.economy.cash < totalCost) {
     return {
       code: ZooResult.InsufficientFunds,
       detail: 'Insufficient park funds to repair all damaged barriers.',

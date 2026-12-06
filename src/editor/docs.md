@@ -4,24 +4,18 @@ Path: @/src/editor
 
 ### Overview
 
-- The title-screen Scenario Editor authors shareable OpenCoaster scenario JSON. Players can sculpt terrain, paint ownership and sale rights, position an entrance, and set build availability, finances, climate, objectives, and restrictions.
-- Scenario files describe how to start a new park. The in-game Save / Load menu stores an ongoing park and its simulation state in the separate [game save format](../save/docs.md).
+- The **Isometric Scenario Editor** launches directly into the live OpenCoaster WebGL2 / Canvas2D engine (`editorMode: true`) with a docked 5-step top wizard bar:
+  1. **Landscape & Water** — Full-map Land (sloped ramps & sheer vertical cliffs), Water, Clear, and a **New / Terrain Preset…** switcher (Blank Flat, Generated Landscape presets with Reroll, Remix any built-in scenario, or Import `.ocscenario` / `.ocsave` / legacy `.json`).
+  2. **Park Borders & Gate** — Live isometric Ownership Painter (`Park Land`, `Land for Sale`, `Rights for Sale`, `Outside Park` in `1×1`, `3×3`, `5×5` brushes) with translucent isometric overlays + live **Place Park Entrance** tool (`R`/`Z` rotate, green/red preview, auto-levelled approach footpath & map-edge spawn).
+  3. **Build Park (Optional)** — Full access to Paths, Rides & Coasters, Scenery (all themes), and Zoo tools for `$0` while simulation stays paused.
+  4. **Rules, Cash & Unlocks** — 3-tab panel for Objective & Info, Finances & Pricing, and Rides & Scenery Unlocks (with 1-click presets).
+  5. **Save & Play** — Live Readiness Checklist with 1-click Fix jumps, **Play Scenario Now!** (transitions live world to Day 1), **Save to My Scenarios** (IndexedDB `custom-scenarios-store.ts`, surfaced in the Title Screen's Custom Scenarios tab), and lossless `.ocscenario` export.
+- `Ctrl+Z` / `Cmd+Z` and the top bar's `Undo (Ctrl+Z)` button undo Step 2 ownership strokes, Park Entrance placements, and construction edits without colliding with plain `Z` rotate.
 
 ### How it fits into the larger codebase
 
-- The editor opens inside the [title screen](../ui/title-screen.ts), which keeps the draft in memory when players return to the title menu. **Play scenario** hands the validated scenario definition to the regular [new-game flow](../app/save-load/docs.md), where the park has the same Zoo tools as a built-in scenario.
-- The editor and the built-in scenario catalog share the [scenario JSON parser](../sim/scenario/scenario-file.ts). The editor prepares an isolated world using [the same map and entrance generation as the worker](../sim/scenario/scenario-layout.ts) and renders it with the [scenario preview renderer](../sim/scenario/scenario-preview.ts). The preview regenerates when a map setting changes or a paint stroke commits.
-
-### Core Implementation
-
-- **Landscape** contains the map size, terrain, entrance and paint controls. A drag commits an inclusive tile rectangle. With the map focused, arrow keys move the cursor and Space paints a tile. **Undo map edit** restores the previous terrain and parcel recipes while preserving other settings.
-- The first ownership stroke converts the default margin-generated ownership into equivalent parcels. Later parcels override earlier ones. The scenario parser requires connected owned land with room for the entire entrance apron, and the editor checks that the entrance path fits within it. The generation process levels that apron and connects it to the map edge.
-- **Park setup**, **Objectives and rules**, **Rides**, and **Scenery** edit the scenario document. Each attraction can start available, enter the research queue, be omitted from the build list, or be forbidden by a park rule. Checked scenery themes start unlocked. Unchecked themes go into the research queue so they start locked under the [scenery availability rules](../sim/research/scenery-research.ts). Basic scenery is always available.
-- **Save scenario file** downloads the JSON. **Open file** parses the document and generates its preview before replacing the current draft. Terrain or entrance validation errors appear in the editor, and a failed import keeps the prior draft.
-
-### Things to Know
-
-- Imports need an entrance and terrain recipe. The editor limits hills and lakes to 64 combined to keep preview generation bounded. Existing recipe fields such as tree stands, prebuilt rides and named Zoo research are carried through. The [draft reader](scenario-draft.ts) preserves named Zoo research in the source document so the scenario parser resolves those entries once per parse. Imported IDs outside the custom namespace are prefixed with `custom-` to keep them out of the built-in scenario progress records.
-- The authored draft stays in memory until the page is closed or reloaded. Save the JSON and reopen it to continue editing across visits.
+- `World.editorMode` is runtime-only (never serialized or hashed), keeping `SAVE_VERSION` unchanged at v59.
+- `.ocscenario` (`ocscenario-format.ts`) wraps authored scenario metadata and a lossless base64 v59 binary world snapshot. Legacy `.json` scenario files (`scenario-draft.ts` / `parseScenarioFile`) remain 100% supported.
+- All editor-specific UI styles live in `src/editor/editor.css`.
 
 Created and maintained by Nori.

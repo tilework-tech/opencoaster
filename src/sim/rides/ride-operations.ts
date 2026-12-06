@@ -277,9 +277,10 @@ export function setObservationTowerHeight(
 
   const delta = height - currentHeight;
   const amount = Math.abs(delta) * spec.sectionCost;
-  if (delta > 0 && world.economy.cash < amount) return RideResult.InsufficientFunds;
+  if (delta > 0 && !world.editorMode && world.economy.cash < amount)
+    return RideResult.InsufficientFunds;
   if (delta > 0) charge(world, LedgerCategory.RideConstruction, amount);
-  else if (delta < 0)
+  else if (delta < 0 && !world.editorMode)
     earn(world, LedgerCategory.RideConstruction, Math.floor((amount * spec.refundPercent) / 100));
   rides.towerHeight[slot] = height;
   if (type === RideTypeId.TerraceLift) {
