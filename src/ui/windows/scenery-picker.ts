@@ -264,6 +264,16 @@ export function buildSceneryPicker(
   const actionRow = element('div', 'scenery-action-row');
   actionRow.append(rotate);
   if (!zooRestricted) actionRow.append(eyedropper);
+  if (!zooRestricted && ctx.actions.openAreaBlueprints) {
+    const bpBtn = element('button', 'ui-button build-action blueprint-open-btn');
+    bpBtn.type = 'button';
+    bpBtn.append(icon('scenery', 16), document.createTextNode('Blueprints'));
+    bpBtn.setAttribute('aria-label', 'Area Blueprints');
+    bpBtn.title =
+      'Area Blueprints: copy, rotate, save & stamp multi-tile scenery, walls, roofs and paths.';
+    bpBtn.addEventListener('click', () => ctx.actions.openAreaBlueprints?.());
+    actionRow.append(bpBtn);
+  }
 
   // Height-lock pill shown when Ctrl-to-copy-height or Tile Inspector Copy Height is active.
   const heightLockPill = element('div', 'scenery-height-lock-pill');

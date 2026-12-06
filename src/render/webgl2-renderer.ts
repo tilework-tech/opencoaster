@@ -97,6 +97,8 @@ import {
 } from './people-art';
 import type { PageFrame, SpriteEntry } from './sprite-pages';
 import { CoasterScene } from './coaster-scene';
+import type { TrackHeatmap } from './track-heatmap';
+import { WebGLTrackHeatmapPass } from './track-heatmap-pass-webgl';
 import { TrenchIndex } from './trench-index';
 import {
   TRENCH_ARCH_LEVELS,
@@ -952,6 +954,8 @@ export class WebGL2Renderer implements Renderer {
   private spriteTint = 0;
   private landOverlay = false;
   private habitatHeatmap: HabitatHeatmap | null = null;
+  private trackHeatmap: TrackHeatmap | null = null;
+  private trackHeatmapPass: WebGLTrackHeatmapPass | null = null;
   private undergroundView = false;
   private visibleCount = 0;
   private gridlinesActive = false;
@@ -972,6 +976,7 @@ export class WebGL2Renderer implements Renderer {
   private readonly onRestored = (): void => {
     this.lost = false;
     this.nightPass?.reset();
+    this.trackHeatmapPass = null;
     this.viewportTargets.clear();
     this.initializeResources();
   };
@@ -1046,6 +1051,10 @@ export class WebGL2Renderer implements Renderer {
 
   setHabitatHeatmap(heatmap: HabitatHeatmap | null): void {
     this.habitatHeatmap = heatmap;
+  }
+
+  setTrackHeatmap(heatmap: TrackHeatmap | null): void {
+    this.trackHeatmap = heatmap;
   }
 
   setLandOverlay(visible: boolean): void {
@@ -1473,6 +1482,10 @@ export class WebGL2Renderer implements Renderer {
     this.idMode = false;
     gl.disable(gl.DEPTH_TEST);
     if (!idMode && target === null) this.evictUnusedPageTextures();
+    if (!idMode && this.trackHeatmap && this.trackHeatmap.segments.length > 0) {
+      this.trackHeatmapPass ??= new WebGLTrackHeatmapPass(gl);
+      this.trackHeatmapPass.draw(this.trackHeatmap, map, camera, viewportWidth, viewportHeight);
+    }
     if (!idMode && snapshot) {
       const lightCount =
         camera.lampLights && atmosphere.light > 0
@@ -3602,7 +3615,14 @@ export class WebGL2Renderer implements Renderer {
     viewportHeight: number,
   ): boolean {
     const scene = this.coasterScene;
-    scene.build(snapshot, map, camera.rotation, this.undergroundView, this.trenches.tiles);
+    scene.build(
+      snapshot,
+      map,
+      camera.rotation,
+      this.undergroundView,
+      this.trenches.tiles,
+      this.trackHeatmap,
+    );
     const hasSprite = scene.items
       .slice(0, scene.length)
       .some((item) => spritePages.resolve(item.key.split('#')[0]));

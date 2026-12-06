@@ -53,6 +53,7 @@ import type { OccupancyVolume } from './occupancy';
 import { canBrushScenery, MAX_SCENERY_BRUSH_TILES } from './scenery-brush';
 import type { SceneryBrush, SceneryBrushPreview } from './scenery-brush';
 import { FLOWER_BED, FLOWER_BED_COST_CENTS, isGrassSite, setFlowerBed } from '../staff/grounds';
+import { applyAreaBlueprint, type AreaBlueprint } from './area-blueprint';
 import { sceneryResearchAvailable } from '../research/scenery-research';
 import { applyTileElementEdit, type TileInspectorEditCommand } from './tile-inspector';
 
@@ -126,6 +127,13 @@ export type MapCommand =
       secondaryColor?: number;
     }
   | { type: 'sceneryBrush'; brush: SceneryBrush }
+  | {
+      type: 'stampBlueprint';
+      x: number;
+      y: number;
+      verticalOffset: number;
+      blueprint: AreaBlueprint;
+    }
   | { type: 'removeScenery'; x: number; y: number; edge?: number; z?: number }
   | TileInspectorEditCommand
   | { type: 'buyLand'; x: number; y: number; width: number; height: number; rights: boolean };
@@ -460,6 +468,9 @@ export function applyMapCommand(w: World, c: MapCommand): void {
             charge(w, LedgerCategory.Landscaping, SCENERY_BY_ID[item].priceCents);
         }
       }
+      break;
+    case 'stampBlueprint':
+      applyAreaBlueprint(w, c.x, c.y, c.verticalOffset, c.blueprint);
       break;
     case 'removeScenery': {
       const keepTrees = treesProtected(w);

@@ -1663,10 +1663,10 @@
 }
 .scenery-grid {
   grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
-  max-height: 170px;
+  max-height: 132px;
   overflow-y: auto;
   padding: 2px;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 .scenery-card {
   min-height: 92px;
@@ -1678,15 +1678,19 @@
 }
 .scenery-footer {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
 }
 .scenery-footer .scenery-detail {
-  flex: 1;
+  flex: none;
   margin: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  min-height: 0;
 }
 .scenery-detail {
-  min-height: 3.2em;
+  min-height: 0;
 }
 .ride-card-cost {
   font-size: 11px;
@@ -4846,9 +4850,17 @@ canvas.cursor-eyedropper {
 }
 .scenery-action-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-wrap: nowrap;
+  gap: 4px;
   align-items: center;
+}
+.scenery-action-row .build-action {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  justify-content: center;
 }
 .scenery-eyedropper-btn[aria-pressed='true'] {
   border-color: #ffe39e #4a3912 #4a3912 #ffe39e;
@@ -5276,4 +5288,333 @@ canvas.cursor-eyedropper {
 }
 .station-sync-status[hidden] {
   display: none;
+}
+
+/* Track Speed & G-Force Heatmap */
+.track-heatmap-selector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  margin: 4px 0;
+  background: var(--well);
+  border: 1px solid;
+  border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+}
+.track-heatmap-selector[hidden] {
+  display: none;
+}
+.track-heatmap-selector-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.track-heatmap-selector-group {
+  display: inline-flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.track-heatmap-btn {
+  padding: 2px 6px;
+  min-height: 22px;
+  font-size: 11px;
+}
+.track-heatmap-btn[aria-pressed='true'] {
+  font-weight: 700;
+}
+.coaster-heatmap-selector {
+  margin-top: 2px;
+}
+
+.track-heatmap-legend {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: grid;
+  gap: 5px;
+  min-width: 340px;
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 7px 11px;
+  background: rgba(16, 23, 35, 0.92);
+  color: #f3f7ff;
+  border: 1.5px solid rgba(130, 178, 238, 0.55);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  font-size: 11.5px;
+  backdrop-filter: blur(6px);
+}
+.track-heatmap-legend[hidden] {
+  display: none;
+}
+.track-heatmap-legend-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.track-heatmap-title {
+  font-weight: 700;
+  color: #ffffff;
+  margin-inline-end: auto;
+}
+.track-heatmap-summary {
+  color: #b7d3ff;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.track-heatmap-modes {
+  display: inline-flex;
+  gap: 3px;
+}
+.track-heatmap-legend .ui-button {
+  min-height: 20px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e6f0ff;
+  border: 1px solid rgba(180, 208, 250, 0.35);
+}
+.track-heatmap-legend .ui-button[aria-pressed='true'] {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #93c5fd;
+  font-weight: 700;
+}
+.track-heatmap-legend .track-heatmap-close-btn {
+  padding: 1px 6px;
+  font-weight: 700;
+}
+.track-heatmap-scale {
+  display: grid;
+  gap: 3px;
+}
+.track-heatmap-bar {
+  height: 9px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.track-heatmap-bounds {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #cfe0fb;
+  font-variant-numeric: tabular-nums;
+}
+.track-heatmap-tooltip {
+  position: fixed;
+  z-index: 65;
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+  min-width: 148px;
+  padding: 6px 9px;
+  background: rgba(14, 20, 31, 0.94);
+  color: #f0f6ff;
+  border: 1.5px solid rgba(130, 178, 238, 0.65);
+  border-radius: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.track-heatmap-tooltip[hidden] {
+  display: none;
+}
+.track-heatmap-tip-row[data-alert='true'] {
+  color: #fca5a5;
+  font-weight: 700;
+}
+.track-heatmap-tip-warn {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(248, 113, 113, 0.4);
+  color: #f87171;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.track-heatmap-tip-warn[hidden] {
+  display: none;
+}
+
+/* Area Blueprints */
+.blueprint-open-btn {
+  font-weight: 700;
+}
+.blueprint-window {
+  display: grid;
+  gap: 6px;
+}
+.blueprint-status {
+  margin: 0;
+}
+.blueprint-mode-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.blueprint-mode-btn[aria-pressed='true'] {
+  font-weight: 700;
+}
+.blueprint-active-card {
+  display: grid;
+  gap: 5px;
+  padding: 6px 7px;
+  background: var(--well);
+  border: 1px solid;
+  border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+}
+.blueprint-active-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.blueprint-active-title {
+  font-size: 12px;
+  color: var(--ink);
+}
+.blueprint-active-meta {
+  font-size: 10.5px;
+  color: var(--rim-dark);
+  font-variant-numeric: tabular-nums;
+}
+.blueprint-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.blueprint-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  justify-content: center;
+  font-size: 11px;
+}
+.blueprint-height-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.blueprint-z-btn {
+  min-width: 42px;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.blueprint-cost-line {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1f4d27;
+  font-variant-numeric: tabular-nums;
+}
+.blueprint-cost-line[data-bad='true'] {
+  color: #9e231c;
+}
+.blueprint-save-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.blueprint-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  border: 1px solid var(--button-dark);
+  background: #fffdf5;
+  color: #1c1914;
+}
+.blueprint-save-btn,
+.blueprint-export-btn,
+.blueprint-import-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.blueprint-library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+.blueprint-library-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--rim-dark);
+}
+.blueprint-library-list {
+  display: grid;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--well);
+  border: 1px solid;
+  border-color: var(--button-dark) var(--rim-light) var(--rim-light) var(--button-dark);
+}
+.blueprint-empty {
+  margin: 4px;
+  font-size: 11px;
+}
+.blueprint-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  background: var(--body);
+  border: 1px solid var(--button-dark);
+}
+.blueprint-item-load {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  text-align: start;
+  background: transparent;
+  border: 0;
+  padding: 2px 3px;
+  cursor: pointer;
+  color: var(--ink);
+  font: inherit;
+}
+.blueprint-item-load:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+.blueprint-item-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blueprint-item-meta {
+  font-size: 10px;
+  color: var(--rim-dark);
+  font-variant-numeric: tabular-nums;
+}
+.blueprint-item-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+.blueprint-mini-btn {
+  padding: 2px 5px;
+  min-height: 20px;
+  font-size: 10px;
+}
+.blueprint-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
 }

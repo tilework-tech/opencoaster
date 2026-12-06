@@ -13,6 +13,8 @@ import type { SimClient } from '../../worker/sim-client';
 import type { CoasterPanel } from '../../ui/coaster-panel';
 import type { LandController } from '../tools/land-controller';
 import type { AreaController } from '../tools/area-controller';
+import type { AreaBlueprintController } from '../tools/area-blueprint-controller';
+import type { TrackHeatmapController } from '../tools/track-heatmap-controller';
 import { pickPathElement } from '../tools/path/pick';
 import { TILE_UNITS } from '../../sim/core/constants';
 
@@ -92,6 +94,8 @@ export interface CameraInputDependencies {
   };
   land: LandController;
   areaTools: Record<'clear' | 'water', AreaController>;
+  areaBlueprint?: AreaBlueprintController;
+  trackHeatmap?: TrackHeatmapController;
   keepPlacementHover: (target: EventTarget | null) => boolean;
   rotateStationHover?: () => boolean;
   setPlacementHover: (hover: PlacementHover | null) => void;
@@ -436,6 +440,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     if (mouse) {
       if (tool === 'land') deps.land.hover(clientX, clientY);
       else if (tool === 'clear' || tool === 'water') deps.areaTools[tool].hover(clientX, clientY);
+      else if (tool === 'blueprint') deps.areaBlueprint?.hover(clientX, clientY);
     }
     if (tool === 'track') coasterPanel.setHover(tile);
     deps.setPlacementHover(tile ? { tile, clientX, clientY, shiftKey, ctrlKey } : null);
@@ -480,6 +485,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
   canvas.addEventListener('pointerleave', (event) => {
     hoverPointer = null;
     deps.clearObjectHover();
+    deps.trackHeatmap?.clearHover();
     deps.pathDrag.hoverEnd();
     if (!deps.keepPlacementHover(event.relatedTarget)) deps.setPlacementHover(null);
     deps.setBuildHover(null, 0, 0, false);
@@ -487,6 +493,7 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
     const tool = deps.selectedTool();
     if (tool === 'land') deps.land.leave();
     else if (tool === 'clear' || tool === 'water') deps.areaTools[tool].leave();
+    else if (tool === 'blueprint') deps.areaBlueprint?.leave();
   });
   canvas.addEventListener('contextmenu', (event) => {
     event.preventDefault();

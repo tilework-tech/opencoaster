@@ -1,5 +1,6 @@
 import type { FoundationSource } from './scenery-foundation';
 import type { HabitatHeatmap } from './habitat-heatmap';
+import type { TrackHeatmap } from './track-heatmap';
 import type { Snapshot } from '../worker/snapshot';
 import type { Rotation } from './projection';
 import type { ObjectPickTarget } from '../input/object-picking';
@@ -117,6 +118,8 @@ export interface Renderer {
   setLandOverlay(visible: boolean): void;
   /** Draws immutable per-tile suitability scores. Pass null to hide the heatmap. */
   setHabitatHeatmap(heatmap: HabitatHeatmap | null): void;
+  /** Draws a coaster track speed or G-force heatmap overlay. Pass null to hide it. */
+  setTrackHeatmap?(heatmap: TrackHeatmap | null): void;
   /** Shows track hidden below the terrain as a translucent overlay. */
   setUndergroundView(visible: boolean): void;
   /** Selects the individual worker whose patrol blocks are shown; null hides them. */

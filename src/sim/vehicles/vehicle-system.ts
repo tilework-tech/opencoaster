@@ -37,6 +37,7 @@ import {
 } from './vehicle-track';
 import { VehicleKind } from './vehicle-kind';
 import { COLLISION_SPEED_Q8, kmhToSpeedQ8, OPEN_END_SAFE_SPEED_Q8 } from './speed-units';
+import { computeTrackSegmentForces, recordLiveTestTelemetrySample } from './track-telemetry';
 import { CRASH_VFX_EMITTED_SENTINEL, emitCrashVfxAndAudio } from '../rides/coaster-crash';
 import type { VehicleTrack } from './vehicle-track';
 
@@ -282,28 +283,17 @@ function sampleForces(
   speed: number,
 ): boolean {
   const cols = world.vehicles.cols;
-  const orientationSign = track.invertedSegments[segment] ? -1 : 1;
-  const sinB = track.bankSinQ8[segment];
-  const cosB = track.bankCosQ8[segment];
-  const normalG =
-    verticalGravityGQ8(track, segment) +
-    curveGQ8(speed, track.verticalCurvatureQ8[segment], track.curvatureShift);
-  const sideG = curveGQ8(speed, track.lateralCurvatureQ8[segment], track.curvatureShift);
-  // Specific force in the rider's frame: the track normal and its sideways axis are rolled by the
-  // bank angle, so a rolling piece such as a corkscrew moves gravity between seat and side.
-  const verticalG =
-    (Math.trunc((normalG * cosB) / Q8) + Math.trunc((sideG * sinB) / Q8)) * orientationSign;
-  const signedLateralG = Math.trunc((sideG * cosB) / Q8) - Math.trunc((normalG * sinB) / Q8);
-  // Cars swinging out on their pivot take up the sideways force they swing with.
-  const lateralG = Math.abs(
-    track.vehicle === VehicleKind.Swinging ? signedLateralG - cols.swing[slot] : signedLateralG,
+  const { verticalGQ8: boundedVerticalG, lateralGQ8: boundedLateralG } = computeTrackSegmentForces(
+    track,
+    segment,
+    speed,
+    cols.swing[slot],
   );
-  const boundedVerticalG = Math.max(-0x8000, Math.min(0x7fff, verticalG));
-  const boundedLateralG = Math.min(0xffff, lateralG);
   cols.maxVerticalGQ8[slot] = Math.max(cols.maxVerticalGQ8[slot], boundedVerticalG);
   cols.minVerticalGQ8[slot] = Math.min(cols.minVerticalGQ8[slot], boundedVerticalG);
   cols.maxLateralGQ8[slot] = Math.max(cols.maxLateralGQ8[slot], boundedLateralG);
-  return verticalG <= 0;
+  recordLiveTestTelemetrySample(world, track, segment, speed, boundedVerticalG, boundedLateralG);
+  return boundedVerticalG <= 0;
 }
 
 function controlSpeed(flags: number, speed: number, timeQ8 = Q8, arriving = false): number {

@@ -6,6 +6,7 @@ import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { renderedScenery } from './barrier-art';
 import { HABITAT_HEATMAP_ALPHA, habitatHeatmapColor } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
+import { rgbHex, type TrackHeatmap } from './track-heatmap';
 import { LIFT_RISE_LEVELS } from '../sim/track/pieces/water-transport';
 import { pathSurfaceAppearance, terrainEdge, terrainMaterial } from '../sim/map/styles';
 import type {
@@ -235,6 +236,9 @@ export class Canvas2DRenderer implements Renderer {
   private recordIds = false;
   private landOverlay = false;
   private habitatHeatmap: HabitatHeatmap | null = null;
+  private trackHeatmap: TrackHeatmap | null = null;
+  private readonly heatmapA = new Float64Array(2);
+  private readonly heatmapB = new Float64Array(2);
   private undergroundView = false;
   private landOverlayMap: MapData | null = null;
   private landOverlayCodes = new Int16Array(0);
@@ -374,6 +378,10 @@ export class Canvas2DRenderer implements Renderer {
 
   setHabitatHeatmap(heatmap: HabitatHeatmap | null): void {
     this.habitatHeatmap = heatmap;
+  }
+
+  setTrackHeatmap(heatmap: TrackHeatmap | null): void {
+    this.trackHeatmap = heatmap;
   }
 
   setLandOverlay(visible: boolean): void {
@@ -531,6 +539,9 @@ export class Canvas2DRenderer implements Renderer {
         : undefined,
     );
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (!this.recordIds && this.trackHeatmap && this.trackHeatmap.segments.length > 0) {
+      this.drawTrackHeatmapRibbon(real, map, cam, this.trackHeatmap);
+    }
     if (snapshot && !this.recordIds) {
       const lightCount =
         cam.lampLights && atmosphere.light > 0
@@ -576,6 +587,7 @@ export class Canvas2DRenderer implements Renderer {
       }
       target.renderer.setLandOverlay(this.landOverlay);
       target.renderer.setHabitatHeatmap(this.habitatHeatmap);
+      target.renderer.setTrackHeatmap(this.trackHeatmap);
       target.renderer.setUndergroundView(this.undergroundView);
       let redraw = refreshIds.includes(viewport.id);
       if (target.canvas.width !== width || target.canvas.height !== height) {
@@ -2195,7 +2207,14 @@ export class Canvas2DRenderer implements Renderer {
     const atlas = this.atlas;
     if (!atlas) return false;
     const scene = this.coasterScene;
-    scene.build(snapshot, map, cam.rotation, this.undergroundView, this.trenches.tiles);
+    scene.build(
+      snapshot,
+      map,
+      cam.rotation,
+      this.undergroundView,
+      this.trenches.tiles,
+      this.trackHeatmap,
+    );
     const hasSprite = scene.items
       .slice(0, scene.length)
       .some((item) => atlas.resolve(item.key.split('#')[0]));
@@ -2226,6 +2245,78 @@ export class Canvas2DRenderer implements Renderer {
       });
     }
     return true;
+  }
+
+  private drawTrackHeatmapRibbon(
+    ctx: CanvasRenderingContext2D,
+    map: MapData,
+    cam: Camera,
+    heatmap: TrackHeatmap,
+  ): void {
+    const viewportWidth = this.cw / this.dpr;
+    const viewportHeight = this.ch / this.dpr;
+    const cx = viewportWidth / 2;
+    const cy = viewportHeight / 2;
+    const zoom = cam.zoom;
+    const coreWidth = Math.max(4.8, Math.min(13, 6.4 * zoom));
+    const casingWidth = coreWidth + Math.max(2.4, Math.min(5.2, 2.8 * zoom));
+    const pad = casingWidth + 16;
+    const zLift = 10;
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Pass 1: subtle dark casing
+    ctx.strokeStyle = 'rgba(13, 20, 36, 0.72)';
+    ctx.lineWidth = casingWidth;
+    ctx.beginPath();
+    for (let i = 0; i < heatmap.segments.length; i++) {
+      const s = heatmap.segments[i]!;
+      project(s.x1, s.y1, s.z1 + zLift, map.width, map.height, cam.rotation, this.heatmapA);
+      project(s.x2, s.y2, s.z2 + zLift, map.width, map.height, cam.rotation, this.heatmapB);
+      const sx1 = cx + (this.heatmapA[0]! - cam.x) * zoom;
+      const sy1 = cy + (this.heatmapA[1]! - cam.y) * zoom;
+      const sx2 = cx + (this.heatmapB[0]! - cam.x) * zoom;
+      const sy2 = cy + (this.heatmapB[1]! - cam.y) * zoom;
+      if (
+        (sx1 < -pad && sx2 < -pad) ||
+        (sx1 > viewportWidth + pad && sx2 > viewportWidth + pad) ||
+        (sy1 < -pad && sy2 < -pad) ||
+        (sy1 > viewportHeight + pad && sy2 > viewportHeight + pad)
+      )
+        continue;
+      ctx.moveTo(sx1, sy1);
+      ctx.lineTo(sx2, sy2);
+    }
+    ctx.stroke();
+
+    // Pass 2: vivid per-segment colored ribbon
+    ctx.lineWidth = coreWidth;
+    ctx.globalAlpha = 0.94;
+    for (let i = 0; i < heatmap.segments.length; i++) {
+      const s = heatmap.segments[i]!;
+      project(s.x1, s.y1, s.z1 + zLift, map.width, map.height, cam.rotation, this.heatmapA);
+      project(s.x2, s.y2, s.z2 + zLift, map.width, map.height, cam.rotation, this.heatmapB);
+      const sx1 = cx + (this.heatmapA[0]! - cam.x) * zoom;
+      const sy1 = cy + (this.heatmapA[1]! - cam.y) * zoom;
+      const sx2 = cx + (this.heatmapB[0]! - cam.x) * zoom;
+      const sy2 = cy + (this.heatmapB[1]! - cam.y) * zoom;
+      if (
+        (sx1 < -pad && sx2 < -pad) ||
+        (sx1 > viewportWidth + pad && sx2 > viewportWidth + pad) ||
+        (sy1 < -pad && sy2 < -pad) ||
+        (sy1 > viewportHeight + pad && sy2 > viewportHeight + pad)
+      )
+        continue;
+      ctx.strokeStyle = rgbHex(s.color);
+      ctx.beginPath();
+      ctx.moveTo(sx1, sy1);
+      ctx.lineTo(sx2, sy2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawLayer(

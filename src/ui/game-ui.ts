@@ -56,6 +56,7 @@ import { openTileInspectorWindow } from './windows/tile-inspector-window';
 import type { SceneryItem } from '../sim/map/scenery';
 import { openLandWindow } from './windows/land-window';
 import { openMazeWindow } from './windows/maze-window';
+import { openAreaBlueprintsWindow } from './windows/area-blueprints-window';
 import { openClearWindow, openWaterWindow } from './windows/area-windows';
 import { openPathWindow } from './windows/path-window';
 import { openViewportWindow } from './windows/viewport-window';
@@ -97,6 +98,7 @@ const TOOL_LABELS: Record<ToolMode, string> = {
   path: 'Path',
   scenery: 'Scenery',
   'tile-inspector': 'Tile Inspector',
+  blueprint: 'Area Blueprints',
   bin: 'Bin',
   bench: 'Bench',
   shelter: 'Shelter',
@@ -798,6 +800,8 @@ export class GameUI {
         return openWaterWindow(this.ctx);
       case 'scenery':
         return openToolWindow(this.ctx, SCENERY_WINDOW);
+      case 'area-blueprints':
+        return openAreaBlueprintsWindow(this.ctx);
       case 'habitat-features':
         return openToolWindow(this.ctx, HABITAT_FEATURES_WINDOW);
       case 'zoo-viewing':

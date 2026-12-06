@@ -1,4 +1,6 @@
 import type { CircuitPlan } from '../sim/track/circuit-search';
+import type { AreaBlueprint, BlueprintPreview } from '../sim/map/area-blueprint';
+import type { RideTrackTelemetry } from '../sim/vehicles/track-telemetry';
 import type { CommandFeedback } from '../sim/core/feedback';
 import type { Command } from '../sim/core/commands';
 import type { EditorTerrainPreset } from '../sim/editor/editor-commands';
@@ -56,7 +58,16 @@ export type ToWorker =
   | { type: 'previewScenery'; id: number; spot: ScenerySpot }
   | { type: 'previewSceneryBrush'; id: number; brush: SceneryBrush }
   | { type: 'previewWalls'; id: number; placements: WallPlacement[] }
-  | { type: 'previewCircuit'; id: number; rideId: number };
+  | { type: 'previewCircuit'; id: number; rideId: number }
+  | { type: 'requestTrackTelemetry'; id: number; rideId: number }
+  | {
+      type: 'previewBlueprint';
+      id: number;
+      originX: number;
+      originY: number;
+      verticalOffset: number;
+      blueprint: AreaBlueprint;
+    };
 
 export interface MapMessage {
   type: 'map';
@@ -120,7 +131,9 @@ export type FromWorker =
   | { type: 'scenerySpotPreview'; id: number; result: SceneryResult }
   | { type: 'sceneryBrushPreview'; id: number; tiles: SceneryBrushPreview[] }
   | { type: 'wallPreview'; id: number; walls: WallPreview[] }
-  | { type: 'circuitPreview'; id: number; plan: CircuitPlan | null };
+  | { type: 'circuitPreview'; id: number; plan: CircuitPlan | null }
+  | { type: 'trackTelemetry'; id: number; telemetry: RideTrackTelemetry | null }
+  | { type: 'blueprintPreview'; id: number; preview: BlueprintPreview | null };
 
 export type PreviewRequest = Extract<ToWorker, { id: number }>;
 export type PreviewReply = Extract<FromWorker, { id: number }>;

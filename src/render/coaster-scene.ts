@@ -25,6 +25,7 @@ import type { TrackRideArt } from './ride-modules/types';
 import { undergroundTiles } from '../sim/track/clearance';
 import type { TrenchTile } from '../sim/track/trench';
 import type { MapData } from './renderer';
+import type { TrackHeatmap } from './track-heatmap';
 
 const NO_TRENCHES: ReadonlyMap<number, TrenchTile> = new Map();
 import type { Rotation } from './projection';
@@ -79,6 +80,7 @@ export class CoasterScene {
   private readonly liftHeights = new Map<number, number>();
   private readonly trackColours = new Map<number, number>();
   private readonly vehicleColours = new Map<number, number>();
+  private trackHeatmap: TrackHeatmap | null = null;
 
   get length(): number {
     return this.count;
@@ -119,8 +121,17 @@ export class CoasterScene {
   }
 
   /** Palette RGB for the item's ride. Separately drawn riders keep their own colours. */
-  colourOf({ rideId, part }: CoasterDrawItem): number {
+  colourOf({ rideId, part, pieceId }: CoasterDrawItem): number {
     if (part === 'rider') return 0;
+    if (
+      part === 'track' &&
+      this.trackHeatmap &&
+      this.trackHeatmap.rideId === rideId &&
+      pieceId >= 0
+    ) {
+      const color = this.trackHeatmap.pieceColors.get(pieceId);
+      if (color !== undefined) return color;
+    }
     return (part === 'car' ? this.vehicleColours : this.trackColours).get(rideId) ?? 0;
   }
 
@@ -134,8 +145,10 @@ export class CoasterScene {
     rotation: Rotation,
     undergroundView = false,
     trenches: ReadonlyMap<number, TrenchTile> = NO_TRENCHES,
+    trackHeatmap: TrackHeatmap | null = null,
   ): void {
     this.count = 0;
+    this.trackHeatmap = trackHeatmap;
     this.rideArt.clear();
     this.variants.clear();
     this.liftHeights.clear();

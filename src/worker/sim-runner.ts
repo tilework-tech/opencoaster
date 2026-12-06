@@ -15,6 +15,8 @@ import { planArea } from '../sim/map/area-tools';
 import { extractMapData } from './map-data';
 import { previewPathRun, previewScenery, previewSceneryBrush } from '../sim/map/map-commands';
 import { previewCircuit } from '../sim/track/track-commands';
+import { previewAreaBlueprint } from '../sim/map/area-blueprint';
+import { getRideTrackTelemetry } from '../sim/vehicles/track-telemetry';
 import { previewWallRun } from '../sim/map/wall-preview';
 import type { ScenerySpot } from '../sim/map/map-commands';
 import { SceneryResult } from '../sim/map/scenery';
@@ -69,6 +71,7 @@ function isConstructionCommand(command: Command): boolean {
     case 'setPathAddition':
     case 'placeScenery':
     case 'sceneryBrush':
+    case 'stampBlueprint':
     case 'removeScenery':
     case 'editTileElement':
     case 'buyLand':
@@ -202,6 +205,28 @@ export class SimRunner {
           type: 'circuitPreview',
           id: msg.id,
           plan: this.sim ? previewCircuit(this.sim.world, msg.rideId) : null,
+        });
+        break;
+      case 'requestTrackTelemetry':
+        this.port.post({
+          type: 'trackTelemetry',
+          id: msg.id,
+          telemetry: this.sim ? getRideTrackTelemetry(this.sim.world, msg.rideId) : null,
+        });
+        break;
+      case 'previewBlueprint':
+        this.port.post({
+          type: 'blueprintPreview',
+          id: msg.id,
+          preview: this.sim
+            ? previewAreaBlueprint(
+                this.sim.world,
+                msg.originX,
+                msg.originY,
+                msg.verticalOffset,
+                msg.blueprint,
+              )
+            : null,
         });
         break;
       case 'previewPaths':

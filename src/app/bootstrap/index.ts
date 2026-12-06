@@ -67,6 +67,8 @@ import { PathTool } from '../tools/path/controller';
 import { LandController } from '../tools/land-controller';
 import { BiomeBrushPreview } from '../tools/biome-brush-preview';
 import { AreaController } from '../tools/area-controller';
+import { AreaBlueprintController } from '../tools/area-blueprint-controller';
+import { TrackHeatmapController } from '../tools/track-heatmap-controller';
 import { createPathState } from '../tools/path/state';
 import { collectLiveViewports } from './viewport-views';
 import { ViewportRefreshScheduler } from './viewport-refresh';
@@ -87,7 +89,10 @@ export async function bootstrap(): Promise<void> {
   const sim = new SimClient();
   if (import.meta.env.DEV) (window as unknown as { __sim?: SimClient }).__sim = sim;
   sim.onMap = (map, newGame) => {
-    if (newGame) spritePages.resetWorldPages();
+    if (newGame) {
+      spritePages.resetWorldPages();
+      heatmapHolder.controller?.clear();
+    }
     renderer.setMap(map);
     if (import.meta.env.DEV) (window as unknown as { __map?: typeof map }).__map = map;
     if (!newGame) return;
@@ -175,8 +180,49 @@ export async function bootstrap(): Promise<void> {
   let inspectedTile: readonly [number, number] | null = null;
   const landHolder: { controller?: LandController } = {};
   const areaHolder: { clear?: AreaController; water?: AreaController } = {};
+  const blueprintHolder: { controller?: AreaBlueprintController } = {};
+  const heatmapHolder: { controller?: TrackHeatmapController } = {};
   const windows = new WindowManager(root);
   const selectionReveal = new SelectionReveal();
+  const trackHeatmapBridge = {
+    state: () =>
+      heatmapHolder.controller?.state() ?? {
+        rideId: null,
+        mode: 'off' as const,
+        speedUnit: 'kmh' as const,
+        telemetry: null,
+      },
+    setMode: (rideId: number, mode: 'off' | 'speed' | 'verticalG' | 'lateralG') =>
+      heatmapHolder.controller?.setMode(rideId, mode),
+    clear: (onlyRideId?: number) => heatmapHolder.controller?.clear(onlyRideId),
+    toggleSpeedUnit: () => heatmapHolder.controller?.toggleSpeedUnit(),
+    subscribe: (listener: Parameters<TrackHeatmapController['subscribe']>[0]) =>
+      heatmapHolder.controller?.subscribe(listener) ?? (() => undefined),
+  };
+  const areaBlueprintBridge = {
+    state: () =>
+      blueprintHolder.controller?.state() ?? {
+        mode: 'select' as const,
+        activeBlueprint: null,
+        verticalOffset: 0,
+        preview: null,
+        dragging: false,
+        selectionSize: null,
+      },
+    setMode: (mode: 'select' | 'stamp') => blueprintHolder.controller?.setMode(mode),
+    loadBlueprint: (
+      blueprint: Parameters<AreaBlueprintController['loadBlueprint']>[0],
+      enterStamp?: boolean,
+    ) => blueprintHolder.controller?.loadBlueprint(blueprint, enterStamp),
+    setActiveBlueprintName: (name: string) =>
+      blueprintHolder.controller?.setActiveBlueprintName(name),
+    rotateClockwise: () => blueprintHolder.controller?.rotateClockwise() ?? false,
+    adjustVerticalOffset: (delta: number) =>
+      blueprintHolder.controller?.adjustVerticalOffset(delta) ?? false,
+    resetVerticalOffset: () => blueprintHolder.controller?.resetVerticalOffset(),
+    subscribe: (listener: Parameters<AreaBlueprintController['subscribe']>[0]) =>
+      blueprintHolder.controller?.subscribe(listener) ?? (() => undefined),
+  };
   const coasterPanel = new CoasterPanel(windows, {
     command: (command) => sim.command(command),
     previewCircuit: (rideId) => sim.previewCircuit(rideId),
@@ -186,6 +232,10 @@ export async function bootstrap(): Promise<void> {
     map: () => sim.map,
     status: (text) => gameUi.setToolStatus(text),
     reveal: (pieceId) => selectionReveal.request(pieceId),
+    trackHeatmap: trackHeatmapBridge,
+    onClosed: (rideId) => {
+      if (!windows.get(`ride-${rideId}`)) heatmapHolder.controller?.clear(rideId);
+    },
   });
   const trackPreview = new TrackPreviewOverlay(root);
   const trackSelectionOutline = new TrackSelectionOutline(root);
@@ -244,6 +294,11 @@ export async function bootstrap(): Promise<void> {
       return rideSetupState.current.rotateDesign();
     },
     adjustConstructionHeight(direction) {
+      if (
+        selectedTool === 'blueprint' &&
+        blueprintHolder.controller?.adjustVerticalOffset(direction)
+      )
+        return true;
       return rideSetupState.current.adjustDesignHeight(direction);
     },
     zoom(direction) {
@@ -307,6 +362,7 @@ export async function bootstrap(): Promise<void> {
       sceneryPro.shift = null;
     },
     rotatePiece() {
+      if (selectedTool === 'blueprint' && blueprintHolder.controller?.rotateClockwise()) return;
       if (rideSetupState.current.rotatePlacement()) return;
       if (selectedTool === 'path' && pathTool.rotateDirection()) return;
       if (selectedTool !== 'scenery') return;
@@ -366,6 +422,18 @@ export async function bootstrap(): Promise<void> {
     openCoasterPov(rideId) {
       coasterPov.open(rideId);
     },
+    trackHeatmap: trackHeatmapBridge,
+    onRideWindowClosed(rideId) {
+      const editingSameRide =
+        selectedTool === 'track' && coasterPanel.selectedPiece()?.rideId === rideId;
+      if (!editingSameRide && !windows.get('construction')) {
+        heatmapHolder.controller?.clear(rideId);
+      }
+    },
+    areaBlueprints: areaBlueprintBridge,
+    openAreaBlueprints() {
+      gameUi.openWindow('area-blueprints');
+    },
     editMaze(rideId) {
       armMazeTool(rideId);
     },
@@ -392,11 +460,16 @@ export async function bootstrap(): Promise<void> {
       persistSettings();
     },
     setTool(tool) {
+      const prevTool = selectedTool;
       selectedTool = tool;
       if (tool !== 'scenery') {
         sceneryPro.eyedropper = false;
         sceneryPro.clearTransientModifiers();
         canvas.classList.remove('cursor-eyedropper');
+      }
+      if (prevTool === 'blueprint' && tool !== 'blueprint') {
+        blueprintHolder.controller?.leave();
+        renderer.setGhosts([]);
       }
       if (tool === 'zoo-barrier' || tool === 'zoo-gate') spritePages.requestCategory('zoo-walls');
       rideSetupState.current?.clearNotice();
@@ -784,6 +857,25 @@ export async function bootstrap(): Promise<void> {
     });
   const areaTools = { clear: areaController('clear'), water: areaController('water') };
   Object.assign(areaHolder, areaTools);
+  const trackHeatmapController = new TrackHeatmapController({
+    parent: root,
+    canvas,
+    renderer,
+    sim,
+    camera,
+    viewport,
+  });
+  heatmapHolder.controller = trackHeatmapController;
+  const areaBlueprintController = new AreaBlueprintController({
+    parent: root,
+    canvas,
+    sim,
+    camera,
+    gameUi,
+    viewport,
+    active: () => selectedTool === 'blueprint',
+  });
+  blueprintHolder.controller = areaBlueprintController;
   const toolController = createToolController({
     canvas,
     renderer,
@@ -797,6 +889,8 @@ export async function bootstrap(): Promise<void> {
     alternate: () => alternate,
     land: landController,
     areaTools,
+    areaBlueprint: areaBlueprintController,
+    trackHeatmap: trackHeatmapController,
     pathFeedback,
     pathTool,
     sceneryItem: () => sceneryItem,
@@ -916,8 +1010,11 @@ export async function bootstrap(): Promise<void> {
     wallDrag: toolController.wallDrag,
     land: landController,
     areaTools,
+    areaBlueprint: areaBlueprintController,
+    trackHeatmap: trackHeatmapController,
     keepPlacementHover: (target) => rideSetupState.current.keepPlacementHover(target),
     rotateStationHover: () =>
+      (selectedTool === 'blueprint' && areaBlueprintController.rotateClockwise()) ||
       rideSetupState.current.rotateTrackPlacement() ||
       (selectedTool === 'path' && pathTool.rotateDirection()),
     setPlacementHover: (hover) => (placementHover = hover),
@@ -1124,6 +1221,7 @@ export async function bootstrap(): Promise<void> {
       );
     }
     coasterPanel.update();
+    trackHeatmapController.update(latest);
     const spriteGhosts: SpriteGhost[] = [];
     const rideGhosts =
       selectedTool === 'ride' &&
@@ -1290,6 +1388,11 @@ export async function bootstrap(): Promise<void> {
       );
     if (selectedTool === 'maze') {
       spriteGhosts.push(...toolController.previewMazeGhosts(placementHover));
+    }
+    const blueprintGhosts = areaBlueprintController.update(now);
+    if (selectedTool === 'blueprint') {
+      renderer.setGhosts(blueprintGhosts.paths);
+      spriteGhosts.push(...blueprintGhosts.sprites);
     }
     renderer.setSpriteGhosts(rideGhosts ?? spriteGhosts);
     renderer.setPatrolStaff(selectedTool === 'patrol' ? patrolStaffId : null);
