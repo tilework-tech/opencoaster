@@ -78,7 +78,7 @@ export const ZOO_VIEWING_SCENERY: readonly SceneryDefinition[] = [
     category: SceneryCategory.Themed,
     priceCents: 1850,
     removalPriceCents: 250,
-    height: 3,
+    height: 2,
     width: 48,
     native: true,
     directional: true,
