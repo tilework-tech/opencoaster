@@ -299,15 +299,15 @@ function lamp(): Mesh {
 
 function glassArch(): Mesh {
   return [
-    ...[0.038, 0.962].flatMap((x) => [
-      ...steppingBase(x, 0, 0.187, 0.273, stone, clay),
-      ...cylinder(x, 0, 0.174, 1.34, 0.108, 0.09, 10, iron),
-      ...cylinder(x, 0, 1.279, 1.391, 0.125, 0.117, 10, brass),
+    ...[-0.31, 1.31].flatMap((x) => [
+      ...steppingBase(x, 0, 0.155, 0.273, stone, clay),
+      ...cylinder(x, 0, 0.174, 1.08, 0.095, 0.082, 10, iron),
+      ...cylinder(x, 0, 1.03, 1.13, 0.112, 0.105, 10, brass),
     ]),
-    ...arch(0.5, 0, 1.318, 0.357, 0.149, 0.247, iron, brass),
-    ...arch(0.5, 0, 1.318, 0.519, 0.108, 0.099, glass, paleGlass),
-    ...arch(0.5, 0, 1.318, 0.635, 0.035, 0.115, iron, verdigris),
-    ...ellipsoid([0.5, 0.02, 2.013], [0.111, 0.048, 0.066], brass, 9),
+    ...arch(0.5, 0, 1.06, 0.68, 0.135, 0.24, iron, brass),
+    ...arch(0.5, 0, 1.06, 0.815, 0.095, 0.099, glass, paleGlass),
+    ...arch(0.5, 0, 1.06, 0.915, 0.032, 0.115, iron, verdigris),
+    ...ellipsoid([0.5, 0.02, 2.04], [0.111, 0.048, 0.066], brass, 9),
   ];
 }
 
@@ -372,7 +372,7 @@ function lilyFountain(): Mesh {
 
 function pergola(): Mesh {
   return [
-    ...steppingBase(0.5, 0, 0.945, 0.437, stone, clay),
+    ...[-0.317, 1.317].flatMap((x) => steppingBase(x, 0, 0.128, 0.437, stone, clay)),
     ...[-0.317, 1.317].flatMap((x) =>
       [-0.287, 0.287].flatMap((y) => [
         ...cylinder(x, y, 0.15, 1.163, 0.039, 0.032, 8, iron),

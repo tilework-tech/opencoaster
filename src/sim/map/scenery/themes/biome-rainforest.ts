@@ -103,6 +103,7 @@ export const RAINFOREST_BIOME_SCENERY: readonly SceneryDefinition[] = [
     width: 58,
     native: true,
     directional: true,
+    passThrough: true,
     biome: Biome.Rainforest,
     habitat: 'rock',
   },
@@ -145,6 +146,7 @@ export const RAINFOREST_BIOME_SCENERY: readonly SceneryDefinition[] = [
     width: 56,
     native: true,
     directional: true,
+    passThrough: true,
     biome: Biome.Rainforest,
   },
   {

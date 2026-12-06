@@ -32,6 +32,11 @@ export function isWallScenery(item: number): boolean {
   return SCENERY_BY_ID[item]?.edgeWall === true;
 }
 
+/** Whether paths, queues, and tracks can pass cleanly underneath this scenery arch/gate. */
+export function isPassThroughScenery(item: number): boolean {
+  return SCENERY_BY_ID[item]?.passThrough === true;
+}
+
 /** Whether the item is part of a ride (maze hedges) rather than free-standing park scenery. */
 export function isRideOnlyScenery(item: number): boolean {
   return SCENERY_BY_ID[item]?.rideOnly === true;

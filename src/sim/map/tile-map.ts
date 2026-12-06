@@ -1,6 +1,6 @@
 import { Z_STEP } from '../core/constants';
 import { wallBlocksCrossing } from '../zoo/barriers';
-import { isWallScenery } from './scenery/catalog';
+import { isPassThroughScenery, isWallScenery } from './scenery/catalog';
 import { PathStyle, TERRAIN_MATERIALS, terrainMaterial } from './styles';
 
 /** Draw class of a tile's top face. Terrain types are the first four plus Dirt and Rock. */
@@ -753,4 +753,11 @@ export class TileMap {
 
 export function isWallElement(type: number, data: number): boolean {
   return type === ElementType.Wall || (type === ElementType.SmallScenery && isWallScenery(data));
+}
+
+export function isPassThroughSceneryElement(type: number, data: number): boolean {
+  return (
+    (type === ElementType.SmallScenery || type === ElementType.LargeScenery) &&
+    isPassThroughScenery(data)
+  );
 }

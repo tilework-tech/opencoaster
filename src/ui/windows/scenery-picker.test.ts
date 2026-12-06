@@ -161,6 +161,9 @@ describe('scenery picker', () => {
     expect(sceneryTooltip(SCENERY_CATALOG[SceneryItem.Boulder]!)).toBe(
       'Boulder, $1.00. One large weathered boulder.',
     );
+    expect(sceneryTooltip(SCENERY_CATALOG[SceneryItem.RoseArch]!)).toContain(
+      'Pass-through over paths and tracks.',
+    );
   });
 
   it('pictures every item with an atlas key it is drawn from', () => {

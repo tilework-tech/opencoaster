@@ -394,7 +394,7 @@ function transitArch(): Mesh {
     [1.27, y, 0.08],
   ];
   return [
-    ...box([-0.44, -0.39, 0], [1.44, 0.39, 0.075], gunmetal),
+    ...[-0.27, 1.27].flatMap((x) => box([x - 0.17, -0.39, 0], [x + 0.17, 0.39, 0.075], gunmetal)),
     ...line(arch(0), 0.255, alloy),
     ...line(arch(-0.143), 0.047, cyan),
     ...line(arch(0.143), 0.047, cyan),

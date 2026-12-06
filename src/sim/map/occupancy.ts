@@ -49,6 +49,17 @@ export interface OccupancyVolume {
   trackPiece?: number;
   /** A grid vertex reserved by a diagonal track connector, compared only with other connectors. */
   trackCorner?: true;
+  /** Open gate or arch scenery that paths, queues, and tracks can pass underneath. */
+  passThrough?: true;
+  /** World-unit floor of the arch opening when a plinth sits below it on sloped terrain. */
+  passThroughBase?: number;
+}
+
+function passThroughAllowed(arch: OccupancyVolume, other: OccupancyVolume): boolean {
+  if (!arch.passThrough || arch.kind !== 'scenery') return false;
+  if (other.kind !== 'path' && other.kind !== 'queue' && other.kind !== 'track') return false;
+  const floor = arch.passThroughBase ?? arch.base;
+  return other.base >= floor && other.base < arch.clearance - Z_STEP;
 }
 
 /** RCT-style half-open vertical interval and tile-edge overlap test. */
@@ -57,6 +68,7 @@ export function occupancyConflict(a: OccupancyVolume, b: OccupancyVolume): boole
   if (a.edgeMask !== undefined && b.edgeMask !== undefined && !(a.edgeMask & b.edgeMask))
     return false;
   if (!(a.base < b.clearance && a.clearance > b.base)) return false;
+  if (passThroughAllowed(a, b) || passThroughAllowed(b, a)) return false;
   const trackPath =
     (a.kind === 'track' && b.kind === 'path') || (a.kind === 'path' && b.kind === 'track');
   if (
@@ -159,6 +171,12 @@ export function worldOccupancies(world: World, includeTrackCorners = false): Occ
                 (wall ? 'Wall' : 'Scenery')),
         edgeMask: wall ? 1 << (map.elFlags[e] & 3) : undefined,
         levelCrossing: isPath && (map.elFlags[e] & (PathFlag.Queue | PathFlag.Sloped)) === 0,
+        ...(item?.passThrough && !wall
+          ? {
+              passThrough: true as const,
+              ...(hasPlinth && ground < base ? { passThroughBase: base * Z_STEP } : {}),
+            }
+          : {}),
       });
     }
   }

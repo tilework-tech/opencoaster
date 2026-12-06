@@ -120,7 +120,7 @@ export class ScenerySpotPreview {
     this.label.dataset.tone = refused ? 'refused' : 'ok';
     this.label.textContent = refused
       ? (REFUSAL_TEXT[this.result!] ?? 'Scenery cannot go here.')
-      : `${definition.name} · ${formatMoney(definition.priceCents)}`;
+      : `${definition.name} · ${formatMoney(definition.priceCents)}${definition.passThrough ? ' · Pass-through' : ''}`;
     this.label.style.left = `${hover.clientX + 14}px`;
     this.label.style.top = `${hover.clientY + 14}px`;
   }

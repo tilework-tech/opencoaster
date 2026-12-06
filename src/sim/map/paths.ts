@@ -4,6 +4,7 @@ import {
   boardingAllows,
   boardingFront,
   ElementType,
+  isPassThroughSceneryElement,
   isWallElement,
   MAX_ELEMENT_BASE,
   PATH_ADDITION_FLAGS,
@@ -434,6 +435,12 @@ export function planPathPlacement(m: TileMap, p: PathPlacement): PathPlan {
   const existing = m.pathElement(i, z);
   for (let e = m.firstElement(i); e >= 0; e = m.nextElement(e)) {
     if (isWallElement(m.elType[e]!, m.elData[e]!) && m.elBase[e] === z) continue;
+    if (
+      isPassThroughSceneryElement(m.elType[e]!, m.elData[e]!) &&
+      z >= m.elBase[e] &&
+      z < m.elClear[e] - 1
+    )
+      continue;
     if (e !== existing && m.elBase[e] < clear && z < m.elClear[e])
       return refusedPlan(PathResult.Blocked, i);
   }

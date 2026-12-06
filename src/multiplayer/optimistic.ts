@@ -1324,6 +1324,14 @@ export function previewSceneryLocal(
     kind: item.edgeWall ? 'wall' : 'scenery',
     name: item.name,
     edgeMask: item.edgeWall ? 1 << spot.rotation : undefined,
+    ...(item.passThrough && !item.edgeWall
+      ? {
+          passThrough: true as const,
+          ...(plan.foundation && map.heights[tile]! < plan.base
+            ? { passThroughBase: plan.base * Z_STEP }
+            : {}),
+        }
+      : {}),
   }));
   if (firstOccupancyBlocker(candidates, snapshot.occupancies ?? [])) return SceneryResult.Blocked;
   return cash >= item.priceCents ? SceneryResult.Ok : SceneryResult.InsufficientFunds;

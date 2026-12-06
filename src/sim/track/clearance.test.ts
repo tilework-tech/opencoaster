@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, Z_STEP } from '../core/constants';
+import { World } from '../core/world';
+import { applyMapCommand, previewScenery } from '../map/map-commands';
+import { worldOccupancies } from '../map/occupancy';
+import { placeScenery, SceneryItem, SceneryResult } from '../map/scenery';
+import { OWNED } from '../map/tile-map';
+import { createRide } from '../rides/ride-operations';
+import { RideType } from '../rides/ride-types';
+import { previewStatus } from '../../ui/track-tool';
 import { pieceByName } from './catalog';
 import { groundHeightAt, pieceTunnelPortals, undergroundTiles } from './clearance';
 import type { TerrainTiles } from './clearance';
+import { placeTrack, validatePlacement } from './construction';
+import { PieceMode, TrackResult } from './track-types';
 
 const W = 16;
 
@@ -134,5 +144,182 @@ describe('pieceTunnelPortals', () => {
     const second = pieceTunnelPortals(wall, id('flat'), 6, 4, L(5), 0);
     expect(first).toHaveLength(1);
     expect(second).toEqual([]);
+  });
+});
+
+describe('pass-through arch scenery clearance with coaster and water tracks', () => {
+  function trackWorld(): World {
+    const world = new World({ seed: 31, width: 24, height: 24 });
+    world.map.fillFlat(2);
+    world.map.ownership.fill(OWNED);
+    world.economy.cash = 1_000_000;
+    return world;
+  }
+
+  it.each([
+    ['Steel Looping Coaster', RideType.SteelLoopingCoaster],
+    ['Wooden Coaster', RideType.WoodenCoaster],
+    ['Log Flume', RideType.LogFlume],
+    ['Monorail', RideType.Monorail],
+  ] as const)(
+    'allows %s track through an existing pass-through arch and placing an arch over track',
+    (_label, rideType) => {
+      const world = trackWorld();
+      const rideId = createRide(world, rideType, 6, 10, 0);
+      const flatPiece = pieceByName('flat')!;
+      const stationPiece = pieceByName('station')!;
+      const archId = 1009 as SceneryItem; // Serpentlintel Arch (2x1, height 5, passThrough)
+
+      expect(
+        placeTrack(world, {
+          rideId,
+          pieceType: stationPiece.id,
+          x: 6,
+          y: 10,
+          z: L(2),
+          dir: 0,
+          mode: PieceMode.Normal,
+        }),
+      ).toBe(TrackResult.Ok);
+
+      // Order 1: Place arch FIRST at (7, 10) rotation 1 (spans (7,10)-(7,11)), then build track through it
+      expect(placeScenery(world.map, 7, 10, archId, 1)).toBe(true);
+      const nextReq = {
+        rideId,
+        pieceType: flatPiece.id,
+        x: 7,
+        y: 10,
+        z: L(2),
+        dir: 0 as const,
+        mode: PieceMode.Normal,
+      };
+      expect(validatePlacement(world, nextReq)).toBe(TrackResult.Ok);
+      expect(
+        previewStatus(
+          world.map,
+          world.map.ownership,
+          flatPiece,
+          { x: 7, y: 10, dir: 0 },
+          world.economy.cash,
+          2,
+          worldOccupancies(world),
+          rideType,
+        ),
+      ).toBe(TrackResult.Ok);
+      expect(placeTrack(world, nextReq)).toBe(TrackResult.Ok);
+
+      // Order 2: Build track FIRST at (8, 10), then place RoseArch and Sun Temple Gateway over it
+      expect(
+        placeTrack(world, {
+          rideId,
+          pieceType: flatPiece.id,
+          x: 8,
+          y: 10,
+          z: L(2),
+          dir: 0,
+          mode: PieceMode.Normal,
+        }),
+      ).toBe(TrackResult.Ok);
+      expect(previewScenery(world, { x: 8, y: 10, item: SceneryItem.RoseArch, rotation: 0 })).toBe(
+        SceneryResult.Ok,
+      );
+      applyMapCommand(world, {
+        type: 'placeScenery',
+        x: 8,
+        y: 10,
+        item: SceneryItem.RoseArch,
+        rotation: 0,
+      });
+
+      expect(
+        placeTrack(world, {
+          rideId,
+          pieceType: flatPiece.id,
+          x: 9,
+          y: 10,
+          z: L(2),
+          dir: 0,
+          mode: PieceMode.Normal,
+        }),
+      ).toBe(TrackResult.Ok);
+      const sunGate = 2101 as SceneryItem; // Sun Temple Gateway (2x1, height 4, passThrough)
+      expect(previewScenery(world, { x: 9, y: 10, item: sunGate, rotation: 1 })).toBe(
+        SceneryResult.Ok,
+      );
+    },
+  );
+
+  it('blocks track slicing through an arch roof and blocks solid non-pass-through scenery', () => {
+    const world = trackWorld();
+    const rideId = createRide(world, RideType.SteelLoopingCoaster, 6, 10, 0);
+    const flatPiece = pieceByName('flat')!;
+    const stationPiece = pieceByName('station')!;
+    const archId = 2101 as SceneryItem; // Sun Temple Gateway (height 4 -> levels [2, 6), roof [5, 6))
+
+    expect(placeScenery(world.map, 7, 10, archId, 1)).toBe(true);
+    // Track at z = level 5 hits the arch roof band [5, 6)
+    expect(
+      placeTrack(world, {
+        rideId,
+        pieceType: stationPiece.id,
+        x: 6,
+        y: 10,
+        z: L(5),
+        dir: 0,
+        mode: PieceMode.Normal,
+      }),
+    ).toBe(TrackResult.Ok);
+    expect(
+      validatePlacement(world, {
+        rideId,
+        pieceType: flatPiece.id,
+        x: 7,
+        y: 10,
+        z: L(5),
+        dir: 0,
+        mode: PieceMode.Normal,
+      }),
+    ).toBe(TrackResult.Blocked);
+
+    // Solid scenery still blocks ground track in both orders
+    const world2 = trackWorld();
+    const ride2 = createRide(world2, RideType.SteelLoopingCoaster, 6, 10, 0);
+    expect(
+      placeTrack(world2, {
+        rideId: ride2,
+        pieceType: stationPiece.id,
+        x: 6,
+        y: 10,
+        z: L(2),
+        dir: 0,
+        mode: PieceMode.Normal,
+      }),
+    ).toBe(TrackResult.Ok);
+    expect(placeScenery(world2.map, 7, 10, SceneryItem.OakTree, 0)).toBe(true);
+    expect(
+      validatePlacement(world2, {
+        rideId: ride2,
+        pieceType: flatPiece.id,
+        x: 7,
+        y: 10,
+        z: L(2),
+        dir: 0,
+        mode: PieceMode.Normal,
+      }),
+    ).toBe(TrackResult.Blocked);
+    expect(
+      placeTrack(world2, {
+        rideId: ride2,
+        pieceType: flatPiece.id,
+        x: 7,
+        y: 11,
+        z: L(2),
+        dir: 0,
+        mode: PieceMode.Normal,
+      }),
+    ).toBe(TrackResult.NotConnected);
+    expect(previewScenery(world2, { x: 6, y: 10, item: SceneryItem.OakTree, rotation: 0 })).toBe(
+      SceneryResult.Blocked,
+    );
   });
 });

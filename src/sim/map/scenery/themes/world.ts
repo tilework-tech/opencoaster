@@ -12,6 +12,7 @@ interface ThemePack {
   readonly large: Piece;
   readonly wall: Piece;
   readonly roof: Piece;
+  readonly largePassThrough?: true;
   readonly smallSymmetric?: true;
   readonly roofSymmetric?: true;
 }
@@ -85,6 +86,7 @@ const packs: readonly ThemePack[] = [
     small: ['Saltwind signal buoy', 2, 'A red cap and white band mark a heavy mooring buoy.'],
     smallSymmetric: true,
     large: ['Harbor signal gantry', 4, 'Harbor pennants hang beneath a pair of timber towers.'],
+    largePassThrough: true,
     wall: ['Pier piling wall', 2, 'A double rail ties together salt-worn piers.'],
     roof: ['Harbor shingle roof', 1, 'Blue-grey shingles fold over an exposed ridge beam.'],
   },
@@ -146,6 +148,7 @@ const packs: readonly ThemePack[] = [
     footprint: [2, 1],
     small: ['Ice gauge', 2, 'Blue graduations mark the depth on a snow-capped gauge.'],
     large: ['Winter spillgate', 3, 'An icy sill winds between two timber gate towers.'],
+    largePassThrough: true,
     wall: [
       'Snowmelt dam wall',
       3,
@@ -171,6 +174,7 @@ const packs: readonly ThemePack[] = [
     footprint: [2, 1],
     small: ['Dune seal', 2, 'A blue inset marks a tapered block of sandstone.'],
     large: ['Sun Temple Gateway', 4, 'Battered pylons carry a winged sun over an open passage.'],
+    largePassThrough: true,
     wall: [
       'Hieroglyphic Wall',
       3,
@@ -230,7 +234,7 @@ export const WORLD_THEMES = packs.map(({ id, label, firstItem }) => ({
 
 type ThemedPlacement = Pick<
   SceneryDefinition,
-  'animated' | 'directional' | 'edgeWall' | 'footprint' | 'roof' | 'sign' | 'tree'
+  'animated' | 'directional' | 'edgeWall' | 'footprint' | 'passThrough' | 'roof' | 'sign' | 'tree'
 >;
 
 function scenery(
@@ -306,7 +310,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Serpentlintel Arch', 5, 'Two carved serpents meet above a passage of mottled stone.'],
       4400,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       10,
@@ -346,7 +350,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ],
       5900,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       7,
@@ -422,7 +426,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Fernlight Glasshouse Arch', 5, 'Glazed fanlights and dark ironwork frame an open doorway.'],
       4200,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       8,
@@ -445,7 +449,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Copperwing Pergola', 4, 'Butterfly ornaments perch over a lattice draped in wisteria.'],
       4600,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
   ],
   'starling-aerodrome': [
@@ -565,7 +569,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Bluefall Icicle Arch', 5, 'Jagged icicles hang above an opening in blue ice.'],
       5200,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       9,
@@ -615,7 +619,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ],
       5200,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       7,
@@ -684,7 +688,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Fan Coral Gateway', 5, 'Bright fans of branch coral burst from a weathered stone arch.'],
       5300,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       6,
@@ -732,7 +736,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Driftwood Pier Gate', 4, 'Rope-bound gray pilings carry a weathered pier lintel.'],
       3700,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
   ],
   'saltwind-harbor': [
@@ -754,7 +758,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Deadlight Skull Arch', 5, 'Pale sea rock frames a passage below a snarling skull.'],
       4800,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       6,
@@ -845,7 +849,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ],
       5300,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       6,
@@ -961,7 +965,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Quarry Ribcage Arch', 5, 'A row of fossil ribs curves above an open passage.'],
       4950,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       9,
@@ -1029,7 +1033,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ],
       5500,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       6,
@@ -1131,7 +1135,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ],
       5100,
       128,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       6,
@@ -1333,7 +1337,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Transit Portal', 5, 'Two blue energy rails outline a wide octagonal arch.'],
       4900,
       108,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       14,
@@ -1421,7 +1425,7 @@ const flagshipPieces: Readonly<Record<string, readonly ExtraPiece[]>> = {
       ['Cobweb Arch', 4, 'A pale web stretches across the corner of an open stone arch.'],
       3300,
       110,
-      { footprint: [2, 1] },
+      { footprint: [2, 1], passThrough: true },
     ],
     [
       14,
@@ -1440,7 +1444,10 @@ export const WORLD_SCENERY: readonly SceneryDefinition[] = packs.flatMap((pack, 
     scenery(pack, 0, 'small', pack.small, 600 + priceStep, 62, {
       directional: pack.smallSymmetric ? undefined : true,
     }),
-    scenery(pack, 1, 'large', pack.large, 4200 + priceStep, 128, { footprint: pack.footprint }),
+    scenery(pack, 1, 'large', pack.large, 4200 + priceStep, 128, {
+      footprint: pack.footprint,
+      ...(pack.largePassThrough ? { passThrough: true as const } : {}),
+    }),
     scenery(pack, 2, 'wall', pack.wall, 800 + priceStep, 42, { edgeWall: true }),
     scenery(pack, 3, 'roof', pack.roof, 1150 + priceStep, 64, {
       roof: true,
