@@ -14,7 +14,8 @@ import {
   MAX_LIFT_RISE_LEVELS,
   MIN_LIFT_RISE_LEVELS,
 } from '../sim/rides/observation-tower';
-import { RidePhase } from '../sim/rides/ride-store';
+import { RidePhase, RideState } from '../sim/rides/ride-store';
+import { RideResult } from '../sim/rides/ride-results';
 import { Bank, PieceFlag, PieceMode, Slope } from '../sim/track/track-types';
 import { TrackResult } from '../sim/track/track-types';
 import type { TrackPieceDef } from '../sim/track/track-types';
@@ -46,7 +47,6 @@ import type { PieceChoice, Placement, TurnKind } from './track-tool';
 import { PIECES, PIECES_BY_ID } from '../sim/track/catalog';
 import { pieceExit } from '../sim/track/construction';
 import { rulesAllowPiece } from '../sim/track/piece-rules';
-import { RideState } from '../sim/rides/ride-store';
 import {
   buildPointAt,
   neighbourPiece,
@@ -84,6 +84,22 @@ export interface TrackGhost {
 }
 
 type BuildMode = 'track' | 'entrance' | 'exit';
+
+interface ObservedRideSetup {
+  rideId: number;
+  closed: boolean;
+  hasEntrance: boolean;
+  hasExit: boolean;
+  tested: boolean;
+}
+
+interface PendingBoardingMove {
+  rideId: number;
+  part: 'entrance' | 'exit';
+  relocating: boolean;
+  previousTile: [number, number] | null;
+  feedbackSeq: number;
+}
 
 interface CircuitPreview {
   plan: CircuitPlan;
@@ -337,6 +353,10 @@ export class CoasterPanel {
     rideId: -1,
     stage: 'none',
   };
+  /** Last observed setup state for the active ride so auto-advance triggers only on transitions. */
+  private observedSetup: ObservedRideSetup | null = null;
+  /** In-flight manual entrance/exit placement from the construction panel. */
+  private pendingBoardingMove: PendingBoardingMove | null = null;
 
   constructor(
     private readonly windows: WindowManager,
@@ -346,7 +366,12 @@ export class CoasterPanel {
     this.root.className = 'coaster-panel';
 
     this.rideSelect = this.select([], (value) => {
-      this.activeRideId = Number(value);
+      const next = Number(value);
+      if (next !== this.activeRideId) {
+        this.buildMode = 'track';
+        this.pendingBoardingMove = null;
+      }
+      this.activeRideId = next;
     });
     const rideRow = this.row('Coaster', this.rideSelect);
 
@@ -502,7 +527,31 @@ export class CoasterPanel {
       ['exit', 'Exit'],
     ] as const) {
       const button = this.button(label, () => {
+        if (mode !== 'track') {
+          const ride = this.activeRide();
+          if (ride && this.rideBusy(this.infoAt(ride))) {
+            const warning = 'Close the ride first before moving its entrance or exit.';
+            this.actions.status(warning);
+            this.showPlacementFeedback(warning);
+            return;
+          }
+        }
         this.buildMode = mode;
+        this.pendingBoardingMove = null;
+        for (const [m, b] of this.modeButtons) b.setAttribute('aria-pressed', String(m === mode));
+        if (mode !== 'track') {
+          const ride = this.activeRide();
+          const flags = ride ? this.infoAt(ride)[RideInfo.Flags] : 0;
+          const alreadyPlaced =
+            mode === 'entrance'
+              ? (flags & RideFlag.EntrancePlaced) !== 0
+              : (flags & RideFlag.ExitPlaced) !== 0;
+          this.actions.status(
+            alreadyPlaced
+              ? `Move ${mode}: click a highlighted tile next to the station.`
+              : `Place ${mode} next to the station.`,
+          );
+        }
         if (this.windows.mobile && mode !== 'track') this.window?.setCollapsed(true);
       });
       this.modeButtons.set(mode, button);
@@ -575,6 +624,9 @@ export class CoasterPanel {
     if (tool !== 'track') {
       this.circuitKey = '';
       this.clearCircuit();
+      this.pendingBoardingMove = null;
+      this.observedSetup = null;
+      this.buildMode = 'track';
     }
     if (tool === 'track' && !this.window) {
       const { window: win } = this.windows.open({
@@ -600,7 +652,11 @@ export class CoasterPanel {
 
   /** Makes a track ride the one the construction controls act on. */
   setActiveRide(rideId: number): void {
-    if (rideId !== this.activeRideId) this.clearSelection();
+    if (rideId !== this.activeRideId) {
+      this.clearSelection();
+      this.buildMode = 'track';
+      this.pendingBoardingMove = null;
+    }
     this.activeRideId = rideId;
   }
 
@@ -773,11 +829,15 @@ export class CoasterPanel {
     this.hover = tile;
   }
 
-  boardingPlacement(): { rideId: number; part: 'entrance' | 'exit' } | null {
+  boardingPlacement(): { rideId: number; part: 'entrance' | 'exit'; relocating: boolean } | null {
     const ride = this.activeRide();
-    return ride && (this.buildMode === 'entrance' || this.buildMode === 'exit')
-      ? { rideId: ride.id, part: this.buildMode }
-      : null;
+    if (!ride || (this.buildMode !== 'entrance' && this.buildMode !== 'exit')) return null;
+    const flags = this.infoAt(ride)[RideInfo.Flags];
+    const relocating =
+      this.buildMode === 'entrance'
+        ? (flags & RideFlag.EntrancePlaced) !== 0
+        : (flags & RideFlag.ExitPlaced) !== 0;
+    return { rideId: ride.id, part: this.buildMode, relocating };
   }
 
   /** Sends the create command for the selected ride type; selects the new ride on success. */
@@ -802,13 +862,37 @@ export class CoasterPanel {
     const ride = this.activeRide();
     if (!ride) return 'Select or build a coaster first (Ride tool).';
     if (this.buildMode !== 'track') {
+      const info = this.infoAt(ride);
+      if (this.rideBusy(info)) {
+        return this.showPlacementFeedback(
+          'Close the ride first before moving its entrance or exit.',
+        );
+      }
+      const flags = info[RideInfo.Flags];
+      const part = this.buildMode;
+      const relocating =
+        part === 'entrance'
+          ? (flags & RideFlag.EntrancePlaced) !== 0
+          : (flags & RideFlag.ExitPlaced) !== 0;
+      const previousTile: [number, number] | null = relocating
+        ? part === 'entrance'
+          ? [info[RideInfo.EntranceX]!, info[RideInfo.EntranceY]!]
+          : [info[RideInfo.ExitX]!, info[RideInfo.ExitY]!]
+        : null;
+      this.pendingBoardingMove = {
+        rideId: ride.id,
+        part,
+        relocating,
+        previousTile,
+        feedbackSeq: this.actions.snapshot()?.feedback.seq ?? -1,
+      };
       this.actions.command({
-        type: this.buildMode === 'entrance' ? 'placeRideEntrance' : 'placeRideExit',
+        type: part === 'entrance' ? 'placeRideEntrance' : 'placeRideExit',
         rideId: ride.id,
         x,
         y,
       });
-      return `Placing ${this.buildMode} at ${x}, ${y}…`;
+      return relocating ? `Moving ${part} to ${x}, ${y}…` : `Placing ${part} at ${x}, ${y}…`;
     }
     this.hover = [x, y];
     return this.place(ride);
@@ -1212,6 +1296,8 @@ export class CoasterPanel {
     this.directionLabel.textContent = `Rotate station (Z) · ${START_DIR_COMPASS[this.startDir & 3]}`;
     this.refreshSelectionControls(ride, snapshot);
     if (!ride) {
+      this.observedSetup = null;
+      this.pendingBoardingMove = null;
       for (const [mode, button] of this.modeButtons)
         button.setAttribute('aria-pressed', String(mode === this.buildMode));
       this.stationButton.setAttribute('aria-pressed', String(this.choice.turn === 'station'));
@@ -1255,50 +1341,122 @@ export class CoasterPanel {
     } else if (!hireDockReady && this.hirePrompt.stage !== 'none') {
       this.hirePrompt.stage = 'none';
     }
-    if (closed && !hasEntrance && this.buildMode !== 'entrance') {
-      this.buildMode = 'entrance';
-      this.actions.status(`${layout}. Place entrance next to the station.`);
-      if (this.windows.mobile) this.window?.setCollapsed(true);
-    } else if (closed && hasEntrance && !hasExit && this.buildMode !== 'exit') {
-      this.buildMode = 'exit';
-      this.actions.status(
-        course === 'lift'
-          ? 'Place the upper exit beside the shaft.'
-          : 'Place exit next to the station.',
-      );
-      if (this.windows.mobile) this.window?.setCollapsed(true);
-    } else if (closed && hasEntrance && hasExit && !tested && this.buildMode !== 'track') {
-      this.buildMode = 'track';
-      this.actions.status(
-        flags & RideFlag.QueueConnected
-          ? 'Test ride to finish setup.'
-          : 'Test ride to finish setup, and build its queue from the ride window (Build queue).',
-      );
-    } else if (closed && hasEntrance && hasExit && tested && this.buildMode !== 'track') {
-      this.buildMode = 'track';
-      this.actions.status('Ride setup complete.');
-    } else if (hireDockReady) {
-      if (!hasEntrance && this.hirePrompt.stage === 'none') {
-        this.hirePrompt.stage = 'entrance';
-        this.buildMode = 'entrance';
-        this.actions.status(
-          'Dock ready! Place Entrance beside the dock, or switch to Track for optional water track.',
-        );
-        if (this.windows.mobile) this.window?.setCollapsed(true);
-      } else if (hasEntrance && !hasExit && this.hirePrompt.stage !== 'exit') {
-        this.hirePrompt.stage = 'exit';
-        this.buildMode = 'exit';
-        this.actions.status('Entrance placed. Now place Exit beside the dock.');
-        if (this.windows.mobile) this.window?.setCollapsed(true);
-      } else if (hasEntrance && hasExit && this.hirePrompt.stage !== 'done') {
-        this.hirePrompt.stage = 'done';
+
+    const prev = this.observedSetup;
+    const switchedRide = !prev || prev.rideId !== ride.id;
+    if (switchedRide) {
+      this.pendingBoardingMove = null;
+    }
+
+    const pending =
+      this.pendingBoardingMove && this.pendingBoardingMove.rideId === ride.id
+        ? this.pendingBoardingMove
+        : null;
+    let relocationCompleted = false;
+    if (pending && pending.relocating) {
+      const currentTile: [number, number] | null =
+        pending.part === 'entrance'
+          ? hasEntrance
+            ? [info[RideInfo.EntranceX]!, info[RideInfo.EntranceY]!]
+            : null
+          : hasExit
+            ? [info[RideInfo.ExitX]!, info[RideInfo.ExitY]!]
+            : null;
+      const tileChanged =
+        pending.previousTile !== null &&
+        currentTile !== null &&
+        (currentTile[0] !== pending.previousTile[0] || currentTile[1] !== pending.previousTile[1]);
+      const replyForRide =
+        snapshot.feedback.seq !== pending.feedbackSeq &&
+        snapshot.feedback.domain === FeedbackDomain.Ride &&
+        snapshot.feedback.subject === ride.id;
+      if (tileChanged || (replyForRide && snapshot.feedback.code === RideResult.Ok)) {
+        const movedPart = pending.part;
+        this.pendingBoardingMove = null;
         this.buildMode = 'track';
-        this.actions.status(
-          flags & RideFlag.QueueConnected
-            ? 'Dock setup complete. Test the ride, then open it.'
-            : 'Dock setup complete. Connect a queue to a path, then Test & Open.',
-        );
+        relocationCompleted = true;
+        const msg = movedPart === 'entrance' ? 'Entrance moved.' : 'Exit moved.';
+        this.feedbackLine.textContent = msg;
+        this.feedbackLine.dataset.ok = 'true';
+        this.actions.status(msg);
+      } else if (replyForRide && snapshot.feedback.code !== RideResult.Ok) {
+        this.pendingBoardingMove = null;
       }
+    }
+
+    if (!relocationCompleted) {
+      const closedJustCompleted = switchedRide ? closed : !prev.closed && closed;
+      const entranceJustPlaced = !switchedRide && !prev.hasEntrance && hasEntrance;
+      const exitJustPlaced = !switchedRide && !prev.hasExit && hasExit;
+
+      if (switchedRide) {
+        if (closed && !hasEntrance) {
+          this.buildMode = 'entrance';
+          this.actions.status(`${layout}. Place entrance next to the station.`);
+          if (this.windows.mobile) this.window?.setCollapsed(true);
+        } else if (closed && hasEntrance && !hasExit) {
+          this.buildMode = 'exit';
+          this.actions.status(
+            course === 'lift'
+              ? 'Place the upper exit beside the shaft.'
+              : 'Place exit next to the station.',
+          );
+          if (this.windows.mobile) this.window?.setCollapsed(true);
+        }
+      } else if (closedJustCompleted || entranceJustPlaced || exitJustPlaced) {
+        if (entranceJustPlaced || exitJustPlaced) this.pendingBoardingMove = null;
+        if (closed && !hasEntrance) {
+          this.buildMode = 'entrance';
+          this.actions.status(`${layout}. Place entrance next to the station.`);
+          if (this.windows.mobile) this.window?.setCollapsed(true);
+        } else if (closed && hasEntrance && !hasExit) {
+          this.buildMode = 'exit';
+          this.actions.status(
+            course === 'lift'
+              ? 'Place the upper exit beside the shaft.'
+              : 'Place exit next to the station.',
+          );
+          if (this.windows.mobile) this.window?.setCollapsed(true);
+        } else if (closed && hasEntrance && hasExit) {
+          this.buildMode = 'track';
+          this.actions.status(
+            tested
+              ? 'Ride setup complete.'
+              : flags & RideFlag.QueueConnected
+                ? 'Test ride to finish setup.'
+                : 'Test ride to finish setup, and build its queue from the ride window (Build queue).',
+          );
+        }
+      }
+
+      if (hireDockReady) {
+        if (!hasEntrance && this.hirePrompt.stage === 'none') {
+          this.hirePrompt.stage = 'entrance';
+          this.buildMode = 'entrance';
+          this.actions.status(
+            'Dock ready! Place Entrance beside the dock, or switch to Track for optional water track.',
+          );
+          if (this.windows.mobile) this.window?.setCollapsed(true);
+        } else if (hasEntrance && !hasExit && this.hirePrompt.stage !== 'exit') {
+          this.hirePrompt.stage = 'exit';
+          this.buildMode = 'exit';
+          this.actions.status('Entrance placed. Now place Exit beside the dock.');
+          if (this.windows.mobile) this.window?.setCollapsed(true);
+        } else if (hasEntrance && hasExit && this.hirePrompt.stage !== 'done') {
+          this.hirePrompt.stage = 'done';
+          this.buildMode = 'track';
+          this.actions.status(
+            flags & RideFlag.QueueConnected
+              ? 'Dock setup complete. Test the ride, then open it.'
+              : 'Dock setup complete. Connect a queue to a path, then Test & Open.',
+          );
+        }
+      }
+    }
+
+    this.observedSetup = { rideId: ride.id, closed, hasEntrance, hasExit, tested };
+    for (const [mode, button] of this.modeButtons) {
+      button.setAttribute('aria-pressed', String(mode === this.buildMode));
     }
     const cursor = decodeCursor(info[RideInfo.Cursor]);
     const palette = rideTrackPalette(ride.type);

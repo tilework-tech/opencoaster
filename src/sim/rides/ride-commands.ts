@@ -10,8 +10,14 @@ import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { cancelCampaignsForRide } from '../economy/marketing';
 import { VoucherKind } from '../economy/vouchers';
-import { PATH_COST_CENTS, PathFlag, Surface } from '../map/tile-map';
-import { placePath } from '../map/paths';
+import {
+  PATH_COST_CENTS,
+  PATH_ENTRANCE_MARK,
+  PATH_EXIT_MARK,
+  PathFlag,
+  Surface,
+} from '../map/tile-map';
+import { placePath, recomputePathEdges } from '../map/paths';
 import { PIECES_BY_ID } from '../track/catalog';
 import { circuitStatus, rotateTile } from '../track/construction';
 import { PieceFlag } from '../track/track-types';
@@ -47,7 +53,7 @@ import {
   rideCourse,
   submarineCourseIsWet,
 } from './special-courses';
-import { faceBoardingAwayFromRide, rideBoardingTiles } from './ride-boarding';
+import { faceBoardingAwayFromRide, rideBoardingTiles, setBoardingFront } from './ride-boarding';
 import type { RideType } from './ride-types';
 import { RidePhase, RideState } from './ride-store';
 import { RideResult } from './ride-results';
@@ -323,20 +329,51 @@ function placeBoardingTile(
       : world.map.pathElement(tile, -1);
   const finalLevel =
     targetLevel ?? (placedPath >= 0 ? world.map.elBase[placedPath]! : world.map.heights[tile]!);
+  const wasPlaced =
+    kind === 'entrance' ? ride.entrancePlaced[slot] !== 0 : ride.exitPlaced[slot] !== 0;
+  const oldX = kind === 'entrance' ? ride.entranceX[slot] : ride.exitX[slot];
+  const oldY = kind === 'entrance' ? ride.entranceY[slot] : ride.exitY[slot];
+  const moved = wasPlaced && (oldX !== x || oldY !== y);
+
+  if (moved) {
+    setBoardingFront(world, oldX, oldY, -1);
+    if (world.map.inBounds(oldX, oldY)) {
+      const oldTile = world.map.index(oldX, oldY);
+      const oldEl = world.map.pathElement(oldTile, -1);
+      if (oldEl >= 0) {
+        world.map.elData[oldEl] &= ~(kind === 'entrance' ? PATH_ENTRANCE_MARK : PATH_EXIT_MARK);
+      }
+      recomputePathEdges(world.map, oldTile);
+    }
+  }
   if (kind === 'entrance') {
     ride.entranceX[slot] = x;
     ride.entranceY[slot] = y;
     ride.entranceBaseLevel[slot] = finalLevel;
     ride.entrancePlaced[slot] = 1;
     faceBoardingAwayFromRide(world, slot);
-    connectQueueFromEntrance(world, slot);
+    if (moved) {
+      refreshQueueIndex(world);
+      faceBoardingAwayFromRide(world, slot);
+      recomputePathEdges(world.map, tile);
+      refreshRideQueueConnections(world);
+    } else {
+      connectQueueFromEntrance(world, slot);
+    }
   } else {
     ride.exitX[slot] = x;
     ride.exitY[slot] = y;
     ride.exitBaseLevel[slot] = finalLevel;
     ride.exitPlaced[slot] = 1;
     faceBoardingAwayFromRide(world, slot);
-    if (ride.entrancePlaced[slot]) connectQueueFromEntrance(world, slot);
+    if (moved) {
+      refreshQueueIndex(world);
+      faceBoardingAwayFromRide(world, slot);
+      recomputePathEdges(world.map, tile);
+      refreshRideQueueConnections(world);
+    } else if (ride.entrancePlaced[slot]) {
+      connectQueueFromEntrance(world, slot);
+    }
   }
   if (isMaze(world, slot)) {
     syncMazePerimeter(world, slot);
