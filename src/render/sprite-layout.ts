@@ -4,7 +4,7 @@ export interface SpriteBox {
   height: number;
 }
 
-export const AMBIENT_TREE_BOX: SpriteBox = { width: 34, height: 44 };
+export const AMBIENT_TREE_BOX: SpriteBox = { width: 54, height: 66 };
 /**
  * Maximum native flowerbed bounds across corner slopes, centred on the projected tile centre.
  */

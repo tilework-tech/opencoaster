@@ -1,37 +1,80 @@
 import { beam, cylinder, material } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
-import { hash2 } from '../noise';
-import { ramp, worldRamp } from '../palette';
-import { ellipsoid, glow, paint } from './scenery-themes/landmark-mesh';
+import { ramp } from '../palette';
+import { botanicalFoliageMaterial, leafCluster } from './botanical-trees';
 import { flower, leaf } from './scenery-themes/park-mesh';
-
-function foliageMaterial(rampName: string, bias = 0): Material {
-  const colors = ramp(rampName);
-  const shades = worldRamp(colors);
-  return material(colors, {
-    shader: ([x, y, z], level) => {
-      // Organic dappled leaf-cluster texture.
-      const speck = hash2(Math.floor(x * 34), Math.floor((y + z * 1.4) * 34), 53);
-      const patch = hash2(Math.floor(x * 14), Math.floor(y * 14), 19);
-      const dapple = (speck - 0.5) * 2.2 + (patch - 0.5) * 1.4 + bias;
-      const idx = Math.round(level * 2 - 1 + dapple);
-      return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
-    },
-  });
-}
 
 const MULCH = material(ramp('dirt'), { levelBias: -1 });
 const TWIG = material(ramp('wood'), { finish: 'wood', levelBias: -1 });
-const LEAF_SHADOW = foliageMaterial('green', -2.0);
-const LEAF_DEEP = foliageMaterial('green', -0.8);
-const LEAF_MID = foliageMaterial('green', 0.5);
-const LEAF_LIGHT = foliageMaterial('grass', 0.4);
-const LEAF_SUN = foliageMaterial('grass', 1.4);
+const LEAF_SHADOW = botanicalFoliageMaterial('green', [18, 42, 22], [34, 68, 30], [54, 92, 40], {
+  seed: 901,
+  zMin: 0.04,
+  zMax: 0.36,
+  freq: 13.5,
+  canopyR: 0.36,
+  fringe: 0,
+  shadeShift: -0.18,
+});
+const LEAF_DEEP = botanicalFoliageMaterial('green', [24, 52, 26], [46, 86, 36], [76, 118, 48], {
+  seed: 902,
+  zMin: 0.06,
+  zMax: 0.38,
+  freq: 13.5,
+  canopyR: 0.36,
+  fringe: 0.28,
+  shadeShift: -0.06,
+});
+const LEAF_MID = botanicalFoliageMaterial('green', [32, 66, 28], [64, 106, 42], [104, 142, 56], {
+  seed: 903,
+  zMin: 0.08,
+  zMax: 0.4,
+  freq: 13.5,
+  canopyR: 0.36,
+  fringe: 0.3,
+});
+const LEAF_LIGHT = botanicalFoliageMaterial('grass', [42, 78, 32], [78, 122, 48], [122, 158, 64], {
+  seed: 904,
+  zMin: 0.12,
+  zMax: 0.42,
+  freq: 13.5,
+  canopyR: 0.36,
+  fringe: 0.32,
+  shadeShift: 0.06,
+});
+const LEAF_SUN = botanicalFoliageMaterial('grass', [52, 90, 36], [92, 136, 54], [138, 172, 72], {
+  seed: 905,
+  zMin: 0.16,
+  zMax: 0.44,
+  freq: 13.5,
+  canopyR: 0.36,
+  fringe: 0.34,
+  shadeShift: 0.12,
+});
 
-const BLOOM_PINK = paint('pink', 1);
-const BLOOM_WHITE = paint('animal-ivory', 1);
-const BLOOM_PURPLE = paint('purple', 1);
-const BLOOM_GOLD = glow('yellow');
+const BLOOM_PINK = botanicalFoliageMaterial(
+  'pink',
+  [158, 96, 118],
+  [214, 154, 174],
+  [248, 212, 222],
+  { seed: 911, zMin: 0.15, zMax: 0.42, freq: 16.0, canopyR: 0.35, fringe: 0 },
+);
+const BLOOM_WHITE = botanicalFoliageMaterial(
+  'animal-ivory',
+  [184, 178, 164],
+  [226, 220, 206],
+  [250, 246, 236],
+  { seed: 912, zMin: 0.15, zMax: 0.42, freq: 16.0, canopyR: 0.35, fringe: 0 },
+);
+const BLOOM_PURPLE = botanicalFoliageMaterial(
+  'purple',
+  [106, 76, 136],
+  [156, 118, 186],
+  [202, 170, 224],
+  { seed: 913, zMin: 0.15, zMax: 0.42, freq: 16.0, canopyR: 0.35, fringe: 0 },
+);
+const BLOOM_GOLD = material(ramp('yellow'), {
+  rgbShader: () => [218, 176, 68],
+});
 
 interface LobeSpec {
   at: Vec3;
@@ -40,14 +83,16 @@ interface LobeSpec {
 }
 
 function buildLobes(lobes: readonly LobeSpec[]): Mesh {
-  return lobes.flatMap(({ at, radius, mat }) => ellipsoid(at, radius, mat, 9));
+  return lobes.flatMap(({ at, radius, mat }, i) =>
+    leafCluster(at, radius, mat, LEAF_SHADOW, 930 + i * 7, 7),
+  );
 }
 
 /** Shadowed earthy mulch base and low woody branch stems tucked under the foliage. */
 function shrubBase(stemCount: number, seed: number): Mesh {
   const out: Mesh = [
     ...cylinder(0, 0, 0, 0.03, 0.24, 0.2, 10, MULCH, { capBottom: true }),
-    ...ellipsoid([0, 0, 0.09], [0.3, 0.27, 0.095], LEAF_SHADOW, 10),
+    ...leafCluster([0, 0, 0.09], [0.32, 0.29, 0.1], LEAF_SHADOW, LEAF_SHADOW, 920, 8),
   ];
   for (let i = 0; i < stemCount; i++) {
     const a = (i / stemCount) * Math.PI * 2 + seed;

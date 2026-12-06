@@ -85,8 +85,21 @@ export function flowerBedGroundZ(baseHeight: number, slopeMask: number, rotation
   return sceneryGroundZ(baseHeight, slopeMask, rotation) + 1;
 }
 
+const CORE_TREE_BOXES: Readonly<Record<string, GroundBox>> = {
+  'tree-oak': { width: 64, height: 84 },
+  'tree-conifer': { width: 46, height: 96 },
+  'tree-birch': { width: 40, height: 84 },
+  'tree-blossom': { width: 62, height: 80 },
+  'tree-autumn': { width: 64, height: 82 },
+  'tree-topiary': { width: 30, height: 64 },
+  'tree-palm': { width: 74, height: 68 },
+  'tree-cactus': { width: 28, height: 60 },
+};
+
 export function sceneryBox(definition: SceneryDefinition): GroundBox {
   if (definition.sprite === 'flower-bed') return FLOWER_BED_BOX;
+  const coreTree = CORE_TREE_BOXES[definition.sprite];
+  if (coreTree) return coreTree;
   if (definition.native)
     return { width: definition.width, height: definition.height * NATIVE_PIXELS_PER_HEIGHT };
   return {

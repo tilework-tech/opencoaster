@@ -13,6 +13,26 @@ export interface Material {
   finish?: 'paint' | 'metal' | 'wood' | 'masonry' | 'glass';
   /** Picks the palette index for a pixel from its model-space position and light level. */
   shader?: (p: Vec3, level: number) => number;
+  /**
+   * Optional true 24-bit base colour shader in world sprite space (`Sprite.rgba`).
+   * Receives model-space position `p`, facing unit normal `normal`, sun dot product `ndotl`,
+   * and discrete light level `level`, returning `[r, g, b]` in 0..255 or `null` to skip the pixel
+   * (enabling feathery alpha-cutout silhouettes such as leaves and pine needles).
+   * World lighting (warm top-left sun, cool shadow hue shift, specular, crevice AO) is still
+   * applied by the rasterizer unless `fixedLevel !== undefined` or `selfLitRgb` is true.
+   */
+  rgbShader?: (
+    p: Vec3,
+    normal: Vec3,
+    ndotl: number,
+    level: number,
+  ) => readonly [number, number, number] | null;
+  /**
+   * When true alongside `rgbShader`, the shader computes its own smooth 3D directional lighting
+   * (preventing flat-triangle faceting on organic foliage canopies) while still receiving crevice
+   * ambient occlusion and soft silhouette edge shading.
+   */
+  selfLitRgb?: boolean;
 }
 
 export interface Triangle {

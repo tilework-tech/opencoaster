@@ -2,6 +2,7 @@ import { beam, box, cylinder, material, polygon, quad } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { hash2 } from '../../noise';
 import { ramp } from '../../palette';
+import { botanicalBarkMaterial, botanicalFoliageMaterial, leafCluster } from '../botanical-trees';
 
 const wood = material(ramp('wood'));
 const timber = material(ramp('timber'));
@@ -152,17 +153,82 @@ function agave(): Mesh {
 }
 
 function willow(): Mesh {
-  const mesh: Mesh = [];
-  for (let i = 0; i < 9; i++) {
-    const angle = i * 2.399963;
-    const distance = 0.16 + hash2(i, 1, 5) * 0.13;
-    const x = Math.cos(angle) * distance;
-    const y = Math.sin(angle) * distance;
-    const z = 0.065 + hash2(i, 3, 7) * 0.12;
+  // Graceful weeping dwarf willow (strictly <= 0.40 tall to satisfy height=1 clearance):
+  // gnarled dark-barked trunk, arching primary limbs, and cascading curtains of silvery-sage willow fronds.
+  const bark = botanicalBarkMaterial('wood', [56, 42, 32], [90, 68, 50], [116, 90, 68], {
+    seed: 801,
+  });
+  const willowDeep = botanicalFoliageMaterial('green', [34, 60, 38], [62, 92, 56], [96, 126, 78], {
+    seed: 802,
+    zMin: 0.04,
+    zMax: 0.39,
+    freq: 11.0,
+    levelBias: -0.2,
+  });
+  const willowSage = botanicalFoliageMaterial(
+    'grass',
+    [52, 82, 54],
+    [94, 126, 82],
+    [144, 170, 118],
+    { seed: 803, zMin: 0.06, zMax: 0.4, freq: 11.0 },
+  );
+  const mesh: Mesh = [
+    ...cylinder(0, 0, 0, 0.14, 0.085, 0.055, 8, bark),
+    ...leafCluster([0, 0, 0.24], [0.22, 0.2, 0.12], willowSage, willowDeep, 810, 7),
+  ];
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2 + 0.25;
+    const reach = 0.24 + hash2(i, 1, 5) * 0.14;
+    const ax = Math.cos(angle);
+    const ay = Math.sin(angle);
+    const px = -ay;
+    const py = ax;
+    const peakZ = 0.22 + hash2(i, 3, 7) * 0.065;
+    const archMid: Vec3 = [ax * reach * 0.58, ay * reach * 0.58, peakZ];
+    const outerTip: Vec3 = [ax * reach, ay * reach, 0.05 + (i % 2) * 0.03];
+    // Arching woody willow bough
+    mesh.push(...beam([0, 0, 0.11], archMid, 0.026, bark));
+    // Soft upper foliage puff over the arching limb (strictly <= 0.395 <= 1/PHYSICAL_Z)
     mesh.push(
-      ...beam([x * 0.28, y * 0.28, 0], [x, y, z + 0.085], 0.029, timber),
-      ...mound([x, y, z], [0.17, 0.15, 0.2], i + 3, i % 2 ? grass : leaf, i % 3 ? litLeaf : silver),
+      ...leafCluster(
+        [ax * reach * 0.62, ay * reach * 0.62, peakZ + 0.01],
+        [0.14, 0.13, 0.075],
+        i % 2 === 0 ? willowSage : willowDeep,
+        willowDeep,
+        820 + i,
+        6,
+      ),
     );
+    // Cascading drooping weeping-willow frond curtains hanging from the arch toward the ground!
+    for (const s of [-0.055, 0, 0.055]) {
+      const top: Vec3 = [archMid[0] + px * s, archMid[1] + py * s, peakZ + 0.01];
+      const mid: Vec3 = [
+        ax * reach * 0.88 + px * s * 1.15,
+        ay * reach * 0.88 + py * s * 1.15,
+        peakZ * 0.58,
+      ];
+      const bot: Vec3 = [outerTip[0] + px * s * 0.9, outerTip[1] + py * s * 0.9, outerTip[2]];
+      const w = 0.036;
+      mesh.push(
+        ...quad(
+          [
+            [top[0] - px * w, top[1] - py * w, top[2]],
+            [top[0] + px * w, top[1] + py * w, top[2]],
+            [mid[0] + px * w * 0.9, mid[1] + py * w * 0.9, mid[2]],
+            [mid[0] - px * w * 0.9, mid[1] - py * w * 0.9, mid[2]],
+          ],
+          s === 0 ? willowSage : willowDeep,
+        ),
+        ...polygon(
+          [
+            [mid[0] - px * w * 0.85, mid[1] - py * w * 0.85, mid[2]],
+            [mid[0] + px * w * 0.85, mid[1] + py * w * 0.85, mid[2]],
+            bot,
+          ],
+          willowDeep,
+        ),
+      );
+    }
   }
   return mesh;
 }

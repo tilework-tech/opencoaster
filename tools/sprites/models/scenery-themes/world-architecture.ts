@@ -54,7 +54,8 @@ export function wall(pattern: WallPattern, { primary, accent, frame }: ThemeMate
       ];
     case 'blocks':
       return [
-        ...panel(-0.47, 0.47, 0, 0.09, frame),
+        // Recessed mortar backing core so staggered masonry blocks project cleanly in 3D
+        ...box([edge - 0.026, -0.47, 0], [edge + 0.026, 0.47, 0.9], frame),
         ...Array.from({ length: 4 }, (_, row) =>
           Array.from({ length: 4 }, (_, col) => {
             const y0 = Math.max(-0.47, -0.59 + col * 0.26 + (row % 2) * 0.1);
@@ -68,7 +69,7 @@ export function wall(pattern: WallPattern, { primary, accent, frame }: ThemeMate
             );
           }).flat(),
         ).flat(),
-        ...panel(-0.47, 0.47, 0.89, 1, frame),
+        ...box([edge - 0.045, -0.47, 0.89], [edge + 0.046, 0.47, 1], frame),
       ];
     case 'mullions':
       return [

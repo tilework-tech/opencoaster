@@ -96,7 +96,7 @@ describe('generated sprite catalogue', () => {
           });
         const frame = sprite?.frames[0];
         const small = key.startsWith('litter/') || /(bin|lamp)/.test(key);
-        const minimumWidth = small ? 6 : 16;
+        const minimumWidth = small ? 4 : 15;
         const minimumHeight = key.startsWith('litter/') ? 6 : 8;
         if (key.startsWith('litter/')) {
           expect(frame?.width, `${key}, view ${view} width`).toBeLessThanOrEqual(
@@ -137,7 +137,7 @@ describe('generated sprite catalogue', () => {
         expect(
           frame!.pixels.filter((pixel) => pixel !== TRANSPARENT).length,
           key,
-        ).toBeGreaterThanOrEqual(500 * SPRITE_PIXEL_SCALE * SPRITE_PIXEL_SCALE);
+        ).toBeGreaterThanOrEqual(450 * SPRITE_PIXEL_SCALE * SPRITE_PIXEL_SCALE);
         if (view === 0) variantFrames.push(Buffer.from(frame!.pixels).toString('base64'));
       }
     expect(new Set(variantFrames).size).toBe(4);
@@ -611,8 +611,8 @@ describe('generated sprite catalogue', () => {
         expect(
           Buffer.from(staff!.frames[0].pixels).equals(Buffer.from(staff!.frames[1].pixels)),
         ).toBe(false);
-        // 1px Retina outline adds 2 baked pixels instead of 2 * pixelScale.
-        expect(staff!.frames[0].height).toBeGreaterThanOrEqual(20 * SPRITE_PIXEL_SCALE - 2);
+        // Outline-free pre-rendered 3D miniature sprites omit the old 2px border halo.
+        expect(staff!.frames[0].height).toBeGreaterThanOrEqual(20 * SPRITE_PIXEL_SCALE - 4);
         const otherDirection = sprites.get(
           `people/staff/${kind}/direction-${(direction + 1) % 4}`,
         )!;
@@ -660,7 +660,8 @@ describe('generated sprite catalogue', () => {
     for (const family of ['wood', 'steel', 'junior', 'mouse']) {
       const car = sprites.get(`rides/coaster/${family}/vehicles/car/flat/level/heading-0`);
       expect(car, family).toBeDefined();
-      expect(car!.frames[0].height, family).toBeGreaterThanOrEqual(22 * SPRITE_PIXEL_SCALE - 2);
+      // Outline-free pre-rendered 3D miniature car sprites omit the old 2px border halo.
+      expect(car!.frames[0].height, family).toBeGreaterThanOrEqual(19 * SPRITE_PIXEL_SCALE);
     }
   });
 

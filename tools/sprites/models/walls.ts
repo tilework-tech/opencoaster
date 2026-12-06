@@ -62,6 +62,21 @@ function lerp(a: Point, b: Point, t: number): Point {
 function foliage(seed: number): Material {
   return material(LEAF, {
     levelBias: -1,
+    rgbShader: ([x, y, z], normal, ndotl) => {
+      const cx = Math.floor(x * FOLIAGE_CELLS);
+      const cy = Math.floor(y * FOLIAGE_CELLS);
+      const cz = Math.floor(z * FOLIAGE_Z_CELLS);
+      const r = hash2(cx * 31 + cz, cy * 17 - cz, seed);
+      const clump = hash2(cx >> 1, (cy >> 1) + (cz >> 1) * 7, seed + 5);
+      const t = Math.max(
+        0,
+        Math.min(1, 0.28 + normal[2] * 0.22 + ndotl * 0.2 + (r - 0.5) * 0.38 + (clump - 0.5) * 0.3),
+      );
+      const cr = Math.round(22 + t * 82);
+      const cg = Math.round(52 + t * 94);
+      const cb = Math.round(24 + t * 32);
+      return [cr, cg, cb];
+    },
     shader: (p: Vec3, level: number) => {
       const cx = Math.floor(p[0] * FOLIAGE_CELLS);
       const cy = Math.floor(p[1] * FOLIAGE_CELLS);

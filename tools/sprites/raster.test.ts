@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE, ramp } from './palette';
+import { OUTLINE, PALETTE, ramp } from './palette';
 import { box, material, quad, rotateMesh } from './mesh';
 import { project, renderMesh, renderWorldMesh, SPRITE_PIXEL_SCALE, TRANSPARENT } from './raster';
 
@@ -187,7 +187,7 @@ describe('world sprite lighting', () => {
     );
   });
 
-  it('emits warm-sunlight / cool-shadow hue-shifted 24-bit rgba with top-left rim bevels and tinted outlines', () => {
+  it('emits warm-sunlight / cool-shadow hue-shifted 24-bit rgba with miniature edge shading and zero cartoon black outline', () => {
     const cube = box([-0.4, -0.4, 0], [0.4, 0.4, 1], material(ramp('stone')));
     const sprite = renderWorldMesh(cube);
     expect(sprite.rgba).toBeDefined();
@@ -210,9 +210,12 @@ describe('world sprite lighting', () => {
     expect(top[0] - top[2]).toBeGreaterThan(right[0] - right[2]);
     expect(top[0] + top[1] + top[2]).toBeGreaterThan(right[0] + right[1] + right[2]);
 
-    // Every opaque pixel has alpha 255 and every transparent pixel has alpha 0.
+    // Every opaque pixel has alpha 255, every transparent pixel has alpha 0, and ZERO cartoon OUTLINE halo exists.
+    let outlinePixels = 0;
     for (let i = 0; i < sprite.pixels.length; i++) {
       expect(sprite.rgba![i * 4 + 3]).toBe(sprite.pixels[i] === TRANSPARENT ? 0 : 255);
+      if (sprite.pixels[i] === OUTLINE) outlinePixels++;
     }
+    expect(outlinePixels).toBe(0);
   });
 });

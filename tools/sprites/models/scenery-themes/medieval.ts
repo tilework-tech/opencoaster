@@ -278,23 +278,22 @@ function standard(): Mesh {
 
 function battlement(): Mesh {
   return [
-    ...edge(-0.49, 0.49, 0, 0.78, mortar),
+    // Recessed mortar core so individual dressed granite blocks stand out with crisp 3D depth.
+    ...box([0.394, -0.49, 0], [0.456, 0.49, 0.78], mortar),
     ...Array.from({ length: 4 }, (_, row) =>
       Array.from({ length: 4 }, (_, col) => {
         const y = -0.49 + col * 0.25 + (row % 2) * 0.059;
-        return edge(
-          y,
-          Math.min(0.49, y + 0.227),
-          row * 0.177,
-          row * 0.177 + 0.158,
+        return box(
+          [0.378, y, row * 0.177],
+          [0.472, Math.min(0.49, y + 0.227), row * 0.177 + 0.158],
           (row + col) % 3 ? granite : trim,
         );
       }).flat(),
     ).flat(),
-    ...edge(-0.49, 0.49, 0.731, 0.821, trim),
+    ...box([0.372, -0.49, 0.731], [0.478, 0.49, 0.821], trim),
     ...[-0.49, -0.095, 0.296].flatMap((y) => [
       ...edge(y, y + 0.185, 0.811, 1.068, granite),
-      ...edge(y, y + 0.185, 1.067, 1.111, trim),
+      ...box([0.372, y, 1.067], [0.478, y + 0.185, 1.111], trim),
     ]),
   ];
 }
