@@ -1361,7 +1361,14 @@ export class Canvas2DRenderer implements Renderer {
             const facing = tileScenery[offset + 3]!;
             const base = tileScenery[offset + 2]!;
             if (isBaseAboveCutAway(base, cutHeight)) continue;
-            const z = sceneryDrawZ(definition, tileHeight, mask, base, cam.rotation);
+            const z = sceneryDrawZ(
+              definition,
+              tileHeight,
+              mask,
+              base,
+              cam.rotation,
+              map.waterLevel?.[i] ?? 0,
+            );
             const [depthX, depthY] = sceneryDepthTile(definition, x, y, facing, cam.rotation, map);
             const seeThrough = isScenerySeeThrough(definition, this.activeVisibility);
             const aviaryCanopy = definition.id === SceneryItem.AviaryMeshCanopy;

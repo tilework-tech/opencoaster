@@ -146,9 +146,10 @@ describe('Aquariums Phase 2 — Bleachers, Marine Show Podium & Splash Shows', (
     expect(podium?.passThrough).toBe(true);
     expect(podium?.directional).toBe(true);
     expect(podium?.native).toBe(true);
-    // Reserved Phase 1B IDs 10081-10084 remain uncollided
-    for (const reserved of [10081, 10082, 10083, 10084]) {
-      expect(SCENERY_BY_ID[reserved]).toBeUndefined();
+    // Phase 1B aquatic enrichment IDs 10081-10084 remain distinct from 10085-10086
+    for (const aquaticId of [10081, 10082, 10083, 10084]) {
+      expect(SCENERY_BY_ID[aquaticId]?.id).toBe(aquaticId);
+      expect(SCENERY_BY_ID[aquaticId]?.aquatic).toBeDefined();
     }
   });
 

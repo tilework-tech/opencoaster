@@ -57,6 +57,8 @@ export const enum SceneryResult {
   HeightLimit = 6,
   ResearchRequired = 7,
   TooSteep = 8,
+  /** Aquatic marine prop requires flooded tank water. */
+  NeedsWater = 9,
 }
 
 const ROTATION_MASK = 3;
@@ -121,6 +123,7 @@ export function sceneryFootprintCenter(
 
 /** Living scenery follows the ground. Zoo barriers and maze walls have their own placement rules. */
 export function sceneryFollowsTerrain(definition: SceneryDefinition): boolean {
+  if (definition.aquatic === 'floor') return true;
   if (definition.tree || definition.habitat === 'foliage' || definition.habitat === 'rock')
     return true;
   switch (definition.category) {
@@ -192,6 +195,7 @@ export function planSceneryPlacement(
   const tiles: number[] = [];
   let ground = 0;
   let low = Infinity;
+  let waterSurface = 0;
   for (const [dx, dy] of sceneryFootprint(definition, rotation)) {
     const tileX = x + dx;
     const tileY = y + dy;
@@ -200,8 +204,13 @@ export function planSceneryPlacement(
     if (!allowUnowned && !map.canBuild(tile)) return SceneryResult.NotOwned;
     tiles.push(tile);
     const height = map.heights[tile];
-    if (map.waterLevel[tile] > height || map.surface[tile] === Surface.Water)
+    const isWet = map.waterLevel[tile] > height || map.surface[tile] === Surface.Water;
+    if (definition.aquatic) {
+      if (map.waterLevel[tile] <= height) return SceneryResult.NeedsWater;
+      waterSurface = Math.max(waterSurface, map.waterLevel[tile]);
+    } else if (isWet) {
       return SceneryResult.Underwater;
+    }
     low = Math.min(low, height);
     ground = Math.max(
       ground,
@@ -211,12 +220,18 @@ export function planSceneryPlacement(
 
   if (tiles.length > 1 && ground - low > MAX_SCENERY_FOUNDATION_LEVELS)
     return SceneryResult.TooSteep;
-  const defaultElevated =
-    z === undefined && definition.id === SceneryItem.AviaryMeshCanopy
+  const defaultBase =
+    definition.id === SceneryItem.AviaryMeshCanopy
       ? Math.min(MAX_ELEMENT_BASE, ground + 3)
-      : ground;
-  const base = z ?? defaultElevated;
-  const foundation = !definition.edgeWall && !sceneryFollowsTerrain(definition) && base === ground;
+      : definition.aquatic === 'surface' && waterSurface > ground
+        ? waterSurface
+        : ground;
+  const base = z ?? defaultBase;
+  const foundation =
+    !definition.edgeWall &&
+    !definition.aquatic &&
+    !sceneryFollowsTerrain(definition) &&
+    base === ground;
   const clear = base + Math.max(1, definition.height);
   if (base < ground || base > MAX_ELEMENT_BASE) return SceneryResult.Invalid;
   if (map.elementCount + tiles.length > map.elementCapacity) return SceneryResult.Blocked;

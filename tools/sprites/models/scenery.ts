@@ -1,4 +1,5 @@
 import type { Mesh } from '../mesh';
+import { AQUARIUM_ENRICHMENT_MODELS } from './scenery-themes/aquarium-enrichment';
 import { ARCTIC_BIOME_MODELS } from './scenery-themes/biome-arctic';
 import { BASE_MODELS } from './scenery-themes/base';
 import { DESERT_BIOME_MODELS } from './scenery-themes/biome-desert';
@@ -22,4 +23,5 @@ export const SCENERY_MODELS: Readonly<Record<string, () => Mesh>> = {
   ...ARCTIC_BIOME_MODELS,
   ...DESERT_BIOME_MODELS,
   ...ZOO_VIEWING_MODELS,
+  ...AQUARIUM_ENRICHMENT_MODELS,
 };

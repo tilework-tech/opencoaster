@@ -115,9 +115,12 @@ export const enum SceneryItem {
   SandstonePyramid = 10069,
   CaravanTent = 10070,
 
-  // Aquarium filtration & marine exhibit facilities (10080–10089).
-  // 10081–10084 reserved for marine tank enrichment props (Phase 1B).
+  // Aquarium filtration, marine tank enrichment & show facilities (10080–10089).
   WaterFilter = 10080,
+  CoralReefCluster = 10081,
+  KelpForest = 10082,
+  SunkenShipwreck = 10083,
+  DolphinJumpRing = 10084,
   AquariumBleachers = 10085,
   MarineShowPodium = 10086,
 }
@@ -162,4 +165,6 @@ export interface SceneryDefinition {
   biome?: number;
   habitat?: HabitatRole;
   shelterCapacity?: number;
+  /** Marine tank prop placed inside water ('floor' sits on tank seabed; 'surface' floats at waterline). */
+  aquatic?: 'floor' | 'surface';
 }

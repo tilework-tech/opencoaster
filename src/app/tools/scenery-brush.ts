@@ -8,7 +8,7 @@ import type {
   SceneryBrushSize,
   SceneryBrushTile,
 } from '../../sim/map/scenery-brush';
-import { SceneryResult } from '../../sim/map/scenery';
+import { SCENERY_BY_ID, SceneryResult } from '../../sim/map/scenery';
 import { OWNED, RIGHTS_OWNED, Surface } from '../../sim/map/tile-map';
 import type { SimClient } from '../../worker/sim-client';
 import { flowerbedPreviewGhost } from './flowerbed-preview';
@@ -51,6 +51,8 @@ function draftBrush(brush: SceneryBrush, map: MapData): SceneryBrushPreview[] {
     if ((ownership & (OWNED | RIGHTS_OWNED)) === 0) result = SceneryResult.NotOwned;
     else if ('flowers' in brush) {
       if (map.surface[tile] !== Surface.Grass) result = SceneryResult.Blocked;
+    } else if (SCENERY_BY_ID[brush.item]?.aquatic) {
+      if ((map.waterLevel?.[tile] ?? 0) <= map.heights[tile]) result = SceneryResult.NeedsWater;
     } else if ((map.waterLevel?.[tile] ?? 0) > map.heights[tile]) result = SceneryResult.Underwater;
     return { x, y, result };
   });

@@ -490,7 +490,10 @@ export class GroundShadows {
       21: [0.36, 0.42, 0.28], // orca
       22: [0.33, 0.34, 0.26], // great-white-shark
       23: [0.4, 0.22, 0.24], // manta-ray
-      // 24–27 reserved for Aquariums Phase 1B.
+      24: [0.27, 0.2, 0.24], // green-sea-turtle
+      25: [0.3, 0.24, 0.26], // giant-pacific-octopus
+      26: [0.34, 0.36, 0.26], // beluga-whale
+      27: [0.26, 0.22, 0.22], // coral-reef-fish
       28: [0.18, 0.32, 0.27], // scarlet-macaw
       29: [0.17, 0.3, 0.27], // toco-toucan
       30: [0.2, 0.34, 0.29], // snowy-owl

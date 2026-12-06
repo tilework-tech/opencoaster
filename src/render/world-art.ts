@@ -546,7 +546,11 @@ export function sceneryDrawZ(
   slope: number,
   base: number,
   view: number,
+  waterLevel = 0,
 ): number {
+  if (definition.aquatic === 'surface' && waterLevel > ground) {
+    return waterLevel * Z_STEP - WATER_BANK.surfaceInset;
+  }
   if (base > ground + Number(slope !== 0)) return base * Z_STEP;
   if (!sceneryFollowsTerrain(definition)) return base * Z_STEP;
   if (definition.edgeWall) return ground * Z_STEP;

@@ -155,7 +155,7 @@ function observe(
     const def = SPECIES_BY_ID[sid];
     if (def?.marine) {
       visible.hasMarine = true;
-      if (sid === 20) visible.hasDolphin = true;
+      if (sid === 20 || sid === 26) visible.hasDolphin = true;
       if (sid === 21) visible.hasOrca = true;
     }
     if (def?.avian) {
@@ -241,10 +241,14 @@ function baseViewingScore(
   if (animals.count > 0) {
     const walkThroughBonus = isWalkThroughViewingTile(world, exhibit, tile) ? 280 : 0;
     const pavilionBonus = hasViewingGalleryShelter(world, tile) ? 180 : 0;
+    const marineEnrichmentBonus = animals.hasMarine
+      ? Math.min(world.exhibits.composition(exhibit)?.enrichment ?? 0, 4) * 45
+      : 0;
     entry.score =
       300 +
       walkThroughBonus +
       pavilionBonus +
+      marineEnrichmentBonus +
       Math.trunc((animals.popularity * 5 + animals.happiness * 2) / animals.count) +
       Math.min(animals.count, 8) * 90 +
       Math.min(animals.juveniles, 4) * 175;

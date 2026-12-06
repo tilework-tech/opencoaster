@@ -20,11 +20,25 @@ export const ANIMAL_PRESENTATIONS = [
   { id: 17, spriteKey: 'greater-flamingo', name: 'Greater flamingo', callVoice: 'honk' },
   { id: 18, spriteKey: 'western-gorilla', name: 'Western gorilla', callVoice: 'hoot' },
   { id: 19, spriteKey: 'nile-crocodile', name: 'Nile crocodile', callVoice: 'bellow' },
-  // IDs 20–23: Aquariums Phase 1A marine species (24–27 reserved for Phase 1B).
+  // IDs 20–27: Aquariums marine species (Phase 1A: 20–23, Phase 1B: 24–27).
   { id: 20, spriteKey: 'bottlenose-dolphin', name: 'Bottlenose dolphin', callVoice: 'whistle' },
   { id: 21, spriteKey: 'orca', name: 'Orca', callVoice: 'orca' },
   { id: 22, spriteKey: 'great-white-shark', name: 'Great white shark', callVoice: 'shark' },
   { id: 23, spriteKey: 'manta-ray', name: 'Manta ray', callVoice: 'manta' },
+  { id: 24, spriteKey: 'green-sea-turtle', name: 'Green sea turtle', callVoice: 'turtle' },
+  {
+    id: 25,
+    spriteKey: 'giant-pacific-octopus',
+    name: 'Giant Pacific octopus',
+    callVoice: 'octopus',
+  },
+  { id: 26, spriteKey: 'beluga-whale', name: 'Beluga whale', callVoice: 'beluga' },
+  {
+    id: 27,
+    spriteKey: 'coral-reef-fish',
+    name: 'Tropical coral reef fish school',
+    callVoice: 'reef-fish',
+  },
   // IDs 28–33: Walk-Through Aviary exotic birds.
   { id: 28, spriteKey: 'scarlet-macaw', name: 'Scarlet Macaw', callVoice: 'macaw-squawk' },
   { id: 29, spriteKey: 'toco-toucan', name: 'Toco Toucan', callVoice: 'toucan-croak' },

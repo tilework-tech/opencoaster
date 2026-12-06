@@ -1,5 +1,6 @@
 import { TILE_UNITS, Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
+import { isSceneryAnchor, SceneryItem } from '../map/scenery';
 import { animalTile, updateAnimalHeight } from './animal-placement';
 import { greedyChaseStep, HUNT_CAUGHT, hunt } from './animal-predation';
 import { AnimalPoseState } from './animal-presentation';
@@ -338,16 +339,51 @@ export class AnimalMovement {
 
     const tick = world.tick;
     const breachClock = (tick + id * 41) % MARINE_BREACH_CYCLE;
+    const isTurtle = species.id === 24;
+    const isOctopus = species.id === 25;
+    const isReefFish = species.id === 27;
     const sharkProwl = isShark && (tick + id * 53) % MARINE_STALK_CYCLE < MARINE_STALK_WINDOW;
+    const octopusJet = isOctopus && (tick + id * 59) % MARINE_STALK_CYCLE < 64;
+
+    // Outside of choreographed shows, Dolphins, Orcas, and Belugas love seeking out a floating Dolphin Jump Ring!
+    if (!activeShow && isAcrobaticStar && breachClock < MARINE_BREACH_WINDOW + 32) {
+      const ringStep = this.stepTowardJumpRing(tile, exhibit);
+      if (ringStep >= 0 && ringStep !== tile && cols.targetTile[slot] !== ringStep) {
+        for (let dir = 0; dir < 4; dir++) {
+          if (grid.step(tile, dir) === ringStep) {
+            cols.heading[slot] = dir;
+            cols.targetTile[slot] = ringStep;
+            next = ringStep;
+            break;
+          }
+        }
+      }
+    }
 
     const targetX = (next % map.width) * TILE_UNITS + TILE_UNITS / 2;
     const targetY = Math.floor(next / map.width) * TILE_UNITS + TILE_UNITS / 2;
-    const baseSpeed = isDolphin ? 64 : isShark ? 60 : isOrca ? 56 : isBeluga ? 54 : 44;
+    const baseSpeed = isDolphin
+      ? 64
+      : isShark
+        ? 60
+        : isOrca
+          ? 56
+          : isReefFish
+            ? 56
+            : isBeluga
+              ? 54
+              : isManta
+                ? 44
+                : isTurtle
+                  ? 36
+                  : 34;
     const speed = activeShow
       ? Math.round(baseSpeed * 1.32)
       : sharkProwl
         ? Math.round(baseSpeed * 1.45)
-        : baseSpeed;
+        : octopusJet
+          ? Math.round(baseSpeed * 1.42)
+          : baseSpeed;
     cols.x[slot] += Math.max(-speed, Math.min(speed, targetX - cols.x[slot]!));
     cols.y[slot] += Math.max(-speed, Math.min(speed, targetY - cols.y[slot]!));
     if (cols.x[slot] === targetX && cols.y[slot] === targetY) cols.targetTile[slot] = -1;
@@ -438,7 +474,13 @@ export class AnimalMovement {
     if (breaching) {
       const progress = breachClock / MARINE_BREACH_WINDOW;
       const arc = Math.sin(progress * Math.PI);
-      const peak = isOrca ? Z_STEP * 1.32 : isDolphin ? Z_STEP * 1.18 : Z_STEP * 0.92;
+      const peak = isOrca
+        ? Z_STEP * 1.32
+        : isDolphin
+          ? Z_STEP * 1.18
+          : isBeluga
+            ? Z_STEP * 1.15
+            : Z_STEP * 0.92;
       cols.z[slot] = Math.round(surfaceZ - 12 + arc * peak);
       cols.state[slot] = AnimalPoseState.Playing;
       cols.enrichment[slot] = Math.min(255, Math.max(cols.enrichment[slot]!, 235));
@@ -457,7 +499,7 @@ export class AnimalMovement {
           x: cols.x[slot]!,
           y: cols.y[slot]!,
           z: surfaceZ,
-          intensity: isOrca ? 1 : 0.78,
+          intensity: isOrca ? 1 : isBeluga ? 0.85 : 0.78,
         });
       }
       return;
@@ -476,24 +518,108 @@ export class AnimalMovement {
       return;
     }
 
+    if (isTurtle && breachClock < MARINE_BREACH_WINDOW + 8 && depth >= Z_STEP) {
+      // Green sea turtles glide smoothly up to the surface to take a calm breath before diving.
+      const progress = breachClock / (MARINE_BREACH_WINDOW + 8);
+      const riseFrac = 0.56 + 0.4 * Math.sin(progress * Math.PI);
+      cols.z[slot] = Math.max(
+        floorZ + 12,
+        Math.min(surfaceZ - 4, Math.round(floorZ + depth * riseFrac)),
+      );
+      cols.state[slot] = AnimalPoseState.Playing;
+      cols.enrichment[slot] = Math.min(255, Math.max(cols.enrichment[slot]!, 235));
+      return;
+    }
+
+    if (isOctopus && breachClock < MARINE_BREACH_WINDOW + 16 && depth >= Z_STEP) {
+      // Giant Pacific octopuses billow into mid-water with dramatic color-shift & tentacle flair.
+      const progress = breachClock / (MARINE_BREACH_WINDOW + 16);
+      const billowFrac = 0.34 + 0.34 * Math.sin(progress * Math.PI);
+      cols.z[slot] = Math.max(
+        floorZ + 12,
+        Math.min(surfaceZ - 14, Math.round(floorZ + depth * billowFrac)),
+      );
+      cols.state[slot] = AnimalPoseState.Playing;
+      cols.enrichment[slot] = Math.min(255, Math.max(cols.enrichment[slot]!, 238));
+      return;
+    }
+
+    if (isReefFish && breachClock < MARINE_BREACH_WINDOW + 12 && depth >= Z_STEP) {
+      // Tropical reef fish schools swirl upward in a shimmering synchronized bait-ball dance.
+      const progress = breachClock / (MARINE_BREACH_WINDOW + 12);
+      const swirlFrac = 0.42 + 0.3 * Math.sin(progress * Math.PI);
+      cols.z[slot] = Math.max(
+        floorZ + 12,
+        Math.min(surfaceZ - 12, Math.round(floorZ + depth * swirlFrac)),
+      );
+      cols.state[slot] = AnimalPoseState.Playing;
+      cols.enrichment[slot] = Math.min(255, Math.max(cols.enrichment[slot]!, 235));
+      return;
+    }
+
     // Smooth 3D vertical cruising depth wave across the tank water column.
-    const freq = isDolphin ? 0.044 : isShark ? 0.036 : isOrca ? 0.031 : 0.026;
+    const freq = isDolphin
+      ? 0.044
+      : isReefFish
+        ? 0.052
+        : isShark
+          ? 0.036
+          : isBeluga
+            ? 0.032
+            : isOrca
+              ? 0.031
+              : isTurtle
+                ? 0.022
+                : isOctopus
+                  ? 0.028
+                  : 0.026;
     const centerFrac = isDolphin
       ? 0.64
-      : isOrca
-        ? 0.56
-        : isShark
-          ? sharkProwl
-            ? 0.54
-            : 0.46
-          : 0.38;
-    const amp = isManta ? 0.2 : 0.17;
+      : isBeluga
+        ? 0.58
+        : isOrca
+          ? 0.56
+          : isShark
+            ? sharkProwl
+              ? 0.54
+              : 0.46
+            : isTurtle
+              ? 0.5
+              : isReefFish
+                ? 0.46
+                : isOctopus
+                  ? 0.3
+                  : 0.38;
+    const amp = isTurtle ? 0.22 : isManta || isReefFish ? 0.2 : 0.17;
     const bobFrac = centerFrac + amp * Math.sin(tick * freq + id * 1.73);
     cols.z[slot] = Math.max(
       floorZ + 12,
       Math.min(surfaceZ - 14, Math.round(floorZ + depth * bobFrac)),
     );
-    cols.state[slot] = sharkProwl ? AnimalPoseState.Stalking : AnimalPoseState.Walking;
+    cols.state[slot] =
+      sharkProwl || octopusJet ? AnimalPoseState.Stalking : AnimalPoseState.Walking;
+  }
+
+  /** Finds a first step toward any floating Dolphin Jump Ring inside the tank, or -1 if none. */
+  private stepTowardJumpRing(tile: number, exhibit: number): number {
+    const tiles = this.world.exhibits.tiles?.(exhibit);
+    if (!tiles || tiles.length === 0) return -1;
+    const { map } = this.world;
+    let ringTile = -1;
+    for (const candidate of tiles) {
+      for (let e = map.firstElement(candidate); e >= 0; e = map.nextElement(e)) {
+        if (
+          isSceneryAnchor(map.elType[e]!, map.elFlags[e]!) &&
+          map.elData[e] === SceneryItem.DolphinJumpRing
+        ) {
+          ringTile = candidate;
+          break;
+        }
+      }
+      if (ringTile >= 0) break;
+    }
+    if (ringTile < 0 || ringTile === tile) return ringTile;
+    return this.grid.nextStep(tile, ringTile);
   }
 
   /** Forward-biased fluid cruising choice so marine animals glide gracefully around tanks. */

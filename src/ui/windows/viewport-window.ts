@@ -200,7 +200,10 @@ const ANIMAL_VIEWPORT_FRAMING: Readonly<
   21: [0.72, 1.12], // orca
   22: [0.56, 1.18], // great-white-shark
   23: [0.42, 1.15], // manta-ray
-  // 24–27 reserved for Aquariums Phase 1B.
+  24: [0.38, 1.32], // green-sea-turtle
+  25: [0.46, 1.24], // giant-pacific-octopus
+  26: [0.6, 1.16], // beluga-whale
+  27: [0.44, 1.32], // coral-reef-fish
   28: [0.66, 1.32], // scarlet-macaw
   29: [0.64, 1.36], // toco-toucan
   30: [0.68, 1.34], // snowy-owl

@@ -1521,10 +1521,17 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
               : 'Unavailable';
       const activity = animalState(snapshot.animals.data[slot * SNAPSHOT_STRIDE + 3]);
       const activityMap = species?.marine ? MARINE_ACTIVITIES : ANIMAL_ACTIVITIES;
+      let activityLabel: string =
+        activityMap[activity as keyof typeof ANIMAL_ACTIVITIES] ?? 'Unknown';
+      if (species?.marine && activity === AnimalPoseState.Playing) {
+        if (species.id === 24) activityLabel = 'Surfacing';
+        else if (species.id === 25) activityLabel = 'Playing';
+        else if (species.id === 27) activityLabel = 'Schooling';
+      }
       renderRequirements(info, [
         {
           label: 'Activity',
-          target: activityMap[activity as keyof typeof ANIMAL_ACTIVITIES] ?? 'Unknown',
+          target: activityLabel,
         },
         { label: 'Age', target: `${age} days` },
         { label: 'Breeding', target: breeding },
