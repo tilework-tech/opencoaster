@@ -1546,6 +1546,7 @@ export class WebGL2Renderer implements Renderer {
             shift,
           );
         },
+        atmosphere.light,
       );
     if (snapshot && !idMode && !this.habitatHeatmap)
       this.groundShadows.draw(

@@ -562,6 +562,7 @@ export class Canvas2DRenderer implements Renderer {
             flat ? 0 : h / Z_PIXELS,
             alpha,
           ),
+        atmosphere.light,
       );
     surface?.finish(
       snapshot && !this.recordIds && !this.habitatHeatmap

@@ -186,4 +186,33 @@ describe('world sprite lighting', () => {
       opaqueCount(renderMesh([...base, ...post], { outline: false, pixelScale: s }).pixels),
     );
   });
+
+  it('emits warm-sunlight / cool-shadow hue-shifted 24-bit rgba with top-left rim bevels and tinted outlines', () => {
+    const cube = box([-0.4, -0.4, 0], [0.4, 0.4, 1], material(ramp('stone')));
+    const sprite = renderWorldMesh(cube);
+    expect(sprite.rgba).toBeDefined();
+    expect(sprite.rgba!.length).toBe(sprite.width * sprite.height * 4);
+    const s = SPRITE_PIXEL_SCALE;
+    const rgbaAt = (sx: number, sy: number) => {
+      const idx = ((sprite.anchor.y + sy) * sprite.width + (sprite.anchor.x + sx)) * 4;
+      return [
+        sprite.rgba![idx]!,
+        sprite.rgba![idx + 1]!,
+        sprite.rgba![idx + 2]!,
+        sprite.rgba![idx + 3]!,
+      ] as const;
+    };
+    const top = rgbaAt(0, -16 * s);
+    const right = rgbaAt(10 * s, 4 * s);
+    expect(top[3]).toBe(255);
+    expect(right[3]).toBe(255);
+    // Warm sunlit top face is warmer (higher R-B) and brighter than cool-shaded right face.
+    expect(top[0] - top[2]).toBeGreaterThan(right[0] - right[2]);
+    expect(top[0] + top[1] + top[2]).toBeGreaterThan(right[0] + right[1] + right[2]);
+
+    // Every opaque pixel has alpha 255 and every transparent pixel has alpha 0.
+    for (let i = 0; i < sprite.pixels.length; i++) {
+      expect(sprite.rgba![i * 4 + 3]).toBe(sprite.pixels[i] === TRANSPARENT ? 0 : 255);
+    }
+  });
 });

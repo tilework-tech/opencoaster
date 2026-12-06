@@ -4,28 +4,28 @@ export type Rgb = readonly [number, number, number];
 export const RAMP_LEVELS = 5;
 
 const RAMPS: Record<string, readonly string[]> = {
-  outline: ['#2a1c18'],
-  asphalt: ['#41464f', '#525863', '#676e7a', '#7f8794', '#9aa2af'],
-  paving: ['#867054', '#a18968', '#bda37e', '#d6be98', '#ecd7b4'],
-  dirt: ['#583c24', '#704d2f', '#89603b', '#a37649', '#bc8e5b'],
-  brick: ['#753526', '#944432', '#b35740', '#cf6e52', '#e78c6d'],
-  stone: ['#747068', '#8f8a80', '#aba69a', '#c8c3b6', '#e6e1d3'],
-  steel: ['#3a4048', '#505862', '#68727e', '#8591a0', '#a6b3c2'],
-  white: ['#8a8a96', '#acacb6', '#cbcbd2', '#e4e2e0', '#f8f4ec'],
-  red: ['#5e1a1c', '#7f2326', '#a32d2f', '#c93d38', '#e5594a'],
-  orange: ['#6a3010', '#8c4414', '#b3591a', '#d97a26', '#f2a040'],
-  yellow: ['#7a5c12', '#a07c18', '#c8a020', '#e8c53a', '#fbe36a'],
-  green: ['#1d4a28', '#2a6335', '#3a7d42', '#53a053', '#7cc26c'],
-  blue: ['#1c2f5e', '#284382', '#3659a8', '#4c76c9', '#6f9be6'],
-  purple: ['#3d2257', '#55337a', '#70499c', '#8f66bd', '#b08ad8'],
-  pink: ['#6e2a48', '#8f3a5c', '#b44f74', '#d46f90', '#ee94b0'],
-  wood: ['#56321c', '#734426', '#925a34', '#b27345', '#cf915d'],
-  timber: ['#7b5a38', '#96704a', '#b08a5e', '#c9a574', '#e0c28f'],
-  glass: ['#1b2230', '#26344a', '#33496a', '#4a6a94', '#7ea2c8'],
+  outline: ['#1e1a26'],
+  asphalt: ['#333b4d', '#465066', '#5e687c', '#7c8494', '#a0a5ad'],
+  paving: ['#6e5c56', '#8d7868', '#b29b7c', '#d5be94', '#f3e1b8'],
+  dirt: ['#48322c', '#654534', '#855c3e', '#a7784b', '#c9985f'],
+  brick: ['#5d262f', '#823736', '#ad4f40', '#d26d50', '#f0946a'],
+  stone: ['#5c6272', '#7a808d', '#a0a2a4', '#c8c4b7', '#eee7d2'],
+  steel: ['#2d364b', '#445169', '#617088', '#8695ab', '#b8c3ce'],
+  white: ['#78819c', '#9da4ba', '#c5c9d6', '#e7e5df', '#fff9eb'],
+  red: ['#4d1424', '#761d2c', '#a52a30', '#d23f36', '#f46449'],
+  orange: ['#5b2619', '#863b1a', '#b7561c', '#e27c24', '#fcaa3f'],
+  yellow: ['#6a4c16', '#987018', '#c89c1e', '#efc834', '#ffed74'],
+  green: ['#143e2e', '#1f5b38', '#327e42', '#52a74f', '#85d165'],
+  blue: ['#162456', '#223b80', '#3359b0', '#4c7dd6', '#78aaf4'],
+  purple: ['#2e194e', '#4a2c77', '#6c46a0', '#9267c6', '#bc93e8'],
+  pink: ['#592045', '#83315d', '#b14977', '#db6d92', '#f89cb6'],
+  wood: ['#462720', '#683c27', '#8e5633', '#b57544', '#db9c5f'],
+  timber: ['#644b39', '#87674a', '#ad865d', '#d0a873', '#eed297'],
+  glass: ['#151f34', '#213454', '#314d78', '#4d76a8', '#8ebce2'],
   foam: ['#86d4e8', '#b0e8f5', '#d6f5fc', '#effcff', '#ffffff'],
-  skin: ['#8a5a3c', '#b07650', '#d49a72', '#efbf9a', '#ffdcc0'],
-  gloom: ['#0c0908', '#14100e', '#1d1713', '#2a1f19'],
-  grass: ['#266927', '#358533', '#48a33e', '#62c24b', '#86dc64'],
+  skin: ['#7b4c3c', '#a76d4f', '#d2956f', '#f1be94', '#ffe2bf'],
+  gloom: ['#0b0a13', '#141220', '#1e1b2d', '#2c273b'],
+  grass: ['#1c5830', '#2c7c38', '#45a240', '#69c74a', '#99e764'],
   'animal-gold': ['#694024', '#976237', '#c59152', '#e3b56f', '#f6d692'],
   'animal-chestnut': ['#382421', '#59392d', '#805137', '#a96f47', '#cf955c'],
   'animal-slate': ['#242633', '#3c4252', '#596374', '#7f8999', '#a7b0ba'],
@@ -79,11 +79,14 @@ for (const indices of rampIndices.values()) {
   for (let i = 1; i < indices.length; i++) {
     const dark = PALETTE[indices[i - 1]];
     const light = PALETTE[indices[i]];
-    const warmth = i / (indices.length - 1);
+    const t = i / (indices.length - 1);
+    // Hue-shifted bridge: cool slate-violet in deep shadows, warm golden sunlight toward highlights.
+    const cool = Math.max(0, 0.55 - t) * 2;
+    const warm = Math.max(0, t - 0.35) / 0.65;
     const between = registerRgb([
-      Math.min(255, Math.round((dark[0] + light[0]) / 2 + 5 * warmth)),
-      Math.min(255, Math.round((dark[1] + light[1]) / 2 + 2 * warmth)),
-      Math.max(0, Math.round((dark[2] + light[2]) / 2 - 4 * warmth)),
+      Math.max(0, Math.min(255, Math.round((dark[0] + light[0]) / 2 + 6 * warm - 3 * cool))),
+      Math.max(0, Math.min(255, Math.round((dark[1] + light[1]) / 2 + 3 * warm - 1 * cool))),
+      Math.max(0, Math.min(255, Math.round((dark[2] + light[2]) / 2 - 5 * warm + 5 * cool))),
     ]);
     shadeBelow[between] = steps.at(-1)!;
     shadeBelow[indices[i]] = between;
