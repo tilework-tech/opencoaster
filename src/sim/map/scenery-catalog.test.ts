@@ -287,6 +287,10 @@ describe('grand monumental scenery pack (IDs 2600–2610)', () => {
       expect(def!.blurb).toContain(`${footprint[0]}×${footprint[1]}`);
     }
     expect(SCENERY_BY_ID[2600]!.tree).toBe(true);
+    const passThroughIds = new Set([2602, 2603, 2610]);
+    for (const [id] of expected) {
+      expect(SCENERY_BY_ID[id]!.passThrough).toBe(passThroughIds.has(id) ? true : undefined);
+    }
   });
 
   it.each(expected)(
