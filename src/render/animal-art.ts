@@ -19,7 +19,11 @@ export type AnimalPose = keyof typeof ANIMAL_POSES;
 export type AnimalSpriteVariant = 'adult' | 'juvenile' | 'female';
 
 /** Species that bake a dedicated sculpted adult female sprite sheet alongside adult (male) and juvenile. */
-export const SPECIES_WITH_FEMALE_ART: ReadonlySet<AnimalSpriteKey> = new Set(['lion', 'moose']);
+export const SPECIES_WITH_FEMALE_ART: ReadonlySet<AnimalSpriteKey> = new Set([
+  'lion',
+  'moose',
+  'ostrich',
+]);
 
 export function animalSpecies(packed: number): (typeof ANIMAL_PRESENTATIONS)[number] | undefined {
   return ANIMAL_PRESENTATIONS[packed >>> 16];

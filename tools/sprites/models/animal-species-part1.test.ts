@@ -54,6 +54,7 @@ describe('sculpted animal models (Part 1: Lion, Zebra, Elephant, Giraffe, Bison,
 
   it('produces visually distinct male vs female silhouettes for Lion and Moose', () => {
     for (const species of SPECIES_WITH_FEMALE_ART) {
+      if (!UPGRADED_SPECIES.has(species)) continue;
       const key = species as UpgradedSpeciesKey;
       const male = rasterSculptedAnimal(buildUpgradedAnimal(key, 'idle', 0, 'adult'), 0, 1);
       const female = rasterSculptedAnimal(buildUpgradedAnimal(key, 'idle', 0, 'female'), 0, 1);

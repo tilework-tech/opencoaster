@@ -24,13 +24,19 @@ it('loops the play pose across multiple animal updates', () => {
 });
 
 it('selects dedicated female sprites for dimorphic species and preserves adult/juvenile keys', () => {
-  // Lion (species 0) and Moose (species 5) support dedicated female art when variant bits === 2.
+  // Lion (species 0), Moose (species 5), and Ostrich (species 10) support dedicated female art when variant bits === 2.
   const lionFemale = (0 << 16) | (AnimalPoseState.Idle << 8) | 2;
   const mooseFemale = (5 << 16) | (AnimalPoseState.Walking << 8) | 2;
+  const ostrichFemale = (10 << 16) | (AnimalPoseState.Walking << 8) | 2;
   const zebraFemale = (1 << 16) | (AnimalPoseState.Idle << 8) | 2;
+  const bearFemale = (6 << 16) | (AnimalPoseState.Stalking << 8) | 2;
   const lionCub = (0 << 16) | (AnimalPoseState.Stalking << 8) | 1;
+  const penguinChick = (11 << 16) | (AnimalPoseState.Playing << 8) | 1;
   expect(animalSprite(lionFemale, 0, 0, 0)).toBe('animals/lion/female/idle/direction-0#0');
   expect(animalSprite(mooseFemale, 0, 0, 0)).toBe('animals/moose/female/walk/direction-0#0');
+  expect(animalSprite(ostrichFemale, 0, 0, 0)).toBe('animals/ostrich/female/walk/direction-0#0');
   expect(animalSprite(zebraFemale, 0, 0, 0)).toBe('animals/zebra/adult/idle/direction-0#0');
+  expect(animalSprite(bearFemale, 0, 0, 0)).toBe('animals/brown-bear/adult/stalk/direction-0#0');
   expect(animalSprite(lionCub, 0, 0, 0)).toBe('animals/lion/juvenile/stalk/direction-0#0');
+  expect(animalSprite(penguinChick, 0, 0, 0)).toBe('animals/penguin/juvenile/play/direction-0#0');
 });
