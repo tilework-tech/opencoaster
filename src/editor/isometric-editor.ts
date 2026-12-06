@@ -14,6 +14,8 @@ import { button, downloadBytes, element, fileChooser } from '../ui/dom';
 import { formatMoney } from '../ui/format';
 import type { GameUI, ToolMode } from '../ui/game-ui';
 import { objectiveText } from '../ui/title-screen';
+import { historyArrowSvg } from '../ui/toolbar';
+import type { UndoState } from '../worker/protocol';
 import type { SimClient } from '../worker/sim-client';
 import type { CustomScenarioRecord, CustomScenarioStore } from './custom-scenarios-store';
 import { EditorIsoOverlay, type EditorStep2Tool, type OwnershipBrushMode } from './editor-overlay';
@@ -139,6 +141,7 @@ export class IsometricScenarioEditor {
   private readonly bar: HTMLElement;
   private readonly stepPills = new Map<EditorStep, HTMLButtonElement>();
   private readonly undoBtn: HTMLButtonElement;
+  private readonly redoBtn: HTMLButtonElement;
   private readonly backBtn: HTMLButtonElement;
   private readonly nextBtn: HTMLButtonElement;
   private readonly stepRow2: HTMLElement;
@@ -201,8 +204,25 @@ export class IsometricScenarioEditor {
       stepNav.append(pill);
     }
 
-    this.undoBtn = button('Undo (Ctrl+Z)', () => void this.triggerUndo(), 'iso-btn iso-btn-undo');
+    const historyGroup = element('div', 'iso-history-group');
+    historyGroup.setAttribute('role', 'group');
+    historyGroup.setAttribute('aria-label', 'Undo and Redo');
+
+    this.undoBtn = button('', () => void this.triggerUndo(), 'iso-btn iso-btn-undo');
+    this.undoBtn.append(historyArrowSvg('undo', 14), element('span', undefined, 'Undo (Ctrl+Z)'));
+    this.undoBtn.dataset.action = 'undo';
+    this.undoBtn.dataset.tool = 'undo';
     this.undoBtn.disabled = true;
+    this.undoBtn.title = 'Nothing to undo (Ctrl+Z)';
+
+    this.redoBtn = button('', () => void this.triggerRedo(), 'iso-btn iso-btn-redo');
+    this.redoBtn.append(historyArrowSvg('redo', 14), element('span', undefined, 'Redo'));
+    this.redoBtn.dataset.action = 'redo';
+    this.redoBtn.dataset.tool = 'redo';
+    this.redoBtn.disabled = true;
+    this.redoBtn.title = 'Nothing to redo (Ctrl+Shift+Z)';
+
+    historyGroup.append(this.undoBtn, this.redoBtn);
 
     const camGroup = element('div', 'iso-cam-group');
     camGroup.setAttribute('role', 'group');
@@ -232,7 +252,7 @@ export class IsometricScenarioEditor {
     );
     navBtns.append(this.backBtn, this.nextBtn);
 
-    row1.append(exitBtn, stepNav, this.undoBtn, camGroup, navBtns);
+    row1.append(exitBtn, stepNav, historyGroup, camGroup, navBtns);
 
     // Row 2: Active step tools & 1-line instruction
     this.stepRow2 = element('div', 'iso-editor-row2');
@@ -461,21 +481,38 @@ export class IsometricScenarioEditor {
     this.renderFloatingPanel();
   }
 
-  /** Syncs the top-bar Undo button state with worker-level undo availability (Step 1/3 edits). */
+  /** Syncs the top-bar Undo/Redo button states with worker-level undo availability (Step 1/3 edits). */
   syncWorkerUndo(canUndo: boolean): void {
     this.undoStack.setWorkerCanUndo(canUndo);
   }
 
+  syncWorkerUndoState(state: UndoState): void {
+    this.undoStack.setWorkerUndoState(state);
+  }
+
   private syncUndoButton(): void {
     this.undoBtn.disabled = !this.undoStack.canUndo;
-    const label = this.undoStack.topLabel;
-    this.undoBtn.title = label ? `Undo: ${label} (Ctrl+Z)` : 'Undo (Ctrl+Z)';
+    const undoLabel = this.undoStack.topLabel;
+    this.undoBtn.title = undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Nothing to undo (Ctrl+Z)';
+
+    this.redoBtn.disabled = !this.undoStack.canRedo;
+    const redoLabel = this.undoStack.topRedoLabel;
+    this.redoBtn.title = redoLabel
+      ? `Redo: ${redoLabel} (Ctrl+Shift+Z)`
+      : 'Nothing to redo (Ctrl+Shift+Z)';
   }
 
   private async triggerUndo(): Promise<void> {
     const undone = await this.undoStack.undo();
     if (undone) {
       this.showToast(`Undid: ${undone}`);
+    }
+  }
+
+  private async triggerRedo(): Promise<void> {
+    const redone = await this.undoStack.redo();
+    if (redone) {
+      this.showToast(`Redid: ${redone}`);
     }
   }
 
@@ -1150,13 +1187,21 @@ export class IsometricScenarioEditor {
       target instanceof HTMLTextAreaElement ||
       (target instanceof HTMLElement && target.isContentEditable);
 
-    // Ctrl+Z / Cmd+Z undoes editor actions (never collides with plain Z rotate!).
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === 'z') {
-      if (editable) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void this.triggerUndo();
-      return;
+    // Ctrl+Z / Cmd+Z undoes and Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y redoes editor actions (never collides with plain Z rotate!).
+    if (!editable && !event.altKey) {
+      const undoShortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && key === 'z';
+      const redoShortcut =
+        ((event.ctrlKey || event.metaKey) && event.shiftKey && key === 'z') ||
+        (event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'y');
+      if (undoShortcut || redoShortcut) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) {
+          if (redoShortcut) void this.triggerRedo();
+          else void this.triggerUndo();
+        }
+        return;
+      }
     }
 
     if (editable || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1216,10 +1261,9 @@ export class IsometricScenarioEditor {
   private handleCanvasPointerDown(event: PointerEvent): void {
     if (!this.isActive) return;
 
-    // Step 1 / Step 3: worker-level UndoManager records terrain/water/build edits automatically.
+    // Step 1 / Step 3: worker-level UndoManager records terrain/water/build edits automatically
+    // and pushes live UndoState updates via `syncWorkerUndoState`.
     if ((this.step === 1 || this.step === 3) && event.button === 0) {
-      if (this.deps.selectedTool() === 'select') return;
-      this.undoStack.setWorkerCanUndo(true);
       return;
     }
 

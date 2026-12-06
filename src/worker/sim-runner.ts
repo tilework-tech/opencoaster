@@ -110,6 +110,10 @@ export class SimRunner {
   private readonly undoManager = new UndoManager();
   private nextUndoGroupId = 0;
   private activeUndoGroup: { id: number; label?: string } | null = null;
+  private lastPublishedCanUndo = false;
+  private lastPublishedCanRedo = false;
+  private lastPublishedUndoLabel: string | null = null;
+  private lastPublishedRedoLabel: string | null = null;
 
   constructor(
     private readonly port: Port,
@@ -183,6 +187,7 @@ export class SimRunner {
         } else {
           this.sim?.setCommandHook(this.undoManager);
         }
+        this.postUndoState();
         if (this.sim && this.sched.paused && msg.enabled) {
           this.enqueuePaused(this.sim);
           this.flush(this.sim);
@@ -317,9 +322,47 @@ export class SimRunner {
     );
   }
 
+  private currentUndoState(): {
+    canUndo: boolean;
+    canRedo: boolean;
+    nextUndoLabel: string | null;
+    nextRedoLabel: string | null;
+  } {
+    const canUndo = !this.sharedPark && this.undoManager.canUndo;
+    const canRedo = !this.sharedPark && this.undoManager.canRedo;
+    return {
+      canUndo,
+      canRedo,
+      nextUndoLabel: canUndo ? this.undoManager.nextUndoLabel : null,
+      nextRedoLabel: canRedo ? this.undoManager.nextRedoLabel : null,
+    };
+  }
+
+  private postUndoState(force = false): void {
+    const state = this.currentUndoState();
+    if (
+      !force &&
+      state.canUndo === this.lastPublishedCanUndo &&
+      state.canRedo === this.lastPublishedCanRedo &&
+      state.nextUndoLabel === this.lastPublishedUndoLabel &&
+      state.nextRedoLabel === this.lastPublishedRedoLabel
+    ) {
+      return;
+    }
+    this.lastPublishedCanUndo = state.canUndo;
+    this.lastPublishedCanRedo = state.canRedo;
+    this.lastPublishedUndoLabel = state.nextUndoLabel;
+    this.lastPublishedRedoLabel = state.nextRedoLabel;
+    this.port.post({ type: 'undoState', ...state });
+  }
+
   private handleUndoRedo(direction: 'undo' | 'redo'): void {
     if (!this.sim) return;
     if (this.sharedPark) {
+      this.lastPublishedCanUndo = false;
+      this.lastPublishedCanRedo = false;
+      this.lastPublishedUndoLabel = null;
+      this.lastPublishedRedoLabel = null;
       this.port.post({
         type: 'undoResult',
         direction,
@@ -330,6 +373,8 @@ export class SimRunner {
             : 'Redo is not available in multiplayer.',
         canUndo: false,
         canRedo: false,
+        nextUndoLabel: null,
+        nextRedoLabel: null,
       });
       return;
     }
@@ -343,13 +388,17 @@ export class SimRunner {
       if (this.sim.world.map.revision !== this.mapRevision) this.postMap(this.sim);
       this.snapshotDue = true;
     }
+    const state = this.currentUndoState();
+    this.lastPublishedCanUndo = state.canUndo;
+    this.lastPublishedCanRedo = state.canRedo;
+    this.lastPublishedUndoLabel = state.nextUndoLabel;
+    this.lastPublishedRedoLabel = state.nextRedoLabel;
     this.port.post({
       type: 'undoResult',
       direction,
       ok: result.ok,
       message: result.message,
-      canUndo: this.undoManager.canUndo,
-      canRedo: this.undoManager.canRedo,
+      ...state,
     });
   }
 
@@ -362,6 +411,7 @@ export class SimRunner {
     if (!sim.applyPendingCommands()) return;
     if (sim.world.map.revision !== this.mapRevision) this.postMap(sim);
     this.snapshotDue = true;
+    this.postUndoState();
   }
 
   private previewPaths(id: number, placements: PathPlacement[]): void {
@@ -408,6 +458,7 @@ export class SimRunner {
     this.lastSnapshot = -Infinity;
     this.snapshotDue = this.sched.paused;
     if (this.sched.paused) sim.applyPendingCommands();
+    this.postUndoState();
     this.postMap(sim);
   }
 
@@ -478,6 +529,7 @@ export class SimRunner {
         executed++;
       }
       if (sim.world.map.revision !== this.mapRevision) this.postMap(sim);
+      this.postUndoState();
       const per = (this.clock() - t0) / Math.max(1, executed);
       this.emaMs = this.emaMs === 0 ? per : this.emaMs * 0.9 + per * 0.1;
       if (per > this.maxMs) this.maxMs = per;

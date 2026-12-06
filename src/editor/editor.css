@@ -175,6 +175,27 @@
   cursor: default;
 }
 
+.iso-history-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.iso-btn-undo,
+.iso-btn-redo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.iso-btn-undo .toolbar-svg-icon,
+.iso-btn-redo .toolbar-svg-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .iso-btn-ghost {
   background: transparent;
   border-color: rgba(255, 255, 255, 0.2);

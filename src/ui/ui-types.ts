@@ -124,6 +124,12 @@ export interface GameUIActions {
   canControlTime?(): boolean;
   /** False in shared/multiplayer sessions where cheats are disabled. */
   canUseCheats?(): boolean;
+  /** Undoes the last construction edit (same path as Ctrl+Z / Cmd+Z). */
+  undo?(): void;
+  /** Redoes the last undone construction edit (same path as Ctrl+Shift+Z / Ctrl+Y). */
+  redo?(): void;
+  /** False in shared/multiplayer sessions where Undo/Redo is unavailable. */
+  canUseUndoRedo?(): boolean;
   hireStaff(kind: number): void;
   setPatrolStaff(staffId: number | null): void;
   renameStaff(staffId: number, name: string): void;

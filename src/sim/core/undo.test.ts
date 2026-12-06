@@ -22,7 +22,7 @@ import { barrierResearchId, speciesResearchId } from '../research/zoo-research';
 import { FLOWER_BED } from '../staff/grounds';
 import { MazeWallStyle } from '../rides/maze-store';
 import { SimRunner } from '../../worker/sim-runner';
-import type { FromWorker, UndoResultMessage } from '../../worker/protocol';
+import type { FromWorker, UndoResultMessage, UndoStateMessage } from '../../worker/protocol';
 import { BUILTIN_DESIGNS } from '../../designs/builtin';
 import { planDesign } from '../../designs/planner';
 
@@ -632,6 +632,14 @@ describe('Global Undo / Redo engine', () => {
     const sceneryBefore = beforeUndoMaps.at(-1)?.sceneryCount ?? 0;
 
     // Single undo removes all 5 trees
+    const stateBeforeUndo = posted.findLast((m): m is UndoStateMessage => m.type === 'undoState');
+    expect(stateBeforeUndo).toMatchObject({
+      canUndo: true,
+      canRedo: false,
+      nextUndoLabel: 'Place scenery',
+      nextRedoLabel: null,
+    });
+
     runner.handle({ type: 'undo' });
     const undoReply = posted.findLast((m): m is UndoResultMessage => m.type === 'undoResult');
     expect(undoReply).toMatchObject({
@@ -640,6 +648,8 @@ describe('Global Undo / Redo engine', () => {
       message: 'Undid Place scenery',
       canUndo: false,
       canRedo: true,
+      nextUndoLabel: null,
+      nextRedoLabel: 'Place scenery',
     });
     const afterUndoMaps = posted.filter((m) => m.type === 'map');
     expect(afterUndoMaps.at(-1)!.sceneryCount).toBe(sceneryBefore - 5);
@@ -651,17 +661,32 @@ describe('Global Undo / Redo engine', () => {
       direction: 'redo',
       ok: true,
       message: 'Redid Place scenery',
+      canUndo: true,
+      canRedo: false,
+      nextUndoLabel: 'Place scenery',
+      nextRedoLabel: null,
     });
     expect(posted.filter((m) => m.type === 'map').at(-1)!.sceneryCount).toBe(sceneryBefore);
 
-    // Multiplayer disables undo cleanly without mutating world
+    // Multiplayer disables undo cleanly without mutating world and emits cleared undoState
     runner.handle({ type: 'setSharedPark', enabled: true });
+    const mpState = posted.findLast((m): m is UndoStateMessage => m.type === 'undoState');
+    expect(mpState).toMatchObject({
+      canUndo: false,
+      canRedo: false,
+      nextUndoLabel: null,
+      nextRedoLabel: null,
+    });
     runner.handle({ type: 'undo' });
     const mpReply = posted.findLast((m): m is UndoResultMessage => m.type === 'undoResult');
     expect(mpReply).toMatchObject({
       direction: 'undo',
       ok: false,
       message: 'Undo is not available in multiplayer.',
+      canUndo: false,
+      canRedo: false,
+      nextUndoLabel: null,
+      nextRedoLabel: null,
     });
     expect(posted.filter((m) => m.type === 'map').at(-1)!.sceneryCount).toBe(sceneryBefore);
   });

@@ -105,18 +105,28 @@ export interface Stats {
   droppedTicks: number;
 }
 
-export interface UndoResultMessage {
+export interface UndoState {
+  canUndo: boolean;
+  canRedo: boolean;
+  nextUndoLabel: string | null;
+  nextRedoLabel: string | null;
+}
+
+export interface UndoStateMessage extends UndoState {
+  type: 'undoState';
+}
+
+export interface UndoResultMessage extends UndoState {
   type: 'undoResult';
   direction: 'undo' | 'redo';
   ok: boolean;
   message: string;
-  canUndo: boolean;
-  canRedo: boolean;
 }
 
 export type FromWorker =
   | { type: 'ready' }
   | { type: 'commandResult'; requestId: number; feedback: CommandFeedback | null }
+  | UndoStateMessage
   | UndoResultMessage
   | MapMessage
   | { type: 'snapshot'; snapshot: Snapshot }

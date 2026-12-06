@@ -601,6 +601,9 @@ export async function bootstrap(): Promise<void> {
     parkName: () => saveLoad.current()?.scenarioName ?? null,
     canControlTime: () => !sim.isRemote,
     canUseCheats: () => !sim.sharedPark,
+    undo: () => sim.undo(),
+    redo: () => sim.redo(),
+    canUseUndoRedo: () => !sim.sharedPark,
     hireStaff(kind) {
       sim.command({ type: 'hireStaff', kind });
     },
@@ -757,8 +760,13 @@ export async function bootstrap(): Promise<void> {
   });
   const baseOnUndoResult = sim.onUndoResult;
   sim.onUndoResult = (result) => {
-    scenarioEditor.syncWorkerUndo(result.canUndo);
+    gameUi.syncUndoState(result);
+    scenarioEditor.syncWorkerUndoState(result);
     baseOnUndoResult?.(result);
+  };
+  sim.onUndoState = (state) => {
+    gameUi.syncUndoState(state);
+    scenarioEditor.syncWorkerUndoState(state);
   };
 
   const titleScreen = new TitleScreen(

@@ -1,5 +1,5 @@
 import { InspectionViewportRenderer, type InspectionViewport } from './live-viewport';
-import type { Stats } from '../worker/protocol';
+import type { Stats, UndoState } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
 import { FeedbackDomain } from '../sim/core/feedback';
 import { LandMaterial } from '../sim/map/styles';
@@ -26,7 +26,7 @@ import type { MessageCategory } from './messages';
 import { objectiveLines } from './objective';
 import { StatusBar } from './status-bar';
 import { BUILD_SPEED_CAP, effectiveGameSpeed } from './window-layout';
-import { Toolbar } from './toolbar';
+import { historyArrowSvg, Toolbar } from './toolbar';
 import { toolbarButtonSpec, toolbarTooltip } from './toolbar-spec';
 import type { ToolbarItem } from './toolbar';
 import { GAME_SPEEDS } from './settings';
@@ -175,6 +175,12 @@ export class GameUI {
   private readonly zeroClearanceBadge: HTMLButtonElement;
   private readonly undoToast: HTMLElement;
   private undoToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private undoState: UndoState = {
+    canUndo: false,
+    canRedo: false,
+    nextUndoLabel: null,
+    nextRedoLabel: null,
+  };
   private readonly viewFilterHud: HTMLElement;
   private readonly viewFilterText: HTMLElement;
   private readonly giantShotHud: HTMLElement;
@@ -341,6 +347,26 @@ export class GameUI {
     const left: ToolbarItem[] = [
       item('pause'),
       { id: 'speed', control: this.speedGroup },
+      {
+        id: 'undo',
+        tool: 'undo',
+        iconElement: historyArrowSvg('undo'),
+        label: 'Undo — Nothing to undo',
+        caption: 'Undo',
+        tooltip: 'Nothing to undo (Ctrl+Z)',
+        disabledReason: 'Nothing to undo (Ctrl+Z)',
+        onClick: () => actions.undo?.(),
+      },
+      {
+        id: 'redo',
+        tool: 'redo',
+        iconElement: historyArrowSvg('redo'),
+        label: 'Redo — Nothing to redo',
+        caption: 'Redo',
+        tooltip: 'Nothing to redo (Ctrl+Shift+Z)',
+        disabledReason: 'Nothing to redo (Ctrl+Shift+Z)',
+        onClick: () => actions.redo?.(),
+      },
       ...['options', 'zoom-out', 'zoom-in', 'rotate-clockwise', 'rotate-anticlockwise'].map(item),
       item('view'),
       item('map'),
@@ -391,6 +417,7 @@ export class GameUI {
     this.statusBar.setMessage(null);
     this.chooseTool('select');
     this.syncViewFilterIndicators();
+    this.refreshUndoButtons();
   }
 
   update(
@@ -527,6 +554,57 @@ export class GameUI {
     }, 2200);
   }
 
+  /** Syncs the HUD toolbar Undo & Redo buttons with live worker history stack state. */
+  syncUndoState(state: UndoState): void {
+    this.undoState = {
+      canUndo: state.canUndo,
+      canRedo: state.canRedo,
+      nextUndoLabel: state.nextUndoLabel,
+      nextRedoLabel: state.nextRedoLabel,
+    };
+    this.refreshUndoButtons();
+  }
+
+  private refreshUndoButtons(): void {
+    const allowed = this.actions.canUseUndoRedo?.() !== false;
+    const canUndo = allowed && this.undoState.canUndo;
+    const canRedo = allowed && this.undoState.canRedo;
+    const undoLabel = this.undoState.nextUndoLabel;
+    const redoLabel = this.undoState.nextRedoLabel;
+
+    const undoTooltip = !allowed
+      ? 'Undo is not available in multiplayer'
+      : canUndo
+        ? undoLabel
+          ? `Undo: ${undoLabel} (Ctrl+Z)`
+          : 'Undo (Ctrl+Z)'
+        : 'Nothing to undo (Ctrl+Z)';
+    const redoTooltip = !allowed
+      ? 'Redo is not available in multiplayer'
+      : canRedo
+        ? redoLabel
+          ? `Redo: ${redoLabel} (Ctrl+Shift+Z)`
+          : 'Redo (Ctrl+Shift+Z)'
+        : 'Nothing to redo (Ctrl+Shift+Z)';
+
+    this.toolbar.setActionState('undo', canUndo, {
+      tooltip: undoTooltip,
+      ariaLabel: canUndo
+        ? undoTooltip
+        : !allowed
+          ? 'Undo — Not available in multiplayer'
+          : 'Undo — Nothing to undo',
+    });
+    this.toolbar.setActionState('redo', canRedo, {
+      tooltip: redoTooltip,
+      ariaLabel: canRedo
+        ? redoTooltip
+        : !allowed
+          ? 'Redo — Not available in multiplayer'
+          : 'Redo — Nothing to redo',
+    });
+  }
+
   openGuestPanel(): void {
     if (this.selectedGuest) this.openWindow(`guest-${this.selectedGuest.id}`);
     else this.openWindow('guests');
@@ -542,6 +620,12 @@ export class GameUI {
     }
     this.undoToast.hidden = true;
     this.undoToast.classList.remove('is-fading');
+    this.syncUndoState({
+      canUndo: false,
+      canRedo: false,
+      nextUndoLabel: null,
+      nextRedoLabel: null,
+    });
     this.selectedGuest = null;
     this.latestSnapshot = null;
     this.zooSnapshot = null;
@@ -624,6 +708,7 @@ export class GameUI {
   /** Updates the toolbar Multiplayer button's live indicator dot and tooltip. */
   syncMultiplayer(state: 'idle' | 'live' | 'warn', tooltip = 'Multiplayer'): void {
     this.toolbar.setBadge('multiplayer', state, tooltip);
+    this.refreshUndoButtons();
   }
 
   /** Runs a default keyboard shortcut; returns true when the key was handled. */
