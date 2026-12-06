@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../sim/core/simulation';
 import { OWNED, PathFlag } from '../sim/map/tile-map';
+import { PathRailing, PathStyle } from '../sim/map/styles';
 import { RideType } from '../sim/rides/ride-types';
 import { BUILTIN_DESIGNS } from '../designs/builtin';
 import { circuit } from '../designs/builtin-circuit';
@@ -19,10 +20,14 @@ import { POV_NEAR_PLANE } from './coaster-pov';
 import {
   buildAllTracksMesh,
   buildDynamicCarsAndCockpitMesh,
+  buildPathsMesh,
   buildTerrainAndPathsMesh,
   buildWaterMesh,
   collectPovLights,
   LIT_VERTEX_STRIDE,
+  PATH_DECK_LIFT,
+  pathsLayoutFingerprint,
+  PovMaterial,
   terrainHeightAt3D,
 } from './coaster-pov-mesh';
 
@@ -655,6 +660,235 @@ describe('coaster-pov-mesh', () => {
       const y = otherCars.vertices[o + 1]!;
       // Every car vertex sits strictly above the lifted asphalt deck (never sunk to raw level 4.0)
       expect(y).toBeGreaterThan(expectedDeckTop);
+    }
+  });
+
+  it('builds 3D flat paths, seamless plazas, raised curbs, queues with all railing styles, and elevated bridges with supports', () => {
+    const LEVEL = 4;
+    const sim = new Simulation({ seed: 53, width: 32, height: 32 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    sim.world.map.fillFlat(LEVEL);
+    sim.world.map.waterLevel.fill(0);
+    sim.world.map.ownership.fill(OWNED);
+    sim.world.economy.cash = 10_000_000;
+
+    // 2x2 seamless plaza
+    for (let y = 6; y <= 7; y++) {
+      for (let x = 6; x <= 7; x++) {
+        run({ type: 'placePath', x, y, z: LEVEL, style: PathStyle.CrazyPaving });
+      }
+    }
+    const plazaMap = extractMapData(sim.world.map);
+    const fp1 = pathsLayoutFingerprint(plazaMap);
+    const plazaMesh = buildPathsMesh(plazaMap);
+    expect(plazaMesh.vertexCount).toBeGreaterThan(100);
+
+    const expectedDeckY = LEVEL * 0.25 + PATH_DECK_LIFT;
+    let deckVerts = 0;
+    let curbVerts = 0;
+    let interiorCurbVerts = 0;
+    for (let i = 0; i < plazaMesh.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const x = plazaMesh.vertices[o]!;
+      const y = plazaMesh.vertices[o + 1]!;
+      const z = plazaMesh.vertices[o + 2]!;
+      const mat = plazaMesh.vertices[o + 9]!;
+      expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)).toBe(true);
+      if (mat === PovMaterial.Path) {
+        expect(y).toBeCloseTo(expectedDeckY, 4);
+        deckVerts++;
+      } else if (y > expectedDeckY + 0.02) {
+        curbVerts++;
+        // Interior center of the 2x2 plaza (around x=7, z=7) must have ZERO inner curb obstructions!
+        if (Math.abs(x - 7) < 0.25 && Math.abs(z - 7) < 0.25) {
+          interiorCurbVerts++;
+        }
+      }
+    }
+    expect(deckVerts).toBe(4 * 6);
+    expect(curbVerts).toBeGreaterThan(0);
+    expect(interiorCurbVerts).toBe(0);
+
+    // Queue lines testing every railing style (Default, Timber, Iron, Stone, Copper, Glass, Rope)
+    const railings = [
+      PathRailing.Default,
+      PathRailing.Timber,
+      PathRailing.Iron,
+      PathRailing.Stone,
+      PathRailing.Copper,
+      PathRailing.Glass,
+      PathRailing.Rope,
+    ];
+    for (let k = 0; k < railings.length; k++) {
+      run({
+        type: 'placePath',
+        x: 6 + k * 2,
+        y: 12,
+        z: LEVEL,
+        queue: true,
+        style: PathStyle.QueueBlue,
+        railing: railings[k],
+      });
+    }
+    const queueMap = extractMapData(sim.world.map);
+    const fp2 = pathsLayoutFingerprint(queueMap);
+    // Live cache freshness: fingerprint must change immediately when paths are added
+    expect(fp2).not.toBe(fp1);
+    expect(pathsLayoutFingerprint(queueMap)).toBe(fp2);
+
+    const queueMesh = buildPathsMesh(queueMap);
+    let highRailingVerts = 0;
+    for (let i = 0; i < queueMesh.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const y = queueMesh.vertices[o + 1]!;
+      const z = queueMesh.vertices[o + 2]!;
+      if (z >= 11.9 && z <= 13.1 && y > expectedDeckY + 0.14) {
+        highRailingVerts++;
+      }
+    }
+    expect(highRailingVerts).toBeGreaterThan(200);
+
+    // Elevated bridge at level 6 (2 full levels above flat level 4 ground)
+    const simBridge = new Simulation({ seed: 59, width: 24, height: 24 });
+    const runB = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      simBridge.enqueue(cmd);
+      simBridge.applyPendingCommands();
+    };
+    simBridge.world.map.fillFlat(LEVEL);
+    simBridge.world.map.waterLevel.fill(0);
+    simBridge.world.map.ownership.fill(OWNED);
+    simBridge.world.economy.cash = 10_000_000;
+    for (let x = 8; x <= 11; x++) {
+      runB({
+        type: 'placePath',
+        x,
+        y: 10,
+        z: LEVEL + 2,
+        style: PathStyle.Boardwalk,
+        railing: PathRailing.Timber,
+      });
+    }
+    const bridgeMap = extractMapData(simBridge.world.map);
+    const bridgeMesh = buildPathsMesh(bridgeMap);
+    const bridgeDeckY = (LEVEL + 2) * 0.25 + PATH_DECK_LIFT;
+    const groundY = LEVEL * 0.25;
+    let undersideVerts = 0;
+    let supportFootVerts = 0;
+    let bridgeRailVerts = 0;
+    for (let i = 0; i < bridgeMesh.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const y = bridgeMesh.vertices[o + 1]!;
+      const ny = bridgeMesh.vertices[o + 4]!;
+      if (ny < -0.9 && y < bridgeDeckY - 0.04 && y > groundY + 0.2) undersideVerts++;
+      if (y <= groundY + 0.01) supportFootVerts++;
+      if (y > bridgeDeckY + 0.14) bridgeRailVerts++;
+    }
+    expect(undersideVerts).toBeGreaterThan(0);
+    expect(supportFootVerts).toBeGreaterThan(0);
+    expect(bridgeRailVerts).toBeGreaterThan(0);
+  });
+
+  it('orients sloped stairs accurately across all 4 slopeDir directions above matching sloped terrain', () => {
+    const LEVEL = 4;
+    // Test each slopeDir (0=+x, 1=+z, 2=-x, 3=-z) resting directly on matching sloped terrain
+    const cases: ReadonlyArray<{
+      dir: number;
+      raisedVerts: ReadonlyArray<readonly [number, number]>;
+      axis: 'x' | 'z';
+      sign: 1 | -1;
+    }> = [
+      {
+        dir: 0,
+        raisedVerts: [
+          [11, 10],
+          [11, 11],
+        ],
+        axis: 'x',
+        sign: 1,
+      },
+      {
+        dir: 1,
+        raisedVerts: [
+          [10, 11],
+          [11, 11],
+        ],
+        axis: 'z',
+        sign: 1,
+      },
+      {
+        dir: 2,
+        raisedVerts: [
+          [10, 10],
+          [10, 11],
+        ],
+        axis: 'x',
+        sign: -1,
+      },
+      {
+        dir: 3,
+        raisedVerts: [
+          [10, 10],
+          [11, 10],
+        ],
+        axis: 'z',
+        sign: -1,
+      },
+    ];
+
+    for (const tc of cases) {
+      const sim = new Simulation({ seed: 61 + tc.dir, width: 24, height: 24 });
+      const { map: tileMap } = sim.world;
+      tileMap.fillFlat(LEVEL);
+      tileMap.waterLevel.fill(0);
+      tileMap.ownership.fill(OWNED);
+      sim.world.economy.cash = 10_000_000;
+      for (const [vx, vy] of tc.raisedVerts) {
+        tileMap.vertexHeights[tileMap.vertexIndex(vx, vy)] = LEVEL + 1;
+      }
+      for (let i = 0; i < tileMap.width * tileMap.height; i++) tileMap.refreshTile(i);
+
+      sim.enqueue({
+        type: 'placePath',
+        x: 10,
+        y: 10,
+        z: LEVEL,
+        slope: tc.dir,
+        style: PathStyle.CrazyPaving,
+        railing: PathRailing.Stone,
+      });
+      sim.applyPendingCommands();
+
+      const map = extractMapData(tileMap);
+      expect(map.pathCount, `slopeDir ${tc.dir} placed`).toBe(1);
+      const mesh = buildPathsMesh(map);
+      expect(mesh.vertexCount, `slopeDir ${tc.dir} mesh`).toBeGreaterThan(80);
+
+      let lowEndMaxY = -Infinity;
+      let highEndMaxY = -Infinity;
+      let treadCount = 0;
+      for (let i = 0; i < mesh.vertexCount; i++) {
+        const o = i * LIT_VERTEX_STRIDE;
+        const x = mesh.vertices[o]!;
+        const y = mesh.vertices[o + 1]!;
+        const z = mesh.vertices[o + 2]!;
+        const mat = mesh.vertices[o + 9]!;
+        // Every walking tread vertex must sit strictly above the sloped terrain (zero clipping!)
+        if (mat === PovMaterial.Path) {
+          const groundY = terrainHeightAt3D(map, x, z);
+          expect(y, `slopeDir ${tc.dir} tread clipped terrain`).toBeGreaterThan(groundY + 0.04);
+          treadCount++;
+          const localCoord = tc.axis === 'x' ? x - 10 : z - 10;
+          const progress = tc.sign > 0 ? localCoord : 1 - localCoord;
+          if (progress < 0.2) lowEndMaxY = Math.max(lowEndMaxY, y);
+          if (progress > 0.8) highEndMaxY = Math.max(highEndMaxY, y);
+        }
+      }
+      expect(treadCount).toBe(4 * 6); // 4 3D stair treads per tile
+      // Verify slope rises in the exact expected direction (never inverted!)
+      expect(highEndMaxY - lowEndMaxY, `slopeDir ${tc.dir} rise`).toBeGreaterThan(0.15);
     }
   });
 });

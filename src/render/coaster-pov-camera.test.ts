@@ -11,18 +11,25 @@ import {
   buildPovSplineFromVehicleTrack,
   clampHeadLook,
   composeHeadLook,
+  isSplashCapableRide,
+  isWaterChannelRide,
   MAX_LOOK_PITCH_RAD,
   MAX_LOOK_YAW_RAD,
   MIN_LOOK_PITCH_RAD,
   povTrackBankLift,
   povTrackDeckOffset,
+  PovWaterSplashDetector,
   projectPointOntoSpline,
   samplePovSpline,
 } from './coaster-pov-camera';
 import type { PovTrackStyle } from './coaster-pov-camera';
 
 /** Assembles a chain of catalog track pieces into RawTrackSamples for testing. */
-function chainPieces(pieceIds: readonly number[], closed = false) {
+function chainPieces(
+  pieceIds: readonly number[],
+  closed = false,
+  rideType: RideType = RideType.SteelLoopingCoaster,
+) {
   let x = 10;
   let y = 10;
   let z = 12;
@@ -110,7 +117,7 @@ function chainPieces(pieceIds: readonly number[], closed = false) {
 
   return buildPovSplineFromRawSamples({
     rideId: 0,
-    rideType: RideType.SteelLoopingCoaster,
+    rideType,
     rideName: 'Test Coaster',
     trackColourIndex: 0,
     vehicleColourIndex: 0,
@@ -406,5 +413,79 @@ describe('coaster-pov-camera', () => {
     const upperArc = projectPointOntoSpline(stackedSpline, { x: 2, y: 1.25, z: 0 });
     expect(lowerArc).toBeCloseTo(2, 2);
     expect(upperArc).toBeCloseTo(6.25, 2);
+  });
+
+  it('triggers water splashdowns on water rides & water coasters with cooldown, and never on dry coasters', () => {
+    const dropPieces = [
+      LEGACY_PIECE_IDS.Flat,
+      LEGACY_PIECE_IDS.WaterSplashDrop,
+      LEGACY_PIECE_IDS.Down25,
+      LEGACY_PIECE_IDS.Down25,
+      LEGACY_PIECE_IDS.Down25ToFlat,
+      LEGACY_PIECE_IDS.Flat,
+      LEGACY_PIECE_IDS.Flat,
+    ];
+    const dryDropPieces = [
+      LEGACY_PIECE_IDS.Flat,
+      LEGACY_PIECE_IDS.FlatToDown25,
+      LEGACY_PIECE_IDS.Down25,
+      LEGACY_PIECE_IDS.Down25,
+      LEGACY_PIECE_IDS.Down25ToFlat,
+      LEGACY_PIECE_IDS.Flat,
+      LEGACY_PIECE_IDS.Flat,
+    ];
+
+    const runSplashPass = (rideType: RideType, pieces: readonly number[]) => {
+      const spline = chainPieces(pieces, false, rideType);
+      const detector = new PovWaterSplashDetector();
+      const hits: number[] = [];
+      const steps = 160;
+      for (let i = 0; i <= steps; i++) {
+        const s = (i / steps) * spline.totalLength;
+        const frame = samplePovSpline(spline, s, { speedKmh: 36 });
+        const trigger = detector.update(spline, frame, i * 0.03);
+        if (trigger) hits.push(trigger.intensity);
+      }
+      return { spline, hits };
+    };
+
+    // Water channel rides (Log Flume, River Rapids, Breakwater Splash Boats) trigger cleanly once per drop
+    for (const waterRide of [
+      RideType.LogFlume,
+      RideType.RiverRapids,
+      RideType.BreakwaterSplashBoats,
+    ]) {
+      const { spline, hits } = runSplashPass(waterRide, dropPieces);
+      expect(isWaterChannelRide(spline)).toBe(true);
+      expect(isSplashCapableRide(spline)).toBe(true);
+      expect(hits.length).toBe(1);
+      expect(hits[0]!).toBeGreaterThanOrEqual(0.52);
+      expect(hits[0]!).toBeLessThanOrEqual(1.0);
+    }
+
+    // Standard Log Flume drop (without explicit WaterSplashDrop piece) still splashes on bottom-out
+    const unflaggedFlume = runSplashPass(RideType.LogFlume, dryDropPieces);
+    expect(unflaggedFlume.hits.length).toBe(1);
+
+    // Water Coaster (Estuary Run) triggers splashdown on WaterSplashDrop pieces
+    const estuary = runSplashPass(RideType.EstuaryRun, dropPieces);
+    expect(isWaterChannelRide(estuary.spline)).toBe(false);
+    expect(isSplashCapableRide(estuary.spline)).toBe(true);
+    expect(estuary.hits.length).toBe(1);
+
+    // Dry coasters, bobsled troughs, suspended coasters, and road rides NEVER trigger water splashes!
+    for (const dryRide of [
+      RideType.SteelLoopingCoaster,
+      RideType.IronVortex,
+      RideType.WoodenCoaster,
+      RideType.NightTalon,
+      RideType.AlpineSled,
+      RideType.GoKarts,
+    ]) {
+      const { spline, hits } = runSplashPass(dryRide, dryDropPieces);
+      expect(isWaterChannelRide(spline)).toBe(false);
+      expect(isSplashCapableRide(spline)).toBe(false);
+      expect(hits).toEqual([]);
+    }
   });
 });

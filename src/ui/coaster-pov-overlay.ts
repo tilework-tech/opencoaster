@@ -46,6 +46,8 @@ export interface CoasterPovState {
   fps: number;
   backend: 'webgl2' | 'canvas2d' | 'none';
   modelsLoaded: boolean;
+  splashActive: boolean;
+  lensWetness: number;
 }
 
 export interface CoasterPovLookInput {
@@ -130,6 +132,7 @@ export class CoasterPovOverlay {
   private readonly getSnapshot: () => Snapshot | null;
   private readonly getMap: () => MapData | null;
   private readonly onPlayUi?: (cue: 'open' | 'close' | 'click') => void;
+  private readonly onPlaySplash?: (intensity: number) => void;
 
   private readonly boundKeyDown: (e: KeyboardEvent) => void;
   private readonly boundKeyUp: (e: KeyboardEvent) => void;
@@ -141,11 +144,13 @@ export class CoasterPovOverlay {
       snapshot: () => Snapshot | null;
       map: () => MapData | null;
       playUi?: (cue: 'open' | 'close' | 'click') => void;
+      playSplash?: (intensity: number) => void;
     },
   ) {
     this.getSnapshot = options.snapshot;
     this.getMap = options.map;
     this.onPlayUi = options.playUi;
+    this.onPlaySplash = options.playSplash;
 
     this.root = element('div', 'coaster-pov-overlay');
     this.root.setAttribute('role', 'dialog');
@@ -290,6 +295,7 @@ export class CoasterPovOverlay {
     this.recentering = false;
     this.heldKeys.clear();
     this.tracker.reset();
+    this.webglRenderer?.resetSplash();
     this.lastFrame = null;
     this.openStartMs = performance.now();
     this.lastTimeMs = this.openStartMs;
@@ -419,6 +425,8 @@ export class CoasterPovOverlay {
       fps: Math.round(this.fps),
       backend: this.backend,
       modelsLoaded: this.webglRenderer?.modelsLoaded ?? false,
+      splashActive: this.webglRenderer?.splashActive ?? false,
+      lensWetness: Math.round((this.webglRenderer?.lensWetness ?? 0) * 1000) / 1000,
     };
   }
 
@@ -473,6 +481,7 @@ export class CoasterPovOverlay {
       lighting: this.lighting,
       showCarOverlay: this.carOverlayVisible,
       timeSec: (nowMs - this.openStartMs) / 1000,
+      onSplash: this.onPlaySplash,
     };
 
     if (this.webglRenderer) {
