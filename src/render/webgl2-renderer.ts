@@ -3553,7 +3553,14 @@ export class WebGL2Renderer implements Renderer {
       const base = items[offset + 2]!;
       if (isBaseAboveCutAway(base, this.activeCutHeight)) continue;
       const groundSlope = map.slope[tile]!;
-      const z = sceneryDrawZ(item, ground, groundSlope, base, camera.rotation);
+      const z = sceneryDrawZ(
+        item,
+        ground,
+        groundSlope,
+        base,
+        camera.rotation,
+        map.waterLevel?.[tile] ?? 0,
+      );
       const box = sceneryBox(item);
       const worldX = x * TILE_UNITS + TILE_UNITS / 2;
       const worldY = y * TILE_UNITS + TILE_UNITS / 2;

@@ -18,6 +18,8 @@ import { buildPart3Animal, PART3_UPGRADED_SPECIES } from './animal-species-part3
 import type { Part3SpeciesKey } from './animal-species-part3';
 import { buildMarineAnimal, MARINE_SPECIES } from './animal-species-marine';
 import type { MarineSpeciesKey } from './animal-species-marine';
+import { buildMarinePhase1BAnimal, MARINE_PHASE1B_SPECIES } from './animal-species-marine-b';
+import type { MarinePhase1BKey } from './animal-species-marine-b';
 import { BIRD_SPECIES, buildBirdAnimal } from './animal-species-birds';
 import type { BirdSpeciesKey } from './animal-species-birds';
 
@@ -40,6 +42,9 @@ function buildSculptedAnimal(
   }
   if (MARINE_SPECIES.has(species)) {
     return buildMarineAnimal(species as MarineSpeciesKey, pose, frame, variant);
+  }
+  if (MARINE_PHASE1B_SPECIES.has(species)) {
+    return buildMarinePhase1BAnimal(species as MarinePhase1BKey, pose, frame, variant);
   }
   if (BIRD_SPECIES.has(species)) {
     return buildBirdAnimal(species as BirdSpeciesKey, pose, frame, variant);

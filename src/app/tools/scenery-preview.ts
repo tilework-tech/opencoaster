@@ -27,6 +27,7 @@ const REFUSAL_TEXT: Readonly<Record<number, string>> = {
   [SceneryResult.InsufficientFunds]: 'Not enough cash.',
   [SceneryResult.HeightLimit]: heightLimitRefusal(),
   [SceneryResult.ResearchRequired]: 'Research this theme first.',
+  [SceneryResult.NeedsWater]: 'Marine prop needs water.',
 };
 
 export interface SceneryHover {
@@ -36,6 +37,8 @@ export interface SceneryHover {
   level: number;
   /** Corner-height bits used to locate the rendered surface at the tile centre. */
   slopeMask: number;
+  /** Water surface level on this tile (0 when dry), used to float surface marine props. */
+  waterLevel?: number;
   item: SceneryItem;
   z?: number;
   footprintLevel?: number;
@@ -149,7 +152,14 @@ export function sceneryPreviewGhost(
     x: hover.x,
     y: hover.y,
     level:
-      sceneryDrawZ(definition, hover.level, hover.slopeMask, base, hover.viewRotation) / Z_STEP,
+      sceneryDrawZ(
+        definition,
+        hover.level,
+        hover.slopeMask,
+        base,
+        hover.viewRotation,
+        hover.waterLevel ?? 0,
+      ) / Z_STEP,
     width: box.width,
     height: box.height,
     sprite: placedSceneryKey(

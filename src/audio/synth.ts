@@ -1120,6 +1120,10 @@ const ANIMAL_CALLS: Record<AnimalCallVoice, CallProfile> = {
   orca: { seconds: 1.35, fromHz: 420, toHz: 760, vibrato: 48, rasp: 0.24, syllables: 2 },
   shark: { seconds: 0.78, fromHz: 94, toHz: 52, vibrato: 10, rasp: 0.72, syllables: 1 },
   manta: { seconds: 0.92, fromHz: 260, toHz: 390, vibrato: 18, rasp: 0.12, syllables: 1 },
+  turtle: { seconds: 0.72, fromHz: 185, toHz: 120, vibrato: 10, rasp: 0.34, syllables: 1 },
+  octopus: { seconds: 0.76, fromHz: 145, toHz: 82, vibrato: 14, rasp: 0.48, syllables: 2 },
+  beluga: { seconds: 1.05, fromHz: 1680, toHz: 2850, vibrato: 310, rasp: 0.06, syllables: 4 },
+  'reef-fish': { seconds: 0.64, fromHz: 920, toHz: 1480, vibrato: 95, rasp: 0.12, syllables: 4 },
   'macaw-squawk': { seconds: 0.62, fromHz: 1380, toHz: 760, vibrato: 92, rasp: 0.78, syllables: 2 },
   'toucan-croak': { seconds: 0.72, fromHz: 520, toHz: 310, vibrato: 44, rasp: 0.84, syllables: 3 },
   'owl-hoot': { seconds: 1.05, fromHz: 410, toHz: 340, vibrato: 14, rasp: 0.14, syllables: 2 },
@@ -1137,16 +1141,26 @@ export function renderAnimalCall(voice: AnimalCallVoice, sampleRate: number): Fl
   let breath = 0;
   const isDolphin = voice === 'whistle';
   const isOrca = voice === 'orca';
+  const isBeluga = voice === 'beluga';
+  const isReefFish = voice === 'reef-fish';
   for (let i = 0; i < signal.length; i++) {
     const progress = i / (signal.length - 1);
     const time = i / sampleRate;
-    const sweep = isDolphin
-      ? fromHz + (toHz - fromHz) * Math.sin(Math.PI * progress) + vibrato * Math.sin(time * 42)
-      : isOrca
-        ? fromHz +
-          (toHz - fromHz) * (0.5 - 0.5 * Math.cos(Math.PI * 2 * progress)) +
-          vibrato * Math.sin(time * 18)
-        : fromHz + (toHz - fromHz) * progress + vibrato * Math.sin(time * 32);
+    const sweep = isBeluga
+      ? // Melodic "sea canary" bell-like whistle & joyful chirping trill contour
+        fromHz +
+        (toHz - fromHz) * (0.45 + 0.55 * Math.sin(Math.PI * progress * 2.5)) +
+        vibrato * Math.sin(time * 58)
+      : isReefFish
+        ? // Effervescent bubble-pop harmonic shimmer
+          fromHz + (toHz - fromHz) * ((progress * 4) % 1) ** 0.6 + vibrato * Math.sin(time * 68)
+        : isDolphin
+          ? fromHz + (toHz - fromHz) * Math.sin(Math.PI * progress) + vibrato * Math.sin(time * 42)
+          : isOrca
+            ? fromHz +
+              (toHz - fromHz) * (0.5 - 0.5 * Math.cos(Math.PI * 2 * progress)) +
+              vibrato * Math.sin(time * 18)
+            : fromHz + (toHz - fromHz) * progress + vibrato * Math.sin(time * 32);
     phase += (2 * Math.PI * Math.min(sweep, sampleRate / 8)) / sampleRate;
     breath += (random() * 2 - 1 - breath) * 0.22;
     const envelope =
@@ -1154,13 +1168,18 @@ export function renderAnimalCall(voice: AnimalCallVoice, sampleRate: number): Fl
       Math.abs(Math.sin(Math.PI * progress * syllables)) ** (syllables === 1 ? 0.3 : 1.5);
     const harmonics = isOrca
       ? Math.sin(2 * phase + 0.5) * 0.68 + Math.sin(3 * phase) * 0.42 + Math.sin(4 * phase) * 0.22
-      : Math.sin(2 * phase + 0.9) * 0.52 + Math.sin(3 * phase) * 0.26;
-    // Brief dolphin echolocation clicks interleaved in the second half of the call
+      : isBeluga
+        ? Math.sin(2 * phase + 0.3) * 0.44 + Math.sin(3 * phase) * 0.22
+        : Math.sin(2 * phase + 0.9) * 0.52 + Math.sin(3 * phase) * 0.26;
+    // Brief dolphin/beluga echolocation clicks or reef bubble pops
     const click =
-      isDolphin &&
+      (isDolphin || isBeluga) &&
       progress > 0.58 &&
-      Math.floor(time * 38) !== Math.floor((time - 1 / sampleRate) * 38)
-        ? 0.42
+      Math.floor(time * (isBeluga ? 44 : 38)) !==
+        Math.floor((time - 1 / sampleRate) * (isBeluga ? 44 : 38))
+        ? isBeluga
+          ? 0.34
+          : 0.42
         : 0;
     signal[i] =
       envelope * (Math.sin(phase) + rasp * (harmonics + breath * 1.5)) +

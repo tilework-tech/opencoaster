@@ -128,7 +128,7 @@ export function sceneryFoundation(
 ): readonly FoundationFace[] {
   const item = source.item === undefined ? undefined : SCENERY_BY_ID[source.item];
   if (source.item !== undefined && (!item || sceneryFollowsTerrain(item))) return NO_FOUNDATION;
-  if (item?.roof) return NO_FOUNDATION;
+  if (item?.roof || item?.aquatic) return NO_FOUNDATION;
   const wall = item?.edgeWall === true;
   const facing = source.facing & 3;
   const isLarge = item?.footprint !== undefined;

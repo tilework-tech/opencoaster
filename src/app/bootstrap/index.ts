@@ -1434,6 +1434,7 @@ export async function bootstrap(): Promise<void> {
           y,
           level: map.heights[y * map.width + x] ?? 0,
           slopeMask: map.slope[y * map.width + x] ?? 0,
+          waterLevel: map.waterLevel?.[y * map.width + x] ?? 0,
           item: sceneryItem,
           z: targetZ,
           footprintLevel: sceneryFootprintBase(map, x, y, sceneryItem, edge),

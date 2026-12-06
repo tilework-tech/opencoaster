@@ -6,7 +6,15 @@ import { World } from '../core/world';
 import { applyArea } from '../map/area-tools';
 import { LandResult } from '../map/land-tool';
 import { placePath } from '../map/paths';
-import { placeScenery, removeScenery, SceneryItem } from '../map/scenery';
+import {
+  placeScenery,
+  removeScenery,
+  SCENERY_BY_ID,
+  SceneryItem,
+  sceneryPlacementResult,
+  SceneryResult,
+} from '../map/scenery';
+import { catalogIdOwner } from '../core/catalog-ids';
 import { OWNED } from '../map/tile-map';
 import { GuestThought } from '../guests/guest-store';
 import { StaffKind, StaffOrder } from '../staff/staff-store';
@@ -334,5 +342,171 @@ describe('Aquariums Phase 1A', () => {
     expect(GuestThought.AquariumOrcaGlass).toBe(31);
     expect(GuestThought.SawDolphinJump).toBe(30);
     expect(GuestThought.MurkyAquarium).toBe(33);
+  });
+});
+
+describe('Aquariums Phase 1B (Species 24–27 & Marine Tank Enrichment 10081–10084)', () => {
+  it('assigns append-only fixed species IDs 24–27, distinct marine voices, and zero Save v61 bump', () => {
+    expect(SAVE_VERSION).toBe(61);
+    expect(SPECIES_BY_ID[24]?.name).toBe('Green sea turtle');
+    expect(SPECIES_BY_ID[25]?.name).toBe('Giant Pacific octopus');
+    expect(SPECIES_BY_ID[26]?.name).toBe('Beluga whale');
+    expect(SPECIES_BY_ID[27]?.name).toBe('Tropical coral reef fish school');
+
+    for (const id of [24, 25, 26, 27]) {
+      const def = SPECIES_BY_ID[id]!;
+      expect(def.marine).toBe(true);
+      expect(def.swims).toBe(true);
+      // Compatible with all Phase 1A and Phase 1B marine species (20..27)
+      for (const peer of [20, 21, 22, 23, 24, 25, 26, 27]) {
+        expect(def.compatibilityMask & (1 << peer)).not.toBe(0);
+      }
+    }
+
+    for (const voice of ['turtle', 'octopus', 'beluga', 'reef-fish'] as const) {
+      const pcm = renderAnimalCall(voice, 8000);
+      expect(pcm.length).toBeGreaterThan(1000);
+      expect(pcm.some((s) => Math.abs(s) > 0.1)).toBe(true);
+    }
+  });
+
+  it('registers Marine Tank Enrichment props 10081–10084, requires water, and boosts Exhibit Enrichment', () => {
+    const props = [
+      [SceneryItem.CoralReefCluster, 10081, 'floor'],
+      [SceneryItem.KelpForest, 10082, 'floor'],
+      [SceneryItem.SunkenShipwreck, 10083, 'floor'],
+      [SceneryItem.DolphinJumpRing, 10084, 'surface'],
+    ] as const;
+
+    const { sim } = createAquariumWorld();
+    const tankId = buildTank(sim, 6, 6, 13, 13, 4);
+    refreshExhibits(sim.world);
+    expect(sim.world.exhibits.composition(tankId)?.enrichment).toBe(0);
+
+    for (const [item, expectedId, aquaticMode] of props) {
+      expect(item).toBe(expectedId);
+      expect(catalogIdOwner('scenery', item)).toBe('Z2');
+      const def = SCENERY_BY_ID[item]!;
+      expect(def.habitat).toBe('enrichment');
+      expect(def.aquatic).toBe(aquaticMode);
+      // Refused on dry land with NeedsWater
+      expect(sceneryPlacementResult(sim.world.map, 2, 2, item, 0)).toBe(SceneryResult.NeedsWater);
+      expect(placeScenery(sim.world.map, 2, 2, item, 0)).toBe(false);
+    }
+
+    // Place all 4 enrichment props cleanly inside the flooded Aquarium Tank!
+    expect(placeScenery(sim.world.map, 8, 8, SceneryItem.CoralReefCluster, 0)).toBe(true);
+    expect(placeScenery(sim.world.map, 10, 8, SceneryItem.KelpForest, 1)).toBe(true);
+    expect(placeScenery(sim.world.map, 8, 10, SceneryItem.SunkenShipwreck, 0)).toBe(true);
+    expect(placeScenery(sim.world.map, 11, 10, SceneryItem.DolphinJumpRing, 0)).toBe(true);
+
+    // Surface buoy anchors at waterLevel (6) while floor props anchor at seabed floor (2)
+    const ringTile = sim.world.map.index(11, 10);
+    const ringEl = sim.world.map.firstElement(ringTile);
+    expect(sim.world.map.elBase[ringEl]).toBe(6);
+    const coralEl = sim.world.map.firstElement(sim.world.map.index(8, 8));
+    expect(sim.world.map.elBase[coralEl]).toBe(2);
+
+    refreshExhibits(sim.world);
+    expect(sim.world.exhibits.composition(tankId)?.enrichment).toBe(4);
+  });
+
+  it('simulates 3D locomotion for all 4 Phase 1B marine species, Beluga breaching, Bulldozer, Ctrl+Z, and Save v61 round-trip', () => {
+    const { sim, undo } = createAquariumWorld();
+    const tankId = buildTank(sim, 6, 6, 13, 13, 4);
+    sim.enqueue({ type: 'placeScenery', x: 5, y: 9, item: SceneryItem.WaterFilter, rotation: 0 });
+    sim.enqueue({
+      type: 'placeScenery',
+      x: 8,
+      y: 8,
+      item: SceneryItem.CoralReefCluster,
+      rotation: 0,
+    });
+    sim.enqueue({ type: 'placeScenery', x: 10, y: 8, item: SceneryItem.KelpForest, rotation: 1 });
+    sim.enqueue({
+      type: 'placeScenery',
+      x: 8,
+      y: 10,
+      item: SceneryItem.SunkenShipwreck,
+      rotation: 0,
+    });
+    sim.enqueue({
+      type: 'placeScenery',
+      x: 11,
+      y: 10,
+      item: SceneryItem.DolphinJumpRing,
+      rotation: 0,
+    });
+    sim.step();
+
+    for (const speciesId of [24, 25, 26, 27]) {
+      sim.enqueue({
+        type: 'zoo',
+        action: { type: 'adoptAnimal', speciesId, exhibitId: tankId, sex: AnimalSex.Male },
+      });
+    }
+    sim.step();
+    expect(sim.world.animals.count).toBe(4);
+
+    // Step simulation and verify 3D depth variation, Beluga breaching, Octopus play/stalk, Turtle & Reef Fish play
+    let sawBelugaBreach = false;
+    let sawTurtlePlay = false;
+    let sawOctopusPlay = false;
+    let sawReefPlay = false;
+    const minZ = new Map<number, number>();
+    const maxZ = new Map<number, number>();
+    const surfaceZ = 6 * Z_STEP - 32;
+
+    for (let t = 0; t < 380; t++) {
+      sim.step();
+      const { cols, count } = sim.world.animals;
+      for (let s = 0; s < count; s++) {
+        const sid = cols.species[s]!;
+        const z = cols.z[s]!;
+        minZ.set(sid, Math.min(minZ.get(sid) ?? Infinity, z));
+        maxZ.set(sid, Math.max(maxZ.get(sid) ?? -Infinity, z));
+        if (sid === 26 && cols.state[s] === AnimalPoseState.Playing && z > surfaceZ)
+          sawBelugaBreach = true;
+        if (sid === 24 && cols.state[s] === AnimalPoseState.Playing) sawTurtlePlay = true;
+        if (sid === 25 && cols.state[s] === AnimalPoseState.Playing) sawOctopusPlay = true;
+        if (sid === 27 && cols.state[s] === AnimalPoseState.Playing) sawReefPlay = true;
+      }
+    }
+    expect(sawBelugaBreach).toBe(true);
+    expect(sawTurtlePlay).toBe(true);
+    expect(sawOctopusPlay).toBe(true);
+    expect(sawReefPlay).toBe(true);
+    for (const sid of [24, 25, 26, 27]) {
+      expect((maxZ.get(sid) ?? 0) - (minZ.get(sid) ?? 0)).toBeGreaterThan(20);
+    }
+
+    // Save v61 round-trip preserves all 4 species and all 4 marine enrichment props identically!
+    const bytes = serialize(sim.world);
+    const restored = deserialize(bytes);
+    expect(SAVE_VERSION).toBe(61);
+    expect(restored.animals.count).toBe(4);
+    expect(
+      Array.from(restored.animals.cols.species.slice(0, restored.animals.count)).sort(
+        (a, b) => a - b,
+      ),
+    ).toEqual([24, 25, 26, 27]);
+    expect(restored.exhibits.composition(tankId)?.enrichment).toBe(4);
+
+    // Bulldozing an interior enrichment prop removes ONLY the prop without breaking the tank glass, and Ctrl+Z restores it!
+    sim.enqueue({ type: 'clearScenery', x: 8, y: 8, width: 1, height: 1 });
+    sim.step();
+    refreshExhibits(sim.world);
+    expect(sim.world.exhibits.composition(tankId)?.enrichment).toBe(3);
+    expect(sim.world.map.waterLevel[sim.world.map.index(8, 8)]).toBe(6);
+
+    expect(undo.undo(sim.world).ok).toBe(true);
+    refreshExhibits(sim.world);
+    expect(sim.world.exhibits.composition(tankId)?.enrichment).toBe(4);
+    expect(undo.redo(sim.world).ok).toBe(true);
+    refreshExhibits(sim.world);
+    expect(sim.world.exhibits.composition(tankId)?.enrichment).toBe(3);
+    expect(undo.undo(sim.world).ok).toBe(true);
+    refreshExhibits(sim.world);
+    expect(sim.world.exhibits.composition(tankId)?.enrichment).toBe(4);
   });
 });
