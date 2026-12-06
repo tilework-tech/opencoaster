@@ -164,13 +164,17 @@ export function validateRidePlacement(
     const tile = map.index(tx, ty);
     if (!map.canBuild(tile)) return RideResult.NotOwned;
     const surface = map.surface[tile];
-    if (surface === Surface.Water) return RideResult.Underwater;
+    if (surface === Surface.Water && !(def.usesTrack && def.allowsWater))
+      return RideResult.Underwater;
     if ((surface === Surface.Path || surface === Surface.Queue) && map.pathElement(tile, -1) < 0)
       return RideResult.Blocked;
     for (let corner = 0; corner < 4; corner++) {
       const h = map.cornerHeight(tx, ty, corner);
       if (h < low) low = h;
       if (h > high) high = h;
+    }
+    if (def.usesTrack && def.allowsWater && map.waterLevel[tile] > high) {
+      high = map.waterLevel[tile];
     }
   }
   if (high - low > (def.supportLevels ?? DEFAULT_SUPPORT_LEVELS)) return RideResult.TooSteep;

@@ -13,7 +13,7 @@ import {
 import type { PlacementHover } from '../input';
 import type { CoasterPanel } from '../../ui/coaster-panel';
 import { ridePlacementLevel, ridePlacementValid } from '../../render/placement-art';
-import { hireWaterSnapLevel } from '../../sim/rides/boat-hire';
+import { hireDockAutoDir, hireWaterSnapLevel } from '../../sim/rides/boat-hire';
 import { RIDE_CATALOG, RideType } from '../../sim/rides/ride-types';
 import {
   DEFAULT_TOWER_HEIGHT,
@@ -300,11 +300,13 @@ export function createRideSetup(deps: RideSetupDependencies) {
         ? 'Hedge Maze selected. Choose Freeform (1×1) or a starter size, tap land to place, then drag to expand freely to any size.'
         : isShopCategory(def.category)
           ? `${def.name} selected. Its service window faces the highlighted edge; press R or Rotate to turn it, then tap a tile you own.`
-          : def.usesTrack
-            ? `${def.name} selected. Click a tile you own to place the starter station; press Z or R to rotate it.`
-            : `${def.name} selected. Tap a tile you own to build it${
-                def.footprint.length > 1 ? '; press R to rotate it' : ''
-              }.`,
+          : def.trackRules?.course === 'hire'
+            ? `${def.name} selected. Click a lake or shoreline tile you own to place the dock; press Z or R to rotate it.`
+            : def.usesTrack
+              ? `${def.name} selected. Click a tile you own to place the starter station; press Z or R to rotate it.`
+              : `${def.name} selected. Tap a tile you own to build it${
+                  def.footprint.length > 1 ? '; press R to rotate it' : ''
+                }.`,
     );
   }
 
@@ -388,10 +390,10 @@ export function createRideSetup(deps: RideSetupDependencies) {
     snapshot: Snapshot,
   ): StarterStationPlan {
     const def = RIDE_CATALOG[type];
-    const d = dir & 3;
+    const course = def.trackRules?.course;
+    const d = course === 'hire' ? hireDockAutoDir(map, x, y, dir) : dir & 3;
     const pieceId = starterStationPieceId(type);
     const piece = PIECES_BY_ID[pieceId]!;
-    const course = def.trackRules?.course;
     const level =
       course === 'hire' ? hireWaterSnapLevel(map, x, y, d) : (map.heights[y * map.width + x] ?? 0);
     const liftRise = type === RideType.TerraceLift ? placementTowerHeight : undefined;
@@ -527,6 +529,21 @@ export function createRideSetup(deps: RideSetupDependencies) {
     const tileX = snapshot.rideInfo[offset + RideInfo.EntranceX];
     const tileY = snapshot.rideInfo[offset + RideInfo.EntranceY];
     const index = tileY * map.width + tileX;
+    let promptLevel = map.heights[index] ?? 0;
+    const pathElements = map.pathElements;
+    const pathCount = pathElements
+      ? Math.min(
+          map.pathCount ?? Math.floor(pathElements.length / 6),
+          Math.floor(pathElements.length / 6),
+        )
+      : 0;
+    for (let i = 0; i < pathCount; i++) {
+      const o = i * 6;
+      if (pathElements![o] === tileX && pathElements![o + 1] === tileY) {
+        promptLevel = pathElements![o + 2]!;
+        break;
+      }
+    }
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
     const point = new Float64Array(2);
     context.fillStyle = `rgba(255, 214, 84, ${0.25 + 0.25 * pulse})`;
@@ -542,7 +559,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       project(
         (tileX + dx) * TILE_UNITS,
         (tileY + dy) * TILE_UNITS,
-        (map.heights[index] ?? 0) * Z_STEP,
+        promptLevel * Z_STEP,
         map.width,
         map.height,
         camera.rotation as Rotation,
@@ -1108,8 +1125,9 @@ export function createRideSetup(deps: RideSetupDependencies) {
       canvas.hidden = !hasPreviewArt;
       return;
     }
+    canvas.hidden = false;
     const targetNodes: SVGPolygonElement[] = [];
-    const allCandidates: { x: number; y: number }[] = [];
+    const allCandidates: { x: number; y: number; stationLevel?: number }[] = [];
     if (placement) {
       const row = rideRow(snapshot, undefined, placement.rideId);
       if (row !== null) {
@@ -1118,13 +1136,13 @@ export function createRideSetup(deps: RideSetupDependencies) {
         const y = snapshot.rideInfo[offset + RideInfo.RideY];
         const def =
           RIDE_CATALOG[snapshot.rideInfo[offset + RideInfo.Type] as keyof typeof RIDE_CATALOG];
-        const boardingCells: [number, number][] = [];
+        const boardingCells: Array<{ x: number; y: number; stationLevel?: number }> = [];
         if (def?.id === RideType.Maze) {
           const rideId = snapshot.rideInfo[offset + RideInfo.Id];
           const maze = snapshot.mazeLayouts?.find((m) => m.rideId === rideId);
           if (maze && maze.tiles.length >= 3) {
             for (let k = 0; k + 2 < maze.tiles.length; k += 3) {
-              boardingCells.push([maze.tiles[k]!, maze.tiles[k + 1]!]);
+              boardingCells.push({ x: maze.tiles[k]!, y: maze.tiles[k + 1]! });
             }
           }
         }
@@ -1138,10 +1156,11 @@ export function createRideSetup(deps: RideSetupDependencies) {
             if (!piece || !(piece.flags & PieceFlag.Station)) continue;
             const trackX = Math.floor(snapshot.tracks.data[trackOffset] / 256);
             const trackY = Math.floor(snapshot.tracks.data[trackOffset + 1] / 256);
+            const stationLevel = Math.round(snapshot.tracks.data[trackOffset + 2] / Z_STEP);
             const direction = trackDirection(packed);
             for (const cell of piece.footprint) {
               const [rx, ry] = rotateTile(cell.i, cell.j, direction);
-              boardingCells.push([trackX + rx, trackY + ry]);
+              boardingCells.push({ x: trackX + rx, y: trackY + ry, stationLevel });
             }
           }
         }
@@ -1154,14 +1173,14 @@ export function createRideSetup(deps: RideSetupDependencies) {
                   y,
                   snapshot.rideInfo[offset + RideInfo.Dir],
                   snapshot.rideInfo[offset + RideInfo.MazeSize],
-                )
-              : [[x, y] as [number, number]]),
+                ).map(([cellX, cellY]) => ({ x: cellX, y: cellY }))
+              : [{ x, y }]),
           );
         const ownTiles = def?.usesTrack
           ? null
-          : new Set(boardingCells.map(([cellX, cellY]) => cellY * map.width + cellX));
+          : new Set(boardingCells.map(({ x: cellX, y: cellY }) => cellY * map.width + cellX));
         const seenCandidates = new Set<number>();
-        for (const [cellX, cellY] of boardingCells) {
+        for (const { x: cellX, y: cellY, stationLevel } of boardingCells) {
           for (const [dx, dy] of [
             [1, 0],
             [0, 1],
@@ -1174,7 +1193,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
             const key = cy * map.width + cx;
             if (ownTiles?.has(key) || seenCandidates.has(key)) continue;
             seenCandidates.add(key);
-            allCandidates.push({ x: cx, y: cy });
+            allCandidates.push({ x: cx, y: cy, stationLevel });
           }
         }
       }
@@ -1184,7 +1203,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
       const offset = rideIndex * RIDE_INFO_STRIDE;
       const def =
         RIDE_CATALOG[snapshot.rideInfo[offset + RideInfo.Type] as keyof typeof RIDE_CATALOG];
-      if (!def) continue;
+      if (!def || def.usesTrack) continue;
       const rideX = snapshot.rideInfo[offset + RideInfo.RideX];
       const rideY = snapshot.rideInfo[offset + RideInfo.RideY];
       if (def.id === RideType.Maze) {
@@ -1222,6 +1241,25 @@ export function createRideSetup(deps: RideSetupDependencies) {
       )
         continue;
       const index = candidate.y * map.width + candidate.x;
+      const row = placement ? rideRow(snapshot, undefined, placement.rideId) : null;
+      const infoOffset = row === null ? -1 : row * RIDE_INFO_STRIDE;
+      const placementDef = placement
+        ? RIDE_CATALOG[snapshot.rideInfo[infoOffset + RideInfo.Type] as keyof typeof RIDE_CATALOG]
+        : undefined;
+      const ground = map.heights[index] ?? 0;
+      const sloped = (map.slope[index] ?? 0) !== 0;
+      const groundTop = ground + (sloped ? 1 : 0);
+      const water = map.waterLevel?.[index] ?? 0;
+      const wet = water > ground;
+      const allowsPierBoarding =
+        candidate.stationLevel !== undefined &&
+        placementDef !== undefined &&
+        placementDef.usesTrack &&
+        (placementDef.trackRules?.course === 'hire' || placementDef.allowsWater);
+      const boardingLevel =
+        allowsPierBoarding && (wet || sloped)
+          ? Math.max(candidate.stationLevel!, groundTop, water)
+          : ground;
       let occupiedByTrack = false;
       for (
         let trackIndex = 0;
@@ -1241,12 +1279,10 @@ export function createRideSetup(deps: RideSetupDependencies) {
           return (
             trackX + rx === candidate.x &&
             trackY + ry === candidate.y &&
-            trackZ + cell.zMin <= (map.heights[index] + 2) * Z_STEP
+            trackZ + cell.zMin <= (boardingLevel + 2) * Z_STEP
           );
         });
       }
-      const row = placement ? rideRow(snapshot, undefined, placement.rideId) : null;
-      const infoOffset = row === null ? -1 : row * RIDE_INFO_STRIDE;
       const flags = row === null ? 0 : snapshot.rideInfo[infoOffset + RideInfo.Flags];
       const occupiedBoardingTile =
         ((flags & RideFlag.EntrancePlaced) !== 0 &&
@@ -1277,9 +1313,6 @@ export function createRideSetup(deps: RideSetupDependencies) {
           const side = map.surface[ny * map.width + nx];
           return side === Surface.Path || side === Surface.Queue;
         }).length >= 2;
-      const placementDef = placement
-        ? RIDE_CATALOG[snapshot.rideInfo[infoOffset + RideInfo.Type] as keyof typeof RIDE_CATALOG]
-        : undefined;
       const turningStall = placementDef !== undefined && isShopCategory(placementDef.category);
       const stallProblem = turningStall
         ? stallTurnProblem(snapshot, map, infoOffset, candidate.x, candidate.y)
@@ -1298,7 +1331,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
                 ? 'Track occupies this tile.'
                 : occupiedRideTiles.has(index)
                   ? 'Another ride occupies this tile.'
-                  : !existingPath && !dryAndLevel
+                  : !existingPath && !dryAndLevel && !allowsPierBoarding
                     ? map.surface[index] === Surface.Water
                       ? 'This tile is under open water.'
                       : 'The ground must be level and dry.'
@@ -1318,7 +1351,7 @@ export function createRideSetup(deps: RideSetupDependencies) {
         project(
           (candidate.x + dx) * TILE_UNITS,
           (candidate.y + dy) * TILE_UNITS,
-          (map.heights[index] ?? 0) * Z_STEP,
+          boardingLevel * Z_STEP,
           map.width,
           map.height,
           camera.rotation as Rotation,
@@ -1575,8 +1608,8 @@ export function createRideSetup(deps: RideSetupDependencies) {
             type: coasterPanel.rideType,
             x,
             y,
-            facing: placementDir,
-            dir: placementDir,
+            facing: trackStartGhost.dir,
+            dir: trackStartGhost.dir,
             baseLevel: trackStartGhost.level,
             valid: trackStartGhost.valid,
             towerHeight: placementTowerHeight,

@@ -27,6 +27,11 @@ import {
   OWNED,
   PathFlag,
   PATH_ADDITION_BROKEN,
+  PATH_ENTRANCE_MARK,
+  PATH_EXIT_MARK,
+  PATH_FRONT_DIR,
+  PATH_FRONT_KNOWN,
+  PATH_FRONT_SHIFT,
   PATH_QUEUE_TV,
   SLOPE_DIR_SHIFT,
 } from '../sim/map/tile-map';
@@ -209,6 +214,71 @@ export function rideHutFacingForFootprint(
     if (Math.abs(partX - tx) + Math.abs(partY - ty) === 1)
       return rideHutFacing(tx, ty, partX, partY);
   return rideHutFacing(rideX, rideY, partX, partY);
+}
+
+/**
+ * Resolves the land-level base height and world facing (0..3) of a ride entrance/exit hut from
+ * `map.pathElements`, so elevated pier huts over water or sloped shores sit at their exact path
+ * `elBase` height and face cleanly away from the station/dock. Falls back to `map.heights` and
+ * `rideHutFacingForFootprint` when path metadata is absent.
+ */
+export function rideHutPlacement(
+  map: Pick<MapData, 'width' | 'height' | 'heights' | 'pathElements' | 'pathCount'>,
+  type: RideType,
+  rideX: number,
+  rideY: number,
+  rideDir: number,
+  partX: number,
+  partY: number,
+  part: 'entrance' | 'exit',
+  mazeSize = 0,
+  mazeTiles?: readonly number[],
+  preferredLevel?: number,
+  stationTiles?: ReadonlyArray<readonly [number, number]>,
+): { level: number; facing: number } {
+  let level = preferredLevel ?? map.heights[partY * map.width + partX] ?? 0;
+  let facing = rideHutFacingForFootprint(
+    type,
+    rideX,
+    rideY,
+    rideDir,
+    partX,
+    partY,
+    mazeSize,
+    mazeTiles,
+    stationTiles,
+  );
+  const paths = map.pathElements;
+  const count = paths
+    ? Math.min(map.pathCount ?? Math.floor(paths.length / 6), Math.floor(paths.length / 6))
+    : 0;
+  if (paths && count > 0) {
+    const mark = part === 'entrance' ? PATH_ENTRANCE_MARK : PATH_EXIT_MARK;
+    let bestOffset = -1;
+    let bestRank = -1;
+    let bestBase = Infinity;
+    for (let i = 0; i < count; i++) {
+      const o = i * 6;
+      if (paths[o] !== partX || paths[o + 1] !== partY) continue;
+      const base = paths[o + 2]!;
+      const data = paths[o + 4]!;
+      const rank =
+        preferredLevel !== undefined && base === preferredLevel ? 3 : (data & mark) !== 0 ? 2 : 1;
+      if (rank > bestRank || (rank === bestRank && base < bestBase)) {
+        bestRank = rank;
+        bestBase = base;
+        bestOffset = o;
+      }
+    }
+    if (bestOffset >= 0) {
+      if (preferredLevel === undefined) level = paths[bestOffset + 2]!;
+      const data = paths[bestOffset + 4]!;
+      if ((data & PATH_FRONT_KNOWN) !== 0) {
+        facing = (data & PATH_FRONT_DIR) >> PATH_FRONT_SHIFT;
+      }
+    }
+  }
+  return { level, facing };
 }
 
 /** Native sprite extents from the tile anchor, including the roof and outline. */

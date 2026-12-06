@@ -212,7 +212,10 @@ export function rideGhostSprites(
     {
       x,
       y,
-      level: facility ? ghost.baseLevel : (map.heights?.[y * map.width + x] ?? 0),
+      level:
+        facility || (def.usesTrack && def.allowsWater)
+          ? ghost.baseLevel
+          : (map.heights?.[y * map.width + x] ?? 0),
       sprite,
       kind: 'ride',
       tone,

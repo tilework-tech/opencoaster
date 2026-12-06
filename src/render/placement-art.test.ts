@@ -172,4 +172,21 @@ describe('ride placement preview validity', () => {
     expect(ridePlacementValid(RideType.ObservationTower, 3, 3, 0, map, snapshot, 11)).toBe(true);
     expect(ridePlacementValid(RideType.ObservationTower, 3, 3, 0, map, snapshot, 20)).toBe(false);
   });
+
+  it('allows water-capable tracked rides like Harbor Boat Hire on water and snaps their preview to water level', () => {
+    const snapshot = placementSnapshot(8, 8);
+    const map = {
+      ...openMap(),
+      waterLevel: new Uint8Array(64),
+    };
+    const tile = 3 * 8 + 3;
+    map.heights[tile] = 2;
+    map.waterLevel[tile] = 4;
+    map.surface[tile] = Surface.Water;
+
+    expect(ridePlacementValid(RideType.HarborBoatHire, 3, 3, 0, map, snapshot)).toBe(true);
+    expect(ridePlacementValid(RideType.LogFlume, 3, 3, 0, map, snapshot)).toBe(true);
+    expect(ridePlacementValid(RideType.MerryGoRound, 3, 3, 0, map, snapshot)).toBe(false);
+    expect(ridePlacementLevel(RideType.HarborBoatHire, 3, 3, 0, map)).toBe(4);
+  });
 });

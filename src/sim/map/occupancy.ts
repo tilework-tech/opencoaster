@@ -280,7 +280,11 @@ export function rideAndEntranceOccupancies(
       [rc.exitPlaced[slot], rc.exitX[slot], rc.exitY[slot], rc.exitBaseLevel[slot], 'rideExit'],
     ] as const) {
       if (!placed || !map.inBounds(x, y)) continue;
-      const base = (liftLandingLevel(world, id, kind === 'rideExit') ?? level) * Z_STEP;
+      const tile = map.index(x, y);
+      const liftLevel = liftLandingLevel(world, id, kind === 'rideExit');
+      const pathEl =
+        liftLevel !== undefined ? map.pathElement(tile, liftLevel) : map.pathElement(tile, -1);
+      const base = (liftLevel ?? Math.max(level, pathEl >= 0 ? map.elBase[pathEl]! : 0)) * Z_STEP;
       out.push({
         tileX: x,
         tileY: y,

@@ -1,5 +1,6 @@
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
+import { ElementType } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
 import { DIR_DX, DIR_DY } from '../pathfinding/directions';
 import { PIECES_BY_ID } from '../track/catalog';
@@ -99,10 +100,14 @@ function tileWaterMatchesDeck(map: HireTerrain, x: number, y: number, deckZ: num
 
 /**
  * Auto-snaps a Harbor Boat Hire dock or water-channel start placement to the lake surface height
- * when hovering over water or on a dry shoreline tile adjacent to water.
+ * when hovering over water or on a shoreline tile adjacent to water (including real dug lakes
+ * whose water sits 1 level below the surrounding bank).
  */
 export function hireWaterSnapLevel(
-  map: Pick<TileMap, 'width' | 'height' | 'heights'> & { waterLevel?: Uint8Array },
+  map: Pick<TileMap, 'width' | 'height' | 'heights'> & {
+    slope?: Uint8Array;
+    waterLevel?: Uint8Array;
+  },
   x: number,
   y: number,
   dir: number,
@@ -110,20 +115,21 @@ export function hireWaterSnapLevel(
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return 0;
   const tile = y * map.width + x;
   const ground = map.heights[tile];
+  const groundTop = ground + ((map.slope?.[tile] ?? 0) !== 0 ? 1 : 0);
   const waterLevels = map.waterLevel;
-  if (!waterLevels) return ground;
+  if (!waterLevels) return groundTop;
 
   // Directly over water: snap to the water surface instead of the seabed.
-  if (waterLevels[tile] > ground) return waterLevels[tile];
+  if (waterLevels[tile] > ground) return Math.max(waterLevels[tile], groundTop);
 
   // On a shoreline tile: prefer the water surface directly in front of the dock exit,
-  // otherwise snap to any adjacent water tile at or above the shore height.
+  // otherwise snap to any adjacent water tile within 1 level below groundTop or above it.
   const aheadX = x + DIR_DX[dir & 3];
   const aheadY = y + DIR_DY[dir & 3];
   if (aheadX >= 0 && aheadY >= 0 && aheadX < map.width && aheadY < map.height) {
     const ahead = aheadY * map.width + aheadX;
-    if (waterLevels[ahead] > map.heights[ahead] && waterLevels[ahead] >= ground) {
-      return waterLevels[ahead];
+    if (waterLevels[ahead] > map.heights[ahead] && waterLevels[ahead] >= groundTop - 1) {
+      return Math.max(groundTop, waterLevels[ahead]);
     }
   }
   for (let d = 0; d < 4; d++) {
@@ -131,16 +137,74 @@ export function hireWaterSnapLevel(
     const ny = y + DIR_DY[d];
     if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
     const neighbor = ny * map.width + nx;
-    if (waterLevels[neighbor] > map.heights[neighbor] && waterLevels[neighbor] >= ground) {
-      return waterLevels[neighbor];
+    if (waterLevels[neighbor] > map.heights[neighbor] && waterLevels[neighbor] >= groundTop - 1) {
+      return Math.max(groundTop, waterLevels[neighbor]);
     }
   }
-  return ground;
+  return groundTop;
+}
+
+/**
+ * Picks a launch direction (0..3) for a Harbor Boat Hire dock at `(x, y)` so its exit faces
+ * open matching-level water. Preserves `preferredDir` when it already faces open water; otherwise
+ * turns automatically toward the widest adjacent lake direction.
+ */
+export function hireDockAutoDir(
+  map: Pick<TileMap, 'width' | 'height' | 'heights'> & {
+    slope?: Uint8Array;
+    waterLevel?: Uint8Array;
+  },
+  x: number,
+  y: number,
+  preferredDir: number,
+  startRaise = 0,
+): number {
+  const dir0 = preferredDir & 3;
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height || !map.waterLevel) return dir0;
+  const openAhead = (d: number): boolean => {
+    const level = hireWaterSnapLevel(map, x, y, d) + startRaise;
+    const ax = x + DIR_DX[d];
+    const ay = y + DIR_DY[d];
+    if (ax < 0 || ay < 0 || ax >= map.width || ay >= map.height) return false;
+    const ahead = ay * map.width + ax;
+    const water = map.waterLevel![ahead];
+    return water > map.heights[ahead] && Math.abs(water - level) <= 1;
+  };
+  if (openAhead(dir0)) return dir0;
+
+  let bestDir = dir0;
+  let bestScore = -1;
+  for (let step = 1; step <= 3; step++) {
+    const d = (dir0 + step) & 3;
+    if (!openAhead(d)) continue;
+    const ax = x + DIR_DX[d];
+    const ay = y + DIR_DY[d];
+    const aheadWater = map.waterLevel[ay * map.width + ax];
+    let score = 1;
+    const ax2 = ax + DIR_DX[d];
+    const ay2 = ay + DIR_DY[d];
+    if (ax2 >= 0 && ay2 >= 0 && ax2 < map.width && ay2 < map.height) {
+      const ahead2 = ay2 * map.width + ax2;
+      if (map.waterLevel[ahead2] === aheadWater && aheadWater > map.heights[ahead2]) score += 4;
+    }
+    for (let n = 0; n < 4; n++) {
+      const nx = ax + DIR_DX[n];
+      const ny = ay + DIR_DY[n];
+      if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+      const ni = ny * map.width + nx;
+      if (map.waterLevel[ni] === aheadWater && aheadWater > map.heights[ni]) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestDir = d;
+    }
+  }
+  return bestDir;
 }
 
 /**
  * Whether a Harbor Dock at `(x, y, z, dir)` faces navigable matching-level water right in front
- * (shoreline dock or pier extension) or sits on water connected to adjacent water (floating pier).
+ * (shoreline dock or floating lake pier launching into open water).
  */
 export function hireDockHasOpenWater(
   map: HireTerrain,
@@ -152,12 +216,7 @@ export function hireDockHasOpenWater(
   const deckZ = z * TRACK_Z_STEP;
   const aheadX = x + DIR_DX[dir & 3];
   const aheadY = y + DIR_DY[dir & 3];
-  if (tileWaterMatchesDeck(map, aheadX, aheadY, deckZ)) return true;
-  if (!tileWaterMatchesDeck(map, x, y, deckZ)) return false;
-  for (let d = 0; d < 4; d++) {
-    if (tileWaterMatchesDeck(map, x + DIR_DX[d], y + DIR_DY[d], deckZ)) return true;
-  }
-  return false;
+  return tileWaterMatchesDeck(map, aheadX, aheadY, deckZ);
 }
 
 /** Whether a non-station Harbor Boat Hire water guideway piece lies on matching-level water. */
@@ -270,8 +329,16 @@ function buildHireLakeNav(world: World, rideId: number): HireLakeNav | null {
   const water = map.waterLevel[startCell];
   if (Math.abs(water * Z_STEP - exitZ) > Z_STEP) return null;
 
+  const hasLowPier = (cell: number): boolean => {
+    for (let e = map.firstElement(cell); e >= 0; e = map.nextElement(e)) {
+      if (map.elType[e] === ElementType.Path && map.elBase[e] <= water + 1) return true;
+    }
+    return false;
+  };
+
   const navigable = (cell: number): boolean =>
     !pieceTiles.has(cell) &&
+    !hasLowPier(cell) &&
     map.waterLevel[cell] === water &&
     water > map.heights[cell] &&
     map.canBuild(cell);
