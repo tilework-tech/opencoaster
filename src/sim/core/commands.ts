@@ -1,4 +1,5 @@
 import type { CircuitPiece } from '../track/circuit-search';
+import type { CheatAction } from './cheats';
 import type { EconomyAction } from '../economy/actions';
 import type { MapCommand } from '../map/map-commands';
 import type { ResearchAction } from '../research/research';
@@ -15,6 +16,7 @@ import type { ZooCommand } from '../zoo/commands';
 export type Command =
   | EditorCommand
   | ZooCommand
+  | { type: 'cheat'; action: CheatAction }
   | { type: 'spawnGuests'; count: number }
   | { type: 'spawnStaff'; count: number; kind: number }
   | { type: 'setParkEntrance'; x: number; y: number }

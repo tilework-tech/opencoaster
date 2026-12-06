@@ -1,6 +1,7 @@
 import { barrierResearchId, zooResearchAvailable } from '../research/zoo-research';
 import { Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { charge } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { firstOccupancyBlocker, worldOccupancies } from '../map/occupancy';
@@ -224,46 +225,48 @@ function checkBarrierPlacement(
   const { base, clear } = levels;
   if (exceedsHeightCap(world, tile, clear * Z_STEP))
     return { code: ZooResult.HeightLimit, detail: heightCapDetail(world) };
-  if (!world.editorMode && cash < def.cost) return { code: ZooResult.InsufficientFunds };
+  if (!isFreeMoneyMode(world) && cash < def.cost) return { code: ZooResult.InsufficientFunds };
 
-  const volume: OccupancyVolume = {
-    tileX: tile % map.width,
-    tileY: Math.floor(tile / map.width),
-    base: base * Z_STEP,
-    clearance: clear * Z_STEP,
-    kind: 'wall',
-    name: def.name,
-    edgeMask: 1 << edge,
-  };
-  const neighbor = map.neighbor(tile, edge);
-  if (neighbor >= 0 && map.wallOnEdge(neighbor, edge ^ 2, base, clear))
-    return { code: ZooResult.Blocked };
-  let volumes = occupancy();
-  if (replacing) {
-    const repX = replacing.tile % map.width;
-    const repY = Math.floor(replacing.tile / map.width);
-    const repBase = map.elBase[replacing.element] * Z_STEP;
-    const repClear = map.elClear[replacing.element] * Z_STEP;
-    const repMask = 1 << replacing.edge;
-    let skipped = false;
-    volumes = volumes.filter((v) => {
-      if (
-        !skipped &&
-        v.kind === 'wall' &&
-        v.tileX === repX &&
-        v.tileY === repY &&
-        v.edgeMask === repMask &&
-        v.base === repBase &&
-        v.clearance === repClear
-      ) {
-        skipped = true;
-        return false;
-      }
-      return true;
-    });
+  if (!world.cheats.zeroClearance) {
+    const volume: OccupancyVolume = {
+      tileX: tile % map.width,
+      tileY: Math.floor(tile / map.width),
+      base: base * Z_STEP,
+      clearance: clear * Z_STEP,
+      kind: 'wall',
+      name: def.name,
+      edgeMask: 1 << edge,
+    };
+    const neighbor = map.neighbor(tile, edge);
+    if (neighbor >= 0 && map.wallOnEdge(neighbor, edge ^ 2, base, clear))
+      return { code: ZooResult.Blocked };
+    let volumes = occupancy();
+    if (replacing) {
+      const repX = replacing.tile % map.width;
+      const repY = Math.floor(replacing.tile / map.width);
+      const repBase = map.elBase[replacing.element] * Z_STEP;
+      const repClear = map.elClear[replacing.element] * Z_STEP;
+      const repMask = 1 << replacing.edge;
+      let skipped = false;
+      volumes = volumes.filter((v) => {
+        if (
+          !skipped &&
+          v.kind === 'wall' &&
+          v.tileX === repX &&
+          v.tileY === repY &&
+          v.edgeMask === repMask &&
+          v.base === repBase &&
+          v.clearance === repClear
+        ) {
+          skipped = true;
+          return false;
+        }
+        return true;
+      });
+    }
+    const blocker = firstOccupancyBlocker([volume], volumes);
+    if (blocker) return { code: ZooResult.Blocked, detail: blocker.name };
   }
-  const blocker = firstOccupancyBlocker([volume], volumes);
-  if (blocker) return { code: ZooResult.Blocked, detail: blocker.name };
   return { code: ZooResult.Ok };
 }
 
@@ -463,7 +466,7 @@ function repairExhibitBarriers(world: World, id: number): ZooActionResult {
     if (!world.map.canBuild(segment.tile)) return { code: ZooResult.NotOwned };
     totalCost += barrierRepairCost(segment.def, segment.condition);
   }
-  if (!world.editorMode && world.economy.cash < totalCost) {
+  if (!isFreeMoneyMode(world) && world.economy.cash < totalCost) {
     return {
       code: ZooResult.InsufficientFunds,
       detail: 'Insufficient park funds to repair all damaged barriers.',

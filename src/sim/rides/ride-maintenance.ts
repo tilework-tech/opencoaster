@@ -291,6 +291,44 @@ function repair(world: World, slot: number): void {
     ride.phase[slot] = ride.queueConnected[slot] ? RidePhase.Waiting : RidePhase.Closed;
 }
 
+/** Immediately fixes a broken ride (used by Creative / Cheats "Fix All Rides"). */
+export function repairRideSlot(world: World, slot: number): void {
+  const ride = world.rides.cols;
+  if (ride.state[slot] === RideState.Broken || ride.phase[slot] === RidePhase.Broken) {
+    repair(world, slot);
+  }
+  ride.reliabilityRaw[slot] = RELIABILITY_MAX;
+  syncReliabilityPercent(world, slot);
+  ride.calledMechanic[slot] = 0;
+  ride.serviceTicks[slot] = 0;
+  ride.lastInspectionTick[slot] = world.tick;
+}
+
+/** Renews a ride: repairs if broken, resets age to 0 months, restores 100% reliability and clears downtime. */
+export function renewRideSlot(world: World, slot: number): void {
+  const ride = world.rides.cols;
+  if (ride.state[slot] === RideState.Broken || ride.phase[slot] === RidePhase.Broken) {
+    repair(world, slot);
+  }
+  ride.createdTick[slot] = world.tick;
+  ride.ageMonths[slot] = 0;
+  ride.reliabilityRaw[slot] = RELIABILITY_MAX;
+  syncReliabilityPercent(world, slot);
+  ride.lastInspectionTick[slot] = world.tick;
+  ride.calledMechanic[slot] = 0;
+  ride.serviceTicks[slot] = 0;
+  ride.breakdownReason[slot] = BreakdownReason.None;
+  ride.downtimeBucket0[slot] = 0;
+  ride.downtimeBucket1[slot] = 0;
+  ride.downtimeBucket2[slot] = 0;
+  ride.downtimeBucket3[slot] = 0;
+  ride.downtimeBucket4[slot] = 0;
+  ride.downtimeBucket5[slot] = 0;
+  ride.downtimeBucket6[slot] = 0;
+  ride.downtimeBucket7[slot] = 0;
+  ride.downtimePercent[slot] = 0;
+}
+
 function inspect(world: World, slot: number): void {
   const ride = world.rides.cols;
   const percent = Math.min(100, Math.floor(ride.reliabilityRaw[slot] / 256));

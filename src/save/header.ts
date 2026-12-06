@@ -5,6 +5,7 @@ import type { ScenarioState } from '../sim/scenario/scenario';
 import type { KeeperSave } from '../sim/zoo/keeper-persistence';
 import type { ExhibitMetadata } from '../sim/zoo/exhibits';
 import type { MazeSaveEntry } from '../sim/rides/maze-store';
+import type { SavedCheats } from '../sim/core/cheats';
 
 export const SAVE_MAGIC = 0x56534f43; // "COSV" little-endian
 
@@ -41,6 +42,8 @@ export interface SaveHeader {
   };
   /** Per-ride editable Hedge Maze layouts (introduced in save version 56). */
   mazes?: MazeSaveEntry[];
+  /** Optional Creative / Cheats toggles; omitted when all are default (backwards-compatible in v59). */
+  cheats?: SavedCheats;
   track: { pieces: StoreHeader; lastResult: number; lastPiece: number };
 }
 

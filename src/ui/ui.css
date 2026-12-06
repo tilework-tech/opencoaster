@@ -95,7 +95,7 @@
   display: flex;
   gap: 2px;
 }
-@media (700px <= width < 1160px) {
+@media (700px <= width < 1220px) {
   :root {
     --toolbar-h: 82px;
   }
@@ -2821,7 +2821,8 @@ table.ride-list {
 #app.title-open .game-toolbar,
 #app.title-open .status-bar,
 #app.title-open .ui-windows,
-#app.title-open .tool-status {
+#app.title-open .tool-status,
+#app.title-open .zero-clearance-badge {
   display: none;
 }
 
@@ -5061,4 +5062,218 @@ canvas.cursor-eyedropper {
   font-size: 11px;
   min-height: 1.3em;
   flex-shrink: 0;
+}
+
+/* Creative / Cheats ("Golden Shovel"), Hyper-Speed, Zero Clearance HUD Badge & Dueling Sync */
+.toolbar-speed-hyper[aria-pressed='true'] {
+  background: linear-gradient(#f8d878 0%, #e4ab34 55%, #c98c1c 100%);
+  color: #211504;
+}
+.zero-clearance-badge {
+  position: fixed;
+  z-index: 46;
+  top: calc(env(safe-area-inset-top) + var(--toolbar-h) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 2px solid;
+  border-color: #fff3b0 #6f4506 #6f4506 #fff3b0;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f9d45c 0%, #e5a424 60%, #cc8714 100%);
+  color: #261602;
+  font:
+    800 11px/1.1 system-ui,
+    sans-serif;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px #fff7cc99,
+    0 2px 5px #00000066;
+}
+.zero-clearance-badge::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a42008;
+  border: 1px solid #fff3b0;
+}
+.zero-clearance-badge:hover {
+  filter: brightness(1.07);
+}
+.zero-clearance-badge[hidden] {
+  display: none;
+}
+.cheats-guard-banner {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border: 1px solid #8c2d1f;
+  background: #f5d8d3;
+  color: #52140c;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.cheats-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 6px 0 3px;
+}
+.cheats-section-head:first-child {
+  margin-top: 0;
+}
+.cheats-section-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #2d261b;
+  letter-spacing: 0.02em;
+}
+.cheats-stat-pill {
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #dfd8c2;
+  border: 1px solid #8a7d60;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #31291b;
+}
+.cheats-btn-row,
+.cheats-speed-row,
+.cheats-set-cash-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.cheats-speed-row .ui-button {
+  flex: 1 1 0;
+  min-width: 44px;
+  padding: 4px 4px;
+  font-weight: 700;
+}
+.cheats-hyper-btn[aria-pressed='true'] {
+  background: linear-gradient(180deg, #fae082 0%, #e1a62c 100%);
+  color: #211504;
+}
+.cheats-action {
+  flex: 1 1 auto;
+}
+.cheats-wide-btn {
+  width: 100%;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+.cheats-set-cash-row {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.cheats-dollar-prefix {
+  font-weight: 800;
+  font-size: 12px;
+  color: #2d261b;
+}
+.cheats-cash-input {
+  flex: 1 1 auto;
+  min-width: 80px;
+  padding: 3px 6px;
+  border: 2px solid;
+  border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+  background: #fbf8ee;
+  color: var(--ink);
+  font:
+    700 12px/1.2 system-ui,
+    sans-serif;
+}
+.cheats-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cheats-zc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  border: 2px solid;
+  border-color: #d6c89d #6c5b3b #6c5b3b #d6c89d;
+  background: linear-gradient(180deg, #ede5cc 0%, #ded4b6 100%);
+  cursor: pointer;
+}
+.cheats-zc-card.is-active {
+  border-color: #fff2b2 #855208 #855208 #fff2b2;
+  background: linear-gradient(180deg, #fce28b 0%, #ebb740 100%);
+}
+.cheats-zc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cheats-zc-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #251a08;
+}
+.cheats-zc-pill {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #6c6352;
+  color: #f8f4e8;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.cheats-zc-card.is-active .cheats-zc-pill {
+  background: #a42008;
+  color: #fff8dc;
+}
+.cheats-zc-hint {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: #3d3322;
+}
+.cheats-feedback {
+  margin: 4px 0 0;
+  min-height: 14px;
+  font-weight: 700;
+  color: #294c1c;
+}
+.station-sync-status {
+  margin: 2px 0 6px;
+  padding: 4px 7px;
+  border-radius: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid #8b8269;
+  background: #e6e0cc;
+  color: #2f2a1e;
+}
+.station-sync-status[data-state='synced'] {
+  border-color: #2f6b29;
+  background: #d9f0cf;
+  color: #164012;
+}
+.station-sync-status[data-state='holding'] {
+  border-color: #9e6508;
+  background: #fbe8b8;
+  color: #4f2f02;
+}
+.station-sync-status[data-state='pending'],
+.station-sync-status[data-state='hint'] {
+  border-color: #4a6b8c;
+  background: #dde8f3;
+  color: #163352;
+}
+.station-sync-status[hidden] {
+  display: none;
 }

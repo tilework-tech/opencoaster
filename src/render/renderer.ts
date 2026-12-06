@@ -78,6 +78,8 @@ export interface Camera {
   showGridlines?: boolean;
   /** Uses the sky and ambient palette for the in-game time of day. */
   dayNight?: boolean;
+  /** Optional frozen hour of day (0..24) from Creative / Cheats Time Freeze. */
+  frozenHour?: number;
   /** Lights lamps, open ride stations and stalls at dusk and night. */
   lampLights?: boolean;
 }

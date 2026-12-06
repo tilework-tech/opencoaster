@@ -6,7 +6,7 @@ import type { RideType } from '../sim/rides/ride-types';
 import type { Camera, MapData } from '../render/renderer';
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
-import type { AudioSettings } from './settings';
+import type { AudioSettings, GameSpeed } from './settings';
 import type { WindowManager } from './window-manager';
 import type { InspectionViewport } from './live-viewport';
 import type { PathMode, PathToolState } from '../app/tools/path/state';
@@ -94,6 +94,8 @@ export interface GameUIActions {
   openMultiplayer?(): void;
   parkName?(): string | null;
   canControlTime?(): boolean;
+  /** False in shared/multiplayer sessions where cheats are disabled. */
+  canUseCheats?(): boolean;
   hireStaff(kind: number): void;
   setPatrolStaff(staffId: number | null): void;
   renameStaff(staffId: number, name: string): void;
@@ -194,6 +196,8 @@ export interface UiContext {
   openWindow(id: string): void;
   chooseTool(tool: ToolMode): void;
   currentTool(): ToolMode;
+  currentSpeed?(): GameSpeed;
+  setSpeed?(speed: GameSpeed): void;
 }
 
 export interface WindowController {

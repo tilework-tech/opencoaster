@@ -11,7 +11,7 @@ export function createWeatherSystem(): System {
     name: 'weather',
     update(world: World) {
       const weather = world.weather;
-      if (--weather.ticksUntilChange <= 0) {
+      if (!world.cheats.freezeWeather && --weather.ticksUntilChange <= 0) {
         const roll = world.rng.int(9);
         switch (weather.kind) {
           case WeatherKind.Sunny:

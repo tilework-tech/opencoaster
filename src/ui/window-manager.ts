@@ -394,6 +394,7 @@ export class WindowManager {
       if (!win.root.isConnected || this.mobile) return;
       this.measureDesktopArea();
       win.root.style.removeProperty('--open-height');
+      win.root.style.removeProperty('--window-max-height');
       const bounds = win.root.getBoundingClientRect();
       const minimumSpace =
         Number.parseFloat(getComputedStyle(win.root).getPropertyValue('--window-min-space')) ||

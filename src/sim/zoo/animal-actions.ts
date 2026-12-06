@@ -1,5 +1,6 @@
 import { speciesResearchId, zooResearchAvailable } from '../research/zoo-research';
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
 import { actionHandler, exhibitId, integer, isRecord, ZooResult } from './action';
@@ -118,7 +119,7 @@ function acquire(world: World, action: Arrival): ZooActionResult {
   }
   const adopted = action.type === 'adoptAnimal';
   const price = adopted ? Math.floor(species.price / 2) : species.price;
-  if (!world.editorMode && world.economy.cash < price)
+  if (!isFreeMoneyMode(world) && world.economy.cash < price)
     return { code: AnimalResult.InsufficientFunds };
   const slot = spawnAnimal(
     world,

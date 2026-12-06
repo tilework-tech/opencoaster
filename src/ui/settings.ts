@@ -3,7 +3,7 @@ import type { MessageFilter } from './messages';
 
 export const SETTINGS_KEY = 'opencoaster.settings.v1';
 
-export const GAME_SPEEDS = [1, 2, 4] as const;
+export const GAME_SPEEDS = [1, 2, 4, 8, 16] as const;
 export type GameSpeed = (typeof GAME_SPEEDS)[number];
 
 export type AudioVolume = 'masterVolume' | 'musicVolume' | 'sfxVolume' | 'ambienceVolume';

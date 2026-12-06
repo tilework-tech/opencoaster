@@ -17,6 +17,8 @@ export const enum FeedbackDomain {
   Clear = 7,
   /** `ZooResult` */
   Zoo = 8,
+  /** Creative / Cheats menu actions */
+  Cheat = 9,
 }
 
 /**

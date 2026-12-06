@@ -2,6 +2,7 @@ import { refreshQueueIndex } from './queue-lines';
 import { exceedsHeightCap, heightCapDetail } from '../scenario/restrictions';
 import { popcount4 } from '../pathfinding/directions';
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { invalidateStationSyncRatings } from './station-sync';
 import { callRideMechanic } from '../staff/mechanic-dispatch';
 import { TILE_UNITS, TRACK_STEPS_PER_LEVEL, Z_STEP } from '../core/constants';
@@ -278,21 +279,23 @@ function placeBoardingTile(
     )
       return RideResult.LiftLanding;
   }
-  const obstruction = firstOccupancyBlocker(
-    [
-      {
-        tileX: x,
-        tileY: y,
-        base,
-        clearance: base + Z_STEP,
-        kind: kind === 'entrance' ? 'rideEntrance' : 'rideExit',
-        name,
-      },
-    ],
-    worldOccupancies(world),
-    name,
-  );
-  if (obstruction) return RideResult.Blocked;
+  if (!world.cheats.zeroClearance) {
+    const obstruction = firstOccupancyBlocker(
+      [
+        {
+          tileX: x,
+          tileY: y,
+          base,
+          clearance: base + Z_STEP,
+          kind: kind === 'entrance' ? 'rideEntrance' : 'rideExit',
+          name,
+        },
+      ],
+      worldOccupancies(world),
+      name,
+    );
+    if (obstruction) return RideResult.Blocked;
+  }
   const otherPlaced = kind === 'entrance' ? ride.exitPlaced[slot] : ride.entrancePlaced[slot];
   const otherX = kind === 'entrance' ? ride.exitX[slot] : ride.entranceX[slot];
   const otherY = kind === 'entrance' ? ride.exitY[slot] : ride.entranceY[slot];
@@ -318,9 +321,15 @@ function placeBoardingTile(
   )
     return RideResult.CutsPath;
   if (!alreadyRight) {
-    if (!world.editorMode && world.economy.cash < PATH_COST_CENTS)
+    if (!isFreeMoneyMode(world) && world.economy.cash < PATH_COST_CENTS)
       return RideResult.InsufficientFunds;
-    if (!placePath(world.map, { x, y, z: targetLevel, queue: wanted === Surface.Queue }))
+    if (
+      !placePath(
+        world.map,
+        { x, y, z: targetLevel, queue: wanted === Surface.Queue },
+        world.cheats.zeroClearance,
+      )
+    )
       return liftLevel === undefined ? RideResult.Blocked : RideResult.LiftLanding;
     charge(world, LedgerCategory.Landscaping, PATH_COST_CENTS);
   }

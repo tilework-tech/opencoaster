@@ -25,6 +25,7 @@ import { ScenarioDialog } from '../../ui/scenario-dialog';
 import { loadSettings } from '../../ui/settings';
 import type { GameSpeed } from '../../ui/settings';
 import { DEFAULT_MAP_SIZE, TRACK_STEPS_PER_LEVEL } from '../../sim/core/constants';
+import { frozenHourForMode, TimeOfDayFreeze } from '../../sim/core/cheats';
 import { SceneryItem } from '../../sim/map/scenery';
 import { CoasterPanel } from '../../ui/coaster-panel';
 import { CoasterPovOverlay } from '../../ui/coaster-pov-overlay';
@@ -412,6 +413,7 @@ export async function bootstrap(): Promise<void> {
     openMultiplayer: () => multiplayer.open(),
     parkName: () => saveLoad.current()?.scenarioName ?? null,
     canControlTime: () => !sim.isRemote,
+    canUseCheats: () => !sim.sharedPark,
     hireStaff(kind) {
       sim.command({ type: 'hireStaff', kind });
     },
@@ -1036,6 +1038,7 @@ export async function bootstrap(): Promise<void> {
     }
     camera.showGridlines = localStorage.getItem('opencoaster-option-gridlines') === 'true';
     camera.dayNight = displayOptionEnabled('day-night-cycle');
+    camera.frozenHour = frozenHourForMode(latest?.cheats?.timeOfDayFreeze ?? TimeOfDayFreeze.None);
     camera.lampLights = displayOptionEnabled('lamp-lighting');
     const renderStart = performance.now();
     if (coasterPov.active) {
@@ -1116,6 +1119,7 @@ export async function bootstrap(): Promise<void> {
         {
           guestTotal: sim.isRemote ? sim.stats?.guests : undefined,
           paused: sim.isRemote ? remotePaused : !!lastSentPause,
+          speed,
         },
       );
     }

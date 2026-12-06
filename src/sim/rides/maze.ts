@@ -1,4 +1,5 @@
 import type { World } from '../core/world';
+import { isFreeMoneyMode } from '../core/cheats';
 import { TRACK_Z_STEP, Z_STEP } from '../core/constants';
 import { charge, earn } from '../economy/api';
 import { LedgerCategory } from '../economy/ledger';
@@ -694,7 +695,8 @@ export function validateMazeTilePlacement(
   const clearance = base + (def.clearanceWorld ?? 2 * Z_STEP);
   if (exceedsHeightCap(world, tile, clearance)) return RideResult.HeightLimit;
 
-  if (hasMazeTileBlocker(world, x, y, base, clearance)) return RideResult.Blocked;
+  if (!world.cheats.zeroClearance && hasMazeTileBlocker(world, x, y, base, clearance))
+    return RideResult.Blocked;
   return RideResult.Ok;
 }
 
@@ -748,7 +750,7 @@ export function buildMazeTile(
 
   const check = validateMazeTilePlacement(world, slot, x, y);
   if (check !== RideResult.Ok) return check;
-  if (!world.editorMode && world.economy.cash < MAZE_TILE_COST_CENTS)
+  if (!isFreeMoneyMode(world) && world.economy.cash < MAZE_TILE_COST_CENTS)
     return RideResult.InsufficientFunds;
 
   // Insert tile with all 4 walls initially closed.

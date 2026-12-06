@@ -1318,6 +1318,7 @@ export class WebGL2Renderer implements Renderer {
       snapshot?.weather.kind ?? 0,
       Boolean(camera.dayNight),
       this.reducedMotion?.matches ?? false,
+      camera.frozenHour,
     );
     gl.clearDepth(1);
     gl.clear(gl.DEPTH_BUFFER_BIT);

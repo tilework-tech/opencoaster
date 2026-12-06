@@ -1893,6 +1893,84 @@ export const toolDrawings = {
     );
     a.rect(11, 6, 2, 2, c.linen[4]);
   },
+  cheats: (a) => {
+    // Classic Golden Shovel: diagonal wooden/gold handle, curved golden blade, sparkle glints.
+    // D-grip handle at top-right
+    a.shape(
+      [
+        [15, 2],
+        [20, 2],
+        [21, 7],
+        [17, 8],
+        [14, 5],
+      ],
+      c.brass[2],
+    );
+    a.pixel(17, 4, TRANSPARENT);
+    a.pixel(18, 4, TRANSPARENT);
+    a.pixel(18, 5, TRANSPARENT);
+    a.line(
+      [
+        [16, 3],
+        [19, 3],
+        [20, 6],
+      ],
+      c.brass[4],
+    );
+    // Shaft from grip down-left into blade collar
+    a.stroke(
+      [
+        [16, 7],
+        [10, 13],
+      ],
+      c.brass,
+    );
+    a.line(
+      [
+        [15, 7],
+        [10, 12],
+      ],
+      c.brass[4],
+    );
+    // Golden shovel blade at bottom-left
+    a.shape(
+      [
+        [8, 11],
+        [12, 15],
+        [7, 21],
+        [3, 21],
+        [3, 17],
+      ],
+      c.brass[3],
+    );
+    a.line(
+      [
+        [4, 17],
+        [8, 13],
+      ],
+      c.brass[4],
+    );
+    a.line(
+      [
+        [5, 20],
+        [10, 15],
+      ],
+      c.brass[1],
+    );
+    a.pixel(6, 16, c.brass[4]);
+    a.pixel(5, 18, c.brass[4]);
+    // Sparkle star top-left
+    a.pixel(6, 5, c.brass[4]);
+    a.pixel(5, 6, c.brass[3]);
+    a.pixel(7, 6, c.brass[3]);
+    a.pixel(6, 7, c.brass[4]);
+    a.pixel(6, 6, c.brass[4]);
+    // Second small glint bottom-right
+    a.pixel(18, 17, c.brass[4]);
+    a.pixel(17, 18, c.brass[3]);
+    a.pixel(19, 18, c.brass[3]);
+    a.pixel(18, 19, c.brass[4]);
+  },
   next: (a) => arrow(a, false),
   prev: (a) => arrow(a, false),
   raise: (a) => arrow(a, true),

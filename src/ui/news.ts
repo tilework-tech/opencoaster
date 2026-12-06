@@ -86,27 +86,42 @@ export class NewsTracker {
     this.rides = seen;
 
     const unlockedItems = new Set<number>();
+    const newlyUnlockedRides: string[] = [];
     for (let id = 0; id < snapshot.research.unlockedRides.length; id++) {
       if (!snapshot.research.unlockedRides[id]) continue;
       unlockedItems.add(id);
       if (!this.primed || this.unlockedItems.has(id)) continue;
       const name = RIDE_CATALOG[id as keyof typeof RIDE_CATALOG]?.name;
-      if (name) say('ride', `New ride/attraction now available: ${name}`);
+      if (name) newlyUnlockedRides.push(name);
     }
     this.unlockedItems = unlockedItems;
     const lockedScenery = new Set([
       ...snapshot.research.lockedSceneryThemes,
       ...(snapshot.zoo?.lockedResearchIds ?? []),
     ]);
-    if (this.primed)
+    const newlyUnlockedOther: Array<{ category: MessageCategory; text: string }> = [];
+    if (this.primed) {
       for (const id of this.lockedScenery) {
         if (lockedScenery.has(id)) continue;
         const name = sceneryResearchName(id);
         const zooName = zooResearchName(id);
-        if (name) say('park', `New scenery theme now available: ${name}`);
-        else if (zooName && snapshot.scenario.zooEnabled) say('park', `Now available: ${zooName}`);
+        if (name)
+          newlyUnlockedOther.push({
+            category: 'park',
+            text: `New scenery theme now available: ${name}`,
+          });
+        else if (zooName && snapshot.scenario.zooEnabled)
+          newlyUnlockedOther.push({ category: 'park', text: `Now available: ${zooName}` });
       }
+    }
     this.lockedScenery = lockedScenery;
+    if (newlyUnlockedRides.length + newlyUnlockedOther.length > 3) {
+      say('park', 'All rides, scenery & zoo items are now unlocked');
+    } else {
+      for (const name of newlyUnlockedRides)
+        say('ride', `New ride/attraction now available: ${name}`);
+      for (const item of newlyUnlockedOther) say(item.category, item.text);
+    }
 
     const milestone = Math.floor(snapshot.guests.count / GUEST_MILESTONE) * GUEST_MILESTONE;
     if (this.primed && milestone > this.guestMilestone && milestone > 0)

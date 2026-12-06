@@ -174,6 +174,7 @@ export function planSceneryPlacement(
   rotation = 0,
   z?: number,
   allowUnowned = false,
+  ignoreClearance = false,
 ): SceneryPlacementPlan | SceneryResult {
   const definition = SCENERY_BY_ID[item];
   if (
@@ -216,32 +217,34 @@ export function planSceneryPlacement(
   if (base < ground || base > MAX_ELEMENT_BASE) return SceneryResult.Invalid;
   if (map.elementCount + tiles.length > map.elementCapacity) return SceneryResult.Blocked;
 
-  for (const tile of tiles) {
-    const occupiedBase = foundation ? map.heights[tile] : base;
-    for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
-      if (map.elBase[element] >= clear || occupiedBase >= map.elClear[element]) continue;
-      if (definition.edgeWall) {
+  if (!ignoreClearance) {
+    for (const tile of tiles) {
+      const occupiedBase = foundation ? map.heights[tile] : base;
+      for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
+        if (map.elBase[element] >= clear || occupiedBase >= map.elClear[element]) continue;
+        if (definition.edgeWall) {
+          if (
+            isWallElement(map.elType[element], map.elData[element]) &&
+            (map.elFlags[element] & ROTATION_MASK) !== rotation
+          )
+            continue;
+          if (map.elType[element] === ElementType.Path && map.elBase[element] === base) continue;
+        }
         if (
-          isWallElement(map.elType[element], map.elData[element]) &&
-          (map.elFlags[element] & ROTATION_MASK) !== rotation
+          definition.passThrough &&
+          map.elType[element] === ElementType.Path &&
+          (map.elData[element] & PATH_BOARDING_MARKS) === 0 &&
+          map.elBase[element] >= base &&
+          map.elBase[element] < clear - 1
         )
           continue;
-        if (map.elType[element] === ElementType.Path && map.elBase[element] === base) continue;
-      }
-      if (
-        definition.passThrough &&
-        map.elType[element] === ElementType.Path &&
-        (map.elData[element] & PATH_BOARDING_MARKS) === 0 &&
-        map.elBase[element] >= base &&
-        map.elBase[element] < clear - 1
-      )
-        continue;
-      return SceneryResult.Blocked;
-    }
-    if (definition.edgeWall) {
-      const neighbor = map.neighbor(tile, rotation);
-      if (neighbor >= 0 && map.wallOnEdge(neighbor, (rotation + 2) & ROTATION_MASK, base, clear))
         return SceneryResult.Blocked;
+      }
+      if (definition.edgeWall) {
+        const neighbor = map.neighbor(tile, rotation);
+        if (neighbor >= 0 && map.wallOnEdge(neighbor, (rotation + 2) & ROTATION_MASK, base, clear))
+          return SceneryResult.Blocked;
+      }
     }
   }
   return { tiles, base, foundation, clear };
@@ -277,8 +280,9 @@ export function placeScenery(
   allowUnowned = false,
   primaryColor = 0,
   secondaryColor = 0,
+  ignoreClearance = false,
 ): boolean {
-  const plan = planSceneryPlacement(map, x, y, item, rotation, z, allowUnowned);
+  const plan = planSceneryPlacement(map, x, y, item, rotation, z, allowUnowned, ignoreClearance);
   if (typeof plan === 'number') return false;
   const type = plan.tiles.length > 1 ? ElementType.LargeScenery : ElementType.SmallScenery;
   const colourByte = packSceneryColours(primaryColor, secondaryColor);

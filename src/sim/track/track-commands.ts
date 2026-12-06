@@ -1,4 +1,5 @@
 import { catalogIdOwner } from '../core/catalog-ids';
+import { isFreeMoneyMode } from '../core/cheats';
 import type { World } from '../core/world';
 import { exceedsHeightCap, heightCapDetail } from '../scenario/restrictions';
 import type { Command } from '../core/commands';
@@ -165,11 +166,11 @@ export function validatePlaceCommand(
         return TrackResult.OverWater;
     }
   }
-  if (tunnelBlocked(world, req)) return TrackResult.TunnelBlocked;
+  if (!world.cheats.zeroClearance && tunnelBlocked(world, req)) return TrackResult.TunnelBlocked;
   if (badTunnelEntry(world.map, req.pieceType, req.x, req.y, req.z, req.dir))
     return TrackResult.TunnelEntry;
   if (!ownsFootprint(world, req)) return TrackResult.NotOwned;
-  if (!world.editorMode && cash < piece.cost) return TrackResult.InsufficientFunds;
+  if (!isFreeMoneyMode(world) && cash < piece.cost) return TrackResult.InsufficientFunds;
   return TrackResult.Ok;
 }
 

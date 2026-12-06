@@ -1,4 +1,5 @@
 import type { World } from './world';
+import { hasActiveCheats } from './cheats';
 import { HISTORY_MONTHS, LedgerCategory, LEGACY_LEDGER_CATEGORY_COUNT } from '../economy/ledger';
 import { GUEST_CONSUMPTION_SCHEMA, GUEST_ZOO_SCHEMA } from '../guests/guest-store';
 import { saveKeepers } from '../zoo/keeper-persistence';
@@ -268,6 +269,13 @@ export function hashWorld(world: World): number {
         mix(mask);
       }
     }
+  }
+  if (hasActiveCheats(world.cheats)) {
+    mix(0x43484541); // CHEA
+    mix(world.cheats.zeroClearance ? 1 : 0);
+    mix(world.cheats.noMoney ? 1 : 0);
+    mix(world.cheats.freezeWeather ? 1 : 0);
+    mix(world.cheats.timeOfDayFreeze);
   }
   return h >>> 0;
 }
