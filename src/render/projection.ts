@@ -7,6 +7,7 @@ import {
   terrainTileCorners,
 } from './terrain-geometry';
 import type { ContourMap } from './terrain-geometry';
+import { cutAwayLimit, type ViewVisibility } from './view-visibility';
 
 export type Rotation = 0 | 1 | 2 | 3;
 
@@ -266,10 +267,17 @@ export function pickTile(
   screenX: number,
   screenY: number,
   map: { width: number; height: number; heights: Uint8Array; slope?: Uint8Array },
-  camera: { x: number; y: number; zoom: number; rotation: Rotation },
+  camera: {
+    x: number;
+    y: number;
+    zoom: number;
+    rotation: Rotation;
+    viewVisibility?: ViewVisibility;
+  },
   viewport: { width: number; height: number },
 ): [number, number] | null {
   if (!Number.isFinite(camera.zoom) || camera.zoom <= 0) return null;
+  const cutHeight = cutAwayLimit(camera.viewVisibility);
 
   const worldX = camera.x + (screenX - viewport.width / 2) / camera.zoom;
   const worldY = camera.y + (screenY - viewport.height / 2) / camera.zoom;
@@ -337,32 +345,34 @@ export function pickTile(
       const tileHeight = map.heights[index]!;
       const tileSlope = map.slope?.[index] ?? 0;
       const corners = terrainTileCorners(x, y, tileHeight, tileSlope);
-      for (let corner = 0; corner < 4; corner++)
-        project(
-          corners[corner]!.x * TILE_UNITS,
-          corners[corner]!.y * TILE_UNITS,
-          corners[corner]!.height * Z_STEP,
-          mapW,
-          mapH,
-          rot,
-          projected[corner]!,
-        );
-      for (let t = 0; t < triangles.length; t++) {
-        const triangle = triangles[t]!;
-        const a = projected[triangle[0]]!;
-        const b = projected[triangle[1]]!;
-        const c = projected[triangle[2]]!;
-        const ax = halfW + (a[0]! - camX) * zoom;
-        const ay = halfH + (a[1]! - camY) * zoom;
-        const bx = halfW + (b[0]! - camX) * zoom;
-        const by = halfH + (b[1]! - camY) * zoom;
-        const cx = halfW + (c[0]! - camX) * zoom;
-        const cy = halfH + (c[1]! - camY) * zoom;
-        if (!pointInTriangle(screenX, screenY, ax, ay, bx, by, cx, cy)) continue;
-        if (bestSubDepth < 0 || (bestSubDepth === 0 && tileHeight > bestHeight)) {
-          best = [x, y];
-          bestSubDepth = 0;
-          bestHeight = tileHeight;
+      if (cutHeight === null || tileHeight <= cutHeight) {
+        for (let corner = 0; corner < 4; corner++)
+          project(
+            corners[corner]!.x * TILE_UNITS,
+            corners[corner]!.y * TILE_UNITS,
+            corners[corner]!.height * Z_STEP,
+            mapW,
+            mapH,
+            rot,
+            projected[corner]!,
+          );
+        for (let t = 0; t < triangles.length; t++) {
+          const triangle = triangles[t]!;
+          const a = projected[triangle[0]]!;
+          const b = projected[triangle[1]]!;
+          const c = projected[triangle[2]]!;
+          const ax = halfW + (a[0]! - camX) * zoom;
+          const ay = halfH + (a[1]! - camY) * zoom;
+          const bx = halfW + (b[0]! - camX) * zoom;
+          const by = halfH + (b[1]! - camY) * zoom;
+          const cx = halfW + (c[0]! - camX) * zoom;
+          const cy = halfH + (c[1]! - camY) * zoom;
+          if (!pointInTriangle(screenX, screenY, ax, ay, bx, by, cx, cy)) continue;
+          if (bestSubDepth < 0 || (bestSubDepth === 0 && tileHeight > bestHeight)) {
+            best = [x, y];
+            bestSubDepth = 0;
+            bestHeight = tileHeight;
+          }
         }
       }
       for (let direction = 0; direction < 4; direction++) {
@@ -373,10 +383,18 @@ export function pickTile(
           neighborEdgeHeightsForPick(map, x, y, direction),
         );
         if (!face) continue;
+        let topStart = face.start.height;
+        let topEnd = face.end.height;
+        if (cutHeight !== null) {
+          if (face.bottomStart >= cutHeight && face.bottomEnd >= cutHeight) continue;
+          topStart = Math.min(topStart, cutHeight);
+          topEnd = Math.min(topEnd, cutHeight);
+          if (topStart <= face.bottomStart && topEnd <= face.bottomEnd) continue;
+        }
         project(
           face.start.x * TILE_UNITS,
           face.start.y * TILE_UNITS,
-          face.start.height * Z_STEP,
+          topStart * Z_STEP,
           mapW,
           mapH,
           rot,
@@ -385,7 +403,7 @@ export function pickTile(
         project(
           face.end.x * TILE_UNITS,
           face.end.y * TILE_UNITS,
-          face.end.height * Z_STEP,
+          topEnd * Z_STEP,
           mapW,
           mapH,
           rot,
@@ -430,6 +448,17 @@ export function pickTile(
       }
     }
     if (best !== null) return best;
+  }
+
+  // When Cut-Away slices away terrain above cutHeight, clicking inside the exposed cut plane
+  // still resolves to the tile at height = cutHeight so players can build/inspect inside hills.
+  if (cutHeight !== null) {
+    const [wx, wy] = screenToWorld(worldX, worldY, cutHeight, rot, map);
+    const tx = Math.floor(wx);
+    const ty = Math.floor(wy);
+    if (tx >= 0 && ty >= 0 && tx < mapW && ty < mapH && map.heights[ty * mapW + tx]! > cutHeight) {
+      return [tx, ty];
+    }
   }
 
   return null;

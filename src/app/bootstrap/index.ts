@@ -9,6 +9,16 @@ import { createRenderer } from '../../render/create-renderer';
 import { spritePages } from '../../render/sprite-pages';
 import { WeatherOverlay } from '../../render/weather-overlay';
 import type { Camera } from '../../render/renderer';
+import {
+  captureGiantParkScreenshot,
+  type GiantScreenshotOptions,
+} from '../../render/giant-screenshot';
+import {
+  cloneViewVisibility,
+  defaultViewVisibility,
+  viewVisibilitySignature,
+  type ViewVisibility,
+} from '../../render/view-visibility';
 import { Hud } from '../../ui/hud';
 import { GameUI } from '../../ui/game-ui';
 import { ParkIncidents } from '../../ui/park-incidents';
@@ -275,6 +285,97 @@ export async function bootstrap(): Promise<void> {
     },
   });
   const povAudioProjected = new Float64Array(2);
+  let viewVisibility: ViewVisibility = defaultViewVisibility();
+  let giantScreenshotPromise: Promise<void> | null = null;
+
+  async function runGiantScreenshot(
+    options: GiantScreenshotOptions & { includeDataUrl?: boolean } = {},
+  ): Promise<{
+    width: number;
+    height: number;
+    byteLength: number;
+    filename: string;
+    tileCount: number;
+    zoom: number;
+    backend: string;
+    dataUrl?: string;
+  } | null> {
+    if (giantScreenshotPromise) return null;
+    const map = sim.map;
+    if (!map) return null;
+    let out: {
+      width: number;
+      height: number;
+      byteLength: number;
+      filename: string;
+      tileCount: number;
+      zoom: number;
+      backend: string;
+      dataUrl?: string;
+    } | null = null;
+    const job = (async () => {
+      try {
+        const result = await captureGiantParkScreenshot(
+          renderer,
+          map,
+          sim.latest,
+          {
+            ...camera,
+            showGridlines: localStorage.getItem('opencoaster-option-gridlines') === 'true',
+            dayNight: displayOptionEnabled('day-night-cycle'),
+            lampLights: displayOptionEnabled('lamp-lighting'),
+            viewVisibility,
+          },
+          {
+            parkName: saveLoad.current()?.scenarioName ?? undefined,
+            ...options,
+            onProgress(progress) {
+              gameUi.setGiantScreenshotProgress(progress);
+              options.onProgress?.(progress);
+            },
+          },
+        );
+        let dataUrl: string | undefined;
+        if (options.includeDataUrl) {
+          dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result ?? ''));
+            reader.onerror = () => reject(reader.error ?? new Error('Failed reading PNG blob'));
+            reader.readAsDataURL(result.blob);
+          });
+        }
+        out = {
+          width: result.width,
+          height: result.height,
+          byteLength: result.blob.size,
+          filename: result.filename,
+          tileCount: result.tileCount,
+          zoom: result.zoom,
+          backend: result.backend,
+          ...(dataUrl ? { dataUrl } : {}),
+        };
+        gameUi.setGiantScreenshotProgress(
+          null,
+          `Giant screenshot saved (${result.width}×${result.height})`,
+        );
+      } catch (err) {
+        console.error('Giant park screenshot failed:', err);
+        gameUi.setGiantScreenshotProgress(null, 'Giant screenshot failed.');
+      } finally {
+        giantScreenshotPromise = null;
+      }
+    })();
+    giantScreenshotPromise = job;
+    await job;
+    return out;
+  }
+
+  (
+    window as unknown as {
+      __captureGiantScreenshot?: typeof runGiantScreenshot;
+    }
+  ).__captureGiantScreenshot = runGiantScreenshot;
+
   const gameUi = new GameUI(root, windows, {
     setPaused(value) {
       userPaused = value;
@@ -458,6 +559,14 @@ export async function bootstrap(): Promise<void> {
     setMessageFilter(next) {
       settings.messageFilter = { ...settings.messageFilter, ...next };
       persistSettings();
+    },
+    setViewVisibility(visibility) {
+      viewVisibility = cloneViewVisibility(visibility);
+      camera.viewVisibility = viewVisibility;
+      renderer.setViewVisibility(viewVisibility);
+    },
+    captureGiantScreenshot: () => {
+      void runGiantScreenshot({ download: true });
     },
     setTool(tool) {
       const prevTool = selectedTool;
@@ -1032,6 +1141,9 @@ export async function bootstrap(): Promise<void> {
     registerRefreshHover: (refresh) => (refreshHover = refresh),
     undo: () => sim.undo(),
     redo: () => sim.redo(),
+    giantScreenshot: () => {
+      void runGiantScreenshot({ download: true });
+    },
   });
   let hoverViewKey = '';
   let hoverMap = sim.map;
@@ -1126,7 +1238,7 @@ export async function bootstrap(): Promise<void> {
       camera,
       canvasRect,
     );
-    const viewKey = `${camera.x}:${camera.y}:${camera.zoom}:${camera.rotation}`;
+    const viewKey = `${camera.x}:${camera.y}:${camera.zoom}:${camera.rotation}:${viewVisibilitySignature(camera.viewVisibility)}`;
     if (viewKey !== hoverViewKey || sim.map !== hoverMap) {
       hoverViewKey = viewKey;
       hoverMap = sim.map;
@@ -1137,6 +1249,8 @@ export async function bootstrap(): Promise<void> {
     camera.dayNight = displayOptionEnabled('day-night-cycle');
     camera.frozenHour = frozenHourForMode(latest?.cheats?.timeOfDayFreeze ?? TimeOfDayFreeze.None);
     camera.lampLights = displayOptionEnabled('lamp-lighting');
+    camera.viewVisibility = viewVisibility;
+    renderer.setViewVisibility(viewVisibility);
     const renderStart = performance.now();
     if (coasterPov.active) {
       coasterPov.draw(now);

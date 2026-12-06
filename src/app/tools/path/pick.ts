@@ -1,5 +1,6 @@
 import { project, rotateTile, screenToWorld } from '../../../render/projection';
 import type { Rotation } from '../../../render/projection';
+import { cutAwayLimit, type ViewVisibility } from '../../../render/view-visibility';
 import { TILE_UNITS, Z_STEP } from '../../../sim/core/constants';
 import { PathFlag, SLOPE_DIR_SHIFT } from '../../../sim/map/tile-map';
 import { pieceCornerLevels } from './ghost';
@@ -18,6 +19,7 @@ export interface PathPickCamera {
   y: number;
   zoom: number;
   rotation: Rotation;
+  viewVisibility?: ViewVisibility;
 }
 
 export interface PickedPathElement {
@@ -73,6 +75,7 @@ export function pickPathElement(
   if (!elements) return null;
   const count = Math.min(map.pathCount ?? 0, Math.floor(elements.length / 6));
   if (count <= 0) return null;
+  const cutHeight = cutAwayLimit(camera.viewVisibility);
 
   const out = new Float64Array(2);
   const halfW = viewport.width / 2;
@@ -87,6 +90,7 @@ export function pickPathElement(
     const y = elements[o + 1]!;
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
     const base = elements[o + 2]!;
+    if (cutHeight !== null && base > cutHeight) continue;
     const flags = elements[o + 3]!;
     const rises = flags & PathFlag.Sloped ? (flags & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT : -1;
     const levels = pieceCornerLevels(base, rises);

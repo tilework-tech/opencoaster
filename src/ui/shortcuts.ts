@@ -16,6 +16,8 @@ export type ShortcutAction =
   | { type: 'pathSlope'; slope: PieceSlope }
   | { type: 'designHeight'; direction: -1 | 1 }
   | { type: 'undergroundView' }
+  | { type: 'cutAwayToggle' }
+  | { type: 'cutAwayHeight'; direction: -1 | 1 }
   | { type: 'zoom'; direction: -1 | 1 }
   | { type: 'window'; id: string };
 
@@ -69,6 +71,14 @@ export function shortcutFor(event: KeyLike): ShortcutAction | null {
       return { type: 'rotatePiece' };
     case 'u':
       return { type: 'undergroundView' };
+    case 'c':
+      return { type: 'cutAwayToggle' };
+    case ',':
+    case '{':
+      return { type: 'cutAwayHeight', direction: -1 };
+    case '.':
+    case '}':
+      return { type: 'cutAwayHeight', direction: 1 };
     case 'q':
       return { type: 'dismissMessage' };
     case PATH_SLOPE_KEYS.down:

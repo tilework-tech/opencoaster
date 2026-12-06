@@ -293,6 +293,19 @@ export class SpritePages {
     };
   }
 
+  /**
+   * Resolves once all currently queued/in-flight sprite page loads finish (or `timeoutMs` elapses).
+   * Returns true if at least one pending load existed when called.
+   */
+  async waitForPendingLoads(timeoutMs = 2000): Promise<boolean> {
+    if (this.inFlightLoads === 0 && this.loadQueue.length === 0) return false;
+    const deadline = Date.now() + timeoutMs;
+    while ((this.inFlightLoads > 0 || this.loadQueue.length > 0) && Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+    }
+    return true;
+  }
+
   /** Subscribes to page arrivals; returns the unsubscribe function. */
   onPagesLoaded(listener: () => void): () => void {
     this.listeners.add(listener);

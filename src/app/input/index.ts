@@ -121,6 +121,8 @@ export interface CameraInputDependencies {
   undo?: () => void;
   /** Redoes the last undone construction edit (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y). */
   redo?: () => void;
+  /** Captures and downloads a full-park tiled Giant Park Screenshot (Ctrl+Shift+S). */
+  giantScreenshot?: () => void;
 }
 
 function localPosition(canvas: HTMLCanvasElement, x: number, y: number): [number, number] {
@@ -221,6 +223,17 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
         }
         return;
       }
+    }
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.shiftKey &&
+      key === 's' &&
+      !typing
+    ) {
+      event.preventDefault();
+      if (!event.repeat) deps.giantScreenshot?.();
+      return;
     }
     if (
       event.ctrlKey &&

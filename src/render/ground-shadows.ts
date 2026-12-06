@@ -16,6 +16,13 @@ import type { CoasterScene } from './coaster-scene';
 import { PATH_SURFACE_Z } from './ground-anchor';
 import { rotateOffset, rotatePoint, TILE_H, TILE_W, unrotateTile, Z_PIXELS } from './projection';
 import type { Camera, MapData } from './renderer';
+import {
+  cutAwayLimit,
+  isBaseAboveCutAway,
+  isLevelAboveCutAway,
+  isScenerySeeThrough,
+  SEE_THROUGH_ALPHA,
+} from './view-visibility';
 import { WATER_BANK } from './world-art';
 
 // View-space ground direction opposite the sprite baker's light (-0.35, 0.55, 0.75).
@@ -89,6 +96,8 @@ export class GroundShadows {
     trenches: { has(index: number): boolean },
   ): void {
     const { rotation, zoom } = camera;
+    const visibility = camera.viewVisibility;
+    const cutHeight = cutAwayLimit(visibility);
     const { cast, contact, softness } = groundShadowAppearance(night, snapshot.weather.kind);
     const halfWidth = width / zoom / 2;
     const halfHeight = height / zoom / 2;
@@ -133,6 +142,7 @@ export class GroundShadows {
         spanU: number,
         spanV: number,
       ) => {
+        if (isBaseAboveCutAway(base, cutHeight)) return;
         if (!inView(tx, ty, base, spanU, spanV)) return;
         shade.x = tx;
         shade.y = ty;
@@ -195,6 +205,7 @@ export class GroundShadows {
       const ix = Math.floor(x);
       const iy = Math.floor(y);
       if (ix < 0 || iy < 0 || ix >= map.width || iy >= map.height) return;
+      if (isLevelAboveCutAway(base, cutHeight)) return;
       const ground = map.heights[iy * map.width + ix]!;
       if (base < ground - 0.25) return;
       const [rx, ry] = rotatePoint(x, y, map.width, map.height, rotation);
@@ -255,17 +266,19 @@ export class GroundShadows {
           (scenery[o + 3]! & 3) as Camera['rotation'],
         );
         const radius = Math.max(tree ? 0.41 : 0.29, Math.max(w, h) * 0.44);
+        const alphaScale = isScenerySeeThrough(item, visibility) ? SEE_THROUGH_ALPHA : 1;
         caster(
           scenery[o]! + 0.5 + dx,
           scenery[o + 1]! + 0.5 + dy,
           scenery[o + 2]!,
           item.height,
           radius,
-          tree ? 0.29 : 0.23,
+          (tree ? 0.29 : 0.23) * alphaScale,
           true,
         );
       }
 
+    const rideShadowScale = visibility?.seeThroughRides ? SEE_THROUGH_ALPHA : 1;
     for (let i = 0; i < snapshot.rides.count; i++) {
       const o = i * RIDE_INFO_STRIDE;
       const type = snapshot.rideInfo[o + RideInfo.Type] as RideType;
@@ -280,7 +293,15 @@ export class GroundShadows {
         if (maze && maze.tiles.length >= 3) {
           const base = snapshot.rideInfo[o + RideInfo.BaseLevel]!;
           for (let k = 0; k + 2 < maze.tiles.length; k += 3) {
-            caster(maze.tiles[k]! + 0.5, maze.tiles[k + 1]! + 0.5, base, 0.9, 0.55, 0.16, true);
+            caster(
+              maze.tiles[k]! + 0.5,
+              maze.tiles[k + 1]! + 0.5,
+              base,
+              0.9,
+              0.55,
+              0.16 * rideShadowScale,
+              true,
+            );
           }
           continue;
         }
@@ -298,36 +319,41 @@ export class GroundShadows {
       const base = snapshot.rideInfo[o + RideInfo.BaseLevel]!;
       const radius = Math.max(0.5, Math.sqrt(cells.length) * 0.55);
       const rise = snapshot.rideInfo[o + RideInfo.TowerHeight] || Math.min(4, 1.3 + radius);
-      caster(cx, cy, base, rise, radius, 0.27, true);
+      caster(cx, cy, base, rise, radius, 0.27 * rideShadowScale, true);
     }
 
+    const supportShadowScale =
+      visibility?.seeThroughRides || visibility?.seeThroughPathsAndSupports ? SEE_THROUGH_ALPHA : 1;
     for (let i = 0; i < coaster.length; i++) {
       const item = coaster.items[i]!;
       if (item.xray) continue;
       const x = item.x / TILE_UNITS;
       const y = item.y / TILE_UNITS;
-      if (item.part === 'track') caster(x, y, item.z / Z_STEP, 0.25, 0.29, 0.19, false);
+      if (item.part === 'track')
+        caster(x, y, item.z / Z_STEP, 0.25, 0.29, 0.19 * rideShadowScale, false);
       else if (item.part === 'support' && item.key.includes('-base/'))
-        caster(x, y, item.z / Z_STEP, 0.35, 0.29, 0.21, true);
+        caster(x, y, item.z / Z_STEP, 0.35, 0.29, 0.21 * supportShadowScale, true);
     }
 
     // Grounded contact & cast shadows beneath elevated footpath bridges, stairs, and support footings.
     const paths = map.pathElements;
     const pathCount = paths ? Math.min(map.pathCount ?? 0, Math.floor(paths.length / 6)) : 0;
+    const elevatedPathShadowScale = visibility?.seeThroughPathsAndSupports ? SEE_THROUGH_ALPHA : 1;
     for (let i = 0; i < pathCount; i++) {
       const o = i * 6;
       const px = paths![o]!;
       const py = paths![o + 1]!;
       if (px < 0 || py < 0 || px >= map.width || py >= map.height) continue;
       const base = paths![o + 2]!;
+      if (isBaseAboveCutAway(base, cutHeight)) continue;
       const flags = paths![o + 3]!;
       const tile = py * map.width + px;
       const ground = map.heights[tile]!;
       const sloped = (flags & PathFlag.Sloped) !== 0;
       if (base > ground) {
         // Elevated bridge deck casts a soft shadow onto the terrain/paths below, and pier footings ground it.
-        caster(px + 0.5, py + 0.5, base, 0.45, 0.46, 0.24, false);
-        caster(px + 0.5, py + 0.5, ground, 0.16, 0.4, 0.22, true);
+        caster(px + 0.5, py + 0.5, base, 0.45, 0.46, 0.24 * elevatedPathShadowScale, false);
+        caster(px + 0.5, py + 0.5, ground, 0.16, 0.4, 0.22 * elevatedPathShadowScale, true);
       } else if (sloped) {
         // Ground-level staircase / ramp gets subtle grounded contact shading along its flanking cheek walls.
         caster(px + 0.5, py + 0.5, base, 0.55, 0.44, 0.18, true);
@@ -362,7 +388,7 @@ export class GroundShadows {
         caster(x, y, z, rise, radius, 0.25 * peopleOpacity, true, true);
       }
     };
-    people(snapshot.guests, 0.12, 0.22, true);
+    if (!visibility?.hideGuestsAndStaff) people(snapshot.guests, 0.12, 0.22, true);
 
     // Species-scaled grounded contact AO + soft directional cast shadows for all 12 Zoo species.
     // Indices match ANIMAL_PRESENTATIONS (0..11).
@@ -389,6 +415,7 @@ export class GroundShadows {
       const x = animalLayer.data[o]! / TILE_UNITS;
       const y = animalLayer.data[o + 1]! / TILE_UNITS;
       const z = animalLayer.data[o + 2]! / Z_STEP;
+      if (isLevelAboveCutAway(z, cutHeight)) continue;
       const packed = animalLayer.data[o + 3]!;
       const speciesId = packed >>> 16;
       const poseState = (packed >>> 8) & 0xff;

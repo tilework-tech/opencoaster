@@ -4,6 +4,7 @@ import type { MessageFilter } from './messages';
 import type { Command } from '../sim/core/commands';
 import type { RideType } from '../sim/rides/ride-types';
 import type { Camera, MapData } from '../render/renderer';
+import type { ViewVisibility } from '../render/view-visibility';
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
 import type { AudioSettings, GameSpeed } from './settings';
@@ -196,6 +197,10 @@ export interface GameUIActions {
   playUiSound(name: 'click' | 'open' | 'close' | 'news'): void;
   messageFilter(): MessageFilter;
   setMessageFilter(filter: Partial<MessageFilter>): void;
+  /** Called whenever Cut-Away or See-Through view visibility filters change. */
+  setViewVisibility?(visibility: ViewVisibility): void;
+  /** Captures and downloads a tiled full-park Giant Park Screenshot (Ctrl+Shift+S). */
+  captureGiantScreenshot?(): Promise<void> | void;
 }
 
 /** Structured guest selection; a point-in-time copy of the guest's snapshot values. */

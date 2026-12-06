@@ -44,6 +44,12 @@ import {
 import { project, rotateDirection, rotateTile } from '../render/projection';
 import type { Camera, MapData } from '../render/renderer';
 import type { SpritePages } from '../render/sprite-pages';
+import {
+  cutAwayLimit,
+  isBaseAboveCutAway,
+  isLevelAboveCutAway,
+  isScenerySeeThrough,
+} from '../render/view-visibility';
 
 export interface SpritePickTarget {
   id: string;
@@ -78,6 +84,8 @@ export interface ObjectPickTarget extends SpritePickTarget {
   sceneryIndex?: number;
   pathIndex?: number;
   state?: string;
+  /** True when rendered translucent via a See-Through toggle (click-through in normal selection). */
+  seeThrough?: boolean;
   sortDepth: number;
 }
 
@@ -133,6 +141,8 @@ export function buildObjectPickTargets(
   alphaCache.set(atlas, cache);
   const targets: ObjectPickTarget[] = [];
   const projected = new Float64Array(2);
+  const visibility = camera.viewVisibility;
+  const cutHeight = cutAwayLimit(visibility);
   const add = (
     key: string,
     worldX: number,
@@ -155,6 +165,7 @@ export function buildObjectPickTargets(
         | 'sceneryIndex'
         | 'pathIndex'
         | 'state'
+        | 'seeThrough'
       >
     > = {},
     boxed?: { width: number; height: number },
@@ -238,18 +249,20 @@ export function buildObjectPickTargets(
           snapshot.rideInfo[offset + RideInfo.BaseLevel]!,
           facility ? stallFloorLevel(map.heights[tile]!, map.slope[tile]!) : map.heights[tile]!,
         );
-        add(
-          `${key}#${rideSpriteFrame(snapshot.rideInfo[offset + RideInfo.Phase]!, snapshot.tick, atlas.resolve(key)?.frames.length ?? 1, snapshot.rideInfo[offset + RideInfo.PhaseProgress]!)}`,
-          x * TILE_UNITS + 128,
-          y * TILE_UNITS + 128,
-          level * Z_STEP,
-          'ride',
-          definition.name,
-          x,
-          y,
-          depth(x, y, level, 1),
-          { rideId: id },
-        );
+        if (!isBaseAboveCutAway(level, cutHeight)) {
+          add(
+            `${key}#${rideSpriteFrame(snapshot.rideInfo[offset + RideInfo.Phase]!, snapshot.tick, atlas.resolve(key)?.frames.length ?? 1, snapshot.rideInfo[offset + RideInfo.PhaseProgress]!)}`,
+            x * TILE_UNITS + 128,
+            y * TILE_UNITS + 128,
+            level * Z_STEP,
+            'ride',
+            definition.name,
+            x,
+            y,
+            depth(x, y, level, 1),
+            { rideId: id, ...(visibility?.seeThroughRides ? { seeThrough: true } : {}) },
+          );
+        }
       }
       const flags = snapshot.rideInfo[offset + RideInfo.Flags]!;
       for (const part of ['entrance', 'exit'] as const) {
@@ -290,6 +303,7 @@ export function buildObjectPickTargets(
           snapshot.rideInfo[offset + levelField]!,
           map.heights[py * map.width + px]!,
         );
+        if (isBaseAboveCutAway(hutLevel, cutHeight)) continue;
         add(
           key,
           px * TILE_UNITS + 128,
@@ -300,7 +314,7 @@ export function buildObjectPickTargets(
           px,
           py,
           depth(px, py, hutLevel, 2),
-          { rideId: id },
+          { rideId: id, ...(visibility?.seeThroughRides ? { seeThrough: true } : {}) },
         );
       }
     }
@@ -308,6 +322,7 @@ export function buildObjectPickTargets(
     rideCellScene.build(snapshot, map, camera.rotation);
     for (let i = 0; i < rideCellScene.length; i++) {
       const item = rideCellScene.items[i]!;
+      if (isLevelAboveCutAway(item.z / Z_STEP, cutHeight)) continue;
       const definition = RIDE_CATALOG[rideTypes.get(item.rideId)!];
       if (!definition) continue;
       const key = `${item.key}#${rideSpriteFrame(item.phase, snapshot.tick, atlas.resolve(item.key)?.frames.length ?? 1, item.phaseProgress)}`;
@@ -316,6 +331,7 @@ export function buildObjectPickTargets(
       add(key, item.x, item.y, item.z, 'ride', definition.name, x, y, item.depth, {
         id: `ride:${item.rideId}:${item.key}`,
         rideId: item.rideId,
+        ...(visibility?.seeThroughRides ? { seeThrough: true } : {}),
       });
     }
 
@@ -330,19 +346,30 @@ export function buildObjectPickTargets(
     }
     for (let i = 0; i < coasterScene.length; i++) {
       const item = coasterScene.items[i]!;
+      if (isLevelAboveCutAway(item.z / Z_STEP, cutHeight)) continue;
       const name = rideDefinitions.get(item.rideId);
       const x = Math.floor(item.x / TILE_UNITS);
       const y = Math.floor(item.y / TILE_UNITS);
       if (!name || x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
+      const seeThrough =
+        Boolean(visibility?.seeThroughRides) ||
+        (item.part === 'support' && Boolean(visibility?.seeThroughPathsAndSupports));
       add(item.key, item.x, item.y, item.z, 'ride', name, x, y, item.depth, {
         rideId: item.rideId,
         coasterPart: item.part,
         ...(item.pieceId >= 0 ? { pieceId: item.pieceId } : {}),
+        ...(seeThrough ? { seeThrough: true } : {}),
       });
     }
     const gateX = snapshot.park.entranceX;
     const gateY = snapshot.park.entranceY;
-    if (gateX >= 0 && gateY >= 0 && gateX < map.width && gateY < map.height)
+    if (
+      gateX >= 0 &&
+      gateY >= 0 &&
+      gateX < map.width &&
+      gateY < map.height &&
+      !isBaseAboveCutAway(map.heights[gateY * map.width + gateX]!, cutHeight)
+    )
       add(
         parkEntranceSpriteKey(map, gateX, gateY, camera.rotation),
         gateX * TILE_UNITS + 128,
@@ -355,55 +382,45 @@ export function buildObjectPickTargets(
         depth(gateX, gateY, map.heights[gateY * map.width + gateX]!, 2),
       );
 
-    for (let i = 0; i < snapshot.guests.count; i++) {
-      const o = i * SNAPSHOT_STRIDE;
-      const metadata = snapshot.guests.data[o + 3]!;
-      if (isRidingGuestRow(metadata)) continue;
-      const x = snapshot.guests.data[o]!;
-      const y = snapshot.guests.data[o + 1]!;
-      const z = snapshot.guests.data[o + 2]!;
-      const tileX = Math.floor(x / TILE_UNITS);
-      const tileY = Math.floor(y / TILE_UNITS);
-      const id = snapshot.guestIds[i]!;
-      add(
-        `people/guest-walk#${guestSpriteIndex(metadata & 0xff, guestRowHeading(metadata), snapshot.tick >>> 2, camera.rotation) - 40}`,
-        x,
-        y,
-        z,
-        'guest',
-        `Guest ${id}`,
-        tileX,
-        tileY,
-        depth(tileX, tileY, z / Z_STEP),
-        { personId: id, state: String(guestRowState(metadata)) },
-      );
-    }
-    for (let i = 0; i < snapshot.staff.count; i++) {
-      const o = i * SNAPSHOT_STRIDE;
-      const metadata = snapshot.staff.data[o + 3]!;
-      const x = snapshot.staff.data[o]!;
-      const y = snapshot.staff.data[o + 1]!;
-      const z = snapshot.staff.data[o + 2]!;
-      const tileX = Math.floor(x / TILE_UNITS);
-      const tileY = Math.floor(y / TILE_UNITS);
-      const id = snapshot.staffIds[i]!;
-      const kind = metadata & 0xff;
-      const key = staffRowSpriteKey(metadata, camera.rotation);
-      add(
-        `${key}#${walkingFrame(snapshot.tick)}`,
-        x,
-        y,
-        z,
-        'staff',
-        snapshot.staffNames.get(id) ?? `Staff ${id + 1}`,
-        tileX,
-        tileY,
-        depth(tileX, tileY, z / Z_STEP),
-        { personId: id },
-      );
-      if (!atlas.resolve(key))
+    if (!visibility?.hideGuestsAndStaff) {
+      for (let i = 0; i < snapshot.guests.count; i++) {
+        const o = i * SNAPSHOT_STRIDE;
+        const metadata = snapshot.guests.data[o + 3]!;
+        if (isRidingGuestRow(metadata)) continue;
+        const x = snapshot.guests.data[o]!;
+        const y = snapshot.guests.data[o + 1]!;
+        const z = snapshot.guests.data[o + 2]!;
+        if (isLevelAboveCutAway(z / Z_STEP, cutHeight)) continue;
+        const tileX = Math.floor(x / TILE_UNITS);
+        const tileY = Math.floor(y / TILE_UNITS);
+        const id = snapshot.guestIds[i]!;
         add(
-          `people/staff-costumes#${kind * 4}`,
+          `people/guest-walk#${guestSpriteIndex(metadata & 0xff, guestRowHeading(metadata), snapshot.tick >>> 2, camera.rotation) - 40}`,
+          x,
+          y,
+          z,
+          'guest',
+          `Guest ${id}`,
+          tileX,
+          tileY,
+          depth(tileX, tileY, z / Z_STEP),
+          { personId: id, state: String(guestRowState(metadata)) },
+        );
+      }
+      for (let i = 0; i < snapshot.staff.count; i++) {
+        const o = i * SNAPSHOT_STRIDE;
+        const metadata = snapshot.staff.data[o + 3]!;
+        const x = snapshot.staff.data[o]!;
+        const y = snapshot.staff.data[o + 1]!;
+        const z = snapshot.staff.data[o + 2]!;
+        if (isLevelAboveCutAway(z / Z_STEP, cutHeight)) continue;
+        const tileX = Math.floor(x / TILE_UNITS);
+        const tileY = Math.floor(y / TILE_UNITS);
+        const id = snapshot.staffIds[i]!;
+        const kind = metadata & 0xff;
+        const key = staffRowSpriteKey(metadata, camera.rotation);
+        add(
+          `${key}#${walkingFrame(snapshot.tick)}`,
           x,
           y,
           z,
@@ -413,8 +430,22 @@ export function buildObjectPickTargets(
           tileY,
           depth(tileX, tileY, z / Z_STEP),
           { personId: id },
-          { width: 11, height: 13 },
         );
+        if (!atlas.resolve(key))
+          add(
+            `people/staff-costumes#${kind * 4}`,
+            x,
+            y,
+            z,
+            'staff',
+            snapshot.staffNames.get(id) ?? `Staff ${id + 1}`,
+            tileX,
+            tileY,
+            depth(tileX, tileY, z / Z_STEP),
+            { personId: id },
+            { width: 11, height: 13 },
+          );
+      }
     }
     for (let i = 0; i < snapshot.animals.count; i++) {
       const offset = i * SNAPSHOT_STRIDE;
@@ -425,6 +456,7 @@ export function buildObjectPickTargets(
       const x = snapshot.animals.data[offset]!;
       const y = snapshot.animals.data[offset + 1]!;
       const z = snapshot.animals.data[offset + 2]!;
+      if (isLevelAboveCutAway(z / Z_STEP, cutHeight)) continue;
       add(
         key,
         x,
@@ -453,6 +485,7 @@ export function buildObjectPickTargets(
     const flags = scenery[o + 3]!;
     const wall = isWallScenery(item);
     const base = scenery[o + 2]!;
+    if (isBaseAboveCutAway(base, cutHeight)) continue;
     const ground = map.heights[tile]!;
     const slope = map.slope[tile]!;
     const z = sceneryDrawZ(definition, ground, slope, base, camera.rotation);
@@ -466,6 +499,7 @@ export function buildObjectPickTargets(
     );
     const frame = scenerySpriteFrame(snapshot?.tick ?? 0, atlas.resolve(key)?.frames.length ?? 0);
     const [depthX, depthY] = sceneryDepthTile(definition, x, y, flags, camera.rotation, map);
+    const seeThrough = isScenerySeeThrough(definition, visibility);
     add(
       frame === 0 ? key : `${key}#${frame}`,
       x * TILE_UNITS + 128,
@@ -476,7 +510,11 @@ export function buildObjectPickTargets(
       x,
       y,
       depth(depthX, depthY, z / Z_STEP),
-      { sceneryIndex: i, state: map.scenerySignText?.[i] ?? 'Placed' },
+      {
+        sceneryIndex: i,
+        state: map.scenerySignText?.[i] ?? 'Placed',
+        ...(seeThrough ? { seeThrough: true } : {}),
+      },
       wall || definition.native ? undefined : sceneryBox(definition),
     );
   }
@@ -485,6 +523,8 @@ export function buildObjectPickTargets(
     const o = i * 6;
     const x = paths[o]!;
     const y = paths[o + 1]!;
+    const base = paths[o + 2]!;
+    if (isBaseAboveCutAway(base, cutHeight)) continue;
     const flags = paths[o + 3]!;
     const data = paths[o + 4]!;
     if (!hasPathAddition(flags, data)) continue;
@@ -499,7 +539,9 @@ export function buildObjectPickTargets(
               ? 'Shelter'
               : 'Lamp';
     const broken = (data & PATH_ADDITION_BROKEN) !== 0;
-    const placements = pathAdditionPlacements(flags, paths[o + 2]!, data);
+    const placements = pathAdditionPlacements(flags, base, data);
+    const elevated = base > (map.heights[y * map.width + x] ?? 0);
+    const seeThrough = elevated && Boolean(visibility?.seeThroughPathsAndSupports);
     for (const placement of placements) {
       const view = (placement.edge + camera.rotation) & 3;
       const key = pathAdditionSpriteName(flags, view, data);
@@ -514,7 +556,11 @@ export function buildObjectPickTargets(
         x,
         y,
         depth(x, y, placement.groundZ / Z_STEP, 3),
-        { pathIndex: i, state: broken ? 'vandalised' : 'intact' },
+        {
+          pathIndex: i,
+          state: broken ? 'vandalised' : 'intact',
+          ...(seeThrough ? { seeThrough: true } : {}),
+        },
         flags & PathFlag.Shelter ? box : undefined,
       );
     }
@@ -545,9 +591,11 @@ export function pickTopmostObject(
   targets: readonly ObjectPickTarget[],
   screenX: number,
   screenY: number,
+  includeSeeThrough = false,
 ): ObjectPickTarget | null {
   for (let index = targets.length - 1; index >= 0; index--) {
     const target = targets[index]!;
+    if (!includeSeeThrough && target.seeThrough) continue;
     const localX = screenX - target.x;
     const localY = screenY - target.y;
     if (localX < 0 || localY < 0 || localX >= target.width || localY >= target.height) continue;
@@ -576,6 +624,7 @@ export function pickTrackPiece(
     targets.filter((target) => target.coasterPart !== undefined),
     screenX,
     screenY,
+    true,
   );
   if (!hit || hit.rideId === undefined || !hit.coasterPart) return null;
   if (hit.coasterPart === 'track' && hit.pieceId !== undefined)
