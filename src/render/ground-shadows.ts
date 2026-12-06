@@ -338,7 +338,68 @@ export class GroundShadows {
         caster(x, y, z, rise, radius, 0.25 * peopleOpacity, true, true);
       }
     };
-    people(snapshot.animals, 0.22, 0.42, false);
     people(snapshot.guests, 0.12, 0.22, true);
+
+    // Species-scaled grounded contact AO + soft directional cast shadows for Zoo animals.
+    // Indices match ANIMAL_PRESENTATIONS (0..5 upgraded species get rich tailored footprints;
+    // remaining species keep the original 0.22 / 0.42 dimensions).
+    const ANIMAL_SHADOW_METRICS: readonly (readonly [
+      radius: number,
+      rise: number,
+      opacity: number,
+    ])[] = [
+      [0.29, 0.44, 0.34], // 0: lion
+      [0.26, 0.5, 0.32], // 1: zebra
+      [0.39, 0.68, 0.38], // 2: elephant
+      [0.28, 0.86, 0.32], // 3: giraffe
+      [0.33, 0.54, 0.36], // 4: bison
+      [0.3, 0.66, 0.34], // 5: moose
+    ];
+    const animalLayer = snapshot.animals;
+    for (let i = 0, o = 0; i < animalLayer.count; i++, o += SNAPSHOT_STRIDE) {
+      const x = animalLayer.data[o]! / TILE_UNITS;
+      const y = animalLayer.data[o + 1]! / TILE_UNITS;
+      const z = animalLayer.data[o + 2]! / Z_STEP;
+      const packed = animalLayer.data[o + 3]!;
+      const speciesId = packed >>> 16;
+      const poseState = (packed >>> 8) & 0xff;
+      const juvenile = (packed & 3) === 1;
+      const metric = ANIMAL_SHADOW_METRICS[speciesId];
+      if (!metric) {
+        caster(x, y, z, 0.42, 0.22, 0.25 * peopleOpacity, true, true);
+        continue;
+      }
+      const scale = juvenile ? 0.68 : 1;
+      const sleeping = poseState === 3;
+      const radius = metric[0] * scale * (sleeping ? 1.12 : 1);
+      const rise = metric[1] * scale * (sleeping ? 0.42 : 1);
+      const opacity = metric[2] * peopleOpacity;
+      // Rich grounded contact AO pad directly under hooves/paws/belly + angled sun cast
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      if (ix >= 0 && iy >= 0 && ix < map.width && iy < map.height) {
+        const ground = map.heights[iy * map.width + ix]!;
+        if (z >= ground - 0.25) {
+          const [rx, ry] = rotatePoint(x, y, map.width, map.height, rotation);
+          if (
+            Math.abs(((rx - ry) * TILE_W) / 2 - camera.x) <= halfWidth + 160 &&
+            Math.abs(((rx + ry) * TILE_H) / 2 - ground * Z_PIXELS - camera.y) <= halfHeight + 160
+          ) {
+            const gap = Math.max(0, z - ground);
+            const distance = Math.min(2.2, ((gap + rise * 0.5) * horizontalLength) / 0.75);
+            // Tight dark contact AO right under the animal's feet/belly
+            stamp(rx, ry, radius * 0.88, radius * 0.64, opacity * contact * 0.92);
+            // Soft directional sun shadow offset away from upper-left sunlight
+            stamp(
+              rx + SHADOW_X * distance * 0.65,
+              ry + SHADOW_Y * distance * 0.65,
+              (radius * 0.82 + distance * 0.24) * softness,
+              radius * 0.66 * softness,
+              opacity * cast * 0.68,
+            );
+          }
+        }
+      }
+    }
   }
 }

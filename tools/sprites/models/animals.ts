@@ -1,7 +1,11 @@
 import { ANIMAL_PRESENTATIONS } from '../../../src/sim/zoo/animal-presentation';
 import type { AnimalSpriteKey } from '../../../src/sim/zoo/animal-presentation';
-import { ANIMAL_POSES, animalSpriteKey } from '../../../src/render/animal-art';
-import type { AnimalPose } from '../../../src/render/animal-art';
+import {
+  ANIMAL_POSES,
+  animalSpriteKey,
+  SPECIES_WITH_FEMALE_ART,
+} from '../../../src/render/animal-art';
+import type { AnimalPose, AnimalSpriteVariant } from '../../../src/render/animal-art';
 import { mapMesh, material, PHYSICAL_Z, polygon, quad, rotatePoint } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import type { SpriteDef } from '../output';
@@ -9,6 +13,9 @@ import { ramp } from '../palette';
 import { renderMesh, SPRITE_PIXEL_SCALE } from '../raster';
 import { giraffeCoat, leopardCoat, zebraCoat } from './animal-coats';
 import { animalMotion, stepFoot } from './animal-motion';
+import { rasterSculptedAnimal, sculptToPaletteMesh } from './animal-sculpt';
+import { buildUpgradedAnimal, UPGRADED_SPECIES } from './animal-species-part1';
+import type { UpgradedSpeciesKey } from './animal-species-part1';
 
 const DARK = material(ramp('gloom'));
 const LIGHT = material(ramp('animal-ivory'), { levelBias: 1 });
@@ -765,7 +772,17 @@ function rasterAnimal(mesh: Mesh, direction: number, scale: number) {
 const POSES = Object.entries(ANIMAL_POSES) as [AnimalPose, (typeof ANIMAL_POSES)[AnimalPose]][];
 
 /** Pure 3D mesh for a zoo animal species in physical tile units (facing +x, ground at z = 0). */
-export function animalMesh(species: AnimalSpriteKey, pose: AnimalPose, frame: number): Mesh {
+export function animalMesh(
+  species: AnimalSpriteKey,
+  pose: AnimalPose,
+  frame: number,
+  variant: AnimalSpriteVariant = 'adult',
+): Mesh {
+  if (UPGRADED_SPECIES.has(species)) {
+    return sculptToPaletteMesh(
+      buildUpgradedAnimal(species as UpgradedSpeciesKey, pose, frame, variant),
+    );
+  }
   return species === 'ostrich' || species === 'penguin'
     ? birdMesh(species, pose, frame)
     : mammalMesh(species, MAMMALS[species], pose, frame);
@@ -773,18 +790,39 @@ export function animalMesh(species: AnimalSpriteKey, pose: AnimalPose, frame: nu
 
 export function animalSprites(): SpriteDef[] {
   const sprites: SpriteDef[] = [];
-  for (const { spriteKey } of ANIMAL_PRESENTATIONS)
+  for (const { spriteKey } of ANIMAL_PRESENTATIONS) {
+    const upgraded = UPGRADED_SPECIES.has(spriteKey);
+    const variants: readonly AnimalSpriteVariant[] = SPECIES_WITH_FEMALE_ART.has(spriteKey)
+      ? ['adult', 'juvenile', 'female']
+      : ['adult', 'juvenile'];
     for (const [pose, { frames }] of POSES) {
-      const meshes = Array.from({ length: frames }, (_, frame) =>
-        animalMesh(spriteKey, pose, frame),
-      );
-      for (const juvenile of [false, true])
-        for (let direction = 0; direction < 4; direction++)
-          sprites.push({
-            key: animalSpriteKey(spriteKey, pose, juvenile, direction),
-            frames: meshes.map((mesh) => rasterAnimal(mesh, direction, juvenile ? 0.65 : 1)),
-            footprint: { width: 1, height: 1 },
-          });
+      if (upgraded) {
+        const key = spriteKey as UpgradedSpeciesKey;
+        for (const variant of variants) {
+          const scale = variant === 'juvenile' ? 0.67 : 1;
+          const sculpted = Array.from({ length: frames }, (_, frame) =>
+            buildUpgradedAnimal(key, pose, frame, variant),
+          );
+          for (let direction = 0; direction < 4; direction++)
+            sprites.push({
+              key: animalSpriteKey(spriteKey, pose, variant, direction),
+              frames: sculpted.map((mesh) => rasterSculptedAnimal(mesh, direction, scale)),
+              footprint: { width: 1, height: 1 },
+            });
+        }
+      } else {
+        const meshes = Array.from({ length: frames }, (_, frame) =>
+          animalMesh(spriteKey, pose, frame),
+        );
+        for (const juvenile of [false, true])
+          for (let direction = 0; direction < 4; direction++)
+            sprites.push({
+              key: animalSpriteKey(spriteKey, pose, juvenile, direction),
+              frames: meshes.map((mesh) => rasterAnimal(mesh, direction, juvenile ? 0.65 : 1)),
+              footprint: { width: 1, height: 1 },
+            });
+      }
     }
+  }
   return sprites;
 }

@@ -26,19 +26,31 @@ export function alignFrames(frames: readonly Sprite[]): Sprite[] {
   const height = up + down + ((up + down) % 2);
   return frames.map((f) => {
     const pixels = new Uint8Array(half * 2 * height).fill(TRANSPARENT);
+    const rgba = f.rgba ? new Uint8Array(half * 2 * height * 4) : undefined;
     const heights = f.heights ? new Float32Array(half * 2 * height).fill(NaN) : undefined;
     const ox = half - f.anchor.x;
     const oy = height - down - f.anchor.y;
     for (let y = 0; y < f.height; y++)
       for (let x = 0; x < f.width; x++) {
-        pixels[(y + oy) * half * 2 + x + ox] = f.pixels[y * f.width + x];
-        if (heights) heights[(y + oy) * half * 2 + x + ox] = f.heights![y * f.width + x];
+        const dstIdx = (y + oy) * half * 2 + x + ox;
+        const srcIdx = y * f.width + x;
+        pixels[dstIdx] = f.pixels[srcIdx];
+        if (rgba) {
+          const d4 = dstIdx * 4;
+          const s4 = srcIdx * 4;
+          rgba[d4] = f.rgba![s4]!;
+          rgba[d4 + 1] = f.rgba![s4 + 1]!;
+          rgba[d4 + 2] = f.rgba![s4 + 2]!;
+          rgba[d4 + 3] = f.rgba![s4 + 3]!;
+        }
+        if (heights) heights[dstIdx] = f.heights![srcIdx];
       }
     return {
       width: half * 2,
       height,
       anchor: { x: half, y: height - down },
       pixels,
+      ...(rgba ? { rgba } : {}),
       ...(heights ? { heights } : {}),
       ...(f.pixelScale && f.pixelScale !== 1 ? { pixelScale: f.pixelScale } : {}),
     };
@@ -46,6 +58,7 @@ export function alignFrames(frames: readonly Sprite[]): Sprite[] {
 }
 
 export function toRgba(sprite: Sprite): Buffer {
+  if (sprite.rgba) return Buffer.from(sprite.rgba);
   const out = Buffer.alloc(sprite.width * sprite.height * 4);
   sprite.pixels.forEach((p, i) => {
     if (p === TRANSPARENT) return;

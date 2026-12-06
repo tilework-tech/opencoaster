@@ -100,7 +100,14 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
             );
       snapshot.animals.data[3] &= ~1;
       snapshot.revision++;
-      renderer.draw(snapshot, camera);
+      let adultPixels = 0;
+      const adultDeadline = performance.now() + 10_000;
+      while (performance.now() < adultDeadline) {
+        renderer.draw(snapshot, camera);
+        adultPixels = animalPixels(renderer.captureObjectIds(snapshot, camera));
+        if (adultPixels > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
       const adult = document.createElement('figure');
       const adultCaption = document.createElement('figcaption');
       adultCaption.textContent = `${backend} adult`;
@@ -110,21 +117,30 @@ test('both renderers draw and pick the same posed juvenile animal', async ({ pag
       adultCanvas.getContext('2d')!.drawImage(canvas, 0, 0);
       adult.append(adultCaption, adultCanvas);
       document.body.append(adult);
-      const adultPixels = animalPixels(renderer.captureObjectIds(snapshot, camera));
       snapshot.animals.data[3] = (1 << 16) | (playState << 8) | (1 << 2) | 1;
-      const play = [0, 7].map((tick) => {
+      const play = [];
+      for (const tick of [0, 7]) {
         snapshot.tick = tick;
         snapshot.revision++;
-        renderer.draw(snapshot, camera);
-        const output = renderer.captureObjectIds(snapshot, camera);
-        const playTarget = renderer
+        let output = renderer.captureObjectIds(snapshot, camera);
+        let playTarget = renderer
           .objectTargets(snapshot, camera, viewport)
           .find(({ kind }) => kind === 'animal');
-        return {
+        const playDeadline = performance.now() + 10_000;
+        while (performance.now() < playDeadline) {
+          renderer.draw(snapshot, camera);
+          output = renderer.captureObjectIds(snapshot, camera);
+          playTarget = renderer
+            .objectTargets(snapshot, camera, viewport)
+            .find(({ kind }) => kind === 'animal');
+          if (playTarget && output.ids.some((id) => output.kinds.get(id) === 'animal')) break;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        play.push({
           sprite: playTarget?.sprite,
           hasPixels: output.ids.some((id) => output.kinds.get(id) === 'animal'),
-        };
-      });
+        });
+      }
       snapshot.tick = 9;
       snapshot.animals.data[3] = (1 << 16) | (2 << 8) | (1 << 2) | 1;
       snapshot.revision++;
@@ -288,7 +304,7 @@ test('both renderers animate a planted exhibit at normal and close zoom', async 
         if (
           sprites.length === animals.length &&
           spritePages.isLoaded('world') &&
-          spritePages.isLoaded('zoo-walls')
+          !spritePages.hasPendingLoads()
         ) {
           const capture = renderer.captureObjectIds(snapshot, camera);
           const visibleAnimals = new Set(
