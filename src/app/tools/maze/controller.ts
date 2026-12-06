@@ -182,7 +182,10 @@ export function mazeToolClickCommand(
     return inMaze ? { type: 'mazeRemoveTile', rideId, x, y } : null;
   }
   if (mode === 'fill') {
-    if (inMaze && neighborInMaze) {
+    if (!inMaze) {
+      return { type: 'mazeBuildTile', rideId, x, y, solid: true };
+    }
+    if (neighborInMaze) {
       return { type: 'setMazeWall', rideId, x, y, edge, on: true };
     }
     return null;
@@ -200,8 +203,8 @@ export function mazeToolClickCommand(
 
 /** Command emitted for one step of dragging across adjacent tiles `(fromX, fromY) -> (toX, toY)`. */
 export function mazeToolDragStepCommand(
-  snapshot: Snapshot | null,
-  map: MapData,
+  _snapshot: Snapshot | null,
+  _map: MapData,
   rideId: number,
   mode: MazeToolMode,
   fromX: number,
@@ -214,12 +217,16 @@ export function mazeToolDragStepCommand(
     return { type: 'mazeRemoveTile', rideId, x: toX, y: toY };
   }
   if (mode === 'fill') {
-    const { tiles } = snapshotMazeTileMap(snapshot, map.width, rideId);
-    const fromIdx = fromY * map.width + fromX;
-    const toIdx = toY * map.width + toX;
-    if (!tiles.has(fromIdx) || !tiles.has(toIdx)) return null;
-    const edge = toX > fromX ? 0 : toY > fromY ? 1 : toX < fromX ? 2 : 3;
-    return { type: 'setMazeWall', rideId, x: fromX, y: fromY, edge, on: true };
+    // Place tile with solid walls if new AND fill the interior wall between (fromX, fromY) and (toX, toY).
+    return {
+      type: 'mazeBuildTile',
+      rideId,
+      x: toX,
+      y: toY,
+      carveFromX: fromX,
+      carveFromY: fromY,
+      solid: true,
+    };
   }
   // mode === 'build': place tile if new AND auto-carve passage from (fromX, fromY) to (toX, toY)
   return {
@@ -298,25 +305,53 @@ export function mazeHoverGhosts(
     nx >= 0 && ny >= 0 && nx < map.width && ny < map.height && tiles.has(ny * map.width + nx);
 
   if (mode === 'fill') {
-    if (!inMaze || !neighborInMaze) return [];
-    return [
+    if (inMaze) {
+      if (!neighborInMaze) return [];
+      return [
+        {
+          sprite: themedWallSpriteName(wallSprite, 0, (edge + rotation) & 3),
+          kind: 'scenery',
+          x,
+          y,
+          level,
+          tone: 'ok',
+          edgeWall: true,
+        },
+      ];
+    }
+    const valid = canExpandOntoTile(snapshot, map, tiles, x, y);
+    const tone: 'ok' | 'refused' = valid ? 'ok' : 'refused';
+    const ghosts: SpriteGhost[] = [
       {
-        sprite: themedWallSpriteName(wallSprite, 0, (edge + rotation) & 3),
+        sprite: rideCellSpriteKey(RideType.Maze, 13, 0, rotation, 0),
+        kind: 'ride',
+        x,
+        y,
+        level,
+        tone,
+      },
+    ];
+    for (let d = 0; d < 4; d++) {
+      ghosts.push({
+        sprite: themedWallSpriteName(wallSprite, 0, (d + rotation) & 3),
         kind: 'scenery',
         x,
         y,
         level,
-        tone: 'ok',
+        tone,
         edgeWall: true,
-      },
-    ];
+      });
+    }
+    return ghosts;
   }
 
   // mode === 'build'
   if (inMaze) {
     if (!neighborInMaze) return [];
-    // Highlight the interior wall that will be carved open.
-    if (!mapHasMazeHedge(map, x, y, edge)) return [];
+    // Highlight the interior wall that will be carved open (O(1) mask lookup).
+    const mask = tiles.get(idx) ?? 0;
+    const neighborMask = tiles.get(ny * map.width + nx) ?? 0;
+    if ((mask & (1 << edge)) === 0 && (neighborMask & (1 << ((edge + 2) & 3))) === 0) return [];
     return [
       {
         sprite: themedWallSpriteName(wallSprite, 0, (edge + rotation) & 3),

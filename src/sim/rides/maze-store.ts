@@ -57,8 +57,8 @@ export const DEFAULT_MAZE_WALL_STYLE = MazeWallStyle.Hedges;
 /** Cost in cents to add one custom tile to a maze. */
 export const MAZE_TILE_COST_CENTS = 3_000;
 
-/** Hard cap on tiles in a single custom maze to bound map elements and snapshots. */
-export const MAX_MAZE_TILES = 256;
+/** Soft upper bound on tiles in a single custom maze (practically bounded only by owned land and TileMap.elementCapacity). */
+export const MAX_MAZE_TILES = 16_384;
 
 export function isValidMazeWallStyle(value: unknown): value is MazeWallStyle {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3;

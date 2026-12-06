@@ -194,6 +194,8 @@ export function openRideWindow(ctx: UiContext, rideId: number): WindowController
     () => ctx.actions.editMaze(rideId),
     'ui-button build-action',
   );
+  editMaze.title =
+    'Open Maze Builder to expand freely to any size, carve corridors, fill walls, or bulldoze tiles';
   editMaze.prepend(icon('build', 16));
   /** Set by Save design; the next `update` exports the circuit from its current snapshot. */
   let saveDesignRequested = false;

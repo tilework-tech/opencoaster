@@ -76,7 +76,7 @@ describe('maze tool', () => {
       edge: 0,
       on: false,
     });
-    // Fill mode: sets interior wall on
+    // Fill mode: sets interior wall on, and expands adjacent empty tile with solid walls
     expect(mazeToolClickCommand(snapshot, map, 3, 'fill', 5, 6, 0)).toEqual({
       type: 'setMazeWall',
       rideId: 3,
@@ -85,6 +85,25 @@ describe('maze tool', () => {
       edge: 0,
       on: true,
     });
+    expect(mazeToolClickCommand(snapshot, map, 3, 'fill', 7, 6, 0)).toEqual({
+      type: 'mazeBuildTile',
+      rideId: 3,
+      x: 7,
+      y: 6,
+      solid: true,
+    });
+    expect(mazeToolDragStepCommand(snapshot, map, 3, 'fill', 6, 6, 7, 6)).toEqual({
+      type: 'mazeBuildTile',
+      rideId: 3,
+      x: 7,
+      y: 6,
+      carveFromX: 6,
+      carveFromY: 6,
+      solid: true,
+    });
+    const fillExpandGhosts = mazeHoverGhosts(snapshot, map, 3, 'fill', 7, 6, 0, 0);
+    expect(fillExpandGhosts).toHaveLength(5);
+    expect(fillExpandGhosts.every((g) => g.tone === 'ok')).toBe(true);
     // Bulldoze mode: removes occupied tile
     expect(mazeToolClickCommand(snapshot, map, 3, 'bulldoze', 6, 6, 0)).toEqual({
       type: 'mazeRemoveTile',
