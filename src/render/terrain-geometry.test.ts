@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cliffFaceShade,
   terrainEdgeFacesViewer,
   terrainNeighborEdgeHeights,
   clipTerrainTileBelowHeight,
@@ -9,11 +10,13 @@ import {
   terrainContourEdges,
   terrainContourViewEdges,
   terrainLightFactor,
+  terrainMowFactor,
   terrainShorelineSegments,
   terrainTileCorners,
   viewTerrainCornerHeights,
   waterCoversTerrainTile,
   waterIntersectsTerrainTile,
+  waterShoreViewEdges,
 } from './terrain-geometry';
 
 function polygonArea(polygon: readonly { x: number; y: number }[]): number {
@@ -297,5 +300,40 @@ describe('terrain edge face bases', () => {
     expect([0, 1, 2, 3].filter((d) => terrainEdgeFacesViewer(d, 0))).toEqual([0, 1]);
     expect([0, 1, 2, 3].filter((d) => terrainEdgeFacesViewer(d, 1))).toEqual([0, 3]);
     expect([0, 1, 2, 3].filter((d) => terrainEdgeFacesViewer(d, 2))).toEqual([2, 3]);
+  });
+
+  it('alternates mowed grass stripes in world coordinates and keeps other biomes neutral', () => {
+    expect(terrainMowFactor('grass', 0, 5)).toBeGreaterThan(1);
+    expect(terrainMowFactor('grass', 1, 5)).toBeLessThan(1);
+    expect(terrainMowFactor('grass', 2, 5)).toBe(terrainMowFactor('grass', 0, 5));
+    expect(terrainMowFactor('meadow', 0, 0)).toBeGreaterThan(1);
+    expect(terrainMowFactor('sand', 0, 0)).toBe(1);
+    expect(terrainMowFactor('rock', 3, 4)).toBe(1);
+  });
+
+  it('shades sunlit vs shaded cliff faces consistently across natural and retaining edges', () => {
+    expect(cliffFaceShade('natural', 1)).toBeGreaterThan(cliffFaceShade('natural', 0));
+    expect(cliffFaceShade('masonry', 1)).toBeGreaterThan(1);
+    expect(cliffFaceShade('masonry', 0)).toBeLessThan(0.85);
+    expect(cliffFaceShade('timber', 1)).toBeGreaterThan(cliffFaceShade('timber', 0));
+    expect(cliffFaceShade('ice', 1)).toBeGreaterThan(cliffFaceShade('ice', 0));
+  });
+
+  it('detects water shore edges bordering dry land or sheer cliffs across all four rotations', () => {
+    // 3x3 map: center (1,1) is submerged (h=2, water=3), north (1,0) is dry (h=4), east (2,1) is water (h=2, water=3),
+    // south (1,2) is a sheer cliff rising out of water (h=5, water=0), west (0,1) is water (h=2, water=3).
+    const map = {
+      width: 3,
+      height: 3,
+      heights: Uint8Array.of(4, 4, 4, 2, 2, 2, 4, 5, 4),
+      slope: new Uint8Array(9),
+      waterLevel: Uint8Array.of(0, 0, 0, 3, 3, 3, 0, 0, 0),
+    };
+    // Rotation 0: world north (bit 0) and south (bit 2) map to view edges 0 and 2.
+    expect(waterShoreViewEdges(map, 1, 1, 3, 0)).toBe(0b0101);
+    // Rotation 1: world north/south rotate to view edges 1 and 3.
+    expect(waterShoreViewEdges(map, 1, 1, 3, 1)).toBe(0b1010);
+    expect(waterShoreViewEdges(map, 1, 1, 3, 2)).toBe(0b0101);
+    expect(waterShoreViewEdges(map, 1, 1, 3, 3)).toBe(0b1010);
   });
 });

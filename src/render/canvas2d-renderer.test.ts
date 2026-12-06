@@ -233,7 +233,7 @@ describe('Canvas2D fallback map art', () => {
     map.pathElements = Int32Array.of(2, 2, 0, 0, 0, PathStyle.CrazyPaving);
     map.pathCount = 1;
 
-    expect(render(map).fills).toContain('#a9a193');
+    expect(render(map).fills).toContain('#c4b08e');
   });
 
   it('renders a roofed shelter on a path tile from the world sprite atlas', async () => {

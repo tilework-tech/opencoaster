@@ -127,17 +127,45 @@ import {
   sceneryGroundZ,
 } from './ground-anchor';
 import {
+  cliffFaceShade,
   clipTerrainTileTrianglesBelowHeight,
   terrainContourViewEdges,
   terrainEdgeFace,
   terrainEdgeFacesViewer,
   terrainNeighborEdgeHeights,
   terrainLightFactor,
+  terrainMowFactor,
   terrainTileCorners,
+  waterShoreViewEdges,
 } from './terrain-geometry';
 
 /** Colour of terrain under water, seen as the bank above the lowered water surface. */
-const LAKE_BED_COLOR = '#b9a76b';
+const LAKE_BED_COLOR = '#d6c184';
+
+/**
+ * Applies the same hue-shifted warm-sun / cool-shadow terrain and cliff lighting as WebGL2
+ * onto the currently traced path: warm golden sunlight lift above 1, cool sky-lit multiply below 1.
+ */
+function applyTerrainShade(ctx: CanvasRenderingContext2D, shade: number): void {
+  if (shade > 1.001) {
+    const lift = shade - 1;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = `rgba(255, 240, 152, ${Math.min(0.36, lift * 0.44)})`;
+    ctx.fill();
+    ctx.restore();
+  } else if (shade < 0.999) {
+    const dim = 1 - shade;
+    const r = Math.max(0, Math.round(255 * (1 - dim * 1.24)));
+    const g = Math.max(0, Math.round(255 * (1 - dim * 0.86)));
+    const b = Math.max(0, Math.round(255 * (1 - dim * 0.52)));
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.fill();
+    ctx.restore();
+  }
+}
 const GUEST_TINTS = [
   '#e63946',
   '#f1c40f',
@@ -682,26 +710,24 @@ export class Canvas2DRenderer implements Renderer {
         ctx.closePath();
         ctx.fill();
         this.drawTerrainTexture(ctx, map, x, y, terrainSurface, sx, sy - lift, mask, cam.rotation);
-        if (mask !== 0) {
-          const light = terrainLightFactor([
-            ((mask >> top) & 1) * 64,
-            ((mask >> ((top + 1) & 3)) & 1) * 64,
-            ((mask >> ((top + 2) & 3)) & 1) * 64,
-            ((mask >> ((top + 3) & 3)) & 1) * 64,
-          ]);
-          if (light !== 1) {
-            ctx.fillStyle =
-              light > 1
-                ? `rgba(255, 255, 255, ${(light - 1) * 1.3})`
-                : `rgba(0, 0, 0, ${1 - light})`;
-            ctx.beginPath();
-            ctx.moveTo(sx, sy - liftTop);
-            ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - liftRight);
-            ctx.lineTo(sx, sy + TILE_H - liftBottom);
-            ctx.lineTo(sx - TILE_W / 2, sy + TILE_H / 2 - liftLeft);
-            ctx.closePath();
-            ctx.fill();
-          }
+        const slopeLight =
+          mask !== 0
+            ? terrainLightFactor([
+                ((mask >> top) & 1) * 64,
+                ((mask >> ((top + 1) & 3)) & 1) * 64,
+                ((mask >> ((top + 2) & 3)) & 1) * 64,
+                ((mask >> ((top + 3) & 3)) & 1) * 64,
+              ])
+            : 1;
+        const light = slopeLight * terrainMowFactor(terrainSurface, x, y);
+        if (light !== 1) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - liftTop);
+          ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - liftRight);
+          ctx.lineTo(sx, sy + TILE_H - liftBottom);
+          ctx.lineTo(sx - TILE_W / 2, sy + TILE_H / 2 - liftLeft);
+          ctx.closePath();
+          applyTerrainShade(ctx, light);
         }
         const blocksWide = Math.ceil(map.width / 4);
         const block = (y >>> 2) * blocksWide + (x >>> 2);
@@ -803,7 +829,7 @@ export class Canvas2DRenderer implements Renderer {
             ctx.beginPath();
             traceWater(clipped);
             ctx.clip();
-            ctx.globalAlpha = 0.88;
+            ctx.globalAlpha = 0.85;
             const drawn = this.atlas
               ? drawTileTexture(
                   ctx,
@@ -817,7 +843,7 @@ export class Canvas2DRenderer implements Renderer {
                 )
               : false;
             if (!drawn) {
-              ctx.fillStyle = 'rgba(53, 111, 146, 0.88)';
+              ctx.fillStyle = 'rgba(27, 156, 201, 0.85)';
               ctx.beginPath();
               ctx.moveTo(sx, sy - waterLift);
               ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - waterLift);
@@ -829,7 +855,16 @@ export class Canvas2DRenderer implements Renderer {
             ctx.globalAlpha = 1;
             if (mask === 0) {
               const depth = (waterHeight - map.heights[i]!) * Z_STEP;
-              const fraction = Math.max(
+              const shallowFrac = Math.max(
+                0,
+                Math.min(
+                  1,
+                  1 -
+                    (depth - WATER_BANK.foamDepth) /
+                      (WATER_BANK.shallowDepth - WATER_BANK.foamDepth),
+                ),
+              );
+              const deepFrac = Math.max(
                 0,
                 Math.min(
                   1,
@@ -837,8 +872,12 @@ export class Canvas2DRenderer implements Renderer {
                     (WATER_BANK.deepDepth - WATER_BANK.shallowDepth),
                 ),
               );
-              if (fraction > 0) {
-                ctx.fillStyle = `rgba(20, 66, 91, ${fraction * 0.4})`;
+              if (shallowFrac > 0) {
+                ctx.fillStyle = `rgba(66, 220, 224, ${shallowFrac * 0.3})`;
+                ctx.fillRect(sx - TILE_W / 2, sy - waterLift, TILE_W, TILE_H);
+              }
+              if (deepFrac > 0) {
+                ctx.fillStyle = `rgba(10, 69, 140, ${deepFrac * 0.46})`;
                 ctx.fillRect(sx - TILE_W / 2, sy - waterLift, TILE_W, TILE_H);
               }
             } else {
@@ -848,19 +887,49 @@ export class Canvas2DRenderer implements Renderer {
                   waterHeight - depth / Z_STEP,
                   cam.rotation,
                 );
+              // Sunlit turquoise shallows band near sloping shores
+              ctx.beginPath();
+              traceWater(clipped);
+              traceWater(belowDepth(WATER_BANK.shallowDepth));
+              ctx.fillStyle = 'rgba(66, 220, 224, 0.28)';
+              ctx.fill('evenodd');
+              // Deep sapphire water gradient
               ctx.beginPath();
               traceWater(belowDepth(WATER_BANK.shallowDepth));
-              ctx.fillStyle = 'rgba(20, 66, 91, 0.13)';
+              ctx.fillStyle = 'rgba(10, 69, 140, 0.16)';
               ctx.fill();
               ctx.beginPath();
               traceWater(belowDepth(WATER_BANK.deepDepth));
-              ctx.fillStyle = 'rgba(20, 66, 91, 0.32)';
+              ctx.fillStyle = 'rgba(10, 69, 140, 0.36)';
               ctx.fill();
+              // Crisp sunlit shoreline foam ribbon along sloped banks
               ctx.beginPath();
               traceWater(clipped);
               traceWater(belowDepth(WATER_BANK.foamDepth));
-              ctx.fillStyle = 'rgba(167, 213, 197, 0.27)';
+              ctx.fillStyle = 'rgba(232, 252, 255, 0.76)';
               ctx.fill('evenodd');
+            }
+            // Crisp lapping waterline foam where water meets dry banks or sheer cliffs
+            const shoreEdges = waterShoreViewEdges(map, x, y, waterLevel, cam.rotation);
+            if (shoreEdges !== 0) {
+              const waterVerts = [
+                [sx, sy - waterLift],
+                [sx + TILE_W / 2, sy + TILE_H / 2 - waterLift],
+                [sx, sy + TILE_H - waterLift],
+                [sx - TILE_W / 2, sy + TILE_H / 2 - waterLift],
+              ] as const;
+              ctx.strokeStyle = 'rgba(232, 252, 255, 0.76)';
+              ctx.lineWidth = 3.2;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              for (let edge = 0; edge < 4; edge++) {
+                if ((shoreEdges & (1 << edge)) === 0) continue;
+                const a = waterVerts[edge]!;
+                const b = waterVerts[(edge + 1) & 3]!;
+                ctx.moveTo(a[0], a[1]);
+                ctx.lineTo(b[0], b[1]);
+              }
+              ctx.stroke();
             }
             ctx.restore();
           }
@@ -1185,9 +1254,9 @@ export class Canvas2DRenderer implements Renderer {
       ctx.lineTo(endBottom![0]!, endBottom![1]!);
       ctx.lineTo(startBottom![0]!, startBottom![1]!);
       ctx.closePath();
-      const cliff = this.atlas?.resolve(
-        terrainTileCliffSprite(appearance, (direction + cam.rotation) & 3),
-      );
+      const viewDirection = (direction + cam.rotation) & 3;
+      const edgeStyle = terrainEdge(appearance);
+      const cliff = this.atlas?.resolve(terrainTileCliffSprite(appearance, viewDirection));
       const frame = cliff?.frames[0];
       const image = frame && this.atlas?.pageImage(frame.page);
       if (frame && image) {
@@ -1215,10 +1284,17 @@ export class Canvas2DRenderer implements Renderer {
           ],
           [end!, endBottom!, startBottom!],
         );
+        ctx.beginPath();
+        ctx.moveTo(start![0]!, start![1]!);
+        ctx.lineTo(end![0]!, end![1]!);
+        ctx.lineTo(endBottom![0]!, endBottom![1]!);
+        ctx.lineTo(startBottom![0]!, startBottom![1]!);
+        ctx.closePath();
+        applyTerrainShade(ctx, cliffFaceShade(edgeStyle.key, viewDirection));
       } else {
-        const edge = terrainEdge(appearance);
-        ctx.fillStyle = edge.key === 'natural' ? '#6e675e' : edge.color;
+        ctx.fillStyle = edgeStyle.key === 'natural' ? '#9c633b' : edgeStyle.color;
         ctx.fill();
+        applyTerrainShade(ctx, cliffFaceShade(edgeStyle.key, viewDirection));
       }
       ctx.restore();
     }

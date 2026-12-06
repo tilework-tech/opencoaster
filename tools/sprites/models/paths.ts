@@ -35,61 +35,114 @@ const DIRECTIONS: ReadonlyArray<readonly [number, number]> = [
   [0, -1],
 ];
 
-function surfaceMaterial(style: PathStyle, direction: number): Material {
+function surfaceMaterial(style: PathStyle, direction: number, sloped = false): Material {
   const spec = PATH_MATERIALS[style];
   const colors = ramp(spec.palette);
   const shades = worldRamp(colors);
   const yellow = ramp('yellow');
+  const white = ramp('white');
   const shade = (value: number) =>
     shades[Math.max(0, Math.min(shades.length - 1, Math.round(value)))];
   return material(colors, {
     shader: ([x, y], level) => {
-      const gx = Math.floor(x * 48);
-      const gy = Math.floor(y * 48);
+      const gx = Math.floor(x * 56);
+      const gy = Math.floor(y * 56);
       const grain = hash2(gx, gy, 11);
+      const coarse = hash2(gx >> 1, gy >> 1, 29);
       const base = level * 2 - 2;
       const along = direction % 2 === 0 ? x : y;
       const across = direction % 2 === 0 ? y : x;
+
+      // Crisp 4-step architectural stair treads + shaded risers on sloped paved footpaths
+      const stairOffset = (() => {
+        if (!sloped || spec.pattern === 'road' || spec.pattern === 'gravel') return 0;
+        const dirSign = direction < 2 ? 1 : -1;
+        const progress = (along * dirSign + 0.5) * 4;
+        const stepFrac = progress - Math.floor(progress);
+        if (stepFrac < 0.2) return -3.2; // crisp vertical riser shadow
+        if (stepFrac < 0.34) return 1.8; // sunlit nosing edge highlight
+        return 0.35; // sunlit flat tread
+      })();
+
       switch (spec.pattern) {
         case 'road':
-          if (Math.abs(across) < 0.034 && Math.abs(along) < 0.26) return yellow[3];
-          return shade(base + (grain < 0.14 ? -1 : grain > 0.87 ? 1 : 0));
-        case 'asphalt':
-          return shade(base + (grain < 0.18 ? -1 : grain > 0.84 ? 1 : 0));
+          if (Math.abs(across) < 0.036 && Math.abs(along) < 0.27) return yellow[4]!;
+          if (Math.abs(Math.abs(across) - 0.38) < 0.022) return white[2]!;
+          return shade(
+            base +
+              (grain < 0.16 ? -1.2 : grain > 0.84 ? 1.1 : 0) +
+              (coarse > 0.78 ? 0.6 : coarse < 0.22 ? -0.6 : 0),
+          );
+        case 'asphalt': {
+          // Crisp mineral aggregate tarmac with subtle stone-flagged expansion seams & curb gutter recess
+          const nearCurb = Math.abs(x) > 0.385 || Math.abs(y) > 0.385;
+          const expansion =
+            Math.abs(Math.abs(x) - 0.485) < 0.015 || Math.abs(Math.abs(y) - 0.485) < 0.015;
+          const pebble = grain > 0.84 ? 1.5 : grain < 0.15 ? -1.4 : 0;
+          const mottle = (coarse - 0.5) * 1.4;
+          const gutter = nearCurb ? -1.0 : 0;
+          const seam = expansion ? -1.6 : 0;
+          return shade(base + 0.4 + pebble + mottle + gutter + seam + stairOffset);
+        }
         case 'gravel': {
+          // Tactile compacted earth/sandstone gravel with scattered sun-lit pebbles & worn track center
           const cluster = hash2(gx >> 1, gy >> 1, 17);
-          return shade(base + (cluster > 0.74 ? 1.5 : 0) + (grain - 0.5) * 4);
+          const wornCenter = Math.abs(across) < 0.2 ? 0.85 : -0.35;
+          const pebble = cluster > 0.74 ? 1.8 : cluster < 0.18 ? -1.5 : 0;
+          return shade(base + wornCenter + pebble + (grain - 0.5) * 3.6);
         }
         case 'paving': {
-          const cell = voronoi(x, y, 4, 5);
-          if (cell.gap < 0.1) return shade(base - 4);
-          const stone = (hash2(cell.id, 1, 9) - 0.5) * 4;
-          const bevel = cell.gap < 0.3 ? (cell.light > 0 ? 1.65 : -1.65) : 0;
-          return shade(base + stone + bevel + (grain - 0.5) * 1.5);
+          // Warm sunlit cobblestone / crazy-paving flagstones with deep dark mortar & crisp top-left bevels
+          const cell = voronoi(x, y, 4.5, 5);
+          if (cell.gap < 0.115) return shade(base - 4.4);
+          const stone = (hash2(cell.id, 1, 9) - 0.5) * 4.4;
+          const bevel = cell.gap < 0.3 ? (cell.light > 0 ? 2.1 : -1.8) : 0;
+          return shade(base + 0.5 + stone + bevel + (grain - 0.5) * 1.4 + stairOffset);
         }
-        case 'brick':
-        case 'brickwork': {
+        case 'brick': {
+          // Bold, clearly-readable queue-line pattern: bright high-contrast edge guide stripes + chamfered queue pavers
+          const edgeStripe = Math.abs(Math.abs(across) - 0.34) < 0.036;
+          if (edgeStripe) return white[stairOffset < -1 ? 1 : 4]!;
           const course = (y + 0.5) * 6;
           const row = Math.floor(course);
           const brick = (x + 0.5) * 4 + (row & 1) * 0.5;
           const jointY = course - row;
           const jointX = brick - Math.floor(brick);
-          if (jointY < 0.13 || jointX < 0.09) return shade(base - 4);
-          const bevel = jointY < 0.26 || jointX > 0.88 ? 1.4 : jointY > 0.83 ? -1 : 0;
-          const fired = (hash2(Math.floor(brick) % 4, row, 23) - 0.5) * 3;
-          return shade(base + fired + bevel + (grain - 0.5) * 1.8);
+          if (jointY < 0.14 || jointX < 0.1) return shade(base - 4.2);
+          const bevel = jointY < 0.28 || jointX > 0.86 ? 1.7 : jointY > 0.84 ? -1.2 : 0;
+          const checkerAccent = ((Math.floor(brick) + row) & 1) === 0 ? 0.8 : -0.6;
+          return shade(base + 0.6 + checkerAccent + bevel + (grain - 0.5) * 1.2 + stairOffset);
+        }
+        case 'brickwork': {
+          // Warm sunlit kiln-fired terracotta brickwork with crisp mortar & varied clay tones
+          const course = (y + 0.5) * 6;
+          const row = Math.floor(course);
+          const brick = (x + 0.5) * 4 + (row & 1) * 0.5;
+          const jointY = course - row;
+          const jointX = brick - Math.floor(brick);
+          if (jointY < 0.14 || jointX < 0.1) return shade(base - 4.5);
+          const bevel = jointY < 0.28 || jointX > 0.86 ? 1.8 : jointY > 0.84 ? -1.2 : 0;
+          const fired = (hash2(Math.floor(brick) % 4, row, 23) - 0.5) * 3.4;
+          return shade(base + 0.4 + fired + bevel + (grain - 0.5) * 1.6 + stairOffset);
         }
         case 'planks': {
-          // Fixed deck direction keeps plank joints aligned at corners and wide intersections.
+          // Sunlit cedar boardwalk planks with crisp bevelled gaps, wood grain & end bolts
           const course = (y + 0.5) * 7;
           const board = Math.floor(course);
           const seam = course - board;
           const end = (x + 0.5 + (board % 3) / 3) % 1;
-          if (seam < 0.13 || end < 0.026) return shade(base - 4);
-          const fibre = hash2(Math.floor(x * 9), Math.floor(y * 110), 42);
+          if (seam < 0.14 || end < 0.03) return shade(base - 4.4);
+          const bolt =
+            ((end > 0.05 && end < 0.095) || (end > 0.92 && end < 0.965)) &&
+            (Math.abs(seam - 0.34) < 0.09 || Math.abs(seam - 0.72) < 0.09);
+          if (bolt) return shade(base - 3.2);
+          const fibre = hash2(Math.floor(x * 10), Math.floor(y * 116), 42);
           const knot = hash2(board, Math.floor(x * 21), 59) > 0.94;
-          const edge = seam < 0.24 ? 1 : seam > 0.87 ? -1 : 0;
-          return shade(base + edge + fibre * 2 - 1 + (knot ? -1.5 : 0) + hash2(board, 0, 8));
+          const edge = seam < 0.27 ? 1.4 : seam > 0.85 ? -1.2 : 0;
+          const boardTint = (hash2(board, 0, 8) - 0.5) * 2.2;
+          return shade(
+            base + 0.4 + edge + fibre * 2.0 - 1.0 + (knot ? -1.6 : 0) + boardTint + stairOffset,
+          );
         }
       }
     },
@@ -98,7 +151,10 @@ function surfaceMaterial(style: PathStyle, direction: number): Material {
 
 function kerbMaterial(style: PathStyle): Material {
   const wood = style === 'dirt' || style === 'boardwalk';
-  return material(ramp(wood ? 'wood' : 'stone'), { finish: wood ? 'wood' : 'masonry' });
+  return material(ramp(wood ? 'wood' : 'stone'), {
+    finish: wood ? 'wood' : 'masonry',
+    levelBias: wood ? 0 : 1,
+  });
 }
 
 /** Kerb strip along one tile edge without end caps so adjacent tiles join cleanly. */
@@ -248,7 +304,7 @@ export interface PathOptions {
 /** Geometry of one footpath piece: surface slab, kerbs on the closed sides, queue rails. */
 export function pathMesh(options: PathOptions): Mesh {
   const { style, slope } = options;
-  const surface = surfaceMaterial(style, slope ?? (options.mask & 5 ? 0 : 1));
+  const surface = surfaceMaterial(style, slope ?? (options.mask & 5 ? 0 : 1), slope !== undefined);
   const kerb = kerbMaterial(style);
   const lift =
     slope === undefined

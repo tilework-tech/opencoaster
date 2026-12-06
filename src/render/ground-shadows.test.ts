@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PathFlag } from '../sim/map/tile-map';
 import { SceneryItem } from '../sim/map/scenery';
 import { createSnapshot } from '../worker/snapshot';
 import { CoasterScene } from './coaster-scene';
@@ -84,6 +85,36 @@ describe('ground shadows', () => {
     expect(shadowReceiverVisible(3, 3.5, 0)).toBe(false);
     expect(shadowReceiverVisible(3, 3, 3.5)).toBe(false);
     expect(shadowReceiverVisible(3, -Infinity, 0)).toBe(false);
+  });
+
+  it('casts grounded shadows under elevated bridges and sloped stairs', () => {
+    const map = {
+      width: 8,
+      height: 8,
+      heights: new Uint8Array(64).fill(4),
+      slope: new Uint8Array(64),
+      surface: new Uint8Array(64),
+      waterLevel: new Uint8Array(64),
+      // Elevated flat bridge at (3,3) z=6, and sloped stair at (4,3) z=4
+      pathElements: Int32Array.of(3, 3, 6, 0x05, 0, 0, 4, 3, 4, PathFlag.Sloped, 0, 0),
+      pathCount: 2,
+    };
+    const snapshot = createSnapshot({ guests: 0, staff: 0, litter: 0, vehicles: 0, cars: 0 });
+    const shadows = new GroundShadows();
+    const tiles: GroundShadowTile[] = [];
+    shadows.draw(
+      snapshot,
+      map,
+      { x: 0, y: 0, zoom: 1, rotation: 0 },
+      800,
+      600,
+      0,
+      new CoasterScene(),
+      (tile) => tiles.push({ ...tile }),
+      undefined,
+      new Set(),
+    );
+    expect(tiles.length).toBeGreaterThanOrEqual(3);
   });
 });
 

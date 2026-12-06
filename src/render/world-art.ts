@@ -498,8 +498,8 @@ export function waterSpriteName(frame: number): string {
  */
 export const WATER_BANK = {
   surfaceInset: 32,
-  foamDepth: 5,
-  shallowDepth: 24,
+  foamDepth: 7,
+  shallowDepth: 28,
   deepDepth: 96,
 };
 
