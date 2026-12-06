@@ -169,6 +169,26 @@ export function openViewportWindow(ctx: UiContext, id: string): WindowController
   };
 }
 
+/**
+ * Per-species Inspector mini-view framing: vertical center lift (in Z levels) so tall animals
+ * are centered head-to-foot rather than cropped at the top, plus base zoom tuned so 2× zoom
+ * keeps the full sculpted silhouette cleanly inside the inspection viewport.
+ */
+const ANIMAL_VIEWPORT_FRAMING: readonly (readonly [midZLevels: number, baseZoom: number])[] = [
+  [0.75, 1.35], // 0: lion
+  [0.88, 1.3], // 1: zebra
+  [1.12, 1.1], // 2: elephant
+  [1.62, 0.92], // 3: giraffe
+  [0.9, 1.25], // 4: bison
+  [1.18, 1.1], // 5: moose
+  [0.75, 1.3], // 6: brown-bear
+  [0.62, 1.35], // 7: gray-wolf
+  [0.45, 1.4], // 8: red-fox
+  [0.55, 1.35], // 9: snow-leopard
+  [1.12, 1.12], // 10: ostrich
+  [0.48, 1.45], // 11: penguin
+];
+
 /** Stable entity IDs remain the camera targets even when snapshot slots are compacted. */
 export function entityViewport(
   ctx: UiContext,
@@ -177,9 +197,36 @@ export function entityViewport(
 ): InspectionViewport {
   return new InspectionViewport(ctx.actions, label, (snapshot) => {
     const position = resolveFollowTarget(snapshot, target);
-    return position
-      ? [{ label, position, zoom: 1.35, guestId: target.kind === 'guest' ? target.id : undefined }]
-      : [];
+    if (!position) return [];
+    let framed = position;
+    let zoom = 1.35;
+    if (target.kind === 'animal' && snapshot) {
+      const slot = snapshot.animalIds.indexOf(target.id);
+      if (slot >= 0 && slot < snapshot.animals.count) {
+        const packed = snapshot.animals.data[slot * SNAPSHOT_STRIDE + 3] ?? 0;
+        const speciesId = packed >>> 16;
+        const poseState = (packed >>> 8) & 0xff;
+        const juvenile = (packed & 3) === 1;
+        const framing = ANIMAL_VIEWPORT_FRAMING[speciesId];
+        if (framing) {
+          const heightScale = (juvenile ? 0.67 : 1) * (poseState === 3 ? 0.55 : 1);
+          framed = {
+            x: position.x,
+            y: position.y,
+            z: position.z + Math.round(framing[0] * heightScale * Z_STEP),
+          };
+          zoom = framing[1];
+        }
+      }
+    }
+    return [
+      {
+        label,
+        position: framed,
+        zoom,
+        guestId: target.kind === 'guest' ? target.id : undefined,
+      },
+    ];
   });
 }
 

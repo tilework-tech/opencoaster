@@ -364,9 +364,8 @@ export class GroundShadows {
     };
     people(snapshot.guests, 0.12, 0.22, true);
 
-    // Species-scaled grounded contact AO + soft directional cast shadows for Zoo animals.
-    // Indices match ANIMAL_PRESENTATIONS (0..5 upgraded species get rich tailored footprints;
-    // remaining species keep the original 0.22 / 0.42 dimensions).
+    // Species-scaled grounded contact AO + soft directional cast shadows for all 12 Zoo species.
+    // Indices match ANIMAL_PRESENTATIONS (0..11).
     const ANIMAL_SHADOW_METRICS: readonly (readonly [
       radius: number,
       rise: number,
@@ -378,6 +377,12 @@ export class GroundShadows {
       [0.28, 0.86, 0.32], // 3: giraffe
       [0.33, 0.54, 0.36], // 4: bison
       [0.3, 0.66, 0.34], // 5: moose
+      [0.34, 0.48, 0.37], // 6: brown-bear
+      [0.25, 0.38, 0.31], // 7: gray-wolf
+      [0.19, 0.27, 0.28], // 8: red-fox
+      [0.27, 0.34, 0.31], // 9: snow-leopard
+      [0.23, 0.72, 0.31], // 10: ostrich
+      [0.17, 0.3, 0.32], // 11: penguin
     ];
     const animalLayer = snapshot.animals;
     for (let i = 0, o = 0; i < animalLayer.count; i++, o += SNAPSHOT_STRIDE) {
