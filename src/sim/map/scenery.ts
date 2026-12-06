@@ -95,6 +95,22 @@ export function sceneryFootprint(
   return cells;
 }
 
+/** Tile-space offset from the anchor tile centre to the footprint's centre. */
+export function sceneryFootprintCenter(
+  definition: SceneryDefinition,
+  rotation: number,
+): readonly [number, number] {
+  if (!definition.footprint) return [0, 0];
+  const cells = sceneryFootprint(definition, rotation);
+  let sx = 0;
+  let sy = 0;
+  for (const [dx, dy] of cells) {
+    sx += dx;
+    sy += dy;
+  }
+  return [sx / cells.length, sy / cells.length];
+}
+
 /** Living scenery follows the ground. Zoo barriers and maze walls have their own placement rules. */
 export function sceneryFollowsTerrain(definition: SceneryDefinition): boolean {
   if (definition.tree || definition.habitat === 'foliage' || definition.habitat === 'rock')
@@ -106,6 +122,7 @@ export function sceneryFollowsTerrain(definition: SceneryDefinition): boolean {
       return true;
     case SceneryCategory.Gardens:
       return (
+        !definition.footprint &&
         definition.id !== SceneryItem.FlowerUrn &&
         definition.id !== SceneryItem.PlanterBox &&
         definition.id !== SceneryItem.RoseArch

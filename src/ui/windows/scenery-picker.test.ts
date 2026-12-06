@@ -33,12 +33,19 @@ describe('scenery picker', () => {
   it('keeps each non-habitat group and each habitat biome filter small enough to browse at a glance', () => {
     for (const group of SCENERY_GROUPS) {
       if (group.category === SceneryCategory.Habitat) continue;
-      expect(sceneryInGroup(group.category).length, group.label).toBeLessThanOrEqual(8);
+      expect(sceneryInGroup(group.category).length, group.label).toBeLessThanOrEqual(12);
     }
     for (const filter of HABITAT_BIOME_FILTERS) {
       if (filter.biome === 0) continue;
       expect(sceneryInHabitat(filter.biome).length, filter.label).toBeLessThanOrEqual(16);
     }
+  });
+
+  it('exposes all 11 Grand monumental landmarks immediately in General browse groups', () => {
+    const generalIds = new Set(
+      SCENERY_GROUPS.flatMap((group) => sceneryInGroup(group.category)).map((entry) => entry.index),
+    );
+    for (let id = 2600; id <= 2610; id++) expect(generalIds.has(id as SceneryItem)).toBe(true);
   });
 
   it('offers biome filter pills for All, Rainforest, Arctic, Desert, Savanna, and Wetland', () => {

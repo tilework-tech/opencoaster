@@ -1,5 +1,5 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { SCENERY_BY_ID, sceneryFollowsTerrain } from '../sim/map/scenery';
+import { SCENERY_BY_ID, sceneryFollowsTerrain, sceneryFootprint } from '../sim/map/scenery';
 import type { SceneryDefinition } from '../sim/map/scenery';
 import { PATH_ADDITION_BROKEN, PATH_QUEUE_TV, PathFlag } from '../sim/map/tile-map';
 import { isModularTowerRide } from '../sim/rides/observation-tower';
@@ -1330,7 +1330,8 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
 
     const def = SCENERY_BY_ID[rawId];
     if (!def) continue;
-    if (def.sprite in BASE_TREE_BUILDERS || def.tree) {
+    const isMultiTile = !!def.footprint && (def.footprint[0] > 1 || def.footprint[1] > 1);
+    if (!isMultiTile && (def.sprite in BASE_TREE_BUILDERS || def.tree)) {
       markTile(sx, sy, TILE_TREE);
       treeIndices.push(i);
       continue;
@@ -1338,13 +1339,9 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
 
     // Mark non-tree scenery & multi-tile landmark footprints as blocked for tree jitter/companions
     markTile(sx, sy, TILE_BLOCKED);
-    if (def.footprint && (def.footprint[0] > 1 || def.footprint[1] > 1)) {
-      const fw = rot & 1 ? def.footprint[1] : def.footprint[0];
-      const fh = rot & 1 ? def.footprint[0] : def.footprint[1];
-      for (let dy = 0; dy < fh; dy++) {
-        for (let dx = 0; dx < fw; dx++) {
-          markTile(sx + dx, sy + dy, TILE_BLOCKED);
-        }
+    if (isMultiTile) {
+      for (const [dx, dy] of sceneryFootprint(def, rot)) {
+        markTile(sx + dx, sy + dy, TILE_BLOCKED);
       }
     }
 

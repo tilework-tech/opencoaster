@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENERY_CATALOG } from '../../src/sim/map/scenery';
+import { GRAND_SCENERY } from '../../src/sim/map/scenery/themes/grand';
 import { WORLD_SCENERY, WORLD_THEMES } from '../../src/sim/map/scenery/themes/world';
 import { sceneryBox } from '../../src/render/ground-anchor';
 import { SCENERY_MODELS } from './models/scenery';
@@ -109,6 +110,33 @@ describe('decoration models', () => {
         new Set(frames.map((frame) => frame.pixels.join(','))).size,
         item.name,
       ).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('renders all 11 Grand monumental models within their multi-tile footprints at all four views', () => {
+    expect(GRAND_SCENERY).toHaveLength(11);
+    for (const item of GRAND_SCENERY) {
+      const mesh = SCENERY_MODELS[item.sprite]!();
+      expect(item.footprint, item.name).toBeDefined();
+      const [width, depth] = item.footprint!;
+      const vertices = mesh.flatMap((tri) => tri.v);
+      const xs = vertices.map(([x]) => x);
+      const ys = vertices.map(([, y]) => y);
+      const zs = vertices.map(([, , z]) => z);
+      expect(Math.min(...xs), item.name).toBeGreaterThanOrEqual(-0.5);
+      expect(Math.max(...xs), item.name).toBeLessThanOrEqual(width - 0.5);
+      expect(Math.max(...xs), item.name).toBeGreaterThan(width - 1);
+      expect(Math.min(...ys), item.name).toBeGreaterThanOrEqual(-0.5);
+      expect(Math.max(...ys), item.name).toBeLessThanOrEqual(depth - 0.5);
+      expect(Math.max(...ys), item.name).toBeGreaterThan(depth - 1);
+      expect(Math.min(...zs), item.name).toBeGreaterThanOrEqual(0);
+      // Keep below the 3D Coaster POV large-model triangle budget so nothing decimates away.
+      expect(mesh.length, `${item.name} triangles`).toBeLessThanOrEqual(2600);
+      for (let turns = 0; turns < 4; turns++) {
+        const sprite = view(item.sprite, turns);
+        expect(opaque(sprite), `${item.name} view-${turns}`).toBeGreaterThan(600);
+        expect(new Set(sprite.pixels).size, `${item.name} colors`).toBeGreaterThanOrEqual(7);
+      }
     }
   });
 

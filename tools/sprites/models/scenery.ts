@@ -2,6 +2,7 @@ import type { Mesh } from '../mesh';
 import { ARCTIC_BIOME_MODELS } from './scenery-themes/biome-arctic';
 import { BASE_MODELS } from './scenery-themes/base';
 import { RAINFOREST_BIOME_MODELS } from './scenery-themes/biome-rainforest';
+import { GRAND_MODELS } from './scenery-themes/grand';
 import { HABITAT_MODELS } from './scenery-themes/habitat';
 import { MAZE_MODELS } from './scenery-themes/maze';
 import { WORLD_MODELS } from './scenery-themes/world';
@@ -13,6 +14,7 @@ export * from './scenery-themes/base';
 export const SCENERY_MODELS: Readonly<Record<string, () => Mesh>> = {
   ...BASE_MODELS,
   ...WORLD_MODELS,
+  ...GRAND_MODELS,
   ...MAZE_MODELS,
   ...HABITAT_MODELS,
   ...RAINFOREST_BIOME_MODELS,

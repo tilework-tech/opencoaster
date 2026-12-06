@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ElementType, OWNED } from './tile-map';
+import { ElementType, OWNED, Surface } from './tile-map';
 import {
   isWallScenery,
   placeScenery,
@@ -13,6 +13,7 @@ import {
   SceneryResult,
 } from './scenery';
 import { catalogIdOwner } from '../core/catalog-ids';
+import { GRAND_SCENERY } from './scenery/themes/grand';
 import { World } from '../core/world';
 import { Biome } from '../zoo/biomes';
 import { RAINFOREST_BIOME_SCENERY } from './scenery/themes/biome-rainforest';
@@ -248,4 +249,77 @@ describe('Arctic & Tundra biome decoration pack (10040–10050)', () => {
     expect(removeScenery(map, 5, 5)).toBe(id);
     expect(map.firstElement(map.index(5, 5))).toBe(-1);
   });
+});
+
+describe('grand monumental scenery pack (IDs 2600–2610)', () => {
+  const expected: readonly (readonly [
+    id: number,
+    sprite: string,
+    category: SceneryCategory,
+    footprint: readonly [number, number],
+    height: number,
+  ])[] = [
+    [2600, 'giant-sequoia', SceneryCategory.Trees, [2, 2], 7],
+    [2601, 'grand-marble-fountain', SceneryCategory.Features, [3, 3], 4],
+    [2602, 'royal-castle-gatehouse', SceneryCategory.Themed, [3, 1], 6],
+    [2603, 'triumphal-park-arch', SceneryCategory.Features, [3, 1], 5],
+    [2604, 'grand-clock-tower', SceneryCategory.Features, [2, 2], 7],
+    [2605, 'crystal-conservatory', SceneryCategory.Gardens, [3, 2], 5],
+    [2606, 'volcanic-waterfall-peak', SceneryCategory.Rocks, [3, 3], 7],
+    [2607, 'colossal-pagoda', SceneryCategory.Themed, [2, 2], 7],
+    [2608, 'grand-bandstand', SceneryCategory.Features, [2, 2], 4],
+    [2609, 'royal-parterre-garden', SceneryCategory.Gardens, [3, 3], 2],
+    [2610, 'fossil-ribcage-arch', SceneryCategory.Rocks, [3, 2], 5],
+  ];
+
+  it('registers all 11 Grand pieces at IDs 2600–2610 with W7 ownership and Day-1 availability', () => {
+    expect(GRAND_SCENERY).toHaveLength(11);
+    for (const [id, sprite, category, footprint, height] of expected) {
+      const def = SCENERY_BY_ID[id];
+      expect(def, `scenery ${id}`).toBeDefined();
+      expect(catalogIdOwner('scenery', id)).toBe('W7');
+      expect(def!.sprite).toBe(sprite);
+      expect(def!.category).toBe(category);
+      expect(def!.footprint).toEqual(footprint);
+      expect(def!.height).toBe(height);
+      expect(def!.theme).toBeUndefined();
+      expect(def!.native).toBe(true);
+      expect(def!.blurb).toContain(`${footprint[0]}×${footprint[1]}`);
+    }
+    expect(SCENERY_BY_ID[2600]!.tree).toBe(true);
+  });
+
+  it.each(expected)(
+    'places and removes multi-tile LargeScenery item %i (%s) cleanly across its full footprint',
+    (id, _sprite, _category, [fw, fd], height) => {
+      const world = new World({ seed: 9, width: 16, height: 16 });
+      world.map.vertexHeights.fill(4);
+      world.map.ownership.fill(OWNED);
+      world.map.surface.fill(Surface.Grass);
+      world.map.waterLevel.fill(0);
+      for (let tile = 0; tile < world.map.heights.length; tile++) world.map.refreshTile(tile);
+      const map = world.map;
+      expect(sceneryPlacementResult(map, 5, 5, id as SceneryItem, 0)).toBe(SceneryResult.Ok);
+      expect(placeScenery(map, 5, 5, id as SceneryItem, 0)).toBe(true);
+      for (let dy = 0; dy < fd; dy++) {
+        for (let dx = 0; dx < fw; dx++) {
+          const el = map.firstElement(map.index(5 + dx, 5 + dy));
+          expect(el).toBeGreaterThanOrEqual(0);
+          expect(map.elType[el]).toBe(ElementType.LargeScenery);
+          expect(map.elData[el]).toBe(id);
+          expect(map.elClear[el] - map.elBase[el]).toBe(height);
+        }
+      }
+      expect(sceneryPlacementResult(map, 5 + fw - 1, 5 + fd - 1, SceneryItem.Boulder)).toBe(
+        SceneryResult.Blocked,
+      );
+      // Removing from any occupied footprint tile removes the entire monument
+      expect(removeScenery(map, 5 + fw - 1, 5 + fd - 1)).toBe(id);
+      for (let dy = 0; dy < fd; dy++) {
+        for (let dx = 0; dx < fw; dx++) {
+          expect(map.firstElement(map.index(5 + dx, 5 + dy))).toBe(-1);
+        }
+      }
+    },
+  );
 });
