@@ -120,24 +120,113 @@ async function proceduralTerrainTexture(color: string, pattern: string): Promise
     .slice(1)
     .match(/../g)!
     .map((part) => Number.parseInt(part, 16));
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const lx = Math.floor(x / scale);
-      const ly = Math.floor(y / scale);
-      const grain = Math.round((hash2(x, y, 21) - 0.5) * 14);
-      const variation = Math.round((hash2(lx >> 2, ly >> 2, 7) - 0.5) * 18);
-      let shade = grain + variation;
-      if (pattern === 'masonry')
-        shade +=
-          y % Math.round(8 * scale) < scale ||
-          (x + Math.floor(y / (8 * scale)) * Math.round(6 * scale)) % Math.round(12 * scale) < scale
-            ? -26
-            : 5;
-      else if (pattern === 'timber')
-        shade += y % Math.round(8 * scale) < scale ? -30 : Math.sin(lx * 0.3 + ly * 1.2) * 9;
-      else if (pattern === 'ice') shade += (lx + 2 * ly) % 17 === 0 ? 21 : 0;
+      const lx = x / scale;
+      const ly = y / scale;
+      const grain = (hash2(x, y, 21) - 0.5) * 14;
+      const seamDark = x < 2 || x >= size - 2 ? -14 : 0;
+      let dr = grain + seamDark;
+      let dg = grain + seamDark;
+      let db = grain + seamDark;
+
+      if (pattern === 'masonry') {
+        // Coursed dressed ashlar retaining wall with sunlit top coping cap, staggered stone bevels & deep mortar
+        if (ly < 4.5) {
+          const capBevel = ly < 1.3 ? 28 : ly > 3.6 ? -30 : 12;
+          const capJoint = Math.floor(lx) % 16 === 0 ? -24 : 0;
+          dr += capBevel + capJoint + 8;
+          dg += capBevel + capJoint + 7;
+          db += capBevel + capJoint + 4;
+        } else if (ly < 6.0) {
+          // Deep undercut shadow directly beneath coping ledge
+          dr -= 34;
+          dg -= 30;
+          db -= 22;
+        } else {
+          const courseH = 7;
+          const course = Math.floor((ly - 6) / courseH);
+          const cy = ly - 6 - course * courseH;
+          const blockW = 12;
+          const shiftedX = lx + (course & 1) * (blockW * 0.5);
+          const col = Math.floor(shiftedX / blockW);
+          const cx = shiftedX - col * blockW;
+          const isMortar = cy < 1.0 || cx < 1.0;
+          const blockTone = (hash2(col, course, 19) - 0.5) * 26;
+          const warmTone = (hash2(col, course, 53) - 0.5) * 12;
+          const bevel = !isMortar
+            ? (cy < 2.0 ? 15 : cy > courseH - 1.2 ? -14 : 0) +
+              (cx < 2.0 ? 9 : cx > blockW - 1.2 ? -10 : 0)
+            : -32;
+          const moss =
+            ly > 38 && hash2(Math.floor(lx * 0.6), Math.floor(ly * 0.6), 83) > 0.72 ? 1 : 0;
+          dr += blockTone + warmTone + bevel - moss * 14;
+          dg += blockTone + bevel + moss * 12;
+          db += blockTone - warmTone * 0.7 + bevel + (isMortar ? 6 : 0) - moss * 12;
+        }
+      } else if (pattern === 'timber') {
+        // Interlocking cedar cribwork beams with vertical retaining pilings & bolted dark iron straps
+        const beamH = 8;
+        const row = Math.floor(ly / beamH);
+        const by = ly - row * beamH;
+        const postX = lx % 24;
+        const isPost = postX >= 10 && postX < 14;
+        const isCap = ly < 4.5;
+        const woodGrain = Math.sin(lx * 0.45 + row * 1.9 + Math.sin(ly * 0.9) * 0.8) * 10;
+        if (isCap) {
+          const cap = ly < 1.5 ? 24 : ly > 3.7 ? -34 : 10;
+          dr += cap + woodGrain * 0.6 + 8;
+          dg += cap * 0.9 + woodGrain * 0.5 + 3;
+          db += cap * 0.6 + woodGrain * 0.3;
+        } else if (isPost) {
+          const postBevel = postX < 10.9 ? 16 : postX > 13.1 ? -20 : 4;
+          const strap = by >= 3 && by < 5.2;
+          const rivet = strap && (Math.abs(postX - 11.2) < 0.7 || Math.abs(postX - 12.8) < 0.7);
+          if (strap) {
+            dr = (rivet ? -34 : -68) + seamDark;
+            dg = (rivet ? -28 : -54) + seamDark;
+            db = (rivet ? -18 : -34) + seamDark;
+          } else {
+            const vGrain = Math.sin(ly * 1.4 + postX * 2.1) * 7;
+            dr += postBevel + vGrain + 6;
+            dg += postBevel * 0.88 + vGrain * 0.8;
+            db += postBevel * 0.65 + vGrain * 0.5;
+          }
+        } else {
+          const gap = by < 1.1;
+          const bevel = gap ? -36 : by < 2.2 ? 16 : by > beamH - 1.3 ? -16 : 0;
+          const plankVar = (hash2(row, Math.floor(lx / 24), 31) - 0.5) * 20;
+          dr += bevel + plankVar + woodGrain;
+          dg += bevel * 0.9 + plankVar * 0.85 + woodGrain * 0.8;
+          db += bevel * 0.72 + plankVar * 0.65 + woodGrain * 0.5;
+        }
+      } else if (pattern === 'ice') {
+        // Chiseled glacier ice blocks with bright frost crest, diagonal crystal sheen & sapphire crevices
+        const blockH = 12;
+        const row = Math.floor(ly / blockH);
+        const by = ly - row * blockH;
+        const bx = (lx + (row & 1) * 8) % 16;
+        const joint = by < 1.0 || bx < 1.0;
+        const crystalSheen = Math.abs(((lx * 1.2 + ly * 1.8) % 19) - 9.5) < 1.3 ? 28 : 0;
+        const frostCap = ly < 4.5 ? (ly < 2.2 ? 42 : 24) : 0;
+        const facet = (hash2(Math.floor((lx + (row & 1) * 8) / 16), row, 47) - 0.5) * 24;
+        const bevel = !joint && (by < 2.2 || bx < 2.2) ? 18 : 0;
+        dr += (joint ? -36 : facet + bevel + crystalSheen * 0.85) + frostCap;
+        dg += (joint ? -22 : facet * 0.85 + bevel + crystalSheen * 0.95) + frostCap * 0.95;
+        db += (joint ? -8 : facet * 0.55 + bevel + crystalSheen) + frostCap * 0.7;
+      } else {
+        const variation = (hash2(Math.floor(lx) >> 2, Math.floor(ly) >> 2, 7) - 0.5) * 18;
+        dr += variation;
+        dg += variation;
+        db += variation;
+      }
+
       const offset = (y * size + x) * channels;
-      for (let c = 0; c < 3; c++) rgba[offset + c] = Math.max(0, Math.min(255, rgb[c]! + shade));
+      rgba[offset] = clamp(rgb[0]! + dr);
+      rgba[offset + 1] = clamp(rgb[1]! + dg);
+      rgba[offset + 2] = clamp(rgb[2]! + db);
       rgba[offset + 3] = 255;
     }
   return sharp(rgba, { raw: { width: size, height: size, channels } })

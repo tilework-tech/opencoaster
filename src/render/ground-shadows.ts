@@ -1,4 +1,5 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
+import { PathFlag } from '../sim/map/tile-map';
 import { SCENERY_BY_ID, SceneryCategory } from '../sim/map/scenery';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
@@ -308,6 +309,29 @@ export class GroundShadows {
       if (item.part === 'track') caster(x, y, item.z / Z_STEP, 0.25, 0.29, 0.19, false);
       else if (item.part === 'support' && item.key.includes('-base/'))
         caster(x, y, item.z / Z_STEP, 0.35, 0.29, 0.21, true);
+    }
+
+    // Grounded contact & cast shadows beneath elevated footpath bridges, stairs, and support footings.
+    const paths = map.pathElements;
+    const pathCount = paths ? Math.min(map.pathCount ?? 0, Math.floor(paths.length / 6)) : 0;
+    for (let i = 0; i < pathCount; i++) {
+      const o = i * 6;
+      const px = paths![o]!;
+      const py = paths![o + 1]!;
+      if (px < 0 || py < 0 || px >= map.width || py >= map.height) continue;
+      const base = paths![o + 2]!;
+      const flags = paths![o + 3]!;
+      const tile = py * map.width + px;
+      const ground = map.heights[tile]!;
+      const sloped = (flags & PathFlag.Sloped) !== 0;
+      if (base > ground) {
+        // Elevated bridge deck casts a soft shadow onto the terrain/paths below, and pier footings ground it.
+        caster(px + 0.5, py + 0.5, base, 0.45, 0.46, 0.24, false);
+        caster(px + 0.5, py + 0.5, ground, 0.16, 0.4, 0.22, true);
+      } else if (sloped) {
+        // Ground-level staircase / ramp gets subtle grounded contact shading along its flanking cheek walls.
+        caster(px + 0.5, py + 0.5, base, 0.55, 0.44, 0.18, true);
+      }
     }
 
     const peopleOpacity = Math.min(1, Math.max(0, (zoom - 0.55) / 0.35));

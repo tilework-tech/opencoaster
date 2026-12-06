@@ -10,7 +10,7 @@ import {
 } from './habitat-heatmap';
 import type { HabitatHeatmap } from './habitat-heatmap';
 import { LIFT_RISE_LEVELS } from '../sim/track/pieces/water-transport';
-import { TERRAIN_MATERIALS, terrainMaterial } from '../sim/map/styles';
+import { TERRAIN_MATERIALS, terrainEdge, terrainMaterial } from '../sim/map/styles';
 import { TILE_UNITS, TRACK_Z_STEP, Z_STEP } from '../sim/core/constants';
 import {
   SNAPSHOT_STRIDE,
@@ -27,14 +27,17 @@ import { renderedScenery } from './barrier-art';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
 import { rideColourRgb } from '../sim/rides/ride-colours';
 import {
+  cliffFaceShade,
   terrainEdgeFace,
   terrainEdgeFacesViewer,
   terrainNeighborEdgeHeights,
   terrainContourViewEdges,
   terrainLightFactor,
+  terrainMowFactor,
   terrainTileCorners,
   viewTerrainCornerHeights,
   waterIntersectsTerrainTile,
+  waterShoreViewEdges,
 } from './terrain-geometry';
 import type {
   Camera,
@@ -639,16 +642,36 @@ void main() {
   }
   if (vMeshMode > 2.5 && vMeshMode < 3.5) {
     float depth = vWaterDepth;
-    float foam = 1.0 - step(${glslFloat(WATER_BANK.foamDepth)}, depth);
+    float waveEdge = sin(vTileUv.x * 18.84955 + vTileUv.y * 12.56637) * 1.1;
+    float slopeFoam = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth * 0.65)}, ${glslFloat(WATER_BANK.foamDepth * 1.2)}, depth + waveEdge);
+    int shoreEdges = int(vGridlines + 0.5);
+    float edgeFoam = 0.0;
+    if (shoreEdges > 0) {
+      float ripple = 0.022 * sin((vTileUv.x + vTileUv.y) * 18.84955);
+      float band = 0.088 + ripple;
+      if ((shoreEdges & 1) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.42, band, vTileUv.y));
+      if ((shoreEdges & 2) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.42, band, 1.0 - vTileUv.x));
+      if ((shoreEdges & 4) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.42, band, 1.0 - vTileUv.y));
+      if ((shoreEdges & 8) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.42, band, vTileUv.x));
+    }
+    float foam = max(slopeFoam, edgeFoam * 0.92);
     float shallow = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth)}, ${glslFloat(WATER_BANK.shallowDepth)}, depth);
     float deep = smoothstep(${glslFloat(WATER_BANK.shallowDepth)}, ${glslFloat(WATER_BANK.deepDepth)}, depth);
-    outColor.rgb = mix(outColor.rgb, vec3(0.08, 0.26, 0.36), deep * 0.46);
-    outColor.rgb = mix(outColor.rgb, vec3(0.31, 0.56, 0.56), shallow * 0.22);
-    outColor.rgb = mix(outColor.rgb, vec3(0.65, 0.84, 0.77), foam * 0.32);
-    outColor.a = 0.88;
+    outColor.rgb = mix(outColor.rgb, vec3(0.04, 0.27, 0.55), deep * 0.48);
+    outColor.rgb = mix(outColor.rgb, vec3(0.26, 0.86, 0.88), shallow * 0.34);
+    outColor.rgb = mix(outColor.rgb, vec3(0.90, 0.99, 1.0), foam * 0.78);
+    outColor.a = mix(mix(0.79, 0.88, deep), 0.95, foam * 0.65);
   }
-  if ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5))
-    outColor.rgb *= vTerrainShade;
+  if ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5)) {
+    if (vTerrainShade > 1.0) {
+      float lift = vTerrainShade - 1.0;
+      outColor.rgb = outColor.rgb * vec3(1.0 + lift * 1.16, 1.0 + lift * 1.06, 1.0 + lift * 0.68)
+        + vec3(0.045, 0.034, 0.0) * lift;
+    } else if (vTerrainShade < 1.0) {
+      float dim = 1.0 - vTerrainShade;
+      outColor.rgb *= vec3(1.0 - dim * 1.24, 1.0 - dim * 0.86, 1.0 - dim * 0.52);
+    }
+  }
   if (vGhost > 0.5) {
     outColor.a *= ${glslFloat(GHOST_ALPHA)};
     if (vGhost == 2.0 || vGhost == 4.0) outColor.rgb = mix(outColor.rgb, vec3(0.9, 0.16, 0.14), 0.6);
@@ -2425,6 +2448,7 @@ export class WebGL2Renderer implements Renderer {
         ],
         camera.rotation,
       );
+      const shoreEdges = waterShoreViewEdges(map, x, y, level, camera.rotation);
       this.append(
         this.tileCoordinates[0] * TILE_UNITS,
         this.tileCoordinates[1] * TILE_UNITS,
@@ -2441,6 +2465,8 @@ export class WebGL2Renderer implements Renderer {
         ),
         3,
         corners,
+        1,
+        shoreEdges,
       );
     }
   }
@@ -2629,7 +2655,7 @@ export class WebGL2Renderer implements Renderer {
       // diagonal (rx + ry) so raised mesas and front cliff rims always paint over tiles and
       // vertical cliff faces behind them regardless of sheer height drops.
       const depth = (rx + ry) * 4;
-      const shade = terrainLightFactor(corners);
+      const shade = terrainLightFactor(corners) * terrainMowFactor(terrainSurface, x, y);
       const contours = this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0;
       this.append(
         rx * TILE_UNITS,
@@ -2685,19 +2711,23 @@ export class WebGL2Renderer implements Renderer {
           cliffCorners,
           4,
         );
-      else
+      else {
+        const viewDirection = (direction + rotation) & 3;
+        const cliffShade = cliffFaceShade(terrainEdge(appearance).key, viewDirection);
         this.append(
           face.start.x * TILE_UNITS,
           face.start.y * TILE_UNITS,
           bottom * 64,
           (face.end.x - face.start.x) * TILE_UNITS,
           (face.end.y - face.start.y) * TILE_UNITS,
-          terrainTileCliffSprite(appearance, (direction + rotation) & 3),
+          terrainTileCliffSprite(appearance, viewDirection),
           // Paint immediately after this tile's top and before any tile closer to the viewer.
           (rx + ry) * 4 + 1,
           4,
           cliffCorners,
+          cliffShade,
         );
+      }
     }
     const waterLevel = map.waterLevel?.[index] ?? 0;
     if (
@@ -4057,10 +4087,15 @@ export class WebGL2Renderer implements Renderer {
       page = frame.page;
       const { width: pageWidth, height: pageHeight } = spritePages.pageInfos[page];
       // Direct ImageBitmap upload (UNPACK_FLIP_Y = false): v1 is the top of the frame, v0 the bottom.
-      u0 = frame.x / pageWidth;
-      v0 = (frame.y + frame.height) / pageHeight;
-      u1 = (frame.x + frame.width) / pageWidth;
-      v1 = frame.y / pageHeight;
+      // Inset tiled ground/water/cliff frames by half a texel so sloped triangles never sample the black gutter.
+      const tiledMesh =
+        meshMode === 1 || meshMode === TERRAIN_FEATHER_MODE || meshMode === 3 || meshMode === 4;
+      const insetX = tiledMesh && frame.width >= 4 ? 0.5 : 0;
+      const insetY = tiledMesh && frame.height >= 4 ? 0.5 : 0;
+      u0 = (frame.x + insetX) / pageWidth;
+      v0 = (frame.y + frame.height - insetY) / pageHeight;
+      u1 = (frame.x + frame.width - insetX) / pageWidth;
+      v1 = (frame.y + insetY) / pageHeight;
       if (!meshMode && entry?.native) {
         const pixelScale = entry.pixelScale ?? 1;
         width = frame.width / pixelScale;
@@ -4145,11 +4180,12 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + 12] = cornerHeights ? (cornerHeights[2] ?? z) : z;
     this.instanceData[offset + 13] = cornerHeights ? (cornerHeights[3] ?? z) : z;
     const groundOverlay = meshMode === LAND_OVERLAY_MODE || meshMode === HABITAT_HEATMAP_MODE;
-    this.instanceData[offset + 14] = groundOverlay
-      ? contourEdges
-      : (meshMode === 1 || meshMode === TERRAIN_FEATHER_MODE) && this.gridlinesActive
-        ? 1 + contourEdges
-        : 0;
+    this.instanceData[offset + 14] =
+      groundOverlay || meshMode === 3
+        ? contourEdges
+        : (meshMode === 1 || meshMode === TERRAIN_FEATHER_MODE) && this.gridlinesActive
+          ? 1 + contourEdges
+          : 0;
     this.instanceData[offset + 15] = terrainShade;
     this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = anchorShift + screenShift;
     this.instanceData[offset + GHOST_FLOAT] = this.ghostMode;

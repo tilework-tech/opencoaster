@@ -31,6 +31,28 @@ export function terrainLightFactor(corners: readonly [number, number, number, nu
   return Math.max(LIGHT_MIN, Math.min(LIGHT_MAX, factor));
 }
 
+/**
+ * World-locked alternating mowed-lawn shade factor so manicured grass shows subtle diagonal
+ * sunlit/emerald mowing stripes across all four camera rotations in both renderers.
+ */
+export function terrainMowFactor(materialKey: string, x: number, y: number): number {
+  if (materialKey === 'grass') return (x & 1) === 0 ? 1.052 : 0.948;
+  if (materialKey === 'meadow') return ((x + y) & 2) === 0 ? 1.032 : 0.968;
+  return 1;
+}
+
+/**
+ * Directional lighting factor for a vertical cliff face (`viewDirection` 1 = sunlit left-facing
+ * toward the upper-left sun, 0 = shaded right-facing). Retaining walls (`masonry`, `timber`, `ice`)
+ * share one texture across faces so they receive stronger directional contrast than naturally
+ * shaded earth cliffs.
+ */
+export function cliffFaceShade(edgeKey: string, viewDirection: number): number {
+  const shaded = (viewDirection & 1) === 0;
+  if (edgeKey === 'natural') return shaded ? 0.92 : 1.04;
+  return shaded ? 0.78 : 1.08;
+}
+
 export interface ContourMap {
   width: number;
   height: number;
@@ -342,4 +364,50 @@ export function waterIntersectsTerrainTile(
   for (let corner = 0; corner < 4; corner++)
     if (baseHeight + ((slopeMask >> corner) & 1) < waterLevel) return true;
   return false;
+}
+
+export interface WaterShoreMap extends ContourMap {
+  waterLevel?: Uint8Array;
+}
+
+/**
+ * Bit mask of view-space edges (bit 0 = top-right v=0, 1 = bottom-right u=1, 2 = bottom-left v=1,
+ * 3 = top-left u=0) where a submerged tile meets dry land or a rising cliff wall, used for crisp
+ * lapping waterline foam around sheer cliffs and piers in both WebGL2 and Canvas2D.
+ */
+export function waterShoreViewEdges(
+  map: WaterShoreMap,
+  x: number,
+  y: number,
+  waterLevel: number,
+  rotation: number,
+): number {
+  const water = map.waterLevel;
+  if (!water || waterLevel <= 0) return 0;
+  let worldMask = 0;
+  for (let edge = 0; edge < 4; edge++) {
+    const [dx, dy] = EDGE_NEIGHBOUR[edge]!;
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+    const nIdx = ny * map.width + nx;
+    const nWater = water[nIdx] ?? 0;
+    if (
+      nWater >= waterLevel &&
+      waterIntersectsTerrainTile(nWater, map.slope[nIdx]!, map.heights[nIdx]!)
+    ) {
+      // Even if neighbor has water, check if a sheer cliff rises above water along the shared edge
+      const other = worldCornerLevels(map, nx, ny);
+      const shared = (edge + 2) & 3;
+      if (other[shared]! < waterLevel || other[(shared + 1) & 3]! < waterLevel) continue;
+    }
+    worldMask |= 1 << edge;
+  }
+  if (worldMask === 0) return 0;
+  const top = viewTopCorner(rotation);
+  let viewMask = 0;
+  for (let edge = 0; edge < 4; edge++) {
+    if (worldMask & (1 << ((top + edge) & 3))) viewMask |= 1 << edge;
+  }
+  return viewMask;
 }

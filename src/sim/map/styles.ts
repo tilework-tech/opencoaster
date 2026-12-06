@@ -31,58 +31,58 @@ const STYLE_MASK = 15;
 const APPEARANCE_SHIFT = 4;
 
 export const PATH_STYLES = [
-  { key: 'tarmac', label: 'Tarmac', color: '#55565a', palette: 'asphalt', pattern: 'asphalt' },
+  { key: 'tarmac', label: 'Tarmac', color: '#565b66', palette: 'asphalt', pattern: 'asphalt' },
   {
     key: 'crazy-paving',
     label: 'Crazy paving',
-    color: '#a9a193',
+    color: '#c4b08e',
     palette: 'paving',
     pattern: 'paving',
   },
-  { key: 'dirt', label: 'Dirt', color: '#987047', palette: 'dirt', pattern: 'gravel' },
-  { key: 'ash', label: 'Ash', color: '#a49e91', palette: 'stone', pattern: 'gravel' },
-  { key: 'road', label: 'Road', color: '#414049', palette: 'asphalt', pattern: 'road' },
+  { key: 'dirt', label: 'Dirt', color: '#a87748', palette: 'dirt', pattern: 'gravel' },
+  { key: 'ash', label: 'Ash', color: '#b2aca0', palette: 'stone', pattern: 'gravel' },
+  { key: 'road', label: 'Road', color: '#434852', palette: 'asphalt', pattern: 'road' },
   {
     key: 'terracotta',
     label: 'Terracotta tarmac',
-    color: '#a1554b',
+    color: '#b85947',
     palette: 'brick',
     pattern: 'asphalt',
   },
-  { key: 'forest', label: 'Forest tarmac', color: '#4c7354', palette: 'green', pattern: 'asphalt' },
-  { key: 'ocean', label: 'Ocean tarmac', color: '#47658c', palette: 'blue', pattern: 'asphalt' },
-  { key: 'plum', label: 'Plum tarmac', color: '#795072', palette: 'purple', pattern: 'asphalt' },
-  { key: 'queue-blue', label: 'Blue queue', color: '#5175a8', palette: 'blue', pattern: 'brick' },
+  { key: 'forest', label: 'Forest tarmac', color: '#447c50', palette: 'green', pattern: 'asphalt' },
+  { key: 'ocean', label: 'Ocean tarmac', color: '#3e6d9e', palette: 'blue', pattern: 'asphalt' },
+  { key: 'plum', label: 'Plum tarmac', color: '#835280', palette: 'purple', pattern: 'asphalt' },
+  { key: 'queue-blue', label: 'Blue queue', color: '#4378bd', palette: 'blue', pattern: 'brick' },
   {
     key: 'queue-green',
     label: 'Green queue',
-    color: '#628554',
+    color: '#4e9654',
     palette: 'green',
     pattern: 'brick',
   },
-  { key: 'queue-gold', label: 'Gold queue', color: '#b59442', palette: 'yellow', pattern: 'brick' },
+  { key: 'queue-gold', label: 'Gold queue', color: '#d4a234', palette: 'yellow', pattern: 'brick' },
   {
     key: 'queue-violet',
     label: 'Violet queue',
-    color: '#986cab',
+    color: '#9662bc',
     palette: 'purple',
     pattern: 'brick',
   },
   {
     key: 'boardwalk',
     label: 'Wooden boardwalk',
-    color: '#986540',
+    color: '#a66838',
     palette: 'wood',
     pattern: 'planks',
   },
-  { key: 'brick', label: 'Brick paving', color: '#aa6350', palette: 'brick', pattern: 'brickwork' },
+  { key: 'brick', label: 'Brick paving', color: '#bc5f46', palette: 'brick', pattern: 'brickwork' },
 ] as const;
 
 export const DEFAULT_QUEUE_STYLE = {
   key: 'queue',
   label: 'Rose queue',
-  color: '#b77d9d',
-  palette: 'brick',
+  color: '#cc6a8e',
+  palette: 'pink',
   pattern: 'brick',
 } as const;
 
@@ -140,33 +140,33 @@ export const enum TerrainEdgeStyle {
 }
 
 export const TERRAIN_MATERIALS = [
-  { id: LandMaterial.Grass, key: 'grass', label: 'Grass', color: '#5c9c50' },
-  { id: LandMaterial.Sand, key: 'sand', label: 'Sand', color: '#d5bd80' },
-  { id: LandMaterial.Dirt, key: 'dirt', label: 'Dirt', color: '#806445' },
-  { id: LandMaterial.Rock, key: 'rock', label: 'Rock', color: '#888486' },
-  { id: LandMaterial.Meadow, key: 'meadow', label: 'Meadow', color: '#668b3d' },
-  { id: LandMaterial.RoseSand, key: 'rose-sand', label: 'Rose sand', color: '#bf8465' },
-  { id: LandMaterial.Basalt, key: 'basalt', label: 'Basalt', color: '#5b4552' },
-  { id: LandMaterial.Frost, key: 'frost', label: 'Frost', color: '#b8d6d9' },
-  { id: LandMaterial.Checker, key: 'checker', label: 'Chequerboard', color: '#a999aa' },
-  { id: LandMaterial.Grid, key: 'grid', label: 'Gridded slate', color: '#515f68' },
-  { id: LandMaterial.SavannaGrass, key: 'savanna-grass', label: 'Savanna grass', color: '#9c914e' },
+  { id: LandMaterial.Grass, key: 'grass', label: 'Grass', color: '#54ba44' },
+  { id: LandMaterial.Sand, key: 'sand', label: 'Sand', color: '#f0d386' },
+  { id: LandMaterial.Dirt, key: 'dirt', label: 'Dirt', color: '#9e6b40' },
+  { id: LandMaterial.Rock, key: 'rock', label: 'Rock', color: '#90969f' },
+  { id: LandMaterial.Meadow, key: 'meadow', label: 'Meadow', color: '#6cc83e' },
+  { id: LandMaterial.RoseSand, key: 'rose-sand', label: 'Rose sand', color: '#dc774d' },
+  { id: LandMaterial.Basalt, key: 'basalt', label: 'Basalt', color: '#595168' },
+  { id: LandMaterial.Frost, key: 'frost', label: 'Frost', color: '#bce6f5' },
+  { id: LandMaterial.Checker, key: 'checker', label: 'Chequerboard', color: '#bab4c8' },
+  { id: LandMaterial.Grid, key: 'grid', label: 'Gridded slate', color: '#5b7082' },
+  { id: LandMaterial.SavannaGrass, key: 'savanna-grass', label: 'Savanna grass', color: '#bfa844' },
   {
     id: LandMaterial.RainforestFloor,
     key: 'rainforest-floor',
     label: 'Rainforest floor',
-    color: '#594a30',
+    color: '#4d6938',
   },
-  { id: LandMaterial.TundraSnow, key: 'tundra-snow', label: 'Tundra snow', color: '#d3e1e1' },
-  { id: LandMaterial.DesertSand, key: 'desert-sand', label: 'Desert sand', color: '#d7ac69' },
-  { id: LandMaterial.WetlandMud, key: 'wetland-mud', label: 'Wetland mud', color: '#64614b' },
+  { id: LandMaterial.TundraSnow, key: 'tundra-snow', label: 'Tundra snow', color: '#eaf5fc' },
+  { id: LandMaterial.DesertSand, key: 'desert-sand', label: 'Desert sand', color: '#eaa958' },
+  { id: LandMaterial.WetlandMud, key: 'wetland-mud', label: 'Wetland mud', color: '#586d4d' },
 ] as const;
 
 export const TERRAIN_EDGES = [
-  { key: 'natural', label: 'Natural edge', color: '#806445' },
-  { key: 'masonry', label: 'Stone edge', color: '#72747a' },
-  { key: 'ice', label: 'Ice edge', color: '#81b5c5' },
-  { key: 'timber', label: 'Timber edge', color: '#946545' },
+  { key: 'natural', label: 'Natural edge', color: '#9c633b' },
+  { key: 'masonry', label: 'Stone edge', color: '#8c8b86' },
+  { key: 'ice', label: 'Ice edge', color: '#78cbe8' },
+  { key: 'timber', label: 'Timber edge', color: '#9d6237' },
 ] as const;
 
 export type TerrainMaterialKey = (typeof TERRAIN_MATERIALS)[number]['key'];

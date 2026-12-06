@@ -121,12 +121,31 @@ export function rideFitScale(poses: readonly Mesh[]): number {
 function rockTexture(width: number, height: number, direction = 0): SpriteDef['frames'][number] {
   const stone = ramp('stone');
   const pixels = new Uint8Array(width * height);
+  // Upper-left sun lights left-facing (odd) cliff faces and shades right-facing (even) faces.
+  const sunlit = (direction & 1) === 1;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const grain = (x * 37 + y * 71 + ((x * y) % 19) * 13 + direction * 29) % 31;
-      const strata = (y + Math.floor(x / 11) + direction) % 7 === 0 ? -1 : 0;
-      const shade = Math.max(0, Math.min(4, 1 + Math.floor(grain / 9) + strata + (direction % 2)));
-      pixels[y * width + x] = stone[shade]!;
+      // Chiseled horizontal rock strata with crisp overhanging ledges, vertical fractures & rim bevel
+      const wave = Math.sin(x * 0.14 + direction * 1.4) * 1.4 + Math.cos(x * 0.06) * 1.1;
+      const sy = y + wave;
+      const course = Math.floor((sy + 16) / 7);
+      const cy = ((sy + 16) % 7) / 7;
+      const blockW = 17;
+      const bx = (x + course * 7 + direction * 5) % blockW;
+      const crack = bx < 1.3 && cy > 0.15;
+      const crevice = cy < 0.16;
+      const ledgeHighlight = cy >= 0.16 && cy < 0.32;
+      const topRim = y < 2;
+      const seam = x < 2 || x >= width - 2;
+      const grain = (x * 37 + y * 71 + ((x * y) % 19) * 13 + direction * 29) % 23;
+      const facetVar =
+        ((course * 13 + Math.floor((x + course * 7) / blockW) * 7 + direction) % 3) - 1;
+      let shade = (sunlit ? 3 : 1) + facetVar + (grain < 5 ? -1 : grain > 17 ? 1 : 0);
+      if (topRim) shade += 1;
+      if (ledgeHighlight) shade += 1;
+      if (crevice || crack) shade -= 2;
+      if (seam) shade -= 1;
+      pixels[y * width + x] = stone[Math.max(0, Math.min(4, shade))]!;
     }
   return { width, height, anchor: { x: 0, y: 0 }, pixels };
 }
