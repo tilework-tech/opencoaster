@@ -84,6 +84,19 @@ export const enum SceneryItem {
   TikiTorchStand = 10028,
   RopeSuspensionArch = 10029,
   ThatchedRainforestHut = 10030,
+
+  // Arctic & Tundra biome scenery (10040–10050).
+  SnowyPineTree = 10040,
+  FrostyBirchTree = 10041,
+  GlacierIceSpire = 10042,
+  IcebergCluster = 10043,
+  SnowCappedBoulders = 10044,
+  ArcticIgloo = 10045,
+  IceCaveDen = 10046,
+  JollySnowman = 10047,
+  InukshukCairn = 10048,
+  ArcticWoodenSled = 10049,
+  FrozenLanternPost = 10050,
 }
 
 export interface SceneryDefinition {

@@ -1,6 +1,7 @@
 import { Biome } from '../../../zoo/biomes';
 import { SceneryCategory, SceneryItem } from '../definitions';
 import type { SceneryDefinition } from '../definitions';
+import { ARCTIC_BIOME_SCENERY } from './biome-arctic';
 import { RAINFOREST_BIOME_SCENERY } from './biome-rainforest';
 
 export const HABITAT_SCENERY: readonly SceneryDefinition[] = [
@@ -191,4 +192,5 @@ export const HABITAT_SCENERY: readonly SceneryDefinition[] = [
     habitat: 'enrichment',
   },
   ...RAINFOREST_BIOME_SCENERY,
+  ...ARCTIC_BIOME_SCENERY,
 ];
