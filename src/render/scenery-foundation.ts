@@ -48,18 +48,6 @@ const COURSE_HEIGHT = 0.43;
 const JOINT = 0.035;
 const NO_FOUNDATION: readonly FoundationFace[] = [];
 
-/** Leave the lower floor open under modular roof/wall pieces installed over existing construction. */
-function clearanceBelow(map: FoundationMap, x: number, y: number, base: number): boolean {
-  const { pathElements, pathCount, sceneryElements, sceneryCount } = map;
-  for (let i = 0; pathElements && i < (pathCount ?? 0) * 6; i += 6)
-    if (pathElements[i] === x && pathElements[i + 1] === y && pathElements[i + 2] < base)
-      return true;
-  for (let i = 0; sceneryElements && i < (sceneryCount ?? 0) * 5; i += 5)
-    if (sceneryElements[i] === x && sceneryElements[i + 1] === y && sceneryElements[i + 2] < base)
-      return true;
-  return false;
-}
-
 /** Adds a capstone and staggered stone courses to one straight segment of a plinth. */
 function masonrySide(
   faces: FoundationFace[],
@@ -140,17 +128,13 @@ export function sceneryFoundation(
 ): readonly FoundationFace[] {
   const item = source.item === undefined ? undefined : SCENERY_BY_ID[source.item];
   if (source.item !== undefined && (!item || sceneryFollowsTerrain(item))) return NO_FOUNDATION;
+  if (item?.roof) return NO_FOUNDATION;
   const wall = item?.edgeWall === true;
   const facing = source.facing & 3;
   const isLarge = item?.footprint !== undefined;
   const anchor = y * map.width + x;
   if (!isLarge && base <= map.heights[anchor]) return NO_FOUNDATION;
-  if (
-    item &&
-    (wall || item.roof) &&
-    base > sceneryTileSupportLevel(item, map.heights[anchor], map.slope[anchor], facing) &&
-    clearanceBelow(map, x, y, base)
-  )
+  if (wall && base > sceneryTileSupportLevel(item, map.heights[anchor], map.slope[anchor], facing))
     return NO_FOUNDATION;
 
   const cells = isLarge ? sceneryFootprint(item, facing) : [[0, 0]];

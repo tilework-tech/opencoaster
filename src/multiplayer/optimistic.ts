@@ -1018,20 +1018,24 @@ export function projectOptimistic(
           });
           if (placed !== PathResult.Ok) break;
         }
+        const placedPath = map.pathElement(tile, -1);
+        const boardingLevel = placedPath >= 0 ? map.elBase[placedPath]! : map.heights[tile]!;
         if (isEntrance) {
           rideInfo[io + RideInfo.Flags] =
             (rideInfo[io + RideInfo.Flags] ?? 0) | RideFlag.EntrancePlaced;
           rideInfo[io + RideInfo.EntranceX] = command.x;
           rideInfo[io + RideInfo.EntranceY] = command.y;
+          rideInfo[io + RideInfo.EntranceBaseLevel] = boardingLevel;
           const ro = rideRow * SNAPSHOT_STRIDE;
           rides.data[ro] = command.x * 256 + 128;
           rides.data[ro + 1] = command.y * 256 + 128;
-          rides.data[ro + 2] = map.heights[tile]! * Z_STEP;
+          rides.data[ro + 2] = boardingLevel * Z_STEP;
         } else {
           rideInfo[io + RideInfo.Flags] =
             (rideInfo[io + RideInfo.Flags] ?? 0) | RideFlag.ExitPlaced;
           rideInfo[io + RideInfo.ExitX] = command.x;
           rideInfo[io + RideInfo.ExitY] = command.y;
+          rideInfo[io + RideInfo.ExitBaseLevel] = boardingLevel;
         }
         recomputePathEdges(map, tile);
         cmdMapChanged = true;

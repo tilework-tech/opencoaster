@@ -98,10 +98,8 @@ export function stallFloorLevel(height: number, slope: number): number {
 
 function stallFloor(world: World, slot: number): number {
   const ride = world.rides.cols;
-  const map = world.map;
-  if (!map.inBounds(ride.rideX[slot]!, ride.rideY[slot]!)) return 0;
-  const tile = map.index(ride.rideX[slot]!, ride.rideY[slot]!);
-  return stallFloorLevel(map.heights[tile]!, map.slope[tile]!);
+  if (!world.map.inBounds(ride.rideX[slot]!, ride.rideY[slot]!)) return 0;
+  return ride.baseLevel[slot]!;
 }
 
 /** Why guests cannot buy from the stall in `slot` (`RideResult.Ok` when they can). */

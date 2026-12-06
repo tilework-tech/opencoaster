@@ -111,7 +111,7 @@ function elementFitsGround(m: TileMap, i: number, e: number): boolean {
     return (
       eb === base &&
       (f & PathFlag.Sloped) !== 0 &&
-      m.slope[i] === rampMask((f & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT)
+      (m.slope[i] & ~rampMask((f & PathFlag.SlopeDir) >> SLOPE_DIR_SHIFT)) === 0
     );
   }
   return m.elClear[e] <= base || eb >= base;

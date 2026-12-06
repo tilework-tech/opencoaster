@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Z_STEP } from '../sim/core/constants';
-import { SCENERY_BY_ID, SceneryItem } from '../sim/map/scenery';
+import {
+  SCENERY_BY_ID,
+  SCENERY_CATALOG,
+  sceneryFollowsTerrain,
+  SceneryItem,
+} from '../sim/map/scenery';
 import type { Rotation } from './projection';
 import { sceneryFoundation } from './scenery-foundation';
 import { sceneryDrawZ } from './world-art';
@@ -96,5 +101,41 @@ describe('scenery on slopes', () => {
     expect(sceneryFoundation(map, 2, 2, 4, 0, shape)).toEqual([]);
     map.waterLevel[14] = 6;
     expect(sceneryFoundation(map, 2, 2, 7, 0, shape)).toEqual([]);
+  });
+
+  it('never emits solid brick foundations beneath modular roofs', () => {
+    const roof = SCENERY_CATALOG.find((entry) => entry.roof === true)!;
+    expect(roof).toBeDefined();
+    for (const view of rotations) {
+      // Roof floating above empty ground or above a coaster track emits zero foundation faces.
+      expect(sceneryFoundation(terrain(0), 2, 2, 8, view, { item: roof.id, facing: 0 })).toEqual(
+        [],
+      );
+      expect(sceneryFoundation(terrain(6), 2, 2, 5, view, { item: roof.id, facing: 1 })).toEqual(
+        [],
+      );
+    }
+  });
+
+  it('omits foundations below elevated walls while keeping slope shims for ground-level walls', () => {
+    const wall = SCENERY_CATALOG.find(
+      (entry) => entry.edgeWall === true && !sceneryFollowsTerrain(entry),
+    )!;
+    expect(wall).toBeDefined();
+    for (const view of rotations) {
+      // Elevated upper-story wall (base > support level) over empty air/track has no brick block.
+      expect(sceneryFoundation(terrain(0), 2, 2, 7, view, { item: wall.id, facing: 0 })).toEqual(
+        [],
+      );
+      expect(sceneryFoundation(terrain(9), 2, 2, 7, view, { item: wall.id, facing: 1 })).toEqual(
+        [],
+      );
+      // Ground-level wall on sloped terrain (base === support level = 5) keeps its slope shim.
+      const groundWall = sceneryFoundation(terrain(9), 2, 2, 5, view, {
+        item: wall.id,
+        facing: 1,
+      });
+      expect(groundWall.length).toBeGreaterThan(0);
+    }
   });
 });

@@ -10,7 +10,6 @@ import { trackCornerVolumes } from '../track/clearance';
 import { ElementType, isWallElement, PathFlag } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
 import { SCENERY_BY_ID, sceneryFollowsTerrain, sceneryTileSupportLevel } from './scenery';
-import { stallFloorLevel } from '../rides/stall-front';
 import {
   BOARDING_CLEARANCE_WORLD,
   PARK_ENTRANCE_CLEARANCE_WORLD,
@@ -217,12 +216,8 @@ export function rideAndEntranceOccupancies(
     const def = RIDE_CATALOG[type];
     if (!def) continue;
     if (!def.usesTrack) {
-      const tile = map.inBounds(rc.rideX[slot], rc.rideY[slot])
-        ? map.index(rc.rideX[slot], rc.rideY[slot])
-        : -1;
-      const ground = map.heights[tile] ?? 0;
       const facility = def.category === 'stall' || def.category === 'facility';
-      const floor = facility ? stallFloorLevel(ground, map.slope[tile] ?? 0) : ground;
+      const floor = rc.baseLevel[slot]!;
       const height = isModularTowerRide(type)
         ? (rc.towerHeight[slot] || defaultRideHeight(type)) * Z_STEP
         : (def.clearanceWorld ?? RIDE_CLEARANCE_WORLD);
@@ -231,12 +226,11 @@ export function rideAndEntranceOccupancies(
         for (const mazeTile of mazeLayout.tiles.keys()) {
           const tx = mazeTile % map.width;
           const ty = (mazeTile / map.width) | 0;
-          const tGround = map.heights[mazeTile] ?? ground;
           out.push({
             tileX: tx,
             tileY: ty,
-            base: tGround * Z_STEP,
-            clearance: tGround * Z_STEP + height,
+            base: floor * Z_STEP,
+            clearance: floor * Z_STEP + height,
             kind: 'flatRide',
             name: rideName(world, id),
           });
@@ -247,7 +241,7 @@ export function rideAndEntranceOccupancies(
           out.push({
             tileX: rc.rideX[slot] + rx,
             tileY: rc.rideY[slot] + ry,
-            base: ground * Z_STEP,
+            base: floor * Z_STEP,
             clearance: floor * Z_STEP + height,
             kind: facility ? 'facility' : 'flatRide',
             name: rideName(world, id),
@@ -257,13 +251,18 @@ export function rideAndEntranceOccupancies(
     }
     // A stall's service tile is the ordinary footpath in front of it; nothing is built there.
     if (def.category === 'stall' || def.category === 'facility') continue;
-    for (const [placed, x, y, kind] of [
-      [rc.entrancePlaced[slot], rc.entranceX[slot], rc.entranceY[slot], 'rideEntrance'],
-      [rc.exitPlaced[slot], rc.exitX[slot], rc.exitY[slot], 'rideExit'],
+    for (const [placed, x, y, level, kind] of [
+      [
+        rc.entrancePlaced[slot],
+        rc.entranceX[slot],
+        rc.entranceY[slot],
+        rc.entranceBaseLevel[slot],
+        'rideEntrance',
+      ],
+      [rc.exitPlaced[slot], rc.exitX[slot], rc.exitY[slot], rc.exitBaseLevel[slot], 'rideExit'],
     ] as const) {
       if (!placed || !map.inBounds(x, y)) continue;
-      const base =
-        (liftLandingLevel(world, id, kind === 'rideExit') ?? map.heights[map.index(x, y)]) * Z_STEP;
+      const base = (liftLandingLevel(world, id, kind === 'rideExit') ?? level) * Z_STEP;
       out.push({
         tileX: x,
         tileY: y,

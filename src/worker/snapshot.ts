@@ -7,7 +7,6 @@ import type { ScenarioRestrictions } from '../sim/scenario/restrictions';
 import { MAX_CARS } from '../sim/vehicles/ride-trains';
 import type { World } from '../sim/core/world';
 import type { EntityStore, Schema } from '../sim/core/entity-store';
-import { rideBaseLevel } from '../sim/rides/ride-footprint';
 import type { RideType } from '../sim/rides/ride-types';
 import { INSPECTION_MINUTE_TICKS, isWoodTrackCoaster, RIDE_CATALOG } from '../sim/rides/ride-types';
 import { nextEligibleInvention } from '../sim/research/research';
@@ -81,7 +80,7 @@ export const SNAPSHOT_TRACK_CAPACITY = MAX_TRACK_PIECES;
 export const TRACK_LINK_STRIDE = 3;
 
 /** Ints per ride in `Snapshot.rideInfo`; index with `RideInfo`. */
-export const RIDE_INFO_STRIDE = 62;
+export const RIDE_INFO_STRIDE = 64;
 /** One slot per ride type id, plus slot 0 which no type uses. */
 export const RIDE_TYPE_SLOTS = Math.max(...Object.keys(RIDE_CATALOG).map(Number)) + 1;
 export const GUEST_DETAIL_STRIDE = 21;
@@ -244,6 +243,10 @@ export const enum RideInfo {
   LastBreakdownReason = 60,
   /** Configured laps per race for Go-Karts (1-10; 0 for other rides). */
   RaceLaps = 61,
+  /** Height level of the placed ride entrance hut. */
+  EntranceBaseLevel = 62,
+  /** Height level of the placed ride exit hut. */
+  ExitBaseLevel = 63,
 }
 
 export const enum RideFlag {
@@ -696,16 +699,9 @@ function writeRideInfo(world: World, info: Int32Array, slot: number): void {
   info[o + RideInfo.DemolitionRefund] = demolitionRefund(world, rideId);
   info[o + RideInfo.Dir] = r.dir[slot];
   const definition = RIDE_CATALOG[r.typeId[slot] as RideType];
-  info[o + RideInfo.BaseLevel] = definition
-    ? rideBaseLevel(
-        world.map,
-        definition,
-        r.rideX[slot],
-        r.rideY[slot],
-        r.dir[slot],
-        r.mazeSize[slot],
-      )
-    : 0;
+  info[o + RideInfo.BaseLevel] = r.baseLevel[slot];
+  info[o + RideInfo.EntranceBaseLevel] = r.entranceBaseLevel[slot];
+  info[o + RideInfo.ExitBaseLevel] = r.exitBaseLevel[slot];
   info[o + RideInfo.QueueTiles] = world.queues.tiles[slot];
   info[o + RideInfo.WaitTicks] = estimatedWaitTicks(world, slot);
   info[o + RideInfo.QueueCapacity] = rideQueueCapacity(world, slot);
@@ -926,10 +922,15 @@ export function writeSnapshot(world: World, out: Snapshot): void {
   for (let i = 0, o = 0; i < rideCount; i++, o += SNAPSHOT_STRIDE) {
     const x = rides.cols.entranceX[i];
     const y = rides.cols.entranceY[i];
-    const mapIndex = world.map.index(x, y);
+    const def = RIDE_CATALOG[rides.cols.typeId[i] as RideType];
+    const isShop = def !== undefined && isShopCategory(def.category);
+    const rideLevel =
+      !isShop && rides.cols.entrancePlaced[i]
+        ? rides.cols.entranceBaseLevel[i]
+        : rides.cols.baseLevel[i];
     rideData[o] = x * 256 + 128;
     rideData[o + 1] = y * 256 + 128;
-    rideData[o + 2] = world.map.inBounds(x, y) ? world.map.heights[mapIndex] * 64 : 0;
+    rideData[o + 2] = world.map.inBounds(x, y) ? rideLevel * 64 : 0;
     rideData[o + 3] = rides.slotToId[i];
     writeRideInfo(world, out.rideInfo, i);
   }

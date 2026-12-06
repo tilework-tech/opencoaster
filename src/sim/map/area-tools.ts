@@ -143,7 +143,7 @@ function floodBlocker(w: World, tiles: number[], level: number): WaterRefusal | 
   const flooded = Int32Array.from(tiles);
   const top = new Map<number, number>();
   for (const t of flooded) top.set(t, level);
-  const hit = structureConflict(w, flooded, top);
+  const hit = structureConflict(w, flooded, top, true);
   if (hit) return refusal(hit.result, hit.subject);
   for (const t of flooded)
     for (let e = m.firstElement(t); e >= 0; e = m.nextElement(e)) {

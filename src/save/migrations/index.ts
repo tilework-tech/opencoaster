@@ -36,6 +36,7 @@ import { staffCostumeMigration } from './v54-staff-costumes';
 import { editableMazeMigration } from './v56-editable-maze';
 import { trackedGoKartsMigration } from './v57-tracked-go-karts';
 import { variableHeightTowersMigration } from './v58-variable-height-towers';
+import { rideElevationMigration } from './v59-ride-elevation';
 
 const stores = (version: number, apply: SaveMigration['apply']): SaveMigration => ({
   version,
@@ -81,6 +82,7 @@ const migrations: readonly SaveMigration[] = [
   editableMazeMigration,
   trackedGoKartsMigration,
   variableHeightTowersMigration,
+  rideElevationMigration,
 ];
 
 // v55 uses values 4–7 in the existing track direction byte. Cardinal saves need no conversion.
