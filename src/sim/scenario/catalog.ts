@@ -1,5 +1,6 @@
 import { catalogIdOwner } from '../core/catalog-ids';
-import { RIDE_CATALOG } from '../rides/ride-types';
+import { PriceMode } from '../economy/ledger';
+import { RIDE_CATALOG, RideType } from '../rides/ride-types';
 import { parseScenarioFile } from './scenario-file';
 import { SANDBOX_ID } from './scenario';
 import type { ScenarioDef } from './scenario';
@@ -24,12 +25,31 @@ const scenarioAdditions = [
   ...Object.values(RIDE_CATALOG).filter((ride) => catalogIdOwner('ride', ride.id) === 'W3'),
 ];
 
+function scenarioUsesMoney(scenario: ScenarioDef): boolean {
+  const hasParkMoney =
+    scenario.startingCash > 0 || scenario.maxLoan > 0 || scenario.priceMode !== PriceMode.Free;
+  return hasParkMoney && scenario.averageGuestCashCents > 0;
+}
+
 /** Preserves authored availability and carries category bans forward to new ride types. */
 function addCatalogRides(scenario: ScenarioDef): void {
   const forbidden = new Set(scenario.restrictions?.forbiddenRideTypeIds ?? []);
   const allowedCategories = new Set(
     legacyRides.filter((ride) => !forbidden.has(ride.id)).map((ride) => ride.category),
   );
+  const cashMachine = RIDE_CATALOG[RideType.CashMachine];
+  if (
+    scenarioUsesMoney(scenario) &&
+    !forbidden.has(RideType.CashMachine) &&
+    allowedCategories.has(cashMachine.category)
+  ) {
+    scenario.inventions = scenario.inventions.filter(
+      ({ itemId }) => itemId !== RideType.CashMachine,
+    );
+    if (!scenario.availableItemIds.includes(RideType.CashMachine)) {
+      scenario.availableItemIds.push(RideType.CashMachine);
+    }
+  }
   const assigned = new Set([
     ...scenario.availableItemIds,
     ...scenario.inventions.map(({ itemId }) => itemId),

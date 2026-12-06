@@ -197,10 +197,75 @@ describe('ride unlocks per scenario', () => {
         starting.some((ride) => ride?.category === 'coaster' || ride?.category === 'thrill'),
         def.id,
       ).toBe(true);
-      for (const type of [RideType.FoodStall, RideType.DrinkStall, RideType.Toilets]) {
+      for (const type of [
+        RideType.FoodStall,
+        RideType.DrinkStall,
+        RideType.Toilets,
+        RideType.CashMachine,
+      ]) {
         expect(unlocked.has(type), `${def.id}: ${RIDE_CATALOG[type].name}`).toBe(true);
       }
     }
+  });
+
+  it('unlocks Cash Machine from day one in Starter Park and all money-enabled scenarios without duplicating it in inventions', () => {
+    const starter = findScenario('starter')!;
+    expect(starter.availableItemIds).toContain(RideType.CashMachine);
+    expect(starter.inventions.some((inv) => inv.itemId === RideType.CashMachine)).toBe(false);
+
+    for (const def of SCENARIOS) {
+      expect(
+        def.availableItemIds.filter((id) => id === RideType.CashMachine),
+        `${def.id}: unique Cash Machine`,
+      ).toHaveLength(1);
+      expect(
+        def.inventions.some((inv) => inv.itemId === RideType.CashMachine),
+        `${def.id}: Cash Machine not in research`,
+      ).toBe(false);
+    }
+  });
+
+  it('keeps Cash Machine locked when forbidden, when facilities are banned, or when a scenario uses no money', () => {
+    const moneyBase = {
+      ...minimal('money'),
+      finance: { startingCash: 100_000, startingLoan: 0, maxLoan: 500_000, annualInterestBps: 0 },
+      pricing: { mode: 'perRide' },
+    };
+    const [noMoney, zeroGuestCash, cashMachineBanned, facilitiesBanned, moneyEnabled] =
+      buildCatalog({
+        './scenarios/a-no-money.json': { ...minimal('no-money') },
+        './scenarios/b-zero-guest-cash.json': {
+          ...moneyBase,
+          id: 'zero-guest-cash',
+          guests: { averageCashCents: 0 },
+        },
+        './scenarios/c-banned-cash-machine.json': {
+          ...moneyBase,
+          id: 'banned-cash-machine',
+          restrictions: { forbiddenRideTypeIds: [RideType.CashMachine] },
+        },
+        './scenarios/d-banned-facilities.json': {
+          ...moneyBase,
+          id: 'banned-facilities',
+          restrictions: { forbiddenRideTypeIds: [RideType.Toilets] },
+        },
+        './scenarios/e-money-enabled.json': {
+          ...moneyBase,
+          id: 'money-enabled',
+          research: {
+            availableItemIds: [RideType.Toilets],
+            inventions: [{ itemId: RideType.CashMachine, category: 5, workUnits: 1710 }],
+          },
+        },
+      });
+
+    expect(noMoney.availableItemIds).not.toContain(RideType.CashMachine);
+    expect(zeroGuestCash.availableItemIds).not.toContain(RideType.CashMachine);
+    expect(cashMachineBanned.availableItemIds).not.toContain(RideType.CashMachine);
+    expect(cashMachineBanned.restrictions?.forbiddenRideTypeIds).toContain(RideType.CashMachine);
+    expect(facilitiesBanned.availableItemIds).not.toContain(RideType.CashMachine);
+    expect(moneyEnabled.availableItemIds).toContain(RideType.CashMachine);
+    expect(moneyEnabled.inventions.some((inv) => inv.itemId === RideType.CashMachine)).toBe(false);
   });
 });
 
