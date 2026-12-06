@@ -195,10 +195,11 @@ function pathOccupancyBlocker(
 }
 
 function canAfford(w: World, cents: number): boolean {
-  return w.economy.cash >= cents;
+  return w.editorMode || w.economy.cash >= cents;
 }
 
 function charge(w: World, category: LedgerCategory, cents: number): void {
+  if (w.editorMode) return;
   post(w.economy, category, -cents);
 }
 
@@ -396,7 +397,8 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       for (const placement of withDragLinks(c.placements)) applyPathPlacement(w, placement);
       break;
     case 'removePath':
-      if (removePath(m, c)) post(w.economy, LedgerCategory.Landscaping, PATH_REFUND_CENTS);
+      if (removePath(m, c) && !w.editorMode)
+        post(w.economy, LedgerCategory.Landscaping, PATH_REFUND_CENTS);
       break;
     case 'setPathAddition':
       setPathAddition(m, c.x, c.y, c.addition);
@@ -406,7 +408,7 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       if (
         item &&
         previewScenery(w, { ...c, rotation: c.rotation ?? 0 }) === SceneryResult.Ok &&
-        placeScenery(m, c.x, c.y, c.item, c.rotation, c.z, c.text)
+        placeScenery(m, c.x, c.y, c.item, c.rotation, c.z, c.text, w.editorMode)
       ) {
         charge(w, LedgerCategory.Landscaping, item.priceCents);
       }
@@ -419,7 +421,7 @@ export function applyMapCommand(w: World, c: MapCommand): void {
           setFlowerBed(w, x, y, c.brush.flowers);
         } else {
           const { item, rotation } = c.brush;
-          if (placeScenery(m, x, y, item, rotation))
+          if (placeScenery(m, x, y, item, rotation, undefined, undefined, w.editorMode))
             charge(w, LedgerCategory.Landscaping, SCENERY_BY_ID[item].priceCents);
         }
       }
@@ -512,8 +514,17 @@ export function previewScenery(
 ): SceneryResult {
   const item = SCENERY_BY_ID[spot.item];
   if (!item) return SceneryResult.Invalid;
-  if (!sceneryResearchAvailable(w.research, spot.item)) return SceneryResult.ResearchRequired;
-  const plan = planSceneryPlacement(w.map, spot.x, spot.y, spot.item, spot.rotation, spot.z);
+  if (!w.editorMode && !sceneryResearchAvailable(w.research, spot.item))
+    return SceneryResult.ResearchRequired;
+  const plan = planSceneryPlacement(
+    w.map,
+    spot.x,
+    spot.y,
+    spot.item,
+    spot.rotation,
+    spot.z,
+    w.editorMode,
+  );
   if (typeof plan === 'number') return plan;
   const top = plan.clear * Z_STEP;
   if (!isTreeScenery(spot.item) && plan.tiles.some((tile) => exceedsHeightCap(w, tile, top)))
@@ -536,7 +547,9 @@ export function previewScenery(
       : {}),
   }));
   if (firstOccupancyBlocker(candidates, occupancy())) return SceneryResult.Blocked;
-  return cash >= item.priceCents ? SceneryResult.Ok : SceneryResult.InsufficientFunds;
+  return w.editorMode || cash >= item.priceCents
+    ? SceneryResult.Ok
+    : SceneryResult.InsufficientFunds;
 }
 
 /** Preview and placement reserve funds and element slots in the same stroke order. */
@@ -572,12 +585,12 @@ export function previewSceneryBrush(w: World, brush: SceneryBrush): SceneryBrush
     if ('flowers' in brush) {
       const cost =
         brush.flowers && (w.grounds[tile] & FLOWER_BED) === 0 ? FLOWER_BED_COST_CENTS : 0;
-      if (!map.canBuild(tile)) result = SceneryResult.NotOwned;
+      if (!w.editorMode && !map.canBuild(tile)) result = SceneryResult.NotOwned;
       else if (!isGrassSite(w, tile)) result = SceneryResult.Blocked;
-      else if (cost > 0 && cash < cost) result = SceneryResult.InsufficientFunds;
+      else if (!w.editorMode && cost > 0 && cash < cost) result = SceneryResult.InsufficientFunds;
       else {
         result = SceneryResult.Ok;
-        cash -= cost;
+        if (!w.editorMode) cash -= cost;
       }
     } else {
       result =
@@ -624,9 +637,9 @@ export function previewPathRun(w: World, placements: readonly PathPlacement[]): 
     if (pathAboveCap(w, p, plan)) return { ...plan, result: PathResult.HeightLimit };
     if (pathOccupancyBlocker(w, m, p, plan)) return { ...plan, result: PathResult.Blocked };
     const cost = pathAlreadyPlaced(m, plan) ? 0 : PATH_COST_CENTS;
-    if (cash < cost) return { ...plan, result: PathResult.InsufficientFunds };
+    if (!w.editorMode && cash < cost) return { ...plan, result: PathResult.InsufficientFunds };
     placePathOutcome(m, p);
-    cash -= cost;
+    if (!w.editorMode) cash -= cost;
     return plan;
   });
   return plans.map((plan) => {

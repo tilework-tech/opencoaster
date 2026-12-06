@@ -1,3 +1,5 @@
+import type { CustomScenarioRecord } from '../../editor/custom-scenarios-store';
+import { decodeScenarioImport, draftToScenarioDef } from '../../editor/ocscenario-format';
 import type { SimClient } from '../../worker/sim-client';
 import type { GameUI } from '../../ui/game-ui';
 import type { TitleScreen } from '../../ui/title-screen';
@@ -149,12 +151,44 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
 
   async function importFromTitle(file: File): Promise<void> {
     try {
-      await loadBytes(new Uint8Array(await file.arrayBuffer()), {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (/\.(ocscenario|json)$/i.test(file.name)) {
+        const decoded = decodeScenarioImport(bytes, file.name);
+        if (decoded.kind === 'legacy-json') {
+          startNewGame(decoded.def);
+          return;
+        }
+        const def = draftToScenarioDef(decoded.draft);
+        await loadBytes(decoded.worldBytes, { scenarioId: def.id, scenarioName: def.name });
+        deps.sim.command({ type: 'finalizeEditorScenario', scenario: def });
+        return;
+      }
+      await loadBytes(bytes, {
         scenarioId: IMPORTED_ID,
         scenarioName: scenarioDisplayName(IMPORTED_ID),
       });
     } catch (err) {
       deps.titleScreen.showError(`Could not import that file: ${(err as Error).message}`);
+    }
+  }
+
+  async function playCustomScenario(record: CustomScenarioRecord): Promise<void> {
+    try {
+      const def = draftToScenarioDef(record.draft, record.mapWidth, record.mapHeight);
+      deps.beforeReplacingGame?.('replace');
+      const previous = session;
+      session = null;
+      try {
+        await deps.sim.load(record.worldBytes, false);
+      } catch (err) {
+        session = previous;
+        throw err;
+      }
+      deps.sim.command({ type: 'finalizeEditorScenario', scenario: def });
+      begin({ scenarioId: def.id, scenarioName: def.name }, false);
+      deps.afterReplacingGame?.();
+    } catch (err) {
+      deps.titleScreen.showError(`Could not start custom scenario: ${(err as Error).message}`);
     }
   }
 
@@ -229,6 +263,7 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
     loadBytes,
     loadSlotFromTitle,
     importFromTitle,
+    playCustomScenario,
     openSaveMenu,
     goToTitle,
     requireSession,

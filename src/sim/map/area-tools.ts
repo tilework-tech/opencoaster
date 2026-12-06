@@ -81,12 +81,12 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
         if (
           anchor === undefined ||
           scenery.has(anchor) ||
-          cells.some(([memberTile]) => !(m.ownership[memberTile]! & OWNED))
+          (!w.editorMode && cells.some(([memberTile]) => !(m.ownership[memberTile]! & OWNED)))
         )
           continue;
         scenery.set(anchor, cells);
         if (type === ElementType.SmallScenery && isWallScenery(item)) removedWallScenery = true;
-        costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
+        if (!w.editorMode) costCents += SCENERY_BY_ID[item]?.removalPriceCents ?? 0;
         for (const [memberTile] of cells) tiles.add(memberTile);
       } else if (type === ElementType.Wall) {
         if (!walls.has(e)) {
@@ -134,7 +134,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     level: -1,
     removed: scenery.size + walls.size + paths.length,
   };
-  if (costCents > 0 && w.economy.cash < costCents)
+  if (!w.editorMode && costCents > 0 && w.economy.cash < costCents)
     return { ...plan, result: LandResult.InsufficientFunds };
   if (!commit) return plan;
   for (const e of paths) {
@@ -224,9 +224,10 @@ function raiseStep(w: World, selected: Int32Array): WaterStep | WaterRefusal {
     }
   const blocked = floodBlocker(w, queue, level);
   if (blocked) return blocked;
+  const maxTiles = w.editorMode ? 1024 : MAX_WATER_BODY_TILES;
   let unowned = -1;
   for (let head = 0; head < queue.length; head++) {
-    if (queue.length > MAX_WATER_BODY_TILES) return refusal(LandResult.WaterSpills, queue[0]);
+    if (queue.length > maxTiles) return refusal(LandResult.WaterSpills, queue[0]);
     const t = queue[head];
     for (let n = 0; n < 4; n++) {
       const o = neighbour(m, t, n);
@@ -234,12 +235,12 @@ function raiseStep(w: World, selected: Int32Array): WaterStep | WaterRefusal {
       if (m.waterLevel[o] > level && m.waterLevel[o] > m.heights[o])
         return refusal(LandResult.WaterLevelClash, o);
       if (m.heights[o] >= level) continue;
-      if (unowned < 0 && !owned(m, o)) unowned = o;
+      if (!w.editorMode && unowned < 0 && !owned(m, o)) unowned = o;
       seen[o] = 1;
       queue.push(o);
     }
   }
-  if (unowned >= 0) return refusal(LandResult.NotOwned, unowned);
+  if (!w.editorMode && unowned >= 0) return refusal(LandResult.NotOwned, unowned);
   const tiles = queue.filter((t) => m.waterLevel[t] !== level);
   return floodBlocker(w, tiles, level) ?? { tiles, level };
 }
@@ -248,11 +249,16 @@ function raiseStep(w: World, selected: Int32Array): WaterStep | WaterRefusal {
  * Lowers the whole connected sheet of water at the selection's highest surface by one step; tiles
  * whose ground sits at or above the new surface go dry.
  */
-function lowerStep(m: TileMap, selected: Int32Array): WaterStep | WaterRefusal {
+function lowerStep(
+  m: TileMap,
+  selected: Int32Array,
+  allowUnowned = false,
+): WaterStep | WaterRefusal {
   let surface = -1;
   for (const t of selected)
     if (m.waterLevel[t] > m.heights[t]) surface = Math.max(surface, m.waterLevel[t]);
   if (surface < 0) return refusal(LandResult.TooLow, -1);
+  const maxTiles = allowUnowned ? 1024 : MAX_WATER_BODY_TILES;
   const seen = new Uint8Array(m.width * m.height);
   const queue: number[] = [];
   for (const t of selected)
@@ -261,9 +267,9 @@ function lowerStep(m: TileMap, selected: Int32Array): WaterStep | WaterRefusal {
       queue.push(t);
     }
   for (let head = 0; head < queue.length; head++) {
-    if (queue.length > MAX_WATER_BODY_TILES) return refusal(LandResult.WaterSpills, queue[0]);
+    if (queue.length > maxTiles) return refusal(LandResult.WaterSpills, queue[0]);
     const t = queue[head];
-    if (!owned(m, t)) return refusal(LandResult.NotOwned, t);
+    if (!allowUnowned && !owned(m, t)) return refusal(LandResult.NotOwned, t);
     for (let n = 0; n < 4; n++) {
       const o = neighbour(m, t, n);
       if (o < 0 || seen[o] || m.waterLevel[o] !== surface || m.waterLevel[o] <= m.heights[o])
@@ -277,7 +283,7 @@ function lowerStep(m: TileMap, selected: Int32Array): WaterStep | WaterRefusal {
 
 function moveWater(w: World, selected: Int32Array, lower: boolean, commit: boolean): AreaPlan {
   const m = w.map;
-  const step = lower ? lowerStep(m, selected) : raiseStep(w, selected);
+  const step = lower ? lowerStep(m, selected, w.editorMode) : raiseStep(w, selected);
   if ('result' in step) return refuse(step.result, step.subject, selected);
   const changed = Int32Array.from(step.tiles);
   const target = step.level;
@@ -288,13 +294,14 @@ function moveWater(w: World, selected: Int32Array, lower: boolean, commit: boole
   const plan: AreaPlan = {
     result: LandResult.Ok,
     subject: -1,
-    costCents: changed.length * WATER_TILE_ACTION_COST_CENTS,
+    costCents: w.editorMode ? 0 : changed.length * WATER_TILE_ACTION_COST_CENTS,
     selected,
     tiles: changed,
     level: target,
     removed: 0,
   };
-  if (w.economy.cash < plan.costCents) return { ...plan, result: LandResult.InsufficientFunds };
+  if (!w.editorMode && w.economy.cash < plan.costCents)
+    return { ...plan, result: LandResult.InsufficientFunds };
   if (!commit) return plan;
   for (const t of changed) {
     m.waterLevel[t] = target > m.heights[t] ? target : 0;
@@ -305,7 +312,7 @@ function moveWater(w: World, selected: Int32Array, lower: boolean, commit: boole
 
 function evaluate(w: World, e: AreaEdit, commit: boolean): AreaPlan {
   if (e.tool === 'water' && landscapingForbidden(w)) return refuse(LandResult.LandscapingForbidden);
-  const selected = ownedSelection(w.map, e);
+  const selected = ownedSelection(w.map, e, w.editorMode);
   if (typeof selected === 'number') return refuse(selected);
   return e.tool === 'clear'
     ? clearScenery(w, selected, commit)

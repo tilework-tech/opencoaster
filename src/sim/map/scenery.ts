@@ -172,6 +172,7 @@ export function planSceneryPlacement(
   item: SceneryItem,
   rotation = 0,
   z?: number,
+  allowUnowned = false,
 ): SceneryPlacementPlan | SceneryResult {
   const definition = SCENERY_BY_ID[item];
   if (
@@ -194,7 +195,7 @@ export function planSceneryPlacement(
     const tileY = y + dy;
     if (!map.inBounds(tileX, tileY)) return SceneryResult.Invalid;
     const tile = map.index(tileX, tileY);
-    if (!map.canBuild(tile)) return SceneryResult.NotOwned;
+    if (!allowUnowned && !map.canBuild(tile)) return SceneryResult.NotOwned;
     tiles.push(tile);
     const height = map.heights[tile];
     if (map.waterLevel[tile] > height || map.surface[tile] === Surface.Water)
@@ -272,8 +273,9 @@ export function placeScenery(
   rotation = 0,
   z?: number,
   text?: string,
+  allowUnowned = false,
 ): boolean {
-  const plan = planSceneryPlacement(map, x, y, item, rotation, z);
+  const plan = planSceneryPlacement(map, x, y, item, rotation, z, allowUnowned);
   if (typeof plan === 'number') return false;
   const type = plan.tiles.length > 1 ? ElementType.LargeScenery : ElementType.SmallScenery;
   for (const [ordinal, tile] of plan.tiles.entries()) {

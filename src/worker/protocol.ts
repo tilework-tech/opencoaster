@@ -1,6 +1,7 @@
 import type { CircuitPlan } from '../sim/track/circuit-search';
 import type { CommandFeedback } from '../sim/core/feedback';
 import type { Command } from '../sim/core/commands';
+import type { EditorTerrainPreset } from '../sim/editor/editor-commands';
 import type { ScenarioDef } from '../sim/scenario/scenario';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
@@ -20,6 +21,10 @@ export interface InitMessage {
   maxGuests?: number;
   /** Applied to the new world before its first tick (finances, objective, entrance). */
   scenario?: ScenarioDef;
+  /** Starts the world in free unlimited Isometric Scenario Editor mode. */
+  editorMode?: boolean;
+  /** Generates a one-click editor terrain preset (blank flat, hills, lakefront, island, canyon). */
+  editorPreset?: EditorTerrainPreset;
 }
 
 export type ToWorker =
@@ -40,7 +45,7 @@ export type ToWorker =
   /** Serialises the running game; answered with `saved`. */
   | { type: 'save' }
   /** Replaces the running game with a save; answered with `loaded` or `error`. */
-  | { type: 'load'; bytes: Uint8Array }
+  | { type: 'load'; bytes: Uint8Array; editorMode?: boolean }
   /** Asks what each footpath placement would do right now; answered with `pathPreview`. */
   | { type: 'previewPaths'; id: number; placements: PathPlacement[] }
   /** Evaluates a land edit without applying it; answered with `landPreview`. */

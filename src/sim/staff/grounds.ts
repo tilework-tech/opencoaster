@@ -26,14 +26,14 @@ export function isGrassSite(world: World, tile: number): boolean {
 export function setFlowerBed(world: World, x: number, y: number, enabled: boolean): boolean {
   if (!world.map.inBounds(x, y)) return false;
   const tile = world.map.index(x, y);
-  if (!isGrassSite(world, tile) || !world.map.canBuild(tile)) return false;
+  if (!isGrassSite(world, tile) || (!world.editorMode && !world.map.canBuild(tile))) return false;
   const grounds = world.grounds;
   if (!enabled) {
     grounds[tile] = 0;
     return true;
   }
   if ((grounds[tile] & FLOWER_BED) !== 0) return true;
-  if (world.economy.cash < FLOWER_BED_COST_CENTS) return false;
+  if (!world.editorMode && world.economy.cash < FLOWER_BED_COST_CENTS) return false;
   charge(world, LedgerCategory.Landscaping, FLOWER_BED_COST_CENTS);
   grounds[tile] = FLOWER_BED;
   return true;

@@ -90,19 +90,21 @@ export function restrictionLines(r: ScenarioRestrictions): string[] {
 }
 
 export function treesProtected(world: World): boolean {
-  return world.scenario.restrictions.forbidTreeRemoval === true;
+  return !world.editorMode && world.scenario.restrictions.forbidTreeRemoval === true;
 }
 
 export function landscapingForbidden(world: World): boolean {
-  return world.scenario.restrictions.forbidLandscaping === true;
+  return !world.editorMode && world.scenario.restrictions.forbidLandscaping === true;
 }
 
 export function marketingForbidden(world: World): boolean {
-  return world.scenario.restrictions.forbidMarketing === true;
+  return !world.editorMode && world.scenario.restrictions.forbidMarketing === true;
 }
 
 export function rideTypeForbidden(world: World, type: number): boolean {
-  return world.scenario.restrictions.forbiddenRideTypeIds?.includes(type) === true;
+  return (
+    !world.editorMode && world.scenario.restrictions.forbiddenRideTypeIds?.includes(type) === true
+  );
 }
 
 /** Land and water levels per tile: the sim's `TileMap` or a snapshot's `MapData`. */
@@ -128,6 +130,7 @@ export function aboveHeightCap(
 
 /** `aboveHeightCap` with the world's own cap and map. */
 export function exceedsHeightCap(world: World, tile: number, top: number): boolean {
+  if (world.editorMode) return false;
   return aboveHeightCap(world.scenario.restrictions.maxConstructionHeight, world.map, tile, top);
 }
 

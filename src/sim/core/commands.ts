@@ -5,6 +5,7 @@ import type { ResearchAction } from '../research/research';
 import type { RideCommand } from '../rides/ride-commands';
 import type { RideType } from '../rides/ride-types';
 import type { EntertainerCostume, StaffOrderId } from '../staff/staff-store';
+import type { EditorCommand } from '../editor/editor-commands';
 import type { ZooCommand } from '../zoo/commands';
 
 /**
@@ -12,6 +13,7 @@ import type { ZooCommand } from '../zoo/commands';
  * replaying (seed, [(tick, command)...]) reproduces a game exactly.
  */
 export type Command =
+  | EditorCommand
   | ZooCommand
   | { type: 'spawnGuests'; count: number }
   | { type: 'spawnStaff'; count: number; kind: number }

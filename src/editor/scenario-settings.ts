@@ -70,6 +70,9 @@ export function parkSettings(draft: ScenarioDraft, change: Change): HTMLElement[
   const name = element('input');
   name.value = draft.name;
   name.maxLength = 100;
+  name.addEventListener('input', () => {
+    draft.name = name.value.trim();
+  });
   name.addEventListener('change', () => {
     draft.name = name.value.trim();
     change();
@@ -78,6 +81,9 @@ export function parkSettings(draft: ScenarioDraft, change: Change): HTMLElement[
   description.value = draft.description ?? '';
   description.rows = 3;
   description.maxLength = 1000;
+  description.addEventListener('input', () => {
+    draft.description = description.value.trim() || undefined;
+  });
   description.addEventListener('change', () => {
     draft.description = description.value.trim() || undefined;
     change();

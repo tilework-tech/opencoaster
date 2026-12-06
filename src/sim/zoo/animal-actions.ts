@@ -118,7 +118,8 @@ function acquire(world: World, action: Arrival): ZooActionResult {
   }
   const adopted = action.type === 'adoptAnimal';
   const price = adopted ? Math.floor(species.price / 2) : species.price;
-  if (world.economy.cash < price) return { code: AnimalResult.InsufficientFunds };
+  if (!world.editorMode && world.economy.cash < price)
+    return { code: AnimalResult.InsufficientFunds };
   const slot = spawnAnimal(
     world,
     species,

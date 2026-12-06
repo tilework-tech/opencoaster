@@ -169,7 +169,7 @@ export function validatePlaceCommand(
   if (badTunnelEntry(world.map, req.pieceType, req.x, req.y, req.z, req.dir))
     return TrackResult.TunnelEntry;
   if (!ownsFootprint(world, req)) return TrackResult.NotOwned;
-  if (cash < piece.cost) return TrackResult.InsufficientFunds;
+  if (!world.editorMode && cash < piece.cost) return TrackResult.InsufficientFunds;
   return TrackResult.Ok;
 }
 

@@ -65,6 +65,12 @@ import { animalSystem } from '../zoo/animal-system';
 import { barrierSystem } from '../zoo/barrier-system';
 import { refreshExhibits } from '../zoo/exhibits';
 import { applyZooCommand } from '../zoo/commands';
+import {
+  applySetLandOwnership,
+  enterEditorMode,
+  finalizeEditorScenario,
+  placeEditorEntrance,
+} from '../editor/editor-commands';
 
 /**
  * Fixed execution order. Adding a system means adding one line here; ordering is part of the
@@ -148,7 +154,7 @@ function applyCreateRide(
     return report(RideResult.Blocked);
   if (rideTypeForbidden(w, type)) return report(RideResult.RideTypeForbidden);
   if (!isUnlocked(w, type)) return report(RideResult.ResearchRequired);
-  if (w.economy.cash < cost) return report(RideResult.InsufficientFunds);
+  if (!w.editorMode && w.economy.cash < cost) return report(RideResult.InsufficientFunds);
   const placement = validateRidePlacement(w, type, x, y, dir & 3, resolvedHeight, mazeSize);
   if (placement !== RideResult.Ok) return report(placement);
 
@@ -299,6 +305,19 @@ export class Simulation {
   private apply(c: Command): void {
     const w = this.world;
     switch (c.type) {
+      case 'setEditorMode':
+        if (c.enabled) enterEditorMode(w);
+        else w.editorMode = false;
+        break;
+      case 'setLandOwnership':
+        applySetLandOwnership(w, c);
+        break;
+      case 'placeEditorEntrance':
+        placeEditorEntrance(w, c.x, c.y, c.side);
+        break;
+      case 'finalizeEditorScenario':
+        finalizeEditorScenario(w, c.scenario);
+        break;
       case 'zoo': {
         const version = w.map.pathVersion;
         applyZooCommand(w, c.action);
