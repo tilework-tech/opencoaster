@@ -2327,6 +2327,35 @@ table.ride-list {
   color: #fff0bd;
   font-size: 12px;
 }
+.undo-toast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: 66px;
+  transform: translateX(-50%);
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 6px 14px;
+  background: rgba(20, 24, 21, 0.92);
+  border: 1px solid #b8a46c;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  color: #fff3c9;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+.undo-toast[data-ok='false'] {
+  border-color: #c77b58;
+  color: #ffd6c2;
+}
+.undo-toast.is-fading {
+  opacity: 0;
+}
+#app.title-open .undo-toast {
+  display: none;
+}
 .objective-strip {
   position: fixed;
   z-index: 44;

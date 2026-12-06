@@ -105,7 +105,10 @@ export class AreaController {
 
   dragStart(clientX: number, clientY: number): void {
     const selection = this.point(clientX, clientY);
-    if (selection) this.drag = { selection, referenceY: clientY };
+    if (selection) {
+      this.deps.sim.beginUndoGroup?.();
+      this.drag = { selection, referenceY: clientY };
+    }
   }
 
   dragMove(clientX: number, clientY: number): void {
@@ -127,6 +130,7 @@ export class AreaController {
   }
 
   dragEnd(): void {
+    if (this.drag) this.deps.sim.endUndoGroup?.();
     this.drag = null;
   }
 

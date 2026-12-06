@@ -25,7 +25,11 @@ export interface InitMessage {
 export type ToWorker =
   | InitMessage
   | { type: 'command'; command: Command; requestId?: number }
-  | { type: 'commandBatch'; commands: Command[] }
+  | { type: 'commandBatch'; commands: Command[]; label?: string }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'beginUndoGroup'; label?: string }
+  | { type: 'endUndoGroup' }
   | { type: 'setSpeed'; multiplier: number }
   | { type: 'setPaused'; paused: boolean }
   | { type: 'setSharedPark'; enabled: boolean }
@@ -83,9 +87,19 @@ export interface Stats {
   droppedTicks: number;
 }
 
+export interface UndoResultMessage {
+  type: 'undoResult';
+  direction: 'undo' | 'redo';
+  ok: boolean;
+  message: string;
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
 export type FromWorker =
   | { type: 'ready' }
   | { type: 'commandResult'; requestId: number; feedback: CommandFeedback | null }
+  | UndoResultMessage
   | MapMessage
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'stats'; stats: Stats }

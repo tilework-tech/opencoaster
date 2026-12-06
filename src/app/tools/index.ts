@@ -1,4 +1,5 @@
 import type { Camera, MapData, Renderer } from '../../render/renderer';
+import type { Command } from '../../sim/core/commands';
 import { pickTile } from '../../render/projection';
 import type { GameUI, GuestSelection, ToolMode } from '../../ui/game-ui';
 import type { SimClient } from '../../worker/sim-client';
@@ -670,6 +671,7 @@ export function createToolController(deps: ToolControllerDependencies) {
         mazeDragStartEdge = edge;
         mazeDragStepped = false;
         wallDragTool = 'maze';
+        deps.sim.beginUndoGroup?.();
         const mode = deps.mazeMode();
         if (
           mode === 'build' ||
@@ -798,11 +800,24 @@ export function createToolController(deps: ToolControllerDependencies) {
         return;
       }
       if (wallDragTool === tool && (tool !== 'scenery' || isWallScenery(deps.sceneryItem()))) {
+        const commands: Command[] = [];
+        let missingBarrier = false;
         for (const tile of wallDragTiles.values()) {
           const action = wallAction(tool, tile, wallDragEdge, removeBarrierDrag);
-          if (action?.type === 'placeScenery') deps.sim.command(action);
-          else sendZoo(action);
-          if (!action) break;
+          if (!action) {
+            missingBarrier = true;
+            break;
+          }
+          if (action.type === 'placeScenery') commands.push(action);
+          else if (deps.sim.latest?.scenario.zooEnabled) commands.push({ type: 'zoo', action });
+        }
+        if (missingBarrier && commands.length === 0) {
+          deps.gameUi.setToolStatus('No barrier type available.');
+        } else if (commands.length === 1) {
+          deps.sim.command(commands[0]!);
+        } else if (commands.length > 1) {
+          if (typeof deps.sim.commandBatch === 'function') deps.sim.commandBatch(commands);
+          else for (const command of commands) deps.sim.command(command);
         }
         if (tool === 'scenery')
           deps.gameUi.setToolStatus(`Wall run placement requested · ${wallDragTiles.size} tiles.`);
@@ -810,6 +825,7 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDrag.cancel();
     },
     cancel(): void {
+      if (wallDragTool === 'maze') deps.sim.endUndoGroup?.();
       sceneryStroke = null;
       brushPreview = null;
       biomeDrag = null;

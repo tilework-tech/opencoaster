@@ -148,6 +148,8 @@ export class GameUI {
   private readonly toolbar: Toolbar;
   private readonly statusBar: StatusBar;
   private readonly status: HTMLElement;
+  private readonly undoToast: HTMLElement;
+  private undoToastTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly objective: HTMLElement;
   readonly parkNotices = element('div', 'park-notices');
   private readonly hints: ControlHint;
@@ -209,6 +211,10 @@ export class GameUI {
       currentTool: () => this.tool,
     };
     this.status = element('output', 'tool-status');
+    this.undoToast = element('div', 'undo-toast');
+    this.undoToast.setAttribute('role', 'status');
+    this.undoToast.setAttribute('aria-live', 'polite');
+    this.undoToast.hidden = true;
     this.objective = element('div', 'objective-strip');
     this.objective.hidden = true;
 
@@ -294,7 +300,7 @@ export class GameUI {
       this.hints,
     );
     this.parkNotices.append(this.objective);
-    parent.append(this.status, this.parkNotices);
+    parent.append(this.status, this.undoToast, this.parkNotices);
     this.statusBar.setMessage(null);
     this.chooseTool('select');
   }
@@ -403,6 +409,24 @@ export class GameUI {
     this.status.textContent = message;
   }
 
+  /** Shows crisp non-intrusive status and floating toast feedback for Undo / Redo actions. */
+  showUndoFeedback(message: string, ok: boolean): void {
+    this.setToolStatus(message);
+    this.undoToast.textContent = message;
+    this.undoToast.dataset.ok = String(ok);
+    this.undoToast.hidden = false;
+    this.undoToast.classList.remove('is-fading');
+    if (this.undoToastTimer !== null) clearTimeout(this.undoToastTimer);
+    this.undoToastTimer = setTimeout(() => {
+      this.undoToast.classList.add('is-fading');
+      this.undoToastTimer = setTimeout(() => {
+        this.undoToast.hidden = true;
+        this.undoToast.classList.remove('is-fading');
+        this.undoToastTimer = null;
+      }, 240);
+    }, 2200);
+  }
+
   openGuestPanel(): void {
     if (this.selectedGuest) this.openWindow(`guest-${this.selectedGuest.id}`);
     else this.openWindow('guests');
@@ -412,6 +436,12 @@ export class GameUI {
   onGameStart(openPark: boolean): void {
     this.closeAllWindows();
     this.controllers.clear();
+    if (this.undoToastTimer !== null) {
+      clearTimeout(this.undoToastTimer);
+      this.undoToastTimer = null;
+    }
+    this.undoToast.hidden = true;
+    this.undoToast.classList.remove('is-fading');
     this.selectedGuest = null;
     this.zooSnapshot = null;
     this.zooFeedbackSeq = 0;
@@ -613,7 +643,12 @@ export class GameUI {
     this.statusBar.dispose();
     this.hints.dispose();
     this.inspectionViews.dispose();
+    if (this.undoToastTimer !== null) {
+      clearTimeout(this.undoToastTimer);
+      this.undoToastTimer = null;
+    }
     this.status.remove();
+    this.undoToast.remove();
     this.parkNotices.remove();
     this.windows.dispose();
     this.controllers.clear();
@@ -869,6 +904,11 @@ export class GameUI {
           'p',
           'ui-help',
           'Esc cancels a tool · Backspace closes the top window · Shift+Backspace closes all windows · Ctrl+S saves a screenshot.',
+        ),
+        element(
+          'p',
+          'ui-help',
+          'Ctrl+Z / Cmd+Z undoes the last edit · Ctrl+Shift+Z / Cmd+Shift+Z or Ctrl+Y redoes.',
         ),
         element(
           'p',

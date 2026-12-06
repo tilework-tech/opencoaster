@@ -406,6 +406,10 @@ export async function bootstrap(): Promise<void> {
   });
   gameUi.syncPaused(userPaused);
   gameUi.syncSpeed(speed);
+  sim.onUndoResult = (result) => {
+    gameUi.showUndoFeedback(result.message, result.ok);
+    if (result.ok) audio.playUi('click');
+  };
   const parkIncidents = new ParkIncidents(root, gameUi.parkNotices, camera);
 
   rideSetupState.current = createRideSetup({
@@ -779,6 +783,8 @@ export async function bootstrap(): Promise<void> {
     renderScale: () => appliedScale,
     registerResize: (resize) => (resizeCanvas = resize),
     registerRefreshHover: (refresh) => (refreshHover = refresh),
+    undo: () => sim.undo(),
+    redo: () => sim.redo(),
   });
   let hoverViewKey = '';
   let hoverMap = sim.map;

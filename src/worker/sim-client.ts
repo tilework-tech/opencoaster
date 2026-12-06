@@ -15,6 +15,7 @@ import type {
   GameInput,
   PreviewRequest,
   PreviewReply,
+  UndoResultMessage,
 } from './protocol';
 import { createFeedback } from '../sim/core/feedback';
 import type { CommandFeedback } from '../sim/core/feedback';
@@ -77,6 +78,8 @@ export class SimClient {
   onMap: ((m: MapMessage, newGame: boolean) => void) | null = null;
   /** Called immediately when the local simulation worker publishes a snapshot (not throttled in background tabs). */
   onSnapshot: ((snapshot: Snapshot) => void) | null = null;
+  /** Called whenever an undo or redo request settles. */
+  onUndoResult: ((result: UndoResultMessage) => void) | null = null;
   loadWarnings: string[] = [];
 
   constructor() {
@@ -183,6 +186,9 @@ export class SimClient {
         break;
       case 'ready':
         this.starting = false;
+        break;
+      case 'undoResult':
+        this.onUndoResult?.(msg);
         break;
     }
   }
@@ -495,13 +501,55 @@ export class SimClient {
   }
 
   /** Sends a sequence of commands to be applied together in one worker turn and one map/snapshot publish. */
-  commandBatch(commands: readonly Command[]): void {
+  commandBatch(commands: readonly Command[], label?: string): void {
     if (commands.length === 0) return;
     if (this.remoteInput) {
       for (const command of commands) this.input({ type: 'command', command });
     } else {
-      this.send({ type: 'commandBatch', commands: [...commands] });
+      this.send({ type: 'commandBatch', commands: [...commands], ...(label ? { label } : {}) });
     }
+  }
+
+  /** Undoes the last construction edit (or grouped drag stroke) in single-player parks. */
+  undo(): void {
+    if (this.sharedPark) {
+      this.onUndoResult?.({
+        type: 'undoResult',
+        direction: 'undo',
+        ok: false,
+        message: 'Undo is not available in multiplayer.',
+        canUndo: false,
+        canRedo: false,
+      });
+      return;
+    }
+    this.send({ type: 'undo' });
+  }
+
+  /** Redoes the most recently undone construction edit in single-player parks. */
+  redo(): void {
+    if (this.sharedPark) {
+      this.onUndoResult?.({
+        type: 'undoResult',
+        direction: 'redo',
+        ok: false,
+        message: 'Redo is not available in multiplayer.',
+        canUndo: false,
+        canRedo: false,
+      });
+      return;
+    }
+    this.send({ type: 'redo' });
+  }
+
+  /** Opens a drag-stroke undo group so subsequent commands undo together in one Ctrl+Z. */
+  beginUndoGroup(label?: string): void {
+    if (!this.sharedPark) this.send({ type: 'beginUndoGroup', label });
+  }
+
+  /** Closes the active drag-stroke undo group. */
+  endUndoGroup(): void {
+    if (!this.sharedPark) this.send({ type: 'endUndoGroup' });
   }
 
   /** What each footpath placement would become if the run were laid now. */

@@ -111,6 +111,10 @@ export interface CameraInputDependencies {
    * or the world changes underneath it.
    */
   registerRefreshHover: (refresh: () => void) => void;
+  /** Undoes the last construction edit (Ctrl+Z / Cmd+Z). */
+  undo?: () => void;
+  /** Redoes the last undone construction edit (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y). */
+  redo?: () => void;
 }
 
 function localPosition(canvas: HTMLCanvasElement, x: number, y: number): [number, number] {
@@ -196,6 +200,20 @@ export function connectCameraInput(deps: CameraInputDependencies): Set<string> {
       return;
     }
     if (event.key === 'Shift') refreshHoverModifier(event.shiftKey);
+    if (!typing && !event.altKey) {
+      const undoShortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && key === 'z';
+      const redoShortcut =
+        ((event.ctrlKey || event.metaKey) && event.shiftKey && key === 'z') ||
+        (event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'y');
+      if (undoShortcut || redoShortcut) {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (redoShortcut) deps.redo?.();
+          else deps.undo?.();
+        }
+        return;
+      }
+    }
     if (
       event.ctrlKey &&
       !event.altKey &&
