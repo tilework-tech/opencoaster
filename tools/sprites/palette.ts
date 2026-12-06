@@ -33,8 +33,8 @@ const RAMPS: Record<string, readonly string[]> = {
   'animal-ivory': ['#988378', '#b6a698', '#d8c9b6', '#eee2ce', '#fff3de'],
 };
 
-/** Water base shades, darkest to lightest. */
-const WATER_BLUES = ['#1f9ac8', '#24a1ce', '#28a7d3', '#2daed9', '#32b5de'];
+/** Water base shades, darkest to lightest: rich deep sunlit lake-blue (#266898–#3884b6), low-contrast body under sky-lit ripples. */
+const WATER_BLUES = ['#266898', '#2a6f9f', '#2e76a6', '#337dae', '#3884b6'];
 
 function hex(value: string): Rgb {
   const n = Number.parseInt(value.slice(1), 16);

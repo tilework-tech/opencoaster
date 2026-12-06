@@ -1,14 +1,18 @@
-import { hash2, orderedDither } from '../noise';
+import { orderedDither } from '../noise';
 import { ramp, waterColor, worldRamp } from '../palette';
 import type { Sprite } from '../raster';
 
 export const WATER_FRAMES = 8;
 export const WATER_TEXTURE_SIZE = 64;
 
-const GLINT = worldRamp(ramp('foam'));
+const SKY_SHEEN = worldRamp(ramp('foam'))[0]!;
 const TAU = Math.PI * 2;
 
-/** Sparkling sunlit turquoise water with animated caustic ripples and diamond glints across 8 frames. */
+/**
+ * Rich sunlit lake-blue water with smooth, subtle animated screen-horizontal ripple waves across
+ * 8 frames (in isometric tile space, `u + v` runs vertically on screen so wave fronts align
+ * horizontally along `u - v`, tiling seamlessly across adjacent water tiles without confetti dots).
+ */
 export function waterTexture(frame: number): Sprite {
   const size = WATER_TEXTURE_SIZE;
   const pixels = new Uint8Array(size * size);
@@ -18,23 +22,22 @@ export function waterTexture(frame: number): Sprite {
     for (let x = 0; x < size; x++) {
       const u = (x * TAU) / size;
       const v = (y * TAU) / size;
-      // Primary turquoise swells + counter-propagating caustic web
-      const swell = Math.sin(u + 2 * v - time);
-      const causticA = Math.abs(Math.sin(2 * u + v - time + Math.sin(v * 2) * 0.45));
-      const causticB = Math.abs(Math.sin(u - 2 * v + time + Math.cos(u * 2) * 0.45));
-      const causticRidge = 1 - Math.min(causticA, causticB);
-      const ripple = Math.sin(2 * u + 3 * v + swell * 1.05 - time);
-      const chop = Math.cos(3 * u - 2 * v + time);
-      const crest = ripple * 0.65 + chop * 0.32 + causticRidge * 0.58 + orderedDither(x, y) * 0.1;
+      // Screen-horizontal wave fronts (`u + v` phase) gently undulating along `u - v`
+      const alongY = u + v;
+      const alongX = u - v;
+      const swell = Math.sin(alongY * 2 - time + Math.sin(alongX) * 0.35);
+      const rippleA = Math.sin(alongY * 4 - time + Math.sin(alongX * 2 + time) * 0.45);
+      const rippleB = Math.sin(alongY * 6 + time + Math.cos(alongX * 2 - time) * 0.3);
+      const wave = swell * 0.38 + rippleA * 0.54 + rippleB * 0.24 + orderedDither(x, y) * 0.12;
 
-      const slot = Math.round(1.9 + swell * 0.95 + (causticRidge - 0.5) * 2.2 + ripple * 0.45);
-      // Sparse crisp diamond sun sparkles dancing along caustic peaks
-      const sparkleSeed = hash2((x + f * 3) & 63, (y + f * 5) & 63, 39);
-      const strongGlint = crest > 1.38 && sparkleSeed > 0.34;
-      const softGlint = crest > 1.2 && hash2(x, y, 57) > 0.42;
-      if (strongGlint) pixels[y * size + x] = GLINT[GLINT.length - 1]!;
-      else if (softGlint) pixels[y * size + x] = GLINT[Math.min(GLINT.length - 2, 5)]!;
-      else pixels[y * size + x] = waterColor(slot);
+      // Delicate unbroken horizontal sky-lit ripple highlight lines along peak wave crests (zero confetti dots; 2π-periodic)
+      const crestSheen = rippleA > 0.82 && Math.sin(alongX + alongY + time) > 0.15 && rippleB > 0.0;
+      if (crestSheen) {
+        pixels[y * size + x] = SKY_SHEEN;
+      } else {
+        const slot = Math.round(2.15 + wave * 1.95);
+        pixels[y * size + x] = waterColor(slot);
+      }
     }
   }
   return { width: size, height: size, anchor: { x: 0, y: 0 }, pixels };

@@ -13,9 +13,9 @@ export interface TerrainEdgeFace {
 
 /** How strongly a slope's lean toward the light darkens or brightens a tile. */
 const LIGHT_ACROSS = 0.16;
-const LIGHT_VERTICAL = 0.06;
-const LIGHT_MIN = 0.74;
-const LIGHT_MAX = 1.26;
+const LIGHT_VERTICAL = 0.04;
+const LIGHT_MIN = 0.78;
+const LIGHT_MAX = 1.18;
 
 /**
  * Brightness multiplier for a terrain tile from its corner heights in view order (top, right,
@@ -32,12 +32,13 @@ export function terrainLightFactor(corners: readonly [number, number, number, nu
 }
 
 /**
- * World-locked alternating mowed-lawn shade factor so manicured grass shows subtle diagonal
- * sunlit/emerald mowing stripes across all four camera rotations in both renderers.
+ * Natural meadow turf stays uniform across tiles (no harsh diagonal stadium-pitch stripes) so
+ * fine organic grass/clover texture and colorful rides, tracks, and stalls lead the visual hierarchy.
  */
-export function terrainMowFactor(materialKey: string, x: number, y: number): number {
-  if (materialKey === 'grass') return (x & 1) === 0 ? 1.052 : 0.948;
-  if (materialKey === 'meadow') return ((x + y) & 2) === 0 ? 1.032 : 0.968;
+export function terrainMowFactor(_materialKey: string, _x: number, _y: number): number {
+  void _materialKey;
+  void _x;
+  void _y;
   return 1;
 }
 

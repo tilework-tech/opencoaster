@@ -647,13 +647,10 @@ function appendTerrainGeometry(
       const app = terrainTileAppearance(map, idx);
       const mat = terrainMaterial(app);
       const baseRgb = getHex(mat.color);
-      const jitter = 0.96 + tileHash(x, y) * 0.08;
-      // Subtle checkerboard park turf mowing bands on grass/meadow
-      const stripe =
-        mat.key === 'grass' || mat.key === 'meadow' ? ((x + y) & 1 ? 1.025 : 0.975) : 1;
-      const r = Math.min(1, baseRgb[0] * jitter * stripe);
-      const g = Math.min(1, baseRgb[1] * jitter * stripe);
-      const b = Math.min(1, baseRgb[2] * jitter * stripe);
+      const jitter = 0.97 + tileHash(x, y) * 0.06;
+      const r = Math.min(1, baseRgb[0] * jitter);
+      const g = Math.min(1, baseRgb[1] * jitter);
+      const b = Math.min(1, baseRgb[2] * jitter);
 
       if (x === 0 || y === 0 || x === map.width - 1 || y === map.height - 1) {
         perimeterR += baseRgb[0];
