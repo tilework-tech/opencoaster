@@ -127,15 +127,24 @@ export class StatusBar {
   update(snapshot: Snapshot | null, stats: Stats | null): void {
     if (!snapshot) return;
     const noMoney = snapshot.cheats?.noMoney === true;
+    const cashCents = snapshot.park.cash;
     this.cash.lastElementChild!.textContent = noMoney
-      ? `${formatMoney(snapshot.park.cash)} (Free)`
-      : formatMoney(snapshot.park.cash);
-    this.cash.classList.toggle('negative', !noMoney && snapshot.park.cash < 0);
+      ? `${formatMoney(cashCents)} (Free)`
+      : formatMoney(cashCents);
+    const isNegative = !noMoney && cashCents < 0;
+    this.cash.classList.toggle('negative', isNegative);
+    this.cash.dataset.tone = noMoney
+      ? 'positive'
+      : isNegative
+        ? 'negative'
+        : cashCents < 50_000
+          ? 'low'
+          : 'positive';
     this.guests.lastElementChild!.textContent = String(stats?.guests ?? snapshot.guests.count);
-    this.rating.set(
-      snapshot.scenario.parkRating / MAX_PARK_RATING,
-      String(snapshot.scenario.parkRating),
-    );
+    const rating = snapshot.scenario.parkRating;
+    const ratingTone =
+      rating <= 0 ? 'neutral' : rating >= 600 ? 'good' : rating >= 350 ? 'warn' : 'bad';
+    this.rating.set(rating / MAX_PARK_RATING, String(rating), ratingTone);
     setText(this.date, formatDate(snapshot.tick));
     this.date.dataset.tick = String(snapshot.tick);
     if (snapshot.weather.kind !== this.weatherKind) {

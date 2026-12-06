@@ -574,6 +574,7 @@ export class GameUI {
       pauseLabel,
       toolbarTooltip(toolbarButtonSpec('pause'), pauseLabel),
     );
+    this.toolbar.setPressed('pause', paused);
   }
 
   /** Shows the speed restored from settings without sending it. */

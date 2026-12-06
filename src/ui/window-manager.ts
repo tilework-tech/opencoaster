@@ -524,6 +524,11 @@ export class WindowManager {
       if (this.mobile) return;
       event.preventDefault();
       const rect = win.root.getBoundingClientRect();
+      const usableHeight = this.area.height - this.area.top - this.area.bottom;
+      const dragSize =
+        rect.height >= usableHeight - 8
+          ? { width: rect.width, height: Math.min(rect.height, MIN_WINDOW_HEIGHT) }
+          : rect;
       const grabX = event.clientX - rect.left;
       const grabY = event.clientY - rect.top;
       handle.setPointerCapture(event.pointerId);
@@ -540,7 +545,7 @@ export class WindowManager {
         this.setPosition(win, lastApplied);
       };
       const move = (e: PointerEvent): void => {
-        pending = clampPosition(e.clientX - grabX, e.clientY - grabY, rect, this.area);
+        pending = clampPosition(e.clientX - grabX, e.clientY - grabY, dragSize, this.area);
         if (!rafId) rafId = requestAnimationFrame(applyDrag);
       };
       const end = (): void => {

@@ -20,19 +20,22 @@
 }
 .park-incident-control,
 .park-incident-pin {
-  --incident-border: #ffaf8a;
-  --incident-ground: #6b2925;
-  --incident-ink: #fff3e0;
-  border: 1px solid var(--incident-border);
+  --incident-border: #ffc19e;
+  --incident-ground: linear-gradient(180deg, #b83326 0%, #8a1f16 100%);
+  --incident-ink: #fff8eb;
+  border: 1.5px solid var(--incident-border);
+  border-radius: 3px;
   background: var(--incident-ground);
   color: var(--incident-ink);
-  box-shadow: 0 1px 3px #000b;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 218, 0.38),
+    0 2px 6px rgba(24, 10, 6, 0.55);
 }
 .park-incident-control[data-kind='weak-barrier'],
 .park-incident-marker[data-kind='weak-barrier'] .park-incident-pin {
-  --incident-border: #f3cb73;
-  --incident-ground: #63501d;
-  --incident-ink: #fff6cf;
+  --incident-border: #ffe082;
+  --incident-ground: linear-gradient(180deg, #ad7716 0%, #82560c 100%);
+  --incident-ink: #fff9df;
 }
 .park-incident-control {
   display: inline-flex;
