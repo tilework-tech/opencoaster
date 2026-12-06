@@ -185,6 +185,7 @@ export const BASE_SCENERY: readonly SceneryDefinition[] = [
     width: 34,
     native: true,
     directional: true,
+    passThrough: true,
   },
   {
     id: SceneryItem.FlowerUrn,

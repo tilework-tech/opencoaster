@@ -126,7 +126,8 @@ export function sceneryRotates(item: SceneryItem): boolean {
 }
 
 export function sceneryTooltip(definition: SceneryDefinition): string {
-  return `${definition.name}, ${formatMoney(definition.priceCents)}. ${definition.blurb}`;
+  const passThrough = definition.passThrough ? ' Pass-through over paths and tracks.' : '';
+  return `${definition.name}, ${formatMoney(definition.priceCents)}. ${definition.blurb}${passThrough}`;
 }
 
 function drawThumbnail(canvas: HTMLCanvasElement, key: string): boolean {
@@ -266,7 +267,8 @@ export function buildSceneryPicker(
     for (const card of cards)
       card.button.setAttribute('aria-pressed', String(card.entry.index === selected));
     const definition = SCENERY_BY_ID[selected]!;
-    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}`;
+    const passThrough = definition.passThrough ? ' · Pass-through (fits over paths & tracks)' : '';
+    detail.textContent = `${definition.name} · ${formatMoney(definition.priceCents)} · ${definition.blurb}${passThrough}`;
     heightRow.hidden = !definition.edgeWall && !definition.roof;
     textRow.hidden = !definition.sign;
     brush.select.disabled = !canBrushScenery(selected);

@@ -546,7 +546,7 @@ function cobwebArch(): Mesh {
     [1.24, 0.12, 0.73],
   ];
   return [
-    ...box([-0.43, -0.34, 0], [1.43, 0.34, 0.095], dark),
+    ...[-0.26, 1.26].flatMap((x) => box([x - 0.17, -0.34, 0], [x + 0.17, 0.34, 0.095], dark)),
     ...line(support, 0.215, slate),
     ...line(
       support.map(([x, , z]) => [x, 0.112, z]),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Z_STEP } from '../core/constants';
 import { World } from '../core/world';
 import { OWNED } from './tile-map';
 import { createRide } from '../rides/ride-operations';
@@ -7,6 +8,7 @@ import { RideResult } from '../rides/ride-results';
 import { validateRidePlacement } from '../rides/ride-footprint';
 import { occupancyConflict, worldOccupancies } from './occupancy';
 import type { OccupancyKind, OccupancyVolume } from './occupancy';
+import { placeScenery, SCENERY_CATALOG, SceneryItem } from './scenery';
 
 const KINDS: OccupancyKind[] = [
   'track',
@@ -76,4 +78,87 @@ describe('multi-tile ride occupancy', () => {
       ).toBe(RideResult.Blocked);
     },
   );
+});
+
+describe('pass-through gate and arch scenery occupancy', () => {
+  const arch = (
+    base = 2 * Z_STEP,
+    heightLevels = 5,
+    passThroughBase?: number,
+  ): OccupancyVolume => ({
+    tileX: 5,
+    tileY: 5,
+    base,
+    clearance: base + heightLevels * Z_STEP,
+    kind: 'scenery',
+    name: 'Test arch',
+    passThrough: true,
+    ...(passThroughBase !== undefined ? { passThroughBase } : {}),
+  });
+
+  it.each(['path', 'queue', 'track'] as const)(
+    'allows %s beneath a pass-through arch in either argument order',
+    (kind) => {
+      const gate = arch(2 * Z_STEP, 5);
+      const under = volume(kind, 2 * Z_STEP, 5 * Z_STEP);
+      expect(occupancyConflict(gate, under)).toBe(false);
+      expect(occupancyConflict(under, gate)).toBe(false);
+
+      const elevatedUnder = volume(kind, 5 * Z_STEP, 8 * Z_STEP);
+      expect(occupancyConflict(gate, elevatedUnder)).toBe(false);
+    },
+  );
+
+  it('still blocks tracks/paths slicing through the arch roof or below its floor/plinth', () => {
+    const gate = arch(2 * Z_STEP, 4); // [2*Z, 6*Z), roof band is [5*Z, 6*Z)
+    expect(occupancyConflict(gate, volume('track', 5 * Z_STEP, 8 * Z_STEP))).toBe(true);
+    expect(occupancyConflict(gate, volume('path', 5 * Z_STEP, 7 * Z_STEP))).toBe(true);
+    expect(occupancyConflict(gate, volume('track', 1 * Z_STEP, 4 * Z_STEP))).toBe(true);
+    // Cleanly above the arch clears with no vertical overlap
+    expect(occupancyConflict(gate, volume('track', 6 * Z_STEP, 9 * Z_STEP))).toBe(false);
+
+    // Sloped plinth below arch opening blocks paths at the lower ground level
+    const slopedGate = arch(1 * Z_STEP, 5, 2 * Z_STEP);
+    expect(occupancyConflict(slopedGate, volume('path', 1 * Z_STEP, 3 * Z_STEP))).toBe(true);
+    expect(occupancyConflict(slopedGate, volume('path', 2 * Z_STEP, 4 * Z_STEP))).toBe(false);
+  });
+
+  it.each([
+    'scenery',
+    'flatRide',
+    'facility',
+    'station',
+    'rideEntrance',
+    'rideExit',
+    'parkEntrance',
+    'wall',
+    'terrain',
+  ] as const)('still blocks %s overlapping a pass-through arch', (kind) => {
+    const gate = arch(2 * Z_STEP, 5);
+    const other = kind === 'scenery' ? arch(2 * Z_STEP, 5) : volume(kind, 2 * Z_STEP, 4 * Z_STEP);
+    expect(occupancyConflict(gate, other)).toBe(true);
+    expect(occupancyConflict(other, gate)).toBe(true);
+  });
+
+  it('keeps non-pass-through scenery solid against paths, queues, and tracks', () => {
+    const solid = volume('scenery', 2 * Z_STEP, 5 * Z_STEP);
+    expect(occupancyConflict(solid, volume('path', 2 * Z_STEP, 4 * Z_STEP))).toBe(true);
+    expect(occupancyConflict(solid, volume('queue', 2 * Z_STEP, 4 * Z_STEP))).toBe(true);
+    expect(occupancyConflict(solid, volume('track', 2 * Z_STEP, 5 * Z_STEP))).toBe(true);
+  });
+
+  it('propagates passThrough in worldOccupancies for every pass-through catalog arch', () => {
+    const passThroughItems = SCENERY_CATALOG.filter((item) => item.passThrough);
+    expect(passThroughItems.length).toBeGreaterThanOrEqual(19);
+    expect(passThroughItems.some((item) => item.id === SceneryItem.RoseArch)).toBe(true);
+
+    const world = new World({ seed: 19, width: 16, height: 16 });
+    world.map.fillFlat(2);
+    world.map.ownership.fill(OWNED);
+    expect(placeScenery(world.map, 6, 6, SceneryItem.RoseArch, 0)).toBe(true);
+    const roseVol = worldOccupancies(world).find(
+      (v) => v.tileX === 6 && v.tileY === 6 && v.kind === 'scenery',
+    );
+    expect(roseVol?.passThrough).toBe(true);
+  });
 });

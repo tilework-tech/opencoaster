@@ -99,6 +99,8 @@ export interface SceneryDefinition {
   footprint?: readonly [number, number];
   /** Occupies one edge, with the rotation selecting the edge. */
   edgeWall?: true;
+  /** Open gate or arch that footpaths, queues, and tracks can pass underneath. */
+  passThrough?: true;
   /** Can be set above the ground and other construction. */
   roof?: true;
   /** Accepts a player-written label. */

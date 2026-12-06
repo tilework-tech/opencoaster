@@ -1,12 +1,19 @@
 import { SceneryCategory, SceneryItem } from './scenery/definitions';
 import type { SceneryDefinition } from './scenery/definitions';
 import { SCENERY_BY_ID, isRideOnlyScenery } from './scenery/catalog';
-import { ElementType, isWallElement, MAX_ELEMENT_BASE, Surface } from './tile-map';
+import {
+  ElementType,
+  isWallElement,
+  MAX_ELEMENT_BASE,
+  PATH_BOARDING_MARKS,
+  Surface,
+} from './tile-map';
 import type { TileMap } from './tile-map';
 
 export {
   SCENERY_BY_ID,
   SCENERY_CATALOG,
+  isPassThroughScenery,
   isRideOnlyScenery,
   isWallScenery,
 } from './scenery/catalog';
@@ -202,6 +209,14 @@ export function planSceneryPlacement(
           continue;
         if (map.elType[element] === ElementType.Path && map.elBase[element] === base) continue;
       }
+      if (
+        definition.passThrough &&
+        map.elType[element] === ElementType.Path &&
+        (map.elData[element] & PATH_BOARDING_MARKS) === 0 &&
+        map.elBase[element] >= base &&
+        map.elBase[element] < clear - 1
+      )
+        continue;
       return SceneryResult.Blocked;
     }
     if (definition.edgeWall) {
