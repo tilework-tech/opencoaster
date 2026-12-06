@@ -187,6 +187,14 @@ const ANIMAL_VIEWPORT_FRAMING: readonly (readonly [midZLevels: number, baseZoom:
   [0.55, 1.35], // 9: snow-leopard
   [1.12, 1.12], // 10: ostrich
   [0.48, 1.45], // 11: penguin
+  [0.74, 1.32], // 12: bengal-tiger
+  [0.82, 1.25], // 13: polar-bear
+  [0.72, 1.22], // 14: hippopotamus
+  [0.84, 1.2], // 15: black-rhinoceros
+  [0.7, 1.35], // 16: giant-panda
+  [1.06, 1.16], // 17: greater-flamingo
+  [0.86, 1.28], // 18: western-gorilla
+  [0.36, 1.26], // 19: nile-crocodile
 ];
 
 /** Stable entity IDs remain the camera targets even when snapshot slots are compacted. */
