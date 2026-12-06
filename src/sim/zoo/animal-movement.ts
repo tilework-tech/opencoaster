@@ -1,4 +1,4 @@
-import { TILE_UNITS } from '../core/constants';
+import { TILE_UNITS, Z_STEP } from '../core/constants';
 import type { World } from '../core/world';
 import { animalTile, updateAnimalHeight } from './animal-placement';
 import { greedyChaseStep, HUNT_CAUGHT, hunt } from './animal-predation';
@@ -29,6 +29,11 @@ const CHASE_SPEED = 152;
 const URGENT_NEED = 72;
 const PLAY_CYCLE = 512;
 const PLAY_WINDOW = 160;
+const MARINE_BREACH_CYCLE = 256;
+const MARINE_BREACH_WINDOW = 48;
+const MARINE_STALK_CYCLE = 320;
+const MARINE_STALK_WINDOW = 88;
+const WATER_SURFACE_INSET = 32;
 
 export class AnimalMovement {
   private readonly grid: ExhibitGrid;
@@ -55,6 +60,10 @@ export class AnimalMovement {
     const exhibit = cols.exhibit[slot];
     if (tile < 0 || world.exhibits.exhibitOf(tile) !== exhibit) {
       if (cols.state[slot] === AnimalPoseState.Playing) cols.state[slot] = AnimalPoseState.Idle;
+      return false;
+    }
+    if (species.marine) {
+      this.updateMarine(slot, id, species, tile, exhibit);
       return false;
     }
     grid.configure(world.exhibits, exhibit, species.swims);
@@ -219,6 +228,165 @@ export class AnimalMovement {
     for (let offset = 0; offset < 4; offset++) {
       const direction = (start + offset) & 3;
       if (mask & (1 << direction)) return grid.step(tile, direction);
+    }
+    return -1;
+  }
+
+  /**
+   * 3D underwater swimming, smooth gliding turns, sinusoidal depth bobbing, predatory shark
+   * cruising, and playful breaching leaps with surface splash rings & audio cues.
+   */
+  private updateMarine(
+    slot: number,
+    id: number,
+    species: SpeciesDef,
+    tile: number,
+    exhibit: number,
+  ): void {
+    const { world, grid } = this;
+    const { cols } = world.animals;
+    const { map } = world;
+    if (map.waterLevel[tile]! <= map.heights[tile]!) {
+      cols.state[slot] = AnimalPoseState.Idle;
+      cols.targetTile[slot] = -1;
+      cols.z[slot] = map.terrainHeightAt(cols.x[slot]!, cols.y[slot]!);
+      return;
+    }
+    // Marine animals stay hydrated continuously while immersed.
+    if (cols.thirst[slot]! < 245) cols.thirst[slot] = 250;
+    grid.configure(world.exhibits, exhibit, true, true);
+
+    let next = cols.targetTile[slot]!;
+    if (next >= 0 && next !== tile && !(grid.edgeMask(tile) & (1 << cols.heading[slot]!))) {
+      next = -1;
+    }
+    if (next < 0) {
+      next = this.pickMarineStep(id, tile, cols.heading[slot]!);
+      if (next < 0) {
+        cols.state[slot] = AnimalPoseState.Idle;
+        cols.targetTile[slot] = -1;
+        updateAnimalHeight(world, slot);
+        return;
+      }
+      for (let dir = 0; dir < 4; dir++) {
+        if (grid.step(tile, dir) === next) {
+          cols.heading[slot] = dir;
+          break;
+        }
+      }
+    }
+    cols.targetTile[slot] = next;
+
+    const tick = world.tick;
+    const breachClock = (tick + id * 41) % MARINE_BREACH_CYCLE;
+    const isDolphin = species.id === 20;
+    const isOrca = species.id === 21;
+    const isShark = species.id === 22;
+    const isManta = species.id === 23;
+    const sharkProwl = isShark && (tick + id * 53) % MARINE_STALK_CYCLE < MARINE_STALK_WINDOW;
+
+    const targetX = (next % map.width) * TILE_UNITS + TILE_UNITS / 2;
+    const targetY = Math.floor(next / map.width) * TILE_UNITS + TILE_UNITS / 2;
+    const baseSpeed = isDolphin ? 64 : isShark ? 60 : isOrca ? 56 : 44;
+    const speed = sharkProwl ? Math.round(baseSpeed * 1.45) : baseSpeed;
+    cols.x[slot] += Math.max(-speed, Math.min(speed, targetX - cols.x[slot]!));
+    cols.y[slot] += Math.max(-speed, Math.min(speed, targetY - cols.y[slot]!));
+    if (cols.x[slot] === targetX && cols.y[slot] === targetY) cols.targetTile[slot] = -1;
+
+    const curTile = animalTile(world, slot);
+    const floorZ = map.terrainHeightAt(cols.x[slot]!, cols.y[slot]!);
+    const waterLevel = curTile >= 0 ? map.waterLevel[curTile]! : map.waterLevel[tile]!;
+    const surfaceZ = waterLevel * Z_STEP - WATER_SURFACE_INSET;
+    const depth = Math.max(0, surfaceZ - floorZ);
+
+    const canBreach = depth >= Z_STEP && cols.happiness[slot]! >= 70;
+    const breaching =
+      canBreach &&
+      breachClock < MARINE_BREACH_WINDOW &&
+      (isDolphin ||
+        isOrca ||
+        (isShark && (Math.floor((tick + id * 41) / MARINE_BREACH_CYCLE) & 1) === 0));
+
+    if (breaching) {
+      const progress = breachClock / MARINE_BREACH_WINDOW;
+      const arc = Math.sin(progress * Math.PI);
+      const peak = isOrca ? Z_STEP * 1.32 : isDolphin ? Z_STEP * 1.18 : Z_STEP * 0.92;
+      cols.z[slot] = Math.round(surfaceZ - 12 + arc * peak);
+      cols.state[slot] = AnimalPoseState.Playing;
+      cols.enrichment[slot] = Math.min(255, Math.max(cols.enrichment[slot]!, 235));
+      if (breachClock < 8 || breachClock >= MARINE_BREACH_WINDOW - 8) {
+        world.visualEvents.emit(
+          tick,
+          'splash',
+          cols.x[slot]!,
+          cols.y[slot]!,
+          surfaceZ,
+          isOrca ? 2 : 1,
+        );
+        world.audioEvents.push({
+          id: ++world.audioEventSequence,
+          type: 'splash',
+          x: cols.x[slot]!,
+          y: cols.y[slot]!,
+          z: surfaceZ,
+          intensity: isOrca ? 1 : 0.78,
+        });
+      }
+      return;
+    }
+
+    if (isManta && breachClock < MARINE_BREACH_WINDOW + 16 && depth >= Z_STEP) {
+      // Manta rays perform a hypnotic soaring wing-spread play glide through the upper column.
+      const progress = breachClock / (MARINE_BREACH_WINDOW + 16);
+      const glideFrac = 0.44 + 0.28 * Math.sin(progress * Math.PI);
+      cols.z[slot] = Math.max(
+        floorZ + 12,
+        Math.min(surfaceZ - 14, Math.round(floorZ + depth * glideFrac)),
+      );
+      cols.state[slot] = AnimalPoseState.Playing;
+      cols.enrichment[slot] = Math.min(255, Math.max(cols.enrichment[slot]!, 235));
+      return;
+    }
+
+    // Smooth 3D vertical cruising depth wave across the tank water column.
+    const freq = isDolphin ? 0.044 : isShark ? 0.036 : isOrca ? 0.031 : 0.026;
+    const centerFrac = isDolphin
+      ? 0.64
+      : isOrca
+        ? 0.56
+        : isShark
+          ? sharkProwl
+            ? 0.54
+            : 0.46
+          : 0.38;
+    const amp = isManta ? 0.2 : 0.17;
+    const bobFrac = centerFrac + amp * Math.sin(tick * freq + id * 1.73);
+    cols.z[slot] = Math.max(
+      floorZ + 12,
+      Math.min(surfaceZ - 14, Math.round(floorZ + depth * bobFrac)),
+    );
+    cols.state[slot] = sharkProwl ? AnimalPoseState.Stalking : AnimalPoseState.Walking;
+  }
+
+  /** Forward-biased fluid cruising choice so marine animals glide gracefully around tanks. */
+  private pickMarineStep(id: number, tile: number, heading: number): number {
+    const { world, grid } = this;
+    const mask = grid.edgeMask(tile);
+    if (mask === 0) return -1;
+    const forward = heading & 3;
+    const roll = animalRoll(world.seed, world.tick, id, 0x517cc1b7);
+    const left = (forward + 3) & 3;
+    const right = (forward + 1) & 3;
+    const back = (forward + 2) & 3;
+    // Prefer straight cruising ~68% of the time when open, otherwise smoothly bank left/right.
+    const turnFirst = (roll & 7) >= 5;
+    const firstTurn = (roll & 8) === 0 ? left : right;
+    const secondTurn = (roll & 8) === 0 ? right : left;
+    const order = turnFirst
+      ? [firstTurn, forward, secondTurn, back]
+      : [forward, firstTurn, secondTurn, back];
+    for (const dir of order) {
+      if (mask & (1 << dir)) return grid.step(tile, dir);
     }
     return -1;
   }

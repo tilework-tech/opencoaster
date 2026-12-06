@@ -13,6 +13,10 @@ const cream = material(ramp('animal-ivory'), { levelBias: 1 });
 const brass = material(ramp('animal-gold'), { levelBias: 1 });
 const stone = material(ramp('stone'));
 const berry = material(ramp('red'));
+const steelLight = material(ramp('steel'), { levelBias: 1 });
+const marineBlue = material(ramp('signal'));
+const aquaGlass = material(ramp('foam'), { levelBias: 1 });
+const pipeBlue = material(ramp('blue'));
 
 /** Directional scenery faces +x at rotation zero. */
 function pathsideProp(mesh: Mesh): Mesh {
@@ -202,9 +206,43 @@ function keeperTalkPodium(): Mesh {
   return pathsideProp(mesh);
 }
 
+function waterFilter(): Mesh {
+  // Crisp 2x Retina marine bio-filtration & high-pressure pump unit on a concrete plinth.
+  const mesh: Mesh = [
+    // Heavy marine concrete pad & steel frame skid
+    ...box([-0.38, -0.34, 0], [0.38, 0.34, 0.16], dark),
+    ...box([-0.34, -0.3, 0.16], [0.34, 0.3, 0.24], steelLight),
+    // Primary brushed stainless-steel cylindrical pressure vessel + domed cap + collar rings
+    ...cylinder(-0.11, 0.02, 0.22, 1.56, 0.19, 0.19, 12, steelLight),
+    ...cylinder(-0.11, 0.02, 1.54, 1.72, 0.17, 0.1, 12, marineBlue),
+    ...cylinder(-0.11, 0.02, 1.7, 1.82, 0.075, 0.075, 10, brass),
+    // Ribbed reinforcement bands around the filter drum
+    ...cylinder(-0.11, 0.02, 0.56, 0.64, 0.205, 0.205, 12, dark),
+    ...cylinder(-0.11, 0.02, 1.14, 1.22, 0.205, 0.205, 12, dark),
+    // Secondary crystal-blue sight-glass clarity column showing clean turquoise flow!
+    ...cylinder(0.18, -0.06, 0.34, 1.32, 0.105, 0.105, 10, aquaGlass),
+    ...cylinder(0.18, -0.06, 0.24, 0.36, 0.125, 0.125, 10, dark),
+    ...cylinder(0.18, -0.06, 1.3, 1.42, 0.125, 0.125, 10, dark),
+    ...cylinder(0.18, -0.06, 0.52, 1.18, 0.088, 0.088, 10, marineBlue),
+    // Blue-anodized intake & return manifold piping bridging vessel, sight-glass, and pump
+    ...box([-0.14, -0.18, 1.36], [0.22, -0.04, 1.46], pipeBlue),
+    ...box([-0.14, -0.18, 0.38], [0.22, -0.04, 0.48], pipeBlue),
+    // Side electric impeller pump motor & cooling fins
+    ...box([0.08, 0.1, 0.24], [0.32, 0.28, 0.68], pipeBlue),
+    ...box([0.1, 0.12, 0.68], [0.3, 0.26, 0.78], dark),
+    // Control panel & bright brass pressure gauge dial on the front face
+    ...box([-0.24, -0.25, 0.78], [0.02, -0.17, 1.12], dark),
+    ...box([-0.21, -0.265, 0.86], [-0.01, -0.24, 1.04], cream),
+    ...box([-0.19, -0.275, 0.99], [-0.09, -0.255, 1.03], green),
+    ...cylinder(0.02, -0.21, 1.44, 1.56, 0.06, 0.06, 8, brass),
+  ];
+  return pathsideProp(mesh);
+}
+
 export const ZOO_VIEWING_MODELS = {
   'exhibit-info-sign': infoSign,
   'exhibit-donation-box': donationBox,
   'zoo-viewing-pavilion': viewingPavilion,
   'keeper-talk-podium': keeperTalkPodium,
+  'aquarium-water-filter': waterFilter,
 };

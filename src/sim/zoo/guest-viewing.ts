@@ -15,9 +15,16 @@ import { isReachable } from '../pathfinding';
 import { WeatherKind } from '../weather/weather';
 import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag, MAX_ANIMALS } from './animal-store';
+import {
+  AQUARIUM_CLEAR_THRESHOLD,
+  AQUARIUM_MURKY_THRESHOLD,
+  collectAquariumMetrics,
+  edgeHasAquariumGlass,
+} from './aquarium';
 import { conservationAppealBonus } from './conservation';
 import type { ExhibitIndex } from './exhibits';
 import { activeTalkForExhibit, podiumWalkTile, TALK_GUEST_SEEK_RADIUS } from './keeper-talks';
+import { SPECIES_BY_ID } from './species';
 import { VIEW_RANGE, viewingPath } from './viewing';
 
 const SEEK_RANGE = 24;
@@ -93,6 +100,9 @@ interface VisibleAnimals {
   popularity: number;
   juveniles: number;
   playing: boolean;
+  hasMarine: boolean;
+  hasOrca: boolean;
+  hasDolphin: boolean;
 }
 
 const visible: VisibleAnimals = {
@@ -101,6 +111,9 @@ const visible: VisibleAnimals = {
   popularity: 0,
   juveniles: 0,
   playing: false,
+  hasMarine: false,
+  hasOrca: false,
+  hasDolphin: false,
 };
 
 function observe(
@@ -114,13 +127,22 @@ function observe(
   const a = world.animals.cols;
   visible.count = visible.happiness = visible.popularity = visible.juveniles = 0;
   visible.playing = false;
+  visible.hasMarine = false;
+  visible.hasOrca = false;
+  visible.hasDolphin = false;
   for (let slot = roster.head[exhibit]; slot >= 0; slot = roster.next[slot]) {
     if (Math.abs((a.x[slot] >> 8) - x) > VIEW_RANGE || Math.abs((a.y[slot] >> 8) - y) > VIEW_RANGE)
       continue;
     visible.count++;
     if (a.state[slot] === AnimalPoseState.Playing) visible.playing = true;
     visible.happiness += a.happiness[slot];
-    visible.popularity += world.zooSpecies[a.species[slot]]?.popularity ?? DEFAULT_POPULARITY;
+    const sid = a.species[slot]!;
+    visible.popularity += world.zooSpecies[sid]?.popularity ?? DEFAULT_POPULARITY;
+    if (SPECIES_BY_ID[sid]?.marine) {
+      visible.hasMarine = true;
+      if (sid === 20) visible.hasDolphin = true;
+      if (sid === 21) visible.hasOrca = true;
+    }
     if (a.flags[slot] & AnimalFlag.Juvenile) visible.juveniles++;
   }
   return visible;
@@ -436,23 +458,66 @@ export function updateViewing(world: World, slot: number, node: number): void {
 
   const happiness = Math.trunc(animals.happiness / animals.count);
   const happy = happiness >= HAPPY_ANIMALS;
+  const aquarium = animals.hasMarine ? collectAquariumMetrics(world, exhibit) : undefined;
+  const murky = aquarium !== undefined && aquarium.clarity < AQUARIUM_MURKY_THRESHOLD;
+  const crystalClear = aquarium !== undefined && aquarium.clarity >= AQUARIUM_CLEAR_THRESHOLD;
+  const isOverheadBridge = world.exhibits.exhibitOf(tile) === exhibit;
+  let throughAquariumGlass = false;
+  if (aquarium && !isOverheadBridge) {
+    for (let dir = 0; dir < 4; dir++) {
+      const inside = world.map.neighbor(tile, dir);
+      if (
+        inside >= 0 &&
+        world.exhibits.exhibitOf(inside) === exhibit &&
+        edgeHasAquariumGlass(world.map, tile, dir)
+      ) {
+        throughAquariumGlass = true;
+        break;
+      }
+    }
+  }
   const repeat = exhibit === g.lastExhibit[slot];
   const walkThrough = isWalkThroughViewingTile(world, exhibit, tile);
   const pavilion = hasViewingGalleryShelter(world, tile);
-  const change = happy
-    ? (walkThrough ? (repeat ? 8 : 18) : repeat ? 4 : 12) + (pavilion ? 4 : 0)
-    : -12;
+  const aquariumBonus = crystalClear ? (throughAquariumGlass || isOverheadBridge ? 6 : 3) : 0;
+  const change = murky
+    ? -10
+    : happy
+      ? (walkThrough ? (repeat ? 8 : 18) : repeat ? 4 : 12) + (pavilion ? 4 : 0) + aquariumBonus
+      : -12;
   g.happinessTarget[slot] = Math.min(255, Math.max(0, g.happinessTarget[slot] + change));
-  recordThought(
-    world,
-    slot,
-    happy
-      ? walkThrough
-        ? GuestThought.WalkThroughCloseEncounter
-        : GuestThought.EnjoyedAnimals
-      : GuestThought.ConcernedForAnimals,
-  );
-  if (sawPlay) recordThought(world, slot, GuestThought.SawAnimalPlay);
+  if (murky) {
+    recordThought(world, slot, GuestThought.MurkyAquarium);
+  } else if (aquarium && happy) {
+    if (throughAquariumGlass) {
+      recordThought(
+        world,
+        slot,
+        animals.hasOrca ? GuestThought.AquariumOrcaGlass : GuestThought.AquariumGlassView,
+      );
+    } else if (isOverheadBridge) {
+      recordThought(world, slot, GuestThought.AquariumBridgeView);
+    } else {
+      recordThought(world, slot, GuestThought.EnjoyedAnimals);
+    }
+  } else {
+    recordThought(
+      world,
+      slot,
+      happy
+        ? walkThrough
+          ? GuestThought.WalkThroughCloseEncounter
+          : GuestThought.EnjoyedAnimals
+        : GuestThought.ConcernedForAnimals,
+    );
+  }
+  if (sawPlay) {
+    recordThought(
+      world,
+      slot,
+      aquarium && animals.hasDolphin ? GuestThought.SawDolphinJump : GuestThought.SawAnimalPlay,
+    );
+  }
 
   const amenities = amenitiesAt(world, tile, exhibit, walkThrough);
   if (amenities & INFO_SIGN)
@@ -463,16 +528,19 @@ export function updateViewing(world: World, slot: number, node: number): void {
       Math.trunc((happiness + g.happiness[slot]) / 5) +
       g.education[slot] +
       (walkThrough ? 60 : 0) +
-      (pavilion ? 25 : 0);
+      (pavilion ? 25 : 0) +
+      (crystalClear ? 24 : murky ? -30 : 0);
     const roll = viewingRoll(world, slot, exhibit, world.tick) & 255;
-    const baseAmount = 25 + happiness + g.education[slot] * 4;
+    const baseAmount = 25 + happiness + g.education[slot] * 4 + (crystalClear ? 45 : 0);
     const playBonus = sawPlay ? Math.floor(baseAmount / 2) : 0;
     const babyBonus = animals.juveniles > 0 ? Math.floor(baseAmount / 4) : 0;
     const walkThroughBonus = walkThrough ? Math.floor(baseAmount / 2) : 0;
     const pavilionBonus = pavilion ? Math.floor(baseAmount * 0.15) : 0;
+    const galleryBonus =
+      crystalClear && (throughAquariumGlass || isOverheadBridge) ? Math.floor(baseAmount / 3) : 0;
     const amount = Math.min(
       g.cash[slot],
-      baseAmount + playBonus + babyBonus + walkThroughBonus + pavilionBonus,
+      baseAmount + playBonus + babyBonus + walkThroughBonus + pavilionBonus + galleryBonus,
     );
     if (amount > 0 && roll < probability) {
       g.cash[slot] -= amount;

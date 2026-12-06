@@ -1,5 +1,6 @@
 import { ElementType, isBoardingGate, PathFlag } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
+import { isWatertightBarrierData } from './barriers';
 
 export const VIEW_RANGE = 5;
 const NO_TILES: readonly number[] = Object.freeze([]);
@@ -27,14 +28,13 @@ export function createViewingIndex(
 
   function transparentWall(tile: number, dir: number, level: number): boolean {
     for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
-      if (
-        map.elType[e] === ElementType.Wall &&
-        (map.elFlags[e] & 3) === dir &&
-        map.elBase[e] <= level &&
-        map.elClear[e] > level &&
-        canSeeThrough(e)
-      )
-        return true;
+      if (map.elType[e] !== ElementType.Wall || (map.elFlags[e] & 3) !== dir) continue;
+      if (!canSeeThrough(e)) continue;
+      // Underwater aquarium viewing galleries may sit up to 1 level below the tank floor slab.
+      const minLevel = isWatertightBarrierData(map.elData[e]!)
+        ? map.elBase[e]! - 1
+        : map.elBase[e]!;
+      if (minLevel <= level && map.elClear[e]! > level) return true;
     }
     return false;
   }

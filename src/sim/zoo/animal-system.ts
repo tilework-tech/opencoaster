@@ -129,6 +129,8 @@ function checkBarriers(world: World, checked: Set<number>): void {
 
     const outside = barrier.outsideTile;
     if (outside < 0 || outside >= world.map.heights.length) continue;
+    // Marine species remain strictly inside flooded tanks and do not walk onto dry land.
+    if (species.marine && world.map.waterLevel[outside]! <= world.map.heights[outside]!) continue;
     barrier.breach();
     if (
       exhibits.exhibitOf(outside) === 0 &&
@@ -185,16 +187,23 @@ function startPregnancy(world: World, mother: number, species: SpeciesDef): void
   }
 }
 
-function newbornTile(world: World, exhibit: number, motherTile: number, direction: number): number {
+function newbornTile(
+  world: World,
+  exhibit: number,
+  motherTile: number,
+  direction: number,
+  marine = false,
+): number {
   const { map, exhibits, animals } = world;
   for (let offset = 0; offset < 4; offset++) {
     const edge = (direction + offset) & 3;
     const tile = map.neighbor(motherTile, edge);
+    const wet = tile >= 0 && map.waterLevel[tile]! > map.heights[tile]!;
     if (
       tile < 0 ||
       exhibits.exhibitOf(tile) !== exhibit ||
-      map.waterLevel[tile] > map.heights[tile] ||
-      Math.abs(map.heights[motherTile] - map.heights[tile]) > 1 ||
+      (marine ? !wet : wet) ||
+      (!marine && Math.abs(map.heights[motherTile] - map.heights[tile]) > 1) ||
       !(
         exhibits.edgeOpen?.(motherTile, edge) ??
         !map.wallAcrossEdge(motherTile, edge, Math.max(map.heights[motherTile], map.heights[tile]))
@@ -227,7 +236,13 @@ function advancePregnancy(world: World, mother: number, species: SpeciesDef): vo
   const litter = Math.min(places, min + (roll % (max - min + 1)));
   for (let i = 0; i < litter; i++) {
     const sex = (animalRoll(world.seed, world.tick, motherId + i, 0x4f1bbcdd) & 1) as AnimalSex;
-    const arrival = newbornTile(world, exhibit, tile, cols.heading[mother] + i);
+    const arrival = newbornTile(
+      world,
+      exhibit,
+      tile,
+      cols.heading[mother] + i,
+      Boolean(species.marine),
+    );
     const child = spawnAnimal(world, species, exhibit, arrival, sex, AnimalFlag.Juvenile);
     cols.parentA[child] = motherId;
     cols.parentB[child] = (cols.stateTimer[mother] & ANIMAL_SIRE_MASK) - 1;

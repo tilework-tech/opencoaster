@@ -195,4 +195,17 @@ export const HABITAT_SCENERY: readonly SceneryDefinition[] = [
   ...RAINFOREST_BIOME_SCENERY,
   ...ARCTIC_BIOME_SCENERY,
   ...DESERT_BIOME_SCENERY,
+  {
+    id: SceneryItem.WaterFilter,
+    name: 'Aquarium water filter',
+    sprite: 'aquarium-water-filter',
+    blurb: 'Filters and clarifies adjacent aquarium tanks. Serviced by zookeepers.',
+    category: SceneryCategory.Habitat,
+    priceCents: 6500,
+    removalPriceCents: 600,
+    height: 2,
+    width: 48,
+    native: true,
+    directional: true,
+  },
 ];

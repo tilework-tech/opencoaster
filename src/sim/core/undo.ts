@@ -24,8 +24,11 @@ import { RIDE_CATALOG, type RideType } from '../rides/ride-types';
 import { invalidateStationSyncRatings } from '../rides/station-sync';
 import { relinkRide, removeRideTrack } from '../track/construction';
 import { removeRideTrains } from '../vehicles/ride-trains';
+import { arrivalTile, spawnAnimal } from '../zoo/animal-placement';
+import type { AnimalSex } from '../zoo/animal-store';
 import { readoptEnclosedAnimals } from '../zoo/animal-system';
 import { refreshExhibits } from '../zoo/exhibits';
+import { SPECIES_BY_ID } from '../zoo/species';
 
 /** Maximum number of grouped undo actions retained in memory. */
 export const MAX_UNDO_STEPS = 40;
@@ -193,6 +196,16 @@ type UndoStep =
       towerHeight?: number;
       mazeSize?: number;
       economy: EconomyDelta;
+    }
+  | {
+      kind: 'addAnimal';
+      animalId: number;
+      speciesId: number;
+      exhibitId: number;
+      sex: AnimalSex;
+      flags: number;
+      tile: number;
+      economy: EconomyDelta;
     };
 
 interface UndoEntry {
@@ -244,6 +257,7 @@ interface CaptureToken {
     mazeSize?: number;
     prevRideIds: Set<number>;
   };
+  prevAnimalIds?: Set<number>;
 }
 
 /** Whether a player command participates in global Undo/Redo. */
@@ -289,6 +303,8 @@ export function isUndoableCommand(command: Command): boolean {
         case 'setGate':
         case 'repairExhibitBarriers':
         case 'paintBiome':
+        case 'buyAnimal':
+        case 'adoptAnimal':
           return true;
         default:
           return false;
@@ -391,6 +407,11 @@ export function commandUndoLabel(command: Command): string {
           return 'Repair barriers';
         case 'paintBiome':
           return 'Paint biome';
+        case 'buyAnimal':
+        case 'adoptAnimal': {
+          const name = SPECIES_BY_ID[command.action.speciesId]?.name ?? 'animal';
+          return command.action.type === 'adoptAnimal' ? `Adopt ${name}` : `Buy ${name}`;
+        }
         default:
           return 'Zoo edit';
       }
@@ -416,6 +437,11 @@ function stepKindFor(command: Command): UndoStep['kind'] {
       return 'boarding';
     case 'createRide':
       return 'createRide';
+    case 'zoo':
+      if (command.action.type === 'buyAnimal' || command.action.type === 'adoptAnimal') {
+        return 'addAnimal';
+      }
+      return 'map';
     default:
       return 'map';
   }
@@ -1000,6 +1026,26 @@ function validateEntry(world: World, entry: UndoEntry, direction: 'undo' | 'redo
         }
         break;
       }
+      case 'addAnimal': {
+        if (direction === 'undo') {
+          if (!world.animals.isAlive(step.animalId)) {
+            return 'Cannot undo: animal is no longer in the park.';
+          }
+        } else {
+          const species = SPECIES_BY_ID[step.speciesId];
+          if (!species) return 'Cannot redo: unknown species.';
+          if (!world.animals.freeCount) return 'Cannot redo: park animal limit reached.';
+          const tile =
+            world.exhibits.exhibitOf(step.tile) === step.exhibitId &&
+            (species.marine
+              ? world.map.waterLevel[step.tile]! > world.map.heights[step.tile]!
+              : world.map.waterLevel[step.tile]! <= world.map.heights[step.tile]!)
+              ? step.tile
+              : arrivalTile(world, step.exhibitId, Boolean(species.marine));
+          if (tile < 0) return 'Cannot redo: exhibit is no longer available.';
+        }
+        break;
+      }
     }
   }
   return null;
@@ -1123,6 +1169,33 @@ function applyStep(world: World, step: UndoStep, direction: 'undo' | 'redo'): vo
       }
       break;
     }
+    case 'addAnimal': {
+      if (direction === 'undo') {
+        const slot = world.animals.idToSlot[step.animalId]!;
+        if (slot >= 0) world.animals.despawnSlot(slot);
+        applyEconomyDelta(world, step.economy, 'undo');
+      } else {
+        const species = SPECIES_BY_ID[step.speciesId];
+        if (species) {
+          const tile =
+            world.exhibits.exhibitOf(step.tile) === step.exhibitId &&
+            (species.marine
+              ? world.map.waterLevel[step.tile]! > world.map.heights[step.tile]!
+              : world.map.waterLevel[step.tile]! <= world.map.heights[step.tile]!)
+              ? step.tile
+              : arrivalTile(world, step.exhibitId, Boolean(species.marine));
+          if (tile >= 0) {
+            const slot = spawnAnimal(world, species, step.exhibitId, tile, step.sex, step.flags);
+            if (slot >= 0) {
+              step.animalId = world.animals.slotToId[slot]!;
+              step.tile = tile;
+              applyEconomyDelta(world, step.economy, 'redo');
+            }
+          }
+        }
+      }
+      break;
+    }
   }
 }
 
@@ -1221,6 +1294,10 @@ export class UndoManager implements CommandHook {
         mazeSize: command.mazeSize,
         prevRideIds,
       };
+    } else if (kind === 'addAnimal') {
+      const prevAnimalIds = new Set<number>();
+      for (let s = 0; s < world.animals.count; s++) prevAnimalIds.add(world.animals.slotToId[s]!);
+      token.prevAnimalIds = prevAnimalIds;
     }
     return token;
   }
@@ -1316,6 +1393,29 @@ export class UndoManager implements CommandHook {
             mazeSize: args.mazeSize,
             economy,
           };
+        }
+        break;
+      }
+      case 'addAnimal': {
+        const prevIds = token.prevAnimalIds;
+        if (!prevIds) break;
+        for (let s = 0; s < world.animals.count; s++) {
+          const id = world.animals.slotToId[s]!;
+          if (prevIds.has(id)) continue;
+          const cols = world.animals.cols;
+          const tx = cols.x[s]! >> 8;
+          const ty = cols.y[s]! >> 8;
+          step = {
+            kind: 'addAnimal',
+            animalId: id,
+            speciesId: cols.species[s]!,
+            exhibitId: cols.exhibit[s]!,
+            sex: cols.sex[s]! as AnimalSex,
+            flags: cols.flags[s]!,
+            tile: ty * world.map.width + tx,
+            economy,
+          };
+          break;
         }
         break;
       }

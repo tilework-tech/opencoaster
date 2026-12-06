@@ -10,6 +10,7 @@ import {
   type BarrierIssue,
 } from '../sim/zoo/barriers';
 import { barrierRepairCost, collectExhibitPerimeterBarriers } from '../sim/zoo/barrier-actions';
+import { collectAquariumMetrics, type AquariumMetrics } from '../sim/zoo/aquarium';
 import { crossesCliff, type BarrierLocation } from '../sim/zoo/exhibits';
 import { conservationAppealBonus } from '../sim/zoo/conservation';
 import { scoreHabitatValue, type HabitatComposition } from '../sim/zoo/habitat';
@@ -37,6 +38,8 @@ export type ZooSpecies = Pick<
   | 'groupSize'
   | 'barrier'
   | 'maturityAgeDays'
+  | 'marine'
+  | 'minDepthLevels'
 >;
 
 export interface ExhibitBarrierSummary {
@@ -79,6 +82,7 @@ export interface ZooExhibitView {
   readonly food?: number;
   readonly donations?: number;
   readonly keeperIds: readonly number[];
+  readonly aquarium?: AquariumMetrics;
 }
 
 export interface KeeperTalkView {
@@ -365,6 +369,7 @@ export function projectZoo(world: World): ZooView {
       }
     }
     const perimeter = geometry.perimeters.get(id);
+    const aquarium = open ? undefined : collectAquariumMetrics(world, id);
     exhibits.push({
       id,
       name: metadata.name ?? `Exhibit ${id}`,
@@ -395,6 +400,7 @@ export function projectZoo(world: World): ZooView {
       healthCheck: world.keepers.healthChecks.get(id),
       donations: metadata.donationTotal ?? 0,
       keeperIds: assignments.get(id) ?? [],
+      ...(aquarium ? { aquarium } : {}),
     });
   }
   syncKeeperTalkPodiums(world);

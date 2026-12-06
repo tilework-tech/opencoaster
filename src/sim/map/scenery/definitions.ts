@@ -112,6 +112,9 @@ export const enum SceneryItem {
   AdobeShelter = 10068,
   SandstonePyramid = 10069,
   CaravanTent = 10070,
+
+  // Aquarium filtration & marine exhibit facilities (10080–10089).
+  WaterFilter = 10080,
 }
 
 export interface SceneryDefinition {

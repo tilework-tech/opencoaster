@@ -186,6 +186,7 @@ const SHORT_BARRIER_NAMES: Readonly<Partial<Record<number, string>>> = {
   3: 'Concrete',
   4: 'Electric',
   6: 'Walk-Through Gate',
+  7: 'Aquarium glass',
 };
 
 function shortBarrierName(def: Pick<BarrierDef, 'id' | 'name'>): string {
@@ -339,7 +340,7 @@ export function openZooTools(
     'cash',
     'Donations and viewing',
     'Viewing',
-    'Place Donation Boxes, Info Signs, Viewing Gallery Pavilions, and Keeper Talk Podiums.',
+    'Place Donation Boxes, Info Signs, Viewing Gallery Pavilions, Keeper Talk Podiums, and Aquarium Water Filters.',
     () => ctx.openWindow('zoo-viewing'),
   );
   const talkPodium = toolTile(
@@ -354,6 +355,22 @@ export function openZooTools(
       updateTool();
       if (ctx.windows.mobile) {
         win.setCollapsedSummary('Zoo · Talk Podium');
+        win.setCollapsed(true);
+      }
+    },
+  );
+  const waterFilterTile = toolTile(
+    'water',
+    'Water filter',
+    'Filter',
+    'Place an Aquarium Water Filter beside a marine tank to keep water sparkling clear.',
+    () => {
+      ctx.actions.setSceneryHeight(0);
+      ctx.actions.setSceneryItem(SceneryItem.WaterFilter);
+      ctx.chooseTool('scenery');
+      updateTool();
+      if (ctx.windows.mobile) {
+        win.setCollapsedSummary('Zoo · Water Filter');
         win.setCollapsed(true);
       }
     },
@@ -395,6 +412,7 @@ export function openZooTools(
     habitatFeatures,
     donationsViewing,
     talkPodium,
+    waterFilterTile,
     buyAnimal,
     overlayButton,
     helpToggle,
@@ -847,7 +865,12 @@ export function openBuyAnimal(
     setText(name, selected.name);
     const biomes = Object.keys(selected.habitat.foliage ?? {}).map((id) => BIOME_NAMES[Number(id)]);
     renderRequirements(facts, [
-      { label: 'Biome', target: biomes.filter(Boolean).join(', ') || 'Varies' },
+      {
+        label: selected.marine ? 'Habitat type' : 'Biome',
+        target: selected.marine
+          ? `Deep-water Aquarium tank (min ${selected.minDepthLevels ?? 2} levels deep)`
+          : biomes.filter(Boolean).join(', ') || 'Varies',
+      },
       { label: 'Space', target: `${selected.habitat.tilesPerAnimal} tiles per animal` },
       { label: 'Cost', target: formatMoney(selected.price) },
       { label: 'Guest appeal', target: `${selected.popularity} / 100` },
@@ -976,13 +999,25 @@ export function openExhibit(
     ctx.actions.setSceneryItem(SceneryItem.DonationBox);
     ctx.chooseTool('scenery');
   });
+  const placeWaterFilter = actionButton('Place Water Filter', () => {
+    ctx.actions.setSceneryHeight(0);
+    ctx.actions.setSceneryItem(SceneryItem.WaterFilter);
+    ctx.chooseTool('scenery');
+  });
+  placeWaterFilter.hidden = true;
   const deleteExhibitBtn = actionButton('Delete exhibit', () => {
     submit(ctx, { type: 'deleteExhibit', exhibitId });
     ctx.windows.close(`exhibit-${exhibitId}`);
   });
   deleteExhibitBtn.hidden = true;
   const quickActions = element('div', 'zoo-actions');
-  quickActions.append(repairBarriers, locateWeakestBarrier, placeDonationBox, deleteExhibitBtn);
+  quickActions.append(
+    repairBarriers,
+    locateWeakestBarrier,
+    placeDonationBox,
+    placeWaterFilter,
+    deleteExhibitBtn,
+  );
   const animals = element('div', 'zoo-actions');
   const heading = element('h3', 'zoo-heading', 'Habitat (current / target)');
   const details = element('div');
@@ -1090,6 +1125,18 @@ export function openExhibit(
       locateWeakestBarrier.hidden = !current?.weakestBarrier;
       donationTip.hidden = !current || (current.donations ?? 0) > 0;
       placeDonationBox.hidden = !current;
+      placeWaterFilter.hidden = !current?.aquarium;
+      const aq = current?.aquarium;
+      const clarityText = aq
+        ? `${aq.clarity}% (${aq.clarity >= 80 ? 'Sparkling' : aq.clarity >= 50 ? 'Cloudy' : 'Murky'})`
+        : undefined;
+      const filtrationText = aq
+        ? aq.filterCount === 0
+          ? 'Unfiltered — place Water Filter'
+          : aq.filtrationStatus === 'needs-service'
+            ? `Needs service (${aq.filterCount} filter · ${aq.filterMaintenance}%)`
+            : `Active (${aq.filterCount} filter${aq.filterCount > 1 ? 's' : ''} · ${aq.filterMaintenance}%)`
+        : undefined;
       const residentsCount = snapshot ? animalChoices(snapshot, exhibitId).length : 0;
       const linkedEscapee = Object.values(data?.escapeExhibits ?? {}).includes(exhibitId);
       deleteExhibitBtn.hidden = !current || !current.open || residentsCount > 0 || linkedEscapee;
@@ -1114,6 +1161,14 @@ export function openExhibit(
               { label: 'Area', target: `${current.area} tiles` },
               ...(current.walkThrough
                 ? [{ label: 'Exhibit type', target: 'Walk-Through Exhibit (Guests Welcome)' }]
+                : []),
+              ...(aq
+                ? [
+                    { label: 'Tank depth', target: `${aq.maxDepthLevels} levels` },
+                    { label: 'Water volume', target: `${aq.waterVolume} m³` },
+                    { label: 'Water clarity', target: clarityText! },
+                    { label: 'Filtration', target: filtrationText! },
+                  ]
                 : []),
               ...(perimeterLabel ? [{ label: 'Perimeter', target: perimeterLabel }] : []),
               ...(current.open ? [{ label: 'Status', target: 'Open enclosure' }] : []),
@@ -1178,6 +1233,15 @@ const ANIMAL_ACTIVITIES = {
   [AnimalPoseState.Sleeping]: 'Resting',
   [AnimalPoseState.Stalking]: 'Stalking',
   [AnimalPoseState.Playing]: 'Playing',
+} as const;
+
+const MARINE_ACTIVITIES = {
+  [AnimalPoseState.Idle]: 'Gliding',
+  [AnimalPoseState.Walking]: 'Swimming',
+  [AnimalPoseState.Eating]: 'Feeding',
+  [AnimalPoseState.Sleeping]: 'Resting',
+  [AnimalPoseState.Stalking]: 'Hunting',
+  [AnimalPoseState.Playing]: 'Breaching',
 } as const;
 
 const ANIMAL_METERS = [
@@ -1367,10 +1431,11 @@ export function openAnimal(ctx: UiContext, animalId: number): WindowController {
               ? 'Adult'
               : 'Unavailable';
       const activity = animalState(snapshot.animals.data[slot * SNAPSHOT_STRIDE + 3]);
+      const activityMap = species?.marine ? MARINE_ACTIVITIES : ANIMAL_ACTIVITIES;
       renderRequirements(info, [
         {
           label: 'Activity',
-          target: ANIMAL_ACTIVITIES[activity as keyof typeof ANIMAL_ACTIVITIES] ?? 'Unknown',
+          target: activityMap[activity as keyof typeof ANIMAL_ACTIVITIES] ?? 'Unknown',
         },
         { label: 'Age', target: `${age} days` },
         { label: 'Breeding', target: breeding },

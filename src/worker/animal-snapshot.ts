@@ -1,6 +1,6 @@
 import { AnimalFlag, AnimalSex } from '../sim/zoo/animal-store';
 import type { AnimalStore } from '../sim/zoo/animal-store';
-import { ANIMAL_PRESENTATIONS } from '../sim/zoo/animal-presentation';
+import { ANIMAL_PRESENTATION_BY_ID } from '../sim/zoo/animal-presentation';
 import { SPECIES_WITH_FEMALE_ART } from '../render/animal-art';
 import type { Snapshot } from './snapshot';
 import { SNAPSHOT_STRIDE } from './snapshot';
@@ -36,7 +36,7 @@ export function writeAnimals(animals: AnimalStore, out: Snapshot): void {
     const row = slot * SNAPSHOT_STRIDE;
     const detail = slot * ANIMAL_INFO_STRIDE;
     const speciesId = cols.species[slot]!;
-    const presentation = ANIMAL_PRESENTATIONS[speciesId];
+    const presentation = ANIMAL_PRESENTATION_BY_ID[speciesId];
     const isJuvenile = (cols.flags[slot]! & AnimalFlag.Juvenile) !== 0;
     const isFemale =
       !isJuvenile &&

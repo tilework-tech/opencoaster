@@ -478,6 +478,7 @@ export function buildSceneryPicker(
               SceneryItem.ExhibitInfoSign,
               SceneryItem.ViewingGalleryShelter,
               SceneryItem.KeeperTalkPodium,
+              SceneryItem.WaterFilter,
             ]
               .map((id) => SCENERY_BY_ID[id])
               .filter((definition): definition is SceneryDefinition => !!definition)

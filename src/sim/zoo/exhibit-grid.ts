@@ -16,6 +16,7 @@ export class ExhibitGrid implements PathGraph {
   private index: ExhibitIndex = EMPTY_EXHIBIT_INDEX;
   private exhibit = 0;
   private swims = false;
+  private marineOnly = false;
 
   constructor(
     private readonly map: TileMap,
@@ -38,10 +39,11 @@ export class ExhibitGrid implements PathGraph {
     return this.map.pathVersion;
   }
 
-  configure(index: ExhibitIndex, exhibit: number, swims: boolean): void {
+  configure(index: ExhibitIndex, exhibit: number, swims: boolean, marineOnly = false): void {
     this.index = index;
     this.exhibit = exhibit;
     this.swims = swims;
+    this.marineOnly = marineOnly;
   }
 
   step(tile: number, direction: number): number {
@@ -127,9 +129,17 @@ export class ExhibitGrid implements PathGraph {
   }
 
   private canCross(tile: number, direction: number, other: number): boolean {
+    if (other < 0 || this.index.exhibitOf(other) !== this.exhibit) return false;
+    if (this.marineOnly) {
+      if (!this.wet(other)) return false;
+      if (this.map.waterLevel[tile] !== this.map.waterLevel[other]) return false;
+      return !this.map.wallAcrossEdge(
+        tile,
+        direction,
+        Math.max(this.map.heights[tile]!, this.map.heights[other]!),
+      );
+    }
     return (
-      other >= 0 &&
-      this.index.exhibitOf(other) === this.exhibit &&
       (this.swims || !this.wet(other)) &&
       Math.abs(this.map.heights[tile] - this.map.heights[other]) <= 1 &&
       this.edgeOpen(tile, direction, other)

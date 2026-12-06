@@ -20,6 +20,11 @@ import {
 } from './scenery';
 import { landscapingForbidden, treesProtected } from '../scenario/restrictions';
 import { refreshRideQueueConnections } from '../rides/ride-commands';
+import {
+  drainUncontainedTankWater,
+  edgeHoldsWater,
+  isWatertightWallElement,
+} from '../zoo/aquarium';
 import { refreshExhibits } from '../zoo/exhibits';
 import type { SceneryItem } from './scenery';
 
@@ -99,6 +104,7 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
         tiles.add(tile);
       }
     }
+    const hadOwnRemovals = tiles.has(tile);
     // Also clear walls/Zoo barriers owned by adjacent owned tiles on the shared edge bordering `tile`.
     for (let dir = 0; dir < 4; dir++) {
       const nbr = m.neighbor(tile, dir);
@@ -108,6 +114,10 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
         if ((m.elFlags[e]! & 3) !== opposite) continue;
         const type = m.elType[e]!;
         if (type === ElementType.Wall) {
+          // Do not shatter an adjacent watertight Aquarium Glass wall when bulldozing a Water Filter
+          // or other scenery sitting beside the tank; bulldozing an empty adjacent tile or the tank
+          // tile itself still removes the glass wall cleanly.
+          if (hadOwnRemovals && isWatertightWallElement(m, e)) continue;
           if (!walls.has(e)) {
             walls.set(e, nbr);
             tiles.add(nbr);
@@ -143,8 +153,17 @@ function clearScenery(w: World, selected: Int32Array, commit: boolean): AreaPlan
     m.elData[e] &= PATH_KEPT_BITS;
   }
   for (const cells of scenery.values()) for (const [tile, e] of cells) m.removeElement(tile, e);
-  for (const [e, tile] of walls) m.removeElement(tile, e);
+  const watertightDrainSeeds = new Set<number>();
+  for (const [e, tile] of walls) {
+    if (isWatertightWallElement(m, e)) {
+      watertightDrainSeeds.add(tile);
+      const opp = m.neighbor(tile, m.elFlags[e]! & 3);
+      if (opp >= 0) watertightDrainSeeds.add(opp);
+    }
+    m.removeElement(tile, e);
+  }
   for (const tile of tiles) m.refreshTileSurface(tile);
+  if (watertightDrainSeeds.size > 0) drainUncontainedTankWater(w, watertightDrainSeeds);
   if (walls.size > 0 || removedWallScenery) {
     refreshExhibits(w);
     refreshRideQueueConnections(w);
@@ -194,6 +213,7 @@ function floodBlocker(w: World, tiles: number[], level: number): WaterRefusal | 
   if (hit) return refusal(hit.result, hit.subject);
   for (const t of flooded)
     for (let e = m.firstElement(t); e >= 0; e = m.nextElement(e)) {
+      if (isWatertightWallElement(m, e)) continue;
       if (m.elType[e] !== ElementType.Path) return refusal(LandResult.ObjectInTheWay, t);
       if (m.elBase[e] < level) return refusal(LandResult.PathInTheWay, t);
     }
@@ -203,7 +223,8 @@ function floodBlocker(w: World, tiles: number[], level: number): WaterRefusal | 
 /**
  * Raises the surface of the selection one step above its current surface (the highest water in it,
  * or the lowest ground when it is dry), then floods outward over every neighbouring tile whose
- * ground lies below the new surface, so the body stays one flat sheet bounded by banks.
+ * ground lies below the new surface (stopping at terrain banks or watertight Aquarium Glass walls),
+ * so the body stays one flat sheet bounded by banks or tank glass.
  */
 function raiseStep(w: World, selected: Int32Array): WaterStep | WaterRefusal {
   const m = w.map;
@@ -230,9 +251,10 @@ function raiseStep(w: World, selected: Int32Array): WaterStep | WaterRefusal {
   for (let head = 0; head < queue.length; head++) {
     if (queue.length > maxTiles) return refusal(LandResult.WaterSpills, queue[0]);
     const t = queue[head];
-    for (let n = 0; n < 4; n++) {
-      const o = neighbour(m, t, n);
+    for (let dir = 0; dir < 4; dir++) {
+      const o = m.neighbor(t, dir);
       if (o < 0 || seen[o]) continue;
+      if (edgeHoldsWater(m, t, dir, level)) continue;
       if (m.waterLevel[o] > level && m.waterLevel[o] > m.heights[o])
         return refusal(LandResult.WaterLevelClash, o);
       if (m.heights[o] >= level) continue;
@@ -271,10 +293,11 @@ function lowerStep(
     if (queue.length > maxTiles) return refusal(LandResult.WaterSpills, queue[0]);
     const t = queue[head];
     if (!allowUnowned && !owned(m, t)) return refusal(LandResult.NotOwned, t);
-    for (let n = 0; n < 4; n++) {
-      const o = neighbour(m, t, n);
+    for (let dir = 0; dir < 4; dir++) {
+      const o = m.neighbor(t, dir);
       if (o < 0 || seen[o] || m.waterLevel[o] !== surface || m.waterLevel[o] <= m.heights[o])
         continue;
+      if (edgeHoldsWater(m, t, dir, surface)) continue;
       seen[o] = 1;
       queue.push(o);
     }

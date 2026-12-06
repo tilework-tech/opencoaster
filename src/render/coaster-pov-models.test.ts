@@ -26,7 +26,7 @@ describe('coaster-pov-models', () => {
       expect(povWorldModels.has3dRide(def.id), `missing 3D ride: ${def.name}`).toBe(true);
     }
 
-    for (let speciesIdx = 0; speciesIdx < ANIMAL_PRESENTATIONS.length; speciesIdx++) {
+    for (const { id: speciesIdx } of ANIMAL_PRESENTATIONS) {
       const packed = speciesIdx << 16;
       expect(povWorldModels.has3dAnimal(packed)).toBe(true);
     }

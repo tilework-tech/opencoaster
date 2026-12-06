@@ -10,6 +10,8 @@ export interface BarrierDef {
   readonly guestOnly: boolean;
   /** Airlock double-gate that admits footpaths & guests into non-predator exhibits while containing animals. */
   readonly walkThrough?: boolean;
+  /** True when the barrier can retain a deep water column up to its clearance height. */
+  readonly watertight?: boolean;
   readonly cost: number;
   readonly appeal: number;
   readonly decayPerMonth: number;
@@ -23,6 +25,7 @@ export enum BarrierId {
   Electric = 4,
   DecorativeRail = 5,
   WalkThroughGate = 6,
+  AquariumGlass = 7,
 }
 
 export const BARRIER_CATALOG: readonly BarrierDef[] = [
@@ -117,6 +120,20 @@ export const BARRIER_CATALOG: readonly BarrierDef[] = [
     cost: 3200,
     appeal: 28,
     decayPerMonth: 3,
+  },
+  {
+    id: BarrierId.AquariumGlass,
+    key: 'aquarium-glass',
+    name: 'Aquarium glass wall',
+    height: 4,
+    strength: 255,
+    climbProof: true,
+    seeThrough: true,
+    guestOnly: false,
+    watertight: true,
+    cost: 4200,
+    appeal: 34,
+    decayPerMonth: 2,
   },
 ];
 
@@ -229,4 +246,10 @@ export function wallBlocksCrossing(data: number): boolean {
 /** Footpaths, guests, and staff pass cleanly through intact Walk-Through airlock gates. */
 export function wallBlocksPedestrian(data: number): boolean {
   return !isWalkThroughGateData(data) && wallBlocksCrossing(data);
+}
+
+/** True when a wall element payload is an intact, closed watertight aquarium glass barrier. */
+export function isWatertightBarrierData(data: number): boolean {
+  const def = barrierDefinition(data);
+  return def?.watertight === true && wallBlocksCrossing(data);
 }

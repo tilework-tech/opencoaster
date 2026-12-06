@@ -14,6 +14,7 @@ import {
 import { trenchFaces, trenchSurfaceTriangles } from './trench-geometry';
 import type { TrenchPoint } from './trench-geometry';
 import type { TrenchTile } from '../sim/track/trench';
+import { aquariumMapGeometry } from './aquarium-water';
 import { WATER_BANK } from './world-art';
 import { MAX_HEIGHT } from '../sim/map/tile-map';
 
@@ -60,6 +61,7 @@ export function terrainTriangles(
   const vertex = terrainVertex(map, camera, viewportWidth, viewportHeight, devicePixelRatio);
   const out: OracleTriangle[] = [];
   const split = terrainMeshTriangles(camera.rotation);
+  const aquariumGeo = aquariumMapGeometry(map);
   const right = viewportWidth * devicePixelRatio;
   const bottom = viewportHeight * devicePixelRatio;
   // A tile's ground, cliffs and water lie within a tile width of its base point horizontally, and
@@ -118,6 +120,9 @@ export function terrainTriangles(
       }
       const level = map.waterLevel?.[index] ?? 0;
       if (cutAwayHeight !== null && level > cutAwayHeight) continue;
+      // Aquarium tank water is composited translucently after swimming marine animals so submerged
+      // animals remain clearly visible through the water column and glass walls.
+      if (aquariumGeo.hasTanks && aquariumGeo.tankTiles[index] === 1) continue;
       if (!waterIntersectsTerrainTile(level, mask, base)) continue;
       const surface = level - WATER_BANK.surfaceInset / 64;
       const w = [

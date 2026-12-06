@@ -1015,6 +1015,10 @@ const ANIMAL_CALLS: Record<AnimalCallVoice, CallProfile> = {
   honk: { seconds: 0.68, fromHz: 620, toHz: 430, vibrato: 54, rasp: 0.34, syllables: 3 },
   hoot: { seconds: 0.92, fromHz: 148, toHz: 84, vibrato: 18, rasp: 0.52, syllables: 3 },
   bellow: { seconds: 1.15, fromHz: 58, toHz: 32, vibrato: 8, rasp: 0.85, syllables: 1 },
+  whistle: { seconds: 0.85, fromHz: 1450, toHz: 2480, vibrato: 240, rasp: 0.08, syllables: 3 },
+  orca: { seconds: 1.35, fromHz: 420, toHz: 760, vibrato: 48, rasp: 0.24, syllables: 2 },
+  shark: { seconds: 0.78, fromHz: 94, toHz: 52, vibrato: 10, rasp: 0.72, syllables: 1 },
+  manta: { seconds: 0.92, fromHz: 260, toHz: 390, vibrato: 18, rasp: 0.12, syllables: 1 },
 };
 
 /** Seeded, band-limited calls with a pitch contour and one or more tapered syllables. */
@@ -1024,17 +1028,36 @@ export function renderAnimalCall(voice: AnimalCallVoice, sampleRate: number): Fl
   const random = makeRng(fromHz);
   let phase = 0;
   let breath = 0;
+  const isDolphin = voice === 'whistle';
+  const isOrca = voice === 'orca';
   for (let i = 0; i < signal.length; i++) {
     const progress = i / (signal.length - 1);
     const time = i / sampleRate;
-    const frequency = fromHz + (toHz - fromHz) * progress + vibrato * Math.sin(time * 32);
-    phase += (2 * Math.PI * Math.min(frequency, sampleRate / 8)) / sampleRate;
+    const sweep = isDolphin
+      ? fromHz + (toHz - fromHz) * Math.sin(Math.PI * progress) + vibrato * Math.sin(time * 42)
+      : isOrca
+        ? fromHz +
+          (toHz - fromHz) * (0.5 - 0.5 * Math.cos(Math.PI * 2 * progress)) +
+          vibrato * Math.sin(time * 18)
+        : fromHz + (toHz - fromHz) * progress + vibrato * Math.sin(time * 32);
+    phase += (2 * Math.PI * Math.min(sweep, sampleRate / 8)) / sampleRate;
     breath += (random() * 2 - 1 - breath) * 0.22;
     const envelope =
       Math.sin(Math.PI * progress) *
       Math.abs(Math.sin(Math.PI * progress * syllables)) ** (syllables === 1 ? 0.3 : 1.5);
-    const harmonics = Math.sin(2 * phase + 0.9) * 0.52 + Math.sin(3 * phase) * 0.26;
-    signal[i] = envelope * (Math.sin(phase) + rasp * (harmonics + breath * 1.5));
+    const harmonics = isOrca
+      ? Math.sin(2 * phase + 0.5) * 0.68 + Math.sin(3 * phase) * 0.42 + Math.sin(4 * phase) * 0.22
+      : Math.sin(2 * phase + 0.9) * 0.52 + Math.sin(3 * phase) * 0.26;
+    // Brief dolphin echolocation clicks interleaved in the second half of the call
+    const click =
+      isDolphin &&
+      progress > 0.58 &&
+      Math.floor(time * 38) !== Math.floor((time - 1 / sampleRate) * 38)
+        ? 0.42
+        : 0;
+    signal[i] =
+      envelope * (Math.sin(phase) + rasp * (harmonics + breath * 1.5)) +
+      click * Math.sin(Math.PI * progress);
   }
   return normalize(signal, 0.5);
 }
