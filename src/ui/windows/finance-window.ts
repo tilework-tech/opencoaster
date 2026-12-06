@@ -141,6 +141,7 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
   table.append(totalRow);
   const interestRate = statRow('Interest rate');
   const bills = statRow('Weekly bills');
+  const billsBreakdown = element('p', 'ui-help finance-bills-breakdown');
   const outlookLine = element('p', 'ui-help finance-outlook');
   outlookLine.setAttribute('role', 'status');
 
@@ -249,6 +250,7 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
         loan.row,
         interestRate.row,
         bills.row,
+        billsBreakdown,
         outlookLine,
         loanRow,
         summaryFeedback,
@@ -263,6 +265,7 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
       if (!snapshot) return;
       const e = snapshot.economy;
       setText(cash.value, formatMoney(snapshot.park.cash));
+      cash.value.dataset.sign = snapshot.park.cash < 0 ? 'neg' : 'pos';
       setText(loan.value, `${formatMoney(snapshot.park.loan)} of ${formatMoney(e.maxLoan)} limit`);
       borrowButton.disabled = snapshot.park.loan + LOAN_STEP_CENTS > e.maxLoan;
       if (borrowButton.disabled) borrowButton.title = 'Maximum borrowing limit reached.';
@@ -274,9 +277,10 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
       else repayButton.removeAttribute('title');
       const outlook = financeOutlook(snapshot);
       setText(interestRate.value, `${(e.annualInterestBps / 100).toFixed(1)}% a year`);
+      setText(bills.value, formatMoney(outlook.weeklyBills));
       setText(
-        bills.value,
-        `${formatMoney(outlook.weeklyBills)} (wages ${formatMoney(outlook.wagesPerWeek)}, interest ${formatMoney(outlook.interestPerWeek)}, running ${formatMoney(outlook.upkeepPerWeek)}, research ${formatMoney(outlook.researchPerWeek)}, marketing ${formatMoney(outlook.marketingPerWeek)})`,
+        billsBreakdown,
+        `Wages ${formatMoney(outlook.wagesPerWeek)} · Interest ${formatMoney(outlook.interestPerWeek)} · Running ${formatMoney(outlook.upkeepPerWeek)} · Research ${formatMoney(outlook.researchPerWeek)} · Marketing ${formatMoney(outlook.marketingPerWeek)}`,
       );
       setText(outlookLine, outlookMessage(outlook));
       outlookLine.hidden = outlook.level === 'ok';
@@ -300,8 +304,17 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
         }
       }
       setText(totalNow, formatWholeMoney(sumNow));
+      totalNow.dataset.sign = sumNow > 0 ? 'pos' : sumNow < 0 ? 'neg' : 'zero';
       for (let m = 0; m < HISTORY_MONTHS; m++) {
         setText(totalBefore[m], e.monthsCompleted > m ? formatWholeMoney(sumBefore[m]) : '-');
+        totalBefore[m].dataset.sign =
+          e.monthsCompleted > m
+            ? sumBefore[m] > 0
+              ? 'pos'
+              : sumBefore[m] < 0
+                ? 'neg'
+                : 'zero'
+            : 'zero';
       }
       const tab = win.activeTab;
       if (tab === 'cash' || tab === 'value' || tab === 'profit' || tab === 'revenue')
@@ -325,7 +338,7 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
                 : undefined;
         setText(
           b,
-          `${campaign.name}: ${formatMoney(campaign.weeklyCostCents)}/wk for ${weeksLabel(weeks)}`,
+          `${campaign.name}: ${formatMoney(campaign.weeklyCostCents)}/wk for ${weeksLabel(weeks)} (${formatMoney(campaign.weeklyCostCents * weeks)} total)`,
         );
         b.disabled = unavailableReason !== undefined;
         if (unavailableReason) b.title = unavailableReason;

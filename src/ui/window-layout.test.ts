@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MOBILE_MAX_WIDTH,
   cascadePosition,
+  clampFullyInView,
   clampPosition,
   effectiveGameSpeed,
   isMobileWidth,
@@ -191,6 +192,14 @@ describe('window layout', () => {
       136,
     );
     expect(at).toEqual({ x: 8, y: 188, height: 136 });
+  });
+
+  it('keeps a remembered window fully inside a narrower viewport after resize', () => {
+    const narrow = { width: 960, height: 720, top: 90, bottom: 68 };
+    const at = clampFullyInView(924, 556, { width: 340, height: 160 }, narrow);
+    expect(at.x + 340).toBeLessThanOrEqual(narrow.width - 8);
+    expect(at.x).toBeGreaterThanOrEqual(8);
+    expect(at.y + 160).toBeLessThanOrEqual(narrow.height - narrow.bottom);
   });
 
   it('limits four-times speed to two-times while construction is active', () => {

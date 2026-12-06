@@ -1,7 +1,7 @@
 import { ENTERTAINER_COSTUME_NAMES, StaffKind, StaffTask } from '../sim/staff/staff-store';
 import type { EntertainerCostume } from '../sim/staff/staff-store';
 import { SNAPSHOT_STRIDE, staffRowCostume, staffRowTask, type Snapshot } from '../worker/snapshot';
-import { element, iconButton, setText } from './dom';
+import { button, element, iconButton, setText } from './dom';
 import type { IconName } from './icons';
 
 export const STAFF_KIND_NAMES = [
@@ -31,6 +31,10 @@ const STAFF_TASK_LABELS: Record<StaffTask, string> = {
   [StaffTask.LeavingExhibit]: 'Leaving an exhibit',
   [StaffTask.Idle]: 'Idle',
 };
+
+export function staffTaskLabel(metadata: number): string {
+  return STAFF_TASK_LABELS[staffRowTask(metadata) as StaffTask] ?? 'Patrolling';
+}
 
 export interface RosterEntry {
   id: number;
@@ -150,7 +154,8 @@ export class StaffRoster {
     const { id, kind } = entry;
     const item = element('li');
     const heading = element('div', 'staff-roster-heading');
-    const label = element('span');
+    const label = button('', () => this.actions.open(id), 'staff-name-btn');
+    label.title = 'Open worker details';
     const task = element('span', 'staff-task');
     heading.append(label, task);
 

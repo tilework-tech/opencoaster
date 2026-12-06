@@ -690,6 +690,7 @@ export class GameUI {
   private followNews(item: NewsItem): void {
     if (item.target) this.actions.locate(item.target.x, item.target.y);
     if (item.target?.rideId !== undefined) this.openRide(item.target.rideId);
+    if (item.target?.animalId !== undefined) this.openWindow(`animal-${item.target.animalId}`);
   }
 
   private createController(id: string): WindowController | null {
@@ -798,12 +799,8 @@ export class GameUI {
     if (id === 'view' && created) {
       const hud = button(
         'Performance overlay',
-        () => {
-          const on = hud.getAttribute('aria-pressed') !== 'true';
-          hud.setAttribute('aria-pressed', String(on));
-          this.parent.classList.toggle('hud-visible', on);
-        },
-        'ui-button',
+        () => this.setPerformanceOverlay(!this.parent.classList.contains('hud-visible')),
+        'ui-button performance-overlay-toggle',
       );
       hud.setAttribute('aria-pressed', String(this.parent.classList.contains('hud-visible')));
       const underground = button(
@@ -830,7 +827,7 @@ export class GameUI {
       id: 'options',
       title: 'Options',
       kind: 'tool',
-      width: 300,
+      width: 332,
       tabs: OPTIONS_TABS,
     });
     const speeds = new Map<number, HTMLButtonElement>();
@@ -879,59 +876,69 @@ export class GameUI {
         this.messageToggle('guest', 'Guest milestones'),
       );
       const displayPane = win.pane('display');
+      const rendererCanvas = this.parent.querySelector<HTMLCanvasElement>('#game');
+      const rendererName = rendererCanvas?.getContext('webgl2') ? 'WebGL2' : 'Canvas2D';
+      const rendererRow = element('div', 'stat-row');
+      rendererRow.append(
+        element('span', 'stat-label', 'Active renderer'),
+        element('span', 'stat-value', rendererName),
+      );
       displayPane.append(
+        rendererRow,
         element('p', 'ui-help', 'View and display options'),
         this.optionToggle('Height labels', 'height-labels'),
         this.optionToggle('Gridlines', 'gridlines'),
-        this.optionToggle('Underground view (U)', 'underground-view'),
+        this.optionToggle('Underground view (U)', 'underground-view', () =>
+          this.syncUndergroundControls(),
+        ),
         this.optionToggle('Construction marker', 'construction-marker'),
         this.optionToggle('Day and night', 'day-night-cycle'),
         this.optionToggle('Lamp lighting', 'lamp-lighting'),
         this.optionToggle('Reduce resolution when slow', 'reduce-resolution-when-slow'),
         this.optionToggle('Performance overlay', 'performance-overlay', (on) =>
-          this.parent.classList.toggle('hud-visible', on),
+          this.setPerformanceOverlay(on),
         ),
       );
       const controlsPane = win.pane('controls');
+      const shortcutGroup = (title: string, rows: ReadonlyArray<readonly [string, string]>) => {
+        const group = element('div', 'shortcut-group');
+        group.append(element('h4', 'shortcut-heading', title));
+        const list = element('ul', 'shortcut-list');
+        for (const [keys, desc] of rows) {
+          const item = element('li', 'shortcut-row');
+          const kbd = element('kbd', 'shortcut-key', keys);
+          const sep = document.createTextNode(' ');
+          item.append(kbd, sep, element('span', 'shortcut-desc', desc));
+          list.append(item);
+        }
+        group.append(list);
+        return group;
+      };
       controlsPane.append(
-        element('p', 'ui-help', 'Keyboard shortcuts'),
-        element(
-          'p',
-          'ui-help',
-          'WASD or Arrow keys pan · Z rotates the camera right · X rotates the camera left · Page Up / Page Down zoom.',
-        ),
-        element(
-          'p',
-          'ui-help',
-          'Esc cancels a tool · Backspace closes the top window · Shift+Backspace closes all windows · Ctrl+S saves a screenshot.',
-        ),
-        element(
-          'p',
-          'ui-help',
-          'Ctrl+Z / Cmd+Z undoes the last edit · Ctrl+Shift+Z / Cmd+Shift+Z or Ctrl+Y redoes.',
-        ),
-        element(
-          'p',
-          'ui-help',
-          'Space pauses or resumes · 1 / 2 / 4 set game speed · + / - go faster or slower.',
-        ),
-        element(
-          'p',
-          'ui-help',
-          'R rotates the ride, saved design, stall, wall or scenery being placed. Shift+Page Up / Shift+Page Down raise or lower a saved design.',
-        ),
-        element('p', 'ui-help', 'F1 Land · F2 Water · F3 Scenery · F4 Footpaths · F5 New ride.'),
-        element(
-          'p',
-          'ui-help',
-          'F Finances · N Research · I Rides · P Park · G Guests · H Staff · M Messages · K Map.',
-        ),
-        element('p', 'ui-help', 'U toggles underground view · Q dismisses the current message.'),
-        element(
-          'p',
-          'ui-help',
-          'Footpath piece slope: [ down · \\ level · ] up. Ride construction: B builds · Delete demolishes · L toggles chain lift · V cycles banking.',
-        ),
+        shortcutGroup('Camera & View', [
+          ['WASD / Arrows', 'Pan camera'],
+          ['Z / X', 'Rotate camera right / left'],
+          ['PgUp / PgDn', 'Zoom out / in'],
+          ['U', 'Toggle underground view'],
+          ['Ctrl+S', 'Save screenshot'],
+        ]),
+        shortcutGroup('Simulation & Windows', [
+          ['Space', 'Pause or resume'],
+          ['1 / 2 / 4', 'Set game speed (+ / - steps)'],
+          ['Esc', 'Cancel active tool'],
+          ['Backspace', 'Close top window (Shift closes all)'],
+          ['Q', 'dismisses the current message'],
+        ]),
+        shortcutGroup('Building & Management', [
+          ['Ctrl+Z / Cmd+Z', 'Undo last edit (Shift+Z / Ctrl+Y redoes)'],
+          ['F1 – F5', 'Land · Water · Scenery · Paths · New ride'],
+          ['F / N / I / P', 'Finances · Research · Rides · Park'],
+          ['G / H / M / K', 'Guests · Staff · Messages · Map'],
+          ['R', 'Rotate ride, design, stall, wall or scenery'],
+          ['Shift+PgUp/Dn', 'Raise or lower saved design'],
+          ['[  \\  ]', 'Path piece slope: down · level · up'],
+          ['B / Del / L / V', 'Track: build · demolish · chain · bank'],
+        ]),
       );
     }
     return {
@@ -945,6 +952,17 @@ export class GameUI {
   private toggleUndergroundView(): void {
     setDisplayOption('underground-view', !displayOptionEnabled('underground-view'));
     this.syncUndergroundControls();
+  }
+
+  private setPerformanceOverlay(on: boolean): void {
+    setDisplayOption('performance-overlay', on);
+    this.parent.classList.toggle('hud-visible', on);
+    for (const control of this.parent.querySelectorAll('.performance-overlay-toggle'))
+      control.setAttribute('aria-pressed', String(on));
+    for (const input of this.parent.querySelectorAll<HTMLInputElement>(
+      'input[data-option="performance-overlay"]',
+    ))
+      input.checked = on;
   }
 
   private syncUndergroundControls(): void {

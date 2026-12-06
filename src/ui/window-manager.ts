@@ -5,6 +5,7 @@ import {
   MOBILE_QUERY,
   MIN_WINDOW_HEIGHT,
   cascadePosition,
+  clampFullyInView,
   clampPosition,
   overlaps,
   positionAwayFromPoint,
@@ -135,7 +136,7 @@ export class UiWindow {
     );
     close.dataset.action = `close-${spec.id}`;
     header.append(this.titleText, this.quickActions, pin, collapse, close);
-    const resize = element('button', 'ui-resize-handle', '◢');
+    const resize = element('button', 'ui-resize-handle');
     resize.type = 'button';
     resize.setAttribute('aria-label', `Resize ${spec.title} window`);
     resize.dataset.action = `resize-${spec.id}`;
@@ -413,7 +414,7 @@ export class WindowManager {
       const toolStatus = this.parent.querySelector('.tool-status')?.getBoundingClientRect();
       if (toolStatus?.width && toolStatus.height) occupied.push(windowBounds(toolStatus));
       const rememberedAt = remembered
-        ? clampPosition(remembered.x, remembered.y, size, this.area)
+        ? clampFullyInView(remembered.x, remembered.y, size, this.area)
         : undefined;
       const at: WindowPlacement =
         rememberedAt && !occupied.some((rect) => overlaps({ ...rememberedAt, ...size }, rect))
@@ -635,7 +636,7 @@ export class WindowManager {
       win.setCollapsed(false);
       const rect = win.root.getBoundingClientRect();
       if (rect.width === 0) continue;
-      const at = clampPosition(rect.left, rect.top, rect, this.area);
+      const at = clampFullyInView(rect.left, rect.top, rect, this.area);
       this.setPosition(win, at);
       this.updateMaxHeight(win, at.y);
     }

@@ -76,11 +76,18 @@ export function fundingControls(ctx: UiContext): FundingControls {
     label.append(box, element('span', '', name));
     categories.append(label);
   });
+  const noCategoryWarning = element(
+    'p',
+    'ui-help research-warning',
+    'Select at least one category to continue researching new items.',
+  );
+  noCategoryWarning.hidden = true;
   root.append(
     element('p', 'ui-help', 'Research funding'),
     levelRow,
     element('p', 'ui-help', 'Research priorities'),
     categories,
+    noCategoryWarning,
   );
   return {
     root,
@@ -96,8 +103,39 @@ export function fundingControls(ctx: UiContext): FundingControls {
         const on = (mask & (1 << bit)) !== 0;
         if (box.checked !== on) box.checked = on;
       });
+      const visibleMask = snapshot.scenario.zooEnabled
+        ? mask
+        : mask & ~(1 << ZOO_RESEARCH_CATEGORY);
+      noCategoryWarning.hidden =
+        visibleMask !== 0 || snapshot.research.unlockedCount >= snapshot.research.inventionCount;
     },
   };
+}
+
+function researchCategoryLabel(itemId: number): string {
+  if (itemId < 0) return '—';
+  const ride = RIDE_CATALOG[itemId as keyof typeof RIDE_CATALOG];
+  if (ride) {
+    switch (ride.category) {
+      case 'coaster':
+        return 'Roller Coasters';
+      case 'gentle':
+        return 'Gentle Rides';
+      case 'thrill':
+        return 'Thrill Rides';
+      case 'water':
+        return 'Water Rides';
+      case 'shop':
+      case 'stall':
+      case 'facility':
+        return 'Shops & Stalls';
+      default:
+        return 'Transport Rides';
+    }
+  }
+  if (sceneryResearchName(itemId)) return 'Scenery & Theming';
+  if (zooResearchName(itemId)) return 'Zoo';
+  return 'General';
 }
 
 export function openResearchWindow(ctx: UiContext): WindowController {
@@ -110,10 +148,19 @@ export function openResearchWindow(ctx: UiContext): WindowController {
   });
   const progress = gauge('Progress');
   const current = statRow('Current research');
+  const category = statRow('Category');
+  const fundingRow = statRow('Current funding');
   const discovered = statRow('Items discovered');
+  const notice = element('div', 'research-notice');
+  notice.hidden = true;
+  const noticeText = element('p', 'ui-help');
+  const noticeAction = button('Open Funding', () => win.showTab('funding'), 'ui-button');
+  notice.append(noticeText, noticeAction);
   const funding = fundingControls(ctx);
   if (created) {
-    win.pane('development').append(current.row, progress.row, discovered.row);
+    win
+      .pane('development')
+      .append(current.row, category.row, progress.row, fundingRow.row, discovered.row, notice);
     win.pane('funding').append(funding.root);
   }
   return {
@@ -130,11 +177,37 @@ export function openResearchWindow(ctx: UiContext): WindowController {
               ? 'No research selected'
               : 'Complete',
       );
+      setText(category.value, researchCategoryLabel(r.currentItemId));
+      category.row.hidden = r.currentItemId < 0;
+      const pct = r.currentCost > 0 ? Math.floor((100 * r.progress) / r.currentCost) : 0;
       progress.set(
         r.currentCost > 0 ? r.progress / r.currentCost : 0,
-        r.currentCost > 0 ? `${Math.floor((100 * r.progress) / r.currentCost)}%` : '',
+        r.currentCost > 0 ? `${pct}%` : '',
+        r.funding === Funding.None ? 'warn' : 'good',
       );
+      const levelName = FUNDING_LABELS.find(([lvl]) => lvl === r.funding)?.[1] ?? 'None';
+      const monthly = FUNDING_MONTHLY_CENTS[r.funding] ?? 0;
+      setText(
+        fundingRow.value,
+        r.funding === Funding.None ? 'None (paused)' : `${levelName} · ${formatMoney(monthly)}/mo`,
+      );
+      fundingRow.value.dataset.sign = r.funding === Funding.None ? 'neg' : 'pos';
       setText(discovered.value, `${r.unlockedCount} of ${r.inventionCount}`);
+      const hasRemaining = r.unlockedCount < r.inventionCount;
+      if (hasRemaining && r.funding === Funding.None) {
+        notice.hidden = false;
+        setText(
+          noticeText,
+          'Research is paused at None funding. Increase funding to unlock items.',
+        );
+        setText(noticeAction, 'Set funding');
+      } else if (hasRemaining && r.currentItemId < 0) {
+        notice.hidden = false;
+        setText(noticeText, 'No enabled categories have undiscovered items left.');
+        setText(noticeAction, 'Choose categories');
+      } else {
+        notice.hidden = true;
+      }
       funding.update(snapshot);
     },
   };

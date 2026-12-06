@@ -53,6 +53,122 @@ export const THOUGHT_LABELS: readonly string[] = [
   'The queue TV makes the wait more fun!',
 ];
 
+export type ThoughtTone = 'positive' | 'negative' | 'neutral';
+
+export interface ThoughtAdvice {
+  tip: string;
+  actionLabel?: string;
+  windowId?: string;
+}
+
+const POSITIVE_THOUGHTS = new Set([6, 10, 11, 21, 24, 25, 26]);
+const NEGATIVE_THOUGHTS = new Set([
+  1, 2, 3, 4, 5, 7, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23,
+]);
+
+const THOUGHT_ADVICE: Readonly<Record<number, ThoughtAdvice>> = {
+  1: {
+    tip: 'Guests are hungry — build food stalls along busy footpaths.',
+    actionLabel: 'Build stall',
+    windowId: 'ride-select',
+  },
+  2: {
+    tip: 'Guests are thirsty — add drink stalls near rides and queues.',
+    actionLabel: 'Build stall',
+    windowId: 'ride-select',
+  },
+  3: {
+    tip: 'Guests need restrooms — place a Restroom near busy paths.',
+    actionLabel: 'Build facility',
+    windowId: 'ride-select',
+  },
+  4: {
+    tip: 'Nauseous guests need a First Aid room or benches to recover.',
+    actionLabel: 'Place benches',
+    windowId: 'scenery',
+  },
+  5: {
+    tip: 'Some guests find a ride too intense — balance the park with gentler rides.',
+    actionLabel: 'Open Rides',
+    windowId: 'ride-list',
+  },
+  7: {
+    tip: 'Queues are backing up — add capacity, speed up dispatch, or place Queue-Line TVs.',
+    actionLabel: 'Open Rides',
+    windowId: 'ride-list',
+  },
+  9: {
+    tip: 'Guests are getting lost — connect loops and place an Information Kiosk for maps.',
+    actionLabel: 'Footpaths',
+    windowId: 'paths',
+  },
+  12: {
+    tip: 'Wait times are long — shorten the queue limit or place Queue-Line TVs.',
+    actionLabel: 'Place Queue TVs',
+    windowId: 'scenery',
+  },
+  13: {
+    tip: 'Tired guests need places to sit — add benches along main footpaths.',
+    actionLabel: 'Place benches',
+    windowId: 'scenery',
+  },
+  14: {
+    tip: 'Guests are running out of cash — build a Cash Machine so they can stay longer.',
+    actionLabel: 'Build facility',
+    windowId: 'ride-select',
+  },
+  15: {
+    tip: 'Guests think prices are too high — check ride and stall prices.',
+    actionLabel: 'Open Rides',
+    windowId: 'ride-list',
+  },
+  16: {
+    tip: 'Litter is building up — hire Handymen and place litter bins on paths.',
+    actionLabel: 'Open Staff',
+    windowId: 'staff',
+  },
+  17: {
+    tip: 'Paths need cleaning — hire Handymen and assign patrol zones.',
+    actionLabel: 'Open Staff',
+    windowId: 'staff',
+  },
+  18: {
+    tip: 'Vandalism is spreading — hire Security guards to patrol busy paths.',
+    actionLabel: 'Open Staff',
+    windowId: 'staff',
+  },
+  19: {
+    tip: 'Guests cannot reach a ride — check that entrances and exits connect to footpaths.',
+    actionLabel: 'Footpaths',
+    windowId: 'paths',
+  },
+  20: {
+    tip: 'Guests cannot find the park exit — verify paths connect back to the entrance.',
+    actionLabel: 'Footpaths',
+    windowId: 'paths',
+  },
+  22: {
+    tip: 'Guests are worried about animal welfare — hire Zookeepers and check exhibits.',
+    actionLabel: 'Open Staff',
+    windowId: 'staff',
+  },
+  23: {
+    tip: 'An escaped animal scared guests — repair breached barriers and recapture it.',
+    actionLabel: 'Zoo tools',
+    windowId: 'zoo',
+  },
+};
+
+export function thoughtTone(thought: number): ThoughtTone {
+  if (POSITIVE_THOUGHTS.has(thought)) return 'positive';
+  if (NEGATIVE_THOUGHTS.has(thought)) return 'negative';
+  return 'neutral';
+}
+
+export function thoughtAdvice(thought: number): ThoughtAdvice | null {
+  return THOUGHT_ADVICE[thought] ?? null;
+}
+
 export interface GuestDetails {
   happiness: number;
   hunger: number;
@@ -362,6 +478,18 @@ export function openGuestWindow(ctx: UiContext): WindowController {
   const drillDown = element('div');
   drillDown.hidden = true;
   const selectedLabel = element('p', 'thought-summary-selection');
+  const adviceBox = element('div', 'thought-summary-advice');
+  adviceBox.hidden = true;
+  const adviceText = element('p', 'ui-help');
+  let adviceTargetWindow: string | null = null;
+  const adviceAction = button(
+    '',
+    () => {
+      if (adviceTargetWindow) ctx.openWindow(adviceTargetWindow);
+    },
+    'ui-button',
+  );
+  adviceBox.append(adviceText, adviceAction);
   const matchingGuests = element('ul', 'guest-list');
   matchingGuests.setAttribute('aria-label', 'Matching guests');
   const back = button(
@@ -374,7 +502,7 @@ export function openGuestWindow(ctx: UiContext): WindowController {
     },
     'ui-button',
   );
-  drillDown.append(back, selectedLabel, matchingGuests);
+  drillDown.append(back, selectedLabel, adviceBox, matchingGuests);
   const thoughtButtons = new Map<
     number,
     {
@@ -408,6 +536,7 @@ export function openGuestWindow(ctx: UiContext): WindowController {
       }
       const control = element('select', 'guest-filter');
       control.setAttribute('aria-label', `Filter guests ${tab.label.toLowerCase()}`);
+      control.hidden = tab.id === 'all';
       const list = element('ul', 'guest-list');
       list.setAttribute('aria-label', 'Guests');
       const count = element('p', 'ui-help', '0 guests');
@@ -448,6 +577,14 @@ export function openGuestWindow(ctx: UiContext): WindowController {
         selectedLabel,
         `${thoughtLabel(selectedThought)} · ${guestCountLabel(matching.length)}`,
       );
+      const advice = thoughtAdvice(selectedThought);
+      adviceBox.hidden = !advice;
+      if (advice) {
+        setText(adviceText, advice.tip);
+        adviceTargetWindow = advice.windowId ?? null;
+        adviceAction.hidden = !advice.actionLabel || !advice.windowId;
+        if (advice.actionLabel) setText(adviceAction, advice.actionLabel);
+      }
       renderGuestRoster(matchingGuests, matching, ctx.openGuest, selectedThought);
       return;
     }
@@ -466,6 +603,7 @@ export function openGuestWindow(ctx: UiContext): WindowController {
           'ui-button thought-summary-entry',
         );
         const count = element('span', 'thought-summary-count');
+        control.dataset.tone = thoughtTone(thought);
         control.append(element('span', '', thoughtLabel(thought)), count);
         row.append(control);
         thoughtButtons.set(thought, { row, control, count });
@@ -588,12 +726,13 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
     kind: 'guest',
     id: guestId,
   });
+  let pickUpButton: HTMLButtonElement | undefined;
   if (created) {
-    const pickUp = button(
+    const pickUp = (pickUpButton = button(
       'Pick up',
       () => ctx.actions.pickUpPerson('guest', guestId),
       'ui-button build-action',
-    );
+    ));
     pickUp.prepend(icon('pickup', 16));
     win.pane('view').append(viewport.root, where.row, pickUp);
     win.pane('stats').append(...Object.values(gauges).map((item) => item.row));
@@ -610,8 +749,10 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
       if (!snapshot || row === null) {
         win.setTitle(`Guest ${guestId} · left park`);
         setText(where.value, 'No longer in the park');
+        if (pickUpButton) pickUpButton.disabled = true;
         return;
       }
+      if (pickUpButton) pickUpButton.disabled = false;
       const layer = row * 4;
       const offset = row * GUEST_DETAIL_STRIDE;
       const data = snapshot.guestDetails;
@@ -631,12 +772,42 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
         )[guestRowState(snapshot.guests.data[layer + 3]!)] ?? 'unknown';
       win.setTitle(`Guest ${guestId}`);
       setText(where.value, `tile ${x}, ${y} · ${state}`);
-      gauges.happiness.set((data[offset] ?? 0) / NEED_MAX, String(data[offset] ?? 0));
-      gauges.hunger.set((data[offset + 1] ?? 0) / NEED_MAX, String(data[offset + 1] ?? 0));
-      gauges.thirst.set((data[offset + 2] ?? 0) / NEED_MAX, String(data[offset + 2] ?? 0));
-      gauges.toilet.set((data[offset + 3] ?? 0) / NEED_MAX, String(data[offset + 3] ?? 0));
-      gauges.nausea.set((data[offset + 4] ?? 0) / NEED_MAX, String(data[offset + 4] ?? 0));
-      gauges.energy.set(energyFraction(data[offset + 5] ?? 0), String(data[offset + 5] ?? 0));
+      const happinessVal = data[offset] ?? 0;
+      const hungerVal = data[offset + 1] ?? 0;
+      const thirstVal = data[offset + 2] ?? 0;
+      const toiletVal = data[offset + 3] ?? 0;
+      const nauseaVal = data[offset + 4] ?? 0;
+      const energyVal = data[offset + 5] ?? 0;
+      gauges.happiness.set(
+        happinessVal / NEED_MAX,
+        String(happinessVal),
+        happinessVal >= 150 ? 'good' : happinessVal >= 85 ? 'warn' : 'bad',
+      );
+      gauges.hunger.set(
+        hungerVal / NEED_MAX,
+        String(hungerVal),
+        hungerVal >= 140 ? 'good' : hungerVal > FOOD_HUNGER_LIMIT ? 'warn' : 'bad',
+      );
+      gauges.thirst.set(
+        thirstVal / NEED_MAX,
+        String(thirstVal),
+        thirstVal >= 140 ? 'good' : thirstVal > DRINK_THIRST_LIMIT ? 'warn' : 'bad',
+      );
+      gauges.toilet.set(
+        toiletVal / NEED_MAX,
+        String(toiletVal),
+        toiletVal >= 175 ? 'bad' : toiletVal >= 110 ? 'warn' : 'good',
+      );
+      gauges.nausea.set(
+        nauseaVal / NEED_MAX,
+        String(nauseaVal),
+        nauseaVal >= REST_NAUSEA ? 'bad' : nauseaVal >= 70 ? 'warn' : 'good',
+      );
+      gauges.energy.set(
+        energyFraction(energyVal),
+        String(energyVal),
+        energyVal >= 85 ? 'good' : energyVal >= 55 ? 'warn' : 'bad',
+      );
       setText(cash.value, formatMoney(data[offset + 6] ?? 0));
       setText(carried, carriedItemsText(data[offset + 19] ?? 0));
       const voucherKind = data[offset + 17] ?? 0;
@@ -657,14 +828,31 @@ export function openIndividualGuestWindow(ctx: UiContext, guestId: number): Wind
       if (signature !== nextSignature) {
         signature = nextSignature;
         thoughts.replaceChildren(
-          ...(thoughtsByTime.length ? thoughtsByTime : [0]).map((thought) =>
-            element('li', '', THOUGHT_LABELS[thought] ?? `Thought ${thought}`),
-          ),
+          ...(thoughtsByTime.length ? thoughtsByTime : [0]).map((thought) => {
+            const item = element(
+              'li',
+              'guest-thought-item',
+              THOUGHT_LABELS[thought] ?? `Thought ${thought}`,
+            );
+            item.dataset.tone = thoughtTone(thought);
+            return item;
+          }),
         );
         rides.replaceChildren(
-          ...rideIds.map((rideId) => element('li', '', rideName(snapshot, rideId))),
+          ...rideIds.map((rideId) => {
+            const li = element('li');
+            const open = button(
+              rideName(snapshot, rideId),
+              () => ctx.openRide(rideId),
+              'ui-button guest-entry',
+            );
+            open.title = 'Open ride details';
+            li.append(open);
+            return li;
+          }),
         );
-        if (rideIds.length === 0) rides.replaceChildren(element('li', '', 'No recent rides'));
+        if (rideIds.length === 0)
+          rides.replaceChildren(element('li', 'ui-help', 'No recent rides'));
       }
     },
   };
