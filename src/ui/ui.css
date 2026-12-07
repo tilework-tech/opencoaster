@@ -2547,7 +2547,7 @@ table.ride-list {
 }
 .status-right {
   right: 0;
-  width: 204px;
+  width: 234px;
   height: var(--status-h);
   justify-content: space-between;
   border-radius: 4px 4px 0 0;
@@ -2590,9 +2590,35 @@ table.ride-list {
   background: linear-gradient(180deg, #eef8ff 0%, #d4ebf8 100%);
   box-shadow: inset 1px 1px 2px rgba(24, 58, 84, 0.15);
 }
+.status-lighting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid;
+  border-radius: 2px;
+  border-color: #7c6647 #fff8e5 #fff8e5 #7c6647;
+  background: linear-gradient(180deg, #fffdf6 0%, #f1e3c4 100%);
+  box-shadow: inset 1px 1px 2px rgba(56, 38, 16, 0.14);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.status-lighting:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #ffeebb 100%);
+}
+.status-lighting[data-preset='golden-hour'] {
+  background: linear-gradient(180deg, #fff2d8 0%, #f6c486 100%);
+  border-color: #a85e16 #fff7e6 #fff7e6 #a85e16;
+}
+.status-lighting[data-preset='night'] {
+  background: linear-gradient(180deg, #2a3c6b 0%, #192548 100%);
+  border-color: #101936 #6f86bf #6f86bf #101936;
+}
 .status-message {
   left: 224px;
-  right: 204px;
+  right: 234px;
   height: 30px;
   padding: 2px 4px;
   border-radius: 3px 3px 0 0;
@@ -3870,6 +3896,9 @@ table.ride-list {
   .status-weather {
     padding: 1px 3px;
     border-width: 1px;
+  }
+  .status-lighting {
+    display: none;
   }
   .status-weather::after {
     font-size: 10.5px;
@@ -6271,6 +6300,75 @@ canvas.cursor-eyedropper {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+
+.view-lighting-badge {
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 3px;
+  background: rgba(45, 42, 32, 0.12);
+  color: #3d3625;
+  border: 1px solid rgba(70, 62, 42, 0.24);
+}
+.view-lighting-badge[data-preset='day'] {
+  background: #f9e49c;
+  color: #4d3404;
+  border-color: #b7851e;
+}
+.view-lighting-badge[data-preset='golden-hour'] {
+  background: #f4b266;
+  color: #4a1e04;
+  border-color: #a84e14;
+}
+.view-lighting-badge[data-preset='night'] {
+  background: #233460;
+  color: #ffe394;
+  border-color: #131f3f;
+}
+.view-lighting-badge[data-preset='auto'] {
+  background: #d7e7ef;
+  color: #1d3b4d;
+  border-color: #6b8da0;
+}
+
+.view-lighting-row {
+  display: flex;
+  gap: 4px;
+}
+
+.view-lighting-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-align: center;
+}
+.view-options-pane .view-lighting-btn.view-lighting-day[aria-pressed='true'] {
+  background: linear-gradient(180deg, #ffe799 0%, #eec24c 100%);
+  color: #2f1e02;
+  border-color: #8a5d07;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.view-options-pane .view-lighting-btn.view-lighting-golden-hour[aria-pressed='true'] {
+  background: linear-gradient(180deg, #ffbe73 0%, #e18432 100%);
+  color: #2c1002;
+  border-color: #7d3607;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.45);
+}
+.view-options-pane .view-lighting-btn.view-lighting-night[aria-pressed='true'] {
+  background: linear-gradient(180deg, #2b4178 0%, #19284f 100%);
+  color: #ffeaa8;
+  border-color: #0e1834;
+  box-shadow: inset 0 1px 0 rgba(140, 175, 255, 0.3);
+}
+.view-options-pane .view-lighting-btn.view-lighting-auto[aria-pressed='true'] {
+  background: linear-gradient(180deg, #6ba4be 0%, #3d728e 100%);
+  color: #ffffff;
+  border-color: #214557;
+  box-shadow: inset 0 1px 0 rgba(220, 245, 255, 0.35);
 }
 
 .view-cutaway-toggle {

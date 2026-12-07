@@ -69,8 +69,16 @@ import { openPathWindow } from './windows/path-window';
 import { openViewportWindow } from './windows/viewport-window';
 import { openCheatsWindow } from './windows/cheats-window';
 import { openViewWindow } from './windows/view-window';
-import { displayOptionEnabled, setDisplayOption } from './display-options';
-import type { DisplayOption } from './display-options';
+import { TimeOfDayFreeze } from '../sim/core/cheats';
+import {
+  displayOptionEnabled,
+  lightingPresetLabel,
+  nextLightingPreset,
+  resolveCameraLighting,
+  setDisplayOption,
+  setLightingPreset,
+} from './display-options';
+import type { DisplayOption, LightingPreset } from './display-options';
 import { shortcutFor } from './shortcuts';
 import type { KeyLike } from './shortcuts';
 import {
@@ -402,6 +410,7 @@ export class GameUI {
         openNews: () => this.openWindow('news'),
         followNews: (item) => this.followNews(item),
         dismissMessage: () => this.dismissMessage(),
+        cycleLighting: () => this.cycleLightingPreset(),
       },
       this.hints,
     );
@@ -417,6 +426,7 @@ export class GameUI {
     this.statusBar.setMessage(null);
     this.chooseTool('select');
     this.syncViewFilterIndicators();
+    this.syncLightingControls();
     this.refreshUndoButtons();
   }
 
@@ -446,6 +456,7 @@ export class GameUI {
     }
     this.statusBar.setMessage(this.messages.current(now));
     this.statusBar.update(snapshot, stats);
+    this.statusBar.setLightingPreset(this.currentLightingPreset());
 
     const viewports: InspectionViewport[] = [];
     for (const [id, controller] of this.controllers) {
@@ -1030,6 +1041,8 @@ export class GameUI {
           toggleUndergroundView: () => this.toggleUndergroundView(),
           toggleUndergroundInsidePreset: () => this.toggleUndergroundInsidePreset(),
           resetAllViewToggles: () => this.resetAllViewToggles(),
+          getLightingPreset: () => this.currentLightingPreset(),
+          setLightingPreset: (preset) => this.chooseLightingPreset(preset),
           getPerformanceOverlay: () => this.parent.classList.contains('hud-visible'),
           togglePerformanceOverlay: () =>
             this.setPerformanceOverlay(!this.parent.classList.contains('hud-visible')),
@@ -1126,7 +1139,10 @@ export class GameUI {
           this.syncUndergroundControls(),
         ),
         this.optionToggle('Construction marker', 'construction-marker'),
-        this.optionToggle('Day and night', 'day-night-cycle'),
+        this.optionToggle('Day and night', 'day-night-cycle', (enabled) => {
+          setLightingPreset(enabled ? 'auto' : 'day');
+          this.syncLightingControls();
+        }),
         this.optionToggle('Lamp lighting', 'lamp-lighting'),
         this.optionToggle('Reduce resolution when slow', 'reduce-resolution-when-slow'),
         this.optionToggle('Performance overlay', 'performance-overlay', (on) =>
@@ -1328,6 +1344,42 @@ export class GameUI {
     ))
       input.checked = on;
     this.syncViewFilterIndicators();
+    this.controllers.get('view')?.update(null, null);
+  }
+
+  private currentLightingPreset(): LightingPreset {
+    const cheatFreeze = this.latestSnapshot?.cheats?.timeOfDayFreeze ?? TimeOfDayFreeze.None;
+    return resolveCameraLighting(cheatFreeze).preset;
+  }
+
+  private chooseLightingPreset(preset: LightingPreset): void {
+    setLightingPreset(preset);
+    if (
+      this.latestSnapshot?.cheats?.timeOfDayFreeze !== undefined &&
+      this.latestSnapshot.cheats.timeOfDayFreeze !== TimeOfDayFreeze.None &&
+      this.actions.canUseCheats?.() !== false
+    ) {
+      this.actions.command({
+        type: 'cheat',
+        action: { type: 'setTimeOfDayFreeze', mode: TimeOfDayFreeze.None },
+      });
+    }
+    this.syncLightingControls();
+    this.setToolStatus(`Lighting: ${lightingPresetLabel(preset)}.`);
+  }
+
+  private cycleLightingPreset(): void {
+    this.chooseLightingPreset(nextLightingPreset(this.currentLightingPreset()));
+  }
+
+  private syncLightingControls(): void {
+    const preset = this.currentLightingPreset();
+    this.statusBar.setLightingPreset(preset);
+    const cycleOn = displayOptionEnabled('day-night-cycle');
+    for (const input of this.parent.querySelectorAll<HTMLInputElement>(
+      'input[data-option="day-night-cycle"]',
+    ))
+      input.checked = cycleOn;
     this.controllers.get('view')?.update(null, null);
   }
 
