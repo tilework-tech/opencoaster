@@ -19,14 +19,17 @@ const WATER = material(WATER_RAMP, {
 });
 const FOAM = mat('foam', { finish: 'paint' });
 const WOOD_RAMP = ramp('wood');
-const TIMBER_RAMP = ramp('timber');
 const BARK = material(WOOD_RAMP, {
   finish: 'wood',
-  shader: ([x, y, z], level) => {
-    const ridge = Math.abs(Math.floor((x + y) * 60 + z * 18)) % 4;
-    if (ridge === 0) return WOOD_RAMP[Math.max(0, level - 1)]!;
-    if (ridge === 2) return TIMBER_RAMP[Math.min(4, level)]!;
-    return WOOD_RAMP[Math.max(0, Math.min(4, level))]!;
+  rgbShader: (p, normal, ndotl) => {
+    const furrow = Math.sin(p[0] * 48 + p[1] * 30) * 0.5 + Math.cos(p[2] * 60) * 0.25;
+    const t = Math.max(0, Math.min(1, furrow * 0.5 + 0.5));
+    const spec = Math.pow(Math.max(0, ndotl), 3.4) * 24 + Math.max(0, normal[2]) * 8;
+    return [
+      Math.min(255, Math.round(92 + t * 72 + spec)),
+      Math.min(255, Math.round(52 + t * 50 + spec * 0.88)),
+      Math.min(255, Math.round(30 + t * 30 + spec * 0.7)),
+    ];
   },
 });
 const TIMBER = mat('timber', { finish: 'wood' });

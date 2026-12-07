@@ -35,7 +35,7 @@ import { ScenarioDialog } from '../../ui/scenario-dialog';
 import { loadSettings } from '../../ui/settings';
 import type { GameSpeed } from '../../ui/settings';
 import { DEFAULT_MAP_SIZE, TRACK_STEPS_PER_LEVEL } from '../../sim/core/constants';
-import { frozenHourForMode, TimeOfDayFreeze } from '../../sim/core/cheats';
+import { TimeOfDayFreeze } from '../../sim/core/cheats';
 import { SceneryItem } from '../../sim/map/scenery';
 import { CoasterPanel } from '../../ui/coaster-panel';
 import { CoasterPovOverlay } from '../../ui/coaster-pov-overlay';
@@ -43,7 +43,7 @@ import { project } from '../../render/projection';
 import { TrackPreviewOverlay } from '../../ui/track-preview';
 import { SelectionReveal } from '../tools/selection-reveal';
 import { TrackSelectionOutline } from '../tools/track-selection-outline';
-import { displayOptionEnabled } from '../../ui/display-options';
+import { displayOptionEnabled, resolveCameraLighting } from '../../ui/display-options';
 import { TerrainAidOverlay } from '../terrain-aids';
 import type { ConstructionTarget, SceneryGuideTarget } from '../terrain-aids';
 import { HeightReadoutTip, heightReadoutText } from '../tools/height-readout';
@@ -316,6 +316,9 @@ export async function bootstrap(): Promise<void> {
     } | null = null;
     const job = (async () => {
       try {
+        const lighting = resolveCameraLighting(
+          sim.latest?.cheats?.timeOfDayFreeze ?? TimeOfDayFreeze.None,
+        );
         const result = await captureGiantParkScreenshot(
           renderer,
           map,
@@ -323,7 +326,8 @@ export async function bootstrap(): Promise<void> {
           {
             ...camera,
             showGridlines: localStorage.getItem('opencoaster-option-gridlines') === 'true',
-            dayNight: displayOptionEnabled('day-night-cycle'),
+            dayNight: lighting.dayNight,
+            frozenHour: lighting.frozenHour,
             lampLights: displayOptionEnabled('lamp-lighting'),
             viewVisibility,
           },
@@ -1272,8 +1276,9 @@ export async function bootstrap(): Promise<void> {
       if (selectedTool === 'path') pathTool.refreshPiece();
     }
     camera.showGridlines = localStorage.getItem('opencoaster-option-gridlines') === 'true';
-    camera.dayNight = displayOptionEnabled('day-night-cycle');
-    camera.frozenHour = frozenHourForMode(latest?.cheats?.timeOfDayFreeze ?? TimeOfDayFreeze.None);
+    const lighting = resolveCameraLighting(latest?.cheats?.timeOfDayFreeze ?? TimeOfDayFreeze.None);
+    camera.dayNight = lighting.dayNight;
+    camera.frozenHour = lighting.frozenHour;
     camera.lampLights = displayOptionEnabled('lamp-lighting');
     camera.viewVisibility = viewVisibility;
     renderer.setViewVisibility(viewVisibility);

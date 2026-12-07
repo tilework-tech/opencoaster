@@ -15,6 +15,7 @@ import {
   buildAllPovTracksFromSnapshot,
   findRideLeadCars,
   samplePovSpline,
+  type PovTrackSpline,
 } from './coaster-pov-camera';
 import { POV_NEAR_PLANE } from './coaster-pov';
 import {
@@ -24,6 +25,8 @@ import {
   buildTerrainAndPathsMesh,
   buildWaterMesh,
   collectPovLights,
+  defaultTrackColors,
+  defaultVehicleColor,
   LIT_VERTEX_STRIDE,
   PATH_DECK_LIFT,
   pathsLayoutFingerprint,
@@ -232,14 +235,17 @@ describe('coaster-pov-mesh', () => {
     );
     expect(cockpit.vertexCount).toBeGreaterThan(0);
 
-    // Every cockpit vertex must stay far outside the near-plane sphere around eye
+    // Every cockpit + trailing-car vertex must stay safely outside POV_NEAR_PLANE + 0.045 around eye
+    let minEyeDist = Number.POSITIVE_INFINITY;
     for (let i = 0; i < cockpit.vertexCount; i++) {
       const o = i * LIT_VERTEX_STRIDE;
       const dx = cockpit.vertices[o]! - baseFrame.eye.x;
       const dy = cockpit.vertices[o + 1]! - baseFrame.eye.y;
       const dz = cockpit.vertices[o + 2]! - baseFrame.eye.z;
-      expect(Math.hypot(dx, dy, dz)).toBeGreaterThan(0.2);
+      const d = Math.hypot(dx, dy, dz);
+      if (d < minEyeDist) minEyeDist = d;
     }
+    expect(minEyeDist).toBeGreaterThan(POV_NEAR_PLANE + 0.045);
 
     // Sweep extreme head-look angles and verify zero cockpit edges slice the near plane inside the viewport
     const fovY = (68 * Math.PI) / 180;
@@ -388,14 +394,23 @@ describe('coaster-pov-mesh', () => {
       // (rails, spine, ties, station platforms, road, curbs, water trough) must sit strictly > terrain!
       const tracks = buildAllTracksMesh(splines, map);
       expect(tracks.vertexCount, design.name).toBeGreaterThan(200);
+      let minTrackClearance = Infinity;
+      let worstTrackVert = -1;
       for (let i = 0; i < tracks.vertexCount; i++) {
         const o = i * LIT_VERTEX_STRIDE;
         const x = tracks.vertices[o]!;
         const y = tracks.vertices[o + 1]!;
         const z = tracks.vertices[o + 2]!;
-        const groundY = terrainHeightAt3D(map, x, z);
-        expect(y, `${design.name} track vertex ${i} clipped ground`).toBeGreaterThan(groundY);
+        const clearance = y - terrainHeightAt3D(map, x, z);
+        if (clearance < minTrackClearance) {
+          minTrackClearance = clearance;
+          worstTrackVert = i;
+        }
       }
+      expect(
+        minTrackClearance,
+        `${design.name} track vertex ${worstTrackVert} clipped ground`,
+      ).toBeGreaterThan(0);
 
       // Check rider eye, active cockpit, AND other cars stay strictly above terrain along the entire circuit
       const leads = findRideLeadCars(snapshot, rideId);
@@ -412,14 +427,19 @@ describe('coaster-pov-mesh', () => {
           leads[0]?.carRowIndex ?? -1,
           true,
         );
+        let minDynClearance = Infinity;
         for (let i = 0; i < dyn.vertexCount; i++) {
           const o = i * LIT_VERTEX_STRIDE;
           const x = dyn.vertices[o]!;
           const y = dyn.vertices[o + 1]!;
           const z = dyn.vertices[o + 2]!;
-          const groundY = terrainHeightAt3D(map, x, z);
-          expect(y, `${design.name} car/cockpit vertex clipped ground`).toBeGreaterThan(groundY);
+          const clearance = y - terrainHeightAt3D(map, x, z);
+          if (clearance < minDynClearance) minDynClearance = clearance;
         }
+        expect(
+          minDynClearance,
+          `${design.name} car/cockpit vertex clipped ground at step ${k}`,
+        ).toBeGreaterThan(0);
       }
     }
   });
@@ -1003,7 +1023,9 @@ describe('coaster-pov-mesh', () => {
         expect(nLen, `${entry.name} normal`).toBeLessThan(1.05);
 
         const distEye = Math.hypot(x - frame.eye.x, y - frame.eye.y, z - frame.eye.z);
-        expect(distEye, `${entry.name} near-plane clearance`).toBeGreaterThan(0.18);
+        expect(distEye, `${entry.name} near-plane clearance`).toBeGreaterThan(
+          POV_NEAR_PLANE + 0.045,
+        );
       }
     }
 
@@ -1091,5 +1113,367 @@ describe('coaster-pov-mesh', () => {
     }
     expect(masonryVerts).toBeGreaterThan(500);
     expect(paintStationVerts).toBeGreaterThan(100);
+  });
+
+  it('emits full 360° wraparound floor & sidewalls across every sit-down archetype, floorless suspended seat on inverted, and coupled trailing cars behind the rider', () => {
+    const sim = new Simulation({ seed: 37, width: 48, height: 48 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    const { world } = sim;
+    world.map.fillFlat(4);
+    world.map.waterLevel.fill(0);
+    world.map.ownership.fill(OWNED);
+    world.economy.cash = 10_000_000;
+    world.research.unlocked.add(RideType.IronVortex);
+
+    const anvil = BUILTIN_DESIGNS.find((d) => d.name === 'Anvil Braid')!;
+    run({ type: 'createRide', rideType: anvil.rideType, x: 16, y: 20, dir: 0 });
+    const rideId = world.rides.slotToId[0]!;
+    for (const cmd of planDesign(anvil, rideId, { x: 16, y: 20, level: 4, dir: 0 }).commands) {
+      run(cmd);
+    }
+    for (let t = 0; t < 120; t++) sim.step();
+
+    const map = extractMapData(world.map);
+    const snapshot = createSnapshot({
+      guests: 32,
+      staff: 8,
+      vehicles: 32,
+      litter: 16,
+      mapTiles: map.width * map.height,
+    });
+    writeSnapshot(world, snapshot);
+
+    const baseSplines = buildAllPovTracksFromSnapshot(snapshot);
+    const baseSpline = baseSplines.get(rideId)!;
+    const leads = findRideLeadCars(snapshot, rideId);
+    expect(leads.length).toBe(1);
+    expect(snapshot.cars.count).toBeGreaterThan(1);
+
+    const archetypesToTest: ReadonlyArray<{
+      label: string;
+      rideType: RideType;
+      style: PovTrackSpline['style'];
+      railRiseTiles: number;
+      sitDown: boolean;
+    }> = [
+      {
+        label: 'steel-otsr',
+        rideType: RideType.SteelLoopingCoaster,
+        style: 'steel',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'steel-lap',
+        rideType: RideType.JuniorRollerCoaster,
+        style: 'steel',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'wood',
+        rideType: RideType.WoodenCoaster,
+        style: 'wood',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'mine',
+        rideType: RideType.QuarryRunner,
+        style: 'wood',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'water-log',
+        rideType: RideType.LogFlume,
+        style: 'water',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'water-raft',
+        rideType: RideType.RiverRapids,
+        style: 'water',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'water-boat',
+        rideType: RideType.BreakwaterSplashBoats,
+        style: 'water',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      { label: 'kart', rideType: RideType.GoKarts, style: 'road', railRiseTiles: 0, sitDown: true },
+      {
+        label: 'bobsled',
+        rideType: RideType.AlpineSled,
+        style: 'trough',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'transport',
+        rideType: RideType.MiniatureRailway,
+        style: 'transport',
+        railRiseTiles: 0,
+        sitDown: true,
+      },
+      {
+        label: 'inverted',
+        rideType: RideType.NightTalon,
+        style: 'suspended',
+        railRiseTiles: 0.28,
+        sitDown: false,
+      },
+    ];
+
+    const fovY = (68 * Math.PI) / 180;
+    const tanHalfY = Math.tan(fovY * 0.5);
+    const tanHalfX = tanHalfY * (16 / 9);
+    const yaws = [-135, -95, -55, 0, 55, 95, 135];
+    const pitches = [-45, -15, 0, 45];
+
+    for (const spec of archetypesToTest) {
+      const spline: PovTrackSpline = {
+        ...baseSpline,
+        rideType: spec.rideType,
+        style: spec.style,
+        railRiseTiles: spec.railRiseTiles,
+      };
+      const splines = new Map<number, PovTrackSpline>([[rideId, spline]]);
+      const baseFrame = samplePovSpline(spline, spline.totalLength * 0.14, { speedKmh: 45 });
+
+      // Lead-car-only cockpit check (pass activeLeadCarRowIndex = -1 with empty cars or isolate lead vertices)
+      const mesh = buildDynamicCarsAndCockpitMesh(
+        snapshot,
+        splines,
+        baseFrame,
+        spline,
+        leads[0]!.carRowIndex,
+        true,
+      );
+      expect(mesh.vertexCount, spec.label).toBeGreaterThan(200);
+
+      let minEyeDist = Number.POSITIVE_INFINITY;
+      let hasRearFloor = false;
+      let hasMidFloor = false;
+      let hasFrontFloor = false;
+      let hasLeftRearWall = false;
+      let hasRightRearWall = false;
+      let hasLeftFrontWall = false;
+      let hasRightFrontWall = false;
+      let hasTrailingCarBehind = false;
+      let hasInvertedFootFloor = false;
+      let hasInvertedSeat = false;
+
+      const { position: pos, forward: F, right: R, up: U, eye } = baseFrame;
+      for (let t = 0; t < mesh.vertexCount; t += 3) {
+        let triMinF = Number.POSITIVE_INFINITY;
+        let triMaxF = Number.NEGATIVE_INFINITY;
+        let triMinR = Number.POSITIVE_INFINITY;
+        let triMaxR = Number.NEGATIVE_INFINITY;
+        let triMinU = Number.POSITIVE_INFINITY;
+        let triMaxU = Number.NEGATIVE_INFINITY;
+        for (let k = 0; k < 3; k++) {
+          const o = (t + k) * LIT_VERTEX_STRIDE;
+          const vx = mesh.vertices[o]!;
+          const vy = mesh.vertices[o + 1]!;
+          const vz = mesh.vertices[o + 2]!;
+          const eyeDist = Math.hypot(vx - eye.x, vy - eye.y, vz - eye.z);
+          if (eyeDist < minEyeDist) minEyeDist = eyeDist;
+
+          const dx = vx - pos.x;
+          const dy = vy - pos.y;
+          const dz = vz - pos.z;
+          const f = dx * F.x + dy * F.y + dz * F.z;
+          const r = dx * R.x + dy * R.y + dz * R.z;
+          const u = dx * U.x + dy * U.y + dz * U.z;
+          if (f < triMinF) triMinF = f;
+          if (f > triMaxF) triMaxF = f;
+          if (r < triMinR) triMinR = r;
+          if (r > triMaxR) triMaxR = r;
+          if (u < triMinU) triMinU = u;
+          if (u > triMaxU) triMaxU = u;
+        }
+
+        if (triMaxF <= -0.44) hasTrailingCarBehind = true;
+
+        if (spec.sitDown) {
+          // Floor triangles span continuously at floor elevation (u in [0.045..0.095]) across f = -0.15, 0.0, +0.30
+          const isFloorElev =
+            triMinU >= 0.042 && triMaxU <= 0.098 && triMinR <= 0.14 && triMaxR >= -0.14;
+          if (isFloorElev) {
+            if (triMinF <= -0.15 && triMaxF >= -0.15) hasRearFloor = true;
+            if (triMinF <= 0.0 && triMaxF >= 0.0) hasMidFloor = true;
+            if (triMinF <= 0.3 && triMaxF >= 0.3) hasFrontFloor = true;
+          }
+          // Sidewall triangles span continuously along both left and right sides from f <= -0.15 to f >= 0.30
+          const isWallElev = triMaxU >= 0.085 && triMinU <= 0.14;
+          if (isWallElev) {
+            if (triMinR <= -0.12) {
+              if (triMinF <= -0.15 && triMaxF >= -0.15) hasLeftRearWall = true;
+              if (triMinF <= 0.3 && triMaxF >= 0.3) hasLeftFrontWall = true;
+            }
+            if (triMaxR >= 0.12) {
+              if (triMinF <= -0.15 && triMaxF >= -0.15) hasRightRearWall = true;
+              if (triMinF <= 0.3 && triMaxF >= 0.3) hasRightFrontWall = true;
+            }
+          }
+        } else {
+          // Inverted: under-slung seat under rider, authentically floorless under dangling feet!
+          if (
+            triMaxF >= -0.14 &&
+            triMinF <= 0.11 &&
+            triMinR <= 0.14 &&
+            triMaxR >= -0.14 &&
+            triMinU >= -0.175 &&
+            triMaxU <= -0.125
+          ) {
+            hasInvertedSeat = true;
+          }
+          if (
+            triMinF > 0.14 &&
+            triMaxF < 0.35 &&
+            Math.abs((triMinR + triMaxR) * 0.5) < 0.09 &&
+            triMaxU < -0.14
+          ) {
+            hasInvertedFootFloor = true;
+          }
+        }
+      }
+
+      expect(minEyeDist, `${spec.label} minEyeDist`).toBeGreaterThan(POV_NEAR_PLANE + 0.045);
+      expect(hasTrailingCarBehind, `${spec.label} trailing car behind`).toBe(true);
+      if (spec.sitDown) {
+        expect(hasRearFloor, `${spec.label} rear floor f <= -0.15`).toBe(true);
+        expect(hasMidFloor, `${spec.label} mid floor f ~ 0`).toBe(true);
+        expect(hasFrontFloor, `${spec.label} front floor f >= 0.30`).toBe(true);
+        expect(hasLeftRearWall, `${spec.label} left rear wall`).toBe(true);
+        expect(hasRightRearWall, `${spec.label} right rear wall`).toBe(true);
+        expect(hasLeftFrontWall, `${spec.label} left front wall`).toBe(true);
+        expect(hasRightFrontWall, `${spec.label} right front wall`).toBe(true);
+      } else {
+        expect(hasInvertedSeat, 'inverted under-slung seat').toBe(true);
+        expect(hasInvertedFootFloor, 'inverted must remain floorless under feet').toBe(false);
+      }
+
+      // Sweep extreme head-look angles and verify zero cockpit/trailing-car edges slice near plane in frustum
+      let clippedEdges = 0;
+      for (const yawDeg of yaws) {
+        for (const pitchDeg of pitches) {
+          const frame = samplePovSpline(spline, spline.totalLength * 0.14, {
+            yawRad: (yawDeg * Math.PI) / 180,
+            pitchRad: (pitchDeg * Math.PI) / 180,
+            speedKmh: 45,
+          });
+          const toCam = (vi: number): [number, number, number] => {
+            const o = vi * LIT_VERTEX_STRIDE;
+            const ddx = mesh.vertices[o]! - frame.eye.x;
+            const ddy = mesh.vertices[o + 1]! - frame.eye.y;
+            const ddz = mesh.vertices[o + 2]! - frame.eye.z;
+            return [
+              ddx * frame.camRight.x + ddy * frame.camRight.y + ddz * frame.camRight.z,
+              ddx * frame.camUp.x + ddy * frame.camUp.y + ddz * frame.camUp.z,
+              ddx * frame.camForward.x + ddy * frame.camForward.y + ddz * frame.camForward.z,
+            ];
+          };
+          for (let t = 0; t < mesh.vertexCount; t += 3) {
+            const pts = [toCam(t), toCam(t + 1), toCam(t + 2)] as const;
+            for (let e = 0; e < 3; e++) {
+              const a = pts[e]!;
+              const b = pts[(e + 1) % 3]!;
+              if (a[2] < POV_NEAR_PLANE !== b[2] < POV_NEAR_PLANE) {
+                const frac = (POV_NEAR_PLANE - a[2]) / (b[2] - a[2]);
+                const ix = a[0] + (b[0] - a[0]) * frac;
+                const iy = a[1] + (b[1] - a[1]) * frac;
+                if (
+                  Math.abs(ix) <= POV_NEAR_PLANE * tanHalfX &&
+                  Math.abs(iy) <= POV_NEAR_PLANE * tanHalfY
+                ) {
+                  clippedEdges++;
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(clippedEdges, `${spec.label} near-plane frustum clips`).toBe(0);
+    }
+  });
+
+  it('matches isometric Original track & vehicle palettes deterministically (zero rideId % N drift) and applies custom swatches cleanly', () => {
+    // 1. Two rides of the same RideType with 'Original' (0) must match IDENTICALLY across different rideIds!
+    const pairs: ReadonlyArray<[PovTrackSpline['style'], RideType]> = [
+      ['steel', RideType.SteelLoopingCoaster],
+      ['wood', RideType.WoodenCoaster],
+      ['junior', RideType.JuniorRollerCoaster],
+      ['suspended', RideType.NightTalon],
+      ['wood', RideType.QuarryRunner],
+      ['water', RideType.LogFlume],
+      ['water', RideType.RiverRapids],
+      ['transport', RideType.Monorail],
+      ['single-rail', RideType.SaddleSprint],
+      ['trough', RideType.AlpineSled],
+      ['steel', RideType.HorizonGiant],
+      ['steel', RideType.Cloudbreaker],
+      ['steel', RideType.CopperCoil],
+    ];
+    for (const [style, rideType] of pairs) {
+      const t0 = defaultTrackColors(style, 0, 0, rideType);
+      const t7 = defaultTrackColors(style, 7, 0, rideType);
+      const t42 = defaultTrackColors(style, 42, 0, rideType);
+      expect(t0).toEqual(t7);
+      expect(t0).toEqual(t42);
+
+      const v0 = defaultVehicleColor(0, 0, rideType);
+      const v7 = defaultVehicleColor(7, 0, rideType);
+      const v42 = defaultVehicleColor(42, 0, rideType);
+      expect(v0).toEqual(v7);
+      expect(v0).toEqual(v42);
+    }
+
+    // 2. Spot-check signature isometric Original palettes (matching tools/sprites/models/coaster/families.ts & cars.ts)
+    const steelTrack = defaultTrackColors('steel', 1, 0, RideType.SteelLoopingCoaster);
+    expect(steelTrack.rail[0]).toBeGreaterThan(0.85); // White tubular rails
+    expect(steelTrack.spine[2]).toBeGreaterThan(0.75); // Blue central box spine
+    expect(defaultVehicleColor(1, 0, RideType.SteelLoopingCoaster)[0]).toBeGreaterThan(0.75); // Red car
+    expect(defaultVehicleColor(1, 0, RideType.SteelLoopingCoaster)[2]).toBeLessThan(0.3);
+
+    const woodCar = defaultVehicleColor(0, 0, RideType.WoodenCoaster);
+    expect(woodCar[0]).toBeGreaterThan(0.8); // Orange PTC car
+    expect(woodCar[1]).toBeGreaterThan(0.4);
+    expect(woodCar[2]).toBeLessThan(0.25);
+
+    const invTrack = defaultTrackColors('suspended', 4, 0, RideType.NightTalon);
+    expect(invTrack.spine[2]).toBeGreaterThan(0.65); // Purple box spine
+    expect(invTrack.spine[0]).toBeGreaterThan(0.45);
+    const invCar = defaultVehicleColor(4, 0, RideType.NightTalon);
+    expect(invCar[2]).toBeGreaterThan(0.65); // Purple inverted car
+
+    const juniorTrack = defaultTrackColors('junior', 2, 0, RideType.JuniorRollerCoaster);
+    expect(juniorTrack.rail[0]).toBeGreaterThan(0.85); // Yellow rails
+    expect(juniorTrack.rail[1]).toBeGreaterThan(0.7);
+    expect(juniorTrack.spine[1]).toBeGreaterThan(0.45); // Green spine
+
+    const monoTrack = defaultTrackColors('transport', 5, 0, RideType.Monorail);
+    expect(monoTrack.spine[0]).toBeGreaterThan(0.85); // White concrete beamway
+    expect(defaultVehicleColor(5, 0, RideType.Monorail)[0]).toBeGreaterThan(0.85); // White monorail train
+
+    // 3. Custom swatches (1 = Crimson, 2 = Lagoon, 3 = Gold) override cleanly
+    const crimsonTrack = defaultTrackColors('steel', 0, 1, RideType.SteelLoopingCoaster);
+    expect(crimsonTrack.rail[0]).toBeGreaterThan(0.85);
+    expect(crimsonTrack.rail[1]).toBeLessThan(0.45);
+    const lagoonTrack = defaultTrackColors('wood', 0, 2, RideType.WoodenCoaster);
+    expect(lagoonTrack.spine[2]).toBeGreaterThan(0.7);
+    expect(lagoonTrack.spine[0]).toBeLessThan(0.3);
+    const goldCar = defaultVehicleColor(0, 3, RideType.SteelLoopingCoaster);
+    expect(goldCar[0]).toBeGreaterThan(0.9);
+    expect(goldCar[1]).toBeGreaterThan(0.7);
+    expect(goldCar[2]).toBeLessThan(0.35);
   });
 });

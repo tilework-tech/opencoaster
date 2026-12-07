@@ -143,7 +143,12 @@ import { anchorKey, rotatedPositionSum } from './depth-key';
 import { buildObjectPickTargets, pickTopmostObject } from '../input/object-picking';
 import type { ObjectPickTarget } from '../input/object-picking';
 import type { Rotation } from './projection';
-import { GroundShadows, PATH_DEPTH_BIAS, SHADOW_RGB, SHADOW_X, SHADOW_Y } from './ground-shadows';
+import {
+  GroundShadows,
+  PATH_DEPTH_BIAS,
+  SHADOW_RGB,
+  WATER_SURFACE_RECEIVER,
+} from './ground-shadows';
 import type { GroundShadowTile } from './ground-shadows';
 import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
 import type { Rgb } from './night-lighting';
@@ -234,6 +239,7 @@ const PASS_OPAQUE = 0;
 const PASS_TRANSLUCENT = 1;
 const PASS_GROUND_OVERLAY = 2;
 const PASS_GROUND_SHADOW = 3;
+const PASS_WATER_SHADOW = 4;
 /** Screen length, in world pixels, of a tile edge: the period base of sale-border dashes. */
 const TILE_EDGE_PIXELS = Math.hypot(TILE_W / 2, TILE_H / 2);
 /** Opacity of footpath placement previews drawn in the world. */
@@ -815,14 +821,20 @@ layout(location=5) in vec4 aHeights;
 layout(location=6) in float aMinU;
 layout(location=7) in float aOpacity;
 layout(location=9) in float aMinV;
+layout(location=10) in float aAxisX;
+layout(location=11) in float aAxisY;
+layout(location=12) in float aRibbonHalf;
+layout(location=13) in float aFeather;
 layout(location=14) in float aHole;
 layout(location=15) in float aWater;
 uniform vec2 uViewport;
 uniform vec2 uCamera;
 uniform float uZoom;
-out vec2 vEllipse;
+out vec2 vLocal;
 out vec2 vTileUv;
 out float vHeight;
+flat out vec2 vInvRadius;
+flat out vec2 vRibbon;
 flat out float vWater;
 flat out float vOpacity;
 flat out float vHole;
@@ -840,32 +852,50 @@ void main() {
                      (view.x + view.y) * ${glslFloat(TILE_H / 2)} - z * ${glslFloat(Z_PIXELS / Z_STEP)});
   screen = (screen - uCamera) * uZoom + uViewport * 0.5;
   vec2 delta = uv - aCentreAndMax.xy;
-  vEllipse = vec2(dot(delta, vec2(${SHADOW_X}, ${SHADOW_Y})),
-                  dot(delta, vec2(${-SHADOW_Y}, ${SHADOW_X}))) * aInverseRadius;
+  vLocal = vec2(dot(delta, vec2(aAxisX, aAxisY)),
+                dot(delta, vec2(-aAxisY, aAxisX)));
   vTileUv = uv;
   vHeight = z / ${glslFloat(Z_STEP)};
+  vInvRadius = aInverseRadius;
+  vRibbon = vec2(aRibbonHalf, aFeather);
   vWater = aWater;
   vOpacity = aOpacity;
   vHole = aHole;
-  float depth = clamp(0.5 - (vHeight + ${PATH_DEPTH_BIAS}) * ${glslFloat(DEPTH_PER_LEVEL)}, 0.0, 1.0);
+  float bias = aWater == ${glslFloat(WATER_SURFACE_RECEIVER)} ? 0.002 : ${glslFloat(PATH_DEPTH_BIAS)};
+  float depth = clamp(0.5 - (vHeight + bias) * ${glslFloat(DEPTH_PER_LEVEL)}, 0.0, 1.0);
   gl_Position = vec4(screen.x / uViewport.x * 2.0 - 1.0,
                      1.0 - screen.y / uViewport.y * 2.0, depth * 2.0 - 1.0, 1.0);
 }`;
 
 const shadowFragmentSource = `#version 300 es
 precision highp float;
-in vec2 vEllipse;
+in vec2 vLocal;
 in vec2 vTileUv;
 in float vHeight;
+flat in vec2 vInvRadius;
+flat in vec2 vRibbon;
 flat in float vWater;
 flat in float vOpacity;
 flat in float vHole;
 out vec4 outColor;
 ${holeSource}
 void main() {
-  float falloff = 1.0 - dot(vEllipse, vEllipse);
-  if (falloff <= 0.0 || vHeight < vWater || holeDiscard(vHole, vTileUv)) discard;
-  outColor = vec4(${SHADOW_RGB.map((channel) => channel / 255).join(', ')}, vOpacity * falloff * falloff);
+  if (vHeight < vWater || holeDiscard(vHole, vTileUv)) discard;
+  float weight;
+  if (vRibbon.x > 0.0 && vRibbon.y > 0.0) {
+    float sy = vLocal.y * vInvRadius.y;
+    float side = 1.0 - sy * sy;
+    float endW = clamp((vRibbon.x + vRibbon.y - abs(vLocal.x)) / (2.0 * vRibbon.y), 0.0, 1.0);
+    if (side <= 0.0 || endW <= 0.0) discard;
+    weight = side * side * endW;
+  } else {
+    float ax = max(0.0, abs(vLocal.x) - vRibbon.x) * vInvRadius.x;
+    float sy = vLocal.y * vInvRadius.y;
+    float falloff = 1.0 - (ax * ax + sy * sy);
+    if (falloff <= 0.0) discard;
+    weight = falloff * falloff;
+  }
+  outColor = vec4(${SHADOW_RGB.map((channel) => channel / 255).join(', ')}, vOpacity * weight);
 }`;
 
 const groundVertexSource = `#version 300 es
@@ -1000,6 +1030,8 @@ export class WebGL2Renderer implements Renderer {
   } | null = null;
   /** Index in `runs` of the first translucent run. */
   private translucentRun = 0;
+  /** Index in `runs` of the first water-surface/aquarium shadow run (after translucent water). */
+  private waterShadowRun = 0;
   private readonly runs: { start: number; count: number; pages: number[] }[] = [];
   private orderedData = new Float32Array(INITIAL_INSTANCE_CAPACITY * INSTANCE_FLOATS);
   private readonly projected = new Float64Array(2);
@@ -1712,8 +1744,8 @@ export class WebGL2Renderer implements Renderer {
       if (index === this.opaqueRun) gl.depthMask(true);
       if (index === this.translucentRun && !this.idMode) gl.depthMask(false);
       if (
-        index >= this.shadowRun &&
-        index < this.translucentRun &&
+        ((index >= this.shadowRun && index < this.translucentRun) ||
+          index >= this.waterShadowRun) &&
         this.shadowProgram &&
         this.shadowUniforms
       ) {
@@ -4659,10 +4691,14 @@ export class WebGL2Renderer implements Renderer {
     this.instanceData[offset + 14] = Math.max(0, tile.u - tile.reachU);
     this.instanceData[offset + 15] = tile.alpha;
     this.instanceData[offset + ANCHOR_SHIFT_FLOAT] = Math.max(0, tile.v - tile.reachV);
+    this.instanceData[offset + GHOST_FLOAT] = tile.axisX;
+    this.instanceData[offset + OBJECT_ID_FLOAT] = tile.axisY;
+    this.instanceData[offset + ANCHOR_Z_FLOAT] = tile.ribbonHalf;
+    this.instanceData[offset + HEIGHT_SCALE_FLOAT] = tile.feather;
     this.instanceData[offset + TINT_FLOAT] = tile.water;
     this.depths[index] = 0;
     this.pageIds[index] = -1;
-    this.translucent[index] = PASS_GROUND_SHADOW;
+    this.translucent[index] = tile.water < 0 ? PASS_WATER_SHADOW : PASS_GROUND_SHADOW;
   }
 
   /** Adds terrain geometry for the depth pass without resolving atlas and painter-order data. */
@@ -4746,18 +4782,27 @@ export class WebGL2Renderer implements Renderer {
     // keep their back-to-front order.
     const partition = this.partition;
     let next = 0;
-    for (const pass of [PASS_GROUND_OVERLAY, PASS_OPAQUE, PASS_GROUND_SHADOW, PASS_TRANSLUCENT])
+    for (const pass of [
+      PASS_GROUND_OVERLAY,
+      PASS_OPAQUE,
+      PASS_GROUND_SHADOW,
+      PASS_TRANSLUCENT,
+      PASS_WATER_SHADOW,
+    ])
       for (let i = 0; i < this.count; i++)
         if (this.translucent[this.order[i]] === pass) partition[next++] = this.order[i];
     let underlay = 0;
     let opaque = 0;
     let shadow = 0;
+    let translucent = 0;
     for (let i = 0; i < this.count; i++)
       if (this.translucent[i] === PASS_GROUND_OVERLAY) underlay++;
       else if (this.translucent[i] === PASS_OPAQUE) opaque++;
       else if (this.translucent[i] === PASS_GROUND_SHADOW) shadow++;
+      else if (this.translucent[i] === PASS_TRANSLUCENT) translucent++;
     opaque += underlay;
     shadow += opaque;
+    translucent += shadow;
     this.partition = this.order;
     this.order = partition;
     for (let i = 0; i < this.count; i++) {
@@ -4772,7 +4817,8 @@ export class WebGL2Renderer implements Renderer {
       { from: 0, to: underlay },
       { from: underlay, to: opaque },
       { from: opaque, to: shadow },
-      { from: shadow, to: this.count },
+      { from: shadow, to: translucent },
+      { from: translucent, to: this.count },
     ];
     this.runs.length = 0;
     const runStarts: number[] = [];
@@ -4786,6 +4832,7 @@ export class WebGL2Renderer implements Renderer {
     this.opaqueRun = runStarts[1];
     this.shadowRun = runStarts[2];
     this.translucentRun = runStarts[3];
+    this.waterShadowRun = runStarts[4];
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     if (this.depths.length > this.bufferCapacity) {
       gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);

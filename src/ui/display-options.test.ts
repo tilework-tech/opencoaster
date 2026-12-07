@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { displayOptionEnabled, displayOptionKey, setDisplayOption } from './display-options';
+import { TimeOfDayFreeze } from '../sim/core/cheats';
+import {
+  displayOptionEnabled,
+  displayOptionKey,
+  getLightingPreset,
+  nextLightingPreset,
+  resolveCameraLighting,
+  setDisplayOption,
+  setLightingPreset,
+} from './display-options';
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -50,5 +59,49 @@ describe('lighting display options', () => {
     setDisplayOption('day-night-cycle', false, storage);
     expect(displayOptionEnabled('day-night-cycle', storage)).toBe(false);
     expect(displayOptionEnabled('lamp-lighting', storage)).toBe(true);
+  });
+
+  it('resolves Day / Golden Hour / Night / Auto lighting presets cleanly without save changes', () => {
+    const storage = memoryStorage();
+    expect(getLightingPreset(storage)).toBe('auto');
+    expect(resolveCameraLighting(TimeOfDayFreeze.None, storage)).toEqual({
+      dayNight: true,
+      frozenHour: undefined,
+      preset: 'auto',
+    });
+
+    setLightingPreset('golden-hour', storage);
+    expect(getLightingPreset(storage)).toBe('golden-hour');
+    expect(resolveCameraLighting(TimeOfDayFreeze.None, storage)).toEqual({
+      dayNight: true,
+      frozenHour: 18.25,
+      preset: 'golden-hour',
+    });
+
+    setLightingPreset('night', storage);
+    expect(resolveCameraLighting(TimeOfDayFreeze.None, storage)).toEqual({
+      dayNight: true,
+      frozenHour: 23,
+      preset: 'night',
+    });
+
+    setLightingPreset('day', storage);
+    expect(resolveCameraLighting(TimeOfDayFreeze.None, storage)).toEqual({
+      dayNight: false,
+      frozenHour: 12,
+      preset: 'day',
+    });
+
+    // Creative/Cheats freeze overrides client preset when active
+    expect(resolveCameraLighting(TimeOfDayFreeze.Night, storage)).toEqual({
+      dayNight: true,
+      frozenHour: 23,
+      preset: 'night',
+    });
+
+    expect(nextLightingPreset('day')).toBe('golden-hour');
+    expect(nextLightingPreset('golden-hour')).toBe('night');
+    expect(nextLightingPreset('night')).toBe('auto');
+    expect(nextLightingPreset('auto')).toBe('day');
   });
 });

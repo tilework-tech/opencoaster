@@ -1,97 +1,179 @@
 import { beam, cylinder, material, polygon, quad } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { hash2 } from '../noise';
-import { ramp, worldRamp } from '../palette';
-import { botanicalFoliageMaterial } from './botanical-trees';
-import { ellipsoid, glow, paint } from './scenery-themes/landmark-mesh';
+import { ramp } from '../palette';
+import { botanicalBarkMaterial } from './botanical-trees';
+import { ellipsoid, glow } from './scenery-themes/landmark-mesh';
 import { flower } from './scenery-themes/park-mesh';
+
+type Rgb = readonly [number, number, number];
+
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
+
+function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  const k = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+const LIGHT_LEN = Math.hypot(-0.35, 0.55, 0.75);
+const LIGHT_X = -0.35 / LIGHT_LEN;
+const LIGHT_Y = 0.55 / LIGHT_LEN;
+const LIGHT_Z = 0.75 / LIGHT_LEN;
 
 function palmBarkMaterial(): Material {
   const colors = ramp('wood');
   return material(colors, {
     finish: 'wood',
     rgbShader: ([x, y, z]) => {
-      // Horizontal leaf-scar rings along the trunk with warm fibrous tropical bark grain.
-      const ringPhase = z * 7.8;
+      const ringPhase = z * 8.4;
       const ring = Math.floor(ringPhase);
       const frac = ringPhase - ring;
-      const grain = hash2(Math.floor((x + y) * 28), Math.floor(z * 26), 19) - 0.5;
+      const grain = hash2(Math.floor((x + y) * 32), Math.floor(z * 28), 19) - 0.5;
       const ringVar = (hash2(ring, 3, 7) - 0.5) * 18;
-      const scar = frac < 0.2 ? -28 : frac > 0.8 ? 14 : 0;
-      const r = Math.max(0, Math.min(255, Math.round(134 + scar + ringVar + grain * 22)));
-      const g = Math.max(
-        0,
-        Math.min(255, Math.round(98 + scar * 0.85 + ringVar * 0.8 + grain * 18)),
-      );
-      const b = Math.max(
-        0,
-        Math.min(255, Math.round(68 + scar * 0.7 + ringVar * 0.65 + grain * 14)),
-      );
-      return [r, g, b];
+      const scar = frac < 0.22 ? -30 : frac > 0.8 ? 14 : 0;
+      return [
+        clampByte(132 + scar + ringVar + grain * 22),
+        clampByte(96 + scar * 0.85 + ringVar * 0.8 + grain * 18),
+        clampByte(66 + scar * 0.7 + ringVar * 0.65 + grain * 14),
+      ];
     },
   });
 }
 
-function cactusSkinMaterial(): Material {
-  const colors = ramp('green');
-  const shades = worldRamp(colors);
-  return material(colors, {
-    shader: ([x, y, z], level) => {
-      // Vertical pleat ribs and subtle desert-wax stippling.
-      const angle = Math.atan2(y, x);
-      const pleat = Math.cos(angle * 10);
-      const stipple = hash2(Math.floor(x * 36), Math.floor(z * 32), 41);
-      const ribShade = pleat > 0.35 ? 1.6 : pleat < -0.35 ? -2.1 : 0;
-      const idx = Math.round(level * 2 - 1 + ribShade + (stipple - 0.5) * 1.4);
-      return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
+/**
+ * Crisp 24-bit pinnate palm frond shader:
+ * - Renders individual feathery V-angled palm leaflets along each frond with subtle sunlit sheen,
+ *   deep dark underside contrast, and alpha-cutout serrated pinnae gaps along the frond margin!
+ */
+function palmFrondMaterial(
+  fallbackRamp: string,
+  shadowRgb: Rgb,
+  midRgb: Rgb,
+  sunRgb: Rgb,
+  origin: Vec3,
+  heading: number,
+  seed: number,
+  shadeShift = 0,
+): Material {
+  const alongX = Math.cos(heading);
+  const alongY = Math.sin(heading);
+  const acrossX = -alongY;
+  const acrossY = alongX;
+  return material(ramp(fallbackRamp), {
+    selfLitRgb: true,
+    rgbShader: ([x, y, z], normal) => {
+      const dx = x - origin[0];
+      const dy = y - origin[1];
+      const along = dx * alongX + dy * alongY;
+      const across = Math.abs(dx * acrossX + dy * acrossY);
+      // Crisp feathered pinnate leaflets radiating diagonally forward from the central rachis!
+      const pinnaPhase = along * 28.0 - across * 16.0;
+      const pinnaWave = Math.sin(pinnaPhase * Math.PI);
+      // Carve organic narrow leaflet gaps near the outer edge of each frond
+      if (across > 0.055 && pinnaWave < -0.46) return null;
+
+      const ndotl = normal[0] * LIGHT_X + normal[1] * LIGHT_Y + normal[2] * LIGHT_Z;
+      const grain = (hash2(Math.floor(x * 56 + z * 24), Math.floor(y * 56), seed) - 0.5) * 0.24;
+      const vein = pinnaWave * 0.22;
+      const ribBright = across < 0.025 ? 0.14 : 0;
+      const t = Math.max(
+        0,
+        Math.min(1, 0.36 + ndotl * 0.42 + vein + ribBright + grain + shadeShift),
+      );
+      const rgb =
+        t < 0.48 ? mixRgb(shadowRgb, midRgb, t / 0.48) : mixRgb(midRgb, sunRgb, (t - 0.48) / 0.52);
+      return [clampByte(rgb[0]), clampByte(rgb[1]), clampByte(rgb[2])];
+    },
+  });
+}
+
+/** 24-bit waxy desert-sage saguaro cactus skin with deep vertical fluted pleat shadows & areole spine flecks. */
+function cactusSkinMaterial(seed: number, isCrest = false): Material {
+  return material(ramp('green'), {
+    rgbShader: ([x, y, z], normal) => {
+      const ang = Math.atan2(y, x);
+      const pleat = Math.cos(ang * 10);
+      const stipple = (hash2(Math.floor(x * 48), Math.floor(y * 48 + z * 38), seed) - 0.5) * 0.22;
+      const areole =
+        pleat > 0.72 &&
+        Math.abs(((z * 9.5) % 1) - 0.5) < 0.12 &&
+        hash2(Math.floor(ang * 10), Math.floor(z * 10), seed + 7) > 0.35;
+      if (areole) {
+        return [214, 206, 182];
+      }
+      const deep: Rgb = [22, 46, 25];
+      const sage: Rgb = [56, 94, 52];
+      const waxHi: Rgb = [108, 150, 82];
+      const t = Math.max(
+        0,
+        Math.min(1, 0.38 + pleat * 0.34 + (isCrest ? 0.14 : 0) + normal[2] * 0.12 + stipple),
+      );
+      const rgb = t < 0.5 ? mixRgb(deep, sage, t * 2) : mixRgb(sage, waxHi, (t - 0.5) * 2);
+      return [clampByte(rgb[0]), clampByte(rgb[1]), clampByte(rgb[2])];
+    },
+  });
+}
+
+function desertRockMaterial(seed: number, dark: Rgb, light: Rgb): Material {
+  return material(ramp('paving'), {
+    finish: 'masonry',
+    rgbShader: ([x, y, z]) => {
+      const strata = Math.sin(z * 32 + Math.sin(x * 8 + y * 8) * 1.1) * 0.5 + 0.5;
+      const grain = (hash2(Math.floor(x * 48 + z * 24), Math.floor(y * 48), seed) - 0.5) * 0.26;
+      const rgb = mixRgb(dark, light, Math.max(0, Math.min(1, 0.25 + strata * 0.55 + grain)));
+      return [clampByte(rgb[0]), clampByte(rgb[1]), clampByte(rgb[2])];
     },
   });
 }
 
 const PALM_BARK = palmBarkMaterial();
-const PALM_ROOT = material(ramp('wood'), { finish: 'wood', levelBias: -1 });
-const PALM_COLLAR = material(ramp('timber'), { finish: 'wood', levelBias: -1 });
-const SAND_MOUND = material(ramp('paving'), { finish: 'masonry', levelBias: -1 });
-const STONE_ACCENT = material(ramp('stone'), { finish: 'masonry', levelBias: -1 });
-
-const FROND_DEEP = botanicalFoliageMaterial('green', [20, 48, 22], [38, 76, 30], [60, 102, 40], {
-  seed: 701,
-  zMin: 1.6,
-  zMax: 2.9,
-  freq: 9.0,
-  levelBias: -0.25,
+const PALM_ROOT = botanicalBarkMaterial('wood', [56, 38, 26], [92, 66, 42], [118, 86, 56], {
+  seed: 711,
 });
-const FROND_MID = botanicalFoliageMaterial('green', [30, 62, 26], [54, 96, 36], [84, 126, 48], {
-  seed: 702,
-  zMin: 1.7,
-  zMax: 3.0,
-  freq: 9.0,
+const PALM_COLLAR = botanicalBarkMaterial('timber', [74, 52, 34], [112, 82, 52], [142, 106, 68], {
+  seed: 712,
 });
-const FROND_BRIGHT = botanicalFoliageMaterial(
-  'grass',
-  [44, 80, 32],
-  [74, 118, 44],
-  [112, 148, 58],
-  { seed: 703, zMin: 1.9, zMax: 3.1, freq: 9.0 },
-);
-const FROND_SUNLIT = botanicalFoliageMaterial(
-  'grass',
-  [58, 96, 36],
-  [92, 134, 52],
-  [132, 166, 68],
-  { seed: 704, zMin: 2.1, zMax: 3.2, freq: 9.0, levelBias: 0.15 },
-);
-const FROND_RACHIS = paint('timber', -1);
+const SAND_MOUND = desertRockMaterial(713, [142, 118, 84], [192, 166, 122]);
+const DESERT_STONE = desertRockMaterial(714, [118, 84, 62], [168, 124, 92]);
+const FROND_RACHIS = botanicalBarkMaterial('timber', [64, 56, 32], [104, 92, 48], [134, 120, 62], {
+  seed: 715,
+});
+const COCONUT_RIPE = botanicalBarkMaterial('wood', [48, 30, 20], [84, 54, 34], [112, 74, 46], {
+  seed: 716,
+});
+const COCONUT_YOUNG = material(ramp('green'), {
+  rgbShader: ([x, y, z]) => {
+    const n = (hash2(Math.floor(x * 48), Math.floor(y * 48 + z * 40), 717) - 0.5) * 18;
+    return [clampByte(54 + n), clampByte(88 + n), clampByte(42 + n * 0.8)];
+  },
+});
 
-const COCONUT_RIPE = material(ramp('wood'), { finish: 'wood', levelBias: -1 });
-const COCONUT_YOUNG = paint('green', -1);
-
-const CACTUS_SKIN = cactusSkinMaterial();
-const CACTUS_DEEP = paint('green', -2);
-const CACTUS_RIB_HIGHLIGHT = paint('grass', 1);
-const CACTUS_SPINE = paint('animal-ivory', 1);
-const BLOOM_PETAL = paint('pink', 1);
-const BLOOM_CREAM = paint('animal-ivory', 1);
+const CACTUS_SKIN = cactusSkinMaterial(721, false);
+const CACTUS_CREST = cactusSkinMaterial(722, true);
+const BLOOM_PETAL = material(ramp('pink'), {
+  selfLitRgb: true,
+  rgbShader: ([x, y, z], normal) => {
+    const sun = Math.max(0, normal[0] * LIGHT_X + normal[1] * LIGHT_Y + normal[2] * LIGHT_Z);
+    const n = (hash2(Math.floor(x * 58), Math.floor(y * 58 + z * 34), 723) - 0.5) * 18;
+    const k = 0.78 + sun * 0.32;
+    return [
+      clampByte((224 + n) * k),
+      clampByte((126 + n * 0.8) * k),
+      clampByte((148 + n * 0.8) * k),
+    ];
+  },
+});
+const BLOOM_CREAM = material(ramp('animal-ivory'), {
+  selfLitRgb: true,
+  rgbShader: ([x, y, z], normal) => {
+    const sun = Math.max(0, normal[0] * LIGHT_X + normal[1] * LIGHT_Y + normal[2] * LIGHT_Z);
+    const n = (hash2(Math.floor(x * 58), Math.floor(y * 58 + z * 34), 724) - 0.5) * 16;
+    const k = 0.8 + sun * 0.3;
+    return [clampByte((242 + n) * k), clampByte((234 + n) * k), clampByte((212 + n) * k)];
+  },
+});
 const BLOOM_CORE = glow('yellow');
 
 interface Station {
@@ -123,8 +205,7 @@ function tube(stations: readonly Station[], segments: number, mat: Material): Me
 }
 
 /**
- * Rich sculpted palm frond: a 3D curved central rachis with V-folded leaflet pinnae along both
- * sides so the crown catches directional light and has an organic feathery silhouette.
+ * Organic arching palm frond with crisp pinnate leaflet feathering and V-folded sunlight capture!
  */
 function palmFrond(
   origin: Vec3,
@@ -133,10 +214,33 @@ function palmFrond(
   archRise: number,
   droop: number,
   maxWidth: number,
-  upperMat: Material,
-  lowerMat: Material,
+  shadowRgb: Rgb,
+  midRgb: Rgb,
+  sunRgb: Rgb,
+  seed: number,
+  shadeShift = 0,
 ): Mesh {
-  const steps = 8;
+  const upperMat = palmFrondMaterial(
+    'green',
+    shadowRgb,
+    midRgb,
+    sunRgb,
+    origin,
+    heading,
+    seed,
+    shadeShift + 0.08,
+  );
+  const lowerMat = palmFrondMaterial(
+    'green',
+    shadowRgb,
+    midRgb,
+    sunRgb,
+    origin,
+    heading,
+    seed + 13,
+    shadeShift - 0.12,
+  );
+  const steps = 9;
   const alongX = Math.cos(heading);
   const alongY = Math.sin(heading);
   const acrossX = -alongY;
@@ -145,12 +249,11 @@ function palmFrond(
   const spine = (s: number): Vec3 => [
     origin[0] + alongX * length * s,
     origin[1] + alongY * length * s,
-    origin[2] + archRise * Math.sin(Math.PI * s * 0.85) - droop * s * s,
+    origin[2] + archRise * Math.sin(Math.PI * s * 0.84) - droop * s * s,
   ];
   const halfWidth = (s: number): number => {
-    const envelope = Math.sin(Math.PI * Math.min(1, s * 1.02)) ** 0.58;
-    // Slight pinnate serration along the frond margin.
-    const notch = 0.86 + 0.14 * Math.sin(s * Math.PI * 10);
+    const envelope = Math.sin(Math.PI * Math.min(1, s * 1.02)) ** 0.56;
+    const notch = 0.82 + 0.18 * Math.sin(s * Math.PI * 14);
     return maxWidth * envelope * notch;
   };
 
@@ -162,11 +265,10 @@ function palmFrond(
     const p1 = spine(s1);
     const w0 = halfWidth(s0);
     const w1 = halfWidth(s1);
-    // V-fold drop gives each side of the frond a distinct surface normal for shading depth.
-    const fold0 = w0 * 0.42;
-    const fold1 = w1 * 0.42;
-    const ridge0: Vec3 = [p0[0], p0[1], p0[2] + 0.018 * (1 - s0 * 0.6)];
-    const ridge1: Vec3 = [p1[0], p1[1], p1[2] + 0.018 * (1 - s1 * 0.6)];
+    const fold0 = w0 * 0.48;
+    const fold1 = w1 * 0.48;
+    const ridge0: Vec3 = [p0[0], p0[1], p0[2] + 0.02 * (1 - s0 * 0.65)];
+    const ridge1: Vec3 = [p1[0], p1[1], p1[2] + 0.02 * (1 - s1 * 0.65)];
     const left0: Vec3 = [p0[0] + acrossX * w0, p0[1] + acrossY * w0, p0[2] - fold0];
     const left1: Vec3 = [p1[0] + acrossX * w1, p1[1] + acrossY * w1, p1[2] - fold1];
     const right0: Vec3 = [p0[0] - acrossX * w0, p0[1] - acrossY * w0, p0[2] - fold0];
@@ -177,19 +279,18 @@ function palmFrond(
       ...quad([ridge0, right0, right1, ridge1], lowerMat),
     );
     if (k < 4) {
-      out.push(...beam(p0, p1, 0.022 * (1 - s0 * 0.5), FROND_RACHIS));
+      out.push(...beam(p0, p1, 0.02 * (1 - s0 * 0.55), FROND_RACHIS));
     }
   }
-  // Pointed leaflet tip
   const pen = spine((steps - 0.35) / steps);
-  const tip = spine(1.06);
-  const tipW = maxWidth * 0.22;
+  const tip = spine(1.07);
+  const tipW = maxWidth * 0.2;
   out.push(
     ...polygon(
       [
-        [pen[0] + acrossX * tipW, pen[1] + acrossY * tipW, pen[2] - 0.02],
+        [pen[0] + acrossX * tipW, pen[1] + acrossY * tipW, pen[2] - 0.024],
         tip,
-        [pen[0] - acrossX * tipW, pen[1] - acrossY * tipW, pen[2] - 0.02],
+        [pen[0] - acrossX * tipW, pen[1] - acrossY * tipW, pen[2] - 0.024],
       ],
       upperMat,
     ),
@@ -197,14 +298,14 @@ function palmFrond(
   return out;
 }
 
-/** Palm in physical tile units: root-flared ringed trunk, fibrous crownshaft, coconuts, and lush multi-tier fronds. */
+/** Palm in physical tile units: root-flared ringed trunk, fibrous crownshaft, coconuts, and crisp feathered pinnate fronds. */
 export function palmTreeMesh(): Mesh {
   const height = 2.62;
   const bendX = 0.24;
   const bendY = -0.08;
   const out: Mesh = [];
 
-  // Root-flared base & radiating anchor root spurs gripping a sandy mound.
+  // Root-flared base & radiating anchor root spurs gripping a warm sandy mound.
   out.push(
     ...cylinder(0, 0, 0, 0.055, 0.24, 0.17, 10, SAND_MOUND, { capBottom: true }),
     ...cylinder(0, 0, 0.04, 0.19, 0.16, 0.105, 10, PALM_ROOT),
@@ -215,13 +316,13 @@ export function palmTreeMesh(): Mesh {
       ...beam(
         [Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0.17],
         [Math.cos(a) * 0.21, Math.sin(a) * 0.21, 0.02],
-        0.045,
+        0.042,
         PALM_ROOT,
       ),
     );
   }
 
-  // Gracefully curved trunk with subtle ringed leaf-scar undulations.
+  // Gracefully curved ringed tropical coconut-palm trunk
   const stationCount = 15;
   const stations: Station[] = Array.from({ length: stationCount }, (_, k) => {
     const t = k / (stationCount - 1);
@@ -237,7 +338,7 @@ export function palmTreeMesh(): Mesh {
 
   const crown: Vec3 = [bendX, bendY, height - 0.04];
 
-  // Fibrous crownshaft & dry leaf-stub skirt beneath the canopy.
+  // Fibrous crownshaft & dry leaf-stub skirt beneath the canopy
   out.push(
     ...cylinder(
       crown[0],
@@ -256,13 +357,13 @@ export function palmTreeMesh(): Mesh {
       ...beam(
         [crown[0] + Math.cos(a) * 0.07, crown[1] + Math.sin(a) * 0.07, crown[2] - 0.05],
         [crown[0] + Math.cos(a) * 0.15, crown[1] + Math.sin(a) * 0.15, crown[2] - 0.24],
-        0.036,
+        0.034,
         PALM_COLLAR,
       ),
     );
   }
 
-  // Cluster of rounded ovoid coconuts nestled under the fronds.
+  // Cluster of ripe & young coconuts nestled beneath the crownshaft
   const coconuts: readonly [number, number, number, Material][] = [
     [-0.085, -0.055, -0.15, COCONUT_RIPE],
     [0.085, -0.04, -0.17, COCONUT_RIPE],
@@ -276,53 +377,67 @@ export function palmTreeMesh(): Mesh {
     );
   }
 
-  // Tier 1: Lower mature sweeping fronds (dark shaded underside depth).
+  // Harmonized PR #340 warm olive-palm foliage triad (deep interior shadows -> warm sunlit crown tips!)
+  const palmShadow: Rgb = [18, 34, 18];
+  const palmMid: Rgb = [52, 84, 42];
+  const palmSun: Rgb = [108, 150, 76];
+
+  // Tier 1: Lower mature sweeping fronds (deep lush shadow skirt)
   for (let k = 0; k < 6; k++) {
     const h = (k / 6) * Math.PI * 2 + 0.15;
     out.push(
       ...palmFrond(
         [crown[0], crown[1], crown[2] - 0.06],
         h,
-        1.14 + (k % 2) * 0.08,
-        0.12,
-        0.72 + (k % 3) * 0.08,
-        0.165,
-        FROND_MID,
-        FROND_DEEP,
+        1.16 + (k % 2) * 0.08,
+        0.13,
+        0.74 + (k % 3) * 0.08,
+        0.185,
+        palmShadow,
+        palmMid,
+        palmSun,
+        740 + k,
+        -0.14,
       ),
     );
   }
 
-  // Tier 2: Mid full-canopy arching fronds (vibrant sunlit foliage).
+  // Tier 2: Mid full-canopy arching fronds
   for (let k = 0; k < 6; k++) {
     const h = ((k + 0.5) / 6) * Math.PI * 2 + 0.22;
     out.push(
       ...palmFrond(
         [crown[0], crown[1], crown[2] + 0.02],
         h,
-        1.02 + (k % 2) * 0.09,
-        0.27,
-        0.48 + (k % 2) * 0.08,
-        0.155,
-        FROND_BRIGHT,
-        FROND_MID,
+        1.04 + (k % 2) * 0.09,
+        0.28,
+        0.5 + (k % 2) * 0.08,
+        0.17,
+        palmShadow,
+        palmMid,
+        palmSun,
+        760 + k,
+        0.0,
       ),
     );
   }
 
-  // Tier 3: Upper young ascending fronds + sunlit central spear shoot.
-  for (let k = 0; k < 4; k++) {
-    const h = (k / 4) * Math.PI * 2 + 0.65;
+  // Tier 3: Upper young ascending fronds + sunlit central spear shoot
+  for (let k = 0; k < 5; k++) {
+    const h = (k / 5) * Math.PI * 2 + 0.55;
     out.push(
       ...palmFrond(
         [crown[0], crown[1], crown[2] + 0.07],
         h,
-        0.64 + (k % 2) * 0.08,
-        0.34,
+        0.66 + (k % 2) * 0.08,
+        0.35,
         0.18,
+        0.135,
+        palmShadow,
+        palmMid,
+        palmSun,
+        780 + k,
         0.12,
-        FROND_SUNLIT,
-        FROND_BRIGHT,
       ),
     );
   }
@@ -330,15 +445,15 @@ export function palmTreeMesh(): Mesh {
     ...beam(
       [crown[0], crown[1], crown[2] + 0.04],
       [crown[0] + 0.04, crown[1] - 0.02, crown[2] + 0.36],
-      0.032,
-      FROND_SUNLIT,
+      0.028,
+      COCONUT_YOUNG,
     ),
   );
 
   return out;
 }
 
-/** Fluted star-section column with rounded dome cap for authentic saguaro ribs. */
+/** Smoothly fluted multi-ribbed saguaro column with rounded dome cap. */
 function flutedColumn(
   cx: number,
   cy: number,
@@ -362,15 +477,13 @@ function flutedColumn(
   for (let k = 0; k <= levels; k++) {
     const t = k / levels;
     const z = z0 + (z1 - z0) * t;
-    // Slight saguaro swell in the middle and subtle taper toward top.
     const r =
       t < 0.25
         ? baseRadius + (midRadius - baseRadius) * (t / 0.25)
         : midRadius + (topRadius - midRadius) * ((t - 0.25) / 0.75);
-    rings.push(ringAt(z, r, 0.14));
+    rings.push(ringAt(z, r, 0.13));
   }
-  // Rounded dome crown
-  const dome1 = ringAt(z1 + topRadius * 0.45, topRadius * 0.72, 0.09);
+  const dome1 = ringAt(z1 + topRadius * 0.45, topRadius * 0.72, 0.08);
   const dome2 = ringAt(z1 + topRadius * 0.78, topRadius * 0.34, 0.04);
   const apex: Vec3 = [cx, cy, z1 + topRadius * 0.92];
   rings.push(dome1, dome2);
@@ -381,18 +494,18 @@ function flutedColumn(
     const high = rings[k + 1]!;
     for (let i = 0; i < pts; i++) {
       const j = (i + 1) % pts;
-      const mat = i % 2 === 0 ? CACTUS_SKIN : CACTUS_DEEP;
+      const mat = i % 2 === 0 ? CACTUS_CREST : CACTUS_SKIN;
       out.push(...quad([low[i]!, low[j]!, high[j]!, high[i]!], mat));
     }
   }
   for (let i = 0; i < pts; i++) {
     const j = (i + 1) % pts;
-    out.push(...polygon([dome2[i]!, dome2[j]!, apex], CACTUS_RIB_HIGHLIGHT));
+    out.push(...polygon([dome2[i]!, dome2[j]!, apex], CACTUS_CREST));
   }
   return out;
 }
 
-/** Curved saguaro arm sweeping smoothly out from the trunk and rising into a fluted upright limb. */
+/** Smooth swept fluted curved saguaro arm (ZERO boxy rectangular elbow beams!). */
 function cactusArm(
   heading: number,
   attachZ: number,
@@ -402,95 +515,132 @@ function cactusArm(
 ): Mesh {
   const dx = Math.cos(heading);
   const dy = Math.sin(heading);
-  const out: Mesh = [];
+  const perpX = -dy;
+  const perpY = dx;
+  const ribs = 6;
+  const pts = ribs * 2;
 
-  // Smooth 5-step curved elbow sweeping out and upward.
-  const elbowSteps = 5;
-  const elbowPts: Vec3[] = Array.from({ length: elbowSteps + 1 }, (_, i) => {
+  // Build continuous swept centerline from trunk interior -> curved elbow -> upright arm top
+  const elbowSteps = 6;
+  const riseSteps = 5;
+  const centers: { p: Vec3; tangent: Vec3; r: number; pleat: number }[] = [];
+
+  for (let i = 0; i <= elbowSteps; i++) {
     const t = i / elbowSteps;
     const ang = (t * Math.PI) / 2;
-    return [
-      dx * (0.09 + (reach - 0.09) * Math.sin(ang)),
-      dy * (0.09 + (reach - 0.09) * Math.sin(ang)),
+    const p: Vec3 = [
+      dx * (0.08 + (reach - 0.08) * Math.sin(ang)),
+      dy * (0.08 + (reach - 0.08) * Math.sin(ang)),
       attachZ + (1 - Math.cos(ang)) * (reach * 0.78),
     ];
-  });
-  for (let i = 0; i < elbowSteps; i++) {
-    const p0 = elbowPts[i]!;
-    const p1 = elbowPts[i + 1]!;
-    const w = radius * (1.72 + 0.14 * Math.sin((i / elbowSteps) * Math.PI));
-    out.push(...beam(p0, p1, w, CACTUS_SKIN));
+    const tx = dx * Math.cos(ang);
+    const ty = dy * Math.cos(ang);
+    const tz = Math.sin(ang);
+    const tLen = Math.hypot(tx, ty, tz) || 1;
+    const r = radius * (0.86 + 0.16 * Math.sin(t * Math.PI * 0.8));
+    centers.push({ p, tangent: [tx / tLen, ty / tLen, tz / tLen], r, pleat: 0.12 });
   }
-
-  // Upright fluted arm segment rising from the elbow end.
-  const base = elbowPts[elbowSteps]!;
-  out.push(
-    ...flutedColumn(
-      base[0],
-      base[1],
-      base[2] - 0.04,
-      base[2] + rise,
-      radius * 0.94,
-      radius * 1.05,
-      radius * 0.92,
-      6,
-    ),
+  const elbowEnd = centers[centers.length - 1]!.p;
+  for (let k = 1; k <= riseSteps; k++) {
+    const t = k / riseSteps;
+    const p: Vec3 = [elbowEnd[0], elbowEnd[1], elbowEnd[2] + rise * t];
+    const r = radius * (1.02 - 0.12 * t);
+    centers.push({ p, tangent: [0, 0, 1], r, pleat: 0.125 });
+  }
+  // Smooth rounded arm dome cap
+  const armTopZ = elbowEnd[2] + rise;
+  const topR = radius * 0.9;
+  centers.push(
+    {
+      p: [elbowEnd[0], elbowEnd[1], armTopZ + topR * 0.45],
+      tangent: [0, 0, 1],
+      r: topR * 0.72,
+      pleat: 0.07,
+    },
+    {
+      p: [elbowEnd[0], elbowEnd[1], armTopZ + topR * 0.78],
+      tangent: [0, 0, 1],
+      r: topR * 0.34,
+      pleat: 0.03,
+    },
   );
+
+  // Build orthonormal fluted cross-section rings along the smooth swept curve
+  const rings: Vec3[][] = centers.map(({ p, tangent, r, pleat }) => {
+    // u = perp in XY plane, v = tangent × u (lies cleanly in radial-vertical plane)
+    const ux = perpX;
+    const uy = perpY;
+    const uz = 0;
+    const vx = tangent[1] * uz - tangent[2] * uy;
+    const vy = tangent[2] * ux - tangent[0] * uz;
+    const vz = tangent[0] * uy - tangent[1] * ux;
+    return Array.from({ length: pts }, (_, i) => {
+      const a = (i / pts) * Math.PI * 2;
+      const rad = r * (i % 2 === 0 ? 1 + pleat : 1 - pleat);
+      const ca = Math.cos(a) * rad;
+      const sa = Math.sin(a) * rad;
+      return [p[0] + ux * ca + vx * sa, p[1] + uy * ca + vy * sa, p[2] + uz * ca + vz * sa];
+    });
+  });
+
+  const out: Mesh = [];
+  for (let k = 0; k + 1 < rings.length; k++) {
+    const lo = rings[k]!;
+    const hi = rings[k + 1]!;
+    for (let i = 0; i < pts; i++) {
+      const j = (i + 1) % pts;
+      out.push(...quad([lo[i]!, lo[j]!, hi[j]!, hi[i]!], i % 2 === 0 ? CACTUS_CREST : CACTUS_SKIN));
+    }
+  }
+  const capRing = rings[rings.length - 1]!;
+  const apex: Vec3 = [elbowEnd[0], elbowEnd[1], armTopZ + topR * 0.92];
+  for (let i = 0; i < pts; i++) {
+    out.push(...polygon([capRing[i]!, capRing[(i + 1) % pts]!, apex], CACTUS_CREST));
+  }
   return out;
 }
 
-/** Saguaro-style cactus in physical tile units: rocky desert base, deeply fluted trunk, three curved arms, and desert blooms. */
+/** Saguaro-style desert cactus in physical tile units: stratified sandstone base, deeply fluted trunk, smooth swept arms & desert blooms. */
 export function cactusTreeMesh(): Mesh {
   const height = 2.22;
   const out: Mesh = [];
 
-  // Rocky desert earth base with clustered red-sandstone pebbles.
+  // Stratified desert sandstone & warm sand base mound
   out.push(
     ...cylinder(0, 0, 0, 0.055, 0.28, 0.21, 10, SAND_MOUND, { capBottom: true }),
-    ...ellipsoid([-0.19, 0.11, 0.05], [0.1, 0.075, 0.06], STONE_ACCENT, 7),
-    ...ellipsoid([0.18, -0.14, 0.045], [0.085, 0.07, 0.05], STONE_ACCENT, 7),
-    ...ellipsoid([0.07, 0.2, 0.035], [0.07, 0.06, 0.04], SAND_MOUND, 7),
+    ...ellipsoid([-0.19, 0.11, 0.05], [0.11, 0.08, 0.065], DESERT_STONE, 8),
+    ...ellipsoid([0.18, -0.14, 0.045], [0.09, 0.075, 0.055], DESERT_STONE, 8),
+    ...ellipsoid([0.07, 0.2, 0.035], [0.075, 0.065, 0.042], SAND_MOUND, 7),
   );
 
-  // Main deeply fluted columnar saguaro trunk.
+  // Main deeply fluted waxy desert-sage saguaro trunk
   out.push(...flutedColumn(0, 0, 0.03, height, 0.175, 0.19, 0.15, 8));
 
-  // Subtle vertical cream spine-areole beads along the outer ribs.
-  for (let i = 0; i < 8; i += 2) {
-    const a = (i / 8) * Math.PI * 2;
-    for (let k = 0; k < 5; k++) {
-      const z = 0.42 + k * 0.38;
-      out.push(
-        ...ellipsoid(
-          [Math.cos(a) * 0.195, Math.sin(a) * 0.195, z],
-          [0.018, 0.018, 0.022],
-          CACTUS_SPINE,
-          5,
-        ),
-      );
-    }
-  }
-
-  // Three asymmetric curved arms at varied heights & headings for 4 iconic silhouettes.
+  // Three smoothly curved swept fluted arms at asymmetric heights & headings
   out.push(
     ...cactusArm(0.15, 0.72, 0.45, 0.78, 0.105),
     ...cactusArm(Math.PI * 0.58, 1.08, 0.41, 0.74, 0.098),
     ...cactusArm(-Math.PI * 0.72, 0.92, 0.36, 0.52, 0.088),
   );
 
-  // Vibrant desert crown blossoms atop the main stem and tallest arm.
+  // Desert crown blossoms atop the main stem and arms
   const crownZ = height + 0.14;
   out.push(
-    ...flower(0, 0, crownZ + 0.03, 0.09, BLOOM_CREAM, BLOOM_CORE),
-    ...flower(0.06, -0.04, crownZ, 0.068, BLOOM_PETAL, BLOOM_CORE),
-    ...flower(-0.055, 0.05, crownZ - 0.01, 0.062, BLOOM_PETAL, BLOOM_CORE),
+    ...flower(0, 0, crownZ + 0.03, 0.115, BLOOM_CREAM, BLOOM_CORE),
+    ...flower(0.065, -0.045, crownZ, 0.088, BLOOM_PETAL, BLOOM_CORE),
+    ...flower(-0.06, 0.055, crownZ - 0.01, 0.082, BLOOM_PETAL, BLOOM_CORE),
   );
-  // Secondary bloom crowning the higher arm
   const arm2Heading = Math.PI * 0.58;
   const arm2X = Math.cos(arm2Heading) * 0.41;
   const arm2Y = Math.sin(arm2Heading) * 0.41;
   const arm2TopZ = 1.08 + 0.41 * 0.78 + 0.74 + 0.09;
-  out.push(...flower(arm2X, arm2Y, arm2TopZ, 0.068, BLOOM_PETAL, BLOOM_CORE));
+  out.push(...flower(arm2X, arm2Y, arm2TopZ, 0.088, BLOOM_PETAL, BLOOM_CORE));
+
+  const arm1Heading = 0.15;
+  const arm1X = Math.cos(arm1Heading) * 0.45;
+  const arm1Y = Math.sin(arm1Heading) * 0.45;
+  const arm1TopZ = 0.72 + 0.45 * 0.78 + 0.78 + 0.095;
+  out.push(...flower(arm1X, arm1Y, arm1TopZ, 0.084, BLOOM_CREAM, BLOOM_CORE));
 
   return out;
 }

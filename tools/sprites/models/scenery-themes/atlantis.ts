@@ -3,6 +3,7 @@ import {
   box,
   cylinder,
   loft,
+  material,
   polygon,
   quad,
   rotateX,
@@ -11,40 +12,316 @@ import {
   translateMesh,
 } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
-import { edge, ellipsoid, glow, line, paint, square, turn } from './landmark-mesh';
+import { hash2 } from '../../noise';
+import { ramp } from '../../palette';
+import { botanicalFoliageMaterial } from '../botanical-trees';
+import { edge, ellipsoid, line, square, turn } from './landmark-mesh';
 import { arch, leaf, steppingBase } from './park-mesh';
 
-// Atlantis material palette — harmonizes sunken ivory-and-seafoam fluted marble,
-// glowing turquoise orichalcum crystals, aged verdigris bronze, gilded tridents,
-// iridescent pearls, and deep-sea coral/kelp (blending seamlessly with Ocean / tideglass-reef).
-const marble = { ...paint('animal-ivory', 1), finish: 'masonry' } as const;
-const seaMarble = { ...paint('white'), finish: 'masonry' } as const;
-const foamStone = { ...paint('foam'), finish: 'masonry' } as const;
-const deepStone = { ...paint('stone', -1), finish: 'masonry' } as const;
-const slate = { ...paint('animal-slate', -1), finish: 'masonry' } as const;
+type Rgb = readonly [number, number, number];
 
-const orichalcum = glow('signal');
-const crystal = { ...paint('signal', 1), finish: 'glass' } as const;
-const deepAqua = { ...paint('signal', -1), finish: 'glass' } as const;
-const water = { ...paint('blue', 1), finish: 'glass' } as const;
-const seafoam = paint('foam', 1);
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
 
-const verdigris = { ...paint('signal', -1), finish: 'metal' } as const;
-const verdigrisDark = { ...paint('green', -1), finish: 'metal' } as const;
-const bronze = { ...paint('animal-gold', -1), finish: 'metal' } as const;
-const gold = { ...paint('yellow', 1), finish: 'metal' } as const;
-const goldDeep = { ...paint('animal-gold', 1), finish: 'metal' } as const;
+function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  const k = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
 
-const pearl = glow('foam');
-const pearlWarm = glow('animal-ivory');
-const coral = paint('pink', 1);
-const coralOrange = paint('orange', 1);
-const krakenTeal = paint('signal');
-const krakenDeep = paint('blue', -1);
-const kelp = paint('green');
-const kelpLight = paint('grass', 1);
-const terracotta = { ...paint('brick', 1), finish: 'masonry' } as const;
-const darkHole = paint('gloom');
+// ============================================================================
+// Rich 24-bit Atlantean Materials (Veined Sea-Marble, Verdigris, Gilded Gold,
+// Luminous Orichalcum Glyphs, Mottled Kraken Skin & Botanical Sea-Kelp)
+// ============================================================================
+
+const marble = material(ramp('animal-ivory'), {
+  finish: 'masonry',
+  rgbShader: ([x, y, z]) => {
+    // Warm sunken cream-ivory marble with organic sea-grey mineral veining & ashlar joints
+    const vein = Math.sin(x * 9 + y * 7 + z * 11 + Math.sin(x * 16 - y * 13) * 1.4);
+    const veinDark = Math.abs(vein) < 0.12 ? -24 : 0;
+    const course = Math.abs((z * 9) % 1) < 0.055 ? -14 : 0;
+    const grain = (hash2(Math.floor(x * 46), Math.floor(y * 46 + z * 38), 601) - 0.5) * 14;
+    const moss = z < 0.28 && hash2(Math.floor(x * 18), Math.floor(y * 18), 607) > 0.7 ? 1 : 0;
+    const d = veinDark + course + grain;
+    return [
+      clampByte(192 + d - moss * 36),
+      clampByte(190 + d * 0.96 + moss * 6),
+      clampByte(178 + d * 0.9 - moss * 14),
+    ];
+  },
+});
+
+const seaMarble = material(ramp('white'), {
+  finish: 'masonry',
+  rgbShader: ([x, y, z]) => {
+    // Cool-veined pale seafoam Carrara marble (never blinding flat white!)
+    const vein = Math.sin(x * 11 - y * 9 + z * 13 + Math.cos(y * 17 + z * 14) * 1.3);
+    const veinCut = Math.abs(vein) < 0.14 ? -22 : 0;
+    const grain = (hash2(Math.floor(x * 48), Math.floor(y * 48 + z * 40), 613) - 0.5) * 14;
+    const d = veinCut + grain;
+    return [clampByte(184 + d), clampByte(194 + d), clampByte(192 + d)];
+  },
+});
+
+const foamStone = material(ramp('foam'), {
+  finish: 'masonry',
+  rgbShader: ([x, y, z]) => {
+    const vein = Math.sin(x * 10 + y * 12 - z * 9) * 10;
+    const grit = (hash2(Math.floor(x * 44), Math.floor(y * 44 + z * 36), 617) - 0.5) * 18;
+    const d = vein + grit;
+    return [clampByte(152 + d), clampByte(176 + d), clampByte(172 + d)];
+  },
+});
+
+const deepStone = material(ramp('stone'), {
+  finish: 'masonry',
+  levelBias: -1,
+  rgbShader: ([x, y, z]) => {
+    const row = Math.floor(z * 14);
+    const fz = z * 14 - row;
+    const col = Math.floor((x + y + 4) * 5 + (row & 1) * 0.5);
+    const fx = (x + y + 4) * 5 + (row & 1) * 0.5 - col;
+    const mortar = fz < 0.1 || fx < 0.08 ? -20 : 0;
+    const grit = (hash2(Math.floor(x * 44), Math.floor(y * 44 + z * 38), 619) - 0.5) * 20;
+    const moss = z < 0.35 && hash2(col, row, 631) > 0.65 ? 1 : 0;
+    const d = mortar + grit;
+    return [
+      clampByte(96 + d - moss * 22),
+      clampByte(108 + d + moss * 12),
+      clampByte(114 + d - moss * 8),
+    ];
+  },
+});
+
+const slate = material(ramp('animal-slate'), {
+  finish: 'masonry',
+  levelBias: -1,
+  rgbShader: ([x, y, z]) => {
+    const grit = (hash2(Math.floor(x * 46), Math.floor(y * 46 + z * 38), 641) - 0.5) * 20;
+    const seam = Math.abs(((x + y + 4) * 4) % 1) < 0.05 ? -16 : 0;
+    const d = grit + seam;
+    return [clampByte(68 + d), clampByte(80 + d), clampByte(90 + d)];
+  },
+});
+
+const orichalcum = material(ramp('signal'), {
+  fixedLevel: 4,
+  selfLitRgb: true,
+  rgbShader: ([x, y, z], normal) => {
+    // Luminous Atlantean orichalcum glyph & crystal core with inner energy pulse
+    const rune = Math.sin(z * 38 + (x - y) * 22) * 16;
+    const rim = Math.max(0, normal[2] * 0.35 + (-normal[0] * 0.25 + normal[1] * 0.25) + 0.55);
+    const base = mixRgb([36, 168, 186], [148, 244, 246], Math.min(1, rim));
+    return [clampByte(base[0] + rune * 0.5), clampByte(base[1] + rune), clampByte(base[2] + rune)];
+  },
+});
+
+const crystal = material(ramp('signal'), {
+  finish: 'glass',
+  levelBias: 1,
+  rgbShader: ([x, y, z], normal) => {
+    const facet = Math.sin(x * 30 - y * 26 + z * 20) * 14;
+    const core = Math.max(0, Math.min(1, 0.3 + normal[2] * 0.35 + z * 0.3));
+    const base = mixRgb([34, 128, 152], [108, 224, 232], core);
+    return [clampByte(base[0] + facet), clampByte(base[1] + facet), clampByte(base[2] + facet)];
+  },
+});
+
+const deepAqua = material(ramp('signal'), {
+  finish: 'glass',
+  levelBias: -1,
+  rgbShader: ([x, y, z]) => {
+    const shimmer = Math.cos((x + y) * 24 - z * 18) * 12;
+    return [clampByte(28 + shimmer), clampByte(96 + shimmer), clampByte(118 + shimmer)];
+  },
+});
+
+const water = material(ramp('blue'), {
+  finish: 'glass',
+  levelBias: 1,
+  rgbShader: ([x, y]) => {
+    const ripple = Math.sin((x + y) * 32) * 12 + Math.cos((x - y) * 28) * 10;
+    const glint = ripple > 15 ? 28 : 0;
+    return [
+      clampByte(48 + ripple + glint),
+      clampByte(132 + ripple + glint),
+      clampByte(152 + ripple + glint),
+    ];
+  },
+});
+
+const seafoam = material(ramp('foam'), {
+  finish: 'paint',
+  levelBias: 1,
+  rgbShader: ([x, y, z]) => {
+    const froth = (hash2(Math.floor(x * 52), Math.floor(y * 52 + z * 42), 643) - 0.5) * 20;
+    return [clampByte(192 + froth), clampByte(222 + froth), clampByte(224 + froth)];
+  },
+});
+
+const verdigris = material(ramp('signal'), {
+  finish: 'metal',
+  levelBias: -1,
+  rgbShader: ([x, y, z]) => {
+    // Rich oxidized sea-bronze patina with warm hammered bronze peeking through high ridges
+    const pat = hash2(Math.floor(x * 30), Math.floor(y * 30 + z * 30), 647);
+    const tile = Math.abs(((x + y + 4) * 8) % 1) < 0.06 ? -18 : 0;
+    const base = mixRgb([44, 122, 118], [116, 152, 126], pat);
+    const bronzeEdge = pat > 0.8 ? 28 : 0;
+    return [
+      clampByte(base[0] + tile + bronzeEdge),
+      clampByte(base[1] + tile + bronzeEdge * 0.4),
+      clampByte(base[2] + tile - bronzeEdge * 0.6),
+    ];
+  },
+});
+
+const verdigrisDark = material(ramp('green'), {
+  finish: 'metal',
+  levelBias: -1,
+  rgbShader: ([x, y, z]) => {
+    const rib = Math.sin((x + y) * 44) * 10;
+    const n = (hash2(Math.floor(x * 36), Math.floor(y * 36 + z * 36), 653) - 0.5) * 18;
+    const d = rib + n;
+    return [clampByte(36 + d), clampByte(94 + d), clampByte(86 + d)];
+  },
+});
+
+const bronze = material(ramp('animal-gold'), {
+  finish: 'metal',
+  levelBias: -1,
+  rgbShader: ([x, y, z]) => {
+    const patina = hash2(Math.floor(x * 28), Math.floor(y * 28 + z * 28), 659) > 0.74 ? 1 : 0;
+    const hammer = (hash2(Math.floor(x * 48), Math.floor(y * 48 + z * 42), 661) - 0.5) * 18;
+    return [
+      clampByte(152 + hammer - patina * 64),
+      clampByte(116 + hammer * 0.9 + patina * 14),
+      clampByte(60 + hammer * 0.7 + patina * 46),
+    ];
+  },
+});
+
+const gold = material(ramp('yellow'), {
+  finish: 'metal',
+  levelBias: 1,
+  rgbShader: ([x, y, z]) => {
+    const hammer = (hash2(Math.floor(x * 50), Math.floor(y * 50 + z * 42), 673) - 0.5) * 18;
+    const rib = Math.sin((x + z) * 40) * 8;
+    const d = hammer + rib;
+    return [clampByte(212 + d), clampByte(172 + d * 0.88), clampByte(72 + d * 0.6)];
+  },
+});
+
+const goldDeep = material(ramp('animal-gold'), {
+  finish: 'metal',
+  levelBias: 1,
+  rgbShader: ([x, y, z]) => {
+    const hammer = (hash2(Math.floor(x * 46), Math.floor(y * 46 + z * 40), 677) - 0.5) * 18;
+    return [clampByte(186 + hammer), clampByte(142 + hammer * 0.85), clampByte(56 + hammer * 0.6)];
+  },
+});
+
+const pearl = material(ramp('foam'), {
+  fixedLevel: 4,
+  selfLitRgb: true,
+  rgbShader: ([x, y, z], normal) => {
+    const spec = Math.max(0, normal[2] * 0.5 - normal[0] * 0.3 + normal[1] * 0.3);
+    const irid = Math.sin((x - y) * 32 + z * 22) * 10;
+    const base = mixRgb([190, 212, 216], [250, 246, 238], Math.min(1, spec + 0.35));
+    return [
+      clampByte(base[0] + irid),
+      clampByte(base[1] + irid * 0.6),
+      clampByte(base[2] - irid * 0.3),
+    ];
+  },
+});
+
+const pearlWarm = material(ramp('animal-ivory'), {
+  fixedLevel: 4,
+  selfLitRgb: true,
+  rgbShader: (_p, normal) => {
+    const spec = Math.max(0, normal[2] * 0.45 + 0.45);
+    const base = mixRgb([216, 204, 184], [254, 248, 232], Math.min(1, spec));
+    return [clampByte(base[0]), clampByte(base[1]), clampByte(base[2])];
+  },
+});
+
+const coral = material(ramp('pink'), {
+  finish: 'masonry',
+  levelBias: 1,
+  rgbShader: ([x, y, z]) => {
+    const pore = (hash2(Math.floor(x * 58), Math.floor(y * 58 + z * 48), 683) - 0.5) * 28;
+    return [clampByte(198 + pore), clampByte(94 + pore * 0.75), clampByte(112 + pore * 0.8)];
+  },
+});
+
+const coralOrange = material(ramp('orange'), {
+  finish: 'masonry',
+  levelBias: 1,
+  rgbShader: ([x, y, z]) => {
+    const pore = (hash2(Math.floor(x * 58), Math.floor(y * 58 + z * 48), 691) - 0.5) * 26;
+    return [clampByte(202 + pore), clampByte(112 + pore * 0.8), clampByte(60 + pore * 0.6)];
+  },
+});
+
+const krakenTeal = material(ramp('signal'), {
+  finish: 'paint',
+  rgbShader: ([x, y, z]) => {
+    // Organic mottled cephalopod skin with subtle bioluminescent spots
+    const mottle = (hash2(Math.floor(x * 36), Math.floor(y * 36 + z * 32), 701) - 0.5) * 24;
+    const spot = hash2(Math.floor(x * 20), Math.floor(y * 20 + z * 20), 709) > 0.82 ? 24 : 0;
+    return [
+      clampByte(38 + mottle + spot * 0.5),
+      clampByte(112 + mottle + spot),
+      clampByte(132 + mottle + spot),
+    ];
+  },
+});
+
+const krakenDeep = material(ramp('blue'), {
+  finish: 'paint',
+  levelBias: -1,
+  rgbShader: ([x, y, z]) => {
+    const mottle = (hash2(Math.floor(x * 34), Math.floor(y * 34 + z * 30), 719) - 0.5) * 22;
+    return [clampByte(34 + mottle), clampByte(66 + mottle), clampByte(112 + mottle)];
+  },
+});
+
+const kelp = botanicalFoliageMaterial('green', [18, 50, 32], [36, 84, 48], [64, 118, 66], {
+  seed: 981,
+  zMin: 0.05,
+  zMax: 1.5,
+  freq: 13,
+  canopyR: 0.8,
+  fringe: 0.12,
+});
+const kelpLight = botanicalFoliageMaterial('grass', [32, 74, 40], [62, 114, 58], [102, 150, 78], {
+  seed: 982,
+  zMin: 0.05,
+  zMax: 1.5,
+  freq: 13,
+  canopyR: 0.8,
+  fringe: 0.12,
+});
+
+const terracotta = material(ramp('brick'), {
+  finish: 'masonry',
+  levelBias: 1,
+  rgbShader: ([x, y, z]) => {
+    const wheel = Math.sin(z * 64) * 8;
+    const clay = (hash2(Math.floor(x * 48), Math.floor(y * 48 + z * 42), 727) - 0.5) * 20;
+    const salt = z < 0.16 && hash2(Math.floor(x * 22), Math.floor(y * 22), 733) > 0.65 ? 24 : 0;
+    const d = wheel + clay;
+    return [
+      clampByte(168 + d + salt * 0.6),
+      clampByte(88 + d * 0.85 + salt * 0.8),
+      clampByte(58 + d * 0.7 + salt),
+    ];
+  },
+});
+
+const darkHole = material(ramp('gloom'), { fixedLevel: 0 });
 
 function norm3(v: Vec3): Vec3 {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -587,16 +864,17 @@ function sunkenTemple(): Mesh {
     ...box([-0.22, -0.18, 0.25], [2.22, 2.0, 0.35], marble),
     ...box([-0.16, -0.12, 0.35], [2.16, 1.94, 0.44], seaMarble),
 
-    // Cascading water steps at the front (+y)
+    // Cascading water steps at the front (+y): carved veined marble steps with central turquoise waterfall stream!
     ...[0, 1, 2, 3].flatMap((step) => {
       const y0 = 1.94 + step * 0.11;
       const y1 = y0 + 0.12;
       const zTop = 0.41 - step * 0.075;
       return [
         ...box([0.32, y0, 0.11], [1.68, y1, zTop], step % 2 ? marble : foamStone),
-        // Central cascading turquoise waterfall sheet over the steps
-        ...box([0.74, y0 - 0.01, zTop - 0.015], [1.26, y1 + 0.015, zTop + 0.025], crystal),
-        ...beam([0.74, y1, zTop + 0.025], [1.26, y1, zTop + 0.025], 0.026, seafoam),
+        // Central translucent cascading turquoise waterfall sheet over the marble steps
+        ...box([0.78, y0 - 0.01, zTop - 0.012], [1.22, y1 + 0.015, zTop + 0.022], water),
+        ...box([0.88, y0, zTop + 0.01], [1.12, y1 + 0.012, zTop + 0.026], crystal),
+        ...beam([0.77, y1, zTop + 0.024], [1.23, y1, zTop + 0.024], 0.024, seafoam),
       ];
     }),
     // Lower splash basin ripples at bottom of water steps
@@ -707,7 +985,7 @@ function sunkenTemple(): Mesh {
     ...ellipsoid([cx, 1.99, 1.66], [0.17, 0.035, 0.095], gold, 10),
     ...cylinder(cx, 1.88, 1.82, 1.86, 0.075, 0.055, 8, bronze),
     ...tridentHead(cx, 1.88, 1.84, 0.22, 0.16, 0.028, 0),
-    // Partial sloping roof span over the left sanctuary wing
+    // Partial sloping ribbed verdigris-bronze temple roof span over the left sanctuary wing
     ...loft(
       [
         [-0.22, -0.16, 1.56],
@@ -719,6 +997,11 @@ function sunkenTemple(): Mesh {
       ],
       verdigrisDark,
     ),
+    ...Array.from({ length: 7 }, (_, i) => {
+      const ry = -0.1 + i * 0.29;
+      return beam([-0.22, ry, 1.57], [0.45, ry, 1.77], 0.032, verdigris);
+    }).flat(),
+    ...beam([0.45, -0.16, 1.77], [0.45, 1.74, 1.77], 0.048, bronze),
     // Glowing pearl & coral accents + fallen drum + sea-kelp drapes
     ...translateMesh(
       rotateX(cylinder(0, 0, -0.16, 0.16, 0.11, 0.11, 10, marble), Math.PI / 2, 0, 0),
@@ -1291,31 +1574,33 @@ function coralThronePavilion(): Mesh {
   const cx = 0.5;
   const cy = 0.5;
 
-  // Smooth concave scalloped giant-clam canopy curving behind (-y) and arching over the gilded throne!
-  const hinge: Vec3 = [cx, cy - 0.34, 0.34];
-  const shellCanopy: Mesh = Array.from({ length: 13 }, (_, i) => {
-    const a0 = -Math.PI * 0.46 + (i * Math.PI * 0.92) / 13;
-    const a1 = -Math.PI * 0.46 + ((i + 1) * Math.PI * 0.92) / 13;
+  // Monumental solid scalloped giant-clam canopy curving smoothly behind (-y) and cradling the apex pearl!
+  const hinge: Vec3 = [cx, cy - 0.36, 0.34];
+  const shellCanopy: Mesh = Array.from({ length: 14 }, (_, i) => {
+    const a0 = -Math.PI * 0.46 + (i * Math.PI * 0.92) / 14;
+    const a1 = -Math.PI * 0.46 + ((i + 1) * Math.PI * 0.92) / 14;
     const pt = (a: number, f: number): Vec3 => {
-      // Smooth concave dome-shell hood wrapping around the back and over the throne
-      const fanRad = Math.sin(f * Math.PI * 0.72) * 0.64 + f * 0.1;
-      const scallop = f > 0.85 ? 0.04 * Math.cos(a * 13) : 0;
-      const forward = (1 - Math.cos(f * Math.PI * 0.52)) * 0.58 * Math.cos(a * 0.75);
-      const lift = Math.sin(f * Math.PI * 0.55) * 1.15 * Math.cos(a * 0.48) + scallop;
-      return [cx + Math.sin(a) * fanRad, hinge[1] + forward, hinge[2] + lift];
+      const spanR = f * 0.72;
+      const archAngle = f * Math.PI * 0.56;
+      const xOff = Math.sin(a) * spanR * (0.72 + 0.28 * Math.cos(a * 0.5));
+      const yOff =
+        (1 - Math.cos(archAngle)) * 0.32 * Math.cos(a * 0.75) - Math.sin(f * Math.PI) * 0.09;
+      const scallop = f > 0.85 ? 0.036 * Math.cos(a * 14) : 0;
+      const zOff = Math.sin(archAngle) * 1.15 * (0.76 + 0.24 * Math.cos(a)) + scallop;
+      return [cx + xOff, hinge[1] + yOff, hinge[2] + zOff];
     };
     const mat = i % 2 === 0 ? coral : foamStone;
     const rimMat = i % 2 === 0 ? seaMarble : coral;
     return [
-      ...quad([hinge, pt(a0, 0.5), pt(a1, 0.5), pt(a1, 0.08)], mat),
-      ...quad([pt(a0, 0.5), pt(a0, 0.82), pt(a1, 0.82), pt(a1, 0.5)], mat),
-      ...quad([pt(a0, 0.82), pt(a0, 1), pt(a1, 1), pt(a1, 0.82)], rimMat),
+      ...quad([hinge, pt(a0, 0.38), pt(a1, 0.38), hinge], mat),
+      ...quad([pt(a0, 0.38), pt(a0, 0.7), pt(a1, 0.7), pt(a1, 0.38)], mat),
+      ...quad([pt(a0, 0.7), pt(a0, 1.0), pt(a1, 1.0), pt(a1, 0.7)], rimMat),
       ...line(
-        [pt(a0, 0.1), pt(a0, 0.45), pt(a0, 0.78), pt(a0, 1)],
-        0.032,
+        [hinge, pt(a0, 0.38), pt(a0, 0.7), pt(a0, 1.0)],
+        0.028,
         i % 2 === 0 ? seaMarble : goldDeep,
       ),
-      ...(i % 2 === 1 ? ellipsoid(pt((a0 + a1) / 2, 0.96), [0.034, 0.034, 0.034], pearl, 6) : []),
+      ...(i % 2 === 1 ? ellipsoid(pt((a0 + a1) / 2, 0.98), [0.032, 0.032, 0.032], pearl, 6) : []),
     ];
   }).flat();
 
@@ -1350,8 +1635,9 @@ function coralThronePavilion(): Mesh {
 
     // Monumental scalloped giant-clam canopy sheltering the throne!
     ...shellCanopy,
-    // Glowing luminous pearl crown at apex of giant clam
-    ...ellipsoid([cx, cy - 0.14, 1.48], [0.11, 0.11, 0.11], pearl, 10),
+    // Gilded crown collar cradling the luminous pearl seamlessly atop the shell crest
+    ...cylinder(cx, cy - 0.14, 1.38, 1.44, 0.12, 0.085, 10, gold),
+    ...ellipsoid([cx, cy - 0.14, 1.48], [0.105, 0.105, 0.105], pearl, 10),
 
     // Gilded sea-throne facing forward (+y) on the raised dais
     ...box([cx - 0.2, cy - 0.2, 0.34], [cx + 0.2, cy + 0.16, 0.54], goldDeep),

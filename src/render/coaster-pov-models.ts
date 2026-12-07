@@ -16,12 +16,23 @@ import { renderedScenery } from './barrier-art';
 import { worldToPov3D } from './coaster-pov-camera';
 import type { Vec3 as PovVec3 } from './coaster-pov-camera';
 import {
+  countrysideElevationAt3D,
   LIT_VERTEX_STRIDE,
   PATH_DECK_PROP_LIFT,
   PovMaterial,
   terrainHeightAt3D,
 } from './coaster-pov-mesh';
 import type { LitMeshData } from './coaster-pov-mesh';
+import {
+  mapScenerySpriteToInstancedFoliage,
+  resolveInstancedFoliageSpec,
+} from './coaster-pov-foliage';
+import type {
+  InstancedFoliageKind,
+  InstancedFurnitureKind,
+  InstancedPlacement,
+  PovInstancedSceneData,
+} from './coaster-pov-foliage';
 import { pathAdditionGroundZ, pathAdditionPlacements } from './ground-anchor';
 import type { Rotation } from './projection';
 import type { MapData } from './renderer';
@@ -465,15 +476,17 @@ interface BakeOptions {
 }
 
 /**
- * Converts a `tools/sprites/mesh.ts` `Mesh` into a compact, vertex-colored `BakedLocalMesh`
- * with automatic degenerate filtering and optional area-ranked LOD capping for ultra-dense meshes.
+ * Converts a `tools/sprites/mesh.ts` `Mesh` into a compact, smooth-normal vertex-colored
+ * `BakedLocalMesh` with automatic crease-angle normal welding (~56° threshold so curved domes,
+ * arches, columns, fountains, carousels & buildings shade silky-smooth while 90° edges stay crisp!)
+ * and generous triangle budgets (zero low-poly decimation!).
  */
 function bakeMesh(mesh: Mesh, options: BakeOptions = {}): BakedLocalMesh {
-  const maxTris = options.maxTriangles ?? 2800;
+  const maxTris = options.maxTriangles ?? 6_000;
   const expectsLevels = options.shaderExpectsLevels ?? false;
   const foliageHint = options.isTreeFoliageHint ?? false;
 
-  // Compute area per triangle to drop degenerates and (if over budget) prune microscopic rivets
+  // Compute area per triangle to drop degenerates and (only if truly extreme) prune tiny slivers
   let tris = mesh;
   if (mesh.length > maxTris) {
     const scored: Array<{ idx: number; area: number }> = [];
@@ -499,9 +512,23 @@ function bakeMesh(mesh: Mesh, options: BakeOptions = {}): BakedLocalMesh {
     tris = keep.map((item) => mesh[item.idx]!);
   }
 
-  const out = new Float32Array(tris.length * 3 * LIT_VERTEX_STRIDE);
-  let o = 0;
-  for (let i = 0; i < tris.length; i++) {
+  // First pass: compute per-triangle face normals & spatial-hash vertex buckets for crease-angle smoothing
+  const triCount = tris.length;
+  const faceNx = new Float32Array(triCount);
+  const faceNy = new Float32Array(triCount);
+  const faceNz = new Float32Array(triCount);
+  const faceArea = new Float32Array(triCount);
+  const faceValid = new Uint8Array(triCount);
+  const vertBuckets = new Map<number, number[]>();
+  // Fast zero-allocation 51-bit numeric spatial hash (3 × 17-bit signed coords @ 1/500 tile = 2mm precision)
+  const vertKey = (p: readonly [number, number, number]): number => {
+    const qx = (Math.round(p[0] * 500) + 65536) & 0x1ffff;
+    const qy = (Math.round(p[1] * 500) + 65536) & 0x1ffff;
+    const qz = (Math.round(p[2] * 500) + 65536) & 0x1ffff;
+    return (qx * 131072 + qy) * 131072 + qz;
+  };
+
+  for (let i = 0; i < triCount; i++) {
     const tri = tris[i]!;
     const a = tri.v[0];
     const b = tri.v[1];
@@ -518,10 +545,36 @@ function bakeMesh(mesh: Mesh, options: BakeOptions = {}): BakedLocalMesh {
     const len = Math.hypot(crx, cry, crz);
     if (len < 1e-7) continue;
     const inv = 1 / len;
-    const nx = crx * inv;
-    const ny = cry * inv;
-    const nz = crz * inv;
+    faceNx[i] = crx * inv;
+    faceNy[i] = cry * inv;
+    faceNz[i] = crz * inv;
+    faceArea[i] = len;
+    faceValid[i] = 1;
+    for (let k = 0; k < 3; k++) {
+      const key = vertKey(tri.v[k]!);
+      let list = vertBuckets.get(key);
+      if (!list) {
+        list = [];
+        vertBuckets.set(key, list);
+      }
+      list.push(i);
+    }
+  }
 
+  // Crease cosine (~56°): welds curved domes/cylinders/arches/rooves smoothly while keeping 90° corners crisp!
+  const COS_CREASE = 0.55;
+  const out = new Float32Array(triCount * 3 * LIT_VERTEX_STRIDE);
+  let o = 0;
+  for (let i = 0; i < triCount; i++) {
+    if (!faceValid[i]) continue;
+    const tri = tris[i]!;
+    const fnx = faceNx[i]!;
+    const fny = faceNy[i]!;
+    const fnz = faceNz[i]!;
+
+    const a = tri.v[0];
+    const b = tri.v[1];
+    const c = tri.v[2];
     const midX = (a[0] + b[0] + c[0]) / 3;
     const midY = (a[1] + b[1] + c[1]) / 3;
     const midZ = (a[2] + b[2] + c[2]) / 3;
@@ -529,42 +582,40 @@ function bakeMesh(mesh: Mesh, options: BakeOptions = {}): BakedLocalMesh {
     const [r, g, bCol] = sampleMaterialRgb(tri.material, midX, midY, midZ, expectsLevels);
     const povMat = classifyMaterial(tri.material, foliageHint);
 
-    // Emit triangle (a, b, c) — LIT_FS flips normals toward camera for double-sided meshes
-    out[o] = a[0];
-    out[o + 1] = a[1];
-    out[o + 2] = a[2];
-    out[o + 3] = nx;
-    out[o + 4] = ny;
-    out[o + 5] = nz;
-    out[o + 6] = r;
-    out[o + 7] = g;
-    out[o + 8] = bCol;
-    out[o + 9] = povMat;
-    o += LIT_VERTEX_STRIDE;
-
-    out[o] = b[0];
-    out[o + 1] = b[1];
-    out[o + 2] = b[2];
-    out[o + 3] = nx;
-    out[o + 4] = ny;
-    out[o + 5] = nz;
-    out[o + 6] = r;
-    out[o + 7] = g;
-    out[o + 8] = bCol;
-    out[o + 9] = povMat;
-    o += LIT_VERTEX_STRIDE;
-
-    out[o] = c[0];
-    out[o + 1] = c[1];
-    out[o + 2] = c[2];
-    out[o + 3] = nx;
-    out[o + 4] = ny;
-    out[o + 5] = nz;
-    out[o + 6] = r;
-    out[o + 7] = g;
-    out[o + 8] = bCol;
-    out[o + 9] = povMat;
-    o += LIT_VERTEX_STRIDE;
+    for (let k = 0; k < 3; k++) {
+      const p = tri.v[k]!;
+      let snx = fnx * faceArea[i]!;
+      let sny = fny * faceArea[i]!;
+      let snz = fnz * faceArea[i]!;
+      const bucket = vertBuckets.get(vertKey(p));
+      if (bucket && bucket.length > 1) {
+        for (let bIdx = 0; bIdx < bucket.length; bIdx++) {
+          const other = bucket[bIdx]!;
+          if (other === i) continue;
+          const onx = faceNx[other]!;
+          const ony = faceNy[other]!;
+          const onz = faceNz[other]!;
+          if (fnx * onx + fny * ony + fnz * onz >= COS_CREASE) {
+            const w = faceArea[other]!;
+            snx += onx * w;
+            sny += ony * w;
+            snz += onz * w;
+          }
+        }
+      }
+      const nLen = Math.hypot(snx, sny, snz) || 1;
+      out[o] = p[0];
+      out[o + 1] = p[1];
+      out[o + 2] = p[2];
+      out[o + 3] = snx / nLen;
+      out[o + 4] = sny / nLen;
+      out[o + 5] = snz / nLen;
+      out[o + 6] = r;
+      out[o + 7] = g;
+      out[o + 8] = bCol;
+      out[o + 9] = povMat;
+      o += LIT_VERTEX_STRIDE;
+    }
   }
 
   return {
@@ -1357,20 +1408,19 @@ function resolveSceneryBaked(
   if (sp === 'flower-bed') {
     const variant = (sx * 5 + sy * 11) & 3;
     return getOrBake(`flower-bed:${variant}`, () => flowerBedMesh(variant, 0, 0), {
-      maxTriangles: 360,
+      maxTriangles: 4000,
     });
   }
   if (WALL_STYLES.has(sp as WallStyle)) {
     return getOrBake(`wall:${sp}:${edge & 3}`, () => wallMesh(sp as WallStyle, edge & 3, 0), {
-      maxTriangles: 420,
+      maxTriangles: 4000,
       shaderExpectsLevels: true,
     });
   }
   const builder = SCENERY_MODELS[sp];
   if (builder) {
-    const isLarge = def.footprint && (def.footprint[0] > 1 || def.footprint[1] > 1);
     return getOrBake(`scenery:${sp}`, builder, {
-      maxTriangles: isLarge ? 2600 : 850,
+      maxTriangles: 6_000,
     });
   }
   return null;
@@ -1378,7 +1428,7 @@ function resolveSceneryBaked(
 
 function resolveZooBarrierBaked(style: string, edge: number): BakedLocalMesh {
   return getOrBake(`zoo-wall:${style}:${edge & 3}`, () => zooWallMesh(style, edge & 3, 0), {
-    maxTriangles: 550,
+    maxTriangles: 2_400,
     shaderExpectsLevels: true,
   });
 }
@@ -1391,13 +1441,13 @@ function resolveStationHutBaked(
   const themed = stationStyle(styleId)?.sprite;
   if (themed) {
     return getOrBake(`hut-themed:${styleId}:${part}`, () => themedStationHutMesh(styleId, part), {
-      maxTriangles: 1400,
+      maxTriangles: 2_800,
       shaderExpectsLevels: true,
     });
   }
   const cat = RIDE_CATALOG[type]?.category ?? 'coaster';
   return getOrBake(`hut:${cat}:${part}`, () => stationHutMesh(cat, part), {
-    maxTriangles: 1400,
+    maxTriangles: 2_800,
     shaderExpectsLevels: true,
   });
 }
@@ -1407,13 +1457,13 @@ function resolveFacilityBaked(type: RideType): BakedLocalMesh | null {
   const fac = FACILITY_BY_SLUG.get(slug);
   if (fac) {
     return getOrBake(`facility:${slug}`, () => fac.build(0), {
-      maxTriangles: 1600,
+      maxTriangles: 2_800,
       shaderExpectsLevels: true,
     });
   }
   const rideMod = RIDE_MODEL_BY_SLUG.get(slug);
   if (rideMod) {
-    return getOrBake(`ride-static:${slug}`, () => rideMod.build(0), { maxTriangles: 1600 });
+    return getOrBake(`ride-static:${slug}`, () => rideMod.build(0), { maxTriangles: 4_800 });
   }
   return null;
 }
@@ -1425,8 +1475,8 @@ function resolveFlatRideBaked(
   const slug = rideSlug(type);
   const model = RIDE_MODEL_BY_SLUG.get(slug);
   if (!model) return null;
-  // Quantize long frame strips (e.g. 105-frame Swinging Ship) into 24 smooth cached poses
-  const maxQuantized = Math.min(model.frames, 24);
+  // Quantize long frame strips (e.g. 105-frame Swinging Ship) into 12 smooth cached poses
+  const maxQuantized = Math.min(model.frames, 12);
   const qIdx =
     model.frames > maxQuantized
       ? Math.round((frameIdx / Math.max(1, model.frames - 1)) * (maxQuantized - 1))
@@ -1436,7 +1486,7 @@ function resolveFlatRideBaked(
       ? Math.round((qIdx / Math.max(1, maxQuantized - 1)) * (model.frames - 1))
       : qIdx;
   const baked = getOrBake(`flat-ride:${slug}:f${actualFrame}`, () => model.build(actualFrame), {
-    maxTriangles: 3400,
+    maxTriangles: 4_800,
   });
   return { baked, frames: model.frames };
 }
@@ -1458,7 +1508,7 @@ function resolveTowerPartBaked(
             : part === 'top'
               ? observationTowerTop()
               : observationTowerCabin(),
-      { maxTriangles: 1500 },
+      { maxTriangles: 2800 },
     );
   }
   if (type === RideType.LaunchedFreefall) {
@@ -1474,7 +1524,7 @@ function resolveTowerPartBaked(
             : part === 'top'
               ? launchedFreefallTop(f)
               : launchedFreefallCarriage(f > 0),
-      { maxTriangles: 1800 },
+      { maxTriangles: 3200 },
     );
   }
   if (type === RideType.RotoDrop) {
@@ -1490,7 +1540,7 @@ function resolveTowerPartBaked(
             : part === 'top'
               ? rotoDropTop(f)
               : rotoDropRing(f),
-      { maxTriangles: 2200 },
+      { maxTriangles: 3600 },
     );
   }
   return null;
@@ -1506,6 +1556,10 @@ export interface PovWorldModelProvider {
   has3dAnimal(packed: number): boolean;
   staticPropsFingerprint(map: MapData, snapshot: Snapshot): string;
   buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData;
+  buildStaticAndInstancedScene(
+    map: MapData,
+    snapshot: Snapshot,
+  ): { staticMesh: LitMeshData; instanced: PovInstancedSceneData };
   buildDynamicPropsMesh(
     snapshot: Snapshot,
     map: MapData,
@@ -1517,6 +1571,7 @@ export interface PovWorldModelProvider {
 function has3dScenery(sprite: string): boolean {
   return (
     isBaseTreeSprite(sprite) ||
+    resolveInstancedFoliageSpec(sprite) !== null ||
     sprite === 'shrub' ||
     sprite === 'flower-bed' ||
     WALL_STYLES.has(sprite as WallStyle) ||
@@ -1577,6 +1632,17 @@ function treeFoliageTint(
   sy: number,
   salt: number,
 ): readonly [number, number, number] {
+  if (
+    sprite === 'snowy-pine-tree' ||
+    sprite === 'frosty-birch-tree' ||
+    sprite === 'tree-cactus' ||
+    sprite === 'giant-saguaro-cactus' ||
+    sprite === 'prickly-pear-cluster' ||
+    sprite === 'joshua-tree'
+  ) {
+    const j = 0.96 + tileHash01(sx, sy, salt + 1) * 0.08;
+    return [j, j, j];
+  }
   if (sprite === 'tree-autumn') {
     const r = 0.92 + tileHash01(sx, sy, salt + 1) * 0.18;
     const g = 0.84 + tileHash01(sx, sy, salt + 2) * 0.26;
@@ -1648,8 +1714,32 @@ function staticPropsFingerprint(map: MapData, snapshot: Snapshot): string {
  * Ordered by visual priority (hero landmarks/rides/stalls/barriers first, then primary trees, then dense
  * grove companion trees/understory) so even enormous maps stay comfortably within vertex budgets.
  */
-function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
+function buildStaticSceneInternal(
+  map: MapData,
+  snapshot: Snapshot,
+  instancedOut: PovInstancedSceneData | null,
+): LitMeshData {
   const acc = new LitVertexAccumulator(65536, MAX_STATIC_VERTICES * LIT_VERTEX_STRIDE);
+
+  const pushInstFoliage = (kind: InstancedFoliageKind, placement: InstancedPlacement): void => {
+    if (!instancedOut) return;
+    let list = instancedOut.foliage.get(kind);
+    if (!list) {
+      list = [];
+      instancedOut.foliage.set(kind, list);
+    }
+    list.push(placement);
+  };
+
+  const pushInstFurniture = (kind: InstancedFurnitureKind, placement: InstancedPlacement): void => {
+    if (!instancedOut) return;
+    let list = instancedOut.furniture.get(kind);
+    if (!list) {
+      list = [];
+      instancedOut.furniture.set(kind, list);
+    }
+    list.push(placement);
+  };
 
   // Fast O(1) tile occupancy bitmask for organic tree jitter clamping & dense grove companion placement
   const TILE_BLOCKED = 1; // paths, water, rides, entrances/exits, landmarks, non-tree scenery, zoo barriers, tracks
@@ -2015,7 +2105,17 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
 
     if (propKinds.length > 0) {
       for (const prop of propKinds) {
-        const baked = getOrBake(prop.key, prop.build, { maxTriangles: 420 });
+        const instFurnKind: InstancedFurnitureKind | null =
+          instancedOut && !broken && !prop.isTv
+            ? prop.flag === PathFlag.Lamp
+              ? 'lamp'
+              : prop.flag === PathFlag.Bench
+                ? 'bench'
+                : prop.flag === PathFlag.Bin
+                  ? 'bin'
+                  : null
+            : null;
+        const baked = instFurnKind ? null : getOrBake(prop.key, prop.build, { maxTriangles: 650 });
         const placements = pathAdditionPlacements(
           prop.isTv ? flags : (flags & ~PathFlag.Lamp) | prop.flag,
           baseHeight,
@@ -2025,7 +2125,25 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
           const ax = px + 0.5 + placement.x / TILE_UNITS;
           const az = py + 0.5 + placement.y / TILE_UNITS;
           const ay = placement.groundZ / TILE_UNITS + PATH_DECK_PROP_LIFT;
-          acc.appendBaked(baked, ax, ay, az, (placement.edge & 3) as Rotation);
+          const edgeRot = (placement.edge & 3) as Rotation;
+          if (instFurnKind) {
+            pushInstFurniture(instFurnKind, {
+              wx: ax,
+              wy: ay,
+              wz: az,
+              xyScale: 1,
+              yawRad: edgeRot * (Math.PI * 0.5),
+              yScale: 1,
+              leanX: 0,
+              leanZ: 0,
+              tintR: 1,
+              tintG: 1,
+              tintB: 1,
+              phase: tileHash01(px, py, 91) * Math.PI * 2,
+            });
+          } else if (baked) {
+            acc.appendBaked(baked, ax, ay, az, edgeRot);
+          }
         }
       }
     }
@@ -2072,6 +2190,7 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
     const def = SCENERY_BY_ID[rawId];
     if (!def) continue;
     const isMultiTile = !!def.footprint && (def.footprint[0] > 1 || def.footprint[1] > 1);
+    const instSpec = instancedOut ? resolveInstancedFoliageSpec(def.sprite) : null;
     if (!isMultiTile && (isBaseTreeSprite(def.sprite) || def.tree)) {
       markTile(sx, sy, TILE_TREE);
       treeIndices.push(i);
@@ -2084,6 +2203,59 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
       for (const [dx, dy] of sceneryFootprint(def, rot)) {
         markTile(sx + dx, sy + dy, TILE_BLOCKED);
       }
+    }
+
+    // Route ALL botanical scenery (including multi-tile Giant Redwood + all biome shrubs/ferns/flowers/cacti/bamboo!)
+    // directly into high-poly GPU-instanced botanical archetypes!
+    if (instSpec) {
+      let wx = sx + 0.5;
+      let wz = sy + 0.5;
+      if (isMultiTile) {
+        const fp = sceneryFootprint(def, rot);
+        if (fp.length > 0) {
+          let sumX = 0;
+          let sumY = 0;
+          for (const [dx, dy] of fp) {
+            sumX += sx + dx + 0.5;
+            sumY += sy + dy + 0.5;
+          }
+          wx = sumX / fp.length;
+          wz = sumY / fp.length;
+        }
+      } else {
+        wx += (tileHash01(sx, sy, 5) - 0.5) * 0.14;
+        wz += (tileHash01(sx, sy, 9) - 0.5) * 0.14;
+      }
+      const groundY = sceneryFollowsTerrain(def)
+        ? terrainHeightAt3D(map, wx, wz)
+        : base * LEVEL_TO_Y;
+      const baseTint =
+        instSpec.kind === 'shrub' ? treeFoliageTint('shrub', sx, sy, 37) : ([1, 1, 1] as const);
+      const tm = instSpec.tintMul;
+      const tintR = tm ? baseTint[0] * tm[0] : baseTint[0];
+      const tintG = tm ? baseTint[1] * tm[1] : baseTint[1];
+      const tintB = tm ? baseTint[2] * tm[2] : baseTint[2];
+      const scaleVar = isMultiTile
+        ? 0.96 + tileHash01(sx, sy, 19) * 0.12
+        : 0.96 + tileHash01(sx, sy, 19) * 0.24;
+      pushInstFoliage(instSpec.kind, {
+        wx,
+        wy: groundY,
+        wz,
+        xyScale: scaleVar * instSpec.xyScaleMul,
+        yawRad: tileHash01(sx, sy, 13) * Math.PI * 2,
+        yScale:
+          (isMultiTile
+            ? 0.96 + tileHash01(sx, sy, 27) * 0.14
+            : 0.92 + tileHash01(sx, sy, 27) * 0.26) * instSpec.yScaleMul,
+        leanX: 0,
+        leanZ: 0,
+        tintR,
+        tintG,
+        tintB,
+        phase: tileHash01(sx, sy, 71) * Math.PI * 2,
+      });
+      continue;
     }
 
     const baked = resolveSceneryBaked(def, sx, sy, rot);
@@ -2126,21 +2298,18 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
     const flags = scData![o + 3]!;
     const def = SCENERY_BY_ID[scData![o + 4]!]!;
     const rot = (flags & 3) as Rotation;
-    const baked = resolveSceneryBaked(def, sx, sy, rot);
-    if (!baked) continue;
-
     const sp = def.sprite;
+    const instSpec = instancedOut ? resolveInstancedFoliageSpec(sp) : null;
+    const instKind = instSpec?.kind ?? null;
+    const baked = instKind ? null : resolveSceneryBaked(def, sx, sy, rot);
+    if (!instKind && !baked) continue;
     const isTopiary = sp === 'tree-topiary';
-    const isLushCanopy =
-      sp === 'tree-conifer' ||
-      sp === 'tree-oak' ||
-      sp === 'tree-birch' ||
-      sp === 'tree-autumn' ||
-      sp === 'tree-blossom';
+    const isCactus = instKind === 'cactus';
+    const isLushCanopy = Boolean(instSpec?.isCanopyTree);
 
     // Count neighboring tree tiles within Chebyshev radius 2 (detects both 1-tile and 2-tile-spaced forests!)
     let neighbors = 0;
-    if (!isTopiary && sp !== 'tree-cactus') {
+    if (!isTopiary && !isCactus) {
       for (let dy = -2; dy <= 2; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
           if (dx === 0 && dy === 0) continue;
@@ -2201,9 +2370,30 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
     }
 
     const tint = isTopiary ? null : treeFoliageTint(sp, sx, sy, 31);
-    const leanX = isTopiary ? 0 : (tileHash01(sx, sy, 41) * 2 - 1) * 0.042;
-    const leanZ = isTopiary ? 0 : (tileHash01(sx, sy, 43) * 2 - 1) * 0.042;
-    acc.appendBakedOrganic(baked, wx, groundY, wz, yawRad, xyScale, yScale, tint, leanX, leanZ);
+    const leanX = isTopiary || isCactus ? 0 : (tileHash01(sx, sy, 41) * 2 - 1) * 0.042;
+    const leanZ = isTopiary || isCactus ? 0 : (tileHash01(sx, sy, 43) * 2 - 1) * 0.042;
+    if (instKind && instSpec) {
+      const tm = instSpec.tintMul;
+      const baseR = tint ? tint[0] : 1;
+      const baseG = tint ? tint[1] : 1;
+      const baseB = tint ? tint[2] : 1;
+      pushInstFoliage(instKind, {
+        wx,
+        wy: groundY,
+        wz,
+        xyScale: xyScale * instSpec.xyScaleMul,
+        yawRad,
+        yScale: yScale * instSpec.yScaleMul,
+        leanX,
+        leanZ,
+        tintR: tm ? baseR * tm[0] : baseR,
+        tintG: tm ? baseG * tm[1] : baseG,
+        tintB: tm ? baseB * tm[2] : baseB,
+        phase: tileHash01(sx, sy, 79) * Math.PI * 2,
+      });
+    } else if (baked) {
+      acc.appendBakedOrganic(baked, wx, groundY, wz, yawRad, xyScale, yScale, tint, leanX, leanZ);
+    }
   }
 
   // Pass C: Dense Forest-Cluster Understory & Inter-Tile Companion Trees
@@ -2242,14 +2432,31 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
 
       // Second slot has a 35% chance to be a lush forest-floor understory shrub
       if (slot === 1 && tileHash01(sx, sy, salt + 4) < 0.35) {
-        const variant = Math.floor(tileHash01(sx, sy, salt + 5) * 4) & 3;
-        const shrubBaked = getOrBuildSmooth(`shrub-smooth:${variant}`, () =>
-          buildShrub3DBaked(variant),
-        );
         const sxy = 1.28 + tileHash01(sx, sy, salt + 6) * 0.6;
         const syScale = 1.05 + tileHash01(sx, sy, salt + 7) * 0.55;
         const tint = treeFoliageTint('shrub', sx, sy, salt + 8);
-        acc.appendBakedOrganic(shrubBaked, cx, groundY, cz, yawRad, sxy, syScale, tint);
+        if (instancedOut) {
+          pushInstFoliage('shrub', {
+            wx: cx,
+            wy: groundY,
+            wz: cz,
+            xyScale: sxy,
+            yawRad,
+            yScale: syScale,
+            leanX: 0,
+            leanZ: 0,
+            tintR: tint[0],
+            tintG: tint[1],
+            tintB: tint[2],
+            phase: tileHash01(sx, sy, salt + 19) * Math.PI * 2,
+          });
+        } else {
+          const variant = Math.floor(tileHash01(sx, sy, salt + 5) * 4) & 3;
+          const shrubBaked = getOrBuildSmooth(`shrub-smooth:${variant}`, () =>
+            buildShrub3DBaked(variant),
+          );
+          acc.appendBakedOrganic(shrubBaked, cx, groundY, cz, yawRad, sxy, syScale, tint);
+        }
         continue;
       }
 
@@ -2263,6 +2470,35 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
               Math.floor(tileHash01(sx, sy, salt + 10) * GROVE_COMPANION_TREES.length) %
                 GROVE_COMPANION_TREES.length
             ]!;
+      const cxy =
+        slot === 0
+          ? 1.0 + tileHash01(sx, sy, salt + 11) * 0.42
+          : 0.78 + tileHash01(sx, sy, salt + 11) * 0.36;
+      const cy =
+        slot === 0
+          ? 0.92 + tileHash01(sx, sy, salt + 12) * 0.54
+          : 0.68 + tileHash01(sx, sy, salt + 12) * 0.44;
+      const tint = treeFoliageTint(compSprite, sx, sy, salt + 13);
+      const leanX = (tileHash01(sx, sy, salt + 14) * 2 - 1) * 0.05;
+      const leanZ = (tileHash01(sx, sy, salt + 15) * 2 - 1) * 0.05;
+      const compInstKind = instancedOut ? mapScenerySpriteToInstancedFoliage(compSprite) : null;
+      if (compInstKind) {
+        pushInstFoliage(compInstKind, {
+          wx: cx,
+          wy: groundY,
+          wz: cz,
+          xyScale: cxy,
+          yawRad,
+          yScale: cy,
+          leanX,
+          leanZ,
+          tintR: tint[0],
+          tintG: tint[1],
+          tintB: tint[2],
+          phase: tileHash01(sx, sy, salt + 21) * Math.PI * 2,
+        });
+        continue;
+      }
       let compBaked: BakedLocalMesh | null = null;
       if (compSprite in SMOOTH_TREE_BUILDERS) {
         compBaked = getOrBuildSmooth(
@@ -2276,22 +2512,89 @@ function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
         });
       }
       if (!compBaked) continue;
-      const cxy =
-        slot === 0
-          ? 1.0 + tileHash01(sx, sy, salt + 11) * 0.42
-          : 0.78 + tileHash01(sx, sy, salt + 11) * 0.36;
-      const cy =
-        slot === 0
-          ? 0.92 + tileHash01(sx, sy, salt + 12) * 0.54
-          : 0.68 + tileHash01(sx, sy, salt + 12) * 0.44;
-      const tint = treeFoliageTint(compSprite, sx, sy, salt + 13);
-      const leanX = (tileHash01(sx, sy, salt + 14) * 2 - 1) * 0.05;
-      const leanZ = (tileHash01(sx, sy, salt + 15) * 2 - 1) * 0.05;
       acc.appendBakedOrganic(compBaked, cx, groundY, cz, yawRad, cxy, cy, tint, leanX, leanZ);
     }
   }
 
+  // Pass C: High-poly GPU-instanced woodland trees dotting the rolling countryside hills outside
+  // the park edge (replaces chunky low-poly hill domes with real botanical trees at zero extra draw calls!)
+  if (instancedOut) {
+    const mw = map.width;
+    const mh = map.height;
+    const countrysideKinds: InstancedFoliageKind[] = [
+      'oak',
+      'conifer',
+      'oak',
+      'birch',
+      'conifer',
+      'autumn',
+    ];
+    const ringPoint = (ringD: number, side: number, u: number): [number, number] => {
+      const x0 = -ringD;
+      const x1 = mw + ringD;
+      const z0 = -ringD;
+      const z1 = mh + ringD;
+      if (side === 0) return [x0 + (x1 - x0) * u, z0];
+      if (side === 1) return [x1, z0 + (z1 - z0) * u];
+      if (side === 2) return [x1 - (x1 - x0) * u, z1];
+      return [x0, z1 - (z1 - z0) * u];
+    };
+    for (const bandDist of [9, 22, 44]) {
+      const clumpsPerSide = bandDist < 25 ? 12 : 10;
+      for (let side = 0; side < 4; side++) {
+        for (let k = 0; k < clumpsPerSide; k++) {
+          const h1 = tileHash01(side * 97 + k * 13, bandDist * 7 + 19, 711);
+          if (h1 < 0.28) continue; // Natural sunlit meadow clearings
+          const u = (k + 0.15 + h1 * 0.7) / clumpsPerSide;
+          const dJit =
+            bandDist + (tileHash01(k * 31, bandDist + side * 53, 723) - 0.5) * (bandDist * 0.34);
+          const [cx, cz] = ringPoint(dJit, side, u);
+          const wy = countrysideElevationAt3D(map, cx, cz) - 0.04;
+          const kind =
+            countrysideKinds[
+              Math.floor(tileHash01(k * 17, side * 41 + bandDist, 739) * countrysideKinds.length) %
+                countrysideKinds.length
+            ]!;
+          const scaleMul = bandDist < 16 ? 1.15 : bandDist < 32 ? 1.45 : 1.85;
+          const sxy = (0.95 + h1 * 0.45) * scaleMul;
+          const sy = (0.95 + tileHash01(k, bandDist, 751) * 0.48) * scaleMul;
+          const tint = treeFoliageTint(`tree-${kind}`, k, side + bandDist, 761);
+          pushInstFoliage(kind, {
+            wx: cx,
+            wy,
+            wz: cz,
+            xyScale: sxy,
+            yawRad: h1 * Math.PI * 2,
+            yScale: sy,
+            leanX: (tileHash01(k, side, 773) - 0.5) * 0.06,
+            leanZ: (tileHash01(side, k, 787) - 0.5) * 0.06,
+            tintR: tint[0],
+            tintG: tint[1],
+            tintB: tint[2],
+            phase: h1 * Math.PI * 2,
+          });
+        }
+      }
+    }
+  }
+
   return acc.finish();
+}
+
+function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
+  return buildStaticSceneInternal(map, snapshot, null);
+}
+
+function buildStaticAndInstancedScene(
+  map: MapData,
+  snapshot: Snapshot,
+): { staticMesh: LitMeshData; instanced: PovInstancedSceneData } {
+  const instanced: PovInstancedSceneData = {
+    foliage: new Map(),
+    furniture: new Map(),
+  };
+  const staticMesh = buildStaticSceneInternal(map, snapshot, instanced);
+  return { staticMesh, instanced };
 }
 
 /**
@@ -2413,5 +2716,6 @@ export const povWorldModels: PovWorldModelProvider = {
   has3dAnimal,
   staticPropsFingerprint,
   buildStaticPropsMesh,
+  buildStaticAndInstancedScene,
   buildDynamicPropsMesh,
 };

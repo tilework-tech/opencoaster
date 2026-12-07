@@ -1,8 +1,9 @@
 import { PieceFlag } from '../../../../src/sim/track/track-types';
 import type { TrackPieceDef } from '../../../../src/sim/track/track-types';
-import { beam, box, loft, polygon, material } from '../../mesh';
+import { beam, box, loft, material } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { ramp } from '../../palette';
+import { coasterStationPlatformMesh } from '../stations';
 import { offsetPoint, pieceFrames, toLevels } from './frames';
 import type { Frame } from './frames';
 import { TRACK_LOOKS } from './families';
@@ -12,7 +13,6 @@ import type { TrackArt } from '../../../../src/render/coaster-art';
 export type TrackVariant = '' | '+chain' | '+brake' | '+block';
 export const CHAIN_FRAMES = 2;
 
-const stone = material(ramp('stone'));
 const dark = material(ramp('steel'));
 
 /** Frames resampled at fixed arc-length steps so ties and links are evenly spaced on curves. */
@@ -189,57 +189,6 @@ function brakeMesh(frames: Frame[], look: TrackLook, block: boolean): Mesh {
   return mesh;
 }
 
-function stationMesh(look: TrackLook): Mesh {
-  const out: Mesh = [];
-  const { roof, pillar, trim } = look.station;
-  for (const side of [-1, 1]) {
-    const inner = side * 0.14;
-    const outer = side * 0.34;
-    out.push(
-      ...box([-0.5, Math.min(inner, outer), -0.02], [0.5, Math.max(inner, outer), 0.06], stone),
-      ...box(
-        [-0.5, Math.min(inner, side * 0.16), 0.06],
-        [0.5, Math.max(inner, side * 0.16), 0.065],
-        trim,
-      ),
-    );
-    for (const x of [-0.42, 0.42])
-      out.push(
-        ...box(
-          [x - 0.025, side * 0.31 - 0.025, 0.06],
-          [x + 0.025, side * 0.31 + 0.025, 0.36],
-          pillar,
-        ),
-      );
-  }
-  const eave = 0.35;
-  const ridge = 0.45;
-  const w = 0.4;
-  out.push(
-    ...polygon(
-      [
-        [-0.5, -w, eave],
-        [0.5, -w, eave],
-        [0.5, 0, ridge],
-        [-0.5, 0, ridge],
-      ],
-      roof,
-    ),
-    ...polygon(
-      [
-        [-0.5, w, eave],
-        [-0.5, 0, ridge],
-        [0.5, 0, ridge],
-        [0.5, w, eave],
-      ],
-      roof,
-    ),
-    ...box([-0.5, -w, eave - 0.03], [0.5, -w + 0.03, eave], trim),
-    ...box([-0.5, w - 0.03, eave - 0.03], [0.5, w, eave], trim),
-  );
-  return out;
-}
-
 /** Variant a piece can show for a drive mode: chain only on lift-capable, brakes on brake-capable. */
 export function variantsOf(piece: TrackPieceDef): TrackVariant[] {
   const out: TrackVariant[] = [''];
@@ -264,6 +213,6 @@ export function trackPieceMesh(
   if (variant === '+chain') mesh.push(...chainMesh(frames, look, chainPhase));
   if (variant === '+brake') mesh.push(...brakeMesh(frames, look, false));
   if (variant === '+block') mesh.push(...brakeMesh(frames, look, true));
-  if (piece.flags & PieceFlag.Station) mesh.push(...stationMesh(look));
+  if (piece.flags & PieceFlag.Station) mesh.push(...coasterStationPlatformMesh(art));
   return toLevels(mesh);
 }
