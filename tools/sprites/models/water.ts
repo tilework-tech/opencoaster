@@ -5,10 +5,14 @@ import type { Sprite } from '../raster';
 export const WATER_FRAMES = 8;
 export const WATER_TEXTURE_SIZE = 64;
 
-const GLINT = worldRamp(ramp('foam'));
+const SKY_SHEEN = worldRamp(ramp('foam'))[1]!;
+const SPARKLE_BRIGHT = worldRamp(ramp('foam'))[4]!;
 const TAU = Math.PI * 2;
 
-/** Sparkling sunlit turquoise water with animated caustic ripples and diamond glints across 8 frames. */
+/**
+ * Classic isometric slate-teal lake water with subtle undulating wave body and crisp animated
+ * 1-2px pixel sparkles across 8 seamlessly tiling frames (matching OpenRCT2 water ratios).
+ */
 export function waterTexture(frame: number): Sprite {
   const size = WATER_TEXTURE_SIZE;
   const pixels = new Uint8Array(size * size);
@@ -18,23 +22,34 @@ export function waterTexture(frame: number): Sprite {
     for (let x = 0; x < size; x++) {
       const u = (x * TAU) / size;
       const v = (y * TAU) / size;
-      // Primary turquoise swells + counter-propagating caustic web
-      const swell = Math.sin(u + 2 * v - time);
-      const causticA = Math.abs(Math.sin(2 * u + v - time + Math.sin(v * 2) * 0.45));
-      const causticB = Math.abs(Math.sin(u - 2 * v + time + Math.cos(u * 2) * 0.45));
-      const causticRidge = 1 - Math.min(causticA, causticB);
-      const ripple = Math.sin(2 * u + 3 * v + swell * 1.05 - time);
-      const chop = Math.cos(3 * u - 2 * v + time);
-      const crest = ripple * 0.65 + chop * 0.32 + causticRidge * 0.58 + orderedDither(x, y) * 0.1;
+      // Screen-horizontal wave fronts (`u + v` phase) gently undulating along `u - v`
+      const alongY = u + v;
+      const alongX = u - v;
+      const swell = Math.sin(alongY * 2 - time + Math.sin(alongX) * 0.45);
+      const rippleA = Math.sin(alongY * 4 - time + Math.sin(alongX * 2 + time) * 0.5);
+      const rippleB = Math.sin(alongY * 6 + time + Math.cos(alongX * 2 - time) * 0.35);
+      const grain = (hash2(x, y, 31) - 0.5) * 0.55;
+      const wave =
+        swell * 0.36 + rippleA * 0.48 + rippleB * 0.24 + grain + orderedDither(x, y) * 0.16;
 
-      const slot = Math.round(1.9 + swell * 0.95 + (causticRidge - 0.5) * 2.2 + ripple * 0.45);
-      // Sparse crisp diamond sun sparkles dancing along caustic peaks
-      const sparkleSeed = hash2((x + f * 3) & 63, (y + f * 5) & 63, 39);
-      const strongGlint = crest > 1.38 && sparkleSeed > 0.34;
-      const softGlint = crest > 1.2 && hash2(x, y, 57) > 0.42;
-      if (strongGlint) pixels[y * size + x] = GLINT[GLINT.length - 1]!;
-      else if (softGlint) pixels[y * size + x] = GLINT[Math.min(GLINT.length - 2, 5)]!;
-      else pixels[y * size + x] = waterColor(slot);
+      // Crisp 1-2px animated sunlit water sparkles flickering across wave crests
+      const cellX = (x + f * 3) & (size - 1);
+      const cellY = (y + f * 2) & (size - 1);
+      const glintSeed = hash2(cellX >> 1, cellY, 71);
+      const sparkleCore = glintSeed > 0.984 && rippleA > 0.42 && Math.sin(alongX * 2 + time) > 0.1;
+      const sparkleEdge =
+        !sparkleCore &&
+        glintSeed > 0.96 &&
+        rippleA > 0.6 &&
+        Math.sin(alongX + alongY + time) > 0.22;
+      if (sparkleCore) {
+        pixels[y * size + x] = SPARKLE_BRIGHT;
+      } else if (sparkleEdge) {
+        pixels[y * size + x] = SKY_SHEEN;
+      } else {
+        const slot = Math.round(2.05 + wave * 1.85);
+        pixels[y * size + x] = waterColor(slot);
+      }
     }
   }
   return { width: size, height: size, anchor: { x: 0, y: 0 }, pixels };

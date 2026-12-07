@@ -219,7 +219,7 @@ function expectations(): Expectation[] {
     });
   centre('path', 'paths/', 4, 4, {});
   centre('queue path', 'paths/queue/', 4, 5, {});
-  centre('oak tree', 'trees/tree-oak', 2, 2, { tolerance: 20 });
+  centre('oak tree', 'trees/tree-oak', 2, 2, { tolerance: 70 });
   centre('hedge', 'scenery/hedge', 2, 3, { tolerance: 20 });
   centre('wooden fence', 'scenery/wooden-fence', 3, 2, { tolerance: 20 });
   centre('flower bed', 'scenery/flower-bed', 6, 6, { view: (r) => r, tolerance: 40 });

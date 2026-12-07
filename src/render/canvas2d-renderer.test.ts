@@ -412,8 +412,9 @@ describe('Canvas2D fallback map art', () => {
     const context = await renderWithAtlas(map, ['trees/tree-oak']);
     const image = context.images.find((args) => args[1] === 1);
     const definition = SCENERY_CATALOG[SceneryItem.OakTree]!;
+    const box = sceneryBox(definition);
 
-    expect(image?.slice(-2)).toEqual([definition.width, definition.height * 12]);
+    expect(image?.slice(-2)).toEqual([box.width, box.height]);
   });
 
   it('draws a tree on a sloped tile after that tile is redrawn over the sprites behind it', async () => {
@@ -521,7 +522,10 @@ describe('Canvas2D fallback map art', () => {
             [ghost],
           );
           const { width: boxWidth, height: boxHeight } =
-            definition.sprite === 'flower-bed' || definition.native || wall
+            definition.sprite === 'flower-bed' ||
+            definition.sprite === 'shrub' ||
+            definition.native ||
+            wall
               ? STUB_FRAME
               : sceneryBox(definition);
           const placedRect = screenRect(placed, boxWidth, boxHeight);

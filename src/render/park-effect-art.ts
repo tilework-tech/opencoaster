@@ -574,40 +574,29 @@ function soaringBird(ctx: CanvasRenderingContext2D, at: number): void {
 }
 
 function waterGlint(ctx: CanvasRenderingContext2D, at: number): void {
-  const spots: readonly [number, number, number, number][] = [
-    [18, 28, 0.0, 1.0],
-    [44, 22, 0.37, 0.85],
-    [32, 42, 0.68, 0.92],
+  // Crisp classic isometric pixel-art sunlit water sparkles
+  const glints: readonly [number, number, number][] = [
+    [22, 26, 0.0],
+    [42, 34, 0.38],
+    [30, 42, 0.72],
   ];
-  for (const [gx, gy, phase, scale] of spots) {
+  for (const [gx, gy, phase] of glints) {
     const t = (at + phase) % 1;
     const pulse = Math.sin(t * Math.PI);
     const intensity = pulse * pulse;
-    if (intensity < 0.05) continue;
-    const rx = (5.5 + 4.5 * intensity) * scale;
-    const ry = (2.4 + 2.2 * intensity) * scale;
-
-    // Soft aqua-gold sunlit halo
+    if (intensity < 0.18) continue;
+    const cx = Math.round(gx + t * 3 - 1.5);
+    const cy = Math.round(gy);
     ctx.save();
-    ctx.globalAlpha = intensity * 0.42;
-    ctx.fillStyle = '#d4fbff';
-    ellipse(ctx, gx, gy, rx * 0.9, ry * 1.1);
-    ctx.fill();
-
-    // Crisp 4-point warm cream-white diamond star
-    ctx.globalAlpha = intensity * 0.96;
-    ctx.fillStyle = '#fffef0';
-    ctx.beginPath();
-    ctx.moveTo(gx - rx, gy);
-    ctx.lineTo(gx - rx * 0.2, gy - ry * 0.24);
-    ctx.lineTo(gx, gy - ry * 1.55);
-    ctx.lineTo(gx + rx * 0.2, gy - ry * 0.24);
-    ctx.lineTo(gx + rx, gy);
-    ctx.lineTo(gx + rx * 0.2, gy + ry * 0.24);
-    ctx.lineTo(gx, gy + ry * 1.55);
-    ctx.lineTo(gx - rx * 0.2, gy + ry * 0.24);
-    ctx.closePath();
-    ctx.fill();
+    ctx.globalAlpha = intensity * 0.68;
+    ctx.fillStyle = '#c4dce3';
+    ctx.fillRect(cx - 2, cy, 5, 1);
+    ctx.globalAlpha = intensity * 0.88;
+    ctx.fillStyle = '#eef7fa';
+    ctx.fillRect(cx - 1, cy, 2, 1);
+    if (intensity > 0.65) {
+      ctx.fillRect(cx, cy - 1, 1, 3);
+    }
     ctx.restore();
   }
 }

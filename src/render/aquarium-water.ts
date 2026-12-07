@@ -173,6 +173,12 @@ export interface AquariumWaterPalette {
   /** Top water surface RGB (0..255). */
   readonly topRgb: number;
   readonly topAlpha: number;
+  /** Submerged tank seabed underwater turquoise absorption tint RGB (0..255). */
+  readonly seabedRgb: number;
+  readonly seabedAlpha: number;
+  /** Subtle underwater caustic light highlight RGB (0..255). */
+  readonly causticRgb: number;
+  readonly causticAlpha: number;
   /** Vertical underwater glass column RGB (0..255). */
   readonly columnRgb: number;
   readonly columnAlpha: number;
@@ -193,33 +199,46 @@ function packRgb(r: number, g: number, b: number): number {
 }
 
 /**
- * Shared crystal-blue -> murky algae-teal visual ramp for Aquarium water top surfaces and
- * vertical glass viewing panels across both WebGL2 and Canvas2D.
+ * Shared luminous tropical turquoise-blue -> murky algae-teal visual ramp for Aquarium tank
+ * seabeds, top water surfaces, and vertical glass viewing panels across WebGL2 and Canvas2D.
  */
 export function aquariumWaterPalette(clarityPct: number): AquariumWaterPalette {
   const c = Math.max(0, Math.min(1, clarityPct / 100));
-  // Clarity 1.0: sparkling jewel aqua-blue; Clarity 0.0: murky olive-teal green
-  const topR = mixByte(48, 22, c);
-  const topG = mixByte(112, 178, c);
-  const topB = mixByte(76, 232, c);
+  // Clarity 1.0: clear deep tropical teal (rendered sat ~0.39, lum ~96 over sand, exact parity with WebGL2);
+  // Clarity 0.0: murky algae-teal
+  const topR = mixByte(46, 39, c);
+  const topG = mixByte(96, 91, c);
+  const topB = mixByte(64, 110, c);
 
-  const colR = mixByte(42, 16, c);
-  const colG = mixByte(104, 152, c);
-  const colB = mixByte(68, 214, c);
+  const bedR = mixByte(40, 32, c);
+  const bedG = mixByte(86, 82, c);
+  const bedB = mixByte(56, 102, c);
 
-  const menR = mixByte(142, 206, c);
-  const menG = mixByte(192, 246, c);
-  const menB = mixByte(158, 255, c);
+  const causR = mixByte(108, 134, c);
+  const causG = mixByte(148, 188, c);
+  const causB = mixByte(118, 204, c);
+
+  const colR = mixByte(38, 38, c);
+  const colG = mixByte(88, 88, c);
+  const colB = mixByte(58, 108, c);
+
+  const menR = mixByte(134, 178, c);
+  const menG = mixByte(178, 220, c);
+  const menB = mixByte(148, 232, c);
 
   return {
     topRgb: packRgb(topR, topG, topB),
-    topAlpha: 0.76 - c * 0.4, // 0.36 at 100% clarity -> 0.76 at 0% clarity
+    topAlpha: 0.76 - c * 0.34, // 0.42 at 100% clarity -> 0.76 at 0% clarity
+    seabedRgb: packRgb(bedR, bedG, bedB),
+    seabedAlpha: 0.74 - c * 0.02, // rich clear deep tropical teal underwater light absorption on seabed
+    causticRgb: packRgb(causR, causG, causB),
+    causticAlpha: 0.2 * c,
     columnRgb: packRgb(colR, colG, colB),
-    columnAlpha: 0.72 - c * 0.38, // 0.34 at 100% clarity -> 0.72 at 0% clarity
-    dryGlassRgb: packRgb(192, 236, 255),
+    columnAlpha: 0.72 - c * 0.34, // 0.38 at 100% clarity -> 0.72 at 0% clarity
+    dryGlassRgb: packRgb(194, 228, 242),
     dryGlassAlpha: 0.16,
     meniscusRgb: packRgb(menR, menG, menB),
-    meniscusAlpha: 0.62,
+    meniscusAlpha: 0.64,
   };
 }
 

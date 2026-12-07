@@ -126,20 +126,20 @@ async function proceduralTerrainTexture(color: string, pattern: string): Promise
     for (let x = 0; x < size; x++) {
       const lx = x / scale;
       const ly = y / scale;
-      const grain = (hash2(x, y, 21) - 0.5) * 14;
+      const grain = (hash2(x, y, 21) - 0.5) * 22;
       const seamDark = x < 2 || x >= size - 2 ? -14 : 0;
       let dr = grain + seamDark;
       let dg = grain + seamDark;
       let db = grain + seamDark;
 
       if (pattern === 'masonry') {
-        // Coursed dressed ashlar retaining wall with sunlit top coping cap, staggered stone bevels & deep mortar
+        // Coursed dressed ashlar retaining wall with grounded coping cap, staggered stone bevels & deep mortar
         if (ly < 4.5) {
-          const capBevel = ly < 1.3 ? 28 : ly > 3.6 ? -30 : 12;
+          const capBevel = ly < 1.3 ? 18 : ly > 3.6 ? -28 : 6;
           const capJoint = Math.floor(lx) % 16 === 0 ? -24 : 0;
-          dr += capBevel + capJoint + 8;
-          dg += capBevel + capJoint + 7;
-          db += capBevel + capJoint + 4;
+          dr += capBevel + capJoint + 4;
+          dg += capBevel + capJoint + 4;
+          db += capBevel + capJoint + 2;
         } else if (ly < 6.0) {
           // Deep undercut shadow directly beneath coping ledge
           dr -= 34;

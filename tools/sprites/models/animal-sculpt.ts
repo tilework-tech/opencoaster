@@ -2,7 +2,6 @@ import { rotateOffset } from '../../../src/render/projection';
 import { PHYSICAL_Z, rotatePoint } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { hash2 } from '../noise';
-import { OUTLINE } from '../palette';
 import { LEVEL_PX, SPRITE_PIXEL_SCALE, TILE_H, TILE_W, TRANSPARENT } from '../raster';
 import type { Sprite } from '../raster';
 
@@ -578,7 +577,7 @@ function rotateNormalQuarter(n: Vec3, direction: number): Vec3 {
  * - Barycentric interpolated smooth vertex normals
  * - Warm golden top-left sunlight + cool blue-violet shadow hue shifting + ground bounce + rim-light
  * - Screen-space multi-radius crevice & contact AO
- * - Crisp tinted dark-charcoal/umber silhouette outline with exact depth propagation
+ * - Natural soft edge shadow roll-off (zero heavy black cartoon outline halo)
  * - Populates `pixels` (valid palette indices), `rgba` (true 24-bit colour), and `heights` (Float32Array)
  */
 export function rasterSculptedAnimal(
@@ -587,7 +586,7 @@ export function rasterSculptedAnimal(
   scale: number,
   pixelScale = SPRITE_PIXEL_SCALE,
 ): Sprite {
-  const margin = 1;
+  const margin = 0;
   const halfW = (TILE_W / 2) * pixelScale;
   const halfH = (TILE_H / 2) * pixelScale;
   const levelPx = LEVEL_PX * pixelScale;
@@ -876,47 +875,23 @@ export function rasterSculptedAnimal(
     }
   }
 
-  // Crisp tinted dark-charcoal/umber 1px silhouette outline (reads cleanly on grass, savanna, mud, and snow)
-  const srcPixels = pixels.slice();
-  const srcHeights = heights.slice();
-  const srcRgba = rgba.slice();
+  // Subtle natural surface-tinted edge roll-off on shadow-facing outer silhouette pixels
+  // (zero heavy dark charcoal/black cartoon sticker border halo).
   for (let y = 0; y < height; y++) {
     const rowOff = y * width;
     for (let x = 0; x < width; x++) {
       const at = rowOff + x;
-      if (srcPixels[at] !== TRANSPARENT) continue;
-      let bestH = -Infinity;
-      let bestIdx = -1;
-      if (x > 0 && srcPixels[at - 1] !== TRANSPARENT && srcHeights[at - 1]! > bestH) {
-        bestH = srcHeights[at - 1]!;
-        bestIdx = at - 1;
-      }
-      if (x < width - 1 && srcPixels[at + 1] !== TRANSPARENT && srcHeights[at + 1]! > bestH) {
-        bestH = srcHeights[at + 1]!;
-        bestIdx = at + 1;
-      }
-      if (y > 0 && srcPixels[at - width] !== TRANSPARENT && srcHeights[at - width]! > bestH) {
-        bestH = srcHeights[at - width]!;
-        bestIdx = at - width;
-      }
-      if (
-        y < height - 1 &&
-        srcPixels[at + width] !== TRANSPARENT &&
-        srcHeights[at + width]! > bestH
-      ) {
-        bestH = srcHeights[at + width]!;
-        bestIdx = at + width;
-      }
-      if (bestIdx < 0) continue;
-      pixels[at] = OUTLINE;
-      heights[at] = bestH;
-      const nb = bestIdx * 4;
+      if (pixels[at] === TRANSPARENT) continue;
+      const rightOuter = x === width - 1 || pixels[at + 1] === TRANSPARENT;
+      const downOuter = y === height - 1 || pixels[at + width] === TRANSPARENT;
+      if (!rightOuter && !downOuter) continue;
+      const leftOuter = x === 0 || pixels[at - 1] === TRANSPARENT;
+      const upOuter = y === 0 || pixels[at - width] === TRANSPARENT;
+      if (leftOuter && upOuter) continue;
       const cOff = at * 4;
-      // Rich deep warm charcoal tinted 24% by the darkened neighbor surface color
-      rgba[cOff] = Math.round(26 * 0.76 + srcRgba[nb]! * 0.24 * 0.34);
-      rgba[cOff + 1] = Math.round(20 * 0.76 + srcRgba[nb + 1]! * 0.24 * 0.32);
-      rgba[cOff + 2] = Math.round(18 * 0.76 + srcRgba[nb + 2]! * 0.24 * 0.36);
-      rgba[cOff + 3] = 255;
+      rgba[cOff] = clamp(Math.round((rgba[cOff]! * 0.86) / 4) * 4, 0, 255);
+      rgba[cOff + 1] = clamp(Math.round((rgba[cOff + 1]! * 0.88) / 4) * 4, 0, 255);
+      rgba[cOff + 2] = clamp(Math.round((rgba[cOff + 2]! * 0.91) / 4) * 4, 0, 255);
     }
   }
 

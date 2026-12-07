@@ -1,14 +1,19 @@
-import { box, cylinder } from '../../mesh';
+import { box, cylinder, material } from '../../mesh';
 import type { Material, Mesh } from '../../mesh';
+import { ramp } from '../../palette';
 import type { FacilityModel } from './common';
 import { counterBooth, facilityMaterials as m, stripedCanopy, tubing } from './common';
 
+const WARM_CUP_LID = material(ramp('animal-ivory'), { finish: 'paint', levelBias: -0.65 });
+const VINTAGE_BLUE = material(ramp('blue'), { finish: 'paint', levelBias: -0.55 });
+
 export function cupSculpture(body: Material, trim: Material, frame: number, hot = false): Mesh {
+  const cupBody = body === m.blue ? VINTAGE_BLUE : body;
   const mesh: Mesh = [
-    ...cylinder(0, 0, 0.44, 0.82, 0.2, 0.29, 16, body),
+    ...cylinder(0, 0, 0.44, 0.82, 0.2, 0.29, 16, cupBody),
     ...cylinder(0, 0, 0.54, 0.66, 0.229, 0.258, 16, trim),
-    ...cylinder(0, 0, 0.8, 0.847, 0.302, 0.305, 16, m.white),
-    ...cylinder(0, 0, 0.847, 0.875, 0.29, 0.239, 16, hot ? trim : m.white),
+    ...cylinder(0, 0, 0.8, 0.847, 0.302, 0.305, 16, WARM_CUP_LID),
+    ...cylinder(0, 0, 0.847, 0.875, 0.29, 0.239, 16, hot ? trim : WARM_CUP_LID),
   ];
   if (hot) {
     mesh.push(
@@ -21,7 +26,7 @@ export function cupSculpture(body: Material, trim: Material, frame: number, hot 
           [0.24, 0, 0.59],
         ],
         0.055,
-        body,
+        cupBody,
       ),
     );
     for (const x of [-0.105, 0.048]) {
@@ -35,7 +40,7 @@ export function cupSculpture(body: Material, trim: Material, frame: number, hot 
             [x + drift, 0, 1.09],
           ],
           0.036,
-          m.white,
+          WARM_CUP_LID,
         ),
       );
     }
@@ -56,11 +61,12 @@ export function cupSculpture(body: Material, trim: Material, frame: number, hot 
           [0.042, 0.03, 1.035],
         ],
         0.056,
-        m.white,
+        WARM_CUP_LID,
       ),
     );
   }
-  for (const x of [-0.16, 0.02]) mesh.push(...cylinder(x, 0.24, 0.22, 0.3, 0.036, 0.043, 8, body));
+  for (const x of [-0.16, 0.02])
+    mesh.push(...cylinder(x, 0.24, 0.22, 0.3, 0.036, 0.043, 8, cupBody));
   return mesh;
 }
 
@@ -71,6 +77,6 @@ export const drinkStall: FacilityModel = {
     ...counterBooth(m.blue, m.white, frame),
     ...stripedCanopy(m.blue, m.white),
     ...cupSculpture(m.blue, m.yellow, frame),
-    ...box([-0.06, 0.266, 0.685], [0.06, 0.28, 0.76], m.white),
+    ...box([-0.06, 0.266, 0.685], [0.06, 0.28, 0.76], WARM_CUP_LID),
   ],
 };

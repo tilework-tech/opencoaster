@@ -140,33 +140,33 @@ export const enum TerrainEdgeStyle {
 }
 
 export const TERRAIN_MATERIALS = [
-  { id: LandMaterial.Grass, key: 'grass', label: 'Grass', color: '#54ba44' },
-  { id: LandMaterial.Sand, key: 'sand', label: 'Sand', color: '#f0d386' },
-  { id: LandMaterial.Dirt, key: 'dirt', label: 'Dirt', color: '#9e6b40' },
-  { id: LandMaterial.Rock, key: 'rock', label: 'Rock', color: '#90969f' },
-  { id: LandMaterial.Meadow, key: 'meadow', label: 'Meadow', color: '#6cc83e' },
-  { id: LandMaterial.RoseSand, key: 'rose-sand', label: 'Rose sand', color: '#dc774d' },
-  { id: LandMaterial.Basalt, key: 'basalt', label: 'Basalt', color: '#595168' },
-  { id: LandMaterial.Frost, key: 'frost', label: 'Frost', color: '#bce6f5' },
-  { id: LandMaterial.Checker, key: 'checker', label: 'Chequerboard', color: '#bab4c8' },
-  { id: LandMaterial.Grid, key: 'grid', label: 'Gridded slate', color: '#5b7082' },
-  { id: LandMaterial.SavannaGrass, key: 'savanna-grass', label: 'Savanna grass', color: '#bfa844' },
+  { id: LandMaterial.Grass, key: 'grass', label: 'Grass', color: '#416136' },
+  { id: LandMaterial.Sand, key: 'sand', label: 'Sand', color: '#c4ad76' },
+  { id: LandMaterial.Dirt, key: 'dirt', label: 'Dirt', color: '#825d3c' },
+  { id: LandMaterial.Rock, key: 'rock', label: 'Rock', color: '#75797d' },
+  { id: LandMaterial.Meadow, key: 'meadow', label: 'Meadow', color: '#4a6e3d' },
+  { id: LandMaterial.RoseSand, key: 'rose-sand', label: 'Rose sand', color: '#b4694a' },
+  { id: LandMaterial.Basalt, key: 'basalt', label: 'Basalt', color: '#524f5a' },
+  { id: LandMaterial.Frost, key: 'frost', label: 'Frost', color: '#a5c0cc' },
+  { id: LandMaterial.Checker, key: 'checker', label: 'Chequerboard', color: '#a8a3b2' },
+  { id: LandMaterial.Grid, key: 'grid', label: 'Gridded slate', color: '#546674' },
+  { id: LandMaterial.SavannaGrass, key: 'savanna-grass', label: 'Savanna grass', color: '#948144' },
   {
     id: LandMaterial.RainforestFloor,
     key: 'rainforest-floor',
     label: 'Rainforest floor',
-    color: '#4d6938',
+    color: '#344e29',
   },
-  { id: LandMaterial.TundraSnow, key: 'tundra-snow', label: 'Tundra snow', color: '#eaf5fc' },
-  { id: LandMaterial.DesertSand, key: 'desert-sand', label: 'Desert sand', color: '#eaa958' },
-  { id: LandMaterial.WetlandMud, key: 'wetland-mud', label: 'Wetland mud', color: '#586d4d' },
+  { id: LandMaterial.TundraSnow, key: 'tundra-snow', label: 'Tundra snow', color: '#ccd6de' },
+  { id: LandMaterial.DesertSand, key: 'desert-sand', label: 'Desert sand', color: '#c28f50' },
+  { id: LandMaterial.WetlandMud, key: 'wetland-mud', label: 'Wetland mud', color: '#4a5a40' },
 ] as const;
 
 export const TERRAIN_EDGES = [
-  { key: 'natural', label: 'Natural edge', color: '#9c633b' },
-  { key: 'masonry', label: 'Stone edge', color: '#8c8b86' },
-  { key: 'ice', label: 'Ice edge', color: '#78cbe8' },
-  { key: 'timber', label: 'Timber edge', color: '#9d6237' },
+  { key: 'natural', label: 'Natural edge', color: '#845232' },
+  { key: 'masonry', label: 'Stone edge', color: '#7b7a75' },
+  { key: 'ice', label: 'Ice edge', color: '#6cb2cc' },
+  { key: 'timber', label: 'Timber edge', color: '#865430' },
 ] as const;
 
 export type TerrainMaterialKey = (typeof TERRAIN_MATERIALS)[number]['key'];

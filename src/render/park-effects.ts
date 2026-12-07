@@ -269,26 +269,26 @@ function ambientAccents(map: MapData): AmbientSceneCache {
       const x = tile % map.width;
       const y = (tile - x) / map.width;
       const z = level * Z_STEP - WATER_BANK.surfaceInset;
-      if ((x * 19 + y * 23) % 7 === 0) {
+      if ((x * 19 + y * 23) % 11 === 0) {
         banks.push({
           x: (x + 0.5) * TILE_UNITS,
           y: (y + 0.5) * TILE_UNITS,
           z: z + 1,
           art: EffectArt.Shimmer,
-          width: 42,
-          height: 11,
-          alpha: 0.52,
+          width: 44,
+          height: 10,
+          alpha: 0.24,
         });
       }
-      if ((x * 29 + y * 13) % 5 === 0) {
+      if ((x * 29 + y * 13) % 17 === 0) {
         banks.push({
           x: (x + 0.5) * TILE_UNITS,
           y: (y + 0.5) * TILE_UNITS,
           z: z + 2,
           art: EffectArt.WaterGlint,
-          width: 30,
-          height: 15,
-          alpha: 0.86,
+          width: 34,
+          height: 10,
+          alpha: 0.32,
         });
       }
       for (let direction = 0; direction < 4; direction++) {

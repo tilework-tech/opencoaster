@@ -15,7 +15,7 @@ const RAMPS: Record<string, readonly string[]> = {
   red: ['#4d1424', '#761d2c', '#a52a30', '#d23f36', '#f46449'],
   orange: ['#5b2619', '#863b1a', '#b7561c', '#e27c24', '#fcaa3f'],
   yellow: ['#6a4c16', '#987018', '#c89c1e', '#efc834', '#ffed74'],
-  green: ['#143e2e', '#1f5b38', '#327e42', '#52a74f', '#85d165'],
+  green: ['#16301b', '#234928', '#356638', '#4f8849', '#73ae5e'],
   blue: ['#162456', '#223b80', '#3359b0', '#4c7dd6', '#78aaf4'],
   purple: ['#2e194e', '#4a2c77', '#6c46a0', '#9267c6', '#bc93e8'],
   pink: ['#592045', '#83315d', '#b14977', '#db6d92', '#f89cb6'],
@@ -25,7 +25,7 @@ const RAMPS: Record<string, readonly string[]> = {
   foam: ['#86d4e8', '#b0e8f5', '#d6f5fc', '#effcff', '#ffffff'],
   skin: ['#7b4c3c', '#a76d4f', '#d2956f', '#f1be94', '#ffe2bf'],
   gloom: ['#0b0a13', '#141220', '#1e1b2d', '#2c273b'],
-  grass: ['#1c5830', '#2c7c38', '#45a240', '#69c74a', '#99e764'],
+  grass: ['#1c3b20', '#2d582d', '#43773c', '#5f994c', '#84bc62'],
   'animal-gold': ['#694024', '#976237', '#c59152', '#e3b56f', '#f6d692'],
   'animal-chestnut': ['#382421', '#59392d', '#805137', '#a96f47', '#cf955c'],
   'animal-slate': ['#242633', '#3c4252', '#596374', '#7f8999', '#a7b0ba'],
@@ -33,8 +33,8 @@ const RAMPS: Record<string, readonly string[]> = {
   'animal-ivory': ['#988378', '#b6a698', '#d8c9b6', '#eee2ce', '#fff3de'],
 };
 
-/** Water base shades, darkest to lightest. */
-const WATER_BLUES = ['#1f9ac8', '#24a1ce', '#28a7d3', '#2daed9', '#32b5de'];
+/** Water base shades, darkest to lightest: OpenRCT2 slate-teal lake water (R/G ~0.72, B/G ~1.09, sat ~0.34, body contrast < 45). */
+const WATER_BLUES = ['#3e5a64', '#43606a', '#486671', '#4d6c77', '#53727d'];
 
 function hex(value: string): Rgb {
   const n = Number.parseInt(value.slice(1), 16);

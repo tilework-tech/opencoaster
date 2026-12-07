@@ -96,54 +96,38 @@ function inLevels(mesh: Mesh): Mesh {
 }
 
 /**
- * Timber trestle bent: heavy dark wood corner posts with iron splice bands and X-brace struts.
+ * Sleek timber bridge posts: clean wooden corner posts with trim dark iron splice bands —
+ * completely open underneath so Zoo exhibits & greenery stay unobstructed.
  */
 function timberColumn(): Mesh {
   const out: Mesh = [];
-  const half = 0.056;
+  const half = 0.03;
   for (const [sx, sy] of CORNERS) {
     const cx = sx * POST_OFFSET;
     const cy = sy * POST_OFFSET;
     out.push(
       ...box([cx - half, cy - half, 0], [cx + half, cy + half, LEVEL], TIMBER_DARK),
-      // Bolted iron collar plate at mid-height
+      // Trim bolted iron collar band at mid-height
       ...box(
-        [cx - half - 0.008, cy - half - 0.008, LEVEL * 0.44],
-        [cx + half + 0.008, cy + half + 0.008, LEVEL * 0.56],
+        [cx - half - 0.005, cy - half - 0.005, LEVEL * 0.47],
+        [cx + half + 0.005, cy + half + 0.005, LEVEL * 0.53],
         IRON,
-      ),
-    );
-  }
-  // Horizontal girt tie & diagonal X-bracing timber struts on all four trestle faces
-  for (const [[ax, ay], [bx, by]] of SIDES) {
-    const pA: Vec3 = [ax * POST_OFFSET, ay * POST_OFFSET, 0.025];
-    const pB: Vec3 = [bx * POST_OFFSET, by * POST_OFFSET, 0.025];
-    const tA: Vec3 = [ax * POST_OFFSET, ay * POST_OFFSET, LEVEL - 0.025];
-    const tB: Vec3 = [bx * POST_OFFSET, by * POST_OFFSET, LEVEL - 0.025];
-    out.push(
-      ...beam(pA, tB, 0.036, TIMBER_LIGHT),
-      ...beam(pB, tA, 0.036, TIMBER_LIGHT),
-      ...beam(
-        [ax * POST_OFFSET, ay * POST_OFFSET, LEVEL * 0.5],
-        [bx * POST_OFFSET, by * POST_OFFSET, LEVEL * 0.5],
-        0.038,
-        TIMBER_DARK,
       ),
     );
   }
   return out;
 }
 
-/** Timber trestle deck cap: stout timber header beams, diagonal corbel knee braces, and iron gussets. */
+/** Sleek timber deck cap: trim wooden posts, neat ledger beams, and compact angled corner brackets. */
 function timberCap(): Mesh {
   const out: Mesh = [];
-  const half = 0.058;
+  const half = 0.031;
   for (const [sx, sy] of CORNERS) {
     const cx = sx * POST_OFFSET;
     const cy = sy * POST_OFFSET;
     out.push(
       ...box([cx - half, cy - half, 0], [cx + half, cy + half, LEVEL], TIMBER_DARK),
-      ...box([cx - 0.072, cy - 0.072, LEVEL - 0.068], [cx + 0.072, cy + 0.072, LEVEL], IRON),
+      ...box([cx - 0.038, cy - 0.038, LEVEL - 0.04], [cx + 0.038, cy + 0.038, LEVEL], IRON),
     );
   }
   for (const [[ax, ay], [bx, by]] of SIDES) {
@@ -151,27 +135,22 @@ function timberCap(): Mesh {
     const y0 = ay * POST_OFFSET;
     const x1 = bx * POST_OFFSET;
     const y1 = by * POST_OFFSET;
-    const mx = (x0 + x1) * 0.5;
-    const my = (y0 + y1) * 0.5;
-    // Heavy upper ledger beam + paired diagonal corbel braces into mid-span
+    const q1x = x0 + (x1 - x0) * 0.22;
+    const q1y = y0 + (y1 - y0) * 0.22;
+    const q2x = x0 + (x1 - x0) * 0.78;
+    const q2y = y0 + (y1 - y0) * 0.78;
     out.push(
-      ...beam([x0, y0, LEVEL - 0.032], [x1, y1, LEVEL - 0.032], 0.066, TIMBER_LIGHT),
-      ...beam([x0, y0, 0.04], [mx, my, LEVEL - 0.045], 0.042, TIMBER_DARK),
-      ...beam([x1, y1, 0.04], [mx, my, LEVEL - 0.045], 0.042, TIMBER_DARK),
-      // Central timber bolster block under the deck
-      ...box(
-        [mx - 0.055, my - 0.055, LEVEL - 0.072],
-        [mx + 0.055, my + 0.055, LEVEL],
-        TIMBER_LIGHT,
-      ),
+      ...beam([x0, y0, LEVEL - 0.02], [x1, y1, LEVEL - 0.02], 0.034, TIMBER_LIGHT, 0.038),
+      ...beam([x0, y0, LEVEL - 0.095], [q1x, q1y, LEVEL - 0.028], 0.018, TIMBER_DARK),
+      ...beam([x1, y1, LEVEL - 0.095], [q2x, q2y, LEVEL - 0.028], 0.018, TIMBER_DARK),
     );
   }
   return out;
 }
 
 /**
- * Builds a recessed masonry spandrel arch spanning between two corner piers along one face of the
- * tile, with curved underside intrados and protruding keystone.
+ * Builds a sleek recessed masonry spandrel arch spanning between two corner piers along one face
+ * of the tile, with curved underside intrados and compact keystone.
  */
 function masonryArchFace(
   a: readonly [number, number],
@@ -188,13 +167,12 @@ function masonryArchFace(
   const dx = x1 - x0;
   const dy = y1 - y0;
   const len = Math.hypot(dx, dy);
-  // Outward normal pointing away from tile center
   const nx = (y0 + y1 === 0 ? Math.sign(x0 + x1) : 0) || (x0 + x1 === 0 ? 0 : dy / len);
   const ny = (x0 + x1 === 0 ? Math.sign(y0 + y1) : 0) || (y0 + y1 === 0 ? 0 : -dx / len);
-  const halfThick = 0.058;
+  const halfThick = 0.034;
   const steps = 6;
-  const rise = zTop - zSpring - 0.045;
-  const spanInset = 0.12;
+  const rise = zTop - zSpring - 0.03;
+  const spanInset = 0.1;
   const out: Mesh = [];
 
   for (let i = 0; i < steps; i++) {
@@ -224,7 +202,6 @@ function masonryArchFace(
         ),
       );
     }
-    // Arch soffit (underside curve)
     out.push(
       ...quad(
         [
@@ -237,127 +214,110 @@ function masonryArchFace(
       ),
     );
   }
-  // Protruding carved stone keystone at the crown of the arch
   const mx = (x0 + x1) * 0.5;
   const my = (y0 + y1) * 0.5;
-  const kx = Math.abs(nx) > 0.5 ? halfThick + 0.014 : 0.048;
-  const ky = Math.abs(ny) > 0.5 ? halfThick + 0.014 : 0.048;
+  const kx = Math.abs(nx) > 0.5 ? halfThick + 0.009 : 0.032;
+  const ky = Math.abs(ny) > 0.5 ? halfThick + 0.009 : 0.032;
   out.push(
-    ...box([mx - kx, my - ky, zSpring + rise - 0.018], [mx + kx, my + ky, zTop + 0.002], trimMat),
+    ...box([mx - kx, my - ky, zSpring + rise - 0.014], [mx + kx, my + ky, zTop + 0.002], trimMat),
   );
   return out;
 }
 
-/** Masonry viaduct pier column: chunky coursed stone/brick corner piers with belt courses and lower tie arch. */
+/** Refined masonry bridge piers: slender coursed stone/brick corner columns with clean open bays. */
 function masonryColumn(paletteName: string): Mesh {
   const mat = coursedMasonry(paletteName);
   const trim = paletteName === 'stone' || paletteName === 'paving' ? STONE_DARK : STONE_TRIM;
   const out: Mesh = [];
-  const half = 0.082;
+  const half = 0.044;
   for (const [sx, sy] of CORNERS) {
     const cx = sx * POST_OFFSET;
     const cy = sy * POST_OFFSET;
     out.push(
       ...box([cx - half, cy - half, 0], [cx + half, cy + half, LEVEL], mat),
-      // Carved horizontal stone belt-course molding wrapping each pier
       ...box(
-        [cx - half - 0.014, cy - half - 0.014, LEVEL * 0.42],
-        [cx + half + 0.014, cy + half + 0.014, LEVEL * 0.58],
+        [cx - half - 0.007, cy - half - 0.007, LEVEL * 0.46],
+        [cx + half + 0.007, cy + half + 0.007, LEVEL * 0.54],
         trim,
       ),
     );
   }
-  // Connecting lower masonry spandrel lintel/arch between piers
-  for (const [a, b] of SIDES) {
-    out.push(...masonryArchFace(a, b, LEVEL * 0.22, LEVEL * 0.56, mat, trim));
-  }
   return out;
 }
 
-/** Masonry viaduct cap: heavy piers with stone capitals, sculpted full-height viaduct arches, and cornice band. */
+/** Refined masonry viaduct cap: slender stone/brick piers, graceful shallow arches, and trim cornice. */
 function masonryCap(paletteName: string): Mesh {
   const mat = coursedMasonry(paletteName);
   const trim = paletteName === 'stone' || paletteName === 'paving' ? STONE_DARK : STONE_TRIM;
   const out: Mesh = [];
-  const half = 0.084;
+  const half = 0.046;
   for (const [sx, sy] of CORNERS) {
     const cx = sx * POST_OFFSET;
     const cy = sy * POST_OFFSET;
     out.push(
-      ...box([cx - half, cy - half, 0], [cx + half, cy + half, LEVEL - 0.032], mat),
-      // Flared moulded stone pier capital beneath the cornice
+      ...box([cx - half, cy - half, 0], [cx + half, cy + half, LEVEL - 0.024], mat),
       ...box(
-        [cx - half - 0.02, cy - half - 0.02, LEVEL - 0.052],
-        [cx + half + 0.02, cy + half + 0.02, LEVEL],
+        [cx - half - 0.01, cy - half - 0.01, LEVEL - 0.038],
+        [cx + half + 0.01, cy + half + 0.01, LEVEL],
         trim,
       ),
     );
   }
   for (const [a, b] of SIDES) {
-    out.push(...masonryArchFace(a, b, 0.02, LEVEL - 0.024, mat, trim));
-    // Projecting stone cornice molding directly beneath the elevated path slab
+    out.push(...masonryArchFace(a, b, LEVEL * 0.42, LEVEL - 0.018, mat, trim));
     out.push(
       ...beam(
-        [a[0] * POST_OFFSET, a[1] * POST_OFFSET, LEVEL - 0.018],
-        [b[0] * POST_OFFSET, b[1] * POST_OFFSET, LEVEL - 0.018],
-        0.135,
+        [a[0] * POST_OFFSET, a[1] * POST_OFFSET, LEVEL - 0.014],
+        [b[0] * POST_OFFSET, b[1] * POST_OFFSET, LEVEL - 0.014],
+        0.066,
         trim,
-        0.036,
+        0.024,
       ),
     );
   }
   return out;
 }
 
-/** Steel girder viaduct column: flanged H-section steel legs, X-bracing, and central riveted gusset plate. */
+/**
+ * Sleek classic isometric steel bridge posts: slender vertical structural steel corner columns —
+ * zero cage-like horizontal ladders or X-trusses, so Aquarium tanks & Zoo exhibits stay wide open.
+ */
 function steelColumn(paletteName: string): Mesh {
-  const accent =
+  const postMat =
     paletteName === 'asphalt'
-      ? STEEL_FLANGE
+      ? STEEL_WEB
       : material(ramp(paletteName), { finish: 'metal', levelBias: -1 });
   const out: Mesh = [];
+  const half = 0.026;
   for (const [sx, sy] of CORNERS) {
     const cx = sx * POST_OFFSET;
     const cy = sy * POST_OFFSET;
-    // Flanged H-column silhouette (wider flanges + recessed dark web)
     out.push(
-      ...box([cx - 0.058, cy - 0.024, 0], [cx + 0.058, cy + 0.024, LEVEL], STEEL_WEB),
-      ...box([cx - 0.024, cy - 0.058, 0], [cx + 0.024, cy + 0.058, LEVEL], STEEL_WEB),
-      ...box([cx - 0.064, cy - 0.064, LEVEL * 0.44], [cx + 0.064, cy + 0.064, LEVEL * 0.56], IRON),
-    );
-  }
-  for (const [[ax, ay], [bx, by]] of SIDES) {
-    const x0 = ax * POST_OFFSET;
-    const y0 = ay * POST_OFFSET;
-    const x1 = bx * POST_OFFSET;
-    const y1 = by * POST_OFFSET;
-    const mx = (x0 + x1) * 0.5;
-    const my = (y0 + y1) * 0.5;
-    // Crisp steel cross-bracing struts meeting at a central riveted gusset plate
-    out.push(
-      ...beam([x0, y0, 0.02], [x1, y1, LEVEL - 0.02], 0.026, STEEL_FLANGE),
-      ...beam([x1, y1, 0.02], [x0, y0, LEVEL - 0.02], 0.026, STEEL_FLANGE),
-      ...beam([x0, y0, LEVEL * 0.5], [x1, y1, LEVEL * 0.5], 0.032, accent),
-      ...box([mx - 0.042, my - 0.042, LEVEL * 0.38], [mx + 0.042, my + 0.042, LEVEL * 0.62], IRON),
+      ...box([cx - half, cy - half, 0], [cx + half, cy + half, LEVEL], postMat),
+      ...box(
+        [cx - half - 0.005, cy - half - 0.005, LEVEL * 0.47],
+        [cx + half + 0.005, cy + half + 0.005, LEVEL * 0.53],
+        STEEL_FLANGE,
+      ),
     );
   }
   return out;
 }
 
-/** Steel girder viaduct cap: deep flanged bridge I-girders with vertical stiffeners and diagonal haunch braces. */
+/** Sleek steel bridge cap: slim corner posts supporting a trim perimeter beam & crisp tiny brackets. */
 function steelCap(paletteName: string): Mesh {
   const girderMat =
     paletteName === 'asphalt'
       ? STEEL_FLANGE
       : material(ramp(paletteName), { finish: 'metal', levelBias: 0 });
   const out: Mesh = [];
+  const half = 0.027;
   for (const [sx, sy] of CORNERS) {
     const cx = sx * POST_OFFSET;
     const cy = sy * POST_OFFSET;
     out.push(
-      ...box([cx - 0.062, cy - 0.026, 0], [cx + 0.062, cy + 0.026, LEVEL], STEEL_WEB),
-      ...box([cx - 0.026, cy - 0.062, 0], [cx + 0.026, cy + 0.062, LEVEL], STEEL_WEB),
-      ...box([cx - 0.076, cy - 0.076, LEVEL - 0.092], [cx + 0.076, cy + 0.076, LEVEL], IRON),
+      ...box([cx - half, cy - half, 0], [cx + half, cy + half, LEVEL], STEEL_WEB),
+      ...box([cx - 0.036, cy - 0.036, LEVEL - 0.042], [cx + 0.036, cy + 0.036, LEVEL], IRON),
     );
   }
   for (const [[ax, ay], [bx, by]] of SIDES) {
@@ -365,32 +325,15 @@ function steelCap(paletteName: string): Mesh {
     const y0 = ay * POST_OFFSET;
     const x1 = bx * POST_OFFSET;
     const y1 = by * POST_OFFSET;
-    // Deep bridge plate girder web + wider top & bottom steel flanges
+    const q1x = x0 + (x1 - x0) * 0.18;
+    const q1y = y0 + (y1 - y0) * 0.18;
+    const q2x = x0 + (x1 - x0) * 0.82;
+    const q2y = y0 + (y1 - y0) * 0.82;
     out.push(
-      ...beam([x0, y0, LEVEL - 0.048], [x1, y1, LEVEL - 0.048], 0.056, girderMat, 0.084),
-      ...beam([x0, y0, LEVEL - 0.012], [x1, y1, LEVEL - 0.012], 0.094, IRON, 0.022),
-      ...beam([x0, y0, LEVEL - 0.088], [x1, y1, LEVEL - 0.088], 0.088, IRON, 0.022),
-    );
-    // Vertical web stiffeners along the steel plate girder
-    for (const frac of [0.28, 0.5, 0.72]) {
-      const sx = x0 + (x1 - x0) * frac;
-      const sy = y0 + (y1 - y0) * frac;
-      out.push(
-        ...box(
-          [sx - 0.036, sy - 0.036, LEVEL - 0.09],
-          [sx + 0.036, sy + 0.036, LEVEL - 0.01],
-          STEEL_WEB,
-        ),
-      );
-    }
-    // Diagonal steel haunch brackets transferring deck load into the columns
-    const q1x = x0 + (x1 - x0) * 0.28;
-    const q1y = y0 + (y1 - y0) * 0.28;
-    const q2x = x0 + (x1 - x0) * 0.72;
-    const q2y = y0 + (y1 - y0) * 0.72;
-    out.push(
-      ...beam([x0, y0, 0.025], [q1x, q1y, LEVEL - 0.082], 0.03, IRON),
-      ...beam([x1, y1, 0.025], [q2x, q2y, LEVEL - 0.082], 0.03, IRON),
+      ...beam([x0, y0, LEVEL - 0.022], [x1, y1, LEVEL - 0.022], 0.03, girderMat, 0.038),
+      ...beam([x0, y0, LEVEL - 0.007], [x1, y1, LEVEL - 0.007], 0.042, IRON, 0.012),
+      ...beam([x0, y0, LEVEL - 0.082], [q1x, q1y, LEVEL - 0.038], 0.014, IRON),
+      ...beam([x1, y1, LEVEL - 0.082], [q2x, q2y, LEVEL - 0.038], 0.014, IRON),
     );
   }
   return out;
@@ -414,19 +357,17 @@ export function pathSupportCapMesh(style: PathStyle): Mesh {
   return inLevels(steelCap(paletteName));
 }
 
-/** Tiered bevelled ashlar stone masonry footings with bolted dark iron anchor plates at each corner pier. */
+/** Compact bevelled stone masonry footings with trim iron anchor plates at each corner post. */
 export function pathSupportBaseMesh(): Mesh {
   const out: Mesh = [];
   for (const [sx, sy] of CORNERS) {
     const cx = sx * POST_OFFSET;
     const cy = sy * POST_OFFSET;
-    // Lower wider stepped footing slab
-    out.push(...box([cx - 0.115, cy - 0.115, 0], [cx + 0.115, cy + 0.115, 0.034], STONE_DARK));
-    // Chamfered middle stone plinth block
-    const low = 0.11;
-    const high = 0.088;
-    const z0 = 0.034;
-    const z1 = 0.068;
+    out.push(...box([cx - 0.068, cy - 0.068, 0], [cx + 0.068, cy + 0.068, 0.022], STONE_DARK));
+    const low = 0.064;
+    const high = 0.048;
+    const z0 = 0.022;
+    const z1 = 0.046;
     const lo: Vec3[] = [
       [cx - low, cy - low, z0],
       [cx + low, cy - low, z0],
@@ -445,8 +386,7 @@ export function pathSupportBaseMesh(): Mesh {
     }
     out.push(
       ...polygon(hi, STONE_TRIM),
-      // Bolted iron anchor baseplate seated atop the stone pier footing
-      ...box([cx - 0.072, cy - 0.072, z1], [cx + 0.072, cy + 0.072, z1 + 0.016], IRON),
+      ...box([cx - 0.042, cy - 0.042, z1], [cx + 0.042, cy + 0.042, z1 + 0.012], IRON),
     );
   }
   return inLevels(out);

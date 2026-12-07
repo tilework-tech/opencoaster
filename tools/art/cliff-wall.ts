@@ -79,60 +79,60 @@ export function stratifyCliff(
   const topRgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
   // Upper-left sun lights left-facing (odd) cliff faces and shades right-facing (even) faces.
   const shadedSide = (direction & 1) === 0;
-  // Hue-shifted directional face lighting: warm sunlit side vs cool sky-shaded side.
-  const dirShift: readonly [number, number, number] = shadedSide ? [-24, -17, -8] : [12, 9, 2];
+  // Hue-shifted directional face lighting: warm sunlit side vs deep cool sky-shaded side.
+  const dirShift: readonly [number, number, number] = shadedSide ? [-30, -22, -13] : [13, 9, 2];
 
   // Rich geological palette per family
   const strataBands: ReadonlyArray<readonly [number, number, number]> = hasSnowLip
     ? [
-        [152, 206, 228],
-        [124, 186, 214],
-        [170, 220, 238],
-        [106, 166, 198],
+        [140, 188, 208],
+        [114, 168, 194],
+        [156, 202, 220],
+        [98, 150, 178],
       ]
     : isRock
       ? [
           [topRgb[0]! * 0.96, topRgb[1]! * 0.97, topRgb[2]! * 1.02],
-          [topRgb[0]! * 0.82, topRgb[1]! * 0.84, topRgb[2]! * 0.91],
+          [topRgb[0]! * 0.8, topRgb[1]! * 0.82, topRgb[2]! * 0.89],
           [topRgb[0]! * 1.04, topRgb[1]! * 1.04, topRgb[2]! * 1.07],
-          [topRgb[0]! * 0.74, topRgb[1]! * 0.77, topRgb[2]! * 0.85],
+          [topRgb[0]! * 0.72, topRgb[1]! * 0.75, topRgb[2]! * 0.83],
         ]
       : isSandstone
         ? material === 'rose-sand'
           ? [
-              [198, 102, 66],
-              [174, 82, 52],
-              [216, 124, 80],
-              [148, 66, 44],
+              [176, 92, 60],
+              [154, 74, 48],
+              [192, 110, 72],
+              [132, 60, 40],
             ]
           : [
-              [206, 152, 88],
-              [184, 128, 70],
-              [220, 172, 106],
-              [162, 108, 58],
+              [184, 136, 80],
+              [162, 114, 64],
+              [198, 152, 94],
+              [142, 96, 52],
             ]
         : [
-            // Warm terracotta / golden-ochre / rich sienna earth strata
-            [184, 118, 68],
-            [156, 94, 52],
-            [198, 138, 82],
-            [134, 78, 44],
+            // Grounded warm terracotta / ochre / umber-sienna earth strata matching OpenRCT2 Ref #2
+            [156, 102, 62],
+            [130, 80, 48],
+            [170, 118, 74],
+            [110, 66, 40],
           ];
 
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
 
   for (let x = 0; x < width; x++) {
     const lx = x / scale;
-    // Organic scalloped overhanging turf/snow lip depth
+    // Crisp, restrained 2-3px natural sod/snow rim smoothly meeting earth strata (zero dripping frosting)
     const lipPx =
       (hasTurfLip || hasSnowLip
-        ? 4.6 +
-          1.45 * Math.sin(lx * 0.36 + direction * 1.3) +
-          0.9 * Math.sin(lx * 0.82 - direction * 0.7) +
-          0.45 * Math.cos(lx * 1.45)
+        ? 1.9 +
+          0.26 * Math.sin(lx * 0.45 + direction * 1.3) +
+          0.14 * Math.cos(lx * 1.15 - direction * 0.7)
         : 0) * scale;
-    // Crisp subtle vertical corner seam framing on left & right boundaries
-    const seamDark = x < 2 || x >= width - 2 ? -14 : x === 2 || x === width - 3 ? -5 : 0;
+    const rootBlendPx = hasTurfLip ? 0.85 * scale : 0;
+    // Restrained 1px corner edge framing so sheer-cliff corners read crisply without heavy vertical bars
+    const seamDark = x < 1 || x >= width - 1 ? -8 : x === 1 || x === width - 2 ? -3 : 0;
 
     for (let y = 0; y < height; y++) {
       const ly = y / scale;
@@ -149,27 +149,27 @@ export function stratifyCliff(
       const bandColor =
         strataBands[((bandIndex % strataBands.length) + strataBands.length) % strataBands.length]!;
 
-      // Crisp geological ledge: dark undercut crevice at top of band, bright sunlit lip right below
+      // Crisp geological ledge: subtle undercut crevice at top of band, warm lit lip right below
       let ledgeShade: number;
-      if (bandLocal < 0.13) ledgeShade = -30;
-      else if (bandLocal < 0.25) ledgeShade = 16;
-      else if (bandLocal < 0.55) ledgeShade = 4;
-      else if (bandLocal > 0.88) ledgeShade = -14;
-      else ledgeShade = -4;
+      if (bandLocal < 0.12) ledgeShade = -22;
+      else if (bandLocal < 0.24) ledgeShade = 12;
+      else if (bandLocal < 0.55) ledgeShade = 3;
+      else if (bandLocal > 0.88) ledgeShade = -10;
+      else ledgeShade = -3;
 
       // Vertical rock/earth joints & stepped chiseled fractures staggered per stratum
       const colWidth = isRock ? 9 : 13;
       const colPos = (lx + bandIndex * 5.7 + direction * 3.1) % colWidth;
-      const isCrack = colPos < 0.85 && bandLocal > 0.14 && bandLocal < 0.92;
-      const crackBevel = !isCrack && colPos >= 0.85 && colPos < 1.55 ? 8 : 0;
-      const fractureShade = isCrack ? -22 : crackBevel;
+      const isCrack = colPos < 0.8 && bandLocal > 0.14 && bandLocal < 0.92;
+      const crackBevel = !isCrack && colPos >= 0.8 && colPos < 1.5 ? 6 : 0;
+      const fractureShade = isCrack ? -18 : crackBevel;
 
-      // Tactile micro-grain & embedded sediment pebbles
+      // Crisp tactile 1px pixel-art micro-grain & embedded sediment pebbles
       const pebbleNoise = hash(Math.floor(lx * 0.9), Math.floor(ly * 1.1), 17 + direction);
-      const grain = (hash(x, y, 41) - 0.5) * 14;
-      const pebble = pebbleNoise > 0.92 ? 12 : pebbleNoise < 0.06 ? -14 : 0;
+      const grain = (hash(x, y, 41) - 0.5) * 24;
+      const pebble = pebbleNoise > 0.9 ? 14 : pebbleNoise < 0.08 ? -15 : 0;
       // Gentle depth-from-top grounding gradient
-      const depthGrad = -ly * 0.22;
+      const depthGrad = -ly * 0.24;
 
       const from =
         (Math.floor((y * source.height) / height) * source.width +
@@ -177,39 +177,48 @@ export function stratifyCliff(
         4;
 
       if (hasTurfLip && y < lipPx) {
-        // Vibrant overhanging turf lip: sunlit grass crest curling down into deeper emerald blades
+        // Restrained natural sod edge smoothly darkening toward the root line
         const t = y / Math.max(1, lipPx);
-        const blade = Math.sin(lx * 2.1 + y * 0.12) * 8 + (hash(x, y, 73) - 0.5) * 12;
-        const rimBoost = t < 0.28 ? 14 : t > 0.72 ? -18 : 0;
-        const lipDir = shadedSide ? 0.86 : 1.04;
-        data[offset] = clamp(topRgb[0]! * lipDir + blade * 0.8 + rimBoost * 0.85 + seamDark * 0.6);
+        const blade = (hash(x, y, 73) - 0.5) * 9;
+        const sodShade = t < 0.35 ? 6 : t > 0.72 ? -14 : -2;
+        const lipDir = shadedSide ? 0.84 : 1.0;
+        data[offset] = clamp(topRgb[0]! * lipDir + blade * 0.8 + sodShade * 0.85 + seamDark * 0.6);
         data[offset + 1] = clamp(
-          topRgb[1]! * lipDir + blade * 1.05 + rimBoost * 1.0 + seamDark * 0.6,
+          topRgb[1]! * lipDir + blade * 0.95 + sodShade * 0.95 + seamDark * 0.6,
         );
         data[offset + 2] = clamp(
-          topRgb[2]! * (shadedSide ? 0.94 : 0.98) + blade * 0.45 + rimBoost * 0.4 + seamDark * 0.4,
+          topRgb[2]! * (shadedSide ? 0.9 : 0.96) + blade * 0.5 + sodShade * 0.5 + seamDark * 0.4,
         );
       } else if (hasSnowLip && y < lipPx) {
-        // Crisp sunlit overhanging snow cornice with icy underside
+        // Clean restrained snow cornice edge
         const t = y / Math.max(1, lipPx);
-        const shade = (t < 0.45 ? 12 : -14) + (hash(x, y, 67) - 0.5) * 8;
-        data[offset] = clamp(topRgb[0]! + shade + dirShift[0] * 0.5 + seamDark * 0.5);
+        const shade = (t < 0.45 ? 8 : -10) + (hash(x, y, 67) - 0.5) * 6;
+        data[offset] = clamp(topRgb[0]! + shade + dirShift[0] * 0.45 + seamDark * 0.5);
         data[offset + 1] = clamp(topRgb[1]! + shade + dirShift[1] * 0.4 + seamDark * 0.5);
         data[offset + 2] = clamp(topRgb[2]! + shade * 0.6 + dirShift[2] * 0.2 + seamDark * 0.3);
       } else {
-        // Cast shadow directly beneath overhanging turf/snow lip
+        // Subtle organic dark topsoil/root transition & soft contact shadow directly under sod rim
         const underLipDist = y - lipPx;
+        const rootFrac =
+          rootBlendPx > 0 && underLipDist >= 0 && underLipDist < rootBlendPx
+            ? 1 - underLipDist / rootBlendPx
+            : 0;
         const underLipShadow =
-          (hasTurfLip || hasSnowLip) && underLipDist >= 0 && underLipDist < 3.2 * scale
-            ? -34 * (1 - underLipDist / (3.2 * scale))
+          (hasTurfLip || hasSnowLip) && underLipDist >= 0 && underLipDist < 1.8 * scale
+            ? -14 * (1 - underLipDist / (1.8 * scale))
             : 0;
         const totalShade =
           ledgeShade + fractureShade + grain + pebble + depthGrad + underLipShadow + seamDark;
         for (let c = 0; c < 3; c++) {
           // Blend subtle organic variation from source patch with our rich geological strata palette
-          const wallBase = bandColor[c]! * 0.82 + source.data[from + c]! * 0.18;
+          let wallBase = bandColor[c]! * 0.84 + source.data[from + c]! * 0.16;
+          // Crisp warm sienna-umber root line directly beneath the 2-3px sod edge
+          if (rootFrac > 0) {
+            const topsoil = c === 0 ? 124 : c === 1 ? 80 : 46;
+            wallBase = wallBase * (1 - rootFrac * 0.48) + topsoil * (rootFrac * 0.48);
+          }
           // Cool crevices slightly so deep shadows never look muddy
-          const coolCrevice = totalShade < -18 && c === 2 ? 7 : 0;
+          const coolCrevice = totalShade < -16 && c === 2 ? 6 : 0;
           data[offset + c] = clamp(wallBase + totalShade + dirShift[c]! + coolCrevice);
         }
       }
