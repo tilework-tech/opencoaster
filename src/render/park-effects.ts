@@ -10,12 +10,17 @@ import {
 } from '../sim/map/scenery';
 import { WeatherKind } from '../sim/weather/weather';
 import type { Snapshot } from '../worker/snapshot';
-import { aquariumMapGeometry } from './aquarium-water';
+import {
+  aquariumMapGeometry,
+  tileAquariumClarity,
+  tileAquariumFilterStrength,
+} from './aquarium-water';
 import { CASH_GLYPHS, EFFECT_FRAMES, EffectArt } from './park-effect-art';
 import { BALLOON_BULB_OFFSET_Y } from './people-art';
 import { project, screenToWorld, Z_PIXELS } from './projection';
 import type { Camera, MapData } from './renderer';
 import { terrainEdgeFacesViewer, terrainNeighborEdgeHeights } from './terrain-geometry';
+import { isLevelAboveCutAway, SEE_THROUGH_ALPHA } from './view-visibility';
 import { WATER_BANK } from './world-art';
 
 export const CASH_POPUP_CAPACITY = 20;
@@ -182,6 +187,13 @@ export const SCENERY_LANTERNS = new Map<string, number>([
   ['grand-clock-tower', 61],
 ]);
 
+/** Deterministic non-linear integer tile hash in `[0, 1)` to prevent periodic lattice glints. */
+function waterTileHash(x: number, y: number, salt: number): number {
+  let h = (Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(salt, 2246822519)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 interface AmbientAccent {
   x: number;
   y: number;
@@ -191,6 +203,7 @@ interface AmbientAccent {
   height: number;
   alpha: number;
   direction?: number;
+  phase?: number;
 }
 
 interface ButterflyAnchor {
@@ -269,27 +282,41 @@ function ambientAccents(map: MapData): AmbientSceneCache {
       const x = tile % map.width;
       const y = (tile - x) / map.width;
       const z = level * Z_STEP - WATER_BANK.surfaceInset;
-      if ((x * 19 + y * 23) % 11 === 0) {
-        banks.push({
-          x: (x + 0.5) * TILE_UNITS,
-          y: (y + 0.5) * TILE_UNITS,
-          z: z + 1,
-          art: EffectArt.Shimmer,
-          width: 44,
-          height: 10,
-          alpha: 0.24,
-        });
-      }
-      if ((x * 29 + y * 13) % 17 === 0) {
-        banks.push({
-          x: (x + 0.5) * TILE_UNITS,
-          y: (y + 0.5) * TILE_UNITS,
-          z: z + 2,
-          art: EffectArt.WaterGlint,
-          width: 34,
-          height: 10,
-          alpha: 0.32,
-        });
+      const isTank = aquariumGeo.hasTanks && aquariumGeo.tankTiles[tile] === 1;
+      if (!isTank) {
+        // Non-repeating world-hashed lake wave shimmers & sunlit glints with organic sub-tile jitter
+        const shimmerRoll = waterTileHash(x, y, 17);
+        if (shimmerRoll > 0.87) {
+          const jx = 0.22 + waterTileHash(x, y, 31) * 0.56;
+          const jy = 0.22 + waterTileHash(x, y, 47) * 0.56;
+          const scale = 0.82 + waterTileHash(x, y, 61) * 0.36;
+          banks.push({
+            x: (x + jx) * TILE_UNITS,
+            y: (y + jy) * TILE_UNITS,
+            z: z + 1,
+            art: EffectArt.Shimmer,
+            width: Math.round(40 * scale),
+            height: Math.round(9 * scale),
+            alpha: 0.22 + waterTileHash(x, y, 73) * 0.08,
+            phase: Math.floor(waterTileHash(x, y, 89) * EFFECT_FRAMES),
+          });
+        }
+        const glintRoll = waterTileHash(x, y, 101);
+        if (glintRoll > 0.82) {
+          const jx = 0.2 + waterTileHash(x, y, 113) * 0.6;
+          const jy = 0.2 + waterTileHash(x, y, 127) * 0.6;
+          const scale = 0.78 + waterTileHash(x, y, 139) * 0.42;
+          banks.push({
+            x: (x + jx) * TILE_UNITS,
+            y: (y + jy) * TILE_UNITS,
+            z: z + 2,
+            art: EffectArt.WaterGlint,
+            width: Math.round(30 * scale),
+            height: Math.round(9 * scale),
+            alpha: 0.3 + waterTileHash(x, y, 149) * 0.14,
+            phase: Math.floor(waterTileHash(x, y, 163) * EFFECT_FRAMES),
+          });
+        }
       }
       for (let direction = 0; direction < 4; direction++) {
         // Aquarium Glass walls hold back deep tank water cleanly without leaking waterfall cascades.
@@ -328,7 +355,7 @@ function ambientAccents(map: MapData): AmbientSceneCache {
             art: EffectArt.Shore,
             width: 32,
             height: 16,
-            alpha: 0.55,
+            alpha: 0.44,
             direction,
           });
         }
@@ -413,6 +440,8 @@ export class ParkEffects {
     now: number,
     draw: DrawEffect,
     night = 0,
+    cutHeight: number | null = null,
+    seeThroughScenery = false,
   ): void {
     if (!snapshot) {
       this.events.clear();
@@ -531,6 +560,7 @@ export class ParkEffects {
             for (const accent of chunk) {
               if (accent.art === EffectArt.WaterGlint && waterGlintSun <= 0.04) continue;
               const { x, y, z, direction, width: w, height: h } = accent;
+              if (isLevelAboveCutAway(z / Z_STEP, cutHeight)) continue;
               if (
                 accent.art === EffectArt.Cascade &&
                 !terrainEdgeFacesViewer(direction!, camera.rotation)
@@ -539,9 +569,10 @@ export class ParkEffects {
               if (!inView(x, y, z, Math.max(w, h) / 2)) continue;
               const mirror = direction !== undefined && ((direction + camera.rotation) & 1) === 0;
               const cadence = accent.art === EffectArt.WaterGlint ? 4 : 3;
+              const phaseOffset = accent.phase ?? (x + 3 * y) >> 6;
               const frame = reducedMotion
-                ? 0
-                : (Math.floor(snapshot.tick / cadence) + ((x + 3 * y) >> 6)) % EFFECT_FRAMES;
+                ? phaseOffset & (EFFECT_FRAMES - 1)
+                : (Math.floor(snapshot.tick / cadence) + phaseOffset) % EFFECT_FRAMES;
               const alpha =
                 accent.art === EffectArt.WaterGlint ? accent.alpha * waterGlintSun : accent.alpha;
               draw(
@@ -560,6 +591,69 @@ export class ParkEffects {
                 0,
               );
               if (++count >= MAX_AMBIENT_SPRITES) break ambient;
+            }
+          }
+        }
+      }
+      // Translucent rising bubble streams inside Aquarium tanks served by active WaterFilter pumps.
+      const aquariumGeo = aquariumMapGeometry(map);
+      if (aquariumGeo.hasTanks && aquariumGeo.bubbleEmitters.length > 0) {
+        const tTick = reducedMotion ? 0 : snapshot.tick;
+        const seeThroughScale = seeThroughScenery ? Math.max(SEE_THROUGH_ALPHA, 0.35) : 1;
+        for (const emitter of aquariumGeo.bubbleEmitters) {
+          const strength = tileAquariumFilterStrength(snapshot, emitter.tankTile);
+          if (strength <= 0.02) continue;
+          const clarity = tileAquariumClarity(snapshot, emitter.tankTile) / 100;
+          const depthLevels = emitter.surfaceLevel - emitter.floorLevel;
+          if (depthLevels <= 0.25) continue;
+          const segments = Math.max(1, Math.min(3, Math.ceil(depthLevels / 1.55)));
+          const segSpan = depthLevels / segments;
+          const wx = emitter.x * TILE_UNITS;
+          const wy = emitter.y * TILE_UNITS;
+          for (let seg = 0; seg < segments; seg++) {
+            const level = emitter.floorLevel + (seg + 0.5) * segSpan;
+            if (isLevelAboveCutAway(level, cutHeight)) continue;
+            const bz = level * Z_STEP;
+            const spriteH = Math.max(22, Math.round(segSpan * Z_PIXELS + 12));
+            const spriteW = Math.round(21 + seg * 3.5);
+            if (!inView(wx, wy, bz, Math.max(spriteW, spriteH))) continue;
+            const phase = (emitter.seed + seg * 3) % EFFECT_FRAMES;
+            const frame = reducedMotion ? phase : (Math.floor(tTick / 3) + phase) % EFFECT_FRAMES;
+            const alpha = Math.min(0.92, (0.58 + clarity * 0.3) * strength) * seeThroughScale;
+            draw(
+              EffectArt.AquariumBubbles + frame,
+              wx,
+              wy,
+              bz,
+              this.projected[0]!,
+              this.projected[1]!,
+              spriteW,
+              spriteH,
+              alpha,
+              false,
+              0,
+            );
+          }
+          // Delicate aerated surface ring right where the rising diffuser plume meets the waterline
+          if (!isLevelAboveCutAway(emitter.surfaceLevel, cutHeight)) {
+            const sz = emitter.surfaceLevel * Z_STEP + 1;
+            if (inView(wx, wy, sz, 24)) {
+              const rFrame = reducedMotion
+                ? emitter.seed % EFFECT_FRAMES
+                : (Math.floor(tTick / 4) + emitter.seed) % EFFECT_FRAMES;
+              draw(
+                EffectArt.Ripple + rFrame,
+                wx,
+                wy,
+                sz,
+                this.projected[0]!,
+                this.projected[1]!,
+                22,
+                10,
+                (0.24 + clarity * 0.14) * strength * seeThroughScale,
+                true,
+                0,
+              );
             }
           }
         }

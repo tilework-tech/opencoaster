@@ -11,6 +11,7 @@ import { EffectArt } from './park-effect-art';
 import { drowningGuestOffset } from './people-art';
 import { SceneryItem } from '../sim/map/scenery';
 import { WeatherKind } from '../sim/weather/weather';
+import { BarrierId, newBarrierData } from '../sim/zoo/barriers';
 import { createSnapshot } from '../worker/snapshot';
 import type { VisualEvent } from '../sim/core/visual-events';
 
@@ -165,4 +166,69 @@ it('renders deterministic sunlit butterflies, soaring birds, and water glints th
   expect(rainDraw.some((d) => isButterfly(d.art))).toBe(false);
   expect(rainDraw.some((d) => isBird(d.art))).toBe(false);
   expect(rainDraw.some((d) => isGlint(d.art))).toBe(false);
+});
+
+it('emits rising AquariumBubbles from active WaterFilter pumps and respects Cut-Away, See-Through, and reduced motion', () => {
+  const width = 12;
+  const height = 12;
+  const total = width * height;
+  const heights = new Uint8Array(total).fill(2);
+  const waterLevel = new Uint8Array(total);
+  for (let y = 4; y <= 6; y++) {
+    for (let x = 4; x <= 6; x++) {
+      waterLevel[y * width + x] = 6;
+    }
+  }
+  const glassWall = -1 - newBarrierData(BarrierId.AquariumGlass, false, false);
+  const sceneryElements = Int32Array.of(4, 5, 2, 2, glassWall, 3, 5, 2, 0, SceneryItem.WaterFilter);
+  const map = {
+    width,
+    height,
+    heights,
+    slope: new Uint8Array(total),
+    surface: new Uint8Array(total),
+    waterLevel,
+    sceneryElements,
+    sceneryCount: 2,
+  };
+  const effects = new ParkEffects();
+  const isBubble = (art: number) => art >= EffectArt.AquariumBubbles && art < EffectArt.Count;
+
+  const drawWith = (
+    tick: number,
+    reducedMotion: boolean,
+    cutHeight: number | null,
+    seeThrough: boolean,
+  ) => {
+    const snap = createSnapshot({ guests: 0, staff: 0, litter: 0, vehicles: 0, cars: 0 });
+    snap.tick = tick;
+    const out: Array<{ art: number; z: number; alpha: number }> = [];
+    effects.draw(
+      snap,
+      map,
+      { x: 0, y: 120, zoom: 1, rotation: 0 },
+      1280,
+      720,
+      reducedMotion,
+      1000,
+      (art, _x, _y, z, _sx, _sy, _w, _h, alpha) => out.push({ art, z, alpha }),
+      0,
+      cutHeight,
+      seeThrough,
+    );
+    return out.filter((d) => isBubble(d.art));
+  };
+
+  const full = drawWith(24, false, null, false);
+  expect(full.length).toBeGreaterThanOrEqual(2);
+  // Cut-Away at H=3 slices upper bubble segments cleanly
+  const sliced = drawWith(24, false, 3, false);
+  expect(sliced.length).toBeLessThan(full.length);
+  // See-Through Scenery reduces bubble opacity cleanly
+  const seeThrough = drawWith(24, false, null, true);
+  expect(seeThrough[0]!.alpha).toBeLessThan(full[0]!.alpha * 0.6);
+  // Reduced motion freezes bubble animation frame across ticks
+  const rmA = drawWith(24, true, null, false);
+  const rmB = drawWith(96, true, null, false);
+  expect(rmA).toEqual(rmB);
 });

@@ -27,6 +27,8 @@ import { FLOWER_BED } from '../sim/staff/grounds';
 import {
   aquariumMapGeometry,
   aquariumWaterSurfaceHeight,
+  packWaterShoreCode,
+  shorelineSlopeShade,
   tileAquariumClarity,
 } from './aquarium-water';
 import { renderedScenery } from './barrier-art';
@@ -493,6 +495,7 @@ uniform float uZoom;
 uniform float uRotation;
 out vec2 vUv;
 out vec2 vTileUv;
+out vec2 vWorldTile;
 flat out float vMeshMode;
 out float vGridlines;
 out float vTerrainShade;
@@ -561,6 +564,7 @@ void main() {
   vec2 spriteUv = vec2(aCorner.x, 1.0 - aCorner.y);
   vUv = mix(aUvRect.xy, aUvRect.zw, spriteUv);
   vTileUv = aCorner;
+  vWorldTile = tileMesh ? vec2(rx, ry) + aCorner : world / ${TILE_UNITS.toFixed(1)};
   vMeshMode = aMeshMode;
   vGridlines = aGridlines;
   vTerrainShade = aTerrainShade;
@@ -590,6 +594,7 @@ const fragmentSource = `#version 300 es
 precision highp float;
 in vec2 vUv;
 in vec2 vTileUv;
+in vec2 vWorldTile;
 flat in float vMeshMode;
 in float vGridlines;
 in float vTerrainShade;
@@ -603,6 +608,7 @@ flat in float vHole;
 flat in highp float vSpriteTint;
 in float vHeight;
 uniform float uIdMode;
+uniform float uWaterTime;
 ${Array.from({ length: TEXTURE_SLOTS }, (_, slot) => `uniform sampler2D uAtlas${slot};`).join('\n')}
 ${Array.from({ length: TEXTURE_SLOTS }, (_, slot) => `uniform sampler2D uHeights${slot};`).join('\n')}
 out vec4 outColor;
@@ -640,6 +646,21 @@ vec4 landOverlay() {
   return colour;
 }
 ${SPRITE_TINT_SHADER}
+float waterHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+float causticWeb(vec2 p, float t) {
+  vec2 q = p * 2.35;
+  vec2 warp = vec2(
+    sin(q.y * 1.35 + t * 0.72 + cos(q.x * 0.9 - t * 0.41) * 0.7),
+    cos(q.x * 1.28 - t * 0.64 + sin(q.y * 1.05 + t * 0.48) * 0.7)
+  );
+  vec2 r = q + warp * 0.72;
+  float w1 = 1.0 - abs(sin(r.x * 1.55 + r.y * 0.85 - t * 0.55));
+  float w2 = 1.0 - abs(sin(r.x * 0.78 - r.y * 1.62 + t * 0.47));
+  float web = max(pow(w1, 4.2), pow(w2, 4.2)) * 0.72 + pow(w1 * w2, 2.4) * 0.55;
+  return clamp(web, 0.0, 1.0);
+}
 void main() {
   if (holeDiscard(vHole, vTileUv)) discard;
   if (vMeshMode > 2.5 && vMeshMode < 3.5 && vWaterDepth < 0.0) discard;
@@ -683,25 +704,33 @@ void main() {
   }
   if (vMeshMode > 6.0 && vMeshMode < 6.5) {
     float clarity = clamp(vTerrainShade, 0.0, 1.0);
+    float causticScale = clarity * clarity * (0.35 + 0.65 * clarity);
     float waterRatio = clamp(vGridlines, 0.0, 1.0);
     float waterTopUv = 1.0 - waterRatio;
+    float panelPos = vWorldTile.x + vWorldTile.y;
     float sheen1 = exp(-pow((vTileUv.x * 0.85 - vTileUv.y * 0.55 - 0.12) * 9.0, 2.0));
     float sheen2 = exp(-pow((vTileUv.x * 0.85 - vTileUv.y * 0.55 - 0.34) * 14.0, 2.0)) * 0.55;
     float sheen = clamp(sheen1 + sheen2, 0.0, 1.0);
     if (waterRatio <= 0.01 || vTileUv.y < waterTopUv - 0.024) {
       outColor = vec4(mix(vec3(0.76, 0.94, 1.0), vec3(0.96, 0.99, 1.0), sheen * 0.6), 0.16 + sheen * 0.15);
     } else if (abs(vTileUv.y - waterTopUv) <= 0.032) {
-      vec3 menColor = mix(vec3(0.56, 0.76, 0.62), vec3(0.84, 0.98, 1.0), clarity);
-      outColor = vec4(menColor, 0.64);
+      float menShimmer = 0.5 + 0.5 * sin(panelPos * 9.5 + uWaterTime * 1.35);
+      vec3 menColor = mix(vec3(0.54, 0.74, 0.60), vec3(0.80, 0.95, 0.98), clarity);
+      menColor = mix(menColor, vec3(0.94, 0.99, 1.0), menShimmer * 0.28 * clarity);
+      outColor = vec4(menColor, 0.62 + menShimmer * 0.08);
     } else {
       float depthFrac = clamp((vTileUv.y - waterTopUv) / max(0.05, 1.0 - waterTopUv), 0.0, 1.0);
-      vec3 clearCol = mix(vec3(0.14, 0.37, 0.46), vec3(0.09, 0.29, 0.38), depthFrac);
-      vec3 murkyCol = mix(vec3(0.16, 0.35, 0.25), vec3(0.10, 0.24, 0.17), depthFrac);
+      // Soft vertical water-depth gradient across the acrylic panel so marine life pops cleanly
+      vec3 clearCol = mix(vec3(0.18, 0.42, 0.49), vec3(0.08, 0.26, 0.34), pow(depthFrac, 0.85));
+      vec3 murkyCol = mix(vec3(0.17, 0.36, 0.25), vec3(0.09, 0.22, 0.15), pow(depthFrac, 0.85));
       vec3 col = mix(murkyCol, clearCol, clarity);
-      float caustic = (0.5 + 0.5 * sin(vTileUv.x * 16.0 + vTileUv.y * 8.0)) * (1.0 - depthFrac * 0.65) * clarity;
-      col = mix(col, vec3(0.54, 0.78, 0.85), caustic * 0.16 + sheen * 0.15);
-      float alpha = mix(0.72, 0.38, clarity) + depthFrac * 0.08 + sheen * 0.08;
-      outColor = vec4(col, clamp(alpha, 0.26, 0.85));
+      // World-continuous underwater caustic refraction ribbons dancing in the water volume
+      float web = causticWeb(vec2(panelPos * 0.85, depthFrac * 1.45), uWaterTime * 0.85);
+      float ray = 0.5 + 0.5 * sin((panelPos * 2.4 - depthFrac * 1.8) * 3.14159 + uWaterTime * 0.65);
+      float caustic = (web * 0.72 + pow(ray, 3.0) * 0.28) * (1.0 - depthFrac * 0.52) * causticScale;
+      col = mix(col, vec3(0.58, 0.82, 0.86), caustic * 0.22 + sheen * 0.14);
+      float alpha = mix(0.72, 0.35, clarity) + depthFrac * 0.10 + sheen * 0.07;
+      outColor = vec4(col, clamp(alpha, 0.24, 0.85));
     }
   }
   if (vMeshMode > 6.5) {
@@ -710,50 +739,105 @@ void main() {
   }
   if (vMeshMode > 2.5 && vMeshMode < 3.5) {
     if (vTerrainShade >= 3.5) {
-      // Submerged Aquarium tank seabed clear deep tropical teal light (sat ~0.40, lum ~96 over sand) + crisp caustic shimmer
+      // Submerged Aquarium tank seabed clear deep tropical teal + seamless world-space caustic light ribbons
       float clarity = clamp(vTerrainShade - 4.0, 0.0, 1.0);
-      float phase = vGridlines * 0.785398;
-      float c1 = sin((vTileUv.x + vTileUv.y) * 12.56637 - phase + sin((vTileUv.x - vTileUv.y) * 6.28318) * 0.75);
-      float c2 = cos((vTileUv.x - vTileUv.y) * 12.56637 + phase * 0.7 + cos((vTileUv.x + vTileUv.y) * 6.28318) * 0.65);
-      float caustic = pow(max(0.0, 0.5 + 0.5 * (c1 * c2)), 2.0) * clarity;
-      vec3 clearBed = vec3(0.11, 0.35, 0.43);
+      float causticScale = clarity * clarity * (0.35 + 0.65 * clarity);
+      float webA = causticWeb(vWorldTile * 1.08, uWaterTime);
+      float webB = causticWeb(vWorldTile * 1.82 + vec2(3.7, -2.1), -uWaterTime * 0.78);
+      float caustic = clamp(webA * 0.74 + webB * 0.42, 0.0, 1.0) * causticScale;
+      vec3 clearBed = vec3(0.11, 0.34, 0.41);
       vec3 murkyBed = vec3(0.16, 0.34, 0.23);
       vec3 bedCol = mix(murkyBed, clearBed, clarity);
-      bedCol = mix(bedCol, vec3(0.52, 0.76, 0.84), caustic * 0.28);
-      outColor = vec4(bedCol, mix(0.74, 0.73, clarity));
+      bedCol = mix(bedCol, vec3(0.58, 0.81, 0.85), caustic * 0.30);
+      outColor = vec4(bedCol, mix(0.74, 0.72, clarity));
     } else {
       float depth = vWaterDepth;
-      float waveEdge = sin((vTileUv.x + vTileUv.y) * 12.56637) * 0.8;
-      float slopeFoam = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth * 0.55)}, ${glslFloat(WATER_BANK.foamDepth * 1.25)}, depth + waveEdge);
-      int shoreEdges = int(vGridlines + 0.5);
+      int shoreCode = int(vGridlines + 0.5);
+      int shoreEdges = shoreCode & 15;
+      float sc0 = float((shoreCode >> 4) & 7);
+      float sc1 = float((shoreCode >> 7) & 7);
+      float sc2 = float((shoreCode >> 10) & 7);
+      float sc3 = float((shoreCode >> 13) & 7);
+      float shoreDist = mix(mix(sc0, sc1, vTileUv.x), mix(sc3, sc2, vTileUv.x), vTileUv.y) * (3.0 / 7.0);
+      float lapPhase = sin((vWorldTile.x + vWorldTile.y) * 5.2 - uWaterTime * 1.15 + sin((vWorldTile.x - vWorldTile.y) * 2.7) * 0.9);
+      float waveEdge = lapPhase * 0.95;
+      float slopeFoam = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth * 0.45)}, ${glslFloat(WATER_BANK.foamDepth * 1.35)}, depth + waveEdge);
+      float wetRim = 1.0 - smoothstep(0.0, ${glslFloat(WATER_BANK.foamDepth * 0.65)}, depth);
       float edgeFoam = 0.0;
+      float edgeRim = 0.0;
       if (shoreEdges > 0) {
-        float ripple = 0.015 * sin((vTileUv.x + vTileUv.y) * 12.56637);
-        float band = 0.068 + ripple;
-        if ((shoreEdges & 1) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.25, band, vTileUv.y));
-        if ((shoreEdges & 2) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.25, band, 1.0 - vTileUv.x));
-        if ((shoreEdges & 4) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.25, band, 1.0 - vTileUv.y));
-        if ((shoreEdges & 8) != 0) edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.25, band, vTileUv.x));
+        float ripple = 0.018 * lapPhase;
+        float band = 0.072 + ripple;
+        float rimBand = 0.036;
+        if ((shoreEdges & 1) != 0) {
+          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, vTileUv.y));
+          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, vTileUv.y));
+        }
+        if ((shoreEdges & 2) != 0) {
+          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, 1.0 - vTileUv.x));
+          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, 1.0 - vTileUv.x));
+        }
+        if ((shoreEdges & 4) != 0) {
+          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, 1.0 - vTileUv.y));
+          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, 1.0 - vTileUv.y));
+        }
+        if ((shoreEdges & 8) != 0) {
+          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, vTileUv.x));
+          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, vTileUv.x));
+        }
       }
-      float foam = max(slopeFoam, edgeFoam * 0.78);
+      float foam = max(slopeFoam, edgeFoam * 0.72);
+      float rim = max(wetRim, edgeRim * 0.65);
       float shallow = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth)}, ${glslFloat(WATER_BANK.shallowDepth)}, depth);
       float deep = smoothstep(${glslFloat(WATER_BANK.shallowDepth)}, ${glslFloat(WATER_BANK.deepDepth)}, depth);
       if (vTerrainShade >= 1.5) {
-        // Clear deep tropical teal Aquarium top water surface (sat 0.38..0.43) so underwater marine animals read crisply
+        // Clear deep tropical teal Aquarium top water surface with seamless world-space caustic ripples
         float clarity = clamp(vTerrainShade - 2.0, 0.0, 1.0);
-        float cRipple = 0.5 + 0.5 * sin((vTileUv.x + vTileUv.y) * 18.84955 + sin((vTileUv.x - vTileUv.y) * 6.28318));
-        vec3 clearSurf = mix(vec3(0.14, 0.39, 0.47), vec3(0.10, 0.31, 0.39), deep * 0.42);
-        clearSurf = mix(clearSurf, vec3(0.54, 0.78, 0.85), pow(cRipple, 3.8) * 0.18 * clarity);
+        float causticScale = clarity * clarity * (0.35 + 0.65 * clarity);
+        float surfWeb = causticWeb(vWorldTile * 1.18 + vec2(0.4, 0.2), uWaterTime * 1.05);
+        vec3 clearSurf = mix(vec3(0.14, 0.39, 0.46), vec3(0.10, 0.31, 0.38), deep * 0.42);
+        clearSurf = mix(clearSurf, vec3(0.58, 0.81, 0.86), surfWeb * 0.22 * causticScale);
         vec3 murkySurf = mix(vec3(0.19, 0.38, 0.26), vec3(0.13, 0.27, 0.19), deep * 0.5);
-        outColor.rgb = mix(outColor.rgb, mix(murkySurf, clearSurf, clarity), 0.78);
-        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.86, 0.90), foam * (0.20 + clarity * 0.14));
-        outColor.a = mix(mix(0.76, 0.42, clarity), 0.70, foam * 0.32);
+        outColor.rgb = mix(outColor.rgb, mix(murkySurf, clearSurf, clarity), 0.80);
+        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.86, 0.90), foam * (0.18 + clarity * 0.14));
+        outColor.a = mix(mix(0.76, 0.41, clarity), 0.68, foam * 0.30);
       } else {
-        // Classic OpenRCT2 slate-teal lake water (exact parity with Canvas2D: R/G ~0.72, B/G ~1.06, sat ~0.31, lum ~92)
-        outColor.rgb = mix(outColor.rgb, vec3(0.19, 0.29, 0.33), deep * 0.24);
-        outColor.rgb = mix(outColor.rgb, vec3(0.28, 0.40, 0.44), shallow * 0.18);
-        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.82, 0.86), foam * 0.20);
-        outColor.a = mix(0.96, 1.0, smoothstep(0.0, 20.0, depth));
+        // Organic non-repeating world-space slate-teal lake water (PR #340 palette: #486467, sat 0.27..0.38, lum 85..102)
+        float swellA = sin((vWorldTile.x + vWorldTile.y) * 1.85 - uWaterTime * 0.58 + sin((vWorldTile.x - vWorldTile.y) * 1.13) * 0.75);
+        float swellB = sin((vWorldTile.x * 2.91 - vWorldTile.y * 1.47) + uWaterTime * 0.42);
+        float rippleW = sin((vWorldTile.x + vWorldTile.y) * 4.35 - uWaterTime * 0.85 + cos((vWorldTile.x - vWorldTile.y) * 2.27) * 0.6);
+        float waveTone = swellA * 0.46 + swellB * 0.28 + rippleW * 0.26;
+
+        // Progressive shallow-to-deep shading 1-2 tiles inward from shore
+        float shoreProx = clamp(1.0 - shoreDist * 0.42, 0.0, 1.0);
+        float shallowMix = clamp(max(shallow, shoreProx * 0.55), 0.0, 1.0);
+        float inwardDeep = smoothstep(0.6, 2.6, shoreDist);
+        float deepMix = clamp(deep * 0.55 + inwardDeep * 0.55, 0.0, 1.0);
+
+        outColor.rgb = mix(outColor.rgb, vec3(0.30, 0.43, 0.46), shallowMix * 0.24);
+        outColor.rgb = mix(outColor.rgb, vec3(0.18, 0.28, 0.32), deepMix * 0.26);
+        // Subtle multi-tile wave light/shadow undulation so adjacent tiles never look copy-pasted
+        outColor.rgb *= 1.0 + waveTone * 0.052;
+
+        // Non-repeating world-space sunlit water glints scattered along wave crests
+        vec2 isoP = vec2(vWorldTile.x - vWorldTile.y, (vWorldTile.x + vWorldTile.y) * 2.15);
+        vec2 gGrid = isoP * vec2(1.37, 2.19) + vec2(uWaterTime * 0.07, -uWaterTime * 0.04);
+        vec2 gCell = floor(gGrid);
+        vec2 gLocal = fract(gGrid) - 0.5;
+        float gSeed = waterHash(gCell);
+        float gSeed2 = waterHash(gCell + vec2(19.3, 47.1));
+        vec2 gOff = (vec2(gSeed, gSeed2) - 0.5) * 0.46;
+        vec2 d = (gLocal - gOff) * vec2(1.25, 4.2);
+        float spot = exp(-dot(d, d) * 10.5);
+        float twinkle = 0.5 + 0.5 * sin(uWaterTime * 1.45 + gSeed * 25.13);
+        float glint = step(0.81, gSeed) * spot * twinkle * twinkle * smoothstep(-0.25, 0.82, swellA + rippleW * 0.5);
+        outColor.rgb = mix(outColor.rgb, vec3(0.82, 0.91, 0.94), glint * 0.66);
+
+        // Soft damp dark rim right at shoreline contact + gentle animated lapping highlight
+        outColor.rgb = mix(outColor.rgb, vec3(0.22, 0.31, 0.33), rim * 0.22);
+        float lapHighlight = foam * (0.68 + 0.32 * (0.5 + 0.5 * lapPhase));
+        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.83, 0.86), lapHighlight * 0.24);
+        outColor.a = mix(0.88, 1.0, smoothstep(0.0, 22.0, depth));
       }
     }
   }
@@ -1013,8 +1097,10 @@ export class WebGL2Renderer implements Renderer {
     zoom: WebGLUniformLocation | null;
     rotation: WebGLUniformLocation | null;
     idMode: WebGLUniformLocation | null;
+    waterTime: WebGLUniformLocation | null;
   } | null = null;
   private idMode = false;
+  private waterTime = 0;
   private nextObjectId = FIRST_INSTANCE_OBJECT_ID;
   /** Per-instance capture data, indexed like `instanceData`, while `captureObjectIds` runs. */
   private captureRecords: (CaptureRecord | undefined)[] | null = null;
@@ -1556,14 +1642,9 @@ export class WebGL2Renderer implements Renderer {
     if (snapshot) this.rideCells.build(snapshot, map, camera.rotation);
     else this.rideCells.reset();
     if (snapshot) this.appendPatrolAreas(snapshot, map, camera, viewportWidth, viewportHeight);
-    this.appendWater(
-      map,
-      snapshot,
-      camera,
-      viewportWidth,
-      viewportHeight,
-      this.reducedMotion?.matches ? 0 : (snapshot?.tick ?? 0),
-    );
+    const waterTick = this.reducedMotion?.matches ? 0 : (snapshot?.tick ?? 0);
+    this.waterTime = waterTick * 0.05;
+    this.appendWater(map, snapshot, camera, viewportWidth, viewportHeight, waterTick);
     if (!idMode)
       this.appendAquariumGlassPanels(map, snapshot, camera, viewportWidth, viewportHeight);
     if (!idMode) this.appendHabitatHeatmap(map, camera, viewportWidth, viewportHeight);
@@ -1662,6 +1743,8 @@ export class WebGL2Renderer implements Renderer {
           );
         },
         atmosphere.light,
+        this.activeCutHeight,
+        this.activeVisibility.seeThroughScenery,
       );
     if (snapshot && !idMode && !this.habitatHeatmap)
       this.groundShadows.draw(
@@ -1742,6 +1825,7 @@ export class WebGL2Renderer implements Renderer {
     gl.uniform1f(uniforms.zoom, zoom);
     gl.uniform1f(uniforms.rotation, rotation);
     gl.uniform1f(uniforms.idMode, this.idMode ? 1 : 0);
+    gl.uniform1f(uniforms.waterTime, this.waterTime);
     for (let index = 0; index < this.runs.length; index++) {
       const run = this.runs[index];
       // The ground overlay and translucent surfaces are depth tested but never hide what is drawn
@@ -1871,6 +1955,7 @@ export class WebGL2Renderer implements Renderer {
       zoom: gl.getUniformLocation(shaderProgram, 'uZoom'),
       rotation: gl.getUniformLocation(shaderProgram, 'uRotation'),
       idMode: gl.getUniformLocation(shaderProgram, 'uIdMode'),
+      waterTime: gl.getUniformLocation(shaderProgram, 'uWaterTime'),
     };
 
     this.groundChunks.clear();
@@ -2720,6 +2805,7 @@ export class WebGL2Renderer implements Renderer {
         );
       }
       const shade = isTank ? 2 + clarity : 1;
+      const shorePacked = packWaterShoreCode(map, x, y, shoreEdges, camera.rotation);
       this.append(
         this.tileCoordinates[0] * TILE_UNITS,
         this.tileCoordinates[1] * TILE_UNITS,
@@ -2737,7 +2823,7 @@ export class WebGL2Renderer implements Renderer {
         3,
         corners,
         shade,
-        shoreEdges,
+        shorePacked,
       );
     }
   }
@@ -2802,6 +2888,7 @@ export class WebGL2Renderer implements Renderer {
       const clarity = tileAquariumClarity(snapshot, wall.waterTile) / 100;
       const topZ = wall.clear * Z_STEP;
       const bottomZ = wall.base * Z_STEP;
+      this.ghostMode = this.activeVisibility.seeThroughScenery ? SEE_THROUGH_GHOST_MODE : 0;
       this.append(
         wx * TILE_UNITS,
         wy * TILE_UNITS,
@@ -2816,6 +2903,7 @@ export class WebGL2Renderer implements Renderer {
         waterRatio,
       );
     }
+    this.ghostMode = 0;
   }
 
   private appendPatrolAreas(
@@ -3006,7 +3094,11 @@ export class WebGL2Renderer implements Renderer {
         // diagonal (rx + ry) so raised mesas and front cliff rims always paint over tiles and
         // vertical cliff faces behind them regardless of sheer height drops.
         const depth = (rx + ry) * 4;
-        const shade = terrainLightFactor(corners) * terrainMowFactor(terrainSurface, x, y);
+        const rawShade = terrainLightFactor(corners) * terrainMowFactor(terrainSurface, x, y);
+        const shade = shorelineSlopeShade(
+          rawShade,
+          (map.waterLevel?.[index] ?? 0) > height && mask !== 0,
+        );
         const contours = this.gridlinesActive ? terrainContourViewEdges(map, x, y, rotation) : 0;
         this.append(
           rx * TILE_UNITS,

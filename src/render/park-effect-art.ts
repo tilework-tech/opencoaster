@@ -35,7 +35,8 @@ export enum EffectArt {
   SoaringBird = ButterflyBlue + EFFECT_FRAMES,
   SoaringBirdMirror = SoaringBird + EFFECT_FRAMES,
   WaterGlint = SoaringBirdMirror + EFFECT_FRAMES,
-  Count = WaterGlint + EFFECT_FRAMES,
+  AquariumBubbles = WaterGlint + EFFECT_FRAMES,
+  Count = AquariumBubbles + EFFECT_FRAMES,
 }
 
 const FOAM = '#e9ffff';
@@ -116,25 +117,33 @@ function cascade(ctx: CanvasRenderingContext2D, at: number): void {
 
 function shore(ctx: CanvasRenderingContext2D, at: number): void {
   ctx.lineCap = 'round';
-  for (let i = 0; i < 7; i++) {
-    const x = 5 + ((i * 9 + at * 9) % 53);
-    const y = 4 + x * 0.86;
-    ctx.globalAlpha = 0.28 + ((i * 3 + 2) % 5) * 0.11;
-    ctx.strokeStyle = i % 2 ? BLUE : FOAM;
-    ctx.lineWidth = 3;
+  for (let i = 0; i < 6; i++) {
+    const phase = (at + i * 0.19) % 1;
+    const x = 6 + ((i * 10.5 + phase * 6) % 50);
+    const y = 5 + x * 0.84 + Math.sin(phase * Math.PI * 2 + i) * 1.4;
+    ctx.globalAlpha = (0.18 + Math.sin(phase * Math.PI) * 0.24) * (i % 2 ? 0.85 : 1);
+    ctx.strokeStyle = i % 2 ? '#b8d7df' : '#dceef2';
+    ctx.lineWidth = i % 3 === 0 ? 2.4 : 1.8;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x + 4 + (i % 3), y + 3);
+    ctx.lineTo(x + 4.5 + (i % 3), y + 3.2);
     ctx.stroke();
   }
 }
 
 function shimmer(ctx: CanvasRenderingContext2D, at: number): void {
-  for (let i = 0; i < 4; i++) {
-    const t = (at + i * 0.33) % 1;
-    ctx.globalAlpha = Math.sin(t * Math.PI) * 0.72;
-    ctx.fillStyle = i % 2 ? BLUE : FOAM;
-    ellipse(ctx, 13 + i * 12 + t * 7, 16 + ((i * 19) % 31), 5 + 6 * t, 2.7);
+  for (let i = 0; i < 3; i++) {
+    const t = (at + i * 0.37) % 1;
+    const pulse = Math.sin(t * Math.PI);
+    ctx.globalAlpha = pulse * pulse * 0.42;
+    ctx.fillStyle = i % 2 ? '#9fc5d0' : '#cde4ea';
+    ellipse(
+      ctx,
+      14 + i * 16 + Math.sin(t * Math.PI * 2 + i) * 3,
+      20 + ((i * 17) % 24),
+      7 + 4 * pulse,
+      1.9,
+    );
     ctx.fill();
   }
 }
@@ -574,29 +583,71 @@ function soaringBird(ctx: CanvasRenderingContext2D, at: number): void {
 }
 
 function waterGlint(ctx: CanvasRenderingContext2D, at: number): void {
-  // Crisp classic isometric pixel-art sunlit water sparkles
-  const glints: readonly [number, number, number][] = [
-    [22, 26, 0.0],
-    [42, 34, 0.38],
-    [30, 42, 0.72],
+  // Soft organic sunlit lake wave glints (non-grid irregular offsets & gentle twinkle)
+  const glints: readonly [number, number, number, number][] = [
+    [19, 25, 0.0, 1.0],
+    [43, 33, 0.41, 0.85],
+    [29, 43, 0.73, 0.9],
   ];
-  for (const [gx, gy, phase] of glints) {
+  for (const [gx, gy, phase, scale] of glints) {
     const t = (at + phase) % 1;
     const pulse = Math.sin(t * Math.PI);
     const intensity = pulse * pulse;
-    if (intensity < 0.18) continue;
-    const cx = Math.round(gx + t * 3 - 1.5);
-    const cy = Math.round(gy);
+    if (intensity < 0.2) continue;
+    const cx = gx + Math.sin(t * Math.PI * 2) * 1.8;
+    const cy = gy;
     ctx.save();
-    ctx.globalAlpha = intensity * 0.68;
-    ctx.fillStyle = '#c4dce3';
-    ctx.fillRect(cx - 2, cy, 5, 1);
-    ctx.globalAlpha = intensity * 0.88;
-    ctx.fillStyle = '#eef7fa';
-    ctx.fillRect(cx - 1, cy, 2, 1);
-    if (intensity > 0.65) {
-      ctx.fillRect(cx, cy - 1, 1, 3);
-    }
+    ctx.globalAlpha = intensity * 0.42;
+    ctx.fillStyle = '#a8cdd8';
+    ellipse(ctx, cx, cy, 4.2 * scale, 1.3 * scale);
+    ctx.fill();
+    ctx.globalAlpha = intensity * 0.76;
+    ctx.fillStyle = '#e5f3f7';
+    ellipse(ctx, cx, cy, 2.0 * scale, 0.85 * scale);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function aquariumBubbles(ctx: CanvasRenderingContext2D, at: number): void {
+  // Translucent rising diffuser bubble plume emitted from active Aquarium WaterFilter pumps
+  const bubbles: readonly [number, number, number, number, number][] = [
+    [-6.0, 0.0, 3.0, 3.0, 1.05],
+    [2.8, 0.13, 2.3, -2.5, 0.92],
+    [-1.4, 0.26, 3.6, 3.4, 1.12],
+    [5.4, 0.39, 2.6, -2.2, 0.95],
+    [-4.4, 0.52, 2.1, 2.7, 0.88],
+    [1.2, 0.65, 3.2, -3.1, 1.08],
+    [-2.8, 0.78, 2.4, 2.3, 0.95],
+    [4.4, 0.89, 1.9, -1.9, 0.84],
+    [0.0, 0.46, 2.8, 1.8, 1.0],
+  ];
+  for (const [baseX, phase, radius, swayAmp, alphaScale] of bubbles) {
+    const t = (at + phase) % 1;
+    // Fade in gently at diffuser nozzle and fade out softly near the waterline
+    const fade = Math.min(1, t * 5.0) * Math.min(1, (1 - t) * 4.5);
+    if (fade <= 0.02) continue;
+    const bx =
+      32 + baseX * (0.72 + t * 0.58) + Math.sin(t * Math.PI * 2 * 1.5 + phase * 9) * swayAmp;
+    const by = 59 - t * 54;
+    const r = radius * (0.88 + t * 0.36);
+    ctx.save();
+    // Translucent aqua interior
+    ctx.globalAlpha = fade * 0.34 * alphaScale;
+    ctx.fillStyle = '#cef2fa';
+    ellipse(ctx, bx, by, r, r * 0.92);
+    ctx.fill();
+    // Crisp pearlescent rim
+    ctx.globalAlpha = fade * 0.84 * alphaScale;
+    ctx.strokeStyle = '#e8fbff';
+    ctx.lineWidth = Math.max(1.0, r * 0.36);
+    ellipse(ctx, bx, by, r, r * 0.92);
+    ctx.stroke();
+    // Upper-left specular highlight pinpoint
+    ctx.globalAlpha = fade * 0.98 * alphaScale;
+    ctx.fillStyle = '#ffffff';
+    ellipse(ctx, bx - r * 0.32, by - r * 0.3, Math.max(0.8, r * 0.3), Math.max(0.68, r * 0.26));
+    ctx.fill();
     ctx.restore();
   }
 }
@@ -610,7 +661,10 @@ export function paintEffectCell(
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  if (frame >= EffectArt.WaterGlint) {
+  if (frame >= EffectArt.AquariumBubbles) {
+    const step = frame - EffectArt.AquariumBubbles;
+    aquariumBubbles(ctx, step / EFFECT_FRAMES);
+  } else if (frame >= EffectArt.WaterGlint) {
     const step = frame - EffectArt.WaterGlint;
     waterGlint(ctx, step / EFFECT_FRAMES);
   } else if (frame >= EffectArt.SoaringBird) {
