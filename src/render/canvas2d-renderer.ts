@@ -172,13 +172,13 @@ function applyTerrainShade(ctx: CanvasRenderingContext2D, shade: number): void {
     const lift = shade - 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = `rgba(94, 136, 68, ${Math.min(0.56, lift * 0.96)})`;
+    ctx.fillStyle = `rgba(124, 128, 86, ${Math.min(0.54, lift * 0.92)})`;
     ctx.fill();
     ctx.restore();
   } else if (shade < 0.999) {
     const dim = 1 - shade;
-    const r = Math.max(0, Math.round(255 * (1 - dim * 1.18)));
-    const g = Math.max(0, Math.round(255 * (1 - dim * 1.08)));
+    const r = Math.max(0, Math.round(255 * (1 - dim * 1.1)));
+    const g = Math.max(0, Math.round(255 * (1 - dim * 1.04)));
     const b = Math.max(0, Math.round(255 * (1 - dim * 0.94)));
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
@@ -1009,10 +1009,10 @@ export class Canvas2DRenderer implements Renderer {
           const light = slopeLight * terrainMowFactor(terrainSurface, x, y);
           if (light !== 1) {
             ctx.beginPath();
-            ctx.moveTo(sx, sy - liftTop);
-            ctx.lineTo(sx + TILE_W / 2, sy + TILE_H / 2 - liftRight);
-            ctx.lineTo(sx, sy + TILE_H - liftBottom);
-            ctx.lineTo(sx - TILE_W / 2, sy + TILE_H / 2 - liftLeft);
+            ctx.moveTo(sx, sy - liftTop - SEAM);
+            ctx.lineTo(sx + TILE_W / 2 + SEAM * 2, sy + TILE_H / 2 - liftRight);
+            ctx.lineTo(sx, sy + TILE_H - liftBottom + SEAM);
+            ctx.lineTo(sx - TILE_W / 2 - SEAM * 2, sy + TILE_H / 2 - liftLeft);
             ctx.closePath();
             applyTerrainShade(ctx, light);
           }

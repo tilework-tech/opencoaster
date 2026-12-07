@@ -1,4 +1,10 @@
-import { isFeatheredMaterial, terrainFeatherSprite } from '../../src/render/terrain-blend';
+import {
+  isFeatheredMaterial,
+  TERRAIN_GROUNDING_KINDS,
+  terrainCornerFeatherSprite,
+  terrainFeatherSprite,
+  terrainGroundingSprite,
+} from '../../src/render/terrain-blend';
 import { TERRAIN_EDGES, TERRAIN_MATERIALS } from '../../src/sim/map/styles';
 
 export const PREPARED_TERRAIN_MATERIALS = ['grass', 'sand', 'dirt', 'rock'] as const;
@@ -26,8 +32,12 @@ export function preparedSpriteKeys(): string[] {
   return [
     ...PREPARED_PROP_SPRITES,
     ...proceduralTerrainSpriteKeys(),
-    ...TERRAIN_MATERIALS.filter(({ key }) => isFeatheredMaterial(key)).flatMap(({ key }) =>
-      Array.from({ length: 4 }, (_, edge) => terrainFeatherSprite(key, edge)),
+    ...TERRAIN_MATERIALS.filter(({ key }) => isFeatheredMaterial(key)).flatMap(({ key }) => [
+      ...Array.from({ length: 4 }, (_, edge) => terrainFeatherSprite(key, edge)),
+      ...Array.from({ length: 4 }, (_, corner) => terrainCornerFeatherSprite(key, corner)),
+    ]),
+    ...TERRAIN_GROUNDING_KINDS.flatMap((kind) =>
+      Array.from({ length: 4 }, (_, edge) => terrainGroundingSprite(kind, edge)),
     ),
     ...PREPARED_TERRAIN_MATERIALS.flatMap((material) => [
       ...Array.from(

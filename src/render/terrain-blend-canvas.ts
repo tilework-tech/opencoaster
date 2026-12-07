@@ -2,7 +2,14 @@ import type { TerrainMaterialKey } from '../sim/map/styles';
 import type { CanvasAtlas } from './canvas-atlas';
 import type { MapData } from './renderer';
 import type { PageFrame } from './sprite-pages';
-import { terrainBlendMaterial, terrainFeatherSprite } from './terrain-blend';
+import {
+  terrainBlendMaterial,
+  terrainCornerBlendMaterial,
+  terrainCornerFeatherSprite,
+  terrainEdgeGrounding,
+  terrainFeatherSprite,
+  terrainGroundingSprite,
+} from './terrain-blend';
 import { terrainSurfaceSpriteName } from './world-art';
 
 interface BlendedTerrain {
@@ -10,9 +17,9 @@ interface BlendedTerrain {
   frame: PageFrame;
 }
 
-const TEXTURE_LIMIT = 256;
+const TEXTURE_LIMIT = 512;
 
-/** Reuses the same precomposed material transitions on every tile with that edge pattern. */
+/** Reuses the same precomposed material transitions and contact grounding on every matching tile. */
 export class CanvasTerrainBlend {
   private map: MapData | null = null;
   private rotation = -1;
@@ -36,12 +43,20 @@ export class CanvasTerrainBlend {
     const tile = y * map.width + x;
     let names = this.tileKeys.get(tile);
     if (names === undefined) {
-      const edges = [];
+      const overlays: string[] = [];
       for (let edge = 0; edge < 4; edge++) {
         const neighbor = terrainBlendMaterial(map, x, y, edge, surface);
-        if (neighbor) edges.push(terrainFeatherSprite(neighbor, (edge + rotation) & 3));
+        if (neighbor) overlays.push(terrainFeatherSprite(neighbor, (edge + rotation) & 3));
       }
-      names = edges.length ? [terrainSurfaceSpriteName(surface), ...edges] : null;
+      for (let corner = 0; corner < 4; corner++) {
+        const neighbor = terrainCornerBlendMaterial(map, x, y, corner, surface);
+        if (neighbor) overlays.push(terrainCornerFeatherSprite(neighbor, (corner + rotation) & 3));
+      }
+      for (let edge = 0; edge < 4; edge++) {
+        const grounding = terrainEdgeGrounding(map, x, y, edge, surface);
+        if (grounding) overlays.push(terrainGroundingSprite(grounding, (edge + rotation) & 3));
+      }
+      names = overlays.length ? [terrainSurfaceSpriteName(surface), ...overlays] : null;
       this.tileKeys.set(tile, names);
     }
     if (!names) return null;

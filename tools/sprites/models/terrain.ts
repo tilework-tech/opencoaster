@@ -1,4 +1,9 @@
 import type { TerrainMaterialKey } from '../../../src/sim/map/styles';
+import {
+  terrainCornerFeatherAlpha,
+  terrainFeatherAlpha,
+  type TerrainGroundingKind,
+} from '../../../src/render/terrain-blend';
 import { hash2, orderedDither, voronoi } from '../noise';
 
 export const TERRAIN_TEXTURE_SIZE = 96;
@@ -228,4 +233,271 @@ export function terrainTexture(key: TerrainMaterialKey, color: string): Uint8Arr
     }
   }
   return rgba;
+}
+
+function clampByte(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function isTurfMaterial(key: TerrainMaterialKey): boolean {
+  return (
+    key === 'grass' || key === 'meadow' || key === 'savanna-grass' || key === 'rainforest-floor'
+  );
+}
+
+function isRockMaterial(key: TerrainMaterialKey): boolean {
+  return key === 'rock' || key === 'basalt';
+}
+
+function isSnowMaterial(key: TerrainMaterialKey): boolean {
+  return key === 'tundra-snow' || key === 'frost';
+}
+
+/**
+ * Computes strictly monotonic, crisp pixel-dithered organic alpha + subtle micro-contrast shift for
+ * terrain material encroachment along an edge or corner. Expected coverage decreases smoothly from
+ * 0.50 right on the geometric seam down to 0.00 in the tile interior so adjacent tiles blend with
+ * zero straight diamond seam, zero double-ribbon, and crisp 1-2px organic tufts/pebbles/drifts.
+ */
+function organicFeatherPixel(
+  key: TerrainMaterialKey,
+  envelope: number,
+  distance: number,
+  along: number,
+  x: number,
+  y: number,
+  seedOffset: number,
+): readonly [alpha: number, shadeDelta: number] {
+  if (envelope <= 0) return [0, 0];
+  const size = TERRAIN_TEXTURE_SIZE;
+  const u = (x + 0.5) / size;
+  const v = (y + 0.5) / size;
+  const grain = hash2(x, y, 71 + seedOffset);
+  const dither = orderedDither(x, y); // [-0.5, 0.5]
+
+  let rawPattern: number;
+  let shadeDelta = 0;
+
+  if (isTurfMaterial(key)) {
+    // Elongated perpendicular grass-blade tufts & fine organic turf clumps encroaching across the seam.
+    const bladeWave =
+      0.5 +
+      0.26 * Math.sin(along * Math.PI * 2 * 23 + seedOffset * 1.7) +
+      0.2 * Math.cos(along * Math.PI * 2 * 43 - seedOffset * 0.9);
+    const clump = periodicNoise(u, v, 14, 23 + seedOffset);
+    const fineBlade = hash2(Math.floor(along * 72), Math.floor(distance * 22), 59 + seedOffset);
+    rawPattern = clump * 0.42 + bladeWave * 0.24 + fineBlade * 0.18 + grain * 0.16;
+    if (envelope < 0.28 && rawPattern > 0.6) shadeDelta = 6;
+    else if (envelope > 0.3 && grain < 0.3) shadeDelta = -5;
+  } else if (isRockMaterial(key)) {
+    // Chiseled angular stone chips & scattered pebbles along rocky boundaries.
+    const stone = voronoi(u - 0.5, v - 0.5, 11, 31 + seedOffset);
+    const chip = hash2(stone.id, 3, 17 + seedOffset);
+    const gravel = periodicNoise(u, v, 24, 67 + seedOffset);
+    rawPattern = chip * 0.5 + gravel * 0.3 + grain * 0.2;
+    if (stone.gap < 0.13) shadeDelta = -6;
+    else if (chip > 0.72 && envelope < 0.3) shadeDelta = 5;
+  } else if (isSnowMaterial(key)) {
+    // Wind-sculpted scalloped snow-drift tongues with crisp 1px frost flecks at the fringe.
+    const drift = periodicNoise(u, v, 11, 41 + seedOffset);
+    const frost = periodicNoise(u, v, 26, 83 + seedOffset);
+    rawPattern = drift * 0.54 + frost * 0.28 + grain * 0.18;
+    if (envelope < 0.26 && grain > 0.65) shadeDelta = 6;
+  } else {
+    // Soil, sand & mud: organic scalloped tongues + crisp 1-2px scattered pebbles & loam clods.
+    const clod = periodicNoise(u, v, 13, 37 + seedOffset);
+    const pebbles = periodicNoise(u, v, 26, 73 + seedOffset);
+    rawPattern = clod * 0.48 + pebbles * 0.32 + grain * 0.2;
+    if (pebbles > 0.72 && envelope < 0.3) shadeDelta = 5;
+    else if (grain < 0.22 && envelope > 0.24) shadeDelta = -4;
+  }
+
+  // Stretch blended noise so it fills [0, 1] evenly (avoids clustering around 0.5).
+  // Gently center the low-frequency clump bias right on the 2px seam so row 0 averages ~0.50 across every edge.
+  const seamCenter = 1 - smoothstep(0.0, 0.03, distance);
+  const unbiasedRaw =
+    rawPattern * (1 - seamCenter * 0.35) + (0.5 + (grain - 0.5) * 0.7) * (seamCenter * 0.35);
+  const pattern = Math.max(0, Math.min(1, 0.5 + (unbiasedRaw - 0.5) * 2.2 + dither * 0.14));
+
+  // Strictly monotonic dithered threshold calibrated so expected alpha is ~0.50 right on the seam
+  // and decays cleanly to 0.00 in the tile interior with crisp organic pixel-dithered tufts/pebbles.
+  const threshold = 1 - envelope * 1.08;
+  const ditherMask = smoothstep(threshold - 0.11, threshold + 0.11, pattern);
+  const crispPart = ditherMask * (0.66 + 0.32 * envelope);
+  const softSeamTie = envelope * envelope * 0.78;
+  const alpha = Math.max(0, Math.min(0.88, crispPart + softSeamTie * (1 - ditherMask)));
+  return [alpha, ditherMask > 0.5 ? shadeDelta : 0];
+}
+
+/** Crisp pixel-dithered cardinal edge feather sprite for blending `key` across view edge `edge`. */
+export function terrainFeatherPixels(
+  surface: Uint8Array,
+  key: TerrainMaterialKey,
+  edge: number,
+): Uint8Array {
+  const size = TERRAIN_TEXTURE_SIZE;
+  const pixels = new Uint8Array(surface);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      const v = (y + 0.5) / size;
+      const distance = [v, 1 - u, 1 - v, u][edge]!;
+      const along = edge & 1 ? v : u;
+      const envelope = terrainFeatherAlpha(distance, along);
+      const [alpha, shade] = organicFeatherPixel(key, envelope, distance, along, x, y, edge * 13);
+      const i = (y * size + x) * 4;
+      if (alpha <= 0) {
+        pixels[i + 3] = 0;
+        continue;
+      }
+      if (shade !== 0) {
+        pixels[i] = clampByte(pixels[i]! + shade * 0.85);
+        pixels[i + 1] = clampByte(pixels[i + 1]! + shade);
+        pixels[i + 2] = clampByte(pixels[i + 2]! + shade * 0.7);
+      }
+      pixels[i + 3] = clampByte(alpha * 255);
+    }
+  }
+  return pixels;
+}
+
+/** Crisp pixel-dithered inner/outer corner feather sprite radiating from view corner `corner`. */
+export function terrainCornerFeatherPixels(
+  surface: Uint8Array,
+  key: TerrainMaterialKey,
+  corner: number,
+): Uint8Array {
+  const size = TERRAIN_TEXTURE_SIZE;
+  const pixels = new Uint8Array(surface);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      const v = (y + 0.5) / size;
+      const dx = corner === 1 || corner === 2 ? 1 - u : u;
+      const dy = corner === 2 || corner === 3 ? 1 - v : v;
+      const envelope = terrainCornerFeatherAlpha(dx, dy);
+      const r = Math.hypot(dx, dy);
+      const angleFrac = Math.atan2(dy, dx) / (Math.PI * 0.5);
+      const [alpha, shade] = organicFeatherPixel(
+        key,
+        envelope,
+        r,
+        angleFrac,
+        x,
+        y,
+        53 + corner * 17,
+      );
+      const i = (y * size + x) * 4;
+      if (alpha <= 0) {
+        pixels[i + 3] = 0;
+        continue;
+      }
+      if (shade !== 0) {
+        pixels[i] = clampByte(pixels[i]! + shade * 0.85);
+        pixels[i + 1] = clampByte(pixels[i + 1]! + shade);
+        pixels[i + 2] = clampByte(pixels[i + 2]! + shade * 0.7);
+      }
+      pixels[i + 3] = clampByte(alpha * 255);
+    }
+  }
+  return pixels;
+}
+
+/**
+ * Generates subtle pixel-dithered contact grounding strips along view edge `edge` for cliff bases,
+ * retaining-wall footings, and organic terrain verges bordering same-elevation ground footpaths.
+ */
+export function terrainGroundingPixels(kind: TerrainGroundingKind, edge: number): Uint8Array {
+  const size = TERRAIN_TEXTURE_SIZE;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      const v = (y + 0.5) / size;
+      const distance = [v, 1 - u, 1 - v, u][edge]!;
+      const along = edge & 1 ? v : u;
+      const angle = along * Math.PI * 2;
+      const grain = hash2(x, y, 109 + edge * 7);
+      const dither = orderedDither(x, y);
+      const clumps = periodicNoise(u, v, 16, 47 + edge * 11);
+      const fine = periodicNoise(u, v, 28, 89 + edge * 5);
+      const i = (y * size + x) * 4;
+
+      if (kind === 'cliff-natural') {
+        // Organic earth/tuft contact occlusion + tiny scattered fallen pebbles & soil at natural cliff feet.
+        const width =
+          0.145 + 0.032 * Math.cos(3 * angle) + 0.018 * Math.cos(7 * angle + 0.8) + clumps * 0.028;
+        if (distance >= width) continue;
+        const fade = 1 - distance / width;
+        const curve = fade * fade;
+        const tuft =
+          smoothstep(0.28, 0.66, fade * 1.18 + (clumps - 0.45) * 0.45 + dither * 0.14) *
+          (0.34 + 0.24 * curve);
+        const isPebble = distance < width * 0.72 && fine > 0.75 && grain > 0.52;
+        const isSoilFleck = distance < width * 0.64 && clumps < 0.38 && grain < 0.45;
+        if (isPebble) {
+          pixels[i] = 74;
+          pixels[i + 1] = 56;
+          pixels[i + 2] = 36;
+          pixels[i + 3] = clampByte((0.46 + 0.2 * fade) * 255);
+        } else if (isSoilFleck) {
+          pixels[i] = 58;
+          pixels[i + 1] = 44;
+          pixels[i + 2] = 28;
+          pixels[i + 3] = clampByte((0.4 + 0.18 * fade) * 255);
+        } else {
+          // Grounded deep umber-moss root shadow hugging the cliff foot
+          pixels[i] = 28;
+          pixels[i + 1] = 37;
+          pixels[i + 2] = 20;
+          pixels[i + 3] = clampByte(Math.min(0.48, tuft) * 255);
+        }
+      } else if (kind === 'cliff-wall') {
+        // Architectural stone/timber retaining-wall footing: tight contact shadow + subtle moss/gravel tufts.
+        const width = 0.115 + 0.02 * Math.cos(5 * angle) + clumps * 0.022;
+        if (distance >= width) continue;
+        const fade = 1 - distance / width;
+        const curve = fade * fade;
+        const baseAo =
+          smoothstep(0.26, 0.64, fade * 1.2 + (clumps - 0.48) * 0.36 + dither * 0.12) *
+          (0.38 + 0.22 * curve);
+        const isMoss = distance < width * 0.68 && clumps > 0.64 && grain > 0.44;
+        const isGravel = distance < width * 0.56 && fine > 0.76 && grain < 0.42;
+        if (isMoss) {
+          pixels[i] = 42;
+          pixels[i + 1] = 58;
+          pixels[i + 2] = 30;
+          pixels[i + 3] = clampByte((0.42 + 0.16 * fade) * 255);
+        } else if (isGravel) {
+          pixels[i] = 58;
+          pixels[i + 1] = 58;
+          pixels[i + 2] = 54;
+          pixels[i + 3] = clampByte((0.44 + 0.16 * fade) * 255);
+        } else {
+          pixels[i] = 24;
+          pixels[i + 1] = 28;
+          pixels[i + 2] = 24;
+          pixels[i + 3] = clampByte(Math.min(0.5, baseAo) * 255);
+        }
+      } else {
+        // Restrained path-edge verge grounding: whisper-subtle 1px neutral contact shadow beside ground paths.
+        const width = 0.044 + 0.012 * Math.cos(5 * angle) + clumps * 0.01;
+        if (distance >= width) continue;
+        const fade = 1 - distance / width;
+        const speck = smoothstep(0.38, 0.72, fade * 1.06 + (grain - 0.48) * 0.46 + dither * 0.18);
+        const alpha = speck * (0.08 + 0.07 * fade * fade);
+        if (alpha <= 0.01) continue;
+        pixels[i] = 32;
+        pixels[i + 1] = 36;
+        pixels[i + 2] = 26;
+        pixels[i + 3] = clampByte(alpha * 255);
+      }
+    }
+  }
+  return pixels;
 }

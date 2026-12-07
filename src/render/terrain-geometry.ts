@@ -14,6 +14,9 @@ export interface TerrainEdgeFace {
 /** How strongly a slope's lean toward the light darkens or brightens a tile. */
 const LIGHT_ACROSS = 0.44;
 const LIGHT_VERTICAL = 0.08;
+/** Gentle compression on the steepest shaded facets (`raw < 0.72`) so rolling hills sculpt smoothly without checkerboard jumps. */
+const LIGHT_DEEP_SHADOW_KNEE = 0.72;
+const LIGHT_DEEP_SHADOW_SLOPE = 0.68;
 const LIGHT_MIN = 0.4;
 const LIGHT_MAX = 1.6;
 
@@ -26,8 +29,12 @@ const LIGHT_MAX = 1.6;
 export function terrainLightFactor(corners: readonly [number, number, number, number]): number {
   const alongRight = (corners[1] + corners[2] - corners[0] - corners[3]) / 2 / 64;
   const alongLeft = (corners[2] + corners[3] - corners[0] - corners[1]) / 2 / 64;
-  const factor =
+  const raw =
     1 + (alongRight - alongLeft) * LIGHT_ACROSS + (alongRight + alongLeft) * LIGHT_VERTICAL;
+  const factor =
+    raw < LIGHT_DEEP_SHADOW_KNEE
+      ? LIGHT_DEEP_SHADOW_KNEE - (LIGHT_DEEP_SHADOW_KNEE - raw) * LIGHT_DEEP_SHADOW_SLOPE
+      : raw;
   return Math.max(LIGHT_MIN, Math.min(LIGHT_MAX, factor));
 }
 
