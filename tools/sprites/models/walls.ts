@@ -3,12 +3,49 @@ import type { Material, Mesh, Vec3 } from '../mesh';
 import { hash2 } from '../noise';
 import { ramp } from '../palette';
 
-const WOOD = material(ramp('wood'));
-const TIMBER = material(ramp('timber'));
+function clampByte(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+const WOOD = material(ramp('wood'), {
+  finish: 'wood',
+  rgbShader: ([x, y, z]) => {
+    const grain = Math.sin((x + y) * 34 + Math.sin(z * 48) * 1.4) * 10;
+    const speck =
+      (hash2(Math.floor(x * 36), Math.floor(y * 36) + Math.floor(z * 44), 17) - 0.5) * 16;
+    return [
+      clampByte(178 + grain + speck),
+      clampByte(126 + grain * 0.8 + speck * 0.8),
+      clampByte(78 + grain * 0.55 + speck * 0.6),
+    ];
+  },
+});
+const TIMBER = material(ramp('timber'), {
+  finish: 'wood',
+  rgbShader: ([x, y, z]) => {
+    const grain = Math.sin((x + y) * 28 + z * 18) * 9;
+    const speck =
+      (hash2(Math.floor(x * 32), Math.floor(y * 32) + Math.floor(z * 40), 29) - 0.5) * 16;
+    return [
+      clampByte(150 + grain + speck),
+      clampByte(106 + grain * 0.8 + speck * 0.8),
+      clampByte(68 + grain * 0.55 + speck * 0.6),
+    ];
+  },
+});
 const LEAF = ramp('green');
 const SUNLIT_LEAF = ramp('grass');
 const BLOCKS = ramp('stone');
 const MORTAR = ramp('asphalt');
+const CAPSTONE_LIGHT = material(BLOCKS, {
+  levelBias: 1,
+  finish: 'masonry',
+  rgbShader: ([x, y, z]) => {
+    const speck =
+      (hash2(Math.floor(x * 36), Math.floor(y * 36) + Math.floor(z * 44), 43) - 0.5) * 16;
+    return [clampByte(218 + speck), clampByte(214 + speck), clampByte(200 + speck * 0.9)];
+  },
+});
 
 /** Physical heights (tile units); a guest stands about 0.37 tall, so a hedge reaches the waist. */
 export const HEDGE_HEIGHT = 0.24;
@@ -91,10 +128,37 @@ function foliage(seed: number): Material {
   });
 }
 
-/** Dressed stone: staggered courses of blocks separated by dark mortar joints. */
+/** Dressed stone: staggered courses of beveled ashlar blocks separated by deep mortar joints. */
 function blockwork(base: number, courseHeight: number, seed: number): Material {
   const courseLevels = courseHeight * PHYSICAL_Z;
   return material(BLOCKS, {
+    finish: 'masonry',
+    rgbShader: ([x, y, z]) => {
+      const course = Math.floor((z - base) / courseLevels + 1e-6);
+      const along = (x + y) * 4 + (course & 1 ? 0.5 : 0);
+      const block = Math.floor(along);
+      const inCourse = (z - base) / courseLevels - course;
+      const inBlock = along - block;
+      const isMortar = inCourse < 0.12 || inBlock < 0.08;
+      const r = hash2(block, course, seed);
+      const grain =
+        (hash2(Math.floor(x * 38), Math.floor(y * 38) + Math.floor(z * 48), seed + 13) - 0.5) * 14;
+      if (isMortar) {
+        return [
+          clampByte(116 + grain * 0.5),
+          clampByte(114 + grain * 0.5),
+          clampByte(108 + grain * 0.5),
+        ];
+      }
+      const tone = (r - 0.5) * 28;
+      const bevel = inCourse > 0.84 ? 14 : inCourse < 0.22 ? -10 : 0;
+      const warm = (hash2(block + 5, course * 3, seed + 3) - 0.5) * 10;
+      return [
+        clampByte(196 + tone + bevel + warm + grain),
+        clampByte(192 + tone + bevel + grain),
+        clampByte(178 + tone * 0.9 + bevel - warm * 0.5 + grain),
+      ];
+    },
     shader: (p: Vec3, level: number) => {
       const course = Math.floor((p[2] - base) / courseLevels + 1e-6);
       const along = (p[0] + p[1]) * 4 + (course & 1 ? 0.5 : 0);
@@ -165,31 +229,31 @@ function stoneMesh(edge: number, a: Point, b: Point): Mesh {
         blockwork(base * PHYSICAL_Z, 0.043, 7),
       ),
       ...translateMesh(
-        segmentBox(edge, p0, p1, 0.052, 0.02, material(BLOCKS, { levelBias: 1 })),
+        segmentBox(edge, p0, p1, 0.054, 0.022, CAPSTONE_LIGHT),
         0,
         0,
-        STONE_WALL_HEIGHT - 0.02,
+        STONE_WALL_HEIGHT - 0.022,
       ),
     );
   }
   for (const end of [a, b]) {
     const [x, y, z] = end;
-    const shaft = 0.058;
+    const shaft = 0.06;
     mesh.push(
       ...box(
         [x - shaft, y - shaft, z],
-        [x + shaft, y + shaft, z + STONE_PILLAR_HEIGHT - 0.035],
+        [x + shaft, y + shaft, z + STONE_PILLAR_HEIGHT - 0.036],
         blockwork(z * PHYSICAL_Z, 0.043, 9),
       ),
       ...box(
-        [x - 0.076, y - 0.076, z + STONE_PILLAR_HEIGHT - 0.035],
-        [x + 0.076, y + 0.076, z + STONE_PILLAR_HEIGHT - 0.012],
-        material(BLOCKS, { levelBias: 1 }),
+        [x - 0.078, y - 0.078, z + STONE_PILLAR_HEIGHT - 0.036],
+        [x + 0.078, y + 0.078, z + STONE_PILLAR_HEIGHT - 0.012],
+        CAPSTONE_LIGHT,
       ),
       ...box(
         [x - 0.048, y - 0.048, z + STONE_PILLAR_HEIGHT - 0.012],
         [x + 0.048, y + 0.048, z + STONE_PILLAR_HEIGHT],
-        material(BLOCKS, { levelBias: 0 }),
+        blockwork(z * PHYSICAL_Z, 0.043, 15),
       ),
     );
   }

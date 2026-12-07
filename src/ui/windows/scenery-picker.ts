@@ -374,8 +374,8 @@ export function buildSceneryPicker(
       eyedropper.setAttribute('aria-pressed', 'false');
     }
     if (entry.index !== selected) {
-      height.value = entry.definition.roof ? '3' : '0';
-      ctx.actions.setSceneryHeight(Number(height.value));
+      height.value = '0';
+      ctx.actions.setSceneryHeight(0);
     }
     selected = entry.index;
     ctx.actions.setSceneryItem(entry.index);

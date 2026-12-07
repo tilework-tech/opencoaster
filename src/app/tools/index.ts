@@ -6,7 +6,7 @@ import type { SimClient } from '../../worker/sim-client';
 import { findRideIdAtTile, pickTrackPiece } from '../../input/object-picking';
 import type { CoasterPanel } from '../../ui/coaster-panel';
 import { SCENERY_BY_ID, SceneryItem, isWallScenery, sceneryFootprint } from '../../sim/map/scenery';
-import { elevatedSceneryBase } from './scenery-placement';
+import { autoStackWallBase, elevatedSceneryBase } from './scenery-placement';
 import { nearestWallEdge } from '../../input/wall-edge';
 import {
   mazeHasTile,
@@ -137,6 +137,7 @@ export function createToolController(deps: ToolControllerDependencies) {
   let wallDragTiles = new Map<string, Tile>();
   let wallDragLast: Tile | null = null;
   let wallDragEdge = 0;
+  let wallDragAutoZ: number | null = null;
   let biomeDrag: { start: Tile; end: Tile } | null = null;
   let sceneryStroke: SceneryStroke | null = null;
   let brushPreview: { key: string; map: MapData; brush: SceneryBrush } | null = null;
@@ -577,6 +578,8 @@ export function createToolController(deps: ToolControllerDependencies) {
     if (tool === 'zoo-gate') return gateAction(tile, edge, settings.gate, settings.barrierId);
     const item = deps.sceneryItem();
     const [primaryColor, secondaryColor] = deps.sceneryColours?.() ?? [0, 0];
+    const lockedZ = deps.sceneryLockedZ?.() ?? wallDragAutoZ;
+    const autoSnap = wallDragTool !== 'scenery';
     return {
       type: 'placeScenery',
       ...tile,
@@ -589,7 +592,8 @@ export function createToolController(deps: ToolControllerDependencies) {
         item,
         deps.sceneryHeight(),
         edge,
-        deps.sceneryLockedZ?.(),
+        lockedZ,
+        { autoSnap, snapshot: deps.sim.latest },
       ),
       ...(primaryColor ? { primaryColor } : {}),
       ...(secondaryColor ? { secondaryColor } : {}),
@@ -630,6 +634,8 @@ export function createToolController(deps: ToolControllerDependencies) {
       dragging ? wallDragTiles.size : `${tile!.x}:${tile!.y}`,
       deps.sceneryItem(),
       deps.sceneryHeight(),
+      deps.sceneryLockedZ?.() ?? '',
+      wallDragAutoZ ?? '',
       settings.barrierId,
       settings.gate,
     ].join(':');
@@ -809,6 +815,12 @@ export function createToolController(deps: ToolControllerDependencies) {
       removeBarrierDrag = shiftKey || deps.alternate();
       wallDragEdge =
         (tool === 'scenery' ? deps.sceneryEdge() : null) ?? wallEdgeAt(tile, clientX, clientY);
+      const explicitWallHeight =
+        (deps.sceneryLockedZ?.() ?? null) !== null || deps.sceneryHeight() > 0;
+      wallDragAutoZ =
+        tool === 'scenery' && !explicitWallHeight
+          ? autoStackWallBase(map, tile.x, tile.y, wallDragEdge)
+          : null;
       wallDragTiles = new Map([[`${tile.x}:${tile.y}`, tile]]);
       wallDragLast = tile;
       return true;
@@ -858,8 +870,17 @@ export function createToolController(deps: ToolControllerDependencies) {
       if (start) {
         const dx = Math.abs(tile.x - start.x);
         const dy = Math.abs(tile.y - start.y);
+        const prevEdge = wallDragEdge;
         if (dx > dy && wallDragEdge % 2 === 0) wallDragEdge = wallDragEdge === 0 ? 1 : 3;
         else if (dy > dx && wallDragEdge % 2 === 1) wallDragEdge = wallDragEdge === 1 ? 0 : 2;
+        if (
+          wallDragEdge !== prevEdge &&
+          wallDragTool === 'scenery' &&
+          (deps.sceneryLockedZ?.() ?? null) === null &&
+          deps.sceneryHeight() === 0
+        ) {
+          wallDragAutoZ = autoStackWallBase(deps.sim.map, start.x, start.y, wallDragEdge);
+        }
       }
       for (const point of tilesBetween(wallDragLast, tile))
         wallDragTiles.set(`${point.x}:${point.y}`, point);
@@ -936,6 +957,7 @@ export function createToolController(deps: ToolControllerDependencies) {
       wallDragTiles.clear();
       wallDragLast = null;
       wallDragTool = null;
+      wallDragAutoZ = null;
       mazeDragLast = null;
       mazeDragStepped = false;
       cachedWallPreview = null;

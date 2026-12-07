@@ -1446,18 +1446,26 @@ export async function bootstrap(): Promise<void> {
       const supportLevel = scenerySupportBase(map, x, y, sceneryItem, edge);
       const targetZ = shiftSession
         ? shiftSession.currentZ
-        : elevatedSceneryBase(map, x, y, sceneryItem, sceneryHeight, edge, activeLock?.z ?? null);
+        : elevatedSceneryBase(map, x, y, sceneryItem, sceneryHeight, edge, activeLock?.z ?? null, {
+            autoSnap: true,
+            snapshot: latest,
+          });
       const effectiveLevel = targetZ ?? supportLevel;
       const relHeight = Math.max(0, effectiveLevel - supportLevel);
+      const autoSnapped = !shiftSession && !activeLock && sceneryHeight === 0 && relHeight > 0;
       const heightBadge = shiftSession
         ? relHeight > 0
           ? `Height +${relHeight}`
           : `Ground (Z ${effectiveLevel})`
         : activeLock
           ? `Locked Z ${effectiveLevel} (+${relHeight})`
-          : relHeight > 0
-            ? `Height +${relHeight}`
-            : undefined;
+          : autoSnapped
+            ? isWallScenery(sceneryItem)
+              ? `Stack +${relHeight}`
+              : `Roof +${relHeight}`
+            : relHeight > 0
+              ? `Height +${relHeight}`
+              : undefined;
       const sceneryGhost = scenerySpot.update(
         {
           x,
