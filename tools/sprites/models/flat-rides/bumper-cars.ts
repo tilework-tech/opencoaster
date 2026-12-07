@@ -1,6 +1,69 @@
-import { beam, box, cylinder, rotateZ, translateMesh } from '../../mesh';
+import { beam, box, cylinder, material, PHYSICAL_Z, rotateZ, translateMesh } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
+import { hash2 } from '../../noise';
+import { PALETTE, ramp } from '../../palette';
 import { M, TAU, post, sculptedRider, torusRing } from './parts';
+
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
+
+/** Ribbed vulcanized charcoal rubber bumper skirt with subtle tread scuffs. */
+const RUBBER_BUMPER: Material = material(ramp('gloom'), {
+  finish: 'masonry',
+  rgbShader: ([x, y, z]) => {
+    const rib = Math.sin((z / PHYSICAL_Z) * 90) * 8;
+    const scuff = (hash2(Math.floor(x * 58), Math.floor(y * 58), 19) - 0.5) * 14;
+    const d = rib + scuff;
+    return [clampByte(34 + d), clampByte(36 + d), clampByte(42 + d)];
+  },
+});
+
+const CHROME_TRIM: Material = material(ramp('white'), {
+  finish: 'metal',
+  rgbShader: ([x, y, z]) => {
+    const sheen = (hash2(Math.floor((x + y) * 48), Math.floor(z * 48), 29) - 0.5) * 14;
+    return [clampByte(196 + sheen), clampByte(202 + sheen), clampByte(210 + sheen)];
+  },
+});
+
+const LEATHER_SEAT: Material = material(ramp('red'), {
+  finish: 'wood',
+  rgbShader: ([x, y, z]) => {
+    const tuft = Math.abs((y * 18) % 1) < 0.15 ? -18 : 0;
+    const grain = (hash2(Math.floor(x * 52), Math.floor((y + z) * 52), 37) - 0.5) * 12;
+    const d = tuft + grain;
+    return [clampByte(118 + d), clampByte(38 + d * 0.6), clampByte(38 + d * 0.6)];
+  },
+});
+
+const WINDSCREEN_GLASS: Material = material(ramp('glass'), {
+  finish: 'glass',
+  rgbShader: ([x, y, z]) => {
+    const glint = Math.abs(((x + y) * 6 + (z / PHYSICAL_Z) * 5) % 1) < 0.16 ? 56 : 0;
+    return [clampByte(38 + glint), clampByte(58 + glint), clampByte(82 + glint * 1.1)];
+  },
+});
+
+/** Glossy vintage automotive lacquer body shader with subtle twin cream racing stripe. */
+function lacquerBody(baseMat: Material): Material {
+  const idx = baseMat.ramp[Math.min(baseMat.ramp.length - 1, 2)] ?? baseMat.ramp[0]!;
+  const rgb = PALETTE[idx]!;
+  return material(baseMat.ramp, {
+    finish: 'metal',
+    rgbShader: ([x, y, z]) => {
+      // Classic vintage twin cream hood/deck pinstripe along centerline
+      const stripe = Math.abs(Math.abs(y) - 0.022) < 0.011 && x > -0.02;
+      if (stripe) return [218, 208, 184];
+      const flake = (hash2(Math.floor(x * 54), Math.floor((y + z) * 54), 53) - 0.5) * 12;
+      return [
+        clampByte(rgb[0] * 0.92 + flake),
+        clampByte(rgb[1] * 0.92 + flake),
+        clampByte(rgb[2] * 0.92 + flake),
+      ];
+    },
+  });
+}
 
 /**
  * Positions of `count` cars on an arena `half` tiles from the centre to its fence. Idle cars wait in
@@ -39,9 +102,10 @@ export function bumperCarPositions(
 }
 
 /**
- * High-detail fairground dodgem car oriented along +x at local origin, rotated by `heading`:
- * thick wrap-around rubber bumper ring, sculpted teardrop body, chrome grille & trim, headlights,
- * taillights, steering wheel, seated rider, and tall contact pole reaching the spark mesh.
+ * High-detail vintage fairground dodgem car oriented along +x at local origin, rotated by `heading`:
+ * ribbed vulcanized rubber bumper ring, glossy pinstriped automotive lacquer body, Art-Deco chrome
+ * radiator grille & side spears, glowing headlights, ruby taillights, tufted leather cockpit seat,
+ * curved tinted windscreen, steering wheel, seated rider, and brass-shod contact pole with spark.
  */
 export function sculptedBumperCar(
   x: number,
@@ -54,47 +118,49 @@ export function sculptedBumperCar(
   withRider: boolean,
   spark: boolean,
 ): Mesh {
+  const lacquer = lacquerBody(bodyColor);
   const local: Mesh = [
-    // Wrap-around thick black rubber bumper ring (oval silhouette)
-    ...box([-0.19, -0.135, 0.004], [0.19, 0.135, 0.056], M.gloom),
-    ...cylinder(0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, M.gloom, { capBottom: true }),
-    ...cylinder(-0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, M.gloom, { capBottom: true }),
-    // Chrome rub-rail beading hugging the bumper waist
-    ...box([-0.195, -0.14, 0.052], [0.195, 0.14, 0.064], M.chrome),
-    // Sculpted lower painted shell (nose tapers slightly forward)
-    ...box([-0.16, -0.11, 0.06], [0.14, 0.11, 0.14], bodyColor),
-    ...cylinder(0.125, 0, 0.06, 0.135, 0.108, 0.092, 8, bodyColor),
-    ...cylinder(-0.135, 0, 0.06, 0.155, 0.108, 0.098, 8, bodyColor),
-    // Chrome Art-Deco hood spear & side trim strips
-    ...box([0.04, -0.022, 0.138], [0.185, 0.022, 0.154], M.chrome),
-    ...box([-0.15, -0.118, 0.098], [0.12, -0.106, 0.116], M.chrome),
-    ...box([-0.15, 0.106, 0.098], [0.12, 0.118, 0.116], M.chrome),
-    // Front chrome grille & twin glowing headlights
-    ...box([0.19, -0.058, 0.068], [0.222, 0.058, 0.118], M.chrome),
+    // Ribbed vulcanized black rubber wrap-around bumper ring
+    ...box([-0.19, -0.135, 0.004], [0.19, 0.135, 0.056], RUBBER_BUMPER),
+    ...cylinder(0.145, 0, 0.004, 0.056, 0.135, 0.135, 10, RUBBER_BUMPER, { capBottom: true }),
+    ...cylinder(-0.145, 0, 0.004, 0.056, 0.135, 0.135, 10, RUBBER_BUMPER, { capBottom: true }),
+    // Gleaming chrome rub-rail beading hugging the bumper waist
+    ...box([-0.196, -0.142, 0.052], [0.196, 0.142, 0.065], CHROME_TRIM),
+    // Glossy pinstriped teardrop painted body shell
+    ...box([-0.16, -0.11, 0.06], [0.14, 0.11, 0.142], lacquer),
+    ...cylinder(0.125, 0, 0.06, 0.136, 0.11, 0.092, 10, lacquer),
+    ...cylinder(-0.135, 0, 0.06, 0.158, 0.11, 0.098, 10, lacquer),
+    // Chrome Art-Deco hood ornament spear & twin side speed-strips
+    ...box([0.04, -0.02, 0.14], [0.188, 0.02, 0.156], CHROME_TRIM),
+    ...box([-0.15, -0.118, 0.098], [0.12, -0.106, 0.116], CHROME_TRIM),
+    ...box([-0.15, 0.106, 0.098], [0.12, 0.118, 0.116], CHROME_TRIM),
+    // Art-Deco slatted chrome radiator grille & twin glowing round headlights
+    ...box([0.19, -0.058, 0.068], [0.224, 0.058, 0.12], CHROME_TRIM),
+    ...box([0.214, -0.046, 0.074], [0.228, 0.046, 0.112], M.darkSteel),
     ...box([0.175, -0.095, 0.088], [0.215, -0.056, 0.126], M.lit),
     ...box([0.175, 0.056, 0.088], [0.215, 0.095, 0.126], M.lit),
     // Rear chrome tailfin bumper & ruby taillights
-    ...box([-0.225, -0.082, 0.078], [-0.195, -0.048, 0.118], M.redGlow),
-    ...box([-0.225, 0.048, 0.078], [-0.195, 0.082, 0.118], M.redGlow),
-    // Recessed dark leather cockpit bench & padded backrest
-    ...box([-0.12, -0.085, 0.11], [0.05, 0.085, 0.142], M.darkWood),
-    ...box([-0.155, -0.09, 0.14], [-0.085, 0.09, 0.21], M.crimson),
-    // Tinted curved windscreen cowl & dashboard
-    ...box([0.05, -0.085, 0.138], [0.095, 0.085, 0.195], M.glass),
+    ...box([-0.226, -0.082, 0.078], [-0.196, -0.048, 0.118], M.redGlow),
+    ...box([-0.226, 0.048, 0.078], [-0.196, 0.082, 0.118], M.redGlow),
+    // Recessed tufted leather cockpit bench & padded backrest
+    ...box([-0.12, -0.085, 0.11], [0.05, 0.085, 0.144], M.darkWood),
+    ...box([-0.155, -0.09, 0.14], [-0.085, 0.09, 0.212], LEATHER_SEAT),
+    // Tinted curved windscreen cowl with chrome frame & dashboard
+    ...box([0.05, -0.086, 0.138], [0.095, 0.086, 0.196], WINDSCREEN_GLASS),
+    ...box([0.048, -0.088, 0.19], [0.098, 0.088, 0.202], CHROME_TRIM),
     // Angled steering column & sculpted steering wheel ring
     ...beam([0.08, 0, 0.13], [0.035, 0, 0.195], 0.018, M.darkSteel),
-    ...torusRing(0.032, 0, 0.198, 0.036, 0.014, 8, 'yz', M.gloom),
-    // Rear contact pole collar & spring base
-    ...cylinder(-0.16, 0, 0.14, 0.21, 0.028, 0.022, 6, M.chrome),
-    // Contact pole reaching cleanly up to the overhead electrical spark mesh
+    ...torusRing(0.032, 0, 0.198, 0.036, 0.014, 8, 'yz', RUBBER_BUMPER),
+    // Rear contact pole brass spring collar & steel trolley mast reaching the overhead mesh
+    ...cylinder(-0.16, 0, 0.14, 0.212, 0.028, 0.022, 6, M.gold),
     ...post(-0.16, 0, 0.2, roofZ - floorZ, 0.014, M.steel),
   ];
 
-  // Animated electric contact spark where pole touches the overhead spark mesh!
+  // Animated crackling amber-white electric contact spark where pole touches the overhead spark mesh
   if (spark) {
     const sz = roofZ - floorZ - 0.01;
     local.push(
-      ...box([-0.195, -0.035, sz - 0.025], [-0.125, 0.035, sz + 0.025], M.cyanGlow),
+      ...box([-0.195, -0.035, sz - 0.025], [-0.125, 0.035, sz + 0.025], M.warmGlow),
       ...box([-0.18, -0.02, sz - 0.04], [-0.14, 0.02, sz + 0.04], M.lit),
     );
   }
