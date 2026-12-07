@@ -1427,10 +1427,22 @@ function resolveSceneryBaked(
 }
 
 function resolveZooBarrierBaked(style: string, edge: number): BakedLocalMesh {
-  return getOrBake(`zoo-wall:${style}:${edge & 3}`, () => zooWallMesh(style, edge & 3, 0), {
-    maxTriangles: 2_400,
-    shaderExpectsLevels: true,
-  });
+  return getOrBake(
+    `zoo-wall:${style}:${edge & 3}`,
+    () => {
+      const mesh = zooWallMesh(style, edge & 3, 0);
+      // For 3D POV, translucent Aquarium acrylic glass & water volumes are rendered in Pass 4 with
+      // real Fresnel reflections, so drop the opaque 2D-sprite diagonal foam glint stick.
+      if (style === 'barrier-aquarium-glass') {
+        return mesh.filter((tri) => tri.material.ramp !== RAMP_FOAM);
+      }
+      return mesh;
+    },
+    {
+      maxTriangles: 2_400,
+      shaderExpectsLevels: true,
+    },
+  );
 }
 
 function resolveStationHutBaked(
@@ -2173,6 +2185,11 @@ function buildStaticSceneInternal(
       const barrierBaked = resolveZooBarrierBaked(barrierDef.sprite, rot);
       const tile = sy * mapW + sx;
       const slope = map.slope[tile] ?? 0;
+      // `barrier-aquarium-glass` is authored at `height = 4 / PHYSICAL_Z` (4 exact land levels),
+      // so scale its vertical axis by `TOWER_LEVEL_Y_SCALE` (`LEVEL_TO_Y * PHYSICAL_Z`) to align
+      // its top stainless coping rail flush with `clear * LEVEL_TO_Y` and 3D tank water volumes.
+      const barrierYScale =
+        barrierDef.sprite === 'barrier-aquarium-glass' ? TOWER_LEVEL_Y_SCALE : 1;
       acc.appendBaked(
         barrierBaked,
         sx + 0.5,
@@ -2180,7 +2197,7 @@ function buildStaticSceneInternal(
         sy + 0.5,
         0,
         1,
-        1,
+        barrierYScale,
         null,
         slope !== 0 ? map : null,
       );

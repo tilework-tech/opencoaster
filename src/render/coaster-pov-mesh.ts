@@ -19,7 +19,7 @@ import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { RideState } from '../sim/rides/ride-store';
 import { isModularTowerRide } from '../sim/rides/observation-tower';
 import { RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
-import { BarrierId, barrierDefinition } from '../sim/zoo/barriers';
+import { BarrierId, barrierDefinition, isWatertightBarrierData } from '../sim/zoo/barriers';
 import { PieceFlag, PieceMode } from '../sim/track/track-types';
 import { decodeCarPose } from '../worker/car-poses';
 import {
@@ -33,6 +33,7 @@ import {
 } from '../worker/snapshot';
 import type { Snapshot } from '../worker/snapshot';
 import { animalSprite } from './animal-art';
+import { aquariumMapGeometry, aquariumWaterSurfaceHeight } from './aquarium-water';
 import { projectPointOntoSpline, samplePovSpline, worldToPov3D } from './coaster-pov-camera';
 import type { PovCameraFrame, PovTrackSpline, PovTrackStyle, Vec3 } from './coaster-pov-camera';
 import { PATH_SURFACE_Z, pathAdditionPlacements } from './ground-anchor';
@@ -101,8 +102,23 @@ export interface LitMeshData {
   vertexCount: number;
 }
 
+/**
+ * Floats per 3D water vertex: pos(3) + normal(3) + meta(2: kind, depthFrac).
+ * - `meta.x`: `PovWaterKind` (0=open top, 1=aquarium top, 2=aquarium water column, 3=aquarium dry glass, 4=exposed water side)
+ * - `meta.y`: normalized vertical depth fraction (`0.0` at top/waterline/meniscus -> `1.0` at bottom/floor)
+ */
+export const WATER_VERTEX_STRIDE = 8;
+
+export const enum PovWaterKind {
+  OpenTop = 0,
+  AquariumTop = 1,
+  AquariumColumn = 2,
+  AquariumDryGlass = 3,
+  ExposedSide = 4,
+}
+
 export interface WaterMeshData {
-  /** Interleaved pos(3) per vertex. */
+  /** Interleaved pos(3) + normal(3) + meta(2) per vertex (`WATER_VERTEX_STRIDE` floats). */
   vertices: Float32Array;
   vertexCount: number;
 }
@@ -831,6 +847,40 @@ export function terrainLayoutFingerprint(map: MapData, includeFallbackBarriers =
   return `${map.width}x${map.height}:${includeFallbackBarriers ? 1 : 0}:${hash >>> 0}`;
 }
 
+/**
+ * Fast fingerprint of water levels, terrain heights/slopes, and Aquarium Glass barriers so live
+ * tank wall placement/removal or water-level edits immediately rebuild 3D POV water volumes.
+ */
+export function waterLayoutFingerprint(map: MapData): string {
+  const tiles = map.width * map.height;
+  let hash = Math.imul(map.width, 2654435761) ^ Math.imul(map.height, 2246822519);
+  const heights = map.heights;
+  const slope = map.slope;
+  const water = map.waterLevel;
+  for (let i = 0; i < tiles; i++) {
+    const v =
+      (heights[i]! & 0xff) | ((slope[i]! & 0x0f) << 8) | (((water ? water[i]! : 0) & 0xff) << 12);
+    hash = Math.imul(hash ^ v, 16777619);
+  }
+  const scData = map.sceneryElements;
+  const scCount = Math.min(map.sceneryCount ?? 0, scData ? Math.floor(scData.length / 5) : 0);
+  let glassCount = 0;
+  for (let i = 0; i < scCount; i++) {
+    const o = i * 5;
+    const rawId = scData![o + 4]!;
+    if (rawId >= 0) continue;
+    const data = -rawId - 1;
+    if (!isWatertightBarrierData(data)) continue;
+    glassCount++;
+    hash = Math.imul(hash ^ scData![o]!, 16777619);
+    hash = Math.imul(hash ^ scData![o + 1]!, 16777619);
+    hash = Math.imul(hash ^ scData![o + 2]!, 16777619);
+    hash = Math.imul(hash ^ (scData![o + 3]! & 3), 16777619);
+    hash = Math.imul(hash ^ rawId, 16777619);
+  }
+  return `${map.width}x${map.height}:${glassCount}:${hash >>> 0}`;
+}
+
 function appendTerrainGeometry(
   builder: FloatBuilder,
   map: MapData,
@@ -1245,9 +1295,10 @@ function appendTerrainGeometry(
     const o = i * 5;
     const rawId = scData![o + 4]!;
     if (rawId >= 0) continue;
-    const barrierId = -rawId - 1;
-    const def = barrierDefinition(barrierId);
+    const barrierData = -rawId - 1;
+    const def = barrierDefinition(barrierData);
     if (!def) continue;
+    const barrierId = def.id;
     const bx = scData![o]!;
     const by = scData![o + 1]!;
     const baseLevel = scData![o + 2]!;
@@ -1277,6 +1328,55 @@ function appendTerrainGeometry(
       cz = by + 0.04;
       rightVec = { x: 1, y: 0, z: 0 };
       fwdVec = { x: 0, y: 0, z: -1 };
+    }
+
+    if (isWatertightBarrierData(barrierData)) {
+      // Leave Aquarium Glass interior open so translucent 3D tank water & marine life show cleanly!
+      const aqH = def.height * LEVEL_TO_Y;
+      const upVec: Vec3 = { x: 0, y: 1, z: 0 };
+      // Bottom curb + top stainless coping rail + flanking posts
+      builder.pushOrientedBox(
+        { x: cx, y: y0 + 0.025, z: cz },
+        rightVec,
+        upVec,
+        fwdVec,
+        0.5,
+        0.025,
+        0.024,
+        0.42,
+        0.47,
+        0.53,
+        PovMaterial.SteelTrack,
+      );
+      builder.pushOrientedBox(
+        { x: cx, y: y0 + aqH, z: cz },
+        rightVec,
+        upVec,
+        fwdVec,
+        0.5,
+        0.02,
+        0.024,
+        0.64,
+        0.71,
+        0.78,
+        PovMaterial.SteelTrack,
+      );
+      for (const s of [-0.44, 0.44]) {
+        builder.pushOrientedBox(
+          { x: cx + rightVec.x * s, y: y0 + aqH * 0.5, z: cz + rightVec.z * s },
+          rightVec,
+          upVec,
+          fwdVec,
+          0.032,
+          aqH * 0.5,
+          0.032,
+          0.56,
+          0.63,
+          0.71,
+          PovMaterial.SteelTrack,
+        );
+      }
+      continue;
     }
 
     let r = 0.62;
@@ -2505,47 +2605,378 @@ export function buildTerrainAndPathsMesh(
   return builder.finish();
 }
 
-/** Builds translucent shimmering water planes from `map.waterLevel`. */
+const AQUARIUM_GLASS_INSET = 0.04;
+const WATER_EDGE_CORNERS: readonly (readonly [number, number])[] = [
+  [1, 2],
+  [2, 3],
+  [3, 0],
+  [0, 1],
+];
+
+class WaterFloatBuilder {
+  private buf: Float32Array;
+  private len = 0;
+
+  constructor(initialCapacity = 512) {
+    this.buf = new Float32Array(initialCapacity);
+  }
+
+  private ensure(extra: number): void {
+    const needed = this.len + extra;
+    if (needed <= this.buf.length) return;
+    let next = Math.max(256, this.buf.length * 2);
+    while (next < needed) next *= 2;
+    const grown = new Float32Array(next);
+    grown.set(this.buf.subarray(0, this.len));
+    this.buf = grown;
+  }
+
+  pushVertex(
+    x: number,
+    y: number,
+    z: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    kind: PovWaterKind,
+    depthFrac: number,
+  ): void {
+    this.ensure(WATER_VERTEX_STRIDE);
+    const o = this.len;
+    this.buf[o] = x;
+    this.buf[o + 1] = y;
+    this.buf[o + 2] = z;
+    this.buf[o + 3] = nx;
+    this.buf[o + 4] = ny;
+    this.buf[o + 5] = nz;
+    this.buf[o + 6] = kind;
+    this.buf[o + 7] = depthFrac;
+    this.len = o + WATER_VERTEX_STRIDE;
+  }
+
+  pushQuad(
+    ax: number,
+    ay: number,
+    az: number,
+    da: number,
+    bx: number,
+    by: number,
+    bz: number,
+    db: number,
+    cx: number,
+    cy: number,
+    cz: number,
+    dc: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    dd: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    kind: PovWaterKind,
+  ): void {
+    this.pushVertex(ax, ay, az, nx, ny, nz, kind, da);
+    this.pushVertex(bx, by, bz, nx, ny, nz, kind, db);
+    this.pushVertex(cx, cy, cz, nx, ny, nz, kind, dc);
+
+    this.pushVertex(ax, ay, az, nx, ny, nz, kind, da);
+    this.pushVertex(cx, cy, cz, nx, ny, nz, kind, dc);
+    this.pushVertex(dx, dy, dz, nx, ny, nz, kind, dd);
+  }
+
+  get floatLength(): number {
+    return this.len;
+  }
+
+  copyInto(target: Float32Array, offset: number): number {
+    if (this.len === 0) return offset;
+    target.set(this.buf.subarray(0, this.len), offset);
+    return offset + this.len;
+  }
+}
+
+/**
+ * Builds full 3D translucent water volumes from `map.waterLevel` and `AquariumGlass` walls:
+ * 1. Vertical Aquarium underwater water columns + exposed stepped/waterfall vertical water sides
+ * 2. Horizontal lake, pond & Aquarium top surfaces (clamped flush to Aquarium glass wall planes)
+ * 3. Vertical upper dry Aquarium acrylic glass panes (both above waterlines and on dry tanks)
+ */
 export function buildWaterMesh(map: MapData): WaterMeshData {
   const wl = map.waterLevel;
-  if (!wl) return { vertices: new Float32Array(0), vertexCount: 0 };
-  let count = 0;
-  for (let i = 0; i < map.width * map.height; i++) {
-    if (wl[i]! > map.heights[i]!) count++;
+  const aquariumGeo = aquariumMapGeometry(map);
+  if (!wl && !aquariumGeo.hasTanks) {
+    return { vertices: new Float32Array(0), vertexCount: 0 };
   }
-  if (count === 0) return { vertices: new Float32Array(0), vertexCount: 0 };
-  const verts = new Float32Array(count * 6 * 3);
-  let o = 0;
-  for (let y = 0; y < map.height; y++) {
-    for (let x = 0; x < map.width; x++) {
-      const idx = y * map.width + x;
-      const water = wl[idx]!;
-      if (water <= map.heights[idx]!) continue;
-      // Match WATER_BANK.surfaceInset = 32 (half a land level below recorded water level)
-      const wy = (water - 0.5) * LEVEL_TO_Y;
-      // Two triangles covering [x, x+1] x [y, y+1]
-      verts[o++] = x;
-      verts[o++] = wy;
-      verts[o++] = y;
-      verts[o++] = x;
-      verts[o++] = wy;
-      verts[o++] = y + 1;
-      verts[o++] = x + 1;
-      verts[o++] = wy;
-      verts[o++] = y + 1;
 
-      verts[o++] = x;
-      verts[o++] = wy;
-      verts[o++] = y;
-      verts[o++] = x + 1;
-      verts[o++] = wy;
-      verts[o++] = y + 1;
-      verts[o++] = x + 1;
-      verts[o++] = wy;
-      verts[o++] = y;
+  const w = map.width;
+  const h = map.height;
+
+  // Map owning tile edges (`tile * 4 + edge`) for exact glass-plane clamping & mitered tank corners
+  const ownGlassEdges = new Set<number>();
+  if (aquariumGeo.hasTanks) {
+    for (const wall of aquariumGeo.glassWalls) {
+      ownGlassEdges.add(wall.tile * 4 + wall.edge);
     }
   }
-  return { vertices: verts, vertexCount: o / 3 };
+
+  // Three static blend layers packed into one single GPU draw call:
+  // 1) Underwater vertical water columns & exposed water steps
+  // 2) Horizontal water top surfaces (drawn over far inner tank walls from oblique views)
+  // 3) Upper dry acrylic glass panes (subtle glint above waterlines & on dry tanks)
+  const verticalWater = new WaterFloatBuilder(512);
+  const topSurfaces = new WaterFloatBuilder(1024);
+  const dryGlassPanes = new WaterFloatBuilder(512);
+
+  // A. Aquarium Glass vertical water columns & dry acrylic glass panes
+  if (aquariumGeo.hasTanks) {
+    for (const wall of aquariumGeo.glassWalls) {
+      let ax: number;
+      let az: number;
+      let bx: number;
+      let bz: number;
+      let nx: number;
+      let nz: number;
+
+      if (wall.edge === 0) {
+        ax = wall.x + 1 - AQUARIUM_GLASS_INSET;
+        bx = ax;
+        az = wall.y + (ownGlassEdges.has(wall.tile * 4 + 3) ? AQUARIUM_GLASS_INSET : 0);
+        bz = wall.y + 1 - (ownGlassEdges.has(wall.tile * 4 + 1) ? AQUARIUM_GLASS_INSET : 0);
+        nx = 1;
+        nz = 0;
+      } else if (wall.edge === 1) {
+        az = wall.y + 1 - AQUARIUM_GLASS_INSET;
+        bz = az;
+        ax = wall.x + (ownGlassEdges.has(wall.tile * 4 + 2) ? AQUARIUM_GLASS_INSET : 0);
+        bx = wall.x + 1 - (ownGlassEdges.has(wall.tile * 4 + 0) ? AQUARIUM_GLASS_INSET : 0);
+        nx = 0;
+        nz = 1;
+      } else if (wall.edge === 2) {
+        ax = wall.x + AQUARIUM_GLASS_INSET;
+        bx = ax;
+        az = wall.y + (ownGlassEdges.has(wall.tile * 4 + 3) ? AQUARIUM_GLASS_INSET : 0);
+        bz = wall.y + 1 - (ownGlassEdges.has(wall.tile * 4 + 1) ? AQUARIUM_GLASS_INSET : 0);
+        nx = -1;
+        nz = 0;
+      } else {
+        az = wall.y + AQUARIUM_GLASS_INSET;
+        bz = az;
+        ax = wall.x + (ownGlassEdges.has(wall.tile * 4 + 2) ? AQUARIUM_GLASS_INSET : 0);
+        bx = wall.x + 1 - (ownGlassEdges.has(wall.tile * 4 + 0) ? AQUARIUM_GLASS_INSET : 0);
+        nx = 0;
+        nz = -1;
+      }
+
+      // Orient normal outward away from the flooded tank tile
+      if (wall.waterLevel > wall.base && wall.waterTile !== wall.tile) {
+        nx = -nx;
+        nz = -nz;
+      }
+
+      const slope = map.slope[wall.tile] ?? 0;
+      const floorA = slope !== 0 ? terrainHeightAt3D(map, ax, az) : wall.base * LEVEL_TO_Y;
+      const floorB = slope !== 0 ? terrainHeightAt3D(map, bx, bz) : wall.base * LEVEL_TO_Y;
+      const spanY = Math.max(0.1, (wall.clear - wall.base) * LEVEL_TO_Y);
+      const botA = floorA + 0.028;
+      const botB = floorB + 0.028;
+      const topA = floorA + spanY - 0.015;
+      const topB = floorB + spanY - 0.015;
+
+      const hasWater = wall.waterLevel > wall.base;
+      const surfaceY = hasWater ? aquariumWaterSurfaceHeight(wall.waterLevel) * LEVEL_TO_Y : -1;
+      const splitA = hasWater ? Math.max(botA, Math.min(topA, surfaceY)) : botA;
+      const splitB = hasWater ? Math.max(botB, Math.min(topB, surfaceY)) : botB;
+
+      if (hasWater && (splitA > botA + 1e-4 || splitB > botB + 1e-4)) {
+        verticalWater.pushQuad(
+          ax,
+          splitA,
+          az,
+          0,
+          bx,
+          splitB,
+          bz,
+          0,
+          bx,
+          botB,
+          bz,
+          1,
+          ax,
+          botA,
+          az,
+          1,
+          nx,
+          0,
+          nz,
+          PovWaterKind.AquariumColumn,
+        );
+      }
+
+      if (topA > splitA + 1e-4 || topB > splitB + 1e-4) {
+        dryGlassPanes.pushQuad(
+          ax,
+          topA,
+          az,
+          0,
+          bx,
+          topB,
+          bz,
+          0,
+          bx,
+          splitB,
+          bz,
+          1,
+          ax,
+          splitA,
+          az,
+          1,
+          nx,
+          0,
+          nz,
+          PovWaterKind.AquariumDryGlass,
+        );
+      }
+    }
+  }
+
+  // B. Horizontal water top surfaces + C. Exposed non-aquarium vertical water sides
+  if (wl) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const water = wl[idx]!;
+        if (water <= map.heights[idx]!) continue;
+
+        const isTank = aquariumGeo.hasTanks && aquariumGeo.tankTiles[idx] === 1;
+        const topH = aquariumWaterSurfaceHeight(water);
+        const wy = topH * LEVEL_TO_Y;
+
+        let x0 = x;
+        let x1 = x + 1;
+        let z0 = y;
+        let z1 = y + 1;
+        if (isTank) {
+          // Clamp horizontal tank surface flush to AquariumGlass wall planes (zero outer lip overhang!)
+          if (ownGlassEdges.has(idx * 4 + 2)) {
+            x0 = x + AQUARIUM_GLASS_INSET;
+          } else if (x > 0 && ownGlassEdges.has((idx - 1) * 4 + 0)) {
+            x0 = x - AQUARIUM_GLASS_INSET;
+          }
+          if (ownGlassEdges.has(idx * 4 + 0)) {
+            x1 = x + 1 - AQUARIUM_GLASS_INSET;
+          } else if (x + 1 < w && ownGlassEdges.has((idx + 1) * 4 + 2)) {
+            x1 = x + 1 + AQUARIUM_GLASS_INSET;
+          }
+          if (ownGlassEdges.has(idx * 4 + 3)) {
+            z0 = y + AQUARIUM_GLASS_INSET;
+          } else if (y > 0 && ownGlassEdges.has((idx - w) * 4 + 1)) {
+            z0 = y - AQUARIUM_GLASS_INSET;
+          }
+          if (ownGlassEdges.has(idx * 4 + 1)) {
+            z1 = y + 1 - AQUARIUM_GLASS_INSET;
+          } else if (y + 1 < h && ownGlassEdges.has((idx + w) * 4 + 3)) {
+            z1 = y + 1 + AQUARIUM_GLASS_INSET;
+          }
+        }
+
+        topSurfaces.pushQuad(
+          x0,
+          wy,
+          z0,
+          0,
+          x0,
+          wy,
+          z1,
+          0,
+          x1,
+          wy,
+          z1,
+          0,
+          x1,
+          wy,
+          z0,
+          0,
+          0,
+          1,
+          0,
+          isTank ? PovWaterKind.AquariumTop : PovWaterKind.OpenTop,
+        );
+
+        // Exposed non-aquarium vertical side faces (stepped basins / waterfalls / elevated edges).
+        // Normal sunken lakes surrounded by terrain >= water surface emit ZERO vertical faces.
+        let ownCorners: ReturnType<typeof terrainTileCorners> | null = null;
+        let waterCorners: ReturnType<typeof terrainTileCorners> | null = null;
+        for (let dir = 0; dir < 4; dir++) {
+          if (aquariumGeo.hasTanks && aquariumGeo.glassEdges.has(idx * 4 + dir)) continue;
+          const ntx = x + DIR_DX[dir]!;
+          const nty = y + DIR_DY[dir]!;
+          if (ntx < 0 || nty < 0 || ntx >= w || nty >= h) continue;
+          const nIdx = nty * w + ntx;
+          const nWl = wl[nIdx] ?? 0;
+          const nWaterH = nWl > map.heights[nIdx]! ? aquariumWaterSurfaceHeight(nWl) : 0;
+          if (nWaterH >= topH - 1e-4) continue;
+
+          const nbrEdge = terrainNeighborEdgeHeights(map, x, y, dir);
+          if (nbrEdge[0] >= topH - 1e-4 && nbrEdge[1] >= topH - 1e-4) continue;
+
+          ownCorners ??= terrainTileCorners(x, y, map.heights[idx]!, map.slope[idx] ?? 0);
+          const [c0, c1] = WATER_EDGE_CORNERS[dir]!;
+          const block0 = Math.max(ownCorners[c0]!.height, nbrEdge[0], nWaterH);
+          const block1 = Math.max(ownCorners[c1]!.height, nbrEdge[1], nWaterH);
+          if (topH <= block0 + 1e-4 && topH <= block1 + 1e-4) continue;
+
+          waterCorners ??= [
+            { x, y, height: topH },
+            { x: x + 1, y, height: topH },
+            { x: x + 1, y: y + 1, height: topH },
+            { x, y: y + 1, height: topH },
+          ];
+          const face = terrainEdgeFace(waterCorners, dir, [block0, block1]);
+          if (!face) continue;
+
+          const syTop = face.start.height * LEVEL_TO_Y;
+          const eyTop = face.end.height * LEVEL_TO_Y;
+          const syBot = face.bottomStart * LEVEL_TO_Y;
+          const eyBot = face.bottomEnd * LEVEL_TO_Y;
+          verticalWater.pushQuad(
+            face.start.x,
+            syTop,
+            face.start.y,
+            0,
+            face.end.x,
+            eyTop,
+            face.end.y,
+            0,
+            face.end.x,
+            eyBot,
+            face.end.y,
+            1,
+            face.start.x,
+            syBot,
+            face.start.y,
+            1,
+            DIR_DX[dir]!,
+            0,
+            DIR_DY[dir]!,
+            PovWaterKind.ExposedSide,
+          );
+        }
+      }
+    }
+  }
+
+  const totalFloats =
+    verticalWater.floatLength + topSurfaces.floatLength + dryGlassPanes.floatLength;
+  if (totalFloats === 0) {
+    return { vertices: new Float32Array(0), vertexCount: 0 };
+  }
+  const verts = new Float32Array(totalFloats);
+  let off = 0;
+  off = verticalWater.copyInto(verts, off);
+  off = topSurfaces.copyInto(verts, off);
+  off = dryGlassPanes.copyInto(verts, off);
+  return { vertices: verts, vertexCount: off / WATER_VERTEX_STRIDE };
 }
 
 /**
