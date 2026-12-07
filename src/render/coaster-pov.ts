@@ -16,8 +16,10 @@ import {
   buildWaterMesh,
   collectPovBillboards,
   collectPovLights,
+  defaultTrackColors,
   LIT_VERTEX_STRIDE,
   pathsLayoutFingerprint,
+  PovMaterial,
   terrainLayoutFingerprint,
 } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
@@ -364,11 +366,16 @@ void main() {
     float spec = pow(max(0.0, dot(N, H)), specPower) * specStrength;
     color += sunColor * spec;
 
-    // Sky/sunset Fresnel reflections on glass panels & observation cabin windows
+    // Sky/sunset Fresnel reflections on glass panels, observation cabin windows & glossy fiberglass cars
     if (isGlass) {
       float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.6);
       vec3 reflSky = mix(vec3(0.56, 0.80, 0.98), vec3(1.0, 0.62, 0.30), uGolden);
       color = mix(color, reflSky, clamp(fresnel * 0.52, 0.0, 0.65));
+    } else if (vMat > 3.5 && vMat < 4.5) {
+      // Subtle lacquered fiberglass clearcoat sky sheen along sculpted car hood curves
+      float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.2);
+      vec3 reflSky = mix(vec3(0.68, 0.84, 0.98), vec3(1.0, 0.68, 0.36), uGolden);
+      color = mix(color, reflSky, clamp(fresnel * 0.22, 0.0, 0.26));
     }
 
     // Golden Hour warm backlit rim lighting & foliage sun translucency
@@ -1804,7 +1811,8 @@ export class CoasterPovCanvas2DFallback {
     const h = this.canvas.height;
     if (w === 0 || h === 0) return;
 
-    const { frame, lighting, snapshot } = params;
+    const { frame, lighting, snapshot, activeSpline, activeLeadCarRowIndex, showCarOverlay } =
+      params;
     const golden = lighting === 'golden-hour';
 
     // Sky & ground gradient
@@ -1833,24 +1841,82 @@ export class CoasterPovCanvas2DFallback {
 
     const projectPt = (x: number, y: number, z: number): [number, number] | null => {
       const cw = vp[3]! * x + vp[7]! * y + vp[11]! * z + vp[15]!;
-      if (cw <= 0.1) return null;
+      if (cw <= NEAR_PLANE) return null;
       const cx = (vp[0]! * x + vp[4]! * y + vp[8]! * z + vp[12]!) / cw;
       const cy = (vp[1]! * x + vp[5]! * y + vp[9]! * z + vp[13]!) / cw;
       return [(cx * 0.5 + 0.5) * w, (0.5 - cy * 0.5) * h];
     };
 
+    const rgbCss = (r: number, g: number, b: number): string =>
+      `rgb(${Math.max(0, Math.min(255, Math.round(r * 255)))},${Math.max(
+        0,
+        Math.min(255, Math.round(g * 255)),
+      )},${Math.max(0, Math.min(255, Math.round(b * 255)))})`;
+
     ctx.lineWidth = Math.max(2, w / 420);
     for (const spline of splines.values()) {
-      ctx.strokeStyle = golden ? '#f2a256' : '#e24751';
-      for (const side of [-0.145, 0.145]) {
+      const cols = defaultTrackColors(spline.style, spline.rideId, spline.trackColourIndex);
+      const isWater = spline.style === 'water' || spline.style === 'trough';
+      const rise = spline.railRiseTiles;
+      const halfGauge = isWater ? 0.2 : spline.style === 'wood' ? 0.155 : 0.145;
+
+      // Water flume channel blue ribbon fill in Canvas2D fallback (culled to nearby visible segments)
+      if (isWater) {
+        ctx.fillStyle = golden ? 'rgba(64, 128, 168, 0.78)' : 'rgba(42, 152, 214, 0.85)';
+        ctx.beginPath();
+        for (let i = 0; i < spline.count - 1; i++) {
+          const a = i * 3;
+          const dx = spline.pos[a]! - frame.eye.x;
+          const dz = spline.pos[a + 2]! - frame.eye.z;
+          if (dx * dx + dz * dz > 1024) continue;
+          const b = (i + 1) * 3;
+          const p0 = projectPt(
+            spline.pos[a]! - spline.right[a]! * 0.19,
+            spline.pos[a + 1]! + 0.01,
+            spline.pos[a + 2]! - spline.right[a + 2]! * 0.19,
+          );
+          const p1 = projectPt(
+            spline.pos[a]! + spline.right[a]! * 0.19,
+            spline.pos[a + 1]! + 0.01,
+            spline.pos[a + 2]! + spline.right[a + 2]! * 0.19,
+          );
+          const p2 = projectPt(
+            spline.pos[b]! + spline.right[b]! * 0.19,
+            spline.pos[b + 1]! + 0.01,
+            spline.pos[b + 2]! + spline.right[b + 2]! * 0.19,
+          );
+          const p3 = projectPt(
+            spline.pos[b]! - spline.right[b]! * 0.19,
+            spline.pos[b + 1]! + 0.01,
+            spline.pos[b + 2]! - spline.right[b + 2]! * 0.19,
+          );
+          if (!p0 || !p1 || !p2 || !p3) continue;
+          ctx.moveTo(p0[0], p0[1]);
+          ctx.lineTo(p1[0], p1[1]);
+          ctx.lineTo(p2[0], p2[1]);
+          ctx.lineTo(p3[0], p3[1]);
+          ctx.closePath();
+        }
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = golden
+        ? rgbCss(
+            Math.min(1, cols.rail[0] * 1.05 + 0.12),
+            cols.rail[1] * 0.85 + 0.05,
+            cols.rail[2] * 0.65,
+          )
+        : rgbCss(cols.rail[0], cols.rail[1], cols.rail[2]);
+
+      for (const side of [-halfGauge, halfGauge]) {
         ctx.beginPath();
         let drawing = false;
         for (let i = 0; i < spline.count; i++) {
           const o = i * 3;
           const pt = projectPt(
-            spline.pos[o]! + spline.right[o]! * side,
-            spline.pos[o + 1]! + spline.right[o + 1]! * side,
-            spline.pos[o + 2]! + spline.right[o + 2]! * side,
+            spline.pos[o]! + spline.right[o]! * side + spline.up[o]! * rise,
+            spline.pos[o + 1]! + spline.right[o + 1]! * side + spline.up[o + 1]! * rise,
+            spline.pos[o + 2]! + spline.right[o + 2]! * side + spline.up[o + 2]! * rise,
           );
           if (!pt) {
             drawing = false;
@@ -1864,6 +1930,176 @@ export class CoasterPovCanvas2DFallback {
           }
         }
         ctx.stroke();
+      }
+    }
+
+    // Software 3D depth-sorted rasterizer for sculpted dynamic cars & front-car cockpit
+    const carsMesh = buildDynamicCarsAndCockpitMesh(
+      snapshot,
+      splines,
+      frame,
+      activeSpline,
+      activeLeadCarRowIndex,
+      showCarOverlay,
+    );
+    if (carsMesh.vertexCount >= 3) {
+      const sunX = golden ? -0.74 : 0.55;
+      const sunY = golden ? 0.145 : 0.68;
+      const sunZ = golden ? -0.66 : -0.48;
+      const sunInv = 1 / Math.hypot(sunX, sunY, sunZ);
+      const lx = sunX * sunInv;
+      const ly = sunY * sunInv;
+      const lz = sunZ * sunInv;
+
+      const tris: Array<{
+        depth: number;
+        ax: number;
+        ay: number;
+        bx: number;
+        by: number;
+        cx: number;
+        cy: number;
+        style: string;
+      }> = [];
+      const v = carsMesh.vertices;
+      const triCount = Math.floor(carsMesh.vertexCount / 3);
+      for (let t = 0; t < triCount; t++) {
+        const o0 = t * 3 * LIT_VERTEX_STRIDE;
+        const o1 = o0 + LIT_VERTEX_STRIDE;
+        const o2 = o1 + LIT_VERTEX_STRIDE;
+
+        const ax = v[o0]!;
+        const ay = v[o0 + 1]!;
+        const az = v[o0 + 2]!;
+        const bx = v[o1]!;
+        const by = v[o1 + 1]!;
+        const bz = v[o1 + 2]!;
+        const cx = v[o2]!;
+        const cy = v[o2 + 1]!;
+        const cz = v[o2 + 2]!;
+
+        const p0 = projectPt(ax, ay, az);
+        const p1 = projectPt(bx, by, bz);
+        const p2 = projectPt(cx, cy, cz);
+        if (!p0 || !p1 || !p2) continue;
+
+        // Fast viewport frustum culling for distant off-screen park trains
+        if (
+          (p0[0] < -80 && p1[0] < -80 && p2[0] < -80) ||
+          (p0[0] > w + 80 && p1[0] > w + 80 && p2[0] > w + 80) ||
+          (p0[1] < -80 && p1[1] < -80 && p2[1] < -80) ||
+          (p0[1] > h + 80 && p1[1] > h + 80 && p2[1] > h + 80)
+        ) {
+          continue;
+        }
+
+        const d0 =
+          (ax - frame.eye.x) * frame.camForward.x +
+          (ay - frame.eye.y) * frame.camForward.y +
+          (az - frame.eye.z) * frame.camForward.z;
+        const d1 =
+          (bx - frame.eye.x) * frame.camForward.x +
+          (by - frame.eye.y) * frame.camForward.y +
+          (bz - frame.eye.z) * frame.camForward.z;
+        const d2 =
+          (cx - frame.eye.x) * frame.camForward.x +
+          (cy - frame.eye.y) * frame.camForward.y +
+          (cz - frame.eye.z) * frame.camForward.z;
+        const avgDepth = (d0 + d1 + d2) / 3;
+        if (avgDepth <= NEAR_PLANE || avgDepth > 48) continue;
+        // Max-biased depth prevents elongated hood polygons from sorting in front of foreground restraints
+        const depth = Math.max(d0, d1, d2) * 0.65 + avgDepth * 0.35;
+
+        const mx = (ax + bx + cx) / 3;
+        const my = (ay + by + cy) / 3;
+        const mz = (az + bz + cz) / 3;
+        const vx = frame.eye.x - mx;
+        const vy = frame.eye.y - my;
+        const vz = frame.eye.z - mz;
+
+        let nx = (v[o0 + 3]! + v[o1 + 3]! + v[o2 + 3]!) / 3;
+        let ny = (v[o0 + 4]! + v[o1 + 4]! + v[o2 + 4]!) / 3;
+        let nz = (v[o0 + 5]! + v[o1 + 5]! + v[o2 + 5]!) / 3;
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+        const vInv = 1 / (Math.hypot(vx, vy, vz) || 1);
+        const vnx = vx * vInv;
+        const vny = vy * vInv;
+        const vnz = vz * vInv;
+        if (nx * vnx + ny * vny + nz * vnz < 0) {
+          nx = -nx;
+          ny = -ny;
+          nz = -nz;
+        }
+
+        const ar = (v[o0 + 6]! + v[o1 + 6]! + v[o2 + 6]!) / 3;
+        const ag = (v[o0 + 7]! + v[o1 + 7]! + v[o2 + 7]!) / 3;
+        const ab = (v[o0 + 8]! + v[o1 + 8]! + v[o2 + 8]!) / 3;
+        const mat = v[o0 + 9]!;
+
+        let r: number;
+        let g: number;
+        let b: number;
+        if (mat === PovMaterial.Emissive) {
+          r = Math.min(1, ar * 1.15);
+          g = Math.min(1, ag * 1.15);
+          b = Math.min(1, ab * 1.15);
+        } else {
+          const hemiT = ny * 0.5 + 0.5;
+          const diff = Math.max(0, (nx * lx + ny * ly + nz * lz + 0.26) / 1.26);
+          const hx = lx + vnx;
+          const hy = ly + vny;
+          const hz = lz + vnz;
+          const hInv = 1 / (Math.hypot(hx, hy, hz) || 1);
+          const ndh = Math.max(0, (nx * hx + ny * hy + nz * hz) * hInv);
+          const specStr =
+            mat === PovMaterial.GlossCar
+              ? 0.45
+              : mat === PovMaterial.Glass
+                ? 0.65
+                : mat === PovMaterial.SteelTrack
+                  ? 0.38
+                  : 0.1;
+          const spec = Math.pow(ndh, 24) * specStr;
+          const ambR = (golden ? 0.22 : 0.34) + hemiT * (golden ? 0.08 : 0.16);
+          const ambG = (golden ? 0.14 : 0.38) + hemiT * (golden ? 0.06 : 0.2);
+          const ambB = (golden ? 0.2 : 0.42) + hemiT * (golden ? 0.14 : 0.28);
+          const sunR = golden ? 1.08 : 0.82;
+          const sunG = golden ? 0.6 : 0.78;
+          const sunB = golden ? 0.3 : 0.72;
+          r = ar * (ambR + sunR * diff) + spec;
+          g = ag * (ambG + sunG * diff) + spec * (golden ? 0.75 : 0.96);
+          b = ab * (ambB + sunB * diff) + spec * (golden ? 0.45 : 0.9);
+        }
+
+        tris.push({
+          depth,
+          ax: p0[0],
+          ay: p0[1],
+          bx: p1[0],
+          by: p1[1],
+          cx: p2[0],
+          cy: p2[1],
+          style: rgbCss(r, g, b),
+        });
+      }
+
+      tris.sort((a, b) => b.depth - a.depth);
+      ctx.lineWidth = 0.65;
+      for (const tri of tris) {
+        ctx.fillStyle = tri.style;
+        ctx.beginPath();
+        ctx.moveTo(tri.ax, tri.ay);
+        ctx.lineTo(tri.bx, tri.by);
+        ctx.lineTo(tri.cx, tri.cy);
+        ctx.closePath();
+        ctx.fill();
+        if (tri.depth < 1.5) {
+          ctx.strokeStyle = tri.style;
+          ctx.stroke();
+        }
       }
     }
   }

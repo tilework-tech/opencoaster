@@ -2127,7 +2127,7 @@ export function buildWaterMesh(map: MapData): WaterMeshData {
 }
 
 /** Distinct default track color palettes per ride style & rideId when set to 'Original'. */
-function defaultTrackColors(
+export function defaultTrackColors(
   style: PovTrackStyle,
   rideId: number,
   trackColourIndex: number,
@@ -2701,11 +2701,1617 @@ export function buildAllTracksMesh(
   return builder.finish();
 }
 
+export type PovCarArchetype =
+  | 'wood'
+  | 'steel-otsr'
+  | 'steel-lap'
+  | 'mine'
+  | 'water-log'
+  | 'water-raft'
+  | 'water-boat'
+  | 'inverted'
+  | 'kart'
+  | 'bobsled'
+  | 'transport';
+
+/** Classifies a tracked ride into its sculpted 3D POV car & cockpit archetype. */
+export function povCarArchetype(rideType: RideType, style: PovTrackStyle): PovCarArchetype {
+  if (style === 'suspended') return 'inverted';
+  if (rideType === RideType.LogFlume) return 'water-log';
+  if (
+    rideType === RideType.RiverRapids ||
+    rideType === RideType.MeadowRafts ||
+    rideType === RideType.SpiralCreekDinghies
+  ) {
+    return 'water-raft';
+  }
+  if (style === 'water') return 'water-boat';
+  if (rideType === RideType.QuarryRunner || rideType === RideType.QuarryTrucks) return 'mine';
+  if (
+    style === 'road' ||
+    rideType === RideType.GoKarts ||
+    rideType === RideType.OrchardMotorTrail
+  ) {
+    return 'kart';
+  }
+  if (style === 'trough' || rideType === RideType.AlpineSled) return 'bobsled';
+  if (style === 'transport') return 'transport';
+  if (style === 'wood') return 'wood';
+  const def = RIDE_CATALOG[rideType];
+  if (def?.trackRules?.inversions) return 'steel-otsr';
+  return 'steel-lap';
+}
+
+type Rgb3 = readonly [number, number, number];
+
+interface LocalLoftVertex {
+  f: number;
+  r: number;
+  u: number;
+  col: Rgb3;
+}
+
+function scaleRgb(c: Rgb3, mul: number): Rgb3 {
+  return [
+    Math.min(1, Math.max(0, c[0] * mul)),
+    Math.min(1, Math.max(0, c[1] * mul)),
+    Math.min(1, Math.max(0, c[2] * mul)),
+  ];
+}
+
+function mixRgb(a: Rgb3, b: Rgb3, t: number): Rgb3 {
+  const it = 1 - t;
+  return [a[0] * it + b[0] * t, a[1] * it + b[1] * t, a[2] * it + b[2] * t];
+}
+
+function carAccentColor(primary: Rgb3): Rgb3 {
+  const lum = 0.299 * primary[0] + 0.587 * primary[1] + 0.114 * primary[2];
+  // Bright yellow/gold/cream trains pair with sleek obsidian-slate trim; rich/dark trains get warm ivory-champagne
+  return lum > 0.64 ? [0.16, 0.19, 0.24] : [0.95, 0.92, 0.85];
+}
+
+/**
+ * Smooth-normal local-space 3D vehicle sculptor transforming `(f, r, u)` offsets
+ * directly into the car's orthonormal `(pos, F, R, U)` world basis.
+ */
+class CarLocalBuilder {
+  constructor(
+    private readonly builder: FloatBuilder,
+    private readonly pos: Vec3,
+    private readonly F: Vec3,
+    private readonly R: Vec3,
+    private readonly U: Vec3,
+  ) {}
+
+  pt(f: number, r: number, u: number): Vec3 {
+    return {
+      x: this.pos.x + this.F.x * f + this.R.x * r + this.U.x * u,
+      y: this.pos.y + this.F.y * f + this.R.y * r + this.U.y * u,
+      z: this.pos.z + this.F.z * f + this.R.z * r + this.U.z * u,
+    };
+  }
+
+  private dir(df: number, dr: number, du: number): Vec3 {
+    const x = this.F.x * df + this.R.x * dr + this.U.x * du;
+    const y = this.F.y * df + this.R.y * dr + this.U.y * du;
+    const z = this.F.z * df + this.R.z * dr + this.U.z * du;
+    const inv = 1 / (Math.hypot(x, y, z) || 1);
+    return { x: x * inv, y: y * inv, z: z * inv };
+  }
+
+  box(
+    f: number,
+    r: number,
+    u: number,
+    halfL: number,
+    halfW: number,
+    halfH: number,
+    col: Rgb3,
+    mat: number,
+  ): void {
+    this.builder.pushOrientedBox(
+      this.pt(f, r, u),
+      this.R,
+      this.U,
+      this.F,
+      halfW,
+      halfH,
+      halfL,
+      col[0],
+      col[1],
+      col[2],
+      mat,
+    );
+  }
+
+  /**
+   * Lofts a smooth-normal curved 3D shell across cross-section rings.
+   * Ring vertices should run left -> top -> right (so `tS × tF` points outward in `[R, U, F]`).
+   */
+  loft(
+    rings: ReadonlyArray<ReadonlyArray<LocalLoftVertex>>,
+    mat: number,
+    opts: { closedRing?: boolean; capStart?: boolean; capEnd?: boolean } = {},
+  ): void {
+    const numRings = rings.length;
+    if (numRings < 2) return;
+    const segCount = rings[0]!.length;
+    if (segCount < 2) return;
+    const closed = Boolean(opts.closedRing);
+
+    const worldPos: Vec3[][] = [];
+    const worldNorm: Vec3[][] = [];
+    for (let i = 0; i < numRings; i++) {
+      const ring = rings[i]!;
+      const pRow: Vec3[] = [];
+      const nRow: Vec3[] = [];
+      for (let j = 0; j < segCount; j++) {
+        const v = ring[j]!;
+        pRow.push(this.pt(v.f, v.r, v.u));
+
+        // Longitudinal tangent (back -> front)
+        const prevI = Math.max(0, i - 1);
+        const nextI = Math.min(numRings - 1, i + 1);
+        const vPrevI = rings[prevI]![j]!;
+        const vNextI = rings[nextI]![j]!;
+        const tFf = vNextI.f - vPrevI.f;
+        const tFr = vNextI.r - vPrevI.r;
+        const tFu = vNextI.u - vPrevI.u;
+
+        // Cross-section tangent (left -> top -> right)
+        const prevJ = closed ? (j - 1 + segCount) % segCount : Math.max(0, j - 1);
+        const nextJ = closed ? (j + 1) % segCount : Math.min(segCount - 1, j + 1);
+        const vPrevJ = ring[prevJ]!;
+        const vNextJ = ring[nextJ]!;
+        const tSf = vNextJ.f - vPrevJ.f;
+        const tSr = vNextJ.r - vPrevJ.r;
+        const tSu = vNextJ.u - vPrevJ.u;
+
+        // Right-handed car basis has R × F = +U, F × U = +R, U × R = +F
+        // In local (r, u, f) order: (tSr, tSu, tSf) × (tFr, tFu, tFf)
+        // Wait: R × F = +U => e_r × e_f = +e_u, e_u × e_r = +e_f, e_f × e_u = +e_r
+        // So (aR, aU, aF) × (bR, bU, bF) =
+        //   R: aF*bU - aU*bF
+        //   U: aR*bF - aF*bR
+        //   F: aU*bR - aR*bU
+        const nR = tSf * tFu - tSu * tFr;
+        const nU = tSr * tFf - tSf * tFr;
+        const nF = tSu * tFr - tSr * tFu;
+        const nLen = Math.hypot(nF, nR, nU);
+        nRow.push(nLen > 1e-6 ? this.dir(nF / nLen, nR / nLen, nU / nLen) : this.U);
+      }
+      worldPos.push(pRow);
+      worldNorm.push(nRow);
+    }
+
+    const pushVert = (p: Vec3, n: Vec3, col: Rgb3) => {
+      this.builder.pushVertex(p.x, p.y, p.z, n.x, n.y, n.z, col[0], col[1], col[2], mat);
+    };
+
+    const jMax = closed ? segCount : segCount - 1;
+    for (let i = 0; i < numRings - 1; i++) {
+      for (let j = 0; j < jMax; j++) {
+        const jNext = (j + 1) % segCount;
+        const p00 = worldPos[i]![j]!;
+        const p01 = worldPos[i]![jNext]!;
+        const p11 = worldPos[i + 1]![jNext]!;
+        const p10 = worldPos[i + 1]![j]!;
+        const n00 = worldNorm[i]![j]!;
+        const n01 = worldNorm[i]![jNext]!;
+        const n11 = worldNorm[i + 1]![jNext]!;
+        const n10 = worldNorm[i + 1]![j]!;
+        const c00 = rings[i]![j]!.col;
+        const c01 = rings[i]![jNext]!.col;
+        const c11 = rings[i + 1]![jNext]!.col;
+        const c10 = rings[i + 1]![j]!.col;
+        pushVert(p00, n00, c00);
+        pushVert(p01, n01, c01);
+        pushVert(p11, n11, c11);
+        pushVert(p00, n00, c00);
+        pushVert(p11, n11, c11);
+        pushVert(p10, n10, c10);
+      }
+    }
+
+    const emitCap = (ringIdx: number, normalDir: Vec3) => {
+      const ring = rings[ringIdx]!;
+      const pRow = worldPos[ringIdx]!;
+      let cf = 0;
+      let cr = 0;
+      let cu = 0;
+      let rSum = 0;
+      let gSum = 0;
+      let bSum = 0;
+      for (let j = 0; j < segCount; j++) {
+        const v = ring[j]!;
+        cf += v.f;
+        cr += v.r;
+        cu += v.u;
+        rSum += v.col[0];
+        gSum += v.col[1];
+        bSum += v.col[2];
+      }
+      const center = this.pt(cf / segCount, cr / segCount, cu / segCount);
+      const cCol: Rgb3 = [rSum / segCount, gSum / segCount, bSum / segCount];
+      for (let j = 0; j < jMax; j++) {
+        const jNext = (j + 1) % segCount;
+        pushVert(center, normalDir, cCol);
+        pushVert(pRow[j]!, normalDir, ring[j]!.col);
+        pushVert(pRow[jNext]!, normalDir, ring[jNext]!.col);
+      }
+    };
+
+    if (opts.capStart) emitCap(0, { x: -this.F.x, y: -this.F.y, z: -this.F.z });
+    if (opts.capEnd) emitCap(numRings - 1, this.F);
+  }
+
+  /**
+   * Sweeps a smooth circular tube with radial per-vertex normals along a 3D local polyline.
+   */
+  tube(
+    path: ReadonlyArray<readonly [number, number, number]>,
+    radius: number | ((index: number, t: number) => number),
+    segs: number,
+    col: Rgb3 | ((index: number, t: number) => Rgb3),
+    mat: number,
+    opts: { capStart?: boolean; capEnd?: boolean } = {},
+  ): void {
+    const count = path.length;
+    if (count < 2) return;
+
+    // Build orthonormal local frames along the polyline via parallel transport
+    const tangents: Array<[number, number, number]> = [];
+    for (let i = 0; i < count; i++) {
+      const a = path[Math.max(0, i - 1)]!;
+      const b = path[Math.min(count - 1, i + 1)]!;
+      const df = b[0] - a[0];
+      const dr = b[1] - a[1];
+      const du = b[2] - a[2];
+      const len = Math.hypot(df, dr, du) || 1;
+      tangents.push([df / len, dr / len, du / len]);
+    }
+
+    const normals: Array<[number, number, number]> = [];
+    const binormals: Array<[number, number, number]> = [];
+    const t0 = tangents[0]!;
+    // Pick initial perpendicular vector
+    let ref: [number, number, number] = Math.abs(t0[2]) < 0.85 ? [0, 0, 1] : [1, 0, 0];
+    // n0 = normalize(ref - dot(ref, t0) * t0)
+    const d0 = ref[0] * t0[0] + ref[1] * t0[1] + ref[2] * t0[2];
+    let curN: [number, number, number] = [
+      ref[0] - d0 * t0[0],
+      ref[1] - d0 * t0[1],
+      ref[2] - d0 * t0[2],
+    ];
+    let nLen = Math.hypot(curN[0], curN[1], curN[2]) || 1;
+    curN = [curN[0] / nLen, curN[1] / nLen, curN[2] / nLen];
+    const crossLocal = (
+      a: readonly [number, number, number],
+      b: readonly [number, number, number],
+    ): [number, number, number] => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+    normals.push(curN);
+    binormals.push(crossLocal(t0, curN));
+
+    for (let i = 1; i < count; i++) {
+      const ti = tangents[i]!;
+      const dot = curN[0] * ti[0] + curN[1] * ti[1] + curN[2] * ti[2];
+      let nextN: [number, number, number] = [
+        curN[0] - dot * ti[0],
+        curN[1] - dot * ti[1],
+        curN[2] - dot * ti[2],
+      ];
+      nLen = Math.hypot(nextN[0], nextN[1], nextN[2]);
+      if (nLen < 1e-5) {
+        ref = Math.abs(ti[2]) < 0.85 ? [0, 0, 1] : [1, 0, 0];
+        const dd = ref[0] * ti[0] + ref[1] * ti[1] + ref[2] * ti[2];
+        nextN = [ref[0] - dd * ti[0], ref[1] - dd * ti[1], ref[2] - dd * ti[2]];
+        nLen = Math.hypot(nextN[0], nextN[1], nextN[2]) || 1;
+      }
+      curN = [nextN[0] / nLen, nextN[1] / nLen, nextN[2] / nLen];
+      normals.push(curN);
+      binormals.push(crossLocal(ti, curN));
+    }
+
+    const ringWorld: Vec3[][] = [];
+    const ringNorm: Vec3[][] = [];
+    const ringCols: Rgb3[] = [];
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const rad = typeof radius === 'function' ? radius(i, t) : radius;
+      const c = typeof col === 'function' ? col(i, t) : col;
+      ringCols.push(c);
+      const p = path[i]!;
+      const n = normals[i]!;
+      const b = binormals[i]!;
+      const pRow: Vec3[] = [];
+      const nRow: Vec3[] = [];
+      for (let j = 0; j < segs; j++) {
+        const a = (j / segs) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const df = n[0] * ca + b[0] * sa;
+        const dr = n[1] * ca + b[1] * sa;
+        const du = n[2] * ca + b[2] * sa;
+        pRow.push(this.pt(p[0] + df * rad, p[1] + dr * rad, p[2] + du * rad));
+        nRow.push(this.dir(df, dr, du));
+      }
+      ringWorld.push(pRow);
+      ringNorm.push(nRow);
+    }
+
+    const pushVert = (p: Vec3, n: Vec3, c: Rgb3) => {
+      this.builder.pushVertex(p.x, p.y, p.z, n.x, n.y, n.z, c[0], c[1], c[2], mat);
+    };
+
+    for (let i = 0; i < count - 1; i++) {
+      const c0 = ringCols[i]!;
+      const c1 = ringCols[i + 1]!;
+      for (let j = 0; j < segs; j++) {
+        const jNext = (j + 1) % segs;
+        const p00 = ringWorld[i]![j]!;
+        const p01 = ringWorld[i]![jNext]!;
+        const p11 = ringWorld[i + 1]![jNext]!;
+        const p10 = ringWorld[i + 1]![j]!;
+        const n00 = ringNorm[i]![j]!;
+        const n01 = ringNorm[i]![jNext]!;
+        const n11 = ringNorm[i + 1]![jNext]!;
+        const n10 = ringNorm[i + 1]![j]!;
+        pushVert(p00, n00, c0);
+        pushVert(p01, n01, c0);
+        pushVert(p11, n11, c1);
+        pushVert(p00, n00, c0);
+        pushVert(p11, n11, c1);
+        pushVert(p10, n10, c1);
+      }
+    }
+
+    if (opts.capStart) {
+      const p0 = path[0]!;
+      const center = this.pt(p0[0], p0[1], p0[2]);
+      const capN = this.dir(-t0[0], -t0[1], -t0[2]);
+      const c0 = ringCols[0]!;
+      for (let j = 0; j < segs; j++) {
+        const jNext = (j + 1) % segs;
+        pushVert(center, capN, c0);
+        pushVert(ringWorld[0]![jNext]!, capN, c0);
+        pushVert(ringWorld[0]![j]!, capN, c0);
+      }
+    }
+    if (opts.capEnd) {
+      const last = count - 1;
+      const pL = path[last]!;
+      const tL = tangents[last]!;
+      const center = this.pt(pL[0], pL[1], pL[2]);
+      const capN = this.dir(tL[0], tL[1], tL[2]);
+      const cL = ringCols[last]!;
+      for (let j = 0; j < segs; j++) {
+        const jNext = (j + 1) % segs;
+        pushVert(center, capN, cL);
+        pushVert(ringWorld[last]![j]!, capN, cL);
+        pushVert(ringWorld[last]![jNext]!, capN, cL);
+      }
+    }
+  }
+
+  cylinder(
+    p0: readonly [number, number, number],
+    p1: readonly [number, number, number],
+    r0: number,
+    r1: number,
+    segs: number,
+    col: Rgb3,
+    mat: number,
+    capStart = true,
+    capEnd = true,
+  ): void {
+    this.tube([p0, p1], (i) => (i === 0 ? r0 : r1), segs, col, mat, { capStart, capEnd });
+  }
+}
+
+/** Emits a smooth curved ergonomic padded lap-bar whose metallic pivot arms anchor flush inside the cockpit side walls. */
+function buildErgonomicLapBar(
+  car: CarLocalBuilder,
+  barCol: Rgb3,
+  armCol: Rgb3,
+  opts: {
+    fBar?: number;
+    uBar?: number;
+    halfSpan?: number;
+    barRadius?: number;
+    mountF?: number;
+    mountR?: number;
+    mountU?: number;
+  } = {},
+): void {
+  const fBar = opts.fBar ?? 0.256;
+  const uBar = opts.uBar ?? 0.126;
+  const halfSpan = opts.halfSpan ?? 0.15;
+  const barRadius = opts.barRadius ?? 0.0105;
+  const mountF = opts.mountF ?? 0.296;
+  const mountR = opts.mountR ?? 0.178;
+  const mountU = opts.mountU ?? 0.072;
+
+  // Gently arched continuous foam lap-bar tube curving forward slightly at sides into ergonomic grips
+  const barPath: Array<[number, number, number]> = [];
+  const barSteps = 14;
+  for (let i = 0; i <= barSteps; i++) {
+    const s = (i / barSteps) * 2 - 1; // -1..+1
+    const absS = Math.abs(s);
+    const f = fBar + absS * absS * 0.016;
+    const r = s * halfSpan;
+    const u = uBar - absS * absS * 0.008;
+    barPath.push([f, r, u]);
+  }
+  car.tube(
+    barPath,
+    (_i, t) => {
+      const s = Math.abs(t * 2 - 1);
+      // Slightly thicker contoured foam padding across the rider's lap & tapered metallic ends
+      return barRadius * (s < 0.8 ? 1.06 : 0.78);
+    },
+    10,
+    (_i, t) => {
+      const s = Math.abs(t * 2 - 1);
+      return s > 0.85 ? armCol : barCol;
+    },
+    PovMaterial.Paint,
+    { capStart: true, capEnd: true },
+  );
+
+  // Swept metallic side pivot arms plunging straight INTO the solid cockpit side walls (zero dangling tusks!)
+  for (const side of [-1, 1] as const) {
+    const armPath: Array<[number, number, number]> = [
+      [fBar + 0.015, side * (halfSpan - 0.005), uBar - 0.008],
+      [fBar + 0.024, side * (halfSpan + 0.012), uBar - 0.016],
+      [(fBar + 0.024 + mountF) * 0.5, side * mountR, (uBar - 0.016 + mountU) * 0.52],
+      [mountF, side * mountR, mountU],
+    ];
+    car.tube(armPath, 0.0068, 8, armCol, PovMaterial.SteelTrack, {
+      capStart: false,
+      capEnd: true,
+    });
+  }
+}
+
+/**
+ * Emits a sleek single-piece continuous U-shaped padded OTSR over-the-shoulder harness sweeping
+ * seamlessly from the outer cockpit bolsters across the chest with a brushed-aluminum center clasp
+ * and forward-mounted ergonomic grab handles (zero floating floor pipes, zero Canvas2D overlap!).
+ */
+function buildSteelOtsrHarness(car: CarLocalBuilder, primary: Rgb3, chrome: Rgb3): void {
+  const foam: Rgb3 = [0.14, 0.15, 0.18];
+  const claspAccent = scaleRgb(primary, 0.9);
+
+  // Single seamless 15-point U-shaped shoulder harness arch tucked flush inside the side fairings
+  const harnessPath: Array<[number, number, number]> = [
+    [0.214, -0.184, 0.068],
+    [0.218, -0.182, 0.09],
+    [0.226, -0.172, 0.108],
+    [0.238, -0.15, 0.119],
+    [0.252, -0.122, 0.123],
+    [0.262, -0.084, 0.124],
+    [0.266, -0.042, 0.124],
+    [0.267, 0, 0.124],
+    [0.266, 0.042, 0.124],
+    [0.262, 0.084, 0.124],
+    [0.252, 0.122, 0.123],
+    [0.238, 0.15, 0.119],
+    [0.226, 0.172, 0.108],
+    [0.218, 0.182, 0.09],
+    [0.214, 0.184, 0.068],
+  ];
+  car.tube(
+    harnessPath,
+    (_i, t) => {
+      const centerDist = Math.abs(t - 0.5) * 2; // 0 at chest center, 1 at outer shoulder
+      return centerDist < 0.35 ? 0.0102 : 0.0124;
+    },
+    10,
+    foam,
+    PovMaterial.Paint,
+    { capStart: true, capEnd: true },
+  );
+
+  // Sleek anodized metallic center lock collar with brushed chrome end rings
+  car.cylinder(
+    [0.267, -0.022, 0.124],
+    [0.267, 0.022, 0.124],
+    0.0118,
+    0.0118,
+    12,
+    chrome,
+    PovMaterial.SteelTrack,
+  );
+  car.cylinder(
+    [0.267, -0.012, 0.124],
+    [0.267, 0.012, 0.124],
+    0.0124,
+    0.0124,
+    12,
+    claspAccent,
+    PovMaterial.GlossCar,
+  );
+
+  // Twin compact chrome grab handles mounted cleanly on the forward face of the OTSR chest bar
+  for (const side of [-1, 1] as const) {
+    car.tube(
+      [
+        [0.262, side * 0.116, 0.123],
+        [0.278, side * 0.108, 0.121],
+        [0.282, side * 0.072, 0.121],
+        [0.266, side * 0.062, 0.123],
+      ],
+      0.0046,
+      8,
+      chrome,
+      PovMaterial.SteelTrack,
+      { capStart: true, capEnd: true },
+    );
+  }
+}
+
+/**
+ * Emits a 100% WATERTIGHT open-top sculpted cockpit seating bay (`f = 0.208..0.325`) with solid
+ * enclosed left/right side fairings (capped cleanly at the rear so side head-look never sees hollow
+ * geometry!) and an overlapping deep shaded footwell floor & forward bulkhead (zero seam slivers!).
+ */
+function buildOpenCockpitBay(
+  car: CarLocalBuilder,
+  outerCol: Rgb3,
+  rimCol: Rgb3,
+  innerWallCol: Rgb3,
+  floorCol: Rgb3,
+  outerMat: number,
+  innerMat: number,
+  opts: {
+    fStart?: number;
+    fDash?: number;
+    outerW?: number;
+    innerW?: number;
+    rimU?: number;
+    botU?: number;
+  } = {},
+): void {
+  const f0 = opts.fStart ?? 0.208;
+  const f1 = opts.fDash ?? 0.325;
+  const wOut = opts.outerW ?? 0.194;
+  const wIn = opts.innerW ?? 0.164;
+  const rimU = opts.rimU ?? 0.106;
+  const botU = opts.botU ?? 0.022;
+  const darkOut = scaleRgb(outerCol, 0.64);
+
+  // Left & right solid closed-cross-section side fairing walls (watertight from every head-look angle!)
+  for (const side of [-1, 1] as const) {
+    const stations = [
+      { f: f0, rScale: 1.0, uTop: rimU - 0.006 },
+      { f: (f0 + f1) * 0.5, rScale: 0.995, uTop: rimU + 0.001 },
+      { f: f1 + 0.004, rScale: 0.985, uTop: rimU + 0.004 },
+    ];
+    const rings: LocalLoftVertex[][] = stations.map((st) => {
+      const rO = side * wOut * st.rScale;
+      const rI = side * wIn * st.rScale;
+      const rMid = (rO + rI) * 0.5;
+      // Closed cross-section ring wrapping outer bottom -> outer flank -> rounded rim -> inner wall -> floor junction -> bottom
+      const pts: LocalLoftVertex[] = [
+        { f: st.f, r: rO * 0.94, u: botU, col: darkOut },
+        { f: st.f, r: rO, u: (botU + st.uTop) * 0.52, col: outerCol },
+        { f: st.f, r: rO * 0.96, u: st.uTop - 0.003, col: outerCol },
+        { f: st.f, r: rMid, u: st.uTop + 0.004, col: rimCol },
+        { f: st.f, r: rI, u: st.uTop - 0.005, col: innerWallCol },
+        { f: st.f, r: rI * 0.98, u: botU + 0.006, col: floorCol },
+        { f: st.f, r: rO * 0.94, u: botU, col: darkOut },
+      ];
+      return side < 0 ? pts : pts.reverse();
+    });
+    car.loft(rings, outerMat, { capStart: true, capEnd: true });
+  }
+
+  // Deep shaded cockpit footwell floor overlapping solidly INSIDE both side walls (±(wIn + 0.012)) + forward bulkhead
+  const floorHalfW = wIn + 0.012;
+  car.loft(
+    [
+      [
+        { f: f0, r: -floorHalfW, u: botU + 0.008, col: floorCol },
+        { f: f0, r: 0, u: botU + 0.006, col: floorCol },
+        { f: f0, r: floorHalfW, u: botU + 0.008, col: floorCol },
+      ],
+      [
+        { f: f1 + 0.018, r: -floorHalfW, u: botU + 0.008, col: floorCol },
+        { f: f1 + 0.018, r: 0, u: botU + 0.006, col: floorCol },
+        { f: f1 + 0.018, r: floorHalfW, u: botU + 0.008, col: floorCol },
+      ],
+      [
+        { f: f1 + 0.018, r: -floorHalfW, u: rimU + 0.005, col: innerWallCol },
+        { f: f1 + 0.018, r: 0, u: rimU + 0.009, col: innerWallCol },
+        { f: f1 + 0.018, r: floorHalfW, u: rimU + 0.005, col: innerWallCol },
+      ],
+    ],
+    innerMat,
+  );
+}
+
+/**
+ * Builds the sleek aerodynamic fiberglass front car shell (Steel Looping / Hyper / Junior Coasters).
+ * Features an OPEN dark cockpit seating bay behind a contoured padded dashboard lip,
+ * a gleaming sloped fiberglass nose hood extending dynamically forward with a razor-sharp
+ * flush racing stripe, a curved tinted aero windscreen, and OTSR or clamshell lap restraint!
+ */
+function buildSteelCockpit(car: CarLocalBuilder, primary: Rgb3, withOtsr: boolean): void {
+  const accent = carAccentColor(primary);
+  const darkBody = scaleRgb(primary, 0.66);
+  const cockpitWall = scaleRgb(primary, 0.36);
+  const chrome: Rgb3 = [0.84, 0.88, 0.92];
+  const carbon: Rgb3 = [0.13, 0.15, 0.18];
+
+  // 1. Open cockpit seating bay (`f = 0.208..0.325`) with dark shaded footwell & contoured side fairings
+  buildOpenCockpitBay(
+    car,
+    primary,
+    mixRgb(primary, darkBody, 0.2),
+    cockpitWall,
+    carbon,
+    PovMaterial.GlossCar,
+    PovMaterial.Paint,
+    { fStart: 0.208, fDash: 0.325, outerW: 0.194, innerW: 0.164, rimU: 0.106, botU: 0.022 },
+  );
+
+  // 2. Gleaming forward aerodynamic fiberglass nose hood (`f = 0.322..0.615`) sloping dynamically downward!
+  const stations: ReadonlyArray<{
+    f: number;
+    w: number;
+    topU: number;
+    shoulderU: number;
+    botU: number;
+    crownArch: number;
+  }> = [
+    { f: 0.322, w: 0.191, topU: 0.111, shoulderU: 0.104, botU: 0.022, crownArch: 0.006 },
+    { f: 0.395, w: 0.181, topU: 0.102, shoulderU: 0.094, botU: 0.022, crownArch: 0.009 },
+    { f: 0.475, w: 0.153, topU: 0.084, shoulderU: 0.074, botU: 0.023, crownArch: 0.008 },
+    { f: 0.545, w: 0.11, topU: 0.062, shoulderU: 0.052, botU: 0.024, crownArch: 0.006 },
+    { f: 0.595, w: 0.056, topU: 0.044, shoulderU: 0.038, botU: 0.025, crownArch: 0.003 },
+    { f: 0.615, w: 0.024, topU: 0.035, shoulderU: 0.032, botU: 0.026, crownArch: 0.001 },
+  ];
+
+  // Tight vertex pairs at ±0.16*w / ±0.15*w create a RAZOR-SHARP flush lacquered racing stripe!
+  const rings: LocalLoftVertex[][] = stations.map((st, idx) => {
+    const isHood = idx <= 4;
+    const midU = (st.botU + st.shoulderU) * 0.54;
+    const stripeCol = isHood ? accent : primary;
+    const shoulderCol = mixRgb(primary, darkBody, 0.16);
+    const sw = Math.min(0.024, st.w * 0.24);
+    const swOut = sw + 0.002;
+    return [
+      { f: st.f, r: -st.w * 0.94, u: st.botU, col: darkBody },
+      { f: st.f, r: -st.w, u: midU, col: shoulderCol },
+      { f: st.f, r: -st.w * 0.92, u: st.shoulderU, col: primary },
+      { f: st.f, r: -st.w * 0.56, u: st.topU + st.crownArch * 0.55, col: primary },
+      { f: st.f, r: -swOut, u: st.topU + st.crownArch * 0.96, col: primary },
+      { f: st.f, r: -sw, u: st.topU + st.crownArch * 0.98, col: stripeCol },
+      { f: st.f, r: 0, u: st.topU + st.crownArch * 1.04, col: stripeCol },
+      { f: st.f, r: sw, u: st.topU + st.crownArch * 0.98, col: stripeCol },
+      { f: st.f, r: swOut, u: st.topU + st.crownArch * 0.96, col: primary },
+      { f: st.f, r: st.w * 0.56, u: st.topU + st.crownArch * 0.55, col: primary },
+      { f: st.f, r: st.w * 0.92, u: st.shoulderU, col: primary },
+      { f: st.f, r: st.w, u: midU, col: shoulderCol },
+      { f: st.f, r: st.w * 0.94, u: st.botU, col: darkBody },
+    ];
+  });
+  car.loft(rings, PovMaterial.GlossCar, { capEnd: true });
+
+  // 3. Sculpted dark padded dashboard cowl bolster neatly framing the rear edge of the hood
+  const cowlRimPath: Array<[number, number, number]> = [];
+  for (let i = 0; i <= 10; i++) {
+    const s = (i / 10) * 2 - 1;
+    const absS = Math.abs(s);
+    cowlRimPath.push([0.324 - absS * absS * 0.025, s * 0.175, 0.114 - absS * absS * 0.008]);
+  }
+  car.tube(cowlRimPath, 0.0085, 8, carbon, PovMaterial.Paint, { capStart: true, capEnd: true });
+
+  // 4. Sleek low-profile tinted aerodynamic windscreen lip sitting cleanly forward of the dash cowl
+  const visorRings: LocalLoftVertex[][] = [
+    [
+      { f: 0.33, r: -0.118, u: 0.112, col: [0.1, 0.2, 0.3] },
+      { f: 0.344, r: -0.056, u: 0.117, col: [0.13, 0.24, 0.36] },
+      { f: 0.35, r: 0, u: 0.119, col: [0.15, 0.27, 0.4] },
+      { f: 0.344, r: 0.056, u: 0.117, col: [0.13, 0.24, 0.36] },
+      { f: 0.33, r: 0.118, u: 0.112, col: [0.1, 0.2, 0.3] },
+    ],
+    [
+      { f: 0.365, r: -0.098, u: 0.118, col: [0.22, 0.38, 0.52] },
+      { f: 0.378, r: -0.044, u: 0.124, col: [0.26, 0.44, 0.58] },
+      { f: 0.384, r: 0, u: 0.126, col: [0.28, 0.48, 0.62] },
+      { f: 0.378, r: 0.044, u: 0.124, col: [0.26, 0.44, 0.58] },
+      { f: 0.365, r: 0.098, u: 0.118, col: [0.22, 0.38, 0.52] },
+    ],
+  ];
+  car.loft(visorRings, PovMaterial.Glass);
+
+  // 5. Carbon-fiber lower aerodynamic front splitter at the prow
+  car.tube(
+    [
+      [0.54, -0.105, 0.026],
+      [0.595, -0.052, 0.025],
+      [0.62, 0, 0.025],
+      [0.595, 0.052, 0.025],
+      [0.54, 0.105, 0.026],
+    ],
+    0.007,
+    8,
+    carbon,
+    PovMaterial.SteelTrack,
+    { capStart: true, capEnd: true },
+  );
+
+  // 6. Restraint system: OTSR harness for looping coasters, ergonomic clamshell lap bar for hyper/junior
+  if (withOtsr) {
+    buildSteelOtsrHarness(car, primary, chrome);
+  } else {
+    buildErgonomicLapBar(car, [0.14, 0.15, 0.18], chrome);
+  }
+}
+
+/**
+ * Builds the classic vintage Wooden Coaster train front (PTC-style sculpted ribbed bullnose hood,
+ * open leather-upholstered cockpit bay, varnished hardwood side wainscoting, razor-sharp brass/ivory
+ * nose pinstriping, chrome bumper & twin warm headlights, and classic chrome/foam lap bar).
+ */
+function buildWoodenCoasterCockpit(car: CarLocalBuilder, primary: Rgb3): void {
+  const accent = carAccentColor(primary);
+  const darkBody = scaleRgb(primary, 0.64);
+  const warmWood: Rgb3 = [0.44, 0.24, 0.12];
+  const darkWood: Rgb3 = [0.28, 0.16, 0.08];
+  const chrome: Rgb3 = [0.86, 0.88, 0.92];
+  const brass: Rgb3 = [0.9, 0.74, 0.34];
+  const headlampGlow: Rgb3 = [1.0, 0.95, 0.74];
+  const upholstery: Rgb3 = [0.19, 0.12, 0.1];
+
+  // 1. Open-top vintage cockpit bay (`f = 0.208..0.325`) with varnished mahogany trim & dark leather footwell!
+  buildOpenCockpitBay(
+    car,
+    primary,
+    warmWood,
+    darkWood,
+    upholstery,
+    PovMaterial.GlossCar,
+    PovMaterial.WoodTrack,
+    { fStart: 0.208, fDash: 0.325, outerW: 0.196, innerW: 0.166, rimU: 0.106, botU: 0.022 },
+  );
+
+  // 2. Classic rounded PTC bullnose hood (`f = 0.322..0.595`) with razor-sharp gold center pinstripe!
+  const stations: ReadonlyArray<{
+    f: number;
+    w: number;
+    topU: number;
+    shoulderU: number;
+    botU: number;
+    arch: number;
+  }> = [
+    { f: 0.322, w: 0.194, topU: 0.111, shoulderU: 0.108, botU: 0.022, arch: 0.007 },
+    { f: 0.405, w: 0.186, topU: 0.104, shoulderU: 0.098, botU: 0.022, arch: 0.009 },
+    { f: 0.485, w: 0.166, topU: 0.088, shoulderU: 0.08, botU: 0.023, arch: 0.008 },
+    { f: 0.55, w: 0.128, topU: 0.066, shoulderU: 0.058, botU: 0.024, arch: 0.005 },
+    { f: 0.592, w: 0.078, topU: 0.044, shoulderU: 0.038, botU: 0.025, arch: 0.002 },
+  ];
+
+  const rings: LocalLoftVertex[][] = stations.map((st, idx) => {
+    const midU = (st.botU + st.shoulderU) * 0.52;
+    const isHood = idx <= 3;
+    const centerCol = isHood ? brass : primary;
+    const sideTrim = isHood ? accent : primary;
+    const sw = 0.011;
+    const swOut = 0.013;
+    return [
+      { f: st.f, r: -st.w * 0.95, u: st.botU, col: darkBody },
+      { f: st.f, r: -st.w, u: midU, col: primary },
+      { f: st.f, r: -st.w * 0.93, u: st.shoulderU, col: sideTrim },
+      { f: st.f, r: -st.w * 0.87, u: st.shoulderU + 0.002, col: primary },
+      { f: st.f, r: -st.w * 0.48, u: st.topU + st.arch * 0.55, col: primary },
+      { f: st.f, r: -swOut, u: st.topU + st.arch * 0.96, col: primary },
+      { f: st.f, r: -sw, u: st.topU + st.arch * 0.99, col: centerCol },
+      { f: st.f, r: 0, u: st.topU + st.arch * 1.06, col: centerCol },
+      { f: st.f, r: sw, u: st.topU + st.arch * 0.99, col: centerCol },
+      { f: st.f, r: swOut, u: st.topU + st.arch * 0.96, col: primary },
+      { f: st.f, r: st.w * 0.48, u: st.topU + st.arch * 0.55, col: primary },
+      { f: st.f, r: st.w * 0.87, u: st.shoulderU + 0.002, col: primary },
+      { f: st.f, r: st.w * 0.93, u: st.shoulderU, col: sideTrim },
+      { f: st.f, r: st.w, u: midU, col: primary },
+      { f: st.f, r: st.w * 0.95, u: st.botU, col: darkBody },
+    ];
+  });
+  car.loft(rings, PovMaterial.GlossCar, { capEnd: true });
+
+  // 3. Quilted leather dashboard bolster cushion neatly trimming the curved hood cowl lip (`f = 0.324`)
+  const dashPath: Array<[number, number, number]> = [];
+  for (let i = 0; i <= 10; i++) {
+    const s = (i / 10) * 2 - 1;
+    dashPath.push([0.324 - s * s * 0.022, s * 0.172, 0.114 - s * s * 0.006]);
+  }
+  car.tube(dashPath, 0.0105, 8, upholstery, PovMaterial.Paint, { capStart: true, capEnd: true });
+
+  // 4. Polished chrome trim spear along center hood crest & curved vintage chrome bullnose bumper
+  car.tube(
+    [
+      [0.34, 0, 0.118],
+      [0.44, 0, 0.106],
+      [0.535, 0, 0.078],
+      [0.585, 0, 0.052],
+    ],
+    0.0048,
+    6,
+    chrome,
+    PovMaterial.SteelTrack,
+    { capStart: true, capEnd: true },
+  );
+  car.tube(
+    [
+      [0.53, -0.135, 0.036],
+      [0.58, -0.075, 0.034],
+      [0.602, 0, 0.034],
+      [0.58, 0.075, 0.034],
+      [0.53, 0.135, 0.036],
+    ],
+    0.009,
+    8,
+    chrome,
+    PovMaterial.SteelTrack,
+    { capStart: true, capEnd: true },
+  );
+
+  // 5. Twin vintage chrome-bezel headlights nestled cleanly on the sloping front fenders
+  for (const side of [-1, 1] as const) {
+    car.cylinder(
+      [0.505, side * 0.112, 0.078],
+      [0.548, side * 0.102, 0.068],
+      0.017,
+      0.015,
+      8,
+      chrome,
+      PovMaterial.SteelTrack,
+    );
+    car.cylinder(
+      [0.546, side * 0.102, 0.068],
+      [0.554, side * 0.1, 0.066],
+      0.013,
+      0.012,
+      8,
+      headlampGlow,
+      PovMaterial.Emissive,
+    );
+  }
+
+  // 6. Classic padded charcoal/leather lap bar over the open cockpit bay anchored cleanly into the side walls
+  buildErgonomicLapBar(car, [0.16, 0.15, 0.16], chrome, {
+    fBar: 0.256,
+    uBar: 0.126,
+    halfSpan: 0.154,
+    mountF: 0.298,
+    mountR: 0.181,
+    mountU: 0.074,
+  });
+}
+
+/**
+ * Builds the rugged Mine Train ore cart front: open timber-slatted seating bay, beveled oak front
+ * deck, forged wrought-iron corner brackets & reinforcement straps, centered brass miner's lantern
+ * with hooded chimney & glowing lens, and heavy wrought-iron grab bar!
+ */
+function buildMineTrainCockpit(car: CarLocalBuilder, primary: Rgb3): void {
+  const oakLight = mixRgb([0.58, 0.37, 0.2], primary, 0.25);
+  const oakMid = mixRgb([0.46, 0.28, 0.14], primary, 0.2);
+  const oakDark = scaleRgb(oakMid, 0.62);
+  const floorWood: Rgb3 = [0.22, 0.14, 0.08];
+  const iron: Rgb3 = [0.2, 0.22, 0.25];
+  const ironHighlight: Rgb3 = [0.34, 0.36, 0.4];
+  const brass: Rgb3 = [0.88, 0.7, 0.28];
+  const lampGlow: Rgb3 = [1.0, 0.92, 0.62];
+
+  // 1. Open timber-walled ore-cart seating bay (`f = 0.208..0.335`) with forged iron gunwale trim!
+  buildOpenCockpitBay(
+    car,
+    oakMid,
+    iron,
+    oakDark,
+    floorWood,
+    PovMaterial.WoodTrack,
+    PovMaterial.WoodTrack,
+    { fStart: 0.208, fDash: 0.335, outerW: 0.194, innerW: 0.164, rimU: 0.108, botU: 0.022 },
+  );
+
+  // 2. Forward flared trapezoidal timber ore-cart nose deck (`f = 0.332..0.555`)
+  const stations: ReadonlyArray<{
+    f: number;
+    topW: number;
+    botW: number;
+    topU: number;
+    botU: number;
+  }> = [
+    { f: 0.332, topW: 0.192, botW: 0.152, topU: 0.112, botU: 0.022 },
+    { f: 0.44, topW: 0.174, botW: 0.136, topU: 0.102, botU: 0.024 },
+    { f: 0.555, topW: 0.142, botW: 0.108, topU: 0.086, botU: 0.026 },
+  ];
+
+  const rings: LocalLoftVertex[][] = stations.map((st) => {
+    const midU = (st.botU + st.topU) * 0.54;
+    const midW = (st.botW + st.topW) * 0.54;
+    return [
+      { f: st.f, r: -st.botW, u: st.botU, col: oakDark },
+      { f: st.f, r: -midW, u: midU, col: oakMid },
+      { f: st.f, r: -st.topW, u: st.topU, col: oakLight },
+      { f: st.f, r: -st.topW * 0.55, u: st.topU + 0.002, col: oakMid },
+      { f: st.f, r: 0, u: st.topU + 0.004, col: oakLight },
+      { f: st.f, r: st.topW * 0.55, u: st.topU + 0.002, col: oakMid },
+      { f: st.f, r: st.topW, u: st.topU, col: oakLight },
+      { f: st.f, r: midW, u: midU, col: oakMid },
+      { f: st.f, r: st.botW, u: st.botU, col: oakDark },
+    ];
+  });
+  car.loft(rings, PovMaterial.WoodTrack, { capEnd: true });
+
+  // 3. Horizontal forged wrought-iron plank binding straps across the front timber deck
+  for (const bandF of [0.345, 0.445, 0.542]) {
+    const t = (bandF - 0.332) / (0.555 - 0.332);
+    const w = 0.19 - t * 0.048;
+    const u = 0.113 - t * 0.026;
+    car.box(bandF, 0, u + 0.002, 0.009, w * 0.98, 0.005, iron, PovMaterial.SteelTrack);
+  }
+  // Forged iron corner brackets along the forward sloped sides (rear ends tuck down cleanly out of frame!)
+  for (const side of [-1, 1] as const) {
+    car.tube(
+      [
+        [0.208, side * 0.202, 0.074],
+        [0.245, side * 0.196, 0.104],
+        [0.335, side * 0.19, 0.114],
+        [0.44, side * 0.172, 0.104],
+        [0.555, side * 0.14, 0.088],
+      ],
+      0.0095,
+      8,
+      iron,
+      PovMaterial.SteelTrack,
+      { capStart: false, capEnd: true },
+    );
+    car.box(0.548, side * 0.136, 0.056, 0.011, 0.012, 0.032, ironHighlight, PovMaterial.SteelTrack);
+  }
+
+  // 4. Centered vintage brass miner's lantern with arched chimney cap & warm glowing lens
+  car.box(0.525, 0, 0.094, 0.016, 0.024, 0.007, iron, PovMaterial.SteelTrack);
+  car.cylinder(
+    [0.505, 0, 0.112],
+    [0.546, 0, 0.112],
+    0.019,
+    0.023,
+    10,
+    brass,
+    PovMaterial.SteelTrack,
+  );
+  // Vintage top lantern chimney hood
+  car.cylinder(
+    [0.524, 0, 0.131],
+    [0.524, 0, 0.145],
+    0.012,
+    0.007,
+    8,
+    ironHighlight,
+    PovMaterial.SteelTrack,
+  );
+  car.cylinder(
+    [0.545, 0, 0.112],
+    [0.553, 0, 0.112],
+    0.018,
+    0.016,
+    10,
+    lampGlow,
+    PovMaterial.Emissive,
+  );
+
+  // 5. Heavy wrought-iron pipe grab bar with dark leather center grip anchored cleanly into timber sidewalls
+  buildErgonomicLapBar(car, [0.24, 0.16, 0.11], ironHighlight, {
+    fBar: 0.258,
+    uBar: 0.126,
+    halfSpan: 0.154,
+    barRadius: 0.0102,
+    mountF: 0.302,
+    mountR: 0.179,
+    mountU: 0.074,
+  });
+}
+
+/**
+ * Builds the hollowed cedar timber Log Flume dugout boat prow sitting naturally in the water trough.
+ */
+function buildLogFlumeCockpit(car: CarLocalBuilder): void {
+  const barkOuter: Rgb3 = [0.42, 0.24, 0.12];
+  const barkMid: Rgb3 = [0.52, 0.32, 0.16];
+  const carvedWood: Rgb3 = [0.72, 0.5, 0.28];
+  const carvedInner: Rgb3 = [0.56, 0.37, 0.2];
+  const dampFloor: Rgb3 = [0.3, 0.19, 0.1];
+  const ironBand: Rgb3 = [0.22, 0.24, 0.27];
+  const steelGrip: Rgb3 = [0.78, 0.82, 0.86];
+
+  // Smooth rounded hollowed cedar log hull strictly inside the r = ±0.21 trough walls!
+  const stations: ReadonlyArray<{
+    f: number;
+    w: number;
+    rimU: number;
+    botU: number;
+    innerW: number;
+  }> = [
+    { f: 0.205, w: 0.166, rimU: 0.104, botU: 0.016, innerW: 0.132 },
+    { f: 0.315, w: 0.162, rimU: 0.108, botU: 0.016, innerW: 0.128 },
+    { f: 0.42, w: 0.146, rimU: 0.106, botU: 0.018, innerW: 0.11 },
+    { f: 0.505, w: 0.112, rimU: 0.098, botU: 0.026, innerW: 0.072 },
+    { f: 0.56, w: 0.068, rimU: 0.088, botU: 0.042, innerW: 0.022 },
+    { f: 0.59, w: 0.028, rimU: 0.078, botU: 0.056, innerW: 0.004 },
+  ];
+
+  const outerRings: LocalLoftVertex[][] = stations.map((st) => {
+    const midU = st.botU + (st.rimU - st.botU) * 0.48;
+    const upperU = st.botU + (st.rimU - st.botU) * 0.84;
+    return [
+      { f: st.f, r: -st.w * 0.72, u: st.botU, col: barkOuter },
+      { f: st.f, r: -st.w * 0.98, u: midU, col: barkMid },
+      { f: st.f, r: -st.w, u: upperU, col: barkOuter },
+      { f: st.f, r: -st.w * 0.88, u: st.rimU, col: carvedWood },
+      { f: st.f, r: -st.innerW, u: st.rimU - 0.006, col: carvedInner },
+      { f: st.f, r: -st.innerW * 0.6, u: st.botU + 0.018, col: dampFloor },
+      { f: st.f, r: 0, u: st.botU + 0.016, col: dampFloor },
+      { f: st.f, r: st.innerW * 0.6, u: st.botU + 0.018, col: dampFloor },
+      { f: st.f, r: st.innerW, u: st.rimU - 0.006, col: carvedInner },
+      { f: st.f, r: st.w * 0.88, u: st.rimU, col: carvedWood },
+      { f: st.f, r: st.w, u: upperU, col: barkOuter },
+      { f: st.f, r: st.w * 0.98, u: midU, col: barkMid },
+      { f: st.f, r: st.w * 0.72, u: st.botU, col: barkOuter },
+    ];
+  });
+  car.loft(outerRings, PovMaterial.WoodTrack, { capEnd: true });
+
+  // Solid carved bow deck plug filling the upturned wooden log prow tip cleanly
+  car.loft(
+    [
+      [
+        { f: 0.42, r: -0.118, u: 0.098, col: carvedInner },
+        { f: 0.42, r: 0, u: 0.104, col: carvedWood },
+        { f: 0.42, r: 0.118, u: 0.098, col: carvedInner },
+      ],
+      [
+        { f: 0.51, r: -0.095, u: 0.094, col: carvedInner },
+        { f: 0.51, r: 0, u: 0.1, col: carvedWood },
+        { f: 0.51, r: 0.095, u: 0.094, col: carvedInner },
+      ],
+      [
+        { f: 0.57, r: -0.048, u: 0.084, col: barkMid },
+        { f: 0.57, r: 0, u: 0.089, col: carvedWood },
+        { f: 0.57, r: 0.048, u: 0.084, col: barkMid },
+      ],
+    ],
+    PovMaterial.WoodTrack,
+    { capStart: true, capEnd: true },
+  );
+
+  // Rounded carved cedar gunwale rails curving down cleanly below the bottom viewport corners (zero exposed end-caps!)
+  for (const side of [-1, 1] as const) {
+    car.tube(
+      [
+        [0.206, side * 0.168, 0.072],
+        [0.245, side * 0.156, 0.102],
+        [0.32, side * 0.146, 0.11],
+        [0.42, side * 0.128, 0.107],
+        [0.505, side * 0.094, 0.099],
+        [0.562, side * 0.046, 0.088],
+      ],
+      0.014,
+      8,
+      carvedWood,
+      PovMaterial.WoodTrack,
+      { capStart: false, capEnd: true },
+    );
+  }
+
+  // Twin forged wrought-iron log binding bands hugging the carved timber prow tightly
+  for (const [bandF, bandW, bandU] of [
+    [0.46, 0.118, 0.099],
+    [0.535, 0.074, 0.09],
+  ] as const) {
+    car.tube(
+      [
+        [bandF, -bandW, bandU - 0.012],
+        [bandF, -bandW * 0.62, bandU + 0.001],
+        [bandF, 0, bandU + 0.005],
+        [bandF, bandW * 0.62, bandU + 0.001],
+        [bandF, bandW, bandU - 0.012],
+      ],
+      0.0062,
+      6,
+      ironBand,
+      PovMaterial.SteelTrack,
+    );
+  }
+
+  // Classic stainless-steel curved hand-hold bar anchored solidly INSIDE both carved timber inner gunwales
+  car.tube(
+    [
+      [0.304, -0.142, 0.088],
+      [0.296, -0.132, 0.116],
+      [0.287, -0.094, 0.125],
+      [0.284, 0, 0.127],
+      [0.287, 0.094, 0.125],
+      [0.296, 0.132, 0.116],
+      [0.304, 0.142, 0.088],
+    ],
+    0.0076,
+    8,
+    steelGrip,
+    PovMaterial.SteelTrack,
+    { capStart: true, capEnd: true },
+  );
+}
+
+/**
+ * Builds the circular inflatable River Rapids pontoon raft prow sitting naturally in the water channel:
+ * continuous rounded inflatable bumper tube curving below the bottom viewport corners (zero exposed ends),
+ * watertight non-slip deck floor, and a 4-spoke stainless-steel circular center grab ring!
+ */
+function buildRiverRapidsCockpit(car: CarLocalBuilder, primary: Rgb3): void {
+  const rubStrake: Rgb3 = [0.15, 0.17, 0.2];
+  const deckCol: Rgb3 = [0.23, 0.26, 0.3];
+  const deckDark: Rgb3 = [0.18, 0.2, 0.24];
+  const steelRing: Rgb3 = [0.84, 0.88, 0.92];
+
+  // Plump rounded inflatable pontoon tube sweeping cleanly past ±90° and dipping cleanly at the rear
+  // so no chopped-off tube ends are visible while keeping every vertex at f >= 0.205 and |r| <= 0.198!
+  const arcPts: Array<[number, number, number]> = [];
+  const steps = 18;
+  const centerF = 0.255;
+  const radF = 0.21;
+  const radR = 0.16; // Outer edge = 0.16 + 0.034 = 0.194 < 0.21 trough wall!
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const a = -Math.PI * 0.56 + t * (Math.PI * 1.12);
+    const f = Math.max(0.208, centerF + Math.cos(a) * radF);
+    const r = Math.sin(a) * radR;
+    const endDip = Math.max(0, Math.abs(t - 0.5) - 0.36) * 0.12;
+    const u = 0.072 + Math.cos(a) * 0.006 - endDip;
+    arcPts.push([f, r, u]);
+  }
+  car.tube(arcPts, 0.034, 10, primary, PovMaterial.Paint, { capStart: false, capEnd: false });
+
+  // Heavy-duty charcoal rubber rub-strake seam band hugging the outer pontoon equator
+  const strakePts: Array<[number, number, number]> = arcPts.map(([f, r, u]) => [
+    f + (f - centerF) * 0.06,
+    r * 1.05,
+    u + 0.013,
+  ]);
+  car.tube(strakePts, 0.011, 8, rubStrake, PovMaterial.Paint, { capStart: false, capEnd: false });
+
+  // Watertight circular non-slip raft floor deck filling cleanly out under the inflatable tube!
+  const floorRings: LocalLoftVertex[][] = [0.02, 0.55, 0.98].map((scale, idx) => {
+    const ring: LocalLoftVertex[] = [];
+    const col = idx === 0 ? deckDark : deckCol;
+    for (let i = 0; i <= 14; i++) {
+      const a = -Math.PI * 0.56 + (i / 14) * (Math.PI * 1.12);
+      const f = Math.max(0.208, centerF + Math.cos(a) * (radF * 0.96) * scale);
+      const r = Math.sin(a) * (radR * 0.96) * scale;
+      ring.push({ f, r, u: 0.042 + scale * 0.006, col });
+    }
+    return ring;
+  });
+  car.loft(floorRings, PovMaterial.Paint);
+
+  // Iconic central stainless-steel circular grab ring mounted on a stout flanged center pedestal with 4 radial spokes!
+  const hubF = 0.34;
+  const ringRad = 0.065;
+  const ringU = 0.112;
+  // Bolted deck base flange anchoring the pedestal solidly to the non-slip floor
+  car.cylinder(
+    [hubF, 0, 0.042],
+    [hubF, 0, 0.053],
+    0.036,
+    0.026,
+    12,
+    rubStrake,
+    PovMaterial.SteelTrack,
+  );
+  car.cylinder(
+    [hubF, 0, 0.05],
+    [hubF, 0, ringU + 0.004],
+    0.02,
+    0.016,
+    12,
+    rubStrake,
+    PovMaterial.SteelTrack,
+  );
+  // 4 radial steel spokes solidly anchoring the circular grab ring to the center pedestal
+  for (const angle of [0.4, Math.PI - 0.4, Math.PI + 0.4, Math.PI * 2 - 0.4]) {
+    car.tube(
+      [
+        [hubF, 0, ringU - 0.008],
+        [hubF + Math.cos(angle) * ringRad, Math.sin(angle) * ringRad, ringU],
+      ],
+      0.0055,
+      6,
+      steelRing,
+      PovMaterial.SteelTrack,
+    );
+  }
+  const ringPts: Array<[number, number, number]> = [];
+  for (let i = 0; i <= 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    ringPts.push([hubF + Math.cos(a) * ringRad, Math.sin(a) * ringRad, ringU]);
+  }
+  car.tube(ringPts, 0.0082, 8, steelRing, PovMaterial.SteelTrack);
+}
+
+/**
+ * Builds a sleek fiberglass Splash Boat / Water Boat bow sitting naturally in the water trough.
+ */
+function buildWaterBoatCockpit(car: CarLocalBuilder, primary: Rgb3): void {
+  const hullWhite: Rgb3 = [0.92, 0.93, 0.95];
+  const rubRail: Rgb3 = [0.16, 0.18, 0.22];
+  const chrome: Rgb3 = [0.84, 0.87, 0.91];
+
+  buildOpenCockpitBay(
+    car,
+    primary,
+    hullWhite,
+    [0.72, 0.75, 0.8],
+    [0.24, 0.27, 0.32],
+    PovMaterial.GlossCar,
+    PovMaterial.Paint,
+    { fStart: 0.208, fDash: 0.33, outerW: 0.166, innerW: 0.138, rimU: 0.104, botU: 0.018 },
+  );
+
+  const stations: ReadonlyArray<{ f: number; w: number; topU: number; botU: number }> = [
+    { f: 0.328, w: 0.164, topU: 0.108, botU: 0.018 },
+    { f: 0.445, w: 0.134, topU: 0.104, botU: 0.022 },
+    { f: 0.54, w: 0.068, topU: 0.094, botU: 0.038 },
+    { f: 0.585, w: 0.016, topU: 0.084, botU: 0.056 },
+  ];
+  const rings: LocalLoftVertex[][] = stations.map((st) => [
+    { f: st.f, r: -st.w * 0.78, u: st.botU, col: hullWhite },
+    { f: st.f, r: -st.w, u: (st.botU + st.topU) * 0.55, col: primary },
+    { f: st.f, r: -st.w * 0.92, u: st.topU, col: hullWhite },
+    { f: st.f, r: 0, u: st.topU + 0.008, col: primary },
+    { f: st.f, r: st.w * 0.92, u: st.topU, col: hullWhite },
+    { f: st.f, r: st.w, u: (st.botU + st.topU) * 0.55, col: primary },
+    { f: st.f, r: st.w * 0.78, u: st.botU, col: hullWhite },
+  ]);
+  car.loft(rings, PovMaterial.GlossCar, { capEnd: true });
+
+  car.tube(
+    [
+      [0.208, -0.166, 0.082],
+      [0.26, -0.164, 0.104],
+      [0.34, -0.16, 0.108],
+      [0.45, -0.128, 0.104],
+      [0.545, -0.06, 0.094],
+      [0.585, 0, 0.086],
+      [0.545, 0.06, 0.094],
+      [0.45, 0.128, 0.104],
+      [0.34, 0.16, 0.108],
+      [0.26, 0.164, 0.104],
+      [0.208, 0.166, 0.082],
+    ],
+    0.0085,
+    8,
+    rubRail,
+    PovMaterial.Paint,
+  );
+  buildErgonomicLapBar(car, [0.16, 0.17, 0.2], chrome, {
+    fBar: 0.265,
+    uBar: 0.126,
+    halfSpan: 0.138,
+    mountF: 0.305,
+    mountR: 0.148,
+    mountU: 0.064,
+  });
+}
+
+/**
+ * Builds the exhilarating open-air Inverted / Suspended Coaster framing:
+ * continuous swept peripheral C-frame connecting the overhead rail wheel bogie smoothly down
+ * outside the rider's left/right sightline into contoured matte-foam OTSR shoulder-harness bars
+ * and a sleek rounded chest-lock crossbar — 100% physically connected, ZERO floating blocks!
+ */
+function buildInvertedCoasterCockpit(
+  car: CarLocalBuilder,
+  primary: Rgb3,
+  railRiseTiles: number,
+): void {
+  const foam: Rgb3 = [0.14, 0.15, 0.18];
+  const chrome: Rgb3 = [0.84, 0.88, 0.92];
+  const darkMetal: Rgb3 = [0.22, 0.25, 0.3];
+  const bogieU = Math.max(0.22, railRiseTiles - 0.005);
+
+  for (const side of [-1, 1] as const) {
+    // Smooth 11-point continuous structural C-frame sweeping seamlessly from the overhead rail wheel
+    // bogie, tucking back beside the rider's shoulders (`f = 0.175, |r| = 0.228`, ndcX = ±1.09 outside
+    // straight-ahead viewport!) so sky stays 100% open ahead AND 60° banked turns stay > groundY!
+    const framePath: Array<[number, number, number]> = [
+      [0.34, side * 0.145, bogieU],
+      [0.31, side * 0.172, bogieU - 0.008],
+      [0.272, side * 0.198, bogieU - 0.032],
+      [0.232, side * 0.218, 0.175],
+      [0.2, side * 0.228, 0.112],
+      [0.18, side * 0.228, 0.045],
+      [0.178, side * 0.224, -0.016],
+      [0.194, side * 0.21, -0.064],
+      [0.218, side * 0.185, -0.098],
+      [0.244, side * 0.15, -0.118],
+      [0.264, side * 0.108, -0.125],
+    ];
+    car.tube(
+      framePath,
+      (_i, t) => (t > 0.6 ? 0.0132 : 0.0108),
+      10,
+      (_i, t) => (t < 0.52 ? darkMetal : t < 0.76 ? primary : foam),
+      PovMaterial.Paint,
+      { capStart: true, capEnd: false },
+    );
+
+    // Ergonomic curved chrome rider grab handle integrated cleanly on the front face of each lower OTSR bar
+    car.tube(
+      [
+        [0.244, side * 0.156, -0.116],
+        [0.264, side * 0.148, -0.114],
+        [0.275, side * 0.112, -0.122],
+        [0.265, side * 0.096, -0.125],
+      ],
+      0.0046,
+      8,
+      chrome,
+      PovMaterial.SteelTrack,
+    );
+
+    // Sleek painted wheel-bogie carriage clamped cleanly onto the overhead track rail
+    car.box(0.34, side * 0.145, bogieU, 0.038, 0.022, 0.018, primary, PovMaterial.GlossCar);
+  }
+
+  // Smooth lower OTSR foam cross-bridge joining left & right continuous harness loops cleanly
+  car.tube(
+    [
+      [0.265, -0.112, -0.128],
+      [0.262, 0, -0.124],
+      [0.265, 0.112, -0.128],
+    ],
+    0.0105,
+    10,
+    foam,
+    PovMaterial.Paint,
+  );
+  // Sleek rounded anodized center restraint clasp (matching primary ride colour + chrome trim rings)
+  car.cylinder(
+    [0.262, -0.024, -0.124],
+    [0.262, 0.024, -0.124],
+    0.0125,
+    0.0125,
+    10,
+    primary,
+    PovMaterial.GlossCar,
+  );
+  for (const side of [-1, 1] as const) {
+    car.cylinder(
+      [0.262, side * 0.024, -0.124],
+      [0.262, side * 0.03, -0.124],
+      0.0122,
+      0.0112,
+      10,
+      chrome,
+      PovMaterial.SteelTrack,
+    );
+  }
+
+  // Overhead steel cross-yoke linking the left & right rail wheel bogies cleanly
+  car.tube(
+    [
+      [0.34, -0.145, bogieU],
+      [0.34, 0, bogieU + 0.008],
+      [0.34, 0.145, bogieU],
+    ],
+    0.012,
+    8,
+    darkMetal,
+    PovMaterial.SteelTrack,
+  );
+}
+
+/**
+ * Builds the Go-Kart / Motor Trail front cowl with sculpted racing nose, front tires & steering wheel.
+ */
+function buildKartCockpit(car: CarLocalBuilder, primary: Rgb3): void {
+  const accent = carAccentColor(primary);
+  const rubber: Rgb3 = [0.13, 0.14, 0.16];
+  const chrome: Rgb3 = [0.8, 0.84, 0.88];
+
+  // Compact racing kart nose fairing
+  const stations = [
+    { f: 0.22, w: 0.16, topU: 0.095, botU: 0.02 },
+    { f: 0.34, w: 0.145, topU: 0.098, botU: 0.02 },
+    { f: 0.46, w: 0.105, topU: 0.072, botU: 0.022 },
+    { f: 0.52, w: 0.055, topU: 0.048, botU: 0.024 },
+  ];
+  const rings: LocalLoftVertex[][] = stations.map((st, idx) => {
+    const stripe = idx >= 1 && idx <= 2 ? accent : primary;
+    return [
+      { f: st.f, r: -st.w, u: st.botU, col: scaleRgb(primary, 0.7) },
+      { f: st.f, r: -st.w * 0.88, u: st.topU, col: primary },
+      { f: st.f, r: -st.w * 0.18, u: st.topU + 0.008, col: stripe },
+      { f: st.f, r: st.w * 0.18, u: st.topU + 0.008, col: stripe },
+      { f: st.f, r: st.w * 0.88, u: st.topU, col: primary },
+      { f: st.f, r: st.w, u: st.botU, col: scaleRgb(primary, 0.7) },
+    ];
+  });
+  car.loft(rings, PovMaterial.GlossCar, { capEnd: true });
+
+  // Twin front rubber racing tires flanking the kart nose
+  for (const side of [-1, 1] as const) {
+    car.cylinder(
+      [0.42, side * 0.145, 0.048],
+      [0.42, side * 0.195, 0.048],
+      0.036,
+      0.036,
+      10,
+      rubber,
+      PovMaterial.Paint,
+    );
+  }
+
+  // Tilted steering column & circular steering wheel rim
+  car.cylinder([0.33, 0, 0.078], [0.275, 0, 0.124], 0.01, 0.01, 8, chrome, PovMaterial.SteelTrack);
+  const wheelPts: Array<[number, number, number]> = [];
+  for (let i = 0; i <= 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    wheelPts.push([0.272 - sa * 0.026, ca * 0.056, 0.124 + sa * 0.044]);
+  }
+  car.tube(wheelPts, 0.008, 8, rubber, PovMaterial.Paint);
+}
+
+/**
+ * Builds an aerodynamic exterior 3D train car (for all other moving trains visible across the park)
+ * with ride-archetype-authentic silhouette, wheel bogies resting on the rails, and coupler drawbars.
+ */
+function buildExteriorTrainCar(
+  car: CarLocalBuilder,
+  archetype: PovCarArchetype,
+  primary: Rgb3,
+  trailing: boolean,
+  railRiseTiles: number,
+): void {
+  const accent = carAccentColor(primary);
+  const darkBody = scaleRgb(primary, 0.7);
+  const bogieCol: Rgb3 = [0.2, 0.22, 0.26];
+  const seatCol: Rgb3 = [0.16, 0.18, 0.22];
+
+  if (archetype === 'inverted') {
+    const bogieU = Math.max(0.22, railRiseTiles - 0.005);
+    // Overhead wheel bogie riding directly on the rails
+    car.box(0, 0, bogieU, 0.13, 0.155, 0.024, bogieCol, PovMaterial.SteelTrack);
+    // Twin curved steel hanger arms descending to the under-slung carriage
+    for (const side of [-1, 1] as const) {
+      car.tube(
+        [
+          [0, side * 0.12, bogieU - 0.01],
+          [0, side * 0.12, 0.06],
+        ],
+        0.016,
+        6,
+        bogieCol,
+        PovMaterial.SteelTrack,
+      );
+    }
+    // Under-slung painted seat row & contoured OTSR arches
+    car.box(0, 0, 0.015, 0.14, 0.16, 0.055, primary, PovMaterial.GlossCar);
+    car.box(0.04, 0, 0.055, 0.08, 0.14, 0.032, seatCol, PovMaterial.Paint);
+    return;
+  }
+
+  if (archetype === 'water-log') {
+    const bark: Rgb3 = [0.46, 0.27, 0.14];
+    const carved: Rgb3 = [0.68, 0.46, 0.26];
+    const stations = [
+      { f: -0.2, w: 0.11, u0: 0.015, u1: 0.095 },
+      { f: -0.06, w: 0.145, u0: 0.015, u1: 0.105 },
+      { f: 0.08, w: 0.145, u0: 0.015, u1: 0.105 },
+      { f: 0.22, w: 0.075, u0: 0.025, u1: 0.115 },
+    ];
+    car.loft(
+      stations.map((st) => [
+        { f: st.f, r: -st.w * 0.7, u: st.u0, col: bark },
+        { f: st.f, r: -st.w, u: (st.u0 + st.u1) * 0.55, col: bark },
+        { f: st.f, r: -st.w * 0.85, u: st.u1, col: carved },
+        { f: st.f, r: st.w * 0.85, u: st.u1, col: carved },
+        { f: st.f, r: st.w, u: (st.u0 + st.u1) * 0.55, col: bark },
+        { f: st.f, r: st.w * 0.7, u: st.u0, col: bark },
+      ]),
+      PovMaterial.WoodTrack,
+      { capStart: true, capEnd: true },
+    );
+    return;
+  }
+
+  if (archetype === 'water-raft') {
+    const ringPts: Array<[number, number, number]> = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ringPts.push([Math.cos(a) * 0.145, Math.sin(a) * 0.145, 0.065]);
+    }
+    car.tube(ringPts, 0.036, 8, primary, PovMaterial.Paint);
+    car.cylinder([0, 0, 0.025], [0, 0, 0.048], 0.12, 0.12, 10, seatCol, PovMaterial.Paint);
+    return;
+  }
+
+  // Wheel bogies resting cleanly on the running rails + articulated coupler drawbar for trailing cars
+  for (const axF of [-0.1, 0.1]) {
+    car.box(axF, 0, 0.028, 0.026, 0.15, 0.016, bogieCol, PovMaterial.SteelTrack);
+  }
+  if (trailing) {
+    car.box(0.22, 0, 0.042, 0.065, 0.022, 0.014, bogieCol, PovMaterial.SteelTrack);
+  }
+
+  const isMine = archetype === 'mine';
+  const bodyMat = isMine ? PovMaterial.WoodTrack : PovMaterial.GlossCar;
+  const bodyCol: Rgb3 = isMine ? mixRgb([0.5, 0.31, 0.16], primary, 0.25) : primary;
+  const rearF = -0.175;
+  const frontF = trailing ? 0.175 : 0.245;
+
+  // Sculpted tapered exterior car shell (sleeker pointed nose on lead car, clean tub on trailing cars)
+  const stations = trailing
+    ? [
+        { f: rearF, w: 0.155, topU: 0.128, botU: 0.036 },
+        { f: 0, w: 0.164, topU: 0.132, botU: 0.036 },
+        { f: frontF, w: 0.155, topU: 0.128, botU: 0.036 },
+      ]
+    : [
+        { f: rearF, w: 0.158, topU: 0.13, botU: 0.036 },
+        { f: 0.04, w: 0.165, topU: 0.134, botU: 0.036 },
+        { f: 0.17, w: 0.14, topU: 0.11, botU: 0.036 },
+        { f: frontF, w: 0.075, topU: 0.072, botU: 0.038 },
+      ];
+
+  car.loft(
+    stations.map((st, idx) => {
+      const midU = (st.botU + st.topU) * 0.56;
+      const stripeCol = !isMine && idx >= 1 ? accent : bodyCol;
+      return [
+        { f: st.f, r: -st.w * 0.9, u: st.botU, col: darkBody },
+        { f: st.f, r: -st.w, u: midU, col: bodyCol },
+        { f: st.f, r: -st.w * 0.88, u: st.topU, col: bodyCol },
+        { f: st.f, r: 0, u: st.topU + 0.01, col: stripeCol },
+        { f: st.f, r: st.w * 0.88, u: st.topU, col: bodyCol },
+        { f: st.f, r: st.w, u: midU, col: bodyCol },
+        { f: st.f, r: st.w * 0.9, u: st.botU, col: darkBody },
+      ];
+    }),
+    bodyMat,
+    { capStart: true, capEnd: true },
+  );
+
+  // Dark seat interior & headrest bolster
+  car.box(-0.02, 0, 0.136, 0.11, 0.125, 0.022, seatCol, PovMaterial.Paint);
+  if (isMine && !trailing) {
+    // Glowing brass headlamp on lead mine car
+    car.cylinder(
+      [0.21, 0, 0.092],
+      [0.255, 0, 0.092],
+      0.022,
+      0.022,
+      8,
+      [1.0, 0.92, 0.62],
+      PovMaterial.Emissive,
+    );
+  }
+}
+
 /**
  * Builds dynamic 3D meshes for:
  * 1. All other moving coaster cars/trains across the entire park (excluding the rider's entire train
  *    so trailing cars behind the rider's head never jitter or clip during head-look)
- * 2. The player's own sculpted 3D Front-Car Nose & Safety Lap-Bar (when `showCarOverlay` is true)
+ * 2. The player's own ride-authentic sculpted 3D Front-Car Cockpit & Restraint (when `showCarOverlay` is true)
  */
 export function buildDynamicCarsAndCockpitMesh(
   snapshot: Snapshot,
@@ -2715,7 +4321,7 @@ export function buildDynamicCarsAndCockpitMesh(
   activeLeadCarRowIndex: number,
   showCarOverlay: boolean,
 ): LitMeshData {
-  const builder = new FloatBuilder(4096);
+  const builder = new FloatBuilder(8192);
 
   // Identify every snapshot row belonging to the rider's own train:
   // `writeCarPoses` emits the lead car (`trailing = false`) immediately followed by all of its
@@ -2738,18 +4344,29 @@ export function buildDynamicCarsAndCockpitMesh(
     return end;
   })();
 
-  // 1. All other cars/trains in the park
+  // 1. All other cars/trains in the park (coupled smoothly with previous car's hintArc!)
+  let prevCarRideId = -1;
+  let prevCarArc: number | undefined;
   for (let i = 0; i < snapshot.cars.count; i++) {
     if (activeLeadCarRowIndex >= 0 && i >= activeLeadCarRowIndex && i < activeTrainEndExclusive) {
+      prevCarRideId = -1;
+      prevCarArc = undefined;
       continue;
     }
     const o = i * SNAPSHOT_STRIDE;
     const pose = decodeCarPose(data[o + 3]!);
     const spline = splines.get(pose.rideId);
-    if (!spline) continue;
+    if (!spline) {
+      prevCarRideId = -1;
+      prevCarArc = undefined;
+      continue;
+    }
 
     const pt = worldToPov3D(data[o]!, data[o + 1]!, data[o + 2]!);
-    const arc = projectPointOntoSpline(spline, pt);
+    const hint = pose.trailing && pose.rideId === prevCarRideId ? prevCarArc : undefined;
+    const arc = projectPointOntoSpline(spline, pt, hint);
+    prevCarRideId = pose.rideId;
+    prevCarArc = arc;
 
     // Extra safety guard for the active ride: never draw any car overlapping the rider's cockpit
     // or trailing within 3.5 tiles behind the rider's smooth 60 FPS spline position.
@@ -2773,242 +4390,55 @@ export function buildDynamicCarsAndCockpitMesh(
     }
 
     const col = defaultVehicleColor(pose.rideId, spline.vehicleColourIndex);
-
-    // Main car body shell locked to the exact lifted track spline
-    const carCenter: Vec3 = {
-      x: sample.position.x + sample.up.x * 0.095,
-      y: sample.position.y + sample.up.y * 0.095,
-      z: sample.position.z + sample.up.z * 0.095,
-    };
-    builder.pushOrientedBox(
-      carCenter,
+    const archetype = povCarArchetype(spline.rideType, spline.style);
+    const carBuilder = new CarLocalBuilder(
+      builder,
+      sample.position,
+      sample.forward,
       sample.right,
       sample.up,
-      sample.forward,
-      0.165,
-      0.075,
-      0.175,
-      col[0],
-      col[1],
-      col[2],
-      PovMaterial.GlossCar,
     );
-    // Tapered nose cone on lead cars
-    if (!pose.trailing) {
-      const noseCenter: Vec3 = {
-        x: carCenter.x + sample.forward.x * 0.2 - sample.up.x * 0.015,
-        y: carCenter.y + sample.forward.y * 0.2 - sample.up.y * 0.015,
-        z: carCenter.z + sample.forward.z * 0.2 - sample.up.z * 0.015,
-      };
-      builder.pushOrientedBox(
-        noseCenter,
-        sample.right,
-        sample.up,
-        sample.forward,
-        0.13,
-        0.052,
-        0.07,
-        col[0] * 1.05,
-        col[1] * 1.05,
-        col[2] * 1.05,
-        PovMaterial.GlossCar,
-      );
-    }
-    // Dark seat interior / lap bar trim
-    const seatCenter: Vec3 = {
-      x: carCenter.x + sample.up.x * 0.07,
-      y: carCenter.y + sample.up.y * 0.07,
-      z: carCenter.z + sample.up.z * 0.07,
-    };
-    builder.pushOrientedBox(
-      seatCenter,
-      sample.right,
-      sample.up,
-      sample.forward,
-      0.135,
-      0.025,
-      0.13,
-      0.16,
-      0.18,
-      0.22,
-      PovMaterial.SteelTrack,
-    );
+    buildExteriorTrainCar(carBuilder, archetype, col, Boolean(pose.trailing), spline.railRiseTiles);
   }
 
-  // 2. Sculpted 3D Front-Car Nose, Racing Stripe & Padded Lap-Bar (attached to car frame!)
+  // 2. Ride-Authentic Sculpted 3D Front-Car Cockpit & Restraint (locked cleanly to car frame!)
   if (showCarOverlay && activeFrame && activeSpline) {
     const { position: pos, forward: F, right: R, up: U } = activeFrame;
     const col = defaultVehicleColor(activeSpline.rideId, activeSpline.vehicleColourIndex);
-    const pt = (fOff: number, rOff: number, uOff: number): Vec3 => ({
-      x: pos.x + F.x * fOff + R.x * rOff + U.x * uOff,
-      y: pos.y + F.y * fOff + R.y * rOff + U.y * uOff,
-      z: pos.z + F.z * fOff + R.z * rOff + U.z * uOff,
-    });
+    const archetype = povCarArchetype(activeSpline.rideType, activeSpline.style);
+    const carBuilder = new CarLocalBuilder(builder, pos, F, R, U);
 
-    if (activeSpline.style === 'suspended') {
-      // Suspended coaster: sleek overhead carriage struts + padded over-the-shoulder harness bars
-      for (const side of [-1, 1]) {
-        const strut = pt(0.28, side * 0.145, 0.14);
-        builder.pushOrientedBox(
-          strut,
-          R,
-          U,
-          F,
-          0.022,
-          0.11,
-          0.028,
-          col[0],
-          col[1],
-          col[2],
-          PovMaterial.GlossCar,
-        );
-      }
-      // Footrest / front grab bar below
-      const barA = pt(0.32, -0.15, -0.14);
-      const barB = pt(0.32, 0.15, -0.14);
-      builder.pushBeam(
-        barA.x,
-        barA.y,
-        barA.z,
-        barB.x,
-        barB.y,
-        barB.z,
-        F.x,
-        F.y,
-        F.z,
-        U.x,
-        U.y,
-        U.z,
-        0.015,
-        0.015,
-        0.18,
-        0.19,
-        0.22,
-        PovMaterial.SteelTrack,
-      );
-    } else {
-      // Seated coaster: sleek low-profile glossy fiberglass nose hood + racing stripe + side cowls + padded lap bar!
-      // Main contoured nose deck (framed cleanly along bottom ~18% of screen)
-      builder.pushOrientedBox(
-        pt(0.46, 0, 0.048),
-        R,
-        U,
-        F,
-        0.158,
-        0.028,
-        0.165,
-        col[0],
-        col[1],
-        col[2],
-        PovMaterial.GlossCar,
-      );
-      // Aerodynamic tapered nose cone
-      builder.pushOrientedBox(
-        pt(0.65, 0, 0.038),
-        R,
-        U,
-        F,
-        0.118,
-        0.022,
-        0.068,
-        col[0] * 0.94,
-        col[1] * 0.94,
-        col[2] * 0.94,
-        PovMaterial.GlossCar,
-      );
-      // Chrome front bumper trim
-      builder.pushOrientedBox(
-        pt(0.73, 0, 0.03),
-        R,
-        U,
-        F,
-        0.105,
-        0.011,
-        0.016,
-        0.84,
-        0.86,
-        0.9,
-        PovMaterial.SteelTrack,
-      );
-      // Crisp ivory-gold center racing stripe on the hood
-      builder.pushOrientedBox(
-        pt(0.5, 0, 0.079),
-        R,
-        U,
-        F,
-        0.024,
-        0.004,
-        0.19,
-        0.97,
-        0.94,
-        0.84,
-        PovMaterial.GlossCar,
-      );
-      // Sleek low side cowling rails flanking the nose (kept forward of rider eye so extreme
-      // head-look angles up to ±135° never clip the near plane in the bottom-left/right corners)
-      for (const side of [-1, 1]) {
-        builder.pushOrientedBox(
-          pt(0.37, side * 0.158, 0.056),
-          R,
-          U,
-          F,
-          0.016,
-          0.026,
-          0.125,
-          col[0] * 0.88,
-          col[1] * 0.88,
-          col[2] * 0.88,
-          PovMaterial.GlossCar,
-        );
-      }
-      // Low-profile padded charcoal safety lap-bar across the bottom foreground
-      const lapLeft = pt(0.32, -0.148, 0.108);
-      const lapRight = pt(0.32, 0.148, 0.108);
-      builder.pushBeam(
-        lapLeft.x,
-        lapLeft.y,
-        lapLeft.z,
-        lapRight.x,
-        lapRight.y,
-        lapRight.z,
-        F.x,
-        F.y,
-        F.z,
-        U.x,
-        U.y,
-        U.z,
-        0.012,
-        0.012,
-        0.14,
-        0.15,
-        0.18,
-        PovMaterial.GlossCar,
-      );
-      // Chrome support stanchions holding the lap bar
-      for (const side of [-1, 1]) {
-        const top = pt(0.32, side * 0.132, 0.106);
-        const bot = pt(0.34, side * 0.132, 0.056);
-        builder.pushBeam(
-          bot.x,
-          bot.y,
-          bot.z,
-          top.x,
-          top.y,
-          top.z,
-          R.x,
-          R.y,
-          R.z,
-          F.x,
-          F.y,
-          F.z,
-          0.007,
-          0.007,
-          0.8,
-          0.82,
-          0.86,
-          PovMaterial.SteelTrack,
-        );
-      }
+    switch (archetype) {
+      case 'inverted':
+        buildInvertedCoasterCockpit(carBuilder, col, activeSpline.railRiseTiles);
+        break;
+      case 'water-log':
+        buildLogFlumeCockpit(carBuilder);
+        break;
+      case 'water-raft':
+        buildRiverRapidsCockpit(carBuilder, col);
+        break;
+      case 'water-boat':
+        buildWaterBoatCockpit(carBuilder, col);
+        break;
+      case 'mine':
+        buildMineTrainCockpit(carBuilder, col);
+        break;
+      case 'wood':
+        buildWoodenCoasterCockpit(carBuilder, col);
+        break;
+      case 'kart':
+        buildKartCockpit(carBuilder, col);
+        break;
+      case 'steel-otsr':
+        buildSteelCockpit(carBuilder, col, true);
+        break;
+      case 'bobsled':
+      case 'transport':
+      case 'steel-lap':
+      default:
+        buildSteelCockpit(carBuilder, col, false);
+        break;
     }
   }
 

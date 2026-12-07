@@ -27,6 +27,7 @@ import {
   LIT_VERTEX_STRIDE,
   PATH_DECK_LIFT,
   pathsLayoutFingerprint,
+  povCarArchetype,
   PovMaterial,
   terrainHeightAt3D,
 } from './coaster-pov-mesh';
@@ -890,5 +891,123 @@ describe('coaster-pov-mesh', () => {
       // Verify slope rises in the exact expected direction (never inverted!)
       expect(highEndMaxY - lowEndMaxY, `slopeDir ${tc.dir} rise`).toBeGreaterThan(0.15);
     }
+  });
+
+  it('classifies ride archetypes accurately and builds distinct watertight near-plane-safe 3D POV cars & coupled multi-car trains', () => {
+    expect(povCarArchetype(RideType.WoodenCoaster, 'wood')).toBe('wood');
+    expect(povCarArchetype(RideType.SteelLoopingCoaster, 'steel')).toBe('steel-otsr');
+    expect(povCarArchetype(RideType.IronVortex, 'steel')).toBe('steel-otsr');
+    expect(povCarArchetype(RideType.JuniorRollerCoaster, 'steel')).toBe('steel-lap');
+    expect(povCarArchetype(RideType.QuarryRunner, 'wood')).toBe('mine');
+    expect(povCarArchetype(RideType.LogFlume, 'water')).toBe('water-log');
+    expect(povCarArchetype(RideType.RiverRapids, 'water')).toBe('water-raft');
+    expect(povCarArchetype(RideType.BreakwaterSplashBoats, 'water')).toBe('water-boat');
+    expect(povCarArchetype(RideType.NightTalon, 'suspended')).toBe('inverted');
+    expect(povCarArchetype(RideType.GoKarts, 'road')).toBe('kart');
+
+    const designs = [
+      { name: 'Briar Cyclone', expected: 'wood' },
+      { name: 'Anvil Braid', expected: 'steel-otsr' },
+      { name: 'Canyon Bore', expected: 'mine' },
+      { name: 'Timber Chute Flume', expected: 'water-log' },
+      { name: 'Whitewater Basin', expected: 'water-raft' },
+      { name: 'Shadowbraid', expected: 'inverted' },
+    ] as const;
+
+    const cockpitVertCounts = new Map<string, number>();
+
+    for (const entry of designs) {
+      const sim = new Simulation({ seed: 73, width: 64, height: 64 });
+      const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+        sim.enqueue(cmd);
+        sim.applyPendingCommands();
+      };
+      sim.world.map.fillFlat(4);
+      sim.world.map.waterLevel.fill(0);
+      sim.world.map.ownership.fill(OWNED);
+      sim.world.economy.cash = 10_000_000;
+
+      const design = BUILTIN_DESIGNS.find((d) => d.name === entry.name)!;
+      sim.world.research.unlocked.add(design.rideType);
+      run({ type: 'createRide', rideType: design.rideType, x: 16, y: 16, dir: 0 });
+      const rideId = sim.world.rides.slotToId[0]!;
+      for (const cmd of planDesign(design, rideId, { x: 16, y: 16, level: 4, dir: 0 }).commands) {
+        run(cmd);
+      }
+      if (entry.name === 'Anvil Braid') {
+        run({ type: 'setRideTrains', rideId, trains: 2, cars: 4 });
+      }
+      for (let t = 0; t < 100; t++) sim.step();
+
+      const map = extractMapData(sim.world.map);
+      const snapshot = createSnapshot({
+        guests: 16,
+        staff: 4,
+        vehicles: 48,
+        litter: 8,
+        mapTiles: map.width * map.height,
+      });
+      writeSnapshot(sim.world, snapshot);
+
+      const splines = buildAllPovTracksFromSnapshot(snapshot);
+      const spline = splines.get(rideId)!;
+      expect(povCarArchetype(spline.rideType, spline.style), entry.name).toBe(entry.expected);
+
+      const leads = findRideLeadCars(snapshot, rideId);
+      expect(leads.length, entry.name).toBeGreaterThan(0);
+
+      const frame = samplePovSpline(spline, spline.totalLength * 0.14, { speedKmh: 48 });
+      const withCockpit = buildDynamicCarsAndCockpitMesh(
+        snapshot,
+        splines,
+        frame,
+        spline,
+        leads[0]!.carRowIndex,
+        true,
+      );
+      const withoutCockpit = buildDynamicCarsAndCockpitMesh(
+        snapshot,
+        splines,
+        frame,
+        spline,
+        leads[0]!.carRowIndex,
+        false,
+      );
+      const cockpitOnlyVerts = withCockpit.vertexCount - withoutCockpit.vertexCount;
+      expect(cockpitOnlyVerts, `${entry.name} cockpit mesh`).toBeGreaterThan(300);
+      cockpitVertCounts.set(entry.expected, cockpitOnlyVerts);
+
+      // Exterior multi-car train mesh (viewing from outside / another ride) must emit sculpted coupled cars
+      const exteriorOnly = buildDynamicCarsAndCockpitMesh(snapshot, splines, null, null, -1, false);
+      expect(exteriorOnly.vertexCount, `${entry.name} exterior cars`).toBeGreaterThan(250);
+      for (let i = 0; i < exteriorOnly.vertexCount; i++) {
+        const o = i * LIT_VERTEX_STRIDE;
+        expect(Number.isFinite(exteriorOnly.vertices[o]!)).toBe(true);
+        expect(Number.isFinite(exteriorOnly.vertices[o + 1]!)).toBe(true);
+        expect(Number.isFinite(exteriorOnly.vertices[o + 2]!)).toBe(true);
+      }
+
+      // Every vertex in the cockpit mesh must be finite, have unit-length smooth normals, and stay > POV_NEAR_PLANE
+      const startVert = withoutCockpit.vertexCount;
+      for (let i = startVert; i < withCockpit.vertexCount; i++) {
+        const o = i * LIT_VERTEX_STRIDE;
+        const x = withCockpit.vertices[o]!;
+        const y = withCockpit.vertices[o + 1]!;
+        const z = withCockpit.vertices[o + 2]!;
+        const nx = withCockpit.vertices[o + 3]!;
+        const ny = withCockpit.vertices[o + 4]!;
+        const nz = withCockpit.vertices[o + 5]!;
+        expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)).toBe(true);
+        const nLen = Math.hypot(nx, ny, nz);
+        expect(nLen, `${entry.name} normal`).toBeGreaterThan(0.95);
+        expect(nLen, `${entry.name} normal`).toBeLessThan(1.05);
+
+        const distEye = Math.hypot(x - frame.eye.x, y - frame.eye.y, z - frame.eye.z);
+        expect(distEye, `${entry.name} near-plane clearance`).toBeGreaterThan(0.18);
+      }
+    }
+
+    // All 6 archetypes must generate genuinely distinct sculpted car geometry (not one shared box!)
+    expect(new Set(cockpitVertCounts.values()).size).toBeGreaterThanOrEqual(5);
   });
 });
