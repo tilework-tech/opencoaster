@@ -31,9 +31,17 @@ describe('people sprite selection', () => {
     ]);
   });
 
-  it('shows consumables only while held, and suppresses walking overlays while seated', () => {
+  it('shows consumables and park maps while held, and suppresses walking overlays while seated', () => {
     expect(guestOverlaySprites(0, ShopItem.Burger << 16, 0, 0, [])).toEqual([
       'people/carried/food#0',
+    ]);
+    expect(guestOverlaySprites(0, ShopItem.Candyfloss << 16, 0, 0, [])).toEqual([
+      'people/carried/cotton-candy#0',
+    ]);
+    expect(guestOverlaySprites(0, CarriedItem.Map, 0, 0, [])).toEqual(['people/carried/map#0']);
+    // Active consumable takes precedence over map in hand.
+    expect(guestOverlaySprites(0, CarriedItem.Map | (ShopItem.IceCream << 16), 0, 0, [])).toEqual([
+      'people/carried/ice-cream#0',
     ]);
     expect(guestOverlaySprites(0, 0, 0, 0, ['unused'])).toEqual([]);
     expect(guestOverlaySprites((1 << 14) | (7 << 11), ShopItem.Drink << 16, 0, 0, [])).toEqual([]);

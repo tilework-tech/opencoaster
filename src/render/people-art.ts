@@ -188,25 +188,39 @@ export function releasedBalloonSprite(color: number): string {
 
 /** World-pixel vertical offset from a released balloon's anchor up to its bulb center. */
 export const BALLOON_BULB_OFFSET_Y = 18;
-export const HELD_PROP_STYLES = ['food', 'fries', 'ice-cream', 'popcorn', 'bowl', 'drink'] as const;
+export const HELD_PROP_STYLES = [
+  'food',
+  'fries',
+  'ice-cream',
+  'popcorn',
+  'bowl',
+  'drink',
+  'cotton-candy',
+  'map',
+] as const;
 export type HeldPropStyle = (typeof HELD_PROP_STYLES)[number];
 
 function heldPropStyle(inventory: number): HeldPropStyle | undefined {
   const product = SHOP_ITEMS[carriedConsumable(inventory)];
   if (product?.kind === 'drink') return 'drink';
-  if (product?.kind !== 'food') return undefined;
-  switch (product.container) {
-    case Container.FriesBox:
-      return 'fries';
-    case Container.IceCreamCone:
-      return 'ice-cream';
-    case Container.PopcornBox:
-      return 'popcorn';
-    case Container.Bowl:
-      return 'bowl';
-    default:
-      return 'food';
+  if (product?.kind === 'food') {
+    switch (product.container) {
+      case Container.FriesBox:
+        return 'fries';
+      case Container.IceCreamCone:
+        return 'ice-cream';
+      case Container.PopcornBox:
+        return 'popcorn';
+      case Container.Bowl:
+        return 'bowl';
+      case Container.Stick:
+        return 'cotton-candy';
+      default:
+        return 'food';
+    }
   }
+  if (inventory & CarriedItem.Map) return 'map';
+  return undefined;
 }
 
 /** Props share the walking anchor, facing and pose in both renderers. */

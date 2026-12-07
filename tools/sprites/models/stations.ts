@@ -2,154 +2,647 @@ import { beam, box, cylinder, material, PHYSICAL_Z, polygon, quad, rotateZ } fro
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { RIDE_CATALOG } from '../../../src/sim/rides/ride-types';
 import type { RideCategory } from '../../../src/sim/rides/ride-types';
+import type { TrackArt } from '../../../src/render/coaster-art';
 import { hash2 } from '../noise';
-import { ramp, worldRamp } from '../palette';
-import { ellipsoid, glow, paint, turn } from './scenery-themes/landmark-mesh';
+import { ramp } from '../palette';
+import { ellipsoid } from './scenery-themes/landmark-mesh';
 
-const STEEL = material(ramp('steel'), { finish: 'metal' });
-const IRON = material(ramp('steel'), { finish: 'metal', levelBias: -2 });
-const WOOD = material(ramp('wood'), { finish: 'wood' });
-const WOOD_DARK = material(ramp('wood'), { finish: 'wood', levelBias: -1 });
-const TIMBER = material(ramp('timber'), { finish: 'wood' });
-const BRICK = material(ramp('brick'), { finish: 'masonry' });
-const WHITE = material(ramp('white'));
-const CREAM = material(ramp('animal-ivory'));
-const RED = material(ramp('red'));
-const ORANGE = material(ramp('orange'));
-const COPPER = material(ramp('orange'), { finish: 'metal' });
-const VERDIGRIS = material(ramp('signal'), { finish: 'metal', levelBias: -1 });
-const YELLOW = material(ramp('yellow'));
-const BRASS = material(ramp('yellow'), { finish: 'metal' });
-const BLUE = material(ramp('blue'));
-const GREEN = material(ramp('green'));
-const PURPLE = material(ramp('purple'));
-const WATER = material(ramp('glass'), { finish: 'glass' });
-const PALE_GLASS = material(ramp('foam'), { finish: 'glass', levelBias: 1 });
-const STONE = material(ramp('stone'), { finish: 'masonry' });
-const STONE_DARK = material(ramp('stone'), { finish: 'masonry', levelBias: -1 });
-const GLOOM = material(ramp('gloom'), { fixedLevel: 1 });
-const GOLD = glow('yellow');
-const LETTER = material(ramp('white'), { fixedLevel: 4 });
-const WINDOW = material(ramp('glass'), { fixedLevel: 2 });
-const GREEN_GLOW = material(ramp('green'), { fixedLevel: 4 });
+type Rgb = readonly [number, number, number];
 
-const TILED_ROOFS = new Map<Material, Material>();
-function tiledRoof(color: Material): Material {
-  const cached = TILED_ROOFS.get(color);
-  if (cached) return cached;
-  const roof = material(color.ramp, {
-    shader: ([x, y, z], level) => {
-      const course = (z / PHYSICAL_Z - 0.54) * 16;
-      const row = Math.floor(course);
-      const tile = (x + y) * 9 + (row & 1) * 0.5;
-      const seam = tile - Math.floor(tile);
-      return masonryShade(color, level, tile, course, seam < 0.1);
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
+
+/** 24-bit weathered painted/metallic solid material with subtle micro-grain (zero flat plastic). */
+function weatheredMat(
+  rampName: string,
+  base: Rgb,
+  options: { finish?: Material['finish']; grain?: number; levelBias?: number; seed?: number } = {},
+): Material {
+  const gAmt = options.grain ?? 14;
+  const seed = options.seed ?? 37;
+  return material(ramp(rampName), {
+    ...(options.finish ? { finish: options.finish } : {}),
+    ...(options.levelBias !== undefined ? { levelBias: options.levelBias } : {}),
+    rgbShader: ([x, y, z]) => {
+      const gx = Math.floor((x + 1) * 38);
+      const gy = Math.floor((y + 1) * 38);
+      const gz = Math.floor((z / PHYSICAL_Z + 1) * 38);
+      const n = (hash2(gx * 19 + gz, gy * 23 - gz, seed) - 0.5) * gAmt;
+      return [clampByte(base[0] + n), clampByte(base[1] + n * 0.97), clampByte(base[2] + n * 0.92)];
     },
   });
-  TILED_ROOFS.set(color, roof);
-  return roof;
 }
 
-function masonryShade(color: Material, level: number, x: number, y: number, seam: boolean): number {
-  const shades = worldRamp(color.ramp);
-  const edge = y - Math.floor(y);
-  const tone = hash2(Math.floor(x), Math.floor(y), 31);
-  const relief = seam || edge < 0.14 ? -3 : edge < 0.27 ? 1 : 0;
-  const shade = level * 2 - 1 + Math.round((tone - 0.5) * 3) + relief;
-  return shades[Math.max(0, Math.min(shades.length - 1, shade))]!;
+/** Overlapping architectural roof shingles with crisp course shadow lines & per-tile weathering. */
+function shingledRoof(rampName: string, base: Rgb, seed = 79): Material {
+  return material(ramp(rampName), {
+    finish: 'masonry',
+    rgbShader: ([x, y, z]) => {
+      const course = (z / PHYSICAL_Z) * 20;
+      const row = Math.floor(course);
+      const fz = course - row;
+      const across = (x + y) * 9.5 + (row & 1) * 0.5;
+      const col = Math.floor(across);
+      const fx = across - col;
+      const seam = fz < 0.17 || fx < 0.11;
+      const tileVar = (hash2(col, row, seed) - 0.5) * 26;
+      const warmShift = (hash2(col, row, seed + 13) - 0.5) * 10;
+      const grain = (hash2(Math.floor((x + 1) * 48), Math.floor((y + 1) * 48), seed + 5) - 0.5) * 9;
+      const lip = seam ? -34 : fz > 0.8 ? 14 : fz < 0.28 ? -8 : 0;
+      return [
+        clampByte(base[0] + tileVar + warmShift + grain + lip),
+        clampByte(base[1] + tileVar * 0.96 + grain + lip * 0.96),
+        clampByte(base[2] + tileVar * 0.9 - warmShift * 0.5 + grain + lip * 0.88),
+      ];
+    },
+  });
 }
 
-const BRICK_WALL = material(BRICK.ramp, {
-  finish: 'masonry',
-  shader: ([x, y, z], level) => {
-    const course = (z / PHYSICAL_Z) * 14;
-    const brick = (x + y) * 6.5 + (Math.floor(course) & 1) * 0.5;
-    return masonryShade(BRICK, level, brick, course, brick - Math.floor(brick) < 0.1);
-  },
+/** Standing-seam ribbed architectural metal canopy roof with vertical seam grooves & brushed sheen. */
+function ribbedMetalRoof(
+  rampName: string,
+  base: Rgb,
+  ribAxis: 'x' | 'y' = 'x',
+  seed = 97,
+): Material {
+  return material(ramp(rampName), {
+    finish: 'metal',
+    rgbShader: ([x, y, z]) => {
+      const coord = ribAxis === 'x' ? x : y;
+      const rib = (coord + 2) * 6.5;
+      const col = Math.floor(rib);
+      const f = rib - col;
+      const seam = f < 0.13 ? -30 : f < 0.24 ? 18 : f > 0.88 ? -12 : 0;
+      const panelVar = (hash2(col, Math.floor((z / PHYSICAL_Z) * 3), seed) - 0.5) * 16;
+      const brush =
+        (hash2(Math.floor((x + 1) * 44), Math.floor((y + 1) * 44), seed + 11) - 0.5) * 10;
+      const d = seam + panelVar + brush;
+      return [clampByte(base[0] + d), clampByte(base[1] + d * 0.98), clampByte(base[2] + d * 0.95)];
+    },
+  });
+}
+
+// --- Harmonized 24-bit Architectural Materials (matching PR #340 earthy miniature standard) ---
+
+const WROUGHT_IRON = weatheredMat('steel', [58, 64, 76], { finish: 'metal', grain: 12, seed: 11 });
+const RIVETED_STEEL = weatheredMat('steel', [108, 118, 130], {
+  finish: 'metal',
+  grain: 16,
+  seed: 13,
 });
-
-const TIMBER_WALL = material(WOOD.ramp, {
+const ANTIQUE_BRASS = weatheredMat('animal-gold', [182, 146, 74], {
+  finish: 'metal',
+  grain: 14,
+  seed: 19,
+});
+const BURNISHED_COPPER = weatheredMat('orange', [168, 102, 66], {
+  finish: 'metal',
+  grain: 16,
+  seed: 23,
+});
+const PATINA_VERDIGRIS = weatheredMat('signal', [74, 120, 110], {
+  finish: 'metal',
+  grain: 18,
+  seed: 29,
+});
+const CREAM_TRIM = weatheredMat('animal-ivory', [192, 182, 160], {
   finish: 'wood',
-  shader: ([x, y, z], level) => {
-    const shades = worldRamp(WOOD.ramp);
-    const board = (x + y) * 10;
-    const seam = board - Math.floor(board);
-    const grain = hash2(Math.floor(board), Math.floor((z / PHYSICAL_Z) * 18), 47);
-    const relief = seam < 0.12 ? -2.6 : seam < 0.22 ? 1.0 : 0;
-    const idx = Math.round(level * 2 - 1 + relief + (grain - 0.5) * 2);
-    return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
-  },
+  grain: 12,
+  seed: 31,
 });
-
-const CLAPBOARD_WALL = material(WHITE.ramp, {
-  shader: ([x, y, z], level) => {
-    const shades = worldRamp(WHITE.ramp);
-    const course = (z / PHYSICAL_Z) * 16;
-    const frac = course - Math.floor(course);
-    const grain = hash2(Math.floor((x + y) * 14), Math.floor(course), 17);
-    const lap = frac < 0.16 ? -2.2 : frac > 0.8 ? 0.8 : 0;
-    const idx = Math.round(level * 2 - 1 + lap + (grain - 0.5) * 1.4);
-    return shades[Math.max(0, Math.min(shades.length - 1, idx))]!;
-  },
+const WOOD_TIMBER = weatheredMat('timber', [152, 112, 72], {
+  finish: 'wood',
+  grain: 18,
+  seed: 41,
 });
-
-const STONE_WALL = material(STONE.ramp, {
+const WALNUT_DARK = weatheredMat('wood', [96, 62, 42], { finish: 'wood', grain: 16, seed: 43 });
+const STONE_DRESSED = weatheredMat('stone', [158, 152, 138], {
   finish: 'masonry',
-  shader: ([x, y, z], level) => {
-    const course = (z / PHYSICAL_Z) * 11;
-    const block = (x + y) * 5 + (Math.floor(course) & 1) * 0.5;
-    return masonryShade(STONE, level, block, course, block - Math.floor(block) < 0.09);
+  grain: 18,
+  seed: 47,
+});
+const STONE_DARK = weatheredMat('stone', [114, 112, 106], {
+  finish: 'masonry',
+  grain: 16,
+  seed: 53,
+});
+const HERITAGE_CRIMSON = weatheredMat('red', [148, 56, 50], {
+  finish: 'paint',
+  grain: 14,
+  seed: 59,
+});
+const HERITAGE_GREEN = weatheredMat('green', [58, 96, 62], {
+  finish: 'paint',
+  grain: 14,
+  seed: 61,
+});
+const HERITAGE_NAVY = weatheredMat('blue', [58, 80, 112], {
+  finish: 'paint',
+  grain: 14,
+  seed: 67,
+});
+const HERITAGE_RUST = weatheredMat('orange', [158, 86, 52], {
+  finish: 'paint',
+  grain: 14,
+  seed: 71,
+});
+const SAFETY_OCHRE = weatheredMat('animal-gold', [194, 156, 72], {
+  finish: 'masonry',
+  grain: 14,
+  seed: 73,
+});
+const GLOOM = material(ramp('gloom'), { fixedLevel: 1 });
+const WARM_BULB = material(ramp('yellow'), { fixedLevel: 4 });
+const EMERALD_BULB = material(ramp('green'), { fixedLevel: 4 });
+const SIGN_LETTER = material(ramp('animal-ivory'), { fixedLevel: 4 });
+const FLOWER_RED = weatheredMat('red', [176, 68, 58], { grain: 12, seed: 83 });
+const FLOWER_GOLD = weatheredMat('yellow', [204, 166, 66], { grain: 12, seed: 89 });
+
+/** Coursed heritage brick wall with recessed cool mortar & warm brick variation. */
+const BRICK_WALL = material(ramp('brick'), {
+  finish: 'masonry',
+  rgbShader: ([x, y, z]) => {
+    const course = (z / PHYSICAL_Z) * 18;
+    const row = Math.floor(course);
+    const fz = course - row;
+    const along = (x + y) * 7.5 + (row & 1) * 0.5;
+    const col = Math.floor(along);
+    const fx = along - col;
+    if (fz < 0.16 || fx < 0.1) return [88, 76, 74];
+    const tone = (hash2(col, row, 23) - 0.5) * 28;
+    const warm = (hash2(col, row, 67) - 0.5) * 14;
+    const lip = fz > 0.84 ? 12 : fz < 0.25 ? -9 : 0;
+    return [
+      clampByte(148 + tone + warm + lip),
+      clampByte(78 + tone * 0.85 + lip * 0.9),
+      clampByte(60 + tone * 0.7 - warm * 0.4 + lip * 0.8),
+    ];
   },
 });
+
+/** Dressed ashlar limestone wall with staggered joints & subtle block relief. */
+const STONE_WALL = material(ramp('stone'), {
+  finish: 'masonry',
+  rgbShader: ([x, y, z]) => {
+    const course = (z / PHYSICAL_Z) * 13;
+    const row = Math.floor(course);
+    const fz = course - row;
+    const along = (x + y) * 5.2 + (row & 1) * 0.5;
+    const col = Math.floor(along);
+    const fx = along - col;
+    if (fz < 0.14 || fx < 0.09) return [96, 96, 98];
+    const blockVar = (hash2(col, row, 31) - 0.5) * 24;
+    const lip = fz > 0.85 ? 12 : fz < 0.24 ? -8 : 0;
+    return [
+      clampByte(154 + blockVar + lip),
+      clampByte(148 + blockVar * 0.96 + lip),
+      clampByte(136 + blockVar * 0.9 + lip * 0.9),
+    ];
+  },
+});
+
+/** Weathered vertical cedar lodge timber wall with crisp board grooves & grain. */
+const TIMBER_WALL = material(ramp('wood'), {
+  finish: 'wood',
+  rgbShader: ([x, y, z]) => {
+    const board = (x + y + 2) * 10;
+    const col = Math.floor(board);
+    const frac = board - col;
+    const grain = (hash2(Math.floor(board * 3), Math.floor((z / PHYSICAL_Z) * 24), 47) - 0.5) * 16;
+    const plankVar = (hash2(col, 3, 53) - 0.5) * 18;
+    const seam = frac < 0.13 ? -34 : frac < 0.23 ? 10 : 0;
+    const d = grain + plankVar + seam;
+    return [clampByte(132 + d), clampByte(90 + d * 0.85), clampByte(56 + d * 0.7)];
+  },
+});
+
+/** Overlapping warm painted cream clapboard siding with crisp lap shadows. */
+const CLAPBOARD_WALL = material(ramp('animal-ivory'), {
+  finish: 'wood',
+  rgbShader: ([x, y, z]) => {
+    const course = (z / PHYSICAL_Z) * 18;
+    const row = Math.floor(course);
+    const frac = course - row;
+    const grain = (hash2(Math.floor((x + y + 2) * 26), row * 3, 17) - 0.5) * 12;
+    const plankVar = (hash2(row, 7, 19) - 0.5) * 12;
+    const lap = frac < 0.17 ? -30 : frac < 0.28 ? -8 : frac > 0.82 ? 12 : 0;
+    const d = grain + plankVar + lap;
+    return [clampByte(188 + d), clampByte(178 + d * 0.96), clampByte(156 + d * 0.9)];
+  },
+});
+
+/** Weathered timber plank boarding deck (running lengthwise along X with cross plank seams). */
+const TIMBER_DECK = material(ramp('timber'), {
+  finish: 'wood',
+  rgbShader: ([x, y]) => {
+    const plank = (y + 2) * 16;
+    const row = Math.floor(plank);
+    const fy = plank - row;
+    const joint = ((x + 2) * 2.2 + (row & 1) * 0.5) % 1;
+    const grain = (hash2(Math.floor((x + 2) * 32), Math.floor(plank * 2), 61) - 0.5) * 16;
+    const boardVar = (hash2(row, Math.floor((x + 2) * 2.2), 67) - 0.5) * 18;
+    const gap = fy < 0.15 || joint < 0.04 ? -32 : fy > 0.84 ? 10 : 0;
+    const d = grain + boardVar + gap;
+    return [clampByte(152 + d), clampByte(116 + d * 0.88), clampByte(78 + d * 0.72)];
+  },
+});
+
+/** Coursed warm flagstone / slate station platform deck. */
+const SLATE_DECK = material(ramp('stone'), {
+  finish: 'masonry',
+  rgbShader: ([x, y]) => {
+    const row = Math.floor((y + 2) * 9);
+    const fy = (y + 2) * 9 - row;
+    const col = Math.floor((x + 2) * 6 + (row & 1) * 0.5);
+    const fx = (x + 2) * 6 + (row & 1) * 0.5 - col;
+    const mortar = fy < 0.12 || fx < 0.1;
+    const tileVar = (hash2(col, row, 71) - 0.5) * 22;
+    const grit = (hash2(Math.floor((x + 2) * 44), Math.floor((y + 2) * 44), 73) - 0.5) * 12;
+    const d = mortar ? -28 : tileVar + grit + (fy > 0.86 ? 8 : 0);
+    return [clampByte(144 + d), clampByte(139 + d * 0.98), clampByte(128 + d * 0.94)];
+  },
+});
+
+/** Deep recessed ticket/attendant booth window with warm amber interior glow & subtle sky reflection. */
+const WARM_BOOTH_GLASS = material(ramp('glass'), {
+  finish: 'glass',
+  rgbShader: ([x, y, z]) => {
+    const lz = z / PHYSICAL_Z;
+    const diag = ((x + y + 2) * 5.2 + lz * 4.2) % 1;
+    const glint = diag > 0.22 && diag < 0.35 ? 1 : diag > 0.39 && diag < 0.44 ? 0.45 : 0;
+    // Warm cozy lantern light visible inside the lower half of the recessed ticket booth
+    const warmInterior = Math.max(0, Math.min(1, (0.37 - lz) * 7.5));
+    const r = 34 + warmInterior * 88 + glint * 56;
+    const g = 46 + warmInterior * 62 + glint * 66;
+    const b = 64 + warmInterior * 18 + glint * 78;
+    return [clampByte(r), clampByte(g), clampByte(b)];
+  },
+});
+
+/** Sunlit Victorian conservatory ribbed glass for the Glass Pavilion station. */
+const CONSERVATORY_GLASS = material(ramp('glass'), {
+  finish: 'glass',
+  rgbShader: ([x, y, z]) => {
+    const diag = ((x + y + 2) * 4.5 + (z / PHYSICAL_Z) * 4.0) % 1;
+    const glint = diag > 0.18 && diag < 0.32 ? 28 : diag > 0.38 && diag < 0.46 ? 12 : 0;
+    const grit = (hash2(Math.floor((x + 1) * 32), Math.floor((y + 1) * 32), 83) - 0.5) * 10;
+    return [
+      clampByte(108 + glint + grit),
+      clampByte(142 + glint * 1.1 + grit),
+      clampByte(164 + glint * 1.15 + grit),
+    ];
+  },
+});
+
+// Pre-built harmonized roofs
+const ROOF_CRIMSON = shingledRoof('red', [152, 62, 54], 79);
+const ROOF_EVERGREEN = shingledRoof('green', [62, 102, 66], 83);
+const ROOF_CEDAR = shingledRoof('wood', [152, 98, 60], 89);
+const ROOF_NAVY_SHINGLE = shingledRoof('blue', [64, 88, 118], 97);
+const ROOF_RUST_METAL = ribbedMetalRoof('orange', [154, 88, 56], 'y', 101);
+const ROOF_COPPER_METAL = ribbedMetalRoof('orange', [164, 100, 62], 'x', 103);
+const ROOF_VERDIGRIS_METAL = ribbedMetalRoof('signal', [76, 120, 110], 'x', 107);
+
+// Coaster station canopy roofs (along X track axis)
+const STATION_ROOF_WOOD = shingledRoof('brick', [152, 82, 56], 109);
+const STATION_ROOF_STEEL = ribbedMetalRoof('blue', [68, 94, 126], 'x', 113);
+const STATION_ROOF_SUSPENDED = ribbedMetalRoof('purple', [92, 78, 108], 'x', 127);
+const STATION_ROOF_JUNIOR = shingledRoof('green', [68, 106, 70], 131);
+const STATION_ROOF_SINGLE = ribbedMetalRoof('signal', [74, 116, 106], 'x', 137);
+const STATION_ROOF_TROUGH = shingledRoof('blue', [70, 98, 122], 139);
+
+interface StationCanopyTheme {
+  deck: Material;
+  roof: Material;
+  column: Material;
+  truss: Material;
+  valanceA: Material;
+  valanceB: Material;
+  rail: Material;
+  ridge: Material;
+  eaveZ: number;
+  ridgeZ: number;
+}
+
+const COASTER_STATION_THEMES: Record<TrackArt, StationCanopyTheme> = {
+  wood: {
+    deck: TIMBER_DECK,
+    roof: STATION_ROOF_WOOD,
+    column: WALNUT_DARK,
+    truss: WOOD_TIMBER,
+    valanceA: WALNUT_DARK,
+    valanceB: CREAM_TRIM,
+    rail: WOOD_TIMBER,
+    ridge: ANTIQUE_BRASS,
+    eaveZ: 0.355,
+    ridgeZ: 0.49,
+  },
+  steel: {
+    deck: SLATE_DECK,
+    roof: STATION_ROOF_STEEL,
+    column: CREAM_TRIM,
+    truss: WROUGHT_IRON,
+    valanceA: HERITAGE_CRIMSON,
+    valanceB: CREAM_TRIM,
+    rail: WROUGHT_IRON,
+    ridge: ANTIQUE_BRASS,
+    eaveZ: 0.355,
+    ridgeZ: 0.49,
+  },
+  suspended: {
+    deck: SLATE_DECK,
+    roof: STATION_ROOF_SUSPENDED,
+    column: WROUGHT_IRON,
+    truss: RIVETED_STEEL,
+    valanceA: HERITAGE_NAVY,
+    valanceB: ANTIQUE_BRASS,
+    rail: WROUGHT_IRON,
+    ridge: ANTIQUE_BRASS,
+    eaveZ: 0.375,
+    ridgeZ: 0.505,
+  },
+  junior: {
+    deck: TIMBER_DECK,
+    roof: STATION_ROOF_JUNIOR,
+    column: CREAM_TRIM,
+    truss: WOOD_TIMBER,
+    valanceA: HERITAGE_CRIMSON,
+    valanceB: CREAM_TRIM,
+    rail: WOOD_TIMBER,
+    ridge: ANTIQUE_BRASS,
+    eaveZ: 0.355,
+    ridgeZ: 0.49,
+  },
+  'single-rail': {
+    deck: SLATE_DECK,
+    roof: STATION_ROOF_SINGLE,
+    column: RIVETED_STEEL,
+    truss: WROUGHT_IRON,
+    valanceA: PATINA_VERDIGRIS,
+    valanceB: CREAM_TRIM,
+    rail: WROUGHT_IRON,
+    ridge: ANTIQUE_BRASS,
+    eaveZ: 0.355,
+    ridgeZ: 0.49,
+  },
+  trough: {
+    deck: TIMBER_DECK,
+    roof: STATION_ROOF_TROUGH,
+    column: WOOD_TIMBER,
+    truss: WALNUT_DARK,
+    valanceA: HERITAGE_NAVY,
+    valanceB: CREAM_TRIM,
+    rail: WOOD_TIMBER,
+    ridge: BURNISHED_COPPER,
+    eaveZ: 0.355,
+    ridgeZ: 0.49,
+  },
+};
+
+/**
+ * Architectural coaster & tracked-ride station platform and canopy for one tile (x in [-0.5, 0.5]).
+ * Tiles seamlessly end-to-end into a continuous theme-park station house with weathered timber/slate
+ * boarding decks, subtle safety edge, trackside air-gate dividers, perimeter railings, braced columns,
+ * ribbed/shingled pitched roof, scalloped fascia valances, and warm hanging eaves lanterns.
+ */
+export function coasterStationPlatformMesh(art: TrackArt): Mesh {
+  const theme = COASTER_STATION_THEMES[art] ?? COASTER_STATION_THEMES.steel;
+  const out: Mesh = [];
+  const eave = theme.eaveZ;
+  const ridge = theme.ridgeZ;
+  const roofW = 0.445;
+
+  for (const side of [-1, 1]) {
+    const inner = side * 0.135;
+    const outer = side * 0.375;
+    const minY = Math.min(inner, outer);
+    const maxY = Math.max(inner, outer);
+    const safeA = side * 0.135;
+    const safeB = side * 0.165;
+
+    // 1. Stepped dressed-stone platform foundation + weathered plank/flagstone boarding deck
+    out.push(
+      ...box([-0.5, minY, -0.02], [0.5, maxY, 0.032], STONE_DARK),
+      ...box([-0.5, minY, 0.032], [0.5, maxY, 0.062], theme.deck),
+      // Outer coping lip molding along the platform edge
+      ...box(
+        [-0.5, side > 0 ? outer - 0.028 : outer, 0.032],
+        [0.5, side > 0 ? outer + 0.008 : outer + 0.028, 0.066],
+        STONE_DRESSED,
+      ),
+      // Subtle weathered ochre safety edge strip along trackside boarding lip
+      ...box(
+        [-0.5, Math.min(safeA, safeB), 0.06],
+        [0.5, Math.max(safeA, safeB), 0.068],
+        SAFETY_OCHRE,
+      ),
+    );
+
+    // 2. Trackside boarding air-gate dividers (miniature stanchions + swinging gate bars)
+    const gateY = side * 0.18;
+    for (const gx of [-0.46, -0.02, 0.46]) {
+      out.push(
+        ...box([gx - 0.015, gateY - 0.015, 0.062], [gx + 0.015, gateY + 0.015, 0.16], WROUGHT_IRON),
+        ...box(
+          [gx - 0.018, gateY - 0.018, 0.156],
+          [gx + 0.018, gateY + 0.018, 0.17],
+          ANTIQUE_BRASS,
+        ),
+      );
+    }
+    for (const [x0, x1] of [
+      [-0.43, -0.05],
+      [0.01, 0.43],
+    ] as const) {
+      out.push(
+        ...beam([x0, gateY, 0.142], [x1, gateY, 0.142], 0.014, ANTIQUE_BRASS),
+        ...beam([x0, gateY, 0.098], [x1, gateY, 0.098], 0.012, WROUGHT_IRON),
+      );
+    }
+
+    // 3. Outer station perimeter railing (handrail, mid-rail & vertical balusters between columns)
+    const railY = side * 0.355;
+    out.push(
+      ...beam([-0.42, railY, 0.165], [0.42, railY, 0.165], 0.018, theme.rail),
+      ...beam([-0.42, railY, 0.105], [0.42, railY, 0.105], 0.012, theme.rail),
+    );
+    for (const bx of [-0.26, -0.09, 0.09, 0.26]) {
+      out.push(
+        ...box([bx - 0.01, railY - 0.01, 0.062], [bx + 0.01, railY + 0.01, 0.165], theme.rail),
+      );
+    }
+
+    // 4. Sculpted structural columns with stone plinths, capitals & 45-degree knee braces
+    const colY = side * 0.34;
+    for (const cx of [-0.43, 0.43]) {
+      out.push(
+        ...box([cx - 0.036, colY - 0.036, 0.062], [cx + 0.036, colY + 0.036, 0.105], STONE_DRESSED),
+        ...box(
+          [cx - 0.025, colY - 0.025, 0.105],
+          [cx + 0.025, colY + 0.025, eave + 0.005],
+          theme.column,
+        ),
+        ...box(
+          [cx - 0.034, colY - 0.034, eave - 0.035],
+          [cx + 0.034, colY + 0.034, eave + 0.005],
+          theme.truss,
+        ),
+        // Longitudinal diagonal knee brace under the eaves beam
+        ...beam(
+          [cx, colY, eave - 0.1],
+          [cx - Math.sign(cx) * 0.12, colY, eave - 0.015],
+          0.018,
+          theme.truss,
+        ),
+        // Transverse diagonal knee brace supporting the canopy roof rafter
+        ...beam([cx, colY, eave - 0.085], [cx, side * 0.2, eave + 0.04], 0.018, theme.truss),
+      );
+    }
+
+    // Longitudinal eaves girder beam & warm hanging station lantern under center bay
+    out.push(
+      ...beam([-0.5, colY, eave - 0.015], [0.5, colY, eave - 0.015], 0.03, theme.truss),
+      ...box(
+        [-0.016, side * 0.275 - 0.016, eave - 0.045],
+        [0.016, side * 0.275 + 0.016, eave - 0.005],
+        WARM_BULB,
+      ),
+      ...box(
+        [-0.022, side * 0.275 - 0.022, eave - 0.008],
+        [0.022, side * 0.275 + 0.022, eave + 0.008],
+        WROUGHT_IRON,
+      ),
+    );
+
+    // 5. Pitched 24-bit textured canopy roof slope + raised rafters + eaves fascia + scalloped valance
+    const yEave = side * roofW;
+    out.push(
+      ...quad(
+        side < 0
+          ? [
+              [-0.5, yEave, eave],
+              [0.5, yEave, eave],
+              [0.5, 0, ridge],
+              [-0.5, 0, ridge],
+            ]
+          : [
+              [-0.5, yEave, eave],
+              [-0.5, 0, ridge],
+              [0.5, 0, ridge],
+              [0.5, yEave, eave],
+            ],
+        theme.roof,
+      ),
+      // Molded eaves gutter / fascia trim beam
+      ...beam([-0.5, yEave, eave - 0.012], [0.5, yEave, eave - 0.012], 0.028, theme.valanceA),
+      ...beam([-0.5, yEave, eave + 0.004], [0.5, yEave, eave + 0.004], 0.014, theme.ridge),
+    );
+    // Raised structural roof rafters along the slope
+    for (const rx of [-0.46, 0, 0.46]) {
+      out.push(...beam([rx, yEave, eave + 0.005], [rx, 0, ridge + 0.004], 0.018, theme.truss));
+    }
+    // Decorative scalloped valance pendants hanging cleanly under the eaves
+    for (let i = 0; i < 6; i++) {
+      const x0 = -0.5 + i / 6;
+      const x1 = -0.5 + (i + 1) / 6;
+      const xm = (x0 + x1) * 0.5;
+      out.push(
+        ...polygon(
+          [
+            [x0, yEave, eave - 0.018],
+            [x0 + 0.02, yEave, eave - 0.048],
+            [xm, yEave, eave - 0.056],
+            [x1 - 0.02, yEave, eave - 0.048],
+            [x1, yEave, eave - 0.018],
+          ],
+          i % 2 === 0 ? theme.valanceA : theme.valanceB,
+        ),
+      );
+    }
+  }
+
+  // Sculpted ridge cap beam & subtle ridge cresting finials along X
+  out.push(...beam([-0.5, 0, ridge + 0.006], [0.5, 0, ridge + 0.006], 0.032, theme.ridge));
+  for (const fx of [-0.33, 0, 0.33]) {
+    out.push(
+      ...box([fx - 0.014, -0.014, ridge + 0.016], [fx + 0.014, 0.014, ridge + 0.036], theme.ridge),
+    );
+  }
+
+  return out;
+}
 
 interface CategorySpec {
   wall: Material;
   post: Material;
   trim: Material;
   roof: Material;
+  shutter?: Material;
+  valanceA: Material;
+  valanceB: Material;
   sign: Material;
+  deck: Material;
   styleKind: 'victorian' | 'industrial' | 'timber' | 'railway' | 'nautical';
 }
 
 const CATEGORY_STYLE: Record<string, CategorySpec> = {
   gentle: {
     wall: BRICK_WALL,
-    post: CREAM,
-    trim: STONE,
-    roof: RED,
-    sign: YELLOW,
+    post: CREAM_TRIM,
+    trim: STONE_DRESSED,
+    roof: ROOF_CRIMSON,
+    shutter: HERITAGE_CRIMSON,
+    valanceA: HERITAGE_CRIMSON,
+    valanceB: CREAM_TRIM,
+    sign: HERITAGE_CRIMSON,
+    deck: TIMBER_DECK,
     styleKind: 'victorian',
   },
   thrill: {
     wall: STONE_WALL,
-    post: IRON,
-    trim: STEEL,
-    roof: ORANGE,
-    sign: PURPLE,
+    post: WROUGHT_IRON,
+    trim: RIVETED_STEEL,
+    roof: ROOF_RUST_METAL,
+    valanceA: WROUGHT_IRON,
+    valanceB: HERITAGE_RUST,
+    sign: HERITAGE_NAVY,
+    deck: SLATE_DECK,
     styleKind: 'industrial',
   },
   coaster: {
     wall: TIMBER_WALL,
-    post: TIMBER,
-    trim: WOOD_DARK,
-    roof: WOOD,
-    sign: YELLOW,
+    post: WALNUT_DARK,
+    trim: WOOD_TIMBER,
+    roof: ROOF_CEDAR,
+    shutter: WALNUT_DARK,
+    valanceA: WALNUT_DARK,
+    valanceB: CREAM_TRIM,
+    sign: WALNUT_DARK,
+    deck: TIMBER_DECK,
     styleKind: 'timber',
   },
   transport: {
     wall: BRICK_WALL,
-    post: CREAM,
-    trim: STONE,
-    roof: BLUE,
-    sign: WHITE,
+    post: CREAM_TRIM,
+    trim: STONE_DRESSED,
+    roof: ROOF_NAVY_SHINGLE,
+    shutter: HERITAGE_NAVY,
+    valanceA: HERITAGE_NAVY,
+    valanceB: CREAM_TRIM,
+    sign: HERITAGE_NAVY,
+    deck: SLATE_DECK,
     styleKind: 'railway',
   },
   water: {
     wall: CLAPBOARD_WALL,
-    post: WHITE,
-    trim: TIMBER,
-    roof: BLUE,
-    sign: WATER,
+    post: CREAM_TRIM,
+    trim: WOOD_TIMBER,
+    roof: ROOF_NAVY_SHINGLE,
+    valanceA: HERITAGE_NAVY,
+    valanceB: CREAM_TRIM,
+    sign: HERITAGE_NAVY,
+    deck: TIMBER_DECK,
     styleKind: 'nautical',
   },
 };
@@ -169,37 +662,36 @@ function arch(x: number, y: number, spring: number, radius: number): Vec3[] {
   });
 }
 
+/** Recessed ticket/attendant booth arched window with warm interior depth, muntins & flower box. */
 function archedWindow(y: number, frameMat: Material, shutterMat?: Material): Mesh {
-  const spring = 0.36;
-  const rim = arch(0, y, spring, 0.115);
-  const pane = arch(0, y + 0.005, spring, 0.085);
+  const spring = 0.355;
+  const rim = arch(0, y, spring, 0.12);
+  const pane = arch(0, y + 0.006, spring, 0.09);
   const out: Mesh = [
-    ...polygon([[0.115, y, 0.24], ...rim, [-0.115, y, 0.24]], frameMat),
-    ...polygon([[0.085, y + 0.005, 0.262], ...pane, [-0.085, y + 0.005, 0.262]], WINDOW),
-    // Projecting stone window sill
-    ...box([-0.132, y - 0.016, 0.232], [0.132, y + 0.026, 0.262], frameMat),
-    // Crisp muntin crossbars & glass specular reflection
-    ...box([-0.008, y + 0.002, 0.26], [0.008, y + 0.014, 0.442], WHITE),
-    ...box([-0.084, y + 0.002, 0.335], [0.084, y + 0.014, 0.35], WHITE),
-    ...box([-0.062, y + 0.005, 0.368], [-0.024, y + 0.013, 0.408], PALE_GLASS),
+    ...polygon([[0.12, y, 0.235], ...rim, [-0.12, y, 0.235]], frameMat),
+    ...polygon([[0.09, y + 0.006, 0.258], ...pane, [-0.09, y + 0.006, 0.258]], WARM_BOOTH_GLASS),
+    // Projecting carved stone sill & ticket counter ledge
+    ...box([-0.14, y - 0.014, 0.228], [0.14, y + 0.032, 0.26], frameMat),
+    // Fine cream window muntin crossbars
+    ...box([-0.007, y + 0.004, 0.258], [0.007, y + 0.014, 0.442], CREAM_TRIM),
+    ...box([-0.088, y + 0.004, 0.338], [0.088, y + 0.014, 0.352], CREAM_TRIM),
   ];
   if (shutterMat) {
-    // Decorative side shutters & tiny window flower box
     out.push(
-      ...box([-0.165, y - 0.005, 0.26], [-0.116, y + 0.015, 0.425], shutterMat),
-      ...box([0.116, y - 0.005, 0.26], [0.165, y + 0.015, 0.425], shutterMat),
-      ...box([-0.11, y + 0.012, 0.195], [0.11, y + 0.042, 0.235], WOOD_DARK),
-      ...box([-0.095, y + 0.016, 0.235], [0.095, y + 0.04, 0.258], GREEN),
-      ...box([-0.075, y + 0.02, 0.255], [-0.045, y + 0.038, 0.275], RED),
-      ...box([0.045, y + 0.02, 0.255], [0.075, y + 0.038, 0.275], YELLOW),
+      ...box([-0.168, y - 0.004, 0.258], [-0.12, y + 0.016, 0.425], shutterMat),
+      ...box([0.12, y - 0.004, 0.258], [0.168, y + 0.016, 0.425], shutterMat),
+      // Miniature timber flower box with lush foliage & warm blossoms
+      ...box([-0.112, y + 0.012, 0.192], [0.112, y + 0.044, 0.232], WALNUT_DARK),
+      ...box([-0.098, y + 0.016, 0.232], [0.098, y + 0.042, 0.256], HERITAGE_GREEN),
+      ...box([-0.075, y + 0.02, 0.252], [-0.045, y + 0.038, 0.272], FLOWER_RED),
+      ...box([0.045, y + 0.02, 0.252], [0.075, y + 0.038, 0.272], FLOWER_GOLD),
     );
   }
   return out;
 }
 
-/** Circular brass-rimmed nautical porthole window for water ride stations. */
+/** Circular antique-brass nautical porthole window for water ride stations. */
 function portholeWindow(y: number): Mesh {
-  const out: Mesh = [];
   const cx = 0;
   const cz = 0.34;
   const outer = Array.from({ length: 10 }, (_, i) => {
@@ -210,134 +702,155 @@ function portholeWindow(y: number): Mesh {
     const a = (i / 10) * Math.PI * 2;
     return [cx + Math.cos(a) * 0.078, y + 0.01, cz + Math.sin(a) * 0.078] as Vec3;
   });
-  out.push(
-    ...polygon(outer, BRASS),
-    ...polygon(inner, WINDOW),
-    ...box([-0.075, y + 0.008, cz - 0.008], [0.075, y + 0.016, cz + 0.008], BRASS),
-    ...box([-0.008, y + 0.008, cz - 0.075], [0.008, y + 0.016, cz + 0.075], BRASS),
-    ...box([-0.045, y + 0.011, cz + 0.02], [-0.015, y + 0.016, cz + 0.052], PALE_GLASS),
-  );
-  return out;
-}
-
-/** Compact wall-mounted Victorian station lantern sconce. */
-function wallLantern(x: number, y: number, z: number, glowMat: Material): Mesh {
   return [
-    ...box([x - 0.012, y - 0.014, z - 0.02], [x + 0.012, y + 0.024, z], IRON),
-    ...cylinder(x, y + 0.024, z - 0.01, z + 0.042, 0.018, 0.022, 6, glowMat),
-    ...cylinder(x, y + 0.024, z + 0.042, z + 0.062, 0.028, 0.006, 6, IRON),
+    ...polygon(outer, ANTIQUE_BRASS),
+    ...polygon(inner, WARM_BOOTH_GLASS),
+    ...box([-0.075, y + 0.008, cz - 0.008], [0.075, y + 0.016, cz + 0.008], ANTIQUE_BRASS),
+    ...box([-0.008, y + 0.008, cz - 0.075], [0.008, y + 0.016, cz + 0.075], ANTIQUE_BRASS),
   ];
 }
 
-/** Air-gate / turnstile entry bars inside the station archway threshold. */
+/** Compact wall-mounted antique-iron station carriage lantern sconce. */
+function wallLantern(x: number, y: number, z: number, glowMat: Material): Mesh {
+  return [
+    ...box([x - 0.012, y - 0.014, z - 0.018], [x + 0.012, y + 0.024, z], WROUGHT_IRON),
+    ...cylinder(x, y + 0.024, z - 0.012, z + 0.038, 0.018, 0.022, 6, glowMat),
+    ...cylinder(x, y + 0.024, z + 0.038, z + 0.058, 0.028, 0.006, 6, WROUGHT_IRON),
+  ];
+}
+
+/** Visible antique-brass turnstile (entrance) or twin swinging half-gates (exit) near the front threshold. */
 function stationAirGate(part: 'entrance' | 'exit', railMat: Material): Mesh {
   const out: Mesh = [];
-  // Two brass/iron turnstile stanchions framing the walk-through deck
+  // Position turnstile forward toward the +y/+x camera-facing threshold so it reads crisply at 2.5x!
+  const ty = 0.14;
   for (const sx of [-1, 1]) {
     const px = sx * 0.145;
     out.push(
-      ...box([px - 0.016, -0.04, 0.06], [px + 0.016, 0.04, 0.25], IRON),
-      ...box([px - 0.02, -0.02, 0.25], [px + 0.02, 0.02, 0.27], BRASS),
+      ...box([px - 0.018, ty - 0.032, 0.062], [px + 0.018, ty + 0.032, 0.255], WROUGHT_IRON),
+      ...box([px - 0.024, ty - 0.024, 0.252], [px + 0.024, ty + 0.024, 0.278], ANTIQUE_BRASS),
     );
   }
   if (part === 'entrance') {
-    // Classic rotary turnstile arms welcoming boarding guests
+    // Classic three-arm brass rotary turnstile hub & gleaming barrier bars
     out.push(
-      ...beam([-0.135, 0, 0.19], [0.06, 0.05, 0.19], 0.014, railMat),
-      ...beam([-0.135, 0, 0.19], [0.05, -0.06, 0.19], 0.014, railMat),
-      ...beam([0.135, 0, 0.2], [0.04, 0.02, 0.2], 0.014, railMat),
+      ...cylinder(-0.12, ty, 0.17, 0.235, 0.032, 0.032, 6, ANTIQUE_BRASS),
+      ...beam([-0.12, ty, 0.21], [0.095, ty + 0.055, 0.21], 0.018, railMat),
+      ...beam([-0.12, ty, 0.21], [0.065, ty - 0.075, 0.21], 0.018, railMat),
+      ...beam([0.135, ty, 0.21], [0.05, ty + 0.01, 0.21], 0.016, railMat),
     );
   } else {
-    // Twin one-way swinging exit half-gates
+    // Twin one-way paneled iron & brass swinging exit half-gates
     out.push(
-      ...box([-0.13, -0.012, 0.11], [-0.025, 0.012, 0.22], railMat),
-      ...box([0.025, -0.012, 0.11], [0.13, 0.012, 0.22], railMat),
+      ...box([-0.132, ty - 0.012, 0.11], [-0.022, ty + 0.012, 0.225], WROUGHT_IRON),
+      ...box([0.022, ty - 0.012, 0.11], [0.132, ty + 0.012, 0.225], WROUGHT_IRON),
+      ...beam([-0.132, ty, 0.225], [-0.022, ty, 0.225], 0.016, railMat),
+      ...beam([0.022, ty, 0.225], [0.132, ty, 0.225], 0.016, railMat),
     );
   }
   return out;
 }
 
-const GLYPHS = {
-  I: [7, 2, 2, 2, 7],
-  N: [5, 7, 7, 7, 5],
-  O: [7, 5, 5, 5, 7],
-  U: [5, 5, 5, 5, 7],
-  T: [7, 2, 2, 2, 2],
+/** Crisp 4x5 pixel glyphs with clean open counters so IN and OUT read clearly at both 1x and 2.5x. */
+const GLYPHS: Record<'I' | 'N' | 'O' | 'U' | 'T', readonly number[]> = {
+  I: [0b111, 0b010, 0b010, 0b010, 0b111],
+  N: [0b1001, 0b1101, 0b1011, 0b1001, 0b1001],
+  O: [0b111, 0b101, 0b101, 0b101, 0b111],
+  U: [0b101, 0b101, 0b101, 0b101, 0b111],
+  T: [0b111, 0b010, 0b010, 0b010, 0b010],
 };
 
-function marquee(part: 'entrance' | 'exit', color: Material, y = 0.362, zBottom = 0.51): Mesh {
-  const spacing = 0.024;
+const GLYPH_WIDTH: Record<'I' | 'N' | 'O' | 'U' | 'T', number> = {
+  I: 3,
+  N: 4,
+  O: 3,
+  U: 3,
+  T: 3,
+};
+
+/** Refined miniature antique-bronze & charcoal entrance/exit arch signboard. */
+function marquee(part: 'entrance' | 'exit', color: Material, y = 0.358, zBottom = 0.52): Mesh {
+  const spacing = 0.022;
   const text = part === 'entrance' ? (['I', 'N'] as const) : (['O', 'U', 'T'] as const);
-  const width = text.length * 4 - 1;
-  const zTop = zBottom + 0.156;
-  const bulbMat = part === 'entrance' ? GOLD : GREEN_GLOW;
+  const totalCols = text.reduce((sum, ch) => sum + GLYPH_WIDTH[ch], 0) + (text.length - 1) * 1.5;
+  const zTop = zBottom + 0.135;
+  const bulbMat = part === 'entrance' ? WARM_BULB : EMERALD_BULB;
   const mesh: Mesh = [
-    // Moulded outer signboard frame with upper & lower cornices
-    ...box([-0.245, y - 0.008, zBottom - 0.012], [0.245, y + 0.046, zBottom], BRASS),
-    ...box([-0.245, y - 0.008, zTop], [0.245, y + 0.046, zTop + 0.014], BRASS),
-    ...box([-0.242, y, zBottom], [0.242, y + 0.042, zTop], color),
-    // Recessed dark placard face
-    ...box([-0.224, y + 0.041, zBottom + 0.014], [0.224, y + 0.048, zTop - 0.014], GLOOM),
+    // Slim molded antique-brass lower & upper cornice frames
+    ...box([-0.238, y - 0.006, zBottom - 0.012], [0.238, y + 0.038, zBottom], ANTIQUE_BRASS),
+    ...box([-0.238, y - 0.006, zTop], [0.238, y + 0.038, zTop + 0.012], ANTIQUE_BRASS),
+    ...box([-0.234, y, zBottom], [0.234, y + 0.034, zTop], color),
+    // Recessed charcoal signboard face
+    ...box([-0.214, y + 0.033, zBottom + 0.012], [0.214, y + 0.04, zTop - 0.012], GLOOM),
   ];
-  // Warm marquee chase bulbs framing left & right ends
-  for (const x of [-0.195, 0.195]) {
-    for (const dz of [0.036, 0.078, 0.12]) {
+  // Delicate corner carriage bulbs framing the placard
+  for (const x of [-0.188, 0.188]) {
+    for (const dz of [0.036, 0.098]) {
       mesh.push(
         ...box(
-          [x - 0.014, y + 0.047, zBottom + dz - 0.012],
-          [x + 0.014, y + 0.056, zBottom + dz + 0.012],
+          [x - 0.012, y + 0.039, zBottom + dz - 0.011],
+          [x + 0.012, y + 0.047, zBottom + dz + 0.011],
           bulbMat,
         ),
       );
     }
   }
-  text.forEach((letter, i) => {
+  let cursor = -totalCols / 2;
+  for (const letter of text) {
+    const cols = GLYPH_WIDTH[letter];
     GLYPHS[letter].forEach((mask, row) => {
-      for (let col = 0; col < 3; col++) {
-        if (!(mask & (1 << (2 - col)))) continue;
-        const x = (i * 4 + col - width / 2) * spacing;
-        const z = zBottom + 0.106 - row * 0.017;
-        mesh.push(...box([x, y + 0.047, z], [x + spacing, y + 0.055, z + 0.017], LETTER));
+      for (let col = 0; col < cols; col++) {
+        if (!(mask & (1 << (cols - 1 - col)))) continue;
+        const x = (cursor + col) * spacing;
+        const z = zBottom + 0.094 - row * 0.016;
+        mesh.push(
+          ...box([x, y + 0.04, z], [x + spacing * 0.92, y + 0.047, z + 0.015], SIGN_LETTER),
+        );
       }
     });
-  });
+    cursor += cols + 1.5;
+  }
   return mesh;
 }
 
 /**
- * Architectural station house for each ride category: stepped stone platform, timber deck,
- * air-gate turnstiles, textured masonry/timber walls, framed windows, warm lanterns, gable
- * trusses, tiled/ribbed pitched canopy roof, and illuminated IN/OUT marquee.
- * Carefully sized within RIDE_HUT_SPRITE_BOUNDS (width <= 64, anchor.y <= 48, bottom <= 16).
+ * Charming miniature theme-park gatehouse for each ride category: stepped stone plinth, weathered
+ * plank/slate walk-through deck, visible brass turnstile, shadowed arch ceiling, 24-bit textured
+ * brick/stone/timber/clapboard walls, recessed warm-lit attendant windows, overhanging shingled or
+ * ribbed metal pitched roof with scalloped valances, antique-bronze ridge & crisp IN/OUT signage.
+ * Sized strictly within RIDE_HUT_SPRITE_BOUNDS (width <= 64, anchor.y <= 48, bottom <= 16).
  */
 export function stationHutMesh(category: RideCategory, part: 'entrance' | 'exit'): Mesh {
   const spec = CATEGORY_STYLE[category] ?? CATEGORY_STYLE.gentle;
-  const roofBase = part === 'exit' ? GREEN : spec.roof;
-  const roof = tiledRoof(roofBase);
-  const sign = marquee(part, part === 'exit' ? WHITE : spec.sign);
-  const lampGlow = part === 'entrance' ? GOLD : GREEN_GLOW;
+  const roof = part === 'exit' ? ROOF_EVERGREEN : spec.roof;
+  const valanceA = part === 'exit' ? HERITAGE_GREEN : spec.valanceA;
+  const sign = marquee(part, part === 'exit' ? HERITAGE_GREEN : spec.sign);
+  const lampGlow = part === 'entrance' ? WARM_BULB : EMERALD_BULB;
 
   const mesh: Mesh = [
-    // Stepped ashlar stone platform base + warm boarded timber walk-through deck
-    ...box([-0.41, -0.4, 0], [0.41, 0.4, 0.032], STONE_DARK),
-    ...box([-0.385, -0.375, 0.032], [0.385, 0.375, 0.058], STONE),
-    ...box([-0.31, -0.35, 0.058], [0.31, 0.35, 0.068], WOOD_DARK),
-    // Boarding threshold strips & air-gate turnstile inside the arch
-    ...box([-0.18, -0.36, 0.058], [0.18, -0.31, 0.072], TIMBER),
-    ...box([-0.18, 0.31, 0.058], [0.18, 0.36, 0.072], TIMBER),
-    ...stationAirGate(part, spec.styleKind === 'industrial' ? STEEL : BRASS),
+    // Stepped dressed-stone plinth + weathered plank/slate walk-through deck
+    ...box([-0.405, -0.395, 0], [0.405, 0.395, 0.032], STONE_DARK),
+    ...box([-0.38, -0.37, 0.032], [0.38, 0.37, 0.058], STONE_DRESSED),
+    ...box([-0.31, -0.35, 0.058], [0.31, 0.35, 0.068], spec.deck),
+    // Carved threshold sills & visible front turnstile / swinging exit half-gates
+    ...box([-0.185, -0.358, 0.058], [0.185, -0.308, 0.072], STONE_DRESSED),
+    ...box([-0.185, 0.308, 0.058], [0.185, 0.358, 0.072], STONE_DRESSED),
+    ...stationAirGate(part, spec.styleKind === 'industrial' ? RIVETED_STEEL : ANTIQUE_BRASS),
 
-    // Main side walls flanking the walk-through tunnel
+    // Deep shadowed interior archway ceiling soffit (gives real depth inside the gatehouse!)
+    ...box([-0.18, -0.33, 0.51], [0.18, 0.33, 0.56], GLOOM),
+
+    // Flanking masonry/timber gatehouse walls
     ...box([-0.355, -0.34, 0.058], [-0.175, 0.34, 0.565], spec.wall),
     ...box([0.175, -0.34, 0.058], [0.355, 0.34, 0.565], spec.wall),
 
-    // Moulded lower plinth wainscot & upper cornice belt along side walls
+    // Molded lower plinth wainscot & upper cornice belt along side walls
     ...box([-0.368, -0.35, 0.058], [-0.345, 0.35, 0.125], spec.trim),
     ...box([0.345, -0.35, 0.058], [0.368, 0.35, 0.125], spec.trim),
     ...box([-0.372, -0.355, 0.53], [-0.342, 0.355, 0.57], spec.post),
     ...box([0.342, -0.355, 0.53], [0.372, 0.355, 0.57], spec.post),
 
-    // Side windows tailored to category character
+    // Side ticket/attendant windows tailored to category character
     ...(spec.styleKind === 'nautical'
       ? [
           ...rotateZ(portholeWindow(0.355), Math.PI / 2),
@@ -345,65 +858,70 @@ export function stationHutMesh(category: RideCategory, part: 'entrance' | 'exit'
         ]
       : [
           ...rotateZ(
-            archedWindow(0.355, spec.trim, spec.styleKind === 'victorian' ? roofBase : undefined),
+            archedWindow(
+              0.355,
+              spec.trim,
+              part === 'exit' && spec.shutter ? HERITAGE_GREEN : spec.shutter,
+            ),
             Math.PI / 2,
           ),
           ...rotateZ(
-            archedWindow(0.355, spec.trim, spec.styleKind === 'victorian' ? roofBase : undefined),
+            archedWindow(
+              0.355,
+              spec.trim,
+              part === 'exit' && spec.shutter ? HERITAGE_GREEN : spec.shutter,
+            ),
             -Math.PI / 2,
           ),
         ]),
 
-    // Illuminated IN / OUT marquees on both front and back gables
+    // Refined illuminated IN / OUT marquees on both front and back gables
     ...sign,
     ...rotateZ(sign, Math.PI),
   ];
 
-  // Front (+y) and back (-y) arched portals, corner quoins/pilasters, gable trusses, and lanterns.
+  // Front (+y) and back (-y) arched portals, corner quoins/pilasters, gable trusses, and sconces.
   for (const ySign of [-1, 1]) {
     const y = ySign * 0.342;
     const opening = arch(0, y, 0.34, 0.175);
     const trimArch = arch(0, ySign * 0.354, 0.34, 0.214);
     const innerArch = arch(0, ySign * 0.354, 0.34, 0.175);
 
-    // Spandrel wall above the arch + carved stone/timber voussoirs with keystone
     for (let i = 0; i < opening.length - 1; i++) {
       const [a, b] = [opening[i]!, opening[i + 1]!];
-      const voussoirMat = i === 3 || i === 4 ? CREAM : i % 2 === 0 ? spec.trim : spec.post;
+      const voussoirMat = i === 3 || i === 4 ? CREAM_TRIM : i % 2 === 0 ? spec.trim : spec.post;
       mesh.push(
         ...quad([a, b, [b[0], y, 0.565], [a[0], y, 0.565]], spec.wall),
         ...quad([innerArch[i]!, innerArch[i + 1]!, trimArch[i + 1]!, trimArch[i]!], voussoirMat),
       );
     }
 
-    // Gable pediment triangle + decorative exposed gable truss timbers
+    // Gable pediment triangle + exposed gable king-post timber trusses
     mesh.push(
       ...polygon(
         [
           [-0.355, y, 0.565],
           [0.355, y, 0.565],
-          [0, y, 0.855],
+          [0, y, 0.85],
         ],
-        spec.styleKind === 'timber' ? WOOD_DARK : spec.post,
+        spec.styleKind === 'timber' ? WALNUT_DARK : CREAM_TRIM,
       ),
-      // Gable king-post and diagonal struts
-      ...beam([0, ySign * 0.352, 0.67], [0, ySign * 0.352, 0.85], 0.024, spec.trim),
-      ...beam([-0.24, ySign * 0.352, 0.57], [0, ySign * 0.352, 0.78], 0.02, spec.trim),
-      ...beam([0.24, ySign * 0.352, 0.57], [0, ySign * 0.352, 0.78], 0.02, spec.trim),
+      ...beam([0, ySign * 0.352, 0.66], [0, ySign * 0.352, 0.845], 0.024, spec.trim),
+      ...beam([-0.24, ySign * 0.352, 0.57], [0, ySign * 0.352, 0.775], 0.02, spec.trim),
+      ...beam([0.24, ySign * 0.352, 0.57], [0, ySign * 0.352, 0.775], 0.02, spec.trim),
     );
 
-    // Railway depot gets a miniature classic station clock in the gable peak!
+    // Railway depot gets a miniature classic station clock in the gable peak
     if (spec.styleKind === 'railway') {
       const cy = ySign * 0.36;
       mesh.push(
-        ...box([-0.052, cy - 0.008, 0.72], [0.052, cy + 0.008, 0.81], BRASS),
-        ...box([-0.04, cy - 0.012, 0.732], [0.04, cy + 0.012, 0.798], WHITE),
-        ...box([-0.006, cy - 0.015, 0.76], [0.006, cy + 0.015, 0.792], IRON),
-        ...box([0, cy - 0.015, 0.76], [0.026, cy + 0.015, 0.77], IRON),
+        ...box([-0.05, cy - 0.008, 0.715], [0.05, cy + 0.008, 0.805], ANTIQUE_BRASS),
+        ...box([-0.038, cy - 0.012, 0.727], [0.038, cy + 0.012, 0.793], CREAM_TRIM),
+        ...box([-0.006, cy - 0.015, 0.755], [0.006, cy + 0.015, 0.788], WROUGHT_IRON),
+        ...box([0, cy - 0.015, 0.755], [0.025, cy + 0.015, 0.766], WROUGHT_IRON),
       );
     }
 
-    // Arch jambs, corner pilasters/quoins, and twin glowing station lanterns
     for (const xSign of [-1, 1]) {
       const jambX = xSign * 0.194;
       mesh.push(
@@ -411,14 +929,17 @@ export function stationHutMesh(category: RideCategory, part: 'entrance' | 'exit'
       );
 
       if (spec.styleKind === 'industrial' || spec.styleKind === 'timber') {
-        // Full-height riveted steel I-beam or heavy notched timber corner pilaster
         const cx = xSign * 0.345;
         mesh.push(
           ...box([cx - 0.032, y - 0.024, 0.058], [cx + 0.032, y + 0.024, 0.575], spec.post),
-          ...beam([cx, ySign * 0.365, 0.44], [xSign * 0.42, ySign * 0.365, 0.56], 0.022, spec.trim),
+          ...beam(
+            [cx, ySign * 0.365, 0.44],
+            [xSign * 0.42, ySign * 0.365, 0.555],
+            0.022,
+            spec.trim,
+          ),
         );
       } else {
-        // Alternating dressed stone quoins up the corners
         for (let row = 0; row < 5; row++) {
           const z = 0.078 + row * 0.092;
           const reach = row % 2 === 0 ? 0.072 : 0.045;
@@ -429,63 +950,61 @@ export function stationHutMesh(category: RideCategory, part: 'entrance' | 'exit'
         }
       }
 
-      // Twin glowing station sconces flanking the entry archway
       const lanternMesh = wallLantern(xSign * 0.275, 0.355, 0.39, lampGlow);
       mesh.push(...(ySign === 1 ? lanternMesh : rotateZ(lanternMesh, Math.PI)));
     }
   }
 
-  // Deep overhanging pitched canopy roof with exposed rafter tails, bargeboards, and ridge cresting.
+  // Deep overhanging pitched shingled/ribbed canopy roof with carved bargeboards & scalloped valance
   for (const side of [-1, 1]) {
-    const x = side * 0.438;
+    const x = side * 0.436;
     mesh.push(
       ...quad(
         [
-          [x, -0.425, 0.55],
-          [x, 0.425, 0.55],
-          [0, 0.425, 0.885],
-          [0, -0.425, 0.885],
+          [x, -0.422, 0.548],
+          [x, 0.422, 0.548],
+          [0, 0.422, 0.88],
+          [0, -0.422, 0.88],
         ],
         roof,
       ),
-      // Eaves gutter / fascia beam
-      ...beam([x, -0.425, 0.545], [x, 0.425, 0.545], 0.034, spec.post),
+      // Molded eaves gutter / fascia beam
+      ...beam([x, -0.422, 0.544], [x, 0.422, 0.544], 0.03, spec.post),
     );
-    // Exposed timber/steel roof ribs & rafter tails along the slope
-    for (const ry of [-0.425, -0.145, 0.145, 0.425]) {
-      const thickness = Math.abs(ry) > 0.3 ? 0.032 : 0.02;
-      mesh.push(...beam([x, ry, 0.552], [0, ry, 0.885], thickness, spec.post));
+    // Subtle dark timber/iron bargeboards at gable ends + light roof seam ribs
+    for (const ry of [-0.422, -0.142, 0.142, 0.422]) {
+      const isGable = Math.abs(ry) > 0.3;
+      mesh.push(
+        ...beam(
+          [x, ry, 0.55],
+          [0, ry, 0.88],
+          isGable ? 0.03 : 0.016,
+          isGable ? spec.post : WALNUT_DARK,
+        ),
+      );
     }
-    // Scalloped eaves valance trim for Victorian gentle rides
-    if (spec.styleKind === 'victorian') {
-      for (let i = 0; i < 6; i++) {
-        const y0 = -0.42 + i * 0.14;
-        mesh.push(
-          ...polygon(
-            [
-              [x, y0, 0.54],
-              [x, y0 + 0.025, 0.495],
-              [x, y0 + 0.115, 0.495],
-              [x, y0 + 0.14, 0.54],
-            ],
-            i % 2 === 0 ? roofBase : CREAM,
-          ),
-        );
-      }
+    // Decorative scalloped eaves valance trim
+    for (let i = 0; i < 6; i++) {
+      const y0 = -0.42 + i * 0.14;
+      mesh.push(
+        ...polygon(
+          [
+            [x, y0, 0.538],
+            [x, y0 + 0.024, 0.498],
+            [x, y0 + 0.116, 0.498],
+            [x, y0 + 0.14, 0.538],
+          ],
+          i % 2 === 0 ? valanceA : spec.valanceB,
+        ),
+      );
     }
   }
 
-  // Sculpted ridge cap beam & decorative brass finials at both gable ends (staying <= z=0.91 for bounds).
-  mesh.push(
-    ...beam(
-      [0, -0.435, 0.885],
-      [0, 0.435, 0.885],
-      0.042,
-      spec.styleKind === 'industrial' ? IRON : BRASS,
-    ),
-  );
-  for (const sy of [-0.42, 0.42]) {
-    mesh.push(...ellipsoid([0, sy, 0.9], [0.024, 0.024, 0.024], BRASS, 6));
+  // Sculpted antique-bronze / wrought-iron ridge cap & subtle finials (z <= 0.91 for bounds)
+  const ridgeMat = spec.styleKind === 'industrial' ? WROUGHT_IRON : ANTIQUE_BRASS;
+  mesh.push(...beam([0, -0.432, 0.882], [0, 0.432, 0.882], 0.036, ridgeMat));
+  for (const sy of [-0.418, 0.418]) {
+    mesh.push(...ellipsoid([0, sy, 0.898], [0.022, 0.022, 0.022], ridgeMat, 6));
   }
 
   return mesh;
@@ -493,31 +1012,29 @@ export function stationHutMesh(category: RideCategory, part: 'entrance' | 'exit'
 
 /**
  * Themed station boarding pavilions (1 = Copper Canopy, 2 = Glass Pavilion, 3 = Timber Depot).
- * Elevated from simple slabs into full architectural station houses matching stationHutMesh caliber.
+ * Upgraded to PR #340's weathered 24-bit architectural miniature standard (zero neon cyan/yellow).
  */
 export function themedStationHutMesh(style: number, part: 'entrance' | 'exit'): Mesh {
-  const lampGlow = part === 'entrance' ? GOLD : GREEN_GLOW;
+  const lampGlow = part === 'entrance' ? WARM_BULB : EMERALD_BULB;
 
   if (style === 1) {
-    // STYLE 1: COPPER CANOPY — Ornate masonry & standing-seam stepped copper pagoda pavilion.
+    // STYLE 1: COPPER CANOPY — Weathered burnished copper & authentic verdigris patina pagoda pavilion.
     const out: Mesh = [
-      // Stepped stone platform & timber boarding deck
-      ...box([-0.41, -0.4, 0], [0.41, 0.4, 0.034], STONE_DARK),
-      ...box([-0.385, -0.375, 0.034], [0.385, 0.375, 0.06], STONE),
-      ...box([-0.31, -0.35, 0.06], [0.31, 0.35, 0.07], WOOD_DARK),
-      ...stationAirGate(part, BRASS),
+      ...box([-0.405, -0.395, 0], [0.405, 0.395, 0.034], STONE_DARK),
+      ...box([-0.38, -0.37, 0.034], [0.38, 0.37, 0.06], STONE_DRESSED),
+      ...box([-0.31, -0.35, 0.06], [0.31, 0.35, 0.07], TIMBER_DECK),
+      ...box([-0.18, -0.33, 0.48], [0.18, 0.33, 0.52], GLOOM),
+      ...stationAirGate(part, ANTIQUE_BRASS),
 
-      // Textured brick flanking piers with stone bases & capitals
       ...box([-0.36, -0.34, 0.06], [-0.185, 0.34, 0.52], BRICK_WALL),
       ...box([0.185, -0.34, 0.06], [0.36, 0.34, 0.52], BRICK_WALL),
-      ...box([-0.375, -0.355, 0.06], [-0.175, 0.355, 0.13], STONE),
-      ...box([0.175, -0.355, 0.06], [0.375, 0.355, 0.13], STONE),
-      ...box([-0.38, -0.36, 0.47], [0.38, 0.36, 0.52], STONE),
-      ...rotateZ(archedWindow(0.36, STONE), Math.PI / 2),
-      ...rotateZ(archedWindow(0.36, STONE), -Math.PI / 2),
+      ...box([-0.375, -0.355, 0.06], [-0.175, 0.355, 0.13], STONE_DRESSED),
+      ...box([0.175, -0.355, 0.06], [0.375, 0.355, 0.13], STONE_DRESSED),
+      ...box([-0.38, -0.36, 0.47], [0.38, 0.36, 0.52], STONE_DRESSED),
+      ...rotateZ(archedWindow(0.36, STONE_DRESSED), Math.PI / 2),
+      ...rotateZ(archedWindow(0.36, STONE_DRESSED), -Math.PI / 2),
     ];
 
-    // Arched entry portals on front & back with verdigris accents and glowing sconces
     for (const ySign of [-1, 1]) {
       const y = ySign * 0.345;
       const opening = arch(0, y, 0.32, 0.18);
@@ -526,7 +1043,10 @@ export function themedStationHutMesh(style: number, part: 'entrance' | 'exit'): 
         const [a, b] = [opening[i]!, opening[i + 1]!];
         out.push(
           ...quad([a, b, [b[0], y, 0.48], [a[0], y, 0.48]], BRICK_WALL),
-          ...quad([a, b, trimArch[i + 1]!, trimArch[i]!], i === 3 || i === 4 ? BRASS : VERDIGRIS),
+          ...quad(
+            [a, b, trimArch[i + 1]!, trimArch[i]!],
+            i === 3 || i === 4 ? ANTIQUE_BRASS : PATINA_VERDIGRIS,
+          ),
         );
       }
       for (const sx of [-1, 1]) {
@@ -535,15 +1055,14 @@ export function themedStationHutMesh(style: number, part: 'entrance' | 'exit'): 
       }
     }
 
-    // Multi-tiered standing-seam stepped copper mansard/pagoda canopy with verdigris trim ribs
     const tiers: readonly [inset: number, z0: number, z1: number, mat: Material][] = [
-      [0, 0.51, 0.62, COPPER],
-      [0.08, 0.62, 0.72, VERDIGRIS],
-      [0.16, 0.72, 0.81, COPPER],
-      [0.24, 0.81, 0.87, BRASS],
+      [0, 0.51, 0.62, ROOF_COPPER_METAL],
+      [0.08, 0.62, 0.72, ROOF_VERDIGRIS_METAL],
+      [0.16, 0.72, 0.81, ROOF_COPPER_METAL],
+      [0.24, 0.81, 0.865, PATINA_VERDIGRIS],
     ];
     for (const [inset, z0, z1, mat] of tiers) {
-      const r0 = 0.435 - inset;
+      const r0 = 0.432 - inset;
       const r1 = Math.max(0.06, r0 - 0.065);
       const lo: Vec3[] = [
         [-r0, -r0 * 0.96, z0],
@@ -560,63 +1079,53 @@ export function themedStationHutMesh(style: number, part: 'entrance' | 'exit'): 
       for (let i = 0; i < 4; i++) {
         const j = (i + 1) % 4;
         out.push(...quad([lo[i]!, lo[j]!, hi[j]!, hi[i]!], mat));
-        out.push(...beam(lo[i]!, hi[i]!, 0.022, BRASS));
+        out.push(...beam(lo[i]!, hi[i]!, 0.02, ANTIQUE_BRASS));
       }
       out.push(...polygon(hi, mat));
     }
-    // Crown finial orb & illuminated IN/OUT marquee on both faces
-    out.push(...ellipsoid([0, 0, 0.895], [0.036, 0.036, 0.032], BRASS, 8));
-    const sign = marquee(part, part === 'entrance' ? COPPER : VERDIGRIS, 0.365, 0.485);
+    out.push(...ellipsoid([0, 0, 0.892], [0.032, 0.032, 0.03], ANTIQUE_BRASS, 8));
+    const sign = marquee(
+      part,
+      part === 'entrance' ? BURNISHED_COPPER : PATINA_VERDIGRIS,
+      0.362,
+      0.485,
+    );
     out.push(...sign, ...rotateZ(sign, Math.PI));
     return out;
   }
 
   if (style === 2) {
-    // STYLE 2: GLASS PAVILION — Ornate Victorian Crystal Palace iron-and-glass vaulted conservatory.
+    // STYLE 2: GLASS PAVILION — Ornate Victorian wrought-iron & ribbed conservatory glass vault.
     const out: Mesh = [
-      // Dressed stone plinth & dark slate deck
-      ...box([-0.41, -0.4, 0], [0.41, 0.4, 0.034], STONE_DARK),
-      ...box([-0.385, -0.375, 0.034], [0.385, 0.375, 0.06], STONE),
-      ...box([-0.32, -0.35, 0.06], [0.32, 0.35, 0.07], STEEL),
-      ...stationAirGate(part, STEEL),
-      // Low paneled masonry dwarf walls on left & right sides below glass transoms
-      ...box([-0.365, -0.34, 0.06], [-0.28, 0.34, 0.21], STONE),
-      ...box([0.28, -0.34, 0.06], [0.365, 0.34, 0.21], STONE),
-      // Shimmering glazed side panels framed by wrought iron mullions
-      ...box([-0.34, -0.31, 0.21], [-0.305, 0.31, 0.54], WATER),
-      ...box([0.305, -0.31, 0.21], [0.34, 0.31, 0.54], WATER),
+      ...box([-0.405, -0.395, 0], [0.405, 0.395, 0.034], STONE_DARK),
+      ...box([-0.38, -0.37, 0.034], [0.38, 0.37, 0.06], STONE_DRESSED),
+      ...box([-0.32, -0.35, 0.06], [0.32, 0.35, 0.07], SLATE_DECK),
+      ...stationAirGate(part, RIVETED_STEEL),
+      ...box([-0.365, -0.34, 0.06], [-0.28, 0.34, 0.21], STONE_WALL),
+      ...box([0.28, -0.34, 0.06], [0.365, 0.34, 0.21], STONE_WALL),
+      ...box([-0.34, -0.31, 0.21], [-0.305, 0.31, 0.54], CONSERVATORY_GLASS),
+      ...box([0.305, -0.31, 0.21], [0.34, 0.31, 0.54], CONSERVATORY_GLASS),
     ];
 
-    // Fluted dark wrought-iron columns along both sides with scrolled capitals & brackets
     for (const sx of [-1, 1]) {
       const cx = sx * 0.345;
       for (const cy of [-0.33, 0, 0.33]) {
         out.push(
-          ...turn(
-            cx,
-            cy,
-            [
-              [0.06, 0.044, IRON],
-              [0.14, 0.034, IRON],
-              [0.5, 0.028, STEEL],
-              [0.545, 0.044, IRON],
-            ],
-            8,
-          ),
+          ...cylinder(cx, cy, 0.06, 0.14, 0.044, 0.034, 8, WROUGHT_IRON),
+          ...cylinder(cx, cy, 0.14, 0.5, 0.028, 0.028, 8, RIVETED_STEEL),
+          ...cylinder(cx, cy, 0.5, 0.545, 0.028, 0.044, 8, WROUGHT_IRON),
         );
       }
-      // Iron cornice frieze beam & decorative diamond glazing lattice
       out.push(
-        ...box([cx - 0.03, -0.37, 0.525], [cx + 0.03, 0.37, 0.565], IRON),
-        ...beam([cx, -0.32, 0.22], [cx, 0, 0.52], 0.014, VERDIGRIS),
-        ...beam([cx, 0, 0.22], [cx, -0.32, 0.52], 0.014, VERDIGRIS),
-        ...beam([cx, 0, 0.22], [cx, 0.32, 0.52], 0.014, VERDIGRIS),
-        ...beam([cx, 0.32, 0.22], [cx, 0, 0.52], 0.014, VERDIGRIS),
+        ...box([cx - 0.03, -0.37, 0.525], [cx + 0.03, 0.37, 0.565], WROUGHT_IRON),
+        ...beam([cx, -0.32, 0.22], [cx, 0, 0.52], 0.014, PATINA_VERDIGRIS),
+        ...beam([cx, 0, 0.22], [cx, -0.32, 0.52], 0.014, PATINA_VERDIGRIS),
+        ...beam([cx, 0, 0.22], [cx, 0.32, 0.52], 0.014, PATINA_VERDIGRIS),
+        ...beam([cx, 0.32, 0.22], [cx, 0, 0.52], 0.014, PATINA_VERDIGRIS),
       );
     }
 
-    // Arched iron-and-glass barrel vault roof with crisp structural ribs!
-    const vaultRadius = 0.41;
+    const vaultRadius = 0.408;
     const springZ = 0.55;
     const rise = 0.31;
     const segs = 8;
@@ -625,95 +1134,93 @@ export function themedStationHutMesh(style: number, part: 'entrance' | 'exit'): 
       const a = (i / segs) * Math.PI;
       return [Math.cos(a) * vaultRadius, y, springZ + Math.sin(a) * rise];
     };
-    const ys = Array.from({ length: bays + 1 }, (_, b) => -0.41 + (b / bays) * 0.82);
+    const ys = Array.from({ length: bays + 1 }, (_, b) => -0.408 + (b / bays) * 0.816);
     for (let b = 0; b < bays; b++) {
       const y0 = ys[b]!;
       const y1 = ys[b + 1]!;
       for (let i = 0; i < segs; i++) {
-        const p00 = vaultPt(i, y0);
-        const p10 = vaultPt(i + 1, y0);
-        const p11 = vaultPt(i + 1, y1);
-        const p01 = vaultPt(i, y1);
-        const glassMat = i === 3 || i === 4 ? PALE_GLASS : WATER;
-        out.push(...quad([p00, p10, p11, p01], glassMat));
+        out.push(
+          ...quad(
+            [vaultPt(i, y0), vaultPt(i + 1, y0), vaultPt(i + 1, y1), vaultPt(i, y1)],
+            CONSERVATORY_GLASS,
+          ),
+        );
       }
     }
-    // Arched iron glazing ribs & longitudinal purlins
     for (const y of ys) {
       for (let i = 0; i < segs; i++) {
         out.push(
-          ...beam(vaultPt(i, y), vaultPt(i + 1, y), Math.abs(y) > 0.3 ? 0.026 : 0.018, IRON),
+          ...beam(
+            vaultPt(i, y),
+            vaultPt(i + 1, y),
+            Math.abs(y) > 0.3 ? 0.026 : 0.018,
+            WROUGHT_IRON,
+          ),
         );
       }
     }
     for (const i of [0, 2, 4, 6, 8]) {
       out.push(
         ...beam(
-          vaultPt(i, -0.415),
-          vaultPt(i, 0.415),
-          i === 4 ? 0.032 : 0.018,
-          i === 4 ? BRASS : IRON,
+          vaultPt(i, -0.412),
+          vaultPt(i, 0.412),
+          i === 4 ? 0.03 : 0.018,
+          i === 4 ? ANTIQUE_BRASS : WROUGHT_IRON,
         ),
       );
     }
-    // Glowing hanging lanterns at front & back arch corners + crisp IN/OUT marquee
     for (const ySign of [-1, 1]) {
       for (const sx of [-1, 1]) {
         const l = wallLantern(sx * 0.31, 0.35, 0.4, lampGlow);
         out.push(...(ySign === 1 ? l : rotateZ(l, Math.PI)));
       }
     }
-    const sign = marquee(part, part === 'entrance' ? BLUE : GREEN, 0.365, 0.47);
+    const sign = marquee(part, part === 'entrance' ? HERITAGE_NAVY : HERITAGE_GREEN, 0.362, 0.475);
     out.push(...sign, ...rotateZ(sign, Math.PI));
     return out;
   }
 
-  // STYLE 3: TIMBER DEPOT — Rustic Alpine/Western timber lodge station with steep green shingled roof & trusses.
-  const greenRoof = tiledRoof(GREEN);
+  // STYLE 3: TIMBER DEPOT — Rustic alpine cedar log lodge with deep moss-pine shingled roof & trusses.
   const out: Mesh = [
-    // Heavy stone pier foundation & plank boarding deck
-    ...box([-0.41, -0.4, 0], [0.41, 0.4, 0.035], STONE_DARK),
-    ...box([-0.385, -0.375, 0.035], [0.385, 0.375, 0.062], STONE),
-    ...box([-0.31, -0.35, 0.062], [0.31, 0.35, 0.074], TIMBER),
-    ...stationAirGate(part, TIMBER),
+    ...box([-0.405, -0.395, 0], [0.405, 0.395, 0.035], STONE_DARK),
+    ...box([-0.38, -0.37, 0.035], [0.38, 0.37, 0.062], STONE_DRESSED),
+    ...box([-0.31, -0.35, 0.062], [0.31, 0.35, 0.074], TIMBER_DECK),
+    ...box([-0.21, -0.33, 0.5], [0.21, 0.33, 0.54], GLOOM),
+    ...stationAirGate(part, WOOD_TIMBER),
 
-    // Heavy stone corner footings & notched timber lodge side walls
     ...box([-0.36, -0.34, 0.062], [-0.21, 0.34, 0.54], TIMBER_WALL),
     ...box([0.21, -0.34, 0.062], [0.36, 0.34, 0.54], TIMBER_WALL),
-    ...rotateZ(archedWindow(0.36, WOOD_DARK, GREEN), Math.PI / 2),
-    ...rotateZ(archedWindow(0.36, WOOD_DARK, GREEN), -Math.PI / 2),
+    ...rotateZ(archedWindow(0.36, WALNUT_DARK, HERITAGE_GREEN), Math.PI / 2),
+    ...rotateZ(archedWindow(0.36, WALNUT_DARK, HERITAGE_GREEN), -Math.PI / 2),
   ];
 
-  // Sturdy log corner posts, diagonal knee braces, and open king-post gable trusses
   for (const sx of [-1, 1]) {
     const px = sx * 0.35;
     for (const sy of [-1, 1]) {
       const py = sy * 0.34;
       out.push(
-        ...box([px - 0.044, py - 0.044, 0.062], [px + 0.044, py + 0.044, 0.14], STONE),
-        ...box([px - 0.034, py - 0.034, 0.14], [px + 0.034, py + 0.034, 0.56], WOOD_DARK),
-        // Diagonal timber knee braces under the deep eaves & portal header
-        ...beam([px, py, 0.38], [px - sx * 0.14, py, 0.54], 0.028, TIMBER),
-        ...beam([px, py, 0.4], [sx * 0.43, py, 0.53], 0.024, TIMBER),
+        ...box([px - 0.044, py - 0.044, 0.062], [px + 0.044, py + 0.044, 0.14], STONE_DRESSED),
+        ...box([px - 0.034, py - 0.034, 0.14], [px + 0.034, py + 0.034, 0.56], WALNUT_DARK),
+        ...beam([px, py, 0.38], [px - sx * 0.14, py, 0.54], 0.026, WOOD_TIMBER),
+        ...beam([px, py, 0.4], [sx * 0.43, py, 0.53], 0.022, WOOD_TIMBER),
       );
     }
   }
   for (const ySign of [-1, 1]) {
     const y = ySign * 0.345;
     out.push(
-      // Timber portal header beam & gable infill with king-post truss
-      ...box([-0.37, y - 0.024, 0.51], [0.37, y + 0.024, 0.565], WOOD_DARK),
+      ...box([-0.37, y - 0.024, 0.51], [0.37, y + 0.024, 0.565], WALNUT_DARK),
       ...polygon(
         [
           [-0.36, y, 0.56],
           [0.36, y, 0.56],
-          [0, y, 0.87],
+          [0, y, 0.865],
         ],
-        WOOD,
+        TIMBER_WALL,
       ),
-      ...beam([0, ySign * 0.355, 0.56], [0, ySign * 0.355, 0.87], 0.032, TIMBER),
-      ...beam([-0.22, ySign * 0.355, 0.56], [0, ySign * 0.355, 0.74], 0.024, TIMBER),
-      ...beam([0.22, ySign * 0.355, 0.56], [0, ySign * 0.355, 0.74], 0.024, TIMBER),
+      ...beam([0, ySign * 0.355, 0.56], [0, ySign * 0.355, 0.865], 0.03, WALNUT_DARK),
+      ...beam([-0.22, ySign * 0.355, 0.56], [0, ySign * 0.355, 0.74], 0.022, WALNUT_DARK),
+      ...beam([0.22, ySign * 0.355, 0.56], [0, ySign * 0.355, 0.74], 0.022, WALNUT_DARK),
     );
     for (const sx of [-1, 1]) {
       const l = wallLantern(sx * 0.28, 0.36, 0.37, lampGlow);
@@ -721,30 +1228,29 @@ export function themedStationHutMesh(style: number, part: 'entrance' | 'exit'): 
     }
   }
 
-  // Steep evergreen-shingled timber lodge gable roof with exposed rafters & log ridge beam
   for (const side of [-1, 1]) {
-    const x = side * 0.445;
+    const x = side * 0.442;
     out.push(
       ...quad(
         [
-          [x, -0.43, 0.525],
-          [x, 0.43, 0.525],
-          [0, 0.43, 0.895],
-          [0, -0.43, 0.895],
+          [x, -0.428, 0.525],
+          [x, 0.428, 0.525],
+          [0, 0.428, 0.892],
+          [0, -0.428, 0.892],
         ],
-        greenRoof,
+        ROOF_EVERGREEN,
       ),
-      ...beam([x, -0.43, 0.522], [x, 0.43, 0.522], 0.036, TIMBER),
+      ...beam([x, -0.428, 0.522], [x, 0.428, 0.522], 0.034, WALNUT_DARK),
     );
-    for (const ry of [-0.43, -0.145, 0.145, 0.43]) {
+    for (const ry of [-0.428, -0.144, 0.144, 0.428]) {
       out.push(
-        ...beam([x, ry, 0.525], [0, ry, 0.895], Math.abs(ry) > 0.3 ? 0.036 : 0.022, WOOD_DARK),
+        ...beam([x, ry, 0.525], [0, ry, 0.892], Math.abs(ry) > 0.3 ? 0.034 : 0.018, WALNUT_DARK),
       );
     }
   }
-  out.push(...beam([0, -0.445, 0.895], [0, 0.445, 0.895], 0.048, TIMBER));
+  out.push(...beam([0, -0.44, 0.892], [0, 0.44, 0.892], 0.044, WOOD_TIMBER));
 
-  const sign = marquee(part, part === 'entrance' ? paint('timber') : GREEN, 0.365, 0.495);
+  const sign = marquee(part, part === 'entrance' ? WALNUT_DARK : HERITAGE_GREEN, 0.362, 0.495);
   out.push(...sign, ...rotateZ(sign, Math.PI));
   return out;
 }

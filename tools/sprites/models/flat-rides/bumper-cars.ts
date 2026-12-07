@@ -1,6 +1,6 @@
 import { beam, box, cylinder, rotateZ, translateMesh } from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
-import { M, TAU, post, sculptedRider, torusRing } from './parts';
+import { ARCH, M, TAU, post, sculptedRider, torusRing } from './parts';
 
 /**
  * Positions of `count` cars on an arena `half` tiles from the centre to its fence. Idle cars wait in
@@ -55,39 +55,39 @@ export function sculptedBumperCar(
   spark: boolean,
 ): Mesh {
   const local: Mesh = [
-    // Wrap-around thick black rubber bumper ring (oval silhouette)
-    ...box([-0.19, -0.135, 0.004], [0.19, 0.135, 0.056], M.gloom),
-    ...cylinder(0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, M.gloom, { capBottom: true }),
-    ...cylinder(-0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, M.gloom, { capBottom: true }),
-    // Chrome rub-rail beading hugging the bumper waist
-    ...box([-0.195, -0.14, 0.052], [0.195, 0.14, 0.064], M.chrome),
-    // Sculpted lower painted shell (nose tapers slightly forward)
+    // Wrap-around thick matte rubber bumper ring (oval silhouette)
+    ...box([-0.19, -0.135, 0.004], [0.19, 0.135, 0.056], ARCH.rubber),
+    ...cylinder(0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, ARCH.rubber, { capBottom: true }),
+    ...cylinder(-0.145, 0, 0.004, 0.056, 0.135, 0.135, 8, ARCH.rubber, { capBottom: true }),
+    // Brushed chrome rub-rail beading hugging the bumper waist
+    ...box([-0.195, -0.14, 0.052], [0.195, 0.14, 0.064], ARCH.chrome),
+    // Sculpted lower painted enamel shell (nose tapers slightly forward)
     ...box([-0.16, -0.11, 0.06], [0.14, 0.11, 0.14], bodyColor),
     ...cylinder(0.125, 0, 0.06, 0.135, 0.108, 0.092, 8, bodyColor),
     ...cylinder(-0.135, 0, 0.06, 0.155, 0.108, 0.098, 8, bodyColor),
-    // Chrome Art-Deco hood spear & side trim strips
-    ...box([0.04, -0.022, 0.138], [0.185, 0.022, 0.154], M.chrome),
-    ...box([-0.15, -0.118, 0.098], [0.12, -0.106, 0.116], M.chrome),
-    ...box([-0.15, 0.106, 0.098], [0.12, 0.118, 0.116], M.chrome),
+    // Brushed chrome Art-Deco hood spear & side trim strips
+    ...box([0.04, -0.022, 0.138], [0.185, 0.022, 0.154], ARCH.chrome),
+    ...box([-0.15, -0.118, 0.098], [0.12, -0.106, 0.116], ARCH.chrome),
+    ...box([-0.15, 0.106, 0.098], [0.12, 0.118, 0.116], ARCH.chrome),
     // Front chrome grille & twin glowing headlights
-    ...box([0.19, -0.058, 0.068], [0.222, 0.058, 0.118], M.chrome),
+    ...box([0.19, -0.058, 0.068], [0.222, 0.058, 0.118], ARCH.chrome),
     ...box([0.175, -0.095, 0.088], [0.215, -0.056, 0.126], M.lit),
     ...box([0.175, 0.056, 0.088], [0.215, 0.095, 0.126], M.lit),
     // Rear chrome tailfin bumper & ruby taillights
     ...box([-0.225, -0.082, 0.078], [-0.195, -0.048, 0.118], M.redGlow),
     ...box([-0.225, 0.048, 0.078], [-0.195, 0.082, 0.118], M.redGlow),
     // Recessed dark leather cockpit bench & padded backrest
-    ...box([-0.12, -0.085, 0.11], [0.05, 0.085, 0.142], M.darkWood),
-    ...box([-0.155, -0.09, 0.14], [-0.085, 0.09, 0.21], M.crimson),
+    ...box([-0.12, -0.085, 0.11], [0.05, 0.085, 0.142], ARCH.darkWood),
+    ...box([-0.155, -0.09, 0.14], [-0.085, 0.09, 0.21], ARCH.burgundy),
     // Tinted curved windscreen cowl & dashboard
-    ...box([0.05, -0.085, 0.138], [0.095, 0.085, 0.195], M.glass),
+    ...box([0.05, -0.085, 0.138], [0.095, 0.085, 0.195], ARCH.tintedGlass),
     // Angled steering column & sculpted steering wheel ring
-    ...beam([0.08, 0, 0.13], [0.035, 0, 0.195], 0.018, M.darkSteel),
-    ...torusRing(0.032, 0, 0.198, 0.036, 0.014, 8, 'yz', M.gloom),
+    ...beam([0.08, 0, 0.13], [0.035, 0, 0.195], 0.018, ARCH.gunmetal),
+    ...torusRing(0.032, 0, 0.198, 0.036, 0.014, 8, 'yz', ARCH.rubber),
     // Rear contact pole collar & spring base
-    ...cylinder(-0.16, 0, 0.14, 0.21, 0.028, 0.022, 6, M.chrome),
+    ...cylinder(-0.16, 0, 0.14, 0.21, 0.028, 0.022, 6, ARCH.chrome),
     // Contact pole reaching cleanly up to the overhead electrical spark mesh
-    ...post(-0.16, 0, 0.2, roofZ - floorZ, 0.014, M.steel),
+    ...post(-0.16, 0, 0.2, roofZ - floorZ, 0.014, ARCH.steelPlate),
   ];
 
   // Animated electric contact spark where pole touches the overhead spark mesh!

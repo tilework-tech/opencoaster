@@ -1,28 +1,73 @@
 import type { TrackPieceDef } from '../../../src/sim/track/track-types';
 import { beam, box, cylinder, material } from '../mesh';
-import type { Mesh, Vec3 } from '../mesh';
+import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
 import { orientVehicle } from './coaster';
 import { offsetPoint, pieceFrames, toLevels } from './coaster/frames';
-import { seatedPassenger, yCylinder } from './transport-track';
+import { loftStations, seatedPassenger, yCylinder } from './transport-track';
 import type { CarPitch, TransportStyle } from './transport-track';
+
+type Rgb3 = readonly [number, number, number];
+
+function clamp255(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
+function chairPaint(rampName: string, rgb: Rgb3, gloss = 0.72): Material {
+  return material(ramp(rampName), {
+    finish: 'paint',
+    rgbShader: (_p, normal, ndotl) => {
+      const spec = Math.pow(Math.max(0, ndotl), 2.8) * gloss * 48 + Math.max(0, normal[2]) * 12;
+      return [
+        clamp255(rgb[0] + spec),
+        clamp255(rgb[1] + spec * 0.96),
+        clamp255(rgb[2] + spec * 0.88),
+      ];
+    },
+  });
+}
+
+function chairMetal(rampName: string, rgb: Rgb3, sheen = 0.84): Material {
+  return material(ramp(rampName), {
+    finish: 'metal',
+    rgbShader: (_p, normal, ndotl) => {
+      const glint = Math.pow(Math.max(0, ndotl), 2.3) * sheen * 56 + Math.max(0, normal[2]) * 14;
+      return [
+        clamp255(rgb[0] + glint),
+        clamp255(rgb[1] + glint * 0.97),
+        clamp255(rgb[2] + glint * 0.9),
+      ];
+    },
+  });
+}
 
 const mat = (name: string, options?: Parameters<typeof material>[1]) =>
   material(ramp(name), options);
 
-const STEEL = mat('steel', { finish: 'metal' });
-const DARK_STEEL = mat('gloom', { finish: 'metal' });
+const STEEL = chairMetal('steel', [166, 178, 194], 0.84);
+const DARK_STEEL = chairMetal('gloom', [48, 54, 68], 0.48);
 const STONE = mat('stone', { finish: 'masonry' });
-const YELLOW = mat('yellow', { finish: 'metal' });
-const RED = mat('red', { finish: 'paint' });
-const WHITE = mat('white', { finish: 'paint' });
-const BLUE = mat('blue', { finish: 'paint' });
-const WOOD = mat('timber', { finish: 'wood' });
-const SKIN = mat('skin', { finish: 'paint' });
-const HAIR_DARK = mat('gloom', { finish: 'paint' });
-const HAIR_BROWN = mat('wood', { finish: 'paint' });
-const JACKET_A = mat('blue', { finish: 'paint' });
-const JACKET_B = mat('orange', { finish: 'paint' });
+const YELLOW = chairMetal('yellow', [232, 188, 56], 0.88);
+const RED = chairPaint('red', [206, 52, 50], 0.78);
+const WHITE = chairPaint('white', [242, 238, 228], 0.65);
+const BLUE = chairPaint('blue', [48, 118, 206], 0.78);
+const WOOD = material(ramp('timber'), {
+  finish: 'wood',
+  rgbShader: (p, normal, ndotl) => {
+    const slat = Math.abs(Math.floor(p[0] * 56)) % 2 === 0 ? 10 : -8;
+    const spec = Math.pow(Math.max(0, ndotl), 3.2) * 20 + Math.max(0, normal[2]) * 6;
+    return [
+      clamp255(188 + slat + spec),
+      clamp255(140 + slat + spec * 0.88),
+      clamp255(86 + slat + spec * 0.65),
+    ];
+  },
+});
+const SKIN = chairPaint('skin', [238, 188, 152], 0.15);
+const HAIR_DARK = chairPaint('gloom', [44, 34, 38], 0.2);
+const HAIR_BROWN = chairPaint('wood', [118, 68, 40], 0.2);
+const JACKET_A = chairPaint('blue', [50, 128, 208], 0.45);
+const JACKET_B = chairPaint('orange', [232, 124, 48], 0.45);
 
 const CABLE_Z = 0.2;
 const RETURN_OFFSET = -0.14;
@@ -187,9 +232,31 @@ function chair(): Mesh {
     // Twin diagonal hanger struts splitting to the left & right chair sides
     ...beam([-0.058, 0, 0.095], [-0.064, -0.072, 0.02], 0.011, STEEL),
     ...beam([-0.058, 0, 0.095], [-0.064, 0.072, 0.02], 0.011, STEEL),
-    // Compact retro chairlift sun-shield visor atop hanger
-    ...box([-0.072, -0.082, 0.105], [0.042, 0.082, 0.122], RED),
-    ...box([-0.074, -0.084, 0.116], [0.044, 0.084, 0.128], WHITE),
+    // Curved alpine weather-shield canopy roof atop hanger
+    ...loftStations(
+      [
+        [
+          [-0.082, -0.09, 0.104],
+          [-0.082, -0.056, 0.128],
+          [-0.082, 0, 0.138],
+          [-0.082, 0.056, 0.128],
+          [-0.082, 0.09, 0.104],
+          [-0.082, -0.09, 0.104],
+        ],
+        [
+          [0.048, -0.088, 0.106],
+          [0.048, -0.054, 0.128],
+          [0.048, 0, 0.136],
+          [0.048, 0.054, 0.128],
+          [0.048, 0.088, 0.106],
+          [0.048, -0.088, 0.106],
+        ],
+      ],
+      RED,
+      { capStart: WHITE, capEnd: WHITE },
+    ),
+    ...beam([-0.082, -0.09, 0.104], [0.048, -0.088, 0.106], 0.012, WHITE),
+    ...beam([-0.082, 0.09, 0.104], [0.048, 0.088, 0.106], 0.012, WHITE),
   );
 
   // ---- 3. SCULPTED DOUBLE-SEAT CHAIR BENCH, BACKREST & ARMRESTS ----

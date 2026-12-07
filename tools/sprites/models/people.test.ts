@@ -123,4 +123,35 @@ describe('guest directional color stability', () => {
     const lums = samples.map((s) => s.lum);
     expect(Math.max(...lums) - Math.min(...lums)).toBeLessThan(12);
   });
+
+  it('gives all 8 guest tints distinct 24-bit garment colors and distinct per-tint park hats', () => {
+    const shirtSamples = GUEST_SHIRT_RAMPS.map((rampName, tint) =>
+      garmentAverageRgb(renderWorldMesh(personMesh(tint, 0, 0)), rampName),
+    );
+    // Ensure every pair of guest tints has clearly distinguishable shirt RGB (no duplicate blue clones).
+    for (let a = 0; a < shirtSamples.length; a++) {
+      for (let b = a + 1; b < shirtSamples.length; b++) {
+        const sa = shirtSamples[a]!;
+        const sb = shirtSamples[b]!;
+        const dist = Math.hypot(sa.r - sb.r, sa.g - sb.g, sa.b - sb.b);
+        expect(dist, `shirt RGB distance between tints ${a} and ${b}`).toBeGreaterThan(35);
+      }
+    }
+
+    // All 8 park hats should render distinct tinted silhouettes.
+    const uniqueHats = new Set(
+      Array.from({ length: 8 }, (_, tint) =>
+        Buffer.from(renderWorldMesh(guestPropMesh('hat', 0, 0, tint)).rgba!).toString('hex'),
+      ),
+    );
+    expect(uniqueHats.size).toBe(8);
+
+    // Cotton candy and park map held props rasterize cleanly with non-empty RGBA coverage.
+    for (const prop of ['cotton-candy', 'map'] as const) {
+      const sprite = renderWorldMesh(guestPropMesh(prop, 0, 0, 0));
+      let opaque = 0;
+      for (let i = 3; i < sprite.rgba!.length; i += 4) if (sprite.rgba![i]! > 0) opaque++;
+      expect(opaque, `held prop ${prop} opaque pixels`).toBeGreaterThan(20);
+    }
+  });
 });

@@ -14,7 +14,17 @@ const FOAM = mat('foam', { finish: 'paint' });
 const GRASS = mat('grass', { finish: 'masonry' });
 const TIMBER = mat('timber', { finish: 'wood' });
 const WOOD = mat('wood', { finish: 'wood' });
-const RUBBER = mat('gloom', { finish: 'masonry' });
+const RUBBER = material(ramp('gloom'), {
+  finish: 'paint',
+  rgbShader: (_p, normal, ndotl) => {
+    const spec = Math.pow(Math.max(0, ndotl), 2.8) * 34 + Math.max(0, normal[2]) * 10;
+    return [
+      Math.min(255, Math.round(42 + spec)),
+      Math.min(255, Math.round(46 + spec)),
+      Math.min(255, Math.round(56 + spec)),
+    ];
+  },
+});
 const STEEL = mat('steel', { finish: 'metal' });
 const RED = mat('red', { finish: 'paint' });
 const ORANGE = mat('orange', { finish: 'paint' });
