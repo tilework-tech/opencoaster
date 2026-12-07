@@ -27,20 +27,66 @@ const ASPHALT = material(ASPHALT_RAMP, {
   },
 });
 
+type Rgb3 = readonly [number, number, number];
+
+function clamp255(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
+function racingPaint(rampName: string, rgb: Rgb3, gloss = 0.85): Material {
+  return material(ramp(rampName), {
+    finish: 'paint',
+    rgbShader: (_p, normal, ndotl) => {
+      const spec = Math.pow(Math.max(0, ndotl), 2.5) * gloss * 58 + Math.max(0, normal[2]) * 14;
+      return [
+        clamp255(rgb[0] + spec * 1.05),
+        clamp255(rgb[1] + spec * 0.98),
+        clamp255(rgb[2] + spec * 0.9),
+      ];
+    },
+  });
+}
+
+function kartChrome(rampName: string, rgb: Rgb3, sheen = 0.9): Material {
+  return material(ramp(rampName), {
+    finish: 'metal',
+    rgbShader: (_p, normal, ndotl) => {
+      const glint = Math.pow(Math.max(0, ndotl), 2.2) * sheen * 66 + Math.max(0, normal[2]) * 14;
+      return [
+        clamp255(rgb[0] + glint),
+        clamp255(rgb[1] + glint * 0.98),
+        clamp255(rgb[2] + glint * 0.94),
+      ];
+    },
+  });
+}
+
 const CONCRETE = mat('stone', { finish: 'masonry' });
 const TIMBER = mat('timber', { finish: 'wood' });
 const WOOD = mat('wood', { finish: 'wood' });
-const WHITE = mat('white', { finish: 'paint' });
-const RED = mat('red', { finish: 'paint' });
-const BLUE = mat('blue', { finish: 'paint' });
-const YELLOW = mat('yellow', { finish: 'paint' });
-const GREEN = mat('green', { finish: 'paint' });
-const ORANGE = mat('orange', { finish: 'paint' });
-const PURPLE = mat('purple', { finish: 'paint' });
-const STEEL = mat('steel', { finish: 'metal' });
-const IRON = mat('gloom', { finish: 'metal' });
-const TIRE = mat('gloom', { finish: 'masonry' });
-const VISOR = mat('glass', { finish: 'glass' });
+const WHITE = racingPaint('white', [240, 240, 236], 0.82);
+const RED = racingPaint('red', [216, 44, 44], 0.88);
+const BLUE = racingPaint('blue', [42, 112, 212], 0.88);
+const YELLOW = racingPaint('yellow', [244, 198, 42], 0.86);
+const GREEN = racingPaint('green', [42, 156, 82], 0.86);
+const ORANGE = racingPaint('orange', [238, 118, 36], 0.88);
+const PURPLE = racingPaint('purple', [136, 72, 198], 0.86);
+const STEEL = kartChrome('steel', [184, 196, 212], 0.9);
+const IRON = kartChrome('gloom', [48, 52, 64], 0.5);
+const TIRE = material(ramp('gloom'), {
+  finish: 'masonry',
+  rgbShader: (_p, normal, ndotl) => {
+    const sheen = Math.pow(Math.max(0, ndotl), 3.6) * 20 + Math.max(0, normal[2]) * 6;
+    return [clamp255(34 + sheen), clamp255(36 + sheen), clamp255(44 + sheen)];
+  },
+});
+const VISOR = material(ramp('glass'), {
+  finish: 'glass',
+  rgbShader: (_p, normal, ndotl) => {
+    const spec = Math.pow(Math.max(0, ndotl), 2.0) * 68 + Math.max(0, normal[2]) * 18;
+    return [clamp255(28 + spec * 0.8), clamp255(48 + spec * 0.95), clamp255(82 + spec * 1.1)];
+  },
+});
 const LIGHT_GREEN = mat('green', { fixedLevel: 4 });
 const LIGHT_RED = mat('red', { fixedLevel: 4 });
 
@@ -451,88 +497,99 @@ export function goKartCarMesh(heading: number, pitch: CarPitch, variant = 0): Me
   const z = 0.032;
   const mesh: Mesh = [];
 
-  // Tapered open-wheel formula nose cone & main chassis floorpan
+  // Smoothly tapered open-wheel formula monocoque & curved nose cone (4 stations)
   mesh.push(
     ...loftStations(
       [
         [
-          [-0.14, -0.068, z + 0.012],
-          [-0.14, 0.068, z + 0.012],
-          [-0.14, 0.062, z + 0.056],
-          [-0.14, -0.062, z + 0.056],
+          [-0.148, -0.072, z + 0.012],
+          [-0.148, 0.072, z + 0.012],
+          [-0.148, 0.064, z + 0.062],
+          [-0.148, -0.064, z + 0.062],
         ],
         [
-          [0.04, -0.072, z + 0.01],
-          [0.04, 0.072, z + 0.01],
-          [0.04, 0.06, z + 0.054],
-          [0.04, -0.06, z + 0.054],
+          [0.038, -0.074, z + 0.01],
+          [0.038, 0.074, z + 0.01],
+          [0.038, 0.06, z + 0.062],
+          [0.038, -0.06, z + 0.062],
         ],
         [
-          [0.145, -0.036, z + 0.012],
-          [0.145, 0.036, z + 0.012],
-          [0.145, 0.028, z + 0.04],
-          [0.145, -0.028, z + 0.04],
+          [0.115, -0.052, z + 0.012],
+          [0.115, 0.052, z + 0.012],
+          [0.115, 0.04, z + 0.05],
+          [0.115, -0.04, z + 0.05],
+        ],
+        [
+          [0.168, -0.026, z + 0.016],
+          [0.168, 0.026, z + 0.016],
+          [0.168, 0.02, z + 0.036],
+          [0.168, -0.02, z + 0.036],
         ],
       ],
       bodyMat,
       { capStart: bodyMat, capEnd: trimMat },
     ),
-    // Front aerodynamic nose bumper & contrast spoiler wing
-    ...box([0.132, -0.105, z + 0.014], [0.168, 0.105, z + 0.032], trimMat),
-    ...box([0.075, -0.028, z + 0.044], [0.125, 0.028, z + 0.052], WHITE),
+    // Sculpted aerodynamic front splitter wing + twin endplates + white nose number plate
+    ...box([0.142, -0.112, z + 0.014], [0.178, 0.112, z + 0.032], trimMat),
+    ...box([0.136, -0.116, z + 0.012], [0.182, -0.104, z + 0.044], bodyMat),
+    ...box([0.136, 0.104, z + 0.012], [0.182, 0.116, z + 0.044], bodyMat),
+    ...box([0.072, -0.032, z + 0.048], [0.132, 0.032, z + 0.058], WHITE),
+    // Front nose racing stripe
+    ...box([0.04, -0.014, z + 0.054], [0.156, 0.014, z + 0.064], trimMat),
   );
 
-  // Sculpted dual side pods with accent stripes flanking the cockpit
+  // Sculpted tapered dual sidepods with recessed dark radiator intakes & accent stripes
   for (const side of [-1, 1]) {
-    const sy = side * 0.074;
+    const sy = side * 0.078;
     mesh.push(
-      ...box([-0.082, sy - 0.024, z + 0.014], [0.055, sy + 0.024, z + 0.055], bodyMat),
-      ...box([-0.072, sy - 0.026, z + 0.046], [0.045, sy + 0.026, z + 0.058], trimMat),
+      ...box([-0.088, sy - 0.026, z + 0.014], [0.06, sy + 0.026, z + 0.058], bodyMat),
+      ...box([-0.076, sy - 0.028, z + 0.048], [0.05, sy + 0.028, z + 0.062], trimMat),
+      // Dark radiator scoop intake at front of each sidepod
+      ...box([0.052, sy - 0.02, z + 0.02], [0.066, sy + 0.02, z + 0.05], IRON),
     );
   }
 
-  // Bucket seat, rear engine cowling, chrome roll bar hoop & elevated rear racing wing on twin pylons
+  // Bucket seat, metallic rear engine head, chrome roll hoop & dual-element rear racing wing
   mesh.push(
-    ...box([-0.075, -0.052, z + 0.048], [0.01, 0.052, z + 0.09], TIRE),
-    ...box([-0.142, -0.048, z + 0.048], [-0.072, 0.048, z + 0.088], IRON),
-    // Chrome roll bar arch behind driver head
-    ...beam([-0.082, -0.044, z + 0.078], [-0.082, -0.034, z + 0.142], 0.014, STEEL),
-    ...beam([-0.082, 0.044, z + 0.078], [-0.082, 0.034, z + 0.142], 0.014, STEEL),
-    ...beam([-0.082, -0.034, z + 0.142], [-0.082, 0.034, z + 0.142], 0.014, STEEL),
-    // Rear spoiler wing + endplates on twin steel pylons
-    ...box([-0.165, -0.108, z + 0.106], [-0.118, 0.108, z + 0.124], trimMat),
-    ...box([-0.168, -0.112, z + 0.095], [-0.114, -0.102, z + 0.132], bodyMat),
-    ...box([-0.168, 0.102, z + 0.095], [-0.114, 0.112, z + 0.132], bodyMat),
-    ...beam([-0.135, -0.042, z + 0.062], [-0.138, -0.042, z + 0.108], 0.013, STEEL),
-    ...beam([-0.135, 0.042, z + 0.062], [-0.138, 0.042, z + 0.108], 0.013, STEEL),
-    // Twin chrome exhaust stubs at rear
-    ...xCylinder(-0.165, -0.125, -0.026, z + 0.044, 0.012, 0.012, 6, STEEL),
-    ...xCylinder(-0.165, -0.125, 0.026, z + 0.044, 0.012, 0.012, 6, STEEL),
+    ...box([-0.078, -0.054, z + 0.048], [0.012, 0.054, z + 0.094], TIRE),
+    ...box([-0.146, -0.052, z + 0.048], [-0.074, 0.052, z + 0.092], IRON),
+    ...box([-0.132, -0.038, z + 0.088], [-0.084, 0.038, z + 0.106], STEEL),
+    // Curved chrome tubular roll-bar arch behind driver helmet
+    ...beam([-0.084, -0.046, z + 0.078], [-0.084, -0.034, z + 0.148], 0.015, STEEL),
+    ...beam([-0.084, 0.046, z + 0.078], [-0.084, 0.034, z + 0.148], 0.015, STEEL),
+    ...beam([-0.084, -0.034, z + 0.148], [-0.084, 0.034, z + 0.148], 0.015, STEEL),
+    // Elevated dual-element rear wing + sculpted endplates on twin chrome pylons
+    ...box([-0.172, -0.114, z + 0.108], [-0.122, 0.114, z + 0.126], trimMat),
+    ...box([-0.18, -0.114, z + 0.126], [-0.148, 0.114, z + 0.14], bodyMat),
+    ...box([-0.182, -0.118, z + 0.096], [-0.116, -0.106, z + 0.144], bodyMat),
+    ...box([-0.182, 0.106, z + 0.096], [-0.116, 0.118, z + 0.144], bodyMat),
+    ...beam([-0.138, -0.044, z + 0.064], [-0.142, -0.044, z + 0.11], 0.014, STEEL),
+    ...beam([-0.138, 0.044, z + 0.064], [-0.142, 0.044, z + 0.11], 0.014, STEEL),
+    // Twin gleaming chrome exhaust stubs at rear
+    ...xCylinder(-0.174, -0.128, -0.028, z + 0.044, 0.013, 0.013, 8, STEEL),
+    ...xCylinder(-0.174, -0.128, 0.028, z + 0.044, 0.013, 0.013, 8, STEEL),
   );
 
-  // Seated racing driver: jumpsuit torso, distinct glossy racing helmet, dark visor, arms & steering wheel
+  // Seated racing driver: racing suit, sculpted spherical glossy helmet, dark curved visor & steering wheel
   mesh.push(
-    ...cylinder(-0.025, 0, z + 0.072, z + 0.138, 0.038, 0.042, 8, bodyMat),
-    ...cylinder(-0.022, 0, z + 0.135, z + 0.198, 0.044, 0.038, 10, helmetMat),
-    ...box([-0.002, -0.036, z + 0.15], [0.026, 0.036, z + 0.178], VISOR),
-    // Driver arms reaching forward to steering wheel
-    ...beam([-0.02, -0.04, z + 0.122], [0.042, -0.03, z + 0.105], 0.016, bodyMat),
-    ...beam([-0.02, 0.04, z + 0.122], [0.042, 0.03, z + 0.105], 0.016, bodyMat),
-    // Angled steering column & wheel rim
-    ...beam([0.076, 0, z + 0.05], [0.042, 0, z + 0.108], 0.012, STEEL),
-    ...box([0.036, -0.032, z + 0.095], [0.048, 0.032, z + 0.12], TIRE),
+    ...cylinder(-0.026, 0, z + 0.072, z + 0.14, 0.04, 0.044, 10, bodyMat),
+    ...cylinder(-0.022, 0, z + 0.136, z + 0.176, 0.045, 0.048, 12, helmetMat),
+    ...cylinder(-0.022, 0, z + 0.176, z + 0.204, 0.048, 0.032, 12, helmetMat),
+    ...box([-0.002, -0.038, z + 0.152], [0.028, 0.038, z + 0.182], VISOR),
+    ...beam([-0.02, -0.042, z + 0.124], [0.044, -0.032, z + 0.106], 0.017, bodyMat),
+    ...beam([-0.02, 0.042, z + 0.124], [0.044, 0.032, z + 0.106], 0.017, bodyMat),
+    ...beam([0.08, 0, z + 0.052], [0.044, 0, z + 0.11], 0.013, STEEL),
+    ...box([0.038, -0.034, z + 0.096], [0.05, 0.034, z + 0.122], TIRE),
   );
 
-  // Front & rear suspension axles + 4 wide rubber slick tires with metallic wheel hubs
+  // Front & rear suspension wishbone axles + 4 wide rubber racing slicks with bright alloy rims
   mesh.push(
-    ...beam([0.095, -0.105, z + 0.034], [0.095, 0.105, z + 0.034], 0.016, IRON),
-    ...beam([-0.098, -0.112, z + 0.04], [-0.098, 0.112, z + 0.04], 0.018, IRON),
-    // Front slicks
-    ...axleWheel(0.095, -0.106, z + 0.034, 0.036, 0.036, TIRE, STEEL),
-    ...axleWheel(0.095, 0.106, z + 0.034, 0.036, 0.036, TIRE, STEEL),
-    // Wider, taller rear racing slicks
-    ...axleWheel(-0.098, -0.112, z + 0.04, 0.044, 0.046, TIRE, STEEL),
-    ...axleWheel(-0.098, 0.112, z + 0.04, 0.044, 0.046, TIRE, STEEL),
+    ...beam([0.098, -0.11, z + 0.036], [0.098, 0.11, z + 0.036], 0.016, IRON),
+    ...beam([-0.102, -0.116, z + 0.042], [-0.102, 0.116, z + 0.042], 0.018, IRON),
+    ...axleWheel(0.098, -0.11, z + 0.036, 0.038, 0.038, TIRE, STEEL),
+    ...axleWheel(0.098, 0.11, z + 0.036, 0.038, 0.038, TIRE, STEEL),
+    ...axleWheel(-0.102, -0.116, z + 0.042, 0.046, 0.048, TIRE, STEEL),
+    ...axleWheel(-0.102, 0.116, z + 0.042, 0.046, 0.048, TIRE, STEEL),
   );
 
   return orientVehicle(mesh, heading, pitch);

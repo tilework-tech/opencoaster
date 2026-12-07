@@ -1,7 +1,126 @@
-import { beam, box, cylinder, material, polygon, quad, rotateZ, translateMesh } from '../../mesh';
+import {
+  beam,
+  box,
+  cylinder,
+  material,
+  PHYSICAL_Z,
+  polygon,
+  quad,
+  rotateZ,
+  translateMesh,
+} from '../../mesh';
 import type { Material, Mesh, Vec3 } from '../../mesh';
 import { hash2 } from '../../noise';
 import { ramp } from '../../palette';
+
+type Rgb = readonly [number, number, number];
+
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
+
+/** 24-bit weathered architectural/fairground material with micro-grain (PR #340 miniature standard). */
+export function weatheredMaterial(
+  rampName: string,
+  base: Rgb,
+  options: { finish?: Material['finish']; grain?: number; seed?: number; levelBias?: number } = {},
+): Material {
+  const gAmt = options.grain ?? 14;
+  const seed = options.seed ?? 37;
+  return material(ramp(rampName), {
+    ...(options.finish ? { finish: options.finish } : {}),
+    ...(options.levelBias !== undefined ? { levelBias: options.levelBias } : {}),
+    rgbShader: ([x, y, z]) => {
+      const gx = Math.floor((x + 4) * 34);
+      const gy = Math.floor((y + 4) * 34);
+      const gz = Math.floor((z / PHYSICAL_Z + 2) * 34);
+      const n = (hash2(gx * 19 + gz, gy * 23 - gz, seed) - 0.5) * gAmt;
+      return [clampByte(base[0] + n), clampByte(base[1] + n * 0.97), clampByte(base[2] + n * 0.92)];
+    },
+  });
+}
+
+/** 24-bit standing-seam corrugated/ribbed architectural metal roof material. */
+export function ribbedMetalMaterial(
+  rampName: string,
+  base: Rgb,
+  ribAxis: 'x' | 'y' = 'x',
+  seed = 71,
+): Material {
+  return material(ramp(rampName), {
+    finish: 'metal',
+    rgbShader: ([x, y, z]) => {
+      const coord = ribAxis === 'x' ? x : y;
+      const rib = (coord + 4) * 7.5;
+      const col = Math.floor(rib);
+      const f = rib - col;
+      const seam = f < 0.14 ? -28 : f < 0.26 ? 16 : f > 0.88 ? -10 : 0;
+      const panelVar = (hash2(col, Math.floor((z / PHYSICAL_Z + 2) * 3), seed) - 0.5) * 14;
+      const grit = (hash2(Math.floor((x + 4) * 40), Math.floor((y + 4) * 40), seed + 9) - 0.5) * 10;
+      const d = seam + panelVar + grit;
+      return [clampByte(base[0] + d), clampByte(base[1] + d * 0.98), clampByte(base[2] + d * 0.95)];
+    },
+  });
+}
+
+/** Harmonized 24-bit miniature fairground & industrial materials (zero plastic neon primaries). */
+export const ARCH = {
+  concrete: weatheredMaterial('stone', [140, 136, 128], { finish: 'masonry', grain: 22, seed: 11 }),
+  concreteDark: weatheredMaterial('stone', [98, 96, 94], {
+    finish: 'masonry',
+    grain: 20,
+    seed: 13,
+  }),
+  asphalt: weatheredMaterial('asphalt', [84, 86, 92], { finish: 'masonry', grain: 20, seed: 17 }),
+  parquet: weatheredMaterial('timber', [154, 122, 86], { finish: 'wood', grain: 18, seed: 19 }),
+  steelPlate: weatheredMaterial('steel', [128, 138, 152], { finish: 'metal', grain: 16, seed: 23 }),
+  gunmetal: weatheredMaterial('steel', [62, 70, 82], { finish: 'metal', grain: 14, seed: 29 }),
+  chrome: weatheredMaterial('white', [194, 198, 202], { finish: 'metal', grain: 10, seed: 31 }),
+  antiqueBrass: weatheredMaterial('animal-gold', [192, 154, 74], {
+    finish: 'metal',
+    grain: 14,
+    seed: 37,
+  }),
+  copper: weatheredMaterial('orange', [174, 104, 64], { finish: 'metal', grain: 16, seed: 41 }),
+  cream: weatheredMaterial('animal-ivory', [206, 196, 174], {
+    finish: 'paint',
+    grain: 12,
+    seed: 43,
+  }),
+  crimson: weatheredMaterial('red', [166, 62, 54], { finish: 'paint', grain: 14, seed: 47 }),
+  burgundy: weatheredMaterial('red', [118, 46, 48], { finish: 'paint', grain: 14, seed: 53 }),
+  navy: weatheredMaterial('blue', [58, 80, 110], { finish: 'paint', grain: 14, seed: 59 }),
+  slateBlue: weatheredMaterial('blue', [82, 110, 142], { finish: 'metal', grain: 14, seed: 61 }),
+  teal: weatheredMaterial('signal', [70, 128, 122], { finish: 'metal', grain: 14, seed: 67 }),
+  forest: weatheredMaterial('green', [68, 114, 72], { finish: 'paint', grain: 14, seed: 71 }),
+  ochre: weatheredMaterial('animal-gold', [204, 162, 74], { finish: 'paint', grain: 14, seed: 73 }),
+  plum: weatheredMaterial('purple', [106, 78, 118], { finish: 'paint', grain: 14, seed: 79 }),
+  coral: weatheredMaterial('orange', [186, 108, 68], { finish: 'paint', grain: 14, seed: 83 }),
+  darkWood: weatheredMaterial('wood', [92, 60, 42], { finish: 'wood', grain: 16, seed: 89 }),
+  rubber: weatheredMaterial('gloom', [40, 40, 48], { finish: 'masonry', grain: 10, seed: 97 }),
+  tintedGlass: material(ramp('glass'), {
+    finish: 'glass',
+    rgbShader: ([x, y, z]) => {
+      const diag = ((x + y + 4) * 4.8 + (z / PHYSICAL_Z) * 4.2) % 1;
+      const glint = diag > 0.2 && diag < 0.34 ? 36 : diag > 0.4 && diag < 0.46 ? 16 : 0;
+      return [clampByte(52 + glint), clampByte(76 + glint * 1.08), clampByte(98 + glint * 1.15)];
+    },
+  }),
+  canopySlate: ribbedMetalMaterial('blue', [64, 84, 110], 'x', 101),
+  canopySteel: ribbedMetalMaterial('steel', [124, 130, 136], 'x', 103),
+  canopyBurgundy: ribbedMetalMaterial('red', [128, 52, 48], 'x', 107),
+} as const;
+
+/** Harmonized vintage lacquer car colors for Dodgems & drop-tower seats. */
+export const VINTAGE_CAR_COLOURS: readonly Material[] = [
+  ARCH.crimson,
+  ARCH.slateBlue,
+  ARCH.ochre,
+  ARCH.forest,
+  ARCH.coral,
+  ARCH.plum,
+  ARCH.teal,
+];
 
 const mat = (name: string, finish?: Material['finish'], levelBias?: number): Material =>
   material(ramp(name), {

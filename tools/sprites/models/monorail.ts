@@ -1,6 +1,6 @@
 import type { TrackPieceDef } from '../../../src/sim/track/track-types';
 import { beam, box, cylinder, loft, material } from '../mesh';
-import type { Mesh, Vec3 } from '../mesh';
+import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
 import { offsetPoint, orientVehicle, pieceFrames, toLevels } from './coaster';
 import { HEADLAMP_MAT, loftStations } from './transport-track';
@@ -9,15 +9,71 @@ import type { CarPitch, TransportStyle } from './transport-track';
 const mat = (name: string, options?: Parameters<typeof material>[1]) =>
   material(ramp(name), options);
 
+type Rgb3 = readonly [number, number, number];
+
+function clamp255(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
+function aeroPaint(rampName: string, rgb: Rgb3, gloss = 0.82): Material {
+  return material(ramp(rampName), {
+    finish: 'paint',
+    rgbShader: (_p, normal, ndotl) => {
+      const spec = Math.pow(Math.max(0, ndotl), 2.8) * gloss * 54 + Math.max(0, normal[2]) * 14;
+      return [
+        clamp255(rgb[0] + spec * 1.04),
+        clamp255(rgb[1] + spec * 0.98),
+        clamp255(rgb[2] + spec * 0.9),
+      ];
+    },
+  });
+}
+
+function brushedChrome(rampName: string, rgb: Rgb3, sheen = 0.88): Material {
+  return material(ramp(rampName), {
+    finish: 'metal',
+    rgbShader: (p, normal, ndotl) => {
+      const band = Math.sin(p[0] * 34 + p[2] * 24) * 6;
+      const glint = Math.pow(Math.max(0, ndotl), 2.2) * sheen * 64 + Math.max(0, normal[2]) * 16;
+      return [
+        clamp255(rgb[0] + band + glint),
+        clamp255(rgb[1] + band + glint * 0.98),
+        clamp255(rgb[2] + band + glint * 0.94),
+      ];
+    },
+  });
+}
+
+function tintedAeroGlass(): Material {
+  return material(ramp('glass'), {
+    finish: 'glass',
+    rgbShader: (p, normal, ndotl) => {
+      const glintBand = Math.sin(p[0] * 18 + p[1] * 20 - p[2] * 28);
+      const streak = glintBand > 0.72 ? (glintBand - 0.72) * 180 : 0;
+      const spec = Math.pow(Math.max(0, ndotl), 2.4) * 44 + Math.max(0, normal[2]) * 18;
+      return [
+        clamp255(36 + spec * 0.85 + streak * 0.82),
+        clamp255(64 + spec * 0.95 + streak * 0.95),
+        clamp255(104 + spec * 1.1 + streak),
+      ];
+    },
+  });
+}
+
 const CONCRETE = mat('white', { finish: 'masonry' });
 const CONCRETE_SHADE = mat('stone', { finish: 'masonry' });
-const STEEL = mat('steel', { finish: 'metal' });
-const DARK_STEEL = mat('gloom', { finish: 'metal' });
-const BODY_WHITE = mat('white', { finish: 'paint' });
-const STRIPE_BLUE = mat('blue', { finish: 'paint' });
-const ACCENT_CYAN = mat('signal', { finish: 'paint' });
-const GLASS = mat('glass', { finish: 'glass' });
-const TRIM_YELLOW = mat('yellow', { finish: 'metal' });
+const STEEL = brushedChrome('steel', [158, 172, 190], 0.8);
+const CHROME = brushedChrome('white', [206, 218, 232], 0.95);
+const DARK_STEEL = brushedChrome('gloom', [44, 52, 66], 0.45);
+const BODY_PEARL = aeroPaint('white', [236, 240, 244], 0.86);
+const STRIPE_BLUE = aeroPaint('blue', [38, 102, 192], 0.84);
+const ACCENT_CRIMSON = aeroPaint('red', [210, 56, 58], 0.82);
+const GLASS = tintedAeroGlass();
+const TAIL_GLOW = material(ramp('red'), {
+  fixedLevel: 4,
+  selfLitRgb: true,
+  rgbShader: () => [255, 92, 76],
+});
 
 /**
  * Sculpted concrete box-girder beamway with chamfered shoulders, recessed concrete webs,
@@ -104,158 +160,171 @@ export function monorailTrack(piece: TrackPieceDef): Mesh {
   return toLevels(mesh);
 }
 
-/** Cross-section of the streamlined retro-futuristic monorail car straddling the beamway. */
+/** Smooth 10-point aerodynamic fuselage cross-section straddling the beamway. */
 function fuselageSection(
   x: number,
   halfW: number,
   skirtZ: number,
   beltZ: number,
+  shoulderZ: number,
   eaveZ: number,
   crownZ: number,
 ): Vec3[] {
   return [
-    [x, -halfW * 0.88, skirtZ],
-    [x, -halfW, beltZ],
-    [x, -halfW * 0.94, eaveZ],
-    [x, -halfW * 0.62, crownZ],
-    [x, halfW * 0.62, crownZ],
-    [x, halfW * 0.94, eaveZ],
-    [x, halfW, beltZ],
-    [x, halfW * 0.88, skirtZ],
-    [x, -halfW * 0.88, skirtZ],
+    [x, -halfW * 0.86, skirtZ],
+    [x, -halfW * 1.02, beltZ],
+    [x, -halfW, shoulderZ],
+    [x, -halfW * 0.88, eaveZ],
+    [x, -halfW * 0.52, crownZ],
+    [x, halfW * 0.52, crownZ],
+    [x, halfW * 0.88, eaveZ],
+    [x, halfW, shoulderZ],
+    [x, halfW * 1.02, beltZ],
+    [x, halfW * 0.86, skirtZ],
+    [x, -halfW * 0.86, skirtZ],
   ];
 }
 
 /**
- * Sleek streamlined retro-futuristic articulated monorail train straddling the beamway,
- * with panoramic wrap-around nose windshield, roof AC/fin pods, recessed passenger windows,
- * painted racing stripe, lower beam-straddling bogie skirts, and glowing twin headlights.
+ * Sleek streamlined chrome-and-pearl aerodynamic monorail train straddling the concrete girder,
+ * featuring a smoothly sculpted bullet nose, tinted wraparound cockpit canopy with sunlit sky
+ * reflection, flush panoramic passenger windows with aluminum frames, sapphire & crimson metallic
+ * livery stripe, low-profile chrome roof HVAC fairing, and brushed-steel lower bogie skirts.
  */
 function monorailTrain(): Mesh {
   const mesh: Mesh = [];
 
-  // ---- 1. LEAD STREAMLINED MOTOR COACH (x = -0.01 .. +0.28) ----
+  // ---- 1. LEAD AERODYNAMIC BULLET MOTOR COACH (x = -0.015 .. +0.305) ----
   const leadStations: Vec3[][] = [
-    fuselageSection(-0.015, 0.096, 0.015, 0.075, 0.198, 0.228),
-    fuselageSection(0.145, 0.096, 0.015, 0.075, 0.198, 0.228),
-    fuselageSection(0.218, 0.084, 0.02, 0.08, 0.175, 0.202),
-    fuselageSection(0.268, 0.048, 0.035, 0.082, 0.125, 0.142),
-    fuselageSection(0.288, 0.018, 0.058, 0.082, 0.098, 0.106),
+    fuselageSection(-0.015, 0.098, 0.016, 0.072, 0.132, 0.194, 0.226),
+    fuselageSection(0.145, 0.098, 0.016, 0.072, 0.132, 0.194, 0.226),
+    fuselageSection(0.218, 0.088, 0.022, 0.078, 0.128, 0.174, 0.2),
+    fuselageSection(0.268, 0.06, 0.034, 0.08, 0.114, 0.142, 0.158),
+    fuselageSection(0.298, 0.028, 0.052, 0.08, 0.096, 0.11, 0.118),
+    fuselageSection(0.312, 0.012, 0.066, 0.078, 0.088, 0.094, 0.098),
   ];
   mesh.push(
-    ...loftStations(leadStations, BODY_WHITE, {
-      capStart: STEEL,
-      capEnd: STRIPE_BLUE,
+    ...loftStations(leadStations, BODY_PEARL, {
+      capStart: DARK_STEEL,
+      capEnd: CHROME,
     }),
   );
 
-  // ---- 2. FLEXIBLE RIBBED ARTICULATION BELLOWS (x = -0.055 .. -0.012) ----
+  // ---- 2. FLUSH ARTICULATED ACCORDION BELLOWS (x = -0.054 .. -0.014) ----
   mesh.push(
-    ...box([-0.055, -0.078, 0.032], [-0.012, 0.078, 0.208], DARK_STEEL),
-    ...box([-0.044, -0.082, 0.036], [-0.036, 0.082, 0.212], STEEL),
-    ...box([-0.028, -0.082, 0.036], [-0.02, 0.082, 0.212], STEEL),
+    ...box([-0.054, -0.082, 0.032], [-0.014, 0.082, 0.208], DARK_STEEL),
+    ...box([-0.044, -0.086, 0.038], [-0.036, 0.086, 0.212], STEEL),
+    ...box([-0.028, -0.086, 0.038], [-0.02, 0.086, 0.212], STEEL),
   );
 
-  // ---- 3. TRAILING ARTICULATED PASSENGER COACH (x = -0.275 .. -0.052) ----
+  // ---- 3. TRAILING STREAMLINED PASSENGER COACH (x = -0.285 .. -0.052) ----
   const trailStations: Vec3[][] = [
-    fuselageSection(-0.275, 0.062, 0.03, 0.08, 0.152, 0.176),
-    fuselageSection(-0.235, 0.092, 0.018, 0.076, 0.195, 0.224),
-    fuselageSection(-0.052, 0.096, 0.015, 0.075, 0.198, 0.228),
+    fuselageSection(-0.288, 0.058, 0.034, 0.078, 0.116, 0.152, 0.172),
+    fuselageSection(-0.242, 0.094, 0.02, 0.074, 0.13, 0.192, 0.222),
+    fuselageSection(-0.052, 0.098, 0.016, 0.072, 0.132, 0.194, 0.226),
   ];
   mesh.push(
-    ...loftStations(trailStations, BODY_WHITE, {
-      capStart: STRIPE_BLUE,
-      capEnd: STEEL,
+    ...loftStations(trailStations, BODY_PEARL, {
+      capStart: CHROME,
+      capEnd: DARK_STEEL,
     }),
   );
 
-  // ---- 4. LOWER BEAM-STRADDLING BOGIE SKIRTS (grip both flanks of concrete girder) ----
+  // ---- 4. BRUSHED-CHROME LOWER BEAM-STRADDLING BOGIE SKIRTS ----
   for (const [x0, x1] of [
-    [-0.235, -0.06],
-    [0.0, 0.21],
+    [-0.242, -0.058],
+    [-0.004, 0.224],
   ] as const) {
     for (const side of [-1, 1]) {
       const yIn = side * 0.082;
-      const yOut = side * 0.104;
+      const yOut = side * 0.106;
       mesh.push(
-        ...box([x0, Math.min(yIn, yOut), -0.048], [x1, Math.max(yIn, yOut), 0.042], STRIPE_BLUE),
-        // Dark recessed bogie inspection grille
+        ...box([x0, Math.min(yIn, yOut), -0.048], [x1, Math.max(yIn, yOut), 0.044], STEEL),
         ...box(
-          [x0 + 0.025, Math.min(yIn, yOut) - 0.002, -0.035],
-          [x1 - 0.025, Math.max(yIn, yOut) + 0.002, -0.005],
+          [x0, Math.min(yIn, yOut) - 0.002, 0.032],
+          [x1, Math.max(yIn, yOut) + 0.002, 0.046],
+          CHROME,
+        ),
+        // Dark recessed bogie cooling vents
+        ...box(
+          [x0 + 0.024, Math.min(yIn, yOut) - 0.003, -0.034],
+          [x1 - 0.024, Math.max(yIn, yOut) + 0.003, -0.004],
           DARK_STEEL,
         ),
       );
     }
   }
 
-  // ---- 5. BOLD PAINTED RACING STRIPE & CYAN PINSTRIPE ALONG BOTH SIDES ----
+  // ---- 5. METALLIC SAPPHIRE & CRIMSON RACING LIVERY STRIPE + TWIN LED HEADLIGHTS ----
   for (const [x0, x1] of [
-    [-0.245, -0.052],
-    [-0.014, 0.232],
+    [-0.252, -0.052],
+    [-0.014, 0.244],
   ] as const) {
     mesh.push(
-      ...box([x0, -0.102, 0.07], [x1, 0.102, 0.105], STRIPE_BLUE),
-      ...box([x0, -0.104, 0.104], [x1, 0.104, 0.118], ACCENT_CYAN),
+      ...box([x0, -0.104, 0.068], [x1, 0.104, 0.102], STRIPE_BLUE),
+      ...box([x0, -0.106, 0.102], [x1, 0.106, 0.114], ACCENT_CRIMSON),
+      ...box([x0, -0.105, 0.06], [x1, 0.105, 0.068], CHROME),
     );
   }
-  // Nose stripe wrap & glowing dual headlights
+  // Curved nose accent wrap + twin glowing headlights + tail marker strip
   mesh.push(
-    ...box([0.228, -0.076, 0.072], [0.275, 0.076, 0.102], STRIPE_BLUE),
-    ...box([0.268, -0.048, 0.076], [0.285, -0.018, 0.098], HEADLAMP_MAT),
-    ...box([0.268, 0.018, 0.076], [0.285, 0.048, 0.098], HEADLAMP_MAT),
+    ...box([0.236, -0.074, 0.07], [0.292, 0.074, 0.098], STRIPE_BLUE),
+    ...box([0.278, -0.048, 0.074], [0.302, -0.018, 0.096], HEADLAMP_MAT),
+    ...box([0.278, 0.018, 0.074], [0.302, 0.048, 0.096], HEADLAMP_MAT),
+    ...box([-0.292, -0.044, 0.078], [-0.278, 0.044, 0.096], TAIL_GLOW),
   );
 
-  // ---- 6. PANORAMIC WRAP-AROUND NOSE WINDSHIELD ----
+  // ---- 6. PANORAMIC WRAP-AROUND TINTED COCKPIT CANOPY ----
   const windStations: Vec3[][] = [
     [
-      [0.148, -0.094, 0.122],
-      [0.148, -0.088, 0.196],
-      [0.148, 0.088, 0.196],
-      [0.148, 0.094, 0.122],
+      [0.148, -0.096, 0.12],
+      [0.148, -0.088, 0.194],
+      [0.148, 0.088, 0.194],
+      [0.148, 0.096, 0.12],
     ],
     [
-      [0.224, -0.084, 0.115],
-      [0.214, -0.075, 0.178],
-      [0.214, 0.075, 0.178],
-      [0.224, 0.084, 0.115],
+      [0.228, -0.086, 0.114],
+      [0.218, -0.076, 0.176],
+      [0.218, 0.076, 0.176],
+      [0.228, 0.086, 0.114],
     ],
     [
-      [0.266, -0.046, 0.108],
-      [0.252, -0.04, 0.146],
-      [0.252, 0.04, 0.146],
-      [0.266, 0.046, 0.108],
+      [0.274, -0.052, 0.104],
+      [0.26, -0.044, 0.144],
+      [0.26, 0.044, 0.144],
+      [0.274, 0.052, 0.104],
     ],
   ];
   mesh.push(...loftStations(windStations, GLASS));
 
-  // ---- 7. RECESSED PASSENGER WINDOWS WITH CRISP WHITE MULLION PILLARS ----
+  // ---- 7. FLUSH PANORAMIC PASSENGER WINDOWS WITH BRUSHED ALUMINUM FRAMES ----
   for (const [wx0, wx1] of [
-    [-0.22, -0.15],
-    [-0.132, -0.066],
-    [0.005, 0.07],
-    [0.088, 0.145],
-  ] as const) {
-    mesh.push(...box([wx0, -0.1, 0.128], [wx1, 0.1, 0.19], GLASS));
-    // Crisp metallic window frame sill
-    mesh.push(...box([wx0 - 0.004, -0.102, 0.122], [wx1 + 0.004, 0.102, 0.13], STEEL));
-  }
-
-  // ---- 8. ROOF AC PODS & RETRO-FUTURISTIC AERODYNAMIC DORSAL FIN ----
-  for (const [ax0, ax1] of [
-    [-0.195, -0.095],
-    [0.018, 0.125],
+    [-0.23, -0.152],
+    [-0.138, -0.066],
+    [0.002, 0.072],
+    [0.086, 0.146],
   ] as const) {
     mesh.push(
-      ...box([ax0, -0.048, 0.224], [ax1, 0.048, 0.246], STEEL),
-      ...box([ax0 + 0.012, -0.036, 0.244], [ax1 - 0.012, 0.036, 0.254], BODY_WHITE),
+      ...box([wx0, -0.098, 0.128], [wx1, 0.098, 0.184], GLASS),
+      ...box([wx0 - 0.004, -0.1, 0.122], [wx1 + 0.004, 0.1, 0.129], CHROME),
+      ...box([wx0 - 0.004, -0.1, 0.183], [wx1 + 0.004, 0.1, 0.19], CHROME),
     );
   }
-  // Swept dorsal roof fin along centerline
+
+  // ---- 8. SLEEK LOW-PROFILE BRUSHED-CHROME ROOF FAIRING & HVAC PODS ----
+  for (const [ax0, ax1] of [
+    [-0.205, -0.086],
+    [0.012, 0.138],
+  ] as const) {
+    mesh.push(
+      ...box([ax0, -0.048, 0.222], [ax1, 0.048, 0.238], CHROME),
+      ...box([ax0 + 0.014, -0.028, 0.236], [ax1 - 0.014, 0.028, 0.246], STEEL),
+    );
+  }
+  // Subtle chrome dorsal aero rib running smoothly down the spine
   mesh.push(
-    ...box([-0.248, -0.011, 0.21], [-0.195, 0.011, 0.268], STRIPE_BLUE),
-    ...box([-0.246, -0.013, 0.26], [-0.205, 0.013, 0.274], TRIM_YELLOW),
-    ...box([0.125, -0.009, 0.22], [0.18, 0.009, 0.25], ACCENT_CYAN),
+    ...box([-0.22, -0.01, 0.224], [-0.07, 0.01, 0.244], CHROME),
+    ...box([0.004, -0.01, 0.224], [0.168, 0.01, 0.244], CHROME),
   );
 
   return mesh;

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { TICK_RATE } from '../sim/core/constants';
+import { TICK_RATE, TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { RideState } from '../sim/rides/ride-store';
 import { RideType } from '../sim/rides/ride-types';
 import { WeatherKind } from '../sim/weather/weather';
-import { createSnapshot, RIDE_INFO_STRIDE, RideInfo } from '../worker/snapshot';
+import { BarrierId, newBarrierData } from '../sim/zoo/barriers';
+import { encodeCarPose } from '../worker/car-poses';
+import { createSnapshot, RIDE_INFO_STRIDE, RideFlag, RideInfo } from '../worker/snapshot';
 import { packTrackMetadata } from '../worker/track-metadata';
 import {
+  LIGHT_STRIDE,
+  LightKind,
   ParkLightBuffer,
   TICKS_PER_NIGHT_CYCLE,
   atmosphereAt,
@@ -13,6 +17,7 @@ import {
   lightningAt,
 } from './night-lighting';
 import type { Camera, MapData } from './renderer';
+import { defaultViewVisibility } from './view-visibility';
 
 const tickAt = (hour: number) => (((hour + 16) % 24) / 24) * TICKS_PER_NIGHT_CYCLE;
 const sunny = (hour: number) => atmosphereAt(tickAt(hour), WeatherKind.Sunny, true, false);
@@ -127,4 +132,142 @@ it('projects stations and serving stalls for open rides and culls distant lights
   expect(collectParkLights(snapshot, map, camera, 640, 400, lights)).toBe(1);
   snapshot.rideInfo[RIDE_INFO_STRIDE + RideInfo.State] = RideState.Closed;
   expect(collectParkLights(snapshot, map, camera, 640, 400, lights)).toBe(0);
+});
+
+describe('expanded theme-park night & golden hour lighting', () => {
+  it('keeps default Day mode 100% neutral with zero atmospheric lift and enriches Golden Hour & Night', () => {
+    const day = atmosphereAt(0, WeatherKind.Sunny, false, false);
+    const noon = atmosphereAt(0, WeatherKind.Sunny, true, false, 12);
+    const morning = atmosphereAt(0, WeatherKind.Sunny, true, false, 8);
+    expect(day.tint).toEqual([255, 255, 255]);
+    expect(day.tintTop).toEqual([255, 255, 255]);
+    expect(day.lift).toEqual([0, 0, 0]);
+    expect(day.light).toBe(0);
+    expect(noon.tint).toEqual([255, 255, 255]);
+    expect(noon.lift).toEqual([0, 0, 0]);
+    expect(morning.tint).toEqual([255, 249, 233]);
+    expect(morning.lift).toEqual([0, 0, 0]);
+
+    const golden = atmosphereAt(0, WeatherKind.Sunny, true, false, 18.25);
+    expect(golden.tint[0]).toBeGreaterThan(golden.tint[2] + 90);
+    expect(golden.lift![0]).toBeGreaterThan(golden.lift![2]);
+    expect(golden.light).toBeGreaterThan(0.5);
+
+    const night = atmosphereAt(0, WeatherKind.Sunny, true, false, 23);
+    expect(night.tint[2]).toBeGreaterThan(night.tint[0] + 60);
+    expect(night.tint[0]).toBeLessThan(100);
+    expect(night.lift![2]).toBeGreaterThan(night.lift![0]);
+    expect(night.light).toBe(1);
+  });
+
+  it('lights fairground rides, moving coaster trains, and aquarium tanks while respecting Cut-Away & See-Through', () => {
+    const w = 16;
+    const heights = new Uint8Array(w * w).fill(2);
+    const waterLevel = new Uint8Array(w * w);
+    for (let y = 10; y <= 13; y++) {
+      for (let x = 10; x <= 13; x++) {
+        waterLevel[y * w + x] = 6;
+      }
+    }
+    const glassData = newBarrierData(BarrierId.AquariumGlass, false, false);
+    const sceneryElements = new Int32Array([10, 10, 2, 3, -glassData - 1]);
+    const map: MapData = {
+      width: w,
+      height: w,
+      heights,
+      surface: new Uint8Array(w * w),
+      slope: new Uint8Array(w * w),
+      waterLevel,
+      sceneryElements,
+      sceneryCount: 1,
+    };
+    const camera: Camera = { x: 0, y: 260, zoom: 1, rotation: 0 };
+    const snapshot = createSnapshot({
+      guests: 0,
+      staff: 0,
+      vehicles: 0,
+      cars: 2,
+      litter: 0,
+      rides: 3,
+      tracks: 1,
+    });
+    snapshot.rides.count = 3;
+
+    // 0: Open Carousel (Merry-Go-Round)
+    const o0 = 0;
+    snapshot.rideInfo[o0 + RideInfo.Id] = 1;
+    snapshot.rideInfo[o0 + RideInfo.Type] = RideType.MerryGoRound;
+    snapshot.rideInfo[o0 + RideInfo.State] = RideState.Open;
+    snapshot.rideInfo[o0 + RideInfo.RideX] = 5;
+    snapshot.rideInfo[o0 + RideInfo.RideY] = 5;
+    snapshot.rideInfo[o0 + RideInfo.BaseLevel] = 2;
+    snapshot.rideInfo[o0 + RideInfo.EntranceX] = 5;
+    snapshot.rideInfo[o0 + RideInfo.EntranceY] = 8;
+    snapshot.rideInfo[o0 + RideInfo.EntranceBaseLevel] = 2;
+    snapshot.rideInfo[o0 + RideInfo.Flags] = RideFlag.EntrancePlaced;
+
+    // 1: Open Ferris Wheel
+    const o1 = RIDE_INFO_STRIDE;
+    snapshot.rideInfo[o1 + RideInfo.Id] = 2;
+    snapshot.rideInfo[o1 + RideInfo.Type] = RideType.FerrisWheel;
+    snapshot.rideInfo[o1 + RideInfo.State] = RideState.Open;
+    snapshot.rideInfo[o1 + RideInfo.RideX] = 8;
+    snapshot.rideInfo[o1 + RideInfo.RideY] = 5;
+    snapshot.rideInfo[o1 + RideInfo.BaseLevel] = 2;
+    snapshot.rideInfo[o1 + RideInfo.EntranceX] = 9;
+    snapshot.rideInfo[o1 + RideInfo.EntranceY] = 6;
+    snapshot.rideInfo[o1 + RideInfo.EntranceBaseLevel] = 2;
+    snapshot.rideInfo[o1 + RideInfo.Flags] = RideFlag.EntrancePlaced;
+
+    // 2: Open Wooden Coaster with a moving lit train
+    const o2 = RIDE_INFO_STRIDE * 2;
+    snapshot.rideInfo[o2 + RideInfo.Id] = 3;
+    snapshot.rideInfo[o2 + RideInfo.Type] = RideType.WoodenCoaster;
+    snapshot.rideInfo[o2 + RideInfo.State] = RideState.Open;
+    snapshot.rideInfo[o2 + RideInfo.BaseLevel] = 4;
+    snapshot.cars.count = 1;
+    snapshot.cars.data.set([
+      6 * TILE_UNITS,
+      6 * TILE_UNITS,
+      5 * Z_STEP,
+      encodeCarPose({ rideId: 3, heading: 0, pitch: 0, bank: 0 }),
+    ]);
+
+    const lights = new ParkLightBuffer();
+    const count = collectParkLights(snapshot, map, camera, 1280, 800, lights, true);
+    const kinds = new Set<number>();
+    for (let i = 0; i < count; i++) kinds.add(lights.data[i * LIGHT_STRIDE + 6]!);
+    expect(kinds.has(LightKind.FairgroundGold)).toBe(true);
+    expect(kinds.has(LightKind.FairgroundFestive)).toBe(true);
+    expect(kinds.has(LightKind.FairgroundTeal)).toBe(true);
+    expect(kinds.has(LightKind.TrainHeadlight)).toBe(true);
+    expect(kinds.has(LightKind.Aquarium)).toBe(true);
+
+    // Cut-Away at H = 3 slices the coaster train (z = 5) and aquarium (waterLevel = 6)
+    const cutCamera: Camera = {
+      ...camera,
+      viewVisibility: { ...defaultViewVisibility(), cutAwayEnabled: true, cutAwayHeight: 3 },
+    };
+    const cutCount = collectParkLights(snapshot, map, cutCamera, 1280, 800, lights, true);
+    const cutKinds = new Set<number>();
+    for (let i = 0; i < cutCount; i++) cutKinds.add(lights.data[i * LIGHT_STRIDE + 6]!);
+    expect(cutKinds.has(LightKind.TrainHeadlight)).toBe(false);
+    expect(cutKinds.has(LightKind.Aquarium)).toBe(false);
+    expect(cutCount).toBeLessThan(count);
+
+    // See-Through Rides dims ride light strength cleanly
+    const seeThroughCam: Camera = {
+      ...camera,
+      viewVisibility: { ...defaultViewVisibility(), seeThroughRides: true },
+    };
+    collectParkLights(snapshot, map, seeThroughCam, 1280, 800, lights, true);
+    let maxRideStrength = 0;
+    for (let i = 0; i < count; i++) {
+      const k = lights.data[i * LIGHT_STRIDE + 6]!;
+      if (k === LightKind.FairgroundGold || k === LightKind.TrainHeadlight) {
+        maxRideStrength = Math.max(maxRideStrength, lights.data[i * LIGHT_STRIDE + 3]!);
+      }
+    }
+    expect(maxRideStrength).toBeLessThan(0.5);
+  });
 });

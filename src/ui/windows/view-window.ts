@@ -4,8 +4,16 @@ import {
   type ViewVisibility,
 } from '../../render/view-visibility';
 import { MAX_HEIGHT } from '../../sim/map/tile-map';
+import { lightingPresetLabel, type LightingPreset } from '../display-options';
 import { button, element } from '../dom';
 import type { UiContext, WindowController } from '../ui-types';
+
+const LIGHTING_PRESETS: ReadonlyArray<readonly [LightingPreset, string]> = [
+  ['day', 'Day'],
+  ['golden-hour', 'Golden Hour'],
+  ['night', 'Night'],
+  ['auto', 'Auto'],
+];
 
 export interface ViewWindowCallbacks {
   getVisibility(): ViewVisibility;
@@ -16,6 +24,8 @@ export interface ViewWindowCallbacks {
   toggleUndergroundView(): void;
   toggleUndergroundInsidePreset(): void;
   resetAllViewToggles(): void;
+  getLightingPreset(): LightingPreset;
+  setLightingPreset(preset: LightingPreset): void;
   getPerformanceOverlay(): boolean;
   togglePerformanceOverlay(): void;
   openNewViewport(): void;
@@ -43,6 +53,33 @@ export function openViewWindow(ctx: UiContext, callbacks: ViewWindowCallbacks): 
 
   const pane = win.pane();
   pane.classList.add('view-options-pane');
+
+  // --- Section 0: Atmosphere & Time of Day ---
+  const lightingSection = element('section', 'view-options-section view-lighting-section');
+  const lightingHeader = element('div', 'view-options-header');
+  lightingHeader.append(element('div', 'view-options-section-title', 'Lighting & Time of Day'));
+  const lightingBadge = element('span', 'view-lighting-badge', 'Auto Cycle');
+  lightingHeader.append(lightingBadge);
+
+  const lightingRow = element('div', 'view-lighting-row');
+  lightingRow.setAttribute('role', 'group');
+  lightingRow.setAttribute('aria-label', 'Lighting preset');
+  const lightingButtons = new Map<LightingPreset, HTMLButtonElement>();
+  for (const [preset, label] of LIGHTING_PRESETS) {
+    const b = button(
+      label,
+      () => {
+        callbacks.setLightingPreset(preset);
+        sync();
+      },
+      `ui-button view-lighting-btn view-lighting-${preset}`,
+    );
+    b.dataset.lightingPreset = preset;
+    b.title = `Switch park lighting to ${lightingPresetLabel(preset)}`;
+    lightingButtons.set(preset, b);
+    lightingRow.append(b);
+  }
+  lightingSection.append(lightingHeader, lightingRow);
 
   // --- Section 1: Cut-Away View (Height Slice) ---
   const cutSection = element('section', 'view-options-section');
@@ -195,14 +232,21 @@ export function openViewWindow(ctx: UiContext, callbacks: ViewWindowCallbacks): 
   utilRow.append(newViewport, tileInspector);
   utilitySection.append(giantShotBtn, utilRow, hud);
 
-  pane.append(cutSection, filterSection, utilitySection);
+  pane.append(lightingSection, cutSection, filterSection, utilitySection);
 
   const sync = (): void => {
     const v = callbacks.getVisibility();
     const underground = callbacks.getUndergroundView();
+    const lighting = callbacks.getLightingPreset();
     const perfOn = callbacks.getPerformanceOverlay();
     const busy = callbacks.getGiantScreenshotBusy();
     const anyActive = hasActiveViewFilter(v, underground);
+
+    lightingBadge.textContent = lightingPresetLabel(lighting);
+    lightingBadge.dataset.preset = lighting;
+    for (const [preset, btn] of lightingButtons) {
+      btn.setAttribute('aria-pressed', String(preset === lighting));
+    }
 
     cutToggle.setAttribute('aria-pressed', String(v.cutAwayEnabled));
     cutValue.textContent = v.cutAwayEnabled ? `H = ${v.cutAwayHeight}` : `Off (${v.cutAwayHeight})`;

@@ -1,19 +1,69 @@
 import type { TrackPieceDef } from '../../../src/sim/track/track-types';
 import { beam, box, cylinder, loft, material, polygon } from '../mesh';
-import type { Mesh, Vec3 } from '../mesh';
+import type { Material, Mesh, Vec3 } from '../mesh';
 import { ramp } from '../palette';
 import { offsetPoint, orientVehicle, pieceFrames, toLevels } from './coaster';
 import { axleWheel, HEADLAMP_MAT, loftStations, xCylinder, yCylinder } from './transport-track';
 import type { CarPitch, TransportStyle } from './transport-track';
 
+type Rgb3 = readonly [number, number, number];
+
+function clamp255(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
+function lacquerPaint(rampName: string, rgb: Rgb3, gloss = 0.78): Material {
+  return material(ramp(rampName), {
+    finish: 'paint',
+    rgbShader: (_p, normal, ndotl) => {
+      const spec = Math.pow(Math.max(0, ndotl), 2.8) * gloss * 52 + Math.max(0, normal[2]) * 12;
+      return [
+        clamp255(rgb[0] + spec * 1.04),
+        clamp255(rgb[1] + spec * 0.96),
+        clamp255(rgb[2] + spec * 0.84),
+      ];
+    },
+  });
+}
+
+function polishedMetal(rampName: string, rgb: Rgb3, sheen = 0.88): Material {
+  return material(ramp(rampName), {
+    finish: 'metal',
+    rgbShader: (_p, normal, ndotl) => {
+      const glint = Math.pow(Math.max(0, ndotl), 2.2) * sheen * 64 + Math.max(0, normal[2]) * 14;
+      return [
+        clamp255(rgb[0] + glint * 1.04),
+        clamp255(rgb[1] + glint * 0.96),
+        clamp255(rgb[2] + glint * 0.82),
+      ];
+    },
+  });
+}
+
+function varnishedWood(rampName: string, base: Rgb3, grain: Rgb3): Material {
+  return material(ramp(rampName), {
+    finish: 'wood',
+    rgbShader: (p, normal, ndotl) => {
+      const w = Math.sin(p[0] * 44 + p[2] * 26) * 0.5 + 0.5;
+      const spec = Math.pow(Math.max(0, ndotl), 3.2) * 24 + Math.max(0, normal[2]) * 8;
+      return [
+        clamp255(base[0] * (1 - w * 0.35) + grain[0] * (w * 0.35) + spec),
+        clamp255(base[1] * (1 - w * 0.35) + grain[1] * (w * 0.35) + spec * 0.86),
+        clamp255(base[2] * (1 - w * 0.35) + grain[2] * (w * 0.35) + spec * 0.65),
+      ];
+    },
+  });
+}
+
 const mat = (name: string, options?: Parameters<typeof material>[1]) =>
   material(ramp(name), options);
 
-const STEEL = mat('steel', { finish: 'metal' });
-const IRON = mat('gloom', { finish: 'metal' });
-const BRASS = mat('yellow', { finish: 'metal' });
-const WOOD = mat('wood', { finish: 'wood' });
-const TIMBER = mat('timber', { finish: 'wood' });
+const STEEL = polishedMetal('steel', [176, 188, 204], 0.86);
+const IRON = polishedMetal('gloom', [40, 44, 54], 0.48);
+const BRASS = polishedMetal('yellow', [224, 180, 62], 0.92);
+const COPPER = polishedMetal('orange', [206, 118, 64], 0.88);
+const WOOD = varnishedWood('wood', [146, 84, 46], [96, 52, 26]);
+const TIMBER = varnishedWood('timber', [196, 148, 92], [148, 104, 58]);
 const STONE_RAMP = ramp('stone');
 const ASPHALT_RAMP = ramp('asphalt');
 const BALLAST = material(STONE_RAMP, {
@@ -30,11 +80,36 @@ const BALLAST = material(STONE_RAMP, {
     return STONE_RAMP[Math.max(0, Math.min(4, level))]!;
   },
 });
-const RED = mat('red', { finish: 'paint' });
-const GREEN = mat('green', { finish: 'paint' });
-const CREAM = mat('white', { finish: 'paint' });
-const GLASS = mat('glass', { finish: 'glass' });
-const COAL = mat('gloom', { finish: 'masonry' });
+const RED = lacquerPaint('red', [196, 44, 44], 0.82);
+const GREEN = lacquerPaint('green', [36, 108, 62], 0.86);
+const CREAM = lacquerPaint('white', [242, 234, 214], 0.58);
+const CANOPY_STRIPE = material(ramp('red'), {
+  finish: 'paint',
+  rgbShader: (p, normal, ndotl) => {
+    const stripe = Math.abs(Math.floor(p[0] * 38)) % 2 === 0;
+    const rgb: Rgb3 = stripe ? [196, 48, 48] : [242, 234, 214];
+    const spec = Math.pow(Math.max(0, ndotl), 3.0) * 26 + Math.max(0, normal[2]) * 10;
+    return [
+      clamp255(rgb[0] + spec),
+      clamp255(rgb[1] + spec * 0.94),
+      clamp255(rgb[2] + spec * 0.82),
+    ];
+  },
+});
+const GLASS = material(ramp('glass'), {
+  finish: 'glass',
+  rgbShader: (_p, normal, ndotl) => {
+    const spec = Math.pow(Math.max(0, ndotl), 2.4) * 52 + Math.max(0, normal[2]) * 16;
+    return [clamp255(44 + spec), clamp255(78 + spec * 1.05), clamp255(118 + spec * 1.1)];
+  },
+});
+const COAL = material(ramp('gloom'), {
+  finish: 'masonry',
+  rgbShader: (p, _n, ndotl) => {
+    const sparkle = Math.sin(p[0] * 140 + p[1] * 120) > 0.82 ? 32 * Math.max(0, ndotl) : 0;
+    return [clamp255(28 + sparkle), clamp255(30 + sparkle), clamp255(38 + sparkle)];
+  },
+});
 const PLATFORM = mat('paving', { finish: 'masonry' });
 const SAFETY_YELLOW = mat('yellow', { finish: 'paint' });
 
@@ -218,9 +293,9 @@ function railTrain(): Mesh {
     ...cylinder(0.202, 0, 0.195, 0.252, 0.022, 0.026, 10, IRON),
     ...cylinder(0.202, 0, 0.248, 0.285, 0.025, 0.04, 10, IRON),
     ...cylinder(0.202, 0, 0.282, 0.296, 0.041, 0.036, 10, BRASS),
-    // Brass steam dome
-    ...cylinder(0.128, 0, 0.196, 0.232, 0.03, 0.028, 10, BRASS),
-    ...cylinder(0.128, 0, 0.232, 0.248, 0.028, 0.014, 10, BRASS),
+    // Polished copper & brass steam dome
+    ...cylinder(0.128, 0, 0.196, 0.232, 0.032, 0.029, 12, COPPER),
+    ...cylinder(0.128, 0, 0.232, 0.25, 0.029, 0.014, 12, BRASS),
     // Sand dome & tiny brass steam whistle
     ...cylinder(0.078, 0, 0.196, 0.228, 0.026, 0.022, 10, GREEN),
     ...cylinder(0.078, 0, 0.226, 0.236, 0.022, 0.012, 10, BRASS),
@@ -322,7 +397,7 @@ function railTrain(): Mesh {
     [x, -0.092, 0.228],
   ];
   mesh.push(
-    ...loftStations([carriageRoof(-0.292), carriageRoof(-0.106)], RED, {
+    ...loftStations([carriageRoof(-0.292), carriageRoof(-0.106)], CANOPY_STRIPE, {
       capStart: CREAM,
       capEnd: CREAM,
     }),

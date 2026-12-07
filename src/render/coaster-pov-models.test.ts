@@ -11,6 +11,22 @@ import { SPECIES_BY_ID } from '../sim/zoo/species';
 import { extractMapData } from '../worker/map-data';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
 import { LIT_VERTEX_STRIDE } from './coaster-pov-mesh';
+import {
+  getInstancedFoliageArchetypes,
+  getInstancedFurnitureArchetypes,
+  INST_MESH_VERTEX_STRIDE,
+} from './coaster-pov-foliage';
+import {
+  buildBotanicalFoliageAtlas,
+  buildWorldMaterialTextureLayers,
+  FOLIAGE_ATLAS_COLS,
+  FOLIAGE_ATLAS_H,
+  FOLIAGE_ATLAS_ROWS,
+  FOLIAGE_ATLAS_W,
+  FOLIAGE_CELL_SIZE,
+  MAT_TEX_LAYERS,
+  MAT_TEX_SIZE,
+} from './coaster-pov-textures';
 import { povWorldModels } from './coaster-pov-models';
 
 describe('coaster-pov-models', () => {
@@ -297,5 +313,155 @@ describe('coaster-pov-models', () => {
       );
       expect(canopyVerts, `foliage canopy verts for scenery ${item}`).toBeGreaterThanOrEqual(120);
     }
+  });
+
+  it('synthesizes coverage-preserving botanical foliage atlas (8 species, RGB-dilated) and 4-layer world material textures', () => {
+    const atlas = buildBotanicalFoliageAtlas();
+    expect(atlas.width).toBe(FOLIAGE_ATLAS_W);
+    expect(atlas.height).toBe(FOLIAGE_ATLAS_H);
+    expect(atlas.levels.length).toBeGreaterThanOrEqual(9);
+    const lvl0 = atlas.levels[0]!;
+    expect(lvl0.data.length).toBe(FOLIAGE_ATLAS_W * FOLIAGE_ATLAS_H * 4);
+
+    // Every botanical cell (Oak, Maple, Pine, Birch, Blossom, Palm, Shrub, Flowers) must contain
+    // rich opaque leaf clusters AND dilated non-black RGB along transparent border edges.
+    for (let row = 0; row < FOLIAGE_ATLAS_ROWS; row++) {
+      for (let col = 0; col < FOLIAGE_ATLAS_COLS; col++) {
+        let opaqueCount = 0;
+        let dilatedBorderCount = 0;
+        const x0 = col * FOLIAGE_CELL_SIZE;
+        const y0 = row * FOLIAGE_CELL_SIZE;
+        for (let y = y0; y < y0 + FOLIAGE_CELL_SIZE; y += 2) {
+          for (let x = x0; x < x0 + FOLIAGE_CELL_SIZE; x += 2) {
+            const o = (y * FOLIAGE_ATLAS_W + x) * 4;
+            const r = lvl0.data[o]!;
+            const g = lvl0.data[o + 1]!;
+            const b = lvl0.data[o + 2]!;
+            const a = lvl0.data[o + 3]!;
+            if (a >= 128) opaqueCount++;
+            else if (a === 0 && r + g + b > 20) dilatedBorderCount++;
+          }
+        }
+        const cellId = row * FOLIAGE_ATLAS_COLS + col;
+        expect(opaqueCount, `opaque pixels in foliage cell ${cellId}`).toBeGreaterThan(2500);
+        expect(dilatedBorderCount, `RGB-dilated pixels in foliage cell ${cellId}`).toBeGreaterThan(
+          50,
+        );
+      }
+    }
+
+    // Coverage-preserving mip level 2 must retain healthy alpha coverage
+    const lvl2 = atlas.levels[2]!;
+    let mip2Opaque = 0;
+    for (let i = 3; i < lvl2.data.length; i += 4) {
+      if (lvl2.data[i]! >= 110) mip2Opaque++;
+    }
+    expect(mip2Opaque).toBeGreaterThan(lvl2.width * lvl2.height * 0.2);
+
+    // 512x512x4 seamless world material layers (Grass, Bark, Wood, Masonry)
+    const mats = buildWorldMaterialTextureLayers();
+    const layerBytes = MAT_TEX_SIZE * MAT_TEX_SIZE * 4;
+    expect(mats.length).toBe(layerBytes * MAT_TEX_LAYERS);
+    for (let layer = 0; layer < MAT_TEX_LAYERS; layer++) {
+      const base = layer * layerBytes;
+      let minV = 255;
+      let maxV = 0;
+      for (let i = 0; i < layerBytes; i += 64) {
+        const g = mats[base + i + 1]!;
+        if (g < minV) minV = g;
+        if (g > maxV) maxV = g;
+      }
+      expect(maxV - minV, `material layer ${layer} texture contrast`).toBeGreaterThan(25);
+    }
+  });
+
+  it('builds high-poly GPU-instanced tree/shrub/furniture archetypes with valid LODs and routes placements cleanly', () => {
+    const foliage = getInstancedFoliageArchetypes();
+    const heroTrees = [
+      'conifer',
+      'oak',
+      'birch',
+      'autumn',
+      'blossom',
+      'redwood',
+      'snow-conifer',
+      'acacia',
+    ] as const;
+    for (const kind of heroTrees) {
+      const arch = foliage.get(kind);
+      expect(arch, `missing foliage archetype ${kind}`).toBeDefined();
+      const lod0Tris = arch!.lod0Opaque.triangleCount + arch!.lod0Leaves.triangleCount;
+      const lod1Tris = arch!.lod1Opaque.triangleCount + arch!.lod1Leaves.triangleCount;
+      expect(lod0Tris, `${kind} LOD0 high-poly triangles`).toBeGreaterThanOrEqual(800);
+      expect(lod1Tris, `${kind} LOD1 lighter than LOD0`).toBeLessThan(lod0Tris);
+      for (const mesh of [arch!.lod0Opaque, arch!.lod0Leaves, arch!.lod1Opaque, arch!.lod1Leaves]) {
+        const vertCount = mesh.vertices.length / INST_MESH_VERTEX_STRIDE;
+        for (let i = 0; i < mesh.indices.length; i++) {
+          expect(mesh.indices[i]!).toBeLessThan(vertCount);
+        }
+        const step = Math.max(1, Math.floor(vertCount / 40));
+        for (let v = 0; v < vertCount; v += step) {
+          const o = v * INST_MESH_VERTEX_STRIDE;
+          const nLen = Math.hypot(
+            mesh.vertices[o + 3]!,
+            mesh.vertices[o + 4]!,
+            mesh.vertices[o + 5]!,
+          );
+          expect(nLen).toBeCloseTo(1, 2);
+        }
+      }
+    }
+
+    const furniture = getInstancedFurnitureArchetypes();
+    for (const kind of ['lamp', 'bench', 'bin'] as const) {
+      const arch = furniture.get(kind);
+      expect(arch, `missing furniture archetype ${kind}`).toBeDefined();
+      expect(arch!.mesh.triangleCount).toBeGreaterThanOrEqual(80);
+    }
+
+    // Verify buildStaticAndInstancedScene populates foliage + furniture + countryside woodland instances
+    const sim = new Simulation({ seed: 61, width: 32, height: 32 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    sim.world.map.fillFlat(4);
+    sim.world.map.ownership.fill(OWNED);
+    sim.world.economy.cash = 1_000_000;
+    run({ type: 'placePath', x: 10, y: 10, z: 4 });
+    const pIdx = 10 * sim.world.map.width + 10;
+    for (let el = sim.world.map.firstElement(pIdx); el >= 0; el = sim.world.map.nextElement(el)) {
+      sim.world.map.elFlags[el] |= PathFlag.Lamp | PathFlag.Bench | PathFlag.Bin;
+    }
+    run({ type: 'placeScenery', x: 12, y: 10, item: SceneryItem.OakTree, rotation: 0 });
+    run({ type: 'placeScenery', x: 14, y: 10, item: SceneryItem.Conifer, rotation: 0 });
+    run({ type: 'placeScenery', x: 16, y: 10, item: SceneryItem.Shrub, rotation: 0 });
+    run({ type: 'placeScenery', x: 18, y: 10, item: SceneryItem.FlowerBed, rotation: 0 });
+    run({ type: 'placeScenery', x: 12, y: 14, item: 2600 as SceneryItem, rotation: 0 }); // Ancient Giant Sequoia (2×2 Redwood)
+    run({ type: 'placeScenery', x: 16, y: 14, item: SceneryItem.SnowyPineTree, rotation: 0 });
+    run({ type: 'placeScenery', x: 18, y: 14, item: SceneryItem.GiantSaguaroCactus, rotation: 0 });
+    run({ type: 'placeScenery', x: 20, y: 14, item: SceneryItem.SavannaAcacia, rotation: 0 });
+    const map = extractMapData(sim.world.map);
+    const snapshot = createSnapshot({
+      guests: 8,
+      staff: 2,
+      vehicles: 4,
+      litter: 4,
+      mapTiles: map.width * map.height,
+    });
+    writeSnapshot(sim.world, snapshot);
+
+    const scene = povWorldModels.buildStaticAndInstancedScene(map, snapshot);
+    expect(scene.instanced.foliage.get('oak')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.foliage.get('conifer')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.foliage.get('shrub')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.foliage.get('flower-bed')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.foliage.get('redwood')?.length ?? 0).toBe(1);
+    expect(scene.instanced.foliage.get('snow-conifer')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.foliage.get('cactus')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.foliage.get('acacia')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.furniture.get('lamp')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.furniture.get('bench')?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(scene.instanced.furniture.get('bin')?.length ?? 0).toBeGreaterThanOrEqual(1);
   });
 });
