@@ -135,7 +135,14 @@ import type { TrenchTile } from '../sim/track/trench';
 import type { TrenchFace } from './trench-geometry';
 import { buildTextureRuns } from './texture-runs';
 import { chunkRange, LruCache, tileChunkRange } from './ground-chunks';
-import { terrainBlendMaterial, terrainFeatherSprite } from './terrain-blend';
+import {
+  terrainBlendMaterial,
+  terrainCornerBlendMaterial,
+  terrainCornerFeatherSprite,
+  terrainEdgeGrounding,
+  terrainFeatherSprite,
+  terrainGroundingSprite,
+} from './terrain-blend';
 import type { ChunkRange } from './ground-chunks';
 import { sortByDepth } from './painter-order';
 import { RideCellScene, isSlicedRide } from './ride-scene';
@@ -753,11 +760,11 @@ void main() {
   if ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5)) {
     if (vTerrainShade > 1.0) {
       float lift = vTerrainShade - 1.0;
-      outColor.rgb = outColor.rgb * vec3(1.0 + lift * 1.08, 1.0 + lift * 1.06, 1.0 + lift * 0.86)
-        + vec3(0.020, 0.020, 0.009) * lift;
+      outColor.rgb = outColor.rgb * vec3(1.0 + lift * 1.11, 1.0 + lift * 1.09, 1.0 + lift * 0.88)
+        + vec3(0.022, 0.022, 0.010) * lift;
     } else if (vTerrainShade < 1.0) {
       float dim = 1.0 - vTerrainShade;
-      outColor.rgb *= vec3(1.0 - dim * 1.18, 1.0 - dim * 1.08, 1.0 - dim * 0.94);
+      outColor.rgb *= vec3(1.0 - dim * 1.10, 1.0 - dim * 1.04, 1.0 - dim * 0.94);
     }
   }
   if (vGhost > 5.5) {
@@ -2282,6 +2289,10 @@ export class WebGL2Renderer implements Renderer {
         [0, 1],
         [-1, 0],
         [0, -1],
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
       ]) {
         const nx = x + dx;
         const ny = y + dy;
@@ -3021,6 +3032,40 @@ export class WebGL2Renderer implements Renderer {
             TILE_H,
             terrainFeatherSprite(blend, (edge + rotation) & 3),
             depth + 0.5,
+            TERRAIN_FEATHER_MODE,
+            corners,
+            shade,
+            contours,
+          );
+        }
+        for (let corner = 0; corner < 4; corner++) {
+          const blend = terrainCornerBlendMaterial(map, x, y, corner, terrainSurface);
+          if (!blend) continue;
+          this.append(
+            rx * TILE_UNITS,
+            ry * TILE_UNITS,
+            height * Z_STEP,
+            TILE_W,
+            TILE_H,
+            terrainCornerFeatherSprite(blend, (corner + rotation) & 3),
+            depth + 0.6,
+            TERRAIN_FEATHER_MODE,
+            corners,
+            shade,
+            contours,
+          );
+        }
+        for (let edge = 0; edge < 4; edge++) {
+          const grounding = terrainEdgeGrounding(map, x, y, edge, terrainSurface);
+          if (!grounding) continue;
+          this.append(
+            rx * TILE_UNITS,
+            ry * TILE_UNITS,
+            height * Z_STEP,
+            TILE_W,
+            TILE_H,
+            terrainGroundingSprite(grounding, (edge + rotation) & 3),
+            depth + 0.7,
             TERRAIN_FEATHER_MODE,
             corners,
             shade,

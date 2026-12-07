@@ -1,15 +1,23 @@
 import { TERRAIN_EDGES, TERRAIN_MATERIALS } from '../../src/sim/map/styles';
 import {
   isFeatheredMaterial,
-  terrainFeatherAlpha,
+  TERRAIN_GROUNDING_KINDS,
+  terrainCornerFeatherSprite,
   terrainFeatherSprite,
+  terrainGroundingSprite,
 } from '../../src/render/terrain-blend';
 import { hash2 } from '../sprites/noise';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import sharp from 'sharp';
 import { renderSprites } from '../sprites/generate';
-import { TERRAIN_TEXTURE_SIZE, terrainTexture } from '../sprites/models/terrain';
+import {
+  TERRAIN_TEXTURE_SIZE,
+  terrainCornerFeatherPixels,
+  terrainFeatherPixels,
+  terrainGroundingPixels,
+  terrainTexture,
+} from '../sprites/models/terrain';
 import { renderUiIcons } from '../sprites/ui-icons';
 import { PREPARED_PROP_SPRITES, PREPARED_TERRAIN_MATERIALS } from './prepared-assets';
 import { earthWallPatch, stratifyCliff } from './cliff-wall';
@@ -248,20 +256,20 @@ async function prepareProceduralTerrain(): Promise<void> {
     await saveSprite(`terrain/${key}/surface`, texture, tile);
     if (isFeatheredMaterial(key)) {
       for (let edge = 0; edge < 4; edge++) {
-        const pixels = new Uint8Array(surface);
-        for (let y = 0; y < size; y++) {
-          for (let x = 0; x < size; x++) {
-            const u = (x + 0.5) / size;
-            const v = (y + 0.5) / size;
-            const distance = [v, 1 - u, 1 - v, u][edge]!;
-            const along = edge & 1 ? v : u;
-            pixels[(y * size + x) * 4 + 3] = Math.round(255 * terrainFeatherAlpha(distance, along));
-          }
-        }
+        const pixels = terrainFeatherPixels(surface, key, edge);
         const feather = await sharp(pixels, { raw: { width: size, height: size, channels: 4 } })
           .png()
           .toBuffer();
         await saveSprite(terrainFeatherSprite(key, edge), feather, tile);
+      }
+      for (let corner = 0; corner < 4; corner++) {
+        const pixels = terrainCornerFeatherPixels(surface, key, corner);
+        const cornerFeather = await sharp(pixels, {
+          raw: { width: size, height: size, channels: 4 },
+        })
+          .png()
+          .toBuffer();
+        await saveSprite(terrainCornerFeatherSprite(key, corner), cornerFeather, tile);
       }
     }
     if (sheetKeys.includes(key)) continue;
@@ -278,6 +286,16 @@ async function prepareProceduralTerrain(): Promise<void> {
         edge,
       );
       await saveSprite(`terrain/${key}/cliff-face-${edge}`, await cliffPng(face), tile);
+    }
+  }
+  for (const kind of TERRAIN_GROUNDING_KINDS) {
+    const size = TERRAIN_TEXTURE_SIZE;
+    for (let edge = 0; edge < 4; edge++) {
+      const pixels = terrainGroundingPixels(kind, edge);
+      const grounding = await sharp(pixels, { raw: { width: size, height: size, channels: 4 } })
+        .png()
+        .toBuffer();
+      await saveSprite(terrainGroundingSprite(kind, edge), grounding, tile);
     }
   }
   for (const { key, color } of TERRAIN_EDGES) {
