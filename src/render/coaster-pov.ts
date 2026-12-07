@@ -25,6 +25,20 @@ import {
 } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
 import type { PovWorldModelProvider } from './coaster-pov-models';
+import {
+  getInstancedFoliageArchetypes,
+  getInstancedFurnitureArchetypes,
+  INST_ATTR_STRIDE,
+  INST_MESH_VERTEX_STRIDE,
+} from './coaster-pov-foliage';
+import type {
+  IndexedInstMesh,
+  InstancedFoliageKind,
+  InstancedFurnitureKind,
+  InstancedPlacement,
+  PovInstancedSceneData,
+} from './coaster-pov-foliage';
+import { createFoliageAtlasTexture, createWorldMaterialTextureArray } from './coaster-pov-textures';
 import type { MapData } from './renderer';
 import type { SpritePages } from './sprite-pages';
 
@@ -61,8 +75,11 @@ const FOV_Y_RAD = (68 * Math.PI) / 180;
 export const POV_NEAR_PLANE = 0.035;
 const NEAR_PLANE = POV_NEAR_PLANE;
 const FAR_PLANE = 340;
-const SHADOW_MAP_SIZE = 512;
-const SHADOW_ORTHO_RADIUS = 36;
+const SHADOW_MAP_SIZE = 768;
+const SHADOW_ORTHO_RADIUS = 40;
+const INST_LOD0_DIST = 22;
+const INST_GROUND_LOD0_DIST = 14;
+const INST_LOD1_DIST = 175;
 
 /** Builds column-major 4x4 perspective projection matrix. */
 function perspectiveMat4(fovY: number, aspect: number, near: number, far: number): Float32Array {
@@ -160,8 +177,8 @@ function multiplyMat4(a: Float32Array, b: Float32Array): Float32Array {
   return out;
 }
 
-/** Builds a texel-snapped directional sun shadow ViewProj matrix focused ahead of the rider camera. */
-function buildSunShadowViewProj(eye: Vec3, camForward: Vec3, golden: number): Float32Array {
+/** Builds a texel-snapped directional sun shadow ViewProj matrix centered on the rider so 360° head-look stays shadow-stable. */
+function buildSunShadowViewProj(eye: Vec3, golden: number): Float32Array {
   // Match exact shader sun direction (points FROM scene TOWARD sun)
   const rawLx = 0.55 * (1 - golden) + -0.74 * golden;
   const rawLy = 0.68 * (1 - golden) + 0.19 * golden;
@@ -185,11 +202,11 @@ function buildSunShadowViewProj(eye: Vec3, camForward: Vec3, golden: number): Fl
     z: right.x * fwd.y - right.y * fwd.x,
   };
 
-  // Focus shadow box ahead of the rider so nearby tracks, trees, stations & supports cast razor-crisp shadows
-  const hLen = Math.hypot(camForward.x, camForward.z) || 1;
-  const rawCx = eye.x + (camForward.x / hLen) * 16;
+  // Center shadow box on the rider car so 360° head-look (including looking back at trailing cars!)
+  // keeps crisp grounded shadows and never triggers redundant shadow-map redraws.
+  const rawCx = eye.x;
   const rawCy = Math.max(0.5, eye.y * 0.45);
-  const rawCz = eye.z + (camForward.z / hLen) * 16;
+  const rawCz = eye.z;
 
   // Snap center in light space to shadow texel grid so shadows stay rock-solid during camera motion!
   const texelWorld = (SHADOW_ORTHO_RADIUS * 2) / SHADOW_MAP_SIZE;
@@ -229,6 +246,313 @@ void main() {
 const SHADOW_FS = `#version 300 es
 precision highp float;
 void main() {}`;
+
+const INST_SHADOW_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUv;
+layout(location = 5) in vec4 aInstPosScale;
+layout(location = 6) in vec4 aInstRotLean;
+
+uniform mat4 uShadowViewProj;
+out vec2 vUv;
+
+void main() {
+  float cy = cos(aInstRotLean.x);
+  float sy = sin(aInstRotLean.x);
+  vec3 sPos = vec3(aPos.x * aInstPosScale.w, aPos.y * aInstRotLean.y, aPos.z * aInstPosScale.w);
+  vec3 worldPos = aInstPosScale.xyz + vec3(
+    sPos.x * cy - sPos.z * sy + sPos.y * aInstRotLean.z,
+    sPos.y,
+    sPos.x * sy + sPos.z * cy + sPos.y * aInstRotLean.w
+  );
+  vUv = aUv;
+  gl_Position = uShadowViewProj * vec4(worldPos, 1.0);
+}`;
+
+const INST_SHADOW_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uFoliageAtlas;
+uniform float uAlphaCutout;
+void main() {
+  if (uAlphaCutout > 0.5 && texture(uFoliageAtlas, vUv).a < 0.42) discard;
+}`;
+
+const INST_OPAQUE_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec3 aColor;
+layout(location = 4) in float aMat;
+layout(location = 5) in vec4 aInstPosScale;
+layout(location = 6) in vec4 aInstRotLean;
+layout(location = 7) in vec4 aInstTint;
+
+uniform mat4 uViewProj;
+uniform mat4 uShadowViewProj;
+
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec2 vUv;
+out vec3 vColor;
+out float vMat;
+out vec4 vShadowPos;
+
+void main() {
+  float cy = cos(aInstRotLean.x);
+  float sy = sin(aInstRotLean.x);
+  vec3 sPos = vec3(aPos.x * aInstPosScale.w, aPos.y * aInstRotLean.y, aPos.z * aInstPosScale.w);
+  vec3 worldPos = aInstPosScale.xyz + vec3(
+    sPos.x * cy - sPos.z * sy + sPos.y * aInstRotLean.z,
+    sPos.y,
+    sPos.x * sy + sPos.z * cy + sPos.y * aInstRotLean.w
+  );
+  vec3 worldN = normalize(vec3(
+    aNormal.x * cy - aNormal.z * sy,
+    aNormal.y,
+    aNormal.x * sy + aNormal.z * cy
+  ));
+  vWorldPos = worldPos;
+  vNormal = worldN;
+  vUv = aUv;
+  vColor = aColor;
+  vMat = aMat;
+  vShadowPos = uShadowViewProj * vec4(worldPos + worldN * 0.055, 1.0);
+  gl_Position = uViewProj * vec4(worldPos, 1.0);
+}`;
+
+const INST_OPAQUE_FS = `#version 300 es
+precision highp float;
+precision highp sampler2DShadow;
+precision highp sampler2DArray;
+
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUv;
+in vec3 vColor;
+in float vMat;
+in vec4 vShadowPos;
+
+uniform vec3 uCamEye;
+uniform float uGolden;
+uniform sampler2DShadow uShadowMap;
+uniform float uShadowTexel;
+uniform sampler2DArray uMatTextures;
+
+out vec4 outColor;
+
+float sampleShadow(vec4 sp, float dist) {
+  vec3 proj = sp.xyz / max(0.0001, sp.w);
+  proj = proj * 0.5 + 0.5;
+  if (proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z >= 0.998 || proj.z <= 0.001) {
+    return 1.0;
+  }
+  float refZ = proj.z - 0.0020;
+  float s;
+  if (dist > 18.0) {
+    s = texture(uShadowMap, vec3(proj.xy, refZ));
+  } else {
+    float t = uShadowTexel * 0.72;
+    s =
+      texture(uShadowMap, vec3(proj.xy + vec2( t,  t), refZ)) * 0.5 +
+      texture(uShadowMap, vec3(proj.xy + vec2(-t, -t), refZ)) * 0.5;
+  }
+  float edge = max(abs(proj.x - 0.5), abs(proj.y - 0.5)) * 2.0;
+  return mix(s, 1.0, smoothstep(0.82, 0.98, edge));
+}
+
+void main() {
+  vec3 N = normalize(vNormal);
+  vec3 V = normalize(uCamEye - vWorldPos);
+  if (dot(N, V) < 0.0) N = -N;
+  float dist = length(uCamEye - vWorldPos);
+
+  vec3 sunDayDir = normalize(vec3(0.55, 0.68, -0.48));
+  vec3 sunGhDir = normalize(vec3(-0.74, 0.19, -0.66));
+  vec3 L = normalize(mix(sunDayDir, sunGhDir, uGolden));
+
+  vec3 albedo = vColor;
+  bool isEmissive = (vMat > 6.5 && vMat < 7.5);
+  bool isWood = (vMat > 4.5 && vMat < 5.5);
+  bool isMasonry = (vMat > 9.5 && vMat < 10.5);
+  bool isSteel = (vMat > 2.5 && vMat < 3.5);
+
+  if (isWood) {
+    // Bark texture on tree trunks & limbs, weathered timber planks on benches/bins
+    float layer = abs(N.y) < 0.72 ? 1.0 : 2.0;
+    vec3 barkTex = texture(uMatTextures, vec3(vUv, layer)).rgb * 2.0;
+    albedo *= mix(vec3(1.0), barkTex, 0.85);
+  } else if (isMasonry) {
+    vec3 stoneTex = texture(uMatTextures, vec3(vUv, 3.0)).rgb * 2.0;
+    albedo *= mix(vec3(1.0), stoneTex, 0.78);
+  }
+
+  vec3 sunColor = mix(vec3(1.24, 1.11, 0.83), vec3(1.24, 0.64, 0.28), uGolden);
+  vec3 skyFill = mix(vec3(0.32, 0.48, 0.72), vec3(0.24, 0.18, 0.36), uGolden);
+  vec3 groundFill = mix(vec3(0.24, 0.30, 0.18), vec3(0.18, 0.11, 0.13), uGolden);
+  vec3 hemi = mix(groundFill, skyFill, N.y * 0.5 + 0.5);
+
+  vec3 color;
+  if (isEmissive) {
+    color = albedo * mix(1.15, 1.56, uGolden) + vec3(0.26, 0.16, 0.04) * uGolden;
+  } else {
+    float shadowVis = dist < 54.0 ? sampleShadow(vShadowPos, dist) : 1.0;
+    float effectiveShadow = mix(0.32, 1.0, shadowVis);
+    float wrapDiff = max(0.0, (dot(N, L) + 0.16) / 1.16);
+    color = albedo * (hemi * mix(0.46, 0.44, uGolden) + sunColor * wrapDiff * mix(0.98, 1.05, uGolden) * effectiveShadow);
+    if (isSteel) {
+      vec3 H = normalize(L + V);
+      float spec = pow(max(0.0, dot(N, H)), 48.0) * 0.58 * effectiveShadow;
+      color += sunColor * spec;
+    }
+  }
+
+  vec3 viewDir = normalize(vWorldPos - uCamEye);
+  float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
+  vec3 dayFog = mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
+  vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15);
+  vec3 fogCol = mix(dayFog, ghFog, uGolden);
+  float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
+  color = mix(color, fogCol, clamp(fogFactor, 0.0, isEmissive ? 0.50 : 0.94));
+  color = color / (1.0 + max(vec3(0.0), color - 0.88) * 0.42);
+  outColor = vec4(color, 1.0);
+}`;
+
+const INST_FOLIAGE_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec3 aColor;
+layout(location = 5) in vec4 aInstPosScale;
+layout(location = 6) in vec4 aInstRotLean;
+layout(location = 7) in vec4 aInstTint;
+
+uniform mat4 uViewProj;
+uniform mat4 uShadowViewProj;
+uniform float uTime;
+
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec2 vUv;
+out vec3 vColor;
+out vec4 vShadowPos;
+
+void main() {
+  float cy = cos(aInstRotLean.x);
+  float sy = sin(aInstRotLean.x);
+  vec3 sPos = vec3(aPos.x * aInstPosScale.w, aPos.y * aInstRotLean.y, aPos.z * aInstPosScale.w);
+  vec3 worldPos = aInstPosScale.xyz + vec3(
+    sPos.x * cy - sPos.z * sy + sPos.y * aInstRotLean.z,
+    sPos.y,
+    sPos.x * sy + sPos.z * cy + sPos.y * aInstRotLean.w
+  );
+  // Subtle organic wind breeze flutter in upper canopy (rooted firmly at ground!)
+  float windAmp = clamp(sPos.y - 0.18, 0.0, 2.2) * 0.015;
+  float breeze = sin(uTime * 1.7 + aInstTint.w + worldPos.x * 0.42 + worldPos.z * 0.36);
+  worldPos.x += breeze * windAmp;
+  worldPos.z += cos(uTime * 1.35 + aInstTint.w + worldPos.z * 0.4) * windAmp * 0.7;
+
+  vec3 worldN = normalize(vec3(
+    aNormal.x * cy - aNormal.z * sy,
+    aNormal.y,
+    aNormal.x * sy + aNormal.z * cy
+  ));
+  vWorldPos = worldPos;
+  vNormal = worldN;
+  vUv = aUv;
+  vColor = clamp(aColor * aInstTint.rgb, 0.0, 1.35);
+  vShadowPos = uShadowViewProj * vec4(worldPos + worldN * 0.06, 1.0);
+  gl_Position = uViewProj * vec4(worldPos, 1.0);
+}`;
+
+const INST_FOLIAGE_FS = `#version 300 es
+precision highp float;
+precision highp sampler2DShadow;
+
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUv;
+in vec3 vColor;
+in vec4 vShadowPos;
+
+uniform vec3 uCamEye;
+uniform float uGolden;
+uniform sampler2DShadow uShadowMap;
+uniform float uShadowTexel;
+uniform sampler2D uFoliageAtlas;
+
+out vec4 outColor;
+
+float sampleShadow(vec4 sp, float dist) {
+  vec3 proj = sp.xyz / max(0.0001, sp.w);
+  proj = proj * 0.5 + 0.5;
+  if (proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z >= 0.998 || proj.z <= 0.001) {
+    return 1.0;
+  }
+  float refZ = proj.z - 0.0024;
+  float s = texture(uShadowMap, vec3(proj.xy, refZ));
+  float edge = max(abs(proj.x - 0.5), abs(proj.y - 0.5)) * 2.0;
+  return mix(s, 1.0, smoothstep(0.82, 0.98, edge));
+}
+
+void main() {
+  vec4 tex = texture(uFoliageAtlas, vUv);
+  if (tex.a < 0.42) discard;
+
+  vec3 N = normalize(vec3(vNormal.x, max(vNormal.y, -0.10), vNormal.z));
+  vec3 V = normalize(uCamEye - vWorldPos);
+  float dist = length(uCamEye - vWorldPos);
+
+  vec3 sunDayDir = normalize(vec3(0.55, 0.68, -0.48));
+  vec3 sunGhDir = normalize(vec3(-0.74, 0.19, -0.66));
+  vec3 L = normalize(mix(sunDayDir, sunGhDir, uGolden));
+
+  // Crisp botanical leaf texture modulated by crown AO & per-tree species shade (zero wavy stripes!)
+  vec3 albedo = tex.rgb * vColor * 1.12;
+
+  vec3 sunColor = mix(vec3(1.24, 1.11, 0.83), vec3(1.26, 0.65, 0.28), uGolden);
+  vec3 skyFill = mix(vec3(0.32, 0.49, 0.74), vec3(0.24, 0.18, 0.36), uGolden);
+  vec3 groundFill = mix(vec3(0.24, 0.31, 0.18), vec3(0.18, 0.11, 0.13), uGolden);
+  vec3 hemi = mix(groundFill, skyFill, N.y * 0.5 + 0.5);
+
+  float shadowVis = dist < 54.0 ? sampleShadow(vShadowPos, dist) : 1.0;
+  float effectiveShadow = mix(0.54, 1.0, shadowVis);
+  float wrapDiff = max(0.0, (dot(N, L) + 0.45) / 1.45);
+  vec3 color = albedo * (hemi * mix(0.56, 0.46, uGolden) + sunColor * wrapDiff * mix(0.98, 1.04, uGolden) * effectiveShadow);
+
+  // Warm backlit sun translucency glowing through thin botanical leaves & needles!
+  vec3 viewDir = normalize(vWorldPos - uCamEye);
+  float sunBack = pow(max(0.0, dot(viewDir, L)), 2.8);
+  float crownRim = pow(1.0 - max(0.0, dot(N, V)), 2.2) * max(0.0, N.y * 0.6 + 0.4);
+  color += albedo * vec3(0.34, 0.40, 0.10) * (sunBack * 0.55 + crownRim * 0.32) * effectiveShadow * (1.0 - uGolden * 0.35);
+
+  // Subtle sunlit waxy leaf cuticle glint
+  vec3 H = normalize(L + V);
+  float leafSpec = pow(max(0.0, dot(N, H)), 18.0) * 0.08 * effectiveShadow;
+  color += sunColor * leafSpec;
+
+  if (uGolden > 0.01) {
+    float rim = pow(1.0 - max(0.0, dot(N, V)), 2.6);
+    float sunAlign = max(0.0, dot(-V, L)) * 0.65 + 0.35;
+    color += albedo * vec3(0.95, 0.52, 0.16) * sunBack * 0.72 * uGolden;
+    color += vec3(0.98, 0.58, 0.22) * rim * sunAlign * 0.28 * uGolden;
+    float silhouetteFade = smoothstep(20.0, 66.0, dist) * uGolden;
+    color = mix(color, color * vec3(0.36, 0.26, 0.38), silhouetteFade * 0.54);
+  }
+
+  float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
+  vec3 dayFog = mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
+  vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15);
+  vec3 fogCol = mix(dayFog, ghFog, uGolden);
+  float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
+  color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.94));
+  color = color / (1.0 + max(vec3(0.0), color - 0.88) * 0.42);
+
+  outColor = vec4(color, 1.0);
+}`;
 
 const SKY_VS = `#version 300 es
 precision highp float;
@@ -397,6 +721,7 @@ void main() {
 const LIT_FS = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
+precision highp sampler2DArray;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vColor;
@@ -408,6 +733,7 @@ uniform float uGolden;
 uniform float uTime;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
+uniform sampler2DArray uMatTextures;
 
 out vec4 outColor;
 
@@ -437,7 +763,6 @@ float sampleShadow(vec4 sp, float dist) {
   float refZ = proj.z - 0.0020;
   float s;
   if (dist > 18.0) {
-    // Hardware 2x2 bilinear PCF in a single tap at mid/far distance
     s = texture(uShadowMap, vec3(proj.xy, refZ));
   } else {
     float t = uShadowTexel * 0.72;
@@ -445,7 +770,6 @@ float sampleShadow(vec4 sp, float dist) {
       texture(uShadowMap, vec3(proj.xy + vec2( t,  t), refZ)) * 0.5 +
       texture(uShadowMap, vec3(proj.xy + vec2(-t, -t), refZ)) * 0.5;
   }
-  // Softly fade shadows near shadow-box edge so there is never a hard cutoff line
   float edge = max(abs(proj.x - 0.5), abs(proj.y - 0.5)) * 2.0;
   float fade = smoothstep(0.82, 0.98, edge);
   return mix(s, 1.0, fade);
@@ -467,80 +791,68 @@ void main() {
   bool isMasonry = (vMat > 9.5 && vMat < 10.5);
   bool isPaint = (vMat > 10.5);
 
-  // Orient double-sided procedural faces toward camera, but NEVER invert smooth foliage
-  // crown normals into pitch-black underside slivers at grazing silhouettes!
   if (isFoliage) {
     N = normalize(vec3(N.x, max(N.y, -0.14), N.z));
   } else if (dot(N, V) < 0.0) {
     N = -N;
   }
 
-  float detailFade = 1.0 - smoothstep(12.0, 42.0, dist);
+  float detailFade = 1.0 - smoothstep(14.0, 48.0, dist);
 
-  // Crisp multi-frequency procedural surface detail by material (fast organic noise — zero voxel blocks!)
+  // Crisp mipmapped procedural 2D material texture array (Grass, Bark, Wood/Shingles, Masonry/Cobblestone)
   if (vMat < 0.5) {
-    // Terrain: sunlit RCT3 meadow grass with warm sunlit patches, clover tufts & crisp close-up grass blades
     vec2 wp = vWorldPos.xz;
+    // Dual-scale rotated mipmapped grass-blade & clover texture (multiplicative contrast — zero blotchy camo!)
+    vec2 rotWp = vec2(wp.x * 0.80 - wp.y * 0.60, wp.x * 0.60 + wp.y * 0.80);
+    vec3 grassTexA = texture(uMatTextures, vec3(wp * 0.58, 0.0)).rgb * 2.0;
+    vec3 grassTexB = texture(uMatTextures, vec3(rotWp * 1.48, 0.0)).rgb * 2.0;
+    vec3 grassDetail = clamp(grassTexA * mix(vec3(1.0), grassTexB, detailFade * 0.72), 0.42, 1.55);
+
     float macroPatch =
       0.5 +
-      0.30 * sin(wp.x * 0.24 + cos(wp.y * 0.19) * 1.4) +
-      0.20 * cos(wp.y * 0.31 - sin(wp.x * 0.27) * 1.1);
-    float midTuft = noise2(wp * 3.4);
-    float bladeGrain = 0.0;
-    if (detailFade > 0.01) {
-      float fineBlade = noise2(wp * vec2(26.0, 29.0) + vec2(4.1, 2.7)) - 0.5;
-      float microTuft = sin(wp.x * 42.0 + fineBlade * 6.0) * cos(wp.y * 39.0 - fineBlade * 5.0) * 0.22;
-      bladeGrain = (fineBlade * 0.68 + microTuft) * detailFade;
-    }
+      0.24 * sin(wp.x * 0.18 + cos(wp.y * 0.15) * 1.2) +
+      0.18 * cos(wp.y * 0.22 - sin(wp.x * 0.21) * 1.0);
     float isGreenTurf = smoothstep(0.02, 0.12, albedo.g - max(albedo.r * 0.92, albedo.b));
-    // Calibrate isometric turf to warm sunlit RCT3 meadow green (R/G ~ 0.72-0.78, zero cold blue-grey!)
-    vec3 warmMeadow = albedo * mix(vec3(1.0), vec3(1.30, 1.13, 0.54), isGreenTurf * (1.0 - uGolden * 0.7));
-    vec3 sunlitPatchCol = mix(warmMeadow * vec3(0.84, 0.90, 0.84), warmMeadow * vec3(1.18, 1.11, 0.78), clamp(macroPatch, 0.0, 1.0));
+    vec3 warmMeadow = albedo * mix(vec3(1.0), vec3(1.24, 1.12, 0.56), isGreenTurf * (1.0 - uGolden * 0.7));
+    vec3 sunlitPatchCol = mix(warmMeadow * vec3(0.88, 0.92, 0.86), warmMeadow * vec3(1.14, 1.09, 0.82), clamp(macroPatch, 0.0, 1.0));
     albedo = mix(albedo, sunlitPatchCol, isGreenTurf);
-    float microMod = (midTuft - 0.5) * 0.36 + bladeGrain;
-    albedo *= (1.0 + microMod);
+    albedo *= mix(vec3(1.0), grassDetail, isGreenTurf * 0.92 + 0.16);
   } else if (vMat < 1.5) {
-    // Cliff walls: crisp horizontal terracotta/rock geological strata & crevice shadows
+    // Cliff walls: crisp geological rock strata + stone texture
     float layer = vWorldPos.y * 14.0 + sin(vWorldPos.x * 2.5 + vWorldPos.z * 2.5) * 0.6;
     float band = fract(layer);
     float ledge = band < 0.14 ? -0.16 : (band < 0.28 ? 0.10 : 0.0);
-    float rockGrain = detailFade > 0.01 ? (noise2(vWorldPos.xz * 12.0 + vWorldPos.y * 14.0) - 0.5) * 0.14 * detailFade : 0.0;
-    float strata = sin(layer * 6.28318) * 0.06 + ledge + rockGrain;
-    albedo *= (1.0 + strata);
+    vec2 cliffUv = vec2((vWorldPos.x + vWorldPos.z) * 0.55, vWorldPos.y * 1.1);
+    vec3 stoneTex = texture(uMatTextures, vec3(cliffUv, 3.0)).rgb * 2.0;
+    albedo *= (1.0 + sin(layer * 6.28318) * 0.06 + ledge) * mix(vec3(1.0), stoneTex, 0.45);
   } else if (vMat < 2.5) {
-    // Footpaths: crisp brick/cobblestone paving seams & tactile aggregate micro-grain
-    float rowOff = step(0.5, fract(vWorldPos.z * 2.25)) * 0.5;
-    vec2 brickUv = fract(vec2(vWorldPos.x * 4.5 + rowOff, vWorldPos.z * 4.5));
-    float seam = smoothstep(0.0, 0.075, brickUv.x) * smoothstep(0.0, 0.075, brickUv.y);
-    float tileTone = (hash21(floor(vec2(vWorldPos.x * 4.5 + rowOff, vWorldPos.z * 4.5))) - 0.5) * 0.11;
-    float agg = detailFade > 0.01 ? (noise2(vWorldPos.xz * 24.0) - 0.5) * 0.10 * detailFade : 0.0;
-    albedo *= (mix(0.84, 1.04, seam) + tileTone + agg);
+    // Footpaths: crisp mipmapped cobblestone / running-bond brick paving texture
+    vec3 paveTex = texture(uMatTextures, vec3(vWorldPos.xz * 0.85, 3.0)).rgb * 2.0;
+    albedo *= mix(vec3(1.0), paveTex, 0.88);
   } else if (vMat > 4.5 && vMat < 5.5) {
-    // Timber wood planks & organic bark grain (stations, wooden coasters, tree trunks)
-    float grain = sin((vWorldPos.x * 1.2 + vWorldPos.y * 2.8 + vWorldPos.z * 1.2) * 24.0) * 0.06;
-    float plank = smoothstep(0.0, 0.06, fract((vWorldPos.x + vWorldPos.z) * 5.0));
-    float barkNoise = detailFade > 0.01 ? (noise2(vec2((vWorldPos.x + vWorldPos.z) * 14.0, vWorldPos.y * 9.0)) - 0.5) * 0.15 * detailFade : 0.0;
-    albedo *= (mix(0.88, 1.03, plank) + grain + barkNoise);
+    // Weathered timber planks, wood grain & shingles (triplanar world UV)
+    vec3 absN = abs(N);
+    vec2 woodUv = absN.y > 0.6
+      ? vWorldPos.xz * 0.75
+      : (absN.x > absN.z ? vec2(vWorldPos.z, vWorldPos.y) : vec2(vWorldPos.x, vWorldPos.y)) * 0.85;
+    vec3 woodTex = texture(uMatTextures, vec3(woodUv, 2.0)).rgb * 2.0;
+    albedo *= mix(vec3(1.0), woodTex, 0.82);
   } else if (vMat > 5.5 && vMat < 6.5) {
     // Water flume channel shimmer
     float rip = sin(vWorldPos.x * 12.0 + uTime * 5.0) * cos(vWorldPos.z * 12.0 - uTime * 4.0);
     albedo += vec3(0.07, 0.09, 0.11) * rip;
   } else if (isFoliage) {
-    // Crisp organic RCT3 leafy canopy dapple: distinct leaf clusters + deep leafy crevices + sunlit leaf flecks
-    vec2 leafUvA = vWorldPos.xz * 6.4 + vec2(vWorldPos.y * 5.1, -vWorldPos.y * 4.2);
-    float nA = noise2(leafUvA);
-    float nB = detailFade > 0.01 ? noise2(vWorldPos.xz * 21.0 + vec2(-vWorldPos.y * 17.5, vWorldPos.y * 19.0)) : 0.5;
-    float leafCluster = smoothstep(0.22, 0.78, nA * 0.62 + nB * 0.38);
-    float leafSpeck = (nB - 0.5) * 0.44 * detailFade;
-    float dapple = mix(0.68, 1.26, leafCluster) + leafSpeck;
-    albedo *= dapple;
-    albedo += vec3(0.07, 0.06, 0.01) * smoothstep(0.64, 0.92, nB) * max(0.0, N.y * 0.6 + 0.4) * (1.0 - uGolden * 0.5);
+    // Subtle natural grass/leaf micro-texture on distant countryside ridges (zero wavy stripes!)
+    vec3 leafTex = texture(uMatTextures, vec3(vWorldPos.xz * 0.35 + vWorldPos.y * 0.25, 0.0)).rgb * 2.0;
+    albedo *= mix(vec3(1.0), leafTex, 0.72);
   } else if (isMasonry) {
-    // Dressed stone/brick/concrete footing micro-variation
-    vec2 mUv = fract(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 5.0);
-    float mortar = smoothstep(0.0, 0.07, mUv.x) * smoothstep(0.0, 0.07, mUv.y);
-    float stoneGrain = detailFade > 0.01 ? (noise2(vWorldPos.xz * 16.0 + vWorldPos.y * 14.0) - 0.5) * 0.12 * detailFade : 0.0;
-    albedo *= (mix(0.89, 1.04, mortar) + stoneGrain);
+    // Dressed stone/brick/concrete footing mipmapped masonry texture
+    vec3 absN = abs(N);
+    vec2 mUv = absN.y > 0.65
+      ? vWorldPos.xz * 0.9
+      : (absN.x > absN.z ? vec2(vWorldPos.z, vWorldPos.y) : vec2(vWorldPos.x, vWorldPos.y)) * 1.1;
+    vec3 masonTex = texture(uMatTextures, vec3(mUv, 3.0)).rgb * 2.0;
+    albedo *= mix(vec3(1.0), masonTex, 0.85);
   }
 
   vec3 viewDir = normalize(vWorldPos - uCamEye);
@@ -1339,6 +1651,46 @@ interface StaticBuffer {
   vertexCount: number;
 }
 
+interface InstancedMeshGpu {
+  vao: WebGLVertexArrayObject;
+  vbo: WebGLBuffer;
+  ibo: WebGLBuffer;
+  indexCount: number;
+  triangleCount: number;
+}
+
+interface InstancedFoliageGpu {
+  lod0Opaque: InstancedMeshGpu;
+  lod0Leaves: InstancedMeshGpu;
+  shadowLeaves: InstancedMeshGpu;
+  lod1Opaque: InstancedMeshGpu;
+  lod1Leaves: InstancedMeshGpu;
+  instBufLod0: WebGLBuffer;
+  instBufLod1: WebGLBuffer;
+  countLod0: number;
+  countLod1: number;
+}
+
+interface InstancedFurnitureGpu {
+  mesh: InstancedMeshGpu;
+  instBuf: WebGLBuffer;
+  count: number;
+}
+
+export interface PovRenderStats {
+  totalTriangles: number;
+  instancedTriangles: number;
+  staticTriangles: number;
+  dynamicTriangles: number;
+  drawCalls: number;
+  instancedDrawCalls: number;
+  treeInstancesLod0: number;
+  treeInstancesLod1: number;
+  furnitureInstances: number;
+  lastFrameMs: number;
+  avgFrameMs: number;
+}
+
 /**
  * Self-contained, lightweight WebGL2 3D Perspective Coaster Cam renderer.
  * Zero external packages, zero runtime cost when closed, cleanly releases all GL resources on dispose.
@@ -1346,6 +1698,9 @@ interface StaticBuffer {
 export class CoasterPovWebGL2Renderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly shadowProg: WebGLProgram;
+  private readonly instShadowProg: WebGLProgram;
+  private readonly instOpaqueProg: WebGLProgram;
+  private readonly instFoliageProg: WebGLProgram;
   private readonly skyProg: WebGLProgram;
   private readonly litProg: WebGLProgram;
   private readonly waterProg: WebGLProgram;
@@ -1357,6 +1712,14 @@ export class CoasterPovWebGL2Renderer {
   private readonly shadowFbo: WebGLFramebuffer | null;
   private readonly shadowTex: WebGLTexture | null;
   private readonly shadowLoc: WebGLUniformLocation | null;
+  private readonly foliageAtlasTex: WebGLTexture | null;
+  private readonly matTexArray: WebGLTexture | null;
+
+  private readonly foliageGpu = new Map<InstancedFoliageKind, InstancedFoliageGpu>();
+  private readonly furnitureGpu = new Map<InstancedFurnitureKind, InstancedFurnitureGpu>();
+  private cachedInstancedScene: PovInstancedSceneData | null = null;
+  private cachedLodCellKey = '';
+  private avgFrameMs = 0;
 
   private readonly emptyVao: WebGLVertexArrayObject;
   private terrainBuf: StaticBuffer | null = null;
@@ -1396,6 +1759,9 @@ export class CoasterPovWebGL2Renderer {
   private disposed = false;
 
   // Cached uniform locations
+  private readonly instShadowLoc: Record<string, WebGLUniformLocation | null>;
+  private readonly instOpaqueLoc: Record<string, WebGLUniformLocation | null>;
+  private readonly instFoliageLoc: Record<string, WebGLUniformLocation | null>;
   private readonly skyLoc: Record<string, WebGLUniformLocation | null>;
   private readonly litLoc: Record<string, WebGLUniformLocation | null>;
   private readonly waterLoc: Record<string, WebGLUniformLocation | null>;
@@ -1425,6 +1791,7 @@ export class CoasterPovWebGL2Renderer {
         this.worldModels = models;
         this.cachedPropsFingerprint = '';
         this.cachedDynamicPropsKey = '';
+        this.cachedLodCellKey = '';
         this.cachedLightsTick = -1;
         onModelsReady?.();
       })
@@ -1433,6 +1800,9 @@ export class CoasterPovWebGL2Renderer {
       });
 
     this.shadowProg = linkProgram(gl, SHADOW_VS, SHADOW_FS);
+    this.instShadowProg = linkProgram(gl, INST_SHADOW_VS, INST_SHADOW_FS);
+    this.instOpaqueProg = linkProgram(gl, INST_OPAQUE_VS, INST_OPAQUE_FS);
+    this.instFoliageProg = linkProgram(gl, INST_FOLIAGE_VS, INST_FOLIAGE_FS);
     this.skyProg = linkProgram(gl, SKY_VS, SKY_FS);
     this.litProg = linkProgram(gl, LIT_VS, LIT_FS);
     this.waterProg = linkProgram(gl, WATER_VS, WATER_FS);
@@ -1440,6 +1810,35 @@ export class CoasterPovWebGL2Renderer {
     this.lightProg = linkProgram(gl, LIGHT_VS, LIGHT_FS);
     this.splashProg = linkProgram(gl, SPLASH_VS, SPLASH_FS);
     this.lensProg = linkProgram(gl, LENS_VS, LENS_FS);
+
+    // Synthesize high-res procedural mipmapped botanical foliage atlas & 4-layer world material array ONCE!
+    this.foliageAtlasTex = createFoliageAtlasTexture(gl);
+    this.matTexArray = createWorldMaterialTextureArray(gl);
+
+    // Upload high-poly GPU-instanced tree, shrub & park furniture archetype meshes (1 draw call per species!)
+    for (const [kind, arch] of getInstancedFoliageArchetypes()) {
+      const instBufLod0 = gl.createBuffer()!;
+      const instBufLod1 = gl.createBuffer()!;
+      this.foliageGpu.set(kind, {
+        lod0Opaque: this.uploadInstancedMesh(arch.lod0Opaque, instBufLod0),
+        lod0Leaves: this.uploadInstancedMesh(arch.lod0Leaves, instBufLod0),
+        shadowLeaves: this.uploadInstancedMesh(arch.lod1Leaves, instBufLod0),
+        lod1Opaque: this.uploadInstancedMesh(arch.lod1Opaque, instBufLod1),
+        lod1Leaves: this.uploadInstancedMesh(arch.lod1Leaves, instBufLod1),
+        instBufLod0,
+        instBufLod1,
+        countLod0: 0,
+        countLod1: 0,
+      });
+    }
+    for (const [kind, arch] of getInstancedFurnitureArchetypes()) {
+      const instBuf = gl.createBuffer()!;
+      this.furnitureGpu.set(kind, {
+        mesh: this.uploadInstancedMesh(arch.mesh, instBuf),
+        instBuf,
+        count: 0,
+      });
+    }
 
     // Directional sun depth shadow map FBO (hardware bilinear PCF via sampler2DShadow!)
     const shadowTex = gl.createTexture();
@@ -1484,6 +1883,30 @@ export class CoasterPovWebGL2Renderer {
     }
 
     this.shadowLoc = gl.getUniformLocation(this.shadowProg, 'uShadowViewProj');
+    this.instShadowLoc = {
+      uShadowViewProj: gl.getUniformLocation(this.instShadowProg, 'uShadowViewProj'),
+      uFoliageAtlas: gl.getUniformLocation(this.instShadowProg, 'uFoliageAtlas'),
+      uAlphaCutout: gl.getUniformLocation(this.instShadowProg, 'uAlphaCutout'),
+    };
+    this.instOpaqueLoc = {
+      uViewProj: gl.getUniformLocation(this.instOpaqueProg, 'uViewProj'),
+      uShadowViewProj: gl.getUniformLocation(this.instOpaqueProg, 'uShadowViewProj'),
+      uCamEye: gl.getUniformLocation(this.instOpaqueProg, 'uCamEye'),
+      uGolden: gl.getUniformLocation(this.instOpaqueProg, 'uGolden'),
+      uShadowMap: gl.getUniformLocation(this.instOpaqueProg, 'uShadowMap'),
+      uShadowTexel: gl.getUniformLocation(this.instOpaqueProg, 'uShadowTexel'),
+      uMatTextures: gl.getUniformLocation(this.instOpaqueProg, 'uMatTextures'),
+    };
+    this.instFoliageLoc = {
+      uViewProj: gl.getUniformLocation(this.instFoliageProg, 'uViewProj'),
+      uShadowViewProj: gl.getUniformLocation(this.instFoliageProg, 'uShadowViewProj'),
+      uCamEye: gl.getUniformLocation(this.instFoliageProg, 'uCamEye'),
+      uGolden: gl.getUniformLocation(this.instFoliageProg, 'uGolden'),
+      uTime: gl.getUniformLocation(this.instFoliageProg, 'uTime'),
+      uShadowMap: gl.getUniformLocation(this.instFoliageProg, 'uShadowMap'),
+      uShadowTexel: gl.getUniformLocation(this.instFoliageProg, 'uShadowTexel'),
+      uFoliageAtlas: gl.getUniformLocation(this.instFoliageProg, 'uFoliageAtlas'),
+    };
     this.skyLoc = {
       uCamForward: gl.getUniformLocation(this.skyProg, 'uCamForward'),
       uCamRight: gl.getUniformLocation(this.skyProg, 'uCamRight'),
@@ -1501,6 +1924,7 @@ export class CoasterPovWebGL2Renderer {
       uTime: gl.getUniformLocation(this.litProg, 'uTime'),
       uShadowMap: gl.getUniformLocation(this.litProg, 'uShadowMap'),
       uShadowTexel: gl.getUniformLocation(this.litProg, 'uShadowTexel'),
+      uMatTextures: gl.getUniformLocation(this.litProg, 'uMatTextures'),
     };
     this.waterLoc = {
       uViewProj: gl.getUniformLocation(this.waterProg, 'uViewProj'),
@@ -1596,6 +2020,163 @@ export class CoasterPovWebGL2Renderer {
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 4, gl.FLOAT, false, sBytes, 20);
     gl.bindVertexArray(null);
+  }
+
+  private uploadInstancedMesh(mesh: IndexedInstMesh, instBuf: WebGLBuffer): InstancedMeshGpu {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    const vbo = gl.createBuffer()!;
+    const ibo = gl.createBuffer()!;
+    gl.bindVertexArray(vao);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+    const vStride = INST_MESH_VERTEX_STRIDE * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, vStride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, vStride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, vStride, 24);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, vStride, 32);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, vStride, 44);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+
+    // Per-instance attributes (divisor = 1)
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    const iStride = INST_ATTR_STRIDE * 4;
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, iStride, 0);
+    gl.vertexAttribDivisor(5, 1);
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 4, gl.FLOAT, false, iStride, 16);
+    gl.vertexAttribDivisor(6, 1);
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 4, gl.FLOAT, false, iStride, 32);
+    gl.vertexAttribDivisor(7, 1);
+
+    gl.bindVertexArray(null);
+    return { vao, vbo, ibo, indexCount: mesh.indices.length, triangleCount: mesh.triangleCount };
+  }
+
+  private deleteInstancedMesh(m: InstancedMeshGpu): void {
+    this.gl.deleteVertexArray(m.vao);
+    this.gl.deleteBuffer(m.vbo);
+    this.gl.deleteBuffer(m.ibo);
+  }
+
+  private packInstances(list: ReadonlyArray<InstancedPlacement>): Float32Array {
+    const out = new Float32Array(list.length * INST_ATTR_STRIDE);
+    let o = 0;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i]!;
+      out[o++] = p.wx;
+      out[o++] = p.wy;
+      out[o++] = p.wz;
+      out[o++] = p.xyScale;
+      out[o++] = p.yawRad;
+      out[o++] = p.yScale;
+      out[o++] = p.leanX;
+      out[o++] = p.leanZ;
+      out[o++] = p.tintR;
+      out[o++] = p.tintG;
+      out[o++] = p.tintB;
+      out[o++] = p.phase;
+    }
+    return out;
+  }
+
+  private updateInstancedLods(eye: Vec3, camForward: Vec3): void {
+    const scene = this.cachedInstancedScene;
+    if (!scene) return;
+    const fLen = Math.hypot(camForward.x, camForward.z);
+    const fx = fLen > 1e-4 ? camForward.x / fLen : 0;
+    const fz = fLen > 1e-4 ? camForward.z / fLen : 1;
+    // Quantize view yaw to 16 sectors (~22.5 deg) & eye to 6-tile cells so frustum culling stays fast & smooth
+    const yawSector =
+      fLen > 0.25 ? Math.floor(((Math.atan2(fz, fx) + Math.PI) / (Math.PI * 2)) * 16) : -1;
+    const cellKey = `${Math.floor(eye.x / 6)}|${Math.floor(eye.z / 6)}|${yawSector}|${this.cachedPropsFingerprint}`;
+    if (cellKey === this.cachedLodCellKey) return;
+    this.cachedLodCellKey = cellKey;
+
+    const gl = this.gl;
+    const treeLod0Sq = INST_LOD0_DIST * INST_LOD0_DIST;
+    const groundLod0Sq = INST_GROUND_LOD0_DIST * INST_GROUND_LOD0_DIST;
+    const lod1Sq = INST_LOD1_DIST * INST_LOD1_DIST;
+    const nearKeepSq = 15 * 15; // Always keep 360° within 15 tiles for shadow casting & head-look!
+    const useConeCull = yawSector >= 0;
+
+    for (const [kind, gpu] of this.foliageGpu) {
+      const placements = scene.foliage.get(kind);
+      if (!placements || placements.length === 0) {
+        gpu.countLod0 = 0;
+        gpu.countLod1 = 0;
+        continue;
+      }
+      const lod0Sq =
+        kind === 'shrub' || kind === 'flower-bed'
+          ? groundLod0Sq
+          : kind === 'redwood'
+            ? 58 * 58
+            : treeLod0Sq;
+      const lod0: InstancedPlacement[] = [];
+      const lod1: InstancedPlacement[] = [];
+      for (let i = 0; i < placements.length; i++) {
+        const p = placements[i]!;
+        const dx = p.wx - eye.x;
+        const dz = p.wz - eye.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > lod1Sq) continue;
+        // Wide-margin horizontal view-cone cull beyond 15 tiles (cuts ~50% behind-camera foliage!)
+        if (useConeCull && dSq > nearKeepSq) {
+          const forwardDot = dx * fx + dz * fz;
+          if (forwardDot < -5.5) continue;
+        }
+        if (dSq <= lod0Sq) {
+          lod0.push(p);
+        } else {
+          lod1.push(p);
+        }
+      }
+      gpu.countLod0 = lod0.length;
+      gpu.countLod1 = lod1.length;
+      if (lod0.length > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instBufLod0);
+        gl.bufferData(gl.ARRAY_BUFFER, this.packInstances(lod0), gl.DYNAMIC_DRAW);
+      }
+      if (lod1.length > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instBufLod1);
+        gl.bufferData(gl.ARRAY_BUFFER, this.packInstances(lod1), gl.DYNAMIC_DRAW);
+      }
+    }
+
+    const furnMaxSq = 85 * 85;
+    for (const [kind, gpu] of this.furnitureGpu) {
+      const placements = scene.furniture.get(kind);
+      if (!placements || placements.length === 0) {
+        gpu.count = 0;
+        continue;
+      }
+      const near: InstancedPlacement[] = [];
+      for (let i = 0; i < placements.length; i++) {
+        const p = placements[i]!;
+        const dx = p.wx - eye.x;
+        const dz = p.wz - eye.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > furnMaxSq) continue;
+        if (useConeCull && dSq > nearKeepSq && dx * fx + dz * fz < -4.0) continue;
+        near.push(p);
+      }
+      gpu.count = near.length;
+      if (near.length > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, this.packInstances(near), gl.DYNAMIC_DRAW);
+      }
+    }
   }
 
   private configureLitVao(vao: WebGLVertexArrayObject, vbo: WebGLBuffer): void {
@@ -1747,18 +2328,24 @@ export class CoasterPovWebGL2Renderer {
       this.cachedLightsTick = -1;
     }
 
-    // Rebuild cached static 3D park models (trees, landmarks, stalls, huts, lamps, barriers)
+    // Rebuild cached static 3D park models & GPU-instanced botanical foliage/furniture placements
     // ONLY when park layout changes — never per frame!
     const models = this.worldModels;
     if (models) {
       const propsFp = models.staticPropsFingerprint(map, snapshot);
       if (propsFp !== this.cachedPropsFingerprint) {
         this.cachedPropsFingerprint = propsFp;
+        this.cachedLodCellKey = '';
         this.deleteStaticBuffer(this.worldPropsBuf);
-        const propsMesh = models.buildStaticPropsMesh(map, snapshot);
-        this.worldPropsBuf = propsMesh.vertexCount > 0 ? this.uploadStaticLitMesh(propsMesh) : null;
+        const built = models.buildStaticAndInstancedScene(map, snapshot);
+        this.worldPropsBuf =
+          built.staticMesh.vertexCount > 0 ? this.uploadStaticLitMesh(built.staticMesh) : null;
+        this.cachedInstancedScene = built.instanced;
       }
     }
+
+    const renderStartMs = performance.now();
+    this.updateInstancedLods(frame.eye, frame.camForward);
 
     const splines = this.getSplines(snapshot, map);
     this.syncAtlasTextures(pages);
@@ -1771,12 +2358,23 @@ export class CoasterPovWebGL2Renderer {
     const tanHalfFov = Math.tan(FOV_Y_RAD * 0.5);
     const golden = lighting === 'golden-hour' ? 1.0 : 0.0;
 
+    let staticTriangles = 0;
+    let dynamicTriangles = 0;
+    let instancedTriangles = 0;
+    let drawCalls = 0;
+    let instancedDrawCalls = 0;
+    let treeInstancesLod0 = 0;
+    let treeInstancesLod1 = 0;
+    let furnitureInstances = 0;
+
     // Refresh cached dynamic 3D animated rides & zoo animals before shadow + main pass
+    // (Keyed on 4Hz animBucket + animalBucket so flat rides don't rebuild 40×/sec on every sim tick!)
     if (models) {
       const animBucket = Math.floor(timeSec * 4);
+      const animalBucket = snapshot.animals.count > 0 ? Math.floor(snapshot.tick / 4) : 0;
       const camCellX = Math.floor(frame.eye.x / 6);
       const camCellZ = Math.floor(frame.eye.z / 6);
-      const dynKey = `${snapshot.tick}|${snapshot.rides.count}|${snapshot.animals.count}|${animBucket}|${camCellX}|${camCellZ}`;
+      const dynKey = `${animalBucket}|${snapshot.rides.count}|${snapshot.animals.count}|${animBucket}|${camCellX}|${camCellZ}`;
       if (dynKey !== this.cachedDynamicPropsKey) {
         this.cachedDynamicPropsKey = dynKey;
         const dynProps = models.buildDynamicPropsMesh(snapshot, map, frame.eye, timeSec);
@@ -1793,15 +2391,15 @@ export class CoasterPovWebGL2Renderer {
     const view = viewMat4(frame.eye, frame.camRight, frame.camUp, frame.camForward);
     const viewProj = multiplyMat4(proj, view);
 
-    // Cache directional shadow map by 4-tile snapped frustum cell + park fingerprints (avoids redundant redraws!)
-    const hLen = Math.hypot(frame.camForward.x, frame.camForward.z) || 1;
-    const focusCellX = Math.round((frame.eye.x + (frame.camForward.x / hLen) * 16) / 4);
-    const focusCellZ = Math.round((frame.eye.z + (frame.camForward.z / hLen) * 16) / 4);
-    const focusCellY = Math.round(Math.max(0.5, frame.eye.y * 0.45) / 3);
+    // Cache directional shadow map by 6-tile rider position cell + park fingerprints
+    // (head-look yaw/pitch NEVER invalidates or re-renders the shadow map!)
+    const focusCellX = Math.round(frame.eye.x / 6);
+    const focusCellZ = Math.round(frame.eye.z / 6);
+    const focusCellY = Math.round(Math.max(0.5, frame.eye.y * 0.45) / 4);
     const shadowKey = `${focusCellX}|${focusCellY}|${focusCellZ}|${golden}|${this.cachedTrackFingerprint}|${this.cachedPropsFingerprint}`;
     if (!this.cachedShadowViewProj || shadowKey !== this.cachedShadowKey) {
       this.cachedShadowKey = shadowKey;
-      this.cachedShadowViewProj = buildSunShadowViewProj(frame.eye, frame.camForward, golden);
+      this.cachedShadowViewProj = buildSunShadowViewProj(frame.eye, golden);
 
       // ----------------------------------------------------------------------
       // Pass 0: Real-Time Directional Sun Shadow Map (grounded shadows under trees, tracks, supports, stalls!)
@@ -1830,6 +2428,55 @@ export class CoasterPovWebGL2Renderer {
         if (models && this.cachedDynamicPropsCount > 0) {
           gl.bindVertexArray(this.dynamicPropsVao);
           gl.drawArrays(gl.TRIANGLES, 0, this.cachedDynamicPropsCount);
+        }
+
+        // Instanced trees (trunks + alpha-cutout dappled leaf crowns!) & park furniture into shadow map
+        gl.useProgram(this.instShadowProg);
+        gl.uniformMatrix4fv(this.instShadowLoc.uShadowViewProj!, false, this.cachedShadowViewProj);
+        if (this.foliageAtlasTex) {
+          gl.activeTexture(gl.TEXTURE3);
+          gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
+          gl.uniform1i(this.instShadowLoc.uFoliageAtlas!, 3);
+        }
+        gl.uniform1f(this.instShadowLoc.uAlphaCutout!, 0.0);
+        for (const [kind, gpu] of this.foliageGpu) {
+          if (kind === 'flower-bed' || kind === 'shrub') continue;
+          if (gpu.countLod0 > 0 && gpu.lod0Opaque.indexCount > 0) {
+            gl.bindVertexArray(gpu.lod0Opaque.vao);
+            gl.drawElementsInstanced(
+              gl.TRIANGLES,
+              gpu.lod0Opaque.indexCount,
+              gl.UNSIGNED_SHORT,
+              0,
+              gpu.countLod0,
+            );
+          }
+        }
+        for (const gpu of this.furnitureGpu.values()) {
+          if (gpu.count > 0 && gpu.mesh.indexCount > 0) {
+            gl.bindVertexArray(gpu.mesh.vao);
+            gl.drawElementsInstanced(
+              gl.TRIANGLES,
+              gpu.mesh.indexCount,
+              gl.UNSIGNED_SHORT,
+              0,
+              gpu.count,
+            );
+          }
+        }
+        gl.uniform1f(this.instShadowLoc.uAlphaCutout!, 1.0);
+        for (const [kind, gpu] of this.foliageGpu) {
+          if (kind === 'flower-bed' || kind === 'shrub') continue;
+          if (gpu.countLod0 > 0 && gpu.shadowLeaves.indexCount > 0) {
+            gl.bindVertexArray(gpu.shadowLeaves.vao);
+            gl.drawElementsInstanced(
+              gl.TRIANGLES,
+              gpu.shadowLeaves.indexCount,
+              gl.UNSIGNED_SHORT,
+              0,
+              gpu.countLod0,
+            );
+          }
         }
 
         gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -1864,6 +2511,11 @@ export class CoasterPovWebGL2Renderer {
       gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
       gl.uniform1i(this.litLoc.uShadowMap!, 1);
     }
+    if (this.matTexArray) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.matTexArray);
+      gl.uniform1i(this.litLoc.uMatTextures!, 2);
+    }
 
     if (this.terrainBuf && this.terrainBuf.vertexCount > 0) {
       // Push terrain slightly back in depth so footpaths, curbs, and ground tracks never Z-fight at distance
@@ -1872,31 +2524,41 @@ export class CoasterPovWebGL2Renderer {
       gl.bindVertexArray(this.terrainBuf.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.terrainBuf.vertexCount);
       gl.disable(gl.POLYGON_OFFSET_FILL);
+      staticTriangles += this.terrainBuf.vertexCount / 3;
+      drawCalls++;
     }
 
     if (this.pathsBuf && this.pathsBuf.vertexCount > 0) {
       gl.bindVertexArray(this.pathsBuf.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.pathsBuf.vertexCount);
+      staticTriangles += this.pathsBuf.vertexCount / 3;
+      drawCalls++;
     }
 
     if (this.trackBuf && this.trackBuf.vertexCount > 0) {
       gl.bindVertexArray(this.trackBuf.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.trackBuf.vertexCount);
+      staticTriangles += this.trackBuf.vertexCount / 3;
+      drawCalls++;
     }
 
-    // Cached static 3D park models (trees, landmarks, stalls, huts, lamps, benches, zoo barriers)
+    // Cached static 3D park models (landmarks, stalls, huts, towers, zoo barriers, fences)
     if (this.worldPropsBuf && this.worldPropsBuf.vertexCount > 0) {
       gl.bindVertexArray(this.worldPropsBuf.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.worldPropsBuf.vertexCount);
+      staticTriangles += this.worldPropsBuf.vertexCount / 3;
+      drawCalls++;
     }
 
     // Dynamic 3D animated flat rides, rising tower cabins & live 3D zoo animals
     if (models && this.cachedDynamicPropsCount > 0) {
       gl.bindVertexArray(this.dynamicPropsVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.cachedDynamicPropsCount);
+      dynamicTriangles += this.cachedDynamicPropsCount / 3;
+      drawCalls++;
     }
 
-    // Dynamic cars across park + toggleable sculpted Front-Car Nose & Lap-Bar
+    // Dynamic cars across park + high-tessellation sculpted Front-Car Nose & Restraints
     const carsMesh = buildDynamicCarsAndCockpitMesh(
       snapshot,
       splines,
@@ -1910,6 +2572,123 @@ export class CoasterPovWebGL2Renderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynamicVbo);
       gl.bufferData(gl.ARRAY_BUFFER, carsMesh.vertices, gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, carsMesh.vertexCount);
+      dynamicTriangles += carsMesh.vertexCount / 3;
+      drawCalls++;
+    }
+
+    // ------------------------------------------------------------------------
+    // Pass 1.5: High-Poly GPU-Instanced Branching Trunks, Urns & Ornate Park Furniture (1 call/type!)
+    // ------------------------------------------------------------------------
+    gl.useProgram(this.instOpaqueProg);
+    gl.uniformMatrix4fv(this.instOpaqueLoc.uViewProj!, false, viewProj);
+    gl.uniformMatrix4fv(this.instOpaqueLoc.uShadowViewProj!, false, shadowViewProj);
+    gl.uniform3f(this.instOpaqueLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
+    gl.uniform1f(this.instOpaqueLoc.uGolden!, golden);
+    gl.uniform1f(this.instOpaqueLoc.uShadowTexel!, 1.35 / SHADOW_MAP_SIZE);
+    if (this.shadowTex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+      gl.uniform1i(this.instOpaqueLoc.uShadowMap!, 1);
+    }
+    if (this.matTexArray) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.matTexArray);
+      gl.uniform1i(this.instOpaqueLoc.uMatTextures!, 2);
+    }
+    for (const gpu of this.foliageGpu.values()) {
+      if (gpu.countLod0 > 0 && gpu.lod0Opaque.indexCount > 0) {
+        gl.bindVertexArray(gpu.lod0Opaque.vao);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          gpu.lod0Opaque.indexCount,
+          gl.UNSIGNED_SHORT,
+          0,
+          gpu.countLod0,
+        );
+        instancedTriangles += gpu.lod0Opaque.triangleCount * gpu.countLod0;
+        instancedDrawCalls++;
+        drawCalls++;
+      }
+      if (gpu.countLod1 > 0 && gpu.lod1Opaque.indexCount > 0) {
+        gl.bindVertexArray(gpu.lod1Opaque.vao);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          gpu.lod1Opaque.indexCount,
+          gl.UNSIGNED_SHORT,
+          0,
+          gpu.countLod1,
+        );
+        instancedTriangles += gpu.lod1Opaque.triangleCount * gpu.countLod1;
+        instancedDrawCalls++;
+        drawCalls++;
+      }
+    }
+    for (const gpu of this.furnitureGpu.values()) {
+      if (gpu.count > 0 && gpu.mesh.indexCount > 0) {
+        gl.bindVertexArray(gpu.mesh.vao);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          gpu.mesh.indexCount,
+          gl.UNSIGNED_SHORT,
+          0,
+          gpu.count,
+        );
+        instancedTriangles += gpu.mesh.triangleCount * gpu.count;
+        furnitureInstances += gpu.count;
+        instancedDrawCalls++;
+        drawCalls++;
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // Pass 1.6: High-Poly GPU-Instanced Alpha-Cutout Botanical Leaf-Card Crowns (LOD0 + LOD1!)
+    // ------------------------------------------------------------------------
+    gl.useProgram(this.instFoliageProg);
+    gl.uniformMatrix4fv(this.instFoliageLoc.uViewProj!, false, viewProj);
+    gl.uniformMatrix4fv(this.instFoliageLoc.uShadowViewProj!, false, shadowViewProj);
+    gl.uniform3f(this.instFoliageLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
+    gl.uniform1f(this.instFoliageLoc.uGolden!, golden);
+    gl.uniform1f(this.instFoliageLoc.uTime!, timeSec);
+    gl.uniform1f(this.instFoliageLoc.uShadowTexel!, 1.35 / SHADOW_MAP_SIZE);
+    if (this.shadowTex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+      gl.uniform1i(this.instFoliageLoc.uShadowMap!, 1);
+    }
+    if (this.foliageAtlasTex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
+      gl.uniform1i(this.instFoliageLoc.uFoliageAtlas!, 3);
+    }
+    for (const gpu of this.foliageGpu.values()) {
+      treeInstancesLod0 += gpu.countLod0;
+      treeInstancesLod1 += gpu.countLod1;
+      if (gpu.countLod0 > 0 && gpu.lod0Leaves.indexCount > 0) {
+        gl.bindVertexArray(gpu.lod0Leaves.vao);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          gpu.lod0Leaves.indexCount,
+          gl.UNSIGNED_SHORT,
+          0,
+          gpu.countLod0,
+        );
+        instancedTriangles += gpu.lod0Leaves.triangleCount * gpu.countLod0;
+        instancedDrawCalls++;
+        drawCalls++;
+      }
+      if (gpu.countLod1 > 0 && gpu.lod1Leaves.indexCount > 0) {
+        gl.bindVertexArray(gpu.lod1Leaves.vao);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          gpu.lod1Leaves.indexCount,
+          gl.UNSIGNED_SHORT,
+          0,
+          gpu.countLod1,
+        );
+        instancedTriangles += gpu.lod1Leaves.triangleCount * gpu.countLod1;
+        instancedDrawCalls++;
+        drawCalls++;
+      }
     }
 
     // ------------------------------------------------------------------------
@@ -2083,6 +2862,23 @@ export class CoasterPovWebGL2Renderer {
     }
 
     gl.bindVertexArray(null);
+
+    const lastFrameMs = performance.now() - renderStartMs;
+    this.avgFrameMs =
+      this.avgFrameMs === 0 ? lastFrameMs : this.avgFrameMs * 0.85 + lastFrameMs * 0.15;
+    (this.canvas as HTMLCanvasElement & { __povStats?: PovRenderStats }).__povStats = {
+      totalTriangles: Math.round(staticTriangles + dynamicTriangles + instancedTriangles),
+      instancedTriangles: Math.round(instancedTriangles),
+      staticTriangles: Math.round(staticTriangles),
+      dynamicTriangles: Math.round(dynamicTriangles),
+      drawCalls,
+      instancedDrawCalls,
+      treeInstancesLod0,
+      treeInstancesLod1,
+      furnitureInstances,
+      lastFrameMs: Math.round(lastFrameMs * 100) / 100,
+      avgFrameMs: Math.round(this.avgFrameMs * 100) / 100,
+    };
   }
 
   dispose(): void {
@@ -2099,6 +2895,24 @@ export class CoasterPovWebGL2Renderer {
     this.waterBuf = null;
     this.trackBuf = null;
     this.worldPropsBuf = null;
+
+    for (const gpu of this.foliageGpu.values()) {
+      this.deleteInstancedMesh(gpu.lod0Opaque);
+      this.deleteInstancedMesh(gpu.lod0Leaves);
+      this.deleteInstancedMesh(gpu.shadowLeaves);
+      this.deleteInstancedMesh(gpu.lod1Opaque);
+      this.deleteInstancedMesh(gpu.lod1Leaves);
+      gl.deleteBuffer(gpu.instBufLod0);
+      gl.deleteBuffer(gpu.instBufLod1);
+    }
+    this.foliageGpu.clear();
+    for (const gpu of this.furnitureGpu.values()) {
+      this.deleteInstancedMesh(gpu.mesh);
+      gl.deleteBuffer(gpu.instBuf);
+    }
+    this.furnitureGpu.clear();
+    if (this.foliageAtlasTex) gl.deleteTexture(this.foliageAtlasTex);
+    if (this.matTexArray) gl.deleteTexture(this.matTexArray);
 
     gl.deleteVertexArray(this.emptyVao);
     gl.deleteVertexArray(this.dynamicVao);
@@ -2118,6 +2932,9 @@ export class CoasterPovWebGL2Renderer {
     if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     if (this.shadowTex) gl.deleteTexture(this.shadowTex);
     gl.deleteProgram(this.shadowProg);
+    gl.deleteProgram(this.instShadowProg);
+    gl.deleteProgram(this.instOpaqueProg);
+    gl.deleteProgram(this.instFoliageProg);
     gl.deleteProgram(this.skyProg);
     gl.deleteProgram(this.litProg);
     gl.deleteProgram(this.waterProg);
@@ -2137,6 +2954,8 @@ export class CoasterPovCanvas2DFallback {
   private readonly ctx: CanvasRenderingContext2D | null;
   private cachedFingerprint = '';
   private cachedSplines: Map<number, PovTrackSpline> = new Map();
+  private cloudScratch: HTMLCanvasElement | null = null;
+  private cloudScratchCtx: CanvasRenderingContext2D | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d');
@@ -2181,26 +3000,49 @@ export class CoasterPovCanvas2DFallback {
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, w, Math.max(0, horizonY + 2));
 
-    // Crisp sunlit cumulus cloud puffs drifting across upper sky (separate subpaths so zero notch artifacts!)
+    // Clean unified cumulus clouds (rendered opaque into a reusable offscreen silhouette then
+    // composited at uniform alpha — ZERO overlapping internal oval seams or rings!)
     if (horizonY > 24) {
-      const fillPuff = (px: number, py: number, prx: number, pry: number) => {
-        ctx.beginPath();
-        ctx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      for (let i = 0; i < 8; i++) {
-        const baseX = ((((i * 0.19 - headingAngle * 0.22) % 1) + 1) % 1) * (w + 260) - 130;
-        const cy = horizonY * (0.18 + (i % 4) * 0.16);
-        const rx = w * (0.062 + (i % 3) * 0.024);
-        const ry = rx * 0.34;
-        // Soft cool-shaded cumulus belly underneath
-        ctx.fillStyle = golden ? 'rgba(218, 128, 92, 0.42)' : 'rgba(182, 206, 232, 0.56)';
-        fillPuff(baseX, cy + ry * 0.28, rx * 1.02, ry * 0.72);
-        // Bright sunlit cumulus crown puffs
-        ctx.fillStyle = golden ? 'rgba(255, 204, 138, 0.62)' : 'rgba(255, 253, 248, 0.88)';
-        fillPuff(baseX - rx * 0.48, cy + ry * 0.22, rx * 0.62, ry * 0.72);
-        fillPuff(baseX + rx * 0.52, cy + ry * 0.18, rx * 0.66, ry * 0.76);
-        fillPuff(baseX, cy - ry * 0.06, rx * 0.88, ry * 0.94);
+      if (!this.cloudScratch && typeof document !== 'undefined') {
+        const scratch = document.createElement('canvas');
+        scratch.width = 256;
+        scratch.height = 112;
+        this.cloudScratch = scratch;
+        this.cloudScratchCtx = scratch.getContext('2d');
+      }
+      const sCtx = this.cloudScratchCtx;
+      if (sCtx && this.cloudScratch) {
+        const sw = this.cloudScratch.width;
+        const sh = this.cloudScratch.height;
+        const drawScratchPuff = (px: number, py: number, prx: number, pry: number) => {
+          sCtx.beginPath();
+          sCtx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
+          sCtx.fill();
+        };
+        const prevAlpha = ctx.globalAlpha;
+        for (let i = 0; i < 8; i++) {
+          const baseX = ((((i * 0.19 - headingAngle * 0.22) % 1) + 1) % 1) * (w + 260) - 130;
+          const cy = horizonY * (0.18 + (i % 4) * 0.16);
+          const drawW = w * (0.145 + (i % 3) * 0.052);
+          const drawH = drawW * (sh / sw);
+          sCtx.clearRect(0, 0, sw, sh);
+          // 1. Opaque cool-shaded lower cumulus belly
+          sCtx.fillStyle = golden ? '#d6825e' : '#bfd4ea';
+          drawScratchPuff(sw * 0.5, sh * 0.68, sw * 0.43, sh * 0.24);
+          drawScratchPuff(sw * 0.28, sh * 0.66, sw * 0.23, sh * 0.21);
+          drawScratchPuff(sw * 0.72, sh * 0.65, sw * 0.24, sh * 0.22);
+          // 2. Opaque sunlit billowing upper cumulus crown (seamless unified silhouette!)
+          sCtx.fillStyle = golden ? '#ffd294' : '#fffdfa';
+          drawScratchPuff(sw * 0.28, sh * 0.58, sw * 0.22, sh * 0.22);
+          drawScratchPuff(sw * 0.72, sh * 0.56, sw * 0.23, sh * 0.23);
+          drawScratchPuff(sw * 0.42, sh * 0.46, sw * 0.24, sh * 0.28);
+          drawScratchPuff(sw * 0.58, sh * 0.48, sw * 0.25, sh * 0.26);
+          drawScratchPuff(sw * 0.5, sh * 0.42, sw * 0.22, sh * 0.29);
+          // 3. Composite clean unified cloud onto sky at smooth uniform alpha
+          ctx.globalAlpha = golden ? 0.74 : 0.88;
+          ctx.drawImage(this.cloudScratch, baseX - drawW * 0.5, cy - drawH * 0.5, drawW, drawH);
+        }
+        ctx.globalAlpha = prevAlpha;
       }
     }
 
@@ -2268,7 +3110,12 @@ export class CoasterPovCanvas2DFallback {
 
     ctx.lineWidth = Math.max(2, w / 420);
     for (const spline of splines.values()) {
-      const cols = defaultTrackColors(spline.style, spline.rideId, spline.trackColourIndex);
+      const cols = defaultTrackColors(
+        spline.style,
+        spline.rideId,
+        spline.trackColourIndex,
+        spline.rideType,
+      );
       const isWater = spline.style === 'water' || spline.style === 'trough';
       const rise = spline.railRiseTiles;
       const halfGauge = isWater ? 0.2 : spline.style === 'wood' ? 0.155 : 0.145;
