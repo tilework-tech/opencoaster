@@ -497,13 +497,19 @@ describe('coaster-pov-mesh', () => {
         leads[0]?.carRowIndex ?? -1,
         true,
       );
+      let minDynClearance = Infinity;
       for (let i = 0; i < dyn.vertexCount; i++) {
         const o = i * LIT_VERTEX_STRIDE;
         const x = dyn.vertices[o]!;
         const y = dyn.vertices[o + 1]!;
         const z = dyn.vertices[o + 2]!;
-        expect(y).toBeGreaterThan(terrainHeightAt3D(map, x, z));
+        const clearance = y - terrainHeightAt3D(map, x, z);
+        if (clearance < minDynClearance) minDynClearance = clearance;
       }
+      expect(
+        minDynClearance,
+        `suspended car/cockpit vertex clipped ground at step ${k}`,
+      ).toBeGreaterThan(0);
     }
   });
 
@@ -1004,15 +1010,25 @@ describe('coaster-pov-mesh', () => {
       // Exterior multi-car train mesh (viewing from outside / another ride) must emit sculpted coupled cars
       const exteriorOnly = buildDynamicCarsAndCockpitMesh(snapshot, splines, null, null, -1, false);
       expect(exteriorOnly.vertexCount, `${entry.name} exterior cars`).toBeGreaterThan(250);
+      let exteriorNonFinite = 0;
       for (let i = 0; i < exteriorOnly.vertexCount; i++) {
         const o = i * LIT_VERTEX_STRIDE;
-        expect(Number.isFinite(exteriorOnly.vertices[o]!)).toBe(true);
-        expect(Number.isFinite(exteriorOnly.vertices[o + 1]!)).toBe(true);
-        expect(Number.isFinite(exteriorOnly.vertices[o + 2]!)).toBe(true);
+        if (
+          !Number.isFinite(exteriorOnly.vertices[o]!) ||
+          !Number.isFinite(exteriorOnly.vertices[o + 1]!) ||
+          !Number.isFinite(exteriorOnly.vertices[o + 2]!)
+        ) {
+          exteriorNonFinite++;
+        }
       }
+      expect(exteriorNonFinite, `${entry.name} exterior finite`).toBe(0);
 
       // Every vertex in the cockpit mesh must be finite, have unit-length smooth normals, and stay > POV_NEAR_PLANE
       const startVert = withoutCockpit.vertexCount;
+      let cockpitNonFinite = 0;
+      let minNLen = Infinity;
+      let maxNLen = -Infinity;
+      let minDistEye = Infinity;
       for (let i = startVert; i < withCockpit.vertexCount; i++) {
         const o = i * LIT_VERTEX_STRIDE;
         const x = withCockpit.vertices[o]!;
@@ -1021,16 +1037,22 @@ describe('coaster-pov-mesh', () => {
         const nx = withCockpit.vertices[o + 3]!;
         const ny = withCockpit.vertices[o + 4]!;
         const nz = withCockpit.vertices[o + 5]!;
-        expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)).toBe(true);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+          cockpitNonFinite++;
+        }
         const nLen = Math.hypot(nx, ny, nz);
-        expect(nLen, `${entry.name} normal`).toBeGreaterThan(0.95);
-        expect(nLen, `${entry.name} normal`).toBeLessThan(1.05);
+        if (nLen < minNLen) minNLen = nLen;
+        if (nLen > maxNLen) maxNLen = nLen;
 
         const distEye = Math.hypot(x - frame.eye.x, y - frame.eye.y, z - frame.eye.z);
-        expect(distEye, `${entry.name} near-plane clearance`).toBeGreaterThan(
-          POV_NEAR_PLANE + 0.045,
-        );
+        if (distEye < minDistEye) minDistEye = distEye;
       }
+      expect(cockpitNonFinite, `${entry.name} cockpit finite`).toBe(0);
+      expect(minNLen, `${entry.name} normal`).toBeGreaterThan(0.95);
+      expect(maxNLen, `${entry.name} normal`).toBeLessThan(1.05);
+      expect(minDistEye, `${entry.name} near-plane clearance`).toBeGreaterThan(
+        POV_NEAR_PLANE + 0.045,
+      );
     }
 
     // All 6 archetypes must generate genuinely distinct sculpted car geometry (not one shared box!)
