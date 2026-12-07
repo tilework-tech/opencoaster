@@ -20,8 +20,11 @@ import {
   LIT_VERTEX_STRIDE,
   pathsLayoutFingerprint,
   PovMaterial,
+  PovWaterKind,
   terrainHeightAt3D,
   terrainLayoutFingerprint,
+  WATER_VERTEX_STRIDE,
+  waterLayoutFingerprint,
 } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
 import type { PovWorldModelProvider } from './coaster-pov-models';
@@ -955,16 +958,24 @@ void main() {
 const WATER_VS = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aMeta; // x = PovWaterKind, y = depthFrac (0=top/waterline, 1=bottom)
 uniform mat4 uViewProj;
 out vec3 vWorldPos;
+out vec3 vNormal;
+out vec2 vMeta;
 void main() {
   vWorldPos = aPos;
+  vNormal = aNormal;
+  vMeta = aMeta;
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }`;
 
 const WATER_FS = `#version 300 es
 precision highp float;
 in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vMeta;
 uniform vec3 uCamEye;
 uniform float uGolden;
 uniform float uTime;
@@ -973,28 +984,144 @@ out vec4 outColor;
 void main() {
   vec3 V = normalize(uCamEye - vWorldPos);
   float dist = length(uCamEye - vWorldPos);
-
-  // Multi-directional rotated organic ripples (eliminates regular grid checkerboard pattern!)
-  vec2 p = vWorldPos.xz;
-  float w1 = sin(dot(p, vec2(2.7, 1.9)) + uTime * 2.2);
-  float w2 = cos(dot(p, vec2(-2.1, 3.3)) - uTime * 1.8);
-  float w3 = sin(dot(p, vec2(4.9, -4.1)) + uTime * 3.1) * 0.55;
-  vec3 N = normalize(vec3((w1 + w3) * 0.055, 1.0, (w2 - w3) * 0.055));
+  vec3 baseN = normalize(vNormal);
+  bool viewedFromBehind = dot(baseN, V) < 0.0;
+  vec3 faceN = viewedFromBehind ? -baseN : baseN;
 
   vec3 sunDayDir = normalize(vec3(0.55, 0.68, -0.48));
   vec3 sunGhDir = normalize(vec3(-0.74, 0.19, -0.66));
   vec3 L = normalize(mix(sunDayDir, sunGhDir, uGolden));
-
-  float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.6);
-  float caustic = pow(max(0.0, 1.0 - abs(w1 * 0.45 + w2 * 0.45 + w3 * 0.25)), 3.2);
-  vec3 deepCol = mix(vec3(0.11, 0.36, 0.48), vec3(0.10, 0.15, 0.30), uGolden);
-  vec3 reflCol = mix(vec3(0.42, 0.72, 0.92), vec3(0.98, 0.58, 0.30), uGolden);
-  vec3 color = mix(deepCol, reflCol, clamp(0.28 + fresnel * 0.68, 0.0, 0.94));
-  color += mix(vec3(0.10, 0.22, 0.24), vec3(0.20, 0.14, 0.07), uGolden) * caustic * 0.45;
-
   vec3 H = normalize(L + V);
-  float sparkle = pow(max(0.0, dot(N, H)), 110.0);
-  color += mix(vec3(1.0, 0.98, 0.90), vec3(1.0, 0.82, 0.45), uGolden) * sparkle * 1.45;
+
+  float kind = vMeta.x;
+  float depthFrac = clamp(vMeta.y, 0.0, 1.0);
+
+  vec3 color;
+  float alpha;
+
+  if (kind < 1.5) {
+    // Horizontal top water surface: 0 = open lake/pond, 1 = Aquarium tank top surface
+    bool isAquarium = kind >= 0.5;
+    vec2 p = vWorldPos.xz;
+    float w1 = sin(dot(p, vec2(2.7, 1.9)) + uTime * 2.2);
+    float w2 = cos(dot(p, vec2(-2.1, 3.3)) - uTime * 1.8);
+    float w3 = sin(dot(p, vec2(4.9, -4.1)) + uTime * 3.1) * 0.55;
+    float ripAmp = isAquarium ? 0.042 : 0.055;
+    vec3 N = normalize(faceN + vec3((w1 + w3) * ripAmp, 0.0, (w2 - w3) * ripAmp));
+
+    float ndv = max(0.0, dot(N, V));
+    float fresnel = pow(1.0 - ndv, 2.6);
+    float caustic = pow(max(0.0, 1.0 - abs(w1 * 0.45 + w2 * 0.45 + w3 * 0.25)), 3.2);
+
+    vec3 deepCol = isAquarium
+      ? mix(vec3(0.08, 0.42, 0.52), vec3(0.10, 0.20, 0.34), uGolden)
+      : mix(vec3(0.11, 0.36, 0.48), vec3(0.10, 0.15, 0.30), uGolden);
+    vec3 reflCol = isAquarium
+      ? mix(vec3(0.40, 0.78, 0.90), vec3(0.98, 0.62, 0.32), uGolden)
+      : mix(vec3(0.42, 0.72, 0.92), vec3(0.98, 0.58, 0.30), uGolden);
+
+    if (viewedFromBehind) {
+      // Viewing underside of water surface from low angle: luminous sky-tinted total-internal refraction
+      vec3 underCol = mix(vec3(0.24, 0.62, 0.76), vec3(0.68, 0.44, 0.34), uGolden);
+      color = mix(deepCol, underCol, clamp(0.45 + (1.0 - ndv) * 0.42, 0.0, 0.92));
+      color += mix(vec3(0.16, 0.34, 0.38), vec3(0.26, 0.18, 0.09), uGolden) * caustic * 0.5;
+      alpha = isAquarium ? 0.52 : 0.68;
+    } else {
+      color = mix(deepCol, reflCol, clamp((isAquarium ? 0.22 : 0.28) + fresnel * 0.64, 0.0, 0.94));
+      color += mix(vec3(0.10, 0.24, 0.26), vec3(0.20, 0.14, 0.07), uGolden) * caustic * (isAquarium ? 0.55 : 0.45);
+      float sparkle = pow(max(0.0, dot(N, H)), 110.0);
+      color += mix(vec3(1.0, 0.98, 0.90), vec3(1.0, 0.82, 0.45), uGolden) * sparkle * (isAquarium ? 1.25 : 1.45);
+      alpha = isAquarium ? clamp(0.66 + fresnel * 0.12, 0.64, 0.78) : 0.86;
+    }
+  } else if (kind < 2.5) {
+    // Kind 2: Vertical Aquarium underwater water column behind glass wall
+    float uWall = abs(baseN.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
+    vec3 tangU = abs(baseN.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+
+    // Wall-space animated underwater caustic light ribbons (no .xz UV stretching!)
+    float c1 = sin(uWall * 5.2 + vWorldPos.y * 6.8 - uTime * 2.1 + sin(vWorldPos.y * 3.4 - uWall * 2.7) * 0.85);
+    float c2 = cos(uWall * 6.7 - vWorldPos.y * 5.4 + uTime * 1.65 + cos(uWall * 3.1 + uTime * 0.9) * 0.75);
+    float c3 = sin((uWall - vWorldPos.y) * 9.2 + uTime * 2.5) * 0.45;
+    float caustic = pow(max(0.0, 0.5 + 0.5 * (c1 * c2 + c3 * 0.35)), 2.3) * (1.0 - depthFrac * 0.55);
+
+    // Smooth acrylic surface with subtle underwater refraction ripple
+    vec3 N = normalize(faceN + tangU * (c1 * 0.012) + vec3(0.0, 1.0, 0.0) * (c2 * 0.010));
+    float ndv = max(0.0, dot(N, V));
+    float fresnel = pow(1.0 - ndv, 3.0);
+
+    // Vertical depth gradient: sunlit tropical turquoise at waterline -> rich deep marine teal at floor
+    vec3 shallowCol = mix(vec3(0.13, 0.54, 0.66), vec3(0.16, 0.34, 0.46), uGolden);
+    vec3 deepCol = mix(vec3(0.05, 0.28, 0.42), vec3(0.06, 0.13, 0.26), uGolden);
+    color = mix(shallowCol, deepCol, pow(depthFrac, 0.82));
+
+    // Animated underwater caustic shimmer ribbons
+    vec3 causticCol = mix(vec3(0.46, 0.86, 0.94), vec3(0.92, 0.64, 0.38), uGolden);
+    color = mix(color, causticCol, caustic * 0.24);
+
+    // Subtle glass Fresnel reflection + diagonal acrylic specular sheen
+    vec3 skyRefl = mix(vec3(0.56, 0.84, 0.96), vec3(1.0, 0.62, 0.32), uGolden);
+    float sheenPhase = fract(uWall * 0.42 - vWorldPos.y * 0.38);
+    float sheen = exp(-pow((sheenPhase - 0.24) * 9.5, 2.0)) * 0.18 +
+                  exp(-pow((sheenPhase - 0.38) * 14.0, 2.0)) * 0.10;
+    color = mix(color, skyRefl, clamp(fresnel * 0.42 + sheen * 0.45, 0.0, 0.68));
+
+    // Crisp sun specular highlight on vertical acrylic pane
+    float spec = pow(max(0.0, dot(N, H)), 96.0);
+    color += mix(vec3(0.95, 0.99, 1.0), vec3(1.0, 0.78, 0.46), uGolden) * spec * 0.55;
+
+    // Luminous animated waterline meniscus highlight right along depthFrac ~ 0
+    float waveMen = clamp(depthFrac + sin(uWall * 4.6 + uTime * 2.4) * 0.014, 0.0, 1.0);
+    float meniscus = smoothstep(0.072, 0.0, waveMen);
+    vec3 menCol = mix(vec3(0.72, 0.96, 0.99), vec3(1.0, 0.82, 0.54), uGolden);
+    color = mix(color, menCol, meniscus * 0.78);
+
+    // Clear viewing translucency so swimming marine animals & coral/kelp stay vivid behind glass
+    float baseAlpha = mix(0.38, 0.49, depthFrac) + fresnel * 0.14 + sheen * 0.06;
+    alpha = clamp(max(baseAlpha, meniscus * 0.68), 0.34, 0.72);
+  } else if (kind < 3.5) {
+    // Kind 3: Upper dry acrylic glass pane above waterline (or dry empty Aquarium tank)
+    float uWall = abs(baseN.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
+    vec3 N = faceN;
+    float ndv = max(0.0, dot(N, V));
+    float fresnel = pow(1.0 - ndv, 2.8);
+    float sheenPhase = fract(uWall * 0.42 - vWorldPos.y * 0.38);
+    float sheen = exp(-pow((sheenPhase - 0.24) * 9.5, 2.0)) * 0.26 +
+                  exp(-pow((sheenPhase - 0.38) * 14.0, 2.0)) * 0.14;
+    float spec = pow(max(0.0, dot(N, H)), 120.0);
+
+    vec3 glassTint = mix(vec3(0.74, 0.91, 0.98), vec3(0.96, 0.72, 0.52), uGolden);
+    vec3 skyRefl = mix(vec3(0.90, 0.97, 1.0), vec3(1.0, 0.76, 0.46), uGolden);
+    color = mix(glassTint, skyRefl, clamp(fresnel * 0.65 + sheen * 0.6, 0.0, 0.92));
+    color += mix(vec3(1.0, 0.99, 0.96), vec3(1.0, 0.84, 0.52), uGolden) * spec * 0.75;
+
+    // Subtle soft mist seam right where dry acrylic meets the waterline meniscus (depthFrac ~ 1)
+    float lowerGlow = smoothstep(0.84, 1.0, depthFrac) * 0.08;
+    alpha = clamp(0.13 + fresnel * 0.14 + sheen * 0.10 + spec * 0.28 + lowerGlow, 0.12, 0.42);
+  } else {
+    // Kind 4: Exposed non-aquarium vertical water step / waterfall wall
+    float uWall = abs(baseN.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
+    vec3 tangU = abs(baseN.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    float fall1 = sin(uWall * 7.5 + sin(vWorldPos.y * 4.5 + uTime * 3.4) * 0.9);
+    float fall2 = cos(uWall * 11.2 - vWorldPos.y * 8.0 - uTime * 4.2);
+    float streak = pow(max(0.0, 0.5 + 0.5 * (fall1 * 0.6 + fall2 * 0.4)), 2.2);
+
+    vec3 N = normalize(faceN + tangU * (fall1 * 0.045) + vec3(0.0, 1.0, 0.0) * (fall2 * 0.03));
+    float ndv = max(0.0, dot(N, V));
+    float fresnel = pow(1.0 - ndv, 2.4);
+
+    vec3 topCol = mix(vec3(0.14, 0.44, 0.58), vec3(0.14, 0.22, 0.36), uGolden);
+    vec3 botCol = mix(vec3(0.09, 0.31, 0.44), vec3(0.08, 0.13, 0.26), uGolden);
+    color = mix(topCol, botCol, depthFrac);
+    vec3 reflCol = mix(vec3(0.46, 0.76, 0.94), vec3(0.98, 0.60, 0.32), uGolden);
+    color = mix(color, reflCol, clamp(0.18 + fresnel * 0.48, 0.0, 0.85));
+
+    // Aerated crest foam near top lip & soft cascade streaks
+    float crestFoam = smoothstep(0.18, 0.0, depthFrac) * (0.45 + 0.35 * streak);
+    float baseFoam = smoothstep(0.82, 1.0, depthFrac) * (0.25 + 0.25 * streak);
+    vec3 foamCol = mix(vec3(0.84, 0.95, 0.99), vec3(1.0, 0.82, 0.56), uGolden);
+    color = mix(color, foamCol, clamp(crestFoam + baseFoam + streak * 0.16, 0.0, 0.82));
+    alpha = clamp(0.76 + crestFoam * 0.14 + fresnel * 0.08, 0.72, 0.90);
+  }
 
   vec3 viewDir = normalize(vWorldPos - uCamEye);
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
@@ -1006,7 +1133,7 @@ void main() {
   float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
   color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.94));
 
-  outColor = vec4(color, 0.86);
+  outColor = vec4(color, alpha);
 }`;
 
 const BILLBOARD_VS = `#version 300 es
@@ -1744,6 +1871,7 @@ export class CoasterPovWebGL2Renderer {
   private lastPagesVersion = -1;
   private cachedMap: MapData | null = null;
   private cachedTerrainFingerprint = '';
+  private cachedWaterFingerprint = '';
   private cachedPathsFingerprint = '';
   private cachedTrackFingerprint = '';
   private cachedPropsFingerprint = '';
@@ -2212,8 +2340,13 @@ export class CoasterPovWebGL2Renderer {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+    const stride = WATER_VERTEX_STRIDE * 4;
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 24);
     gl.bindVertexArray(null);
     return { vao, vbo, vertexCount: mesh.vertexCount };
   }
@@ -2299,16 +2432,22 @@ export class CoasterPovWebGL2Renderer {
 
     const wantFallbackBarriers = this.worldModels === null;
 
-    // Live cache freshness: rebuild terrain/water when terrain or map changes, and rebuild
-    // paths independently whenever pathCount or path elements change (including live edits!)
+    // Live cache freshness: rebuild terrain, water volumes, and paths independently whenever
+    // heights, water levels, Aquarium Glass barriers, or path elements change!
     const mapChanged = map !== this.cachedMap;
     const terrainFp = terrainLayoutFingerprint(map, wantFallbackBarriers);
     if (mapChanged || terrainFp !== this.cachedTerrainFingerprint) {
       this.deleteStaticBuffer(this.terrainBuf);
       this.terrainBuf = this.uploadStaticLitMesh(buildTerrainMesh(map, wantFallbackBarriers));
       this.cachedTerrainFingerprint = terrainFp;
+    }
+
+    const waterFp = waterLayoutFingerprint(map);
+    if (mapChanged || waterFp !== this.cachedWaterFingerprint) {
       this.deleteStaticBuffer(this.waterBuf);
-      this.waterBuf = this.uploadStaticWaterMesh(buildWaterMesh(map));
+      const waterMesh = buildWaterMesh(map);
+      this.waterBuf = waterMesh.vertexCount > 0 ? this.uploadStaticWaterMesh(waterMesh) : null;
+      this.cachedWaterFingerprint = waterFp;
     }
 
     const pathsFp = pathsLayoutFingerprint(map);
@@ -2954,6 +3093,8 @@ export class CoasterPovCanvas2DFallback {
   private readonly ctx: CanvasRenderingContext2D | null;
   private cachedFingerprint = '';
   private cachedSplines: Map<number, PovTrackSpline> = new Map();
+  private cachedWaterFp = '';
+  private cachedWaterMesh: WaterMeshData | null = null;
   private cloudScratch: HTMLCanvasElement | null = null;
   private cloudScratchCtx: CanvasRenderingContext2D | null = null;
 
@@ -3107,6 +3248,85 @@ export class CoasterPovCanvas2DFallback {
         0,
         Math.min(255, Math.round(g * 255)),
       )},${Math.max(0, Math.min(255, Math.round(b * 255)))})`;
+
+    // Project nearby 3D water surfaces, Aquarium glass water columns & stepped water volumes
+    const waterFp = waterLayoutFingerprint(map);
+    if (waterFp !== this.cachedWaterFp) {
+      this.cachedWaterFp = waterFp;
+      this.cachedWaterMesh = buildWaterMesh(map);
+    }
+    const waterMesh = this.cachedWaterMesh;
+    if (waterMesh && waterMesh.vertexCount >= 6) {
+      const v = waterMesh.vertices;
+      const quadCount = Math.floor(waterMesh.vertexCount / 6);
+      const waterQuads: Array<{
+        depth: number;
+        p0: [number, number];
+        p1: [number, number];
+        p2: [number, number];
+        p3: [number, number];
+        kind: number;
+      }> = [];
+      for (let q = 0; q < quadCount; q++) {
+        const base = q * 6 * WATER_VERTEX_STRIDE;
+        const o0 = base;
+        const o1 = base + WATER_VERTEX_STRIDE;
+        const o2 = base + WATER_VERTEX_STRIDE * 2;
+        const o3 = base + WATER_VERTEX_STRIDE * 5;
+        const mx = (v[o0]! + v[o1]! + v[o2]! + v[o3]!) * 0.25;
+        const my = (v[o0 + 1]! + v[o1 + 1]! + v[o2 + 1]! + v[o3 + 1]!) * 0.25;
+        const mz = (v[o0 + 2]! + v[o1 + 2]! + v[o2 + 2]! + v[o3 + 2]!) * 0.25;
+        const dx = mx - frame.eye.x;
+        const dy = my - frame.eye.y;
+        const dz = mz - frame.eye.z;
+        const depth = dx * frame.camForward.x + dy * frame.camForward.y + dz * frame.camForward.z;
+        if (depth <= NEAR_PLANE || depth > 56) continue;
+        const p0 = projectPt(v[o0]!, v[o0 + 1]!, v[o0 + 2]!);
+        const p1 = projectPt(v[o1]!, v[o1 + 1]!, v[o1 + 2]!);
+        const p2 = projectPt(v[o2]!, v[o2 + 1]!, v[o2 + 2]!);
+        const p3 = projectPt(v[o3]!, v[o3 + 1]!, v[o3 + 2]!);
+        if (!p0 || !p1 || !p2 || !p3) continue;
+        waterQuads.push({ depth, p0, p1, p2, p3, kind: v[o0 + 6]! });
+      }
+      waterQuads.sort((a, b) => b.depth - a.depth);
+      for (const q of waterQuads) {
+        if (q.kind === PovWaterKind.AquariumColumn) {
+          ctx.fillStyle = golden ? 'rgba(34, 78, 108, 0.44)' : 'rgba(26, 122, 152, 0.44)';
+        } else if (q.kind === PovWaterKind.AquariumDryGlass) {
+          ctx.fillStyle = golden ? 'rgba(235, 184, 134, 0.18)' : 'rgba(196, 232, 246, 0.18)';
+        } else if (q.kind === PovWaterKind.AquariumTop) {
+          ctx.fillStyle = golden ? 'rgba(116, 106, 98, 0.66)' : 'rgba(42, 146, 174, 0.66)';
+        } else if (q.kind === PovWaterKind.ExposedSide) {
+          ctx.fillStyle = golden ? 'rgba(54, 84, 114, 0.78)' : 'rgba(36, 118, 162, 0.78)';
+        } else {
+          ctx.fillStyle = golden ? 'rgba(128, 92, 74, 0.78)' : 'rgba(48, 126, 176, 0.78)';
+        }
+        ctx.beginPath();
+        ctx.moveTo(q.p0[0], q.p0[1]);
+        ctx.lineTo(q.p1[0], q.p1[1]);
+        ctx.lineTo(q.p2[0], q.p2[1]);
+        ctx.lineTo(q.p3[0], q.p3[1]);
+        ctx.closePath();
+        ctx.fill();
+        if (q.kind === PovWaterKind.AquariumColumn) {
+          // Crisp waterline meniscus line along top edge (p0 -> p1)
+          ctx.strokeStyle = golden ? 'rgba(255, 212, 140, 0.65)' : 'rgba(182, 245, 252, 0.65)';
+          ctx.lineWidth = Math.max(1.2, w / 640);
+          ctx.beginPath();
+          ctx.moveTo(q.p0[0], q.p0[1]);
+          ctx.lineTo(q.p1[0], q.p1[1]);
+          ctx.stroke();
+        } else if (q.kind === PovWaterKind.AquariumDryGlass) {
+          // Top stainless coping rail silhouette for clear Aquarium framing in Canvas2D fallback
+          ctx.strokeStyle = 'rgba(164, 182, 198, 0.72)';
+          ctx.lineWidth = Math.max(1.4, w / 600);
+          ctx.beginPath();
+          ctx.moveTo(q.p0[0], q.p0[1]);
+          ctx.lineTo(q.p1[0], q.p1[1]);
+          ctx.stroke();
+        }
+      }
+    }
 
     ctx.lineWidth = Math.max(2, w / 420);
     for (const spline of splines.values()) {

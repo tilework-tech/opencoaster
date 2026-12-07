@@ -9,6 +9,7 @@ import { planDesign } from '../designs/planner';
 import { TRACK_STEPS_PER_LEVEL } from '../sim/core/constants';
 import { LEGACY_PIECE_IDS } from '../sim/track/pieces/legacy';
 import { PieceMode } from '../sim/track/track-types';
+import { BarrierId, newBarrierData } from '../sim/zoo/barriers';
 import { extractMapData } from '../worker/map-data';
 import { createSnapshot, writeSnapshot } from '../worker/snapshot';
 import {
@@ -32,7 +33,10 @@ import {
   pathsLayoutFingerprint,
   povCarArchetype,
   PovMaterial,
+  PovWaterKind,
   terrainHeightAt3D,
+  WATER_VERTEX_STRIDE,
+  waterLayoutFingerprint,
 } from './coaster-pov-mesh';
 
 describe('coaster-pov-mesh', () => {
@@ -1475,5 +1479,119 @@ describe('coaster-pov-mesh', () => {
     expect(goldCar[0]).toBeGreaterThan(0.9);
     expect(goldCar[1]).toBeGreaterThan(0.7);
     expect(goldCar[2]).toBeLessThan(0.35);
+  });
+
+  it('builds full 3D water volumes for Aquarium Glass tanks, dry glass walls, stepped basins, and zero stray walls on sunken lakes', () => {
+    const countByKind = (vertices: Float32Array, vertexCount: number) => {
+      const counts = new Map<number, number>();
+      expect(vertices.length).toBe(vertexCount * WATER_VERTEX_STRIDE);
+      for (let i = 0; i < vertexCount; i++) {
+        const o = i * WATER_VERTEX_STRIDE;
+        for (let k = 0; k < WATER_VERTEX_STRIDE; k++) {
+          expect(Number.isFinite(vertices[o + k]!)).toBe(true);
+        }
+        const kind = vertices[o + 6]!;
+        counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      }
+      return counts;
+    };
+
+    const makeMap = (w: number, h: number, baseH: number) => {
+      const total = w * h;
+      return {
+        width: w,
+        height: h,
+        heights: new Uint8Array(total).fill(baseH),
+        slope: new Uint8Array(total),
+        terrain: new Uint8Array(total),
+        surface: new Uint8Array(total),
+        waterLevel: new Uint8Array(total),
+        ownership: new Uint8Array(total).fill(OWNED),
+        sceneryElements: new Int32Array(0),
+        sceneryCount: 0,
+      };
+    };
+
+    // 1. Sunken lake (heights=2, waterLevel=4 surrounded by heights=4): ONLY OpenTop, ZERO vertical sides
+    const sunken = makeMap(10, 10, 4);
+    for (let y = 3; y <= 6; y++) {
+      for (let x = 3; x <= 6; x++) {
+        const idx = y * 10 + x;
+        sunken.heights[idx] = 2;
+        sunken.waterLevel[idx] = 4;
+      }
+    }
+    const sunkenMesh = buildWaterMesh(sunken);
+    const sunkenKinds = countByKind(sunkenMesh.vertices, sunkenMesh.vertexCount);
+    expect(sunkenKinds.get(PovWaterKind.OpenTop)).toBe(16 * 6);
+    expect(sunkenKinds.get(PovWaterKind.ExposedSide) ?? 0).toBe(0);
+    expect(sunkenKinds.get(PovWaterKind.AquariumColumn) ?? 0).toBe(0);
+    expect(sunkenKinds.get(PovWaterKind.AquariumDryGlass) ?? 0).toBe(0);
+
+    // 2. Flooded 2x2 Aquarium Glass tank ringed on all 4 sides (8 perimeter walls, base=2, waterLevel=6)
+    const aq = makeMap(10, 10, 2);
+    for (let y = 4; y <= 5; y++) {
+      for (let x = 4; x <= 5; x++) {
+        aq.waterLevel[y * 10 + x] = 6;
+      }
+    }
+    const glassRawId = -1 - newBarrierData(BarrierId.AquariumGlass, false, false);
+    const wallList = [
+      [4, 4, 2, 3, glassRawId],
+      [5, 4, 2, 3, glassRawId],
+      [4, 5, 2, 1, glassRawId],
+      [5, 5, 2, 1, glassRawId],
+      [4, 4, 2, 2, glassRawId],
+      [4, 5, 2, 2, glassRawId],
+      [5, 4, 2, 0, glassRawId],
+      [5, 5, 2, 0, glassRawId],
+    ];
+    aq.sceneryElements = new Int32Array(wallList.flat());
+    aq.sceneryCount = wallList.length;
+
+    const aqMesh = buildWaterMesh(aq);
+    const aqKinds = countByKind(aqMesh.vertices, aqMesh.vertexCount);
+    // 4 tank top tiles + 8 underwater column quads + 8 upper dry acrylic quads, zero exposed open sides
+    expect(aqKinds.get(PovWaterKind.AquariumTop)).toBe(4 * 6);
+    expect(aqKinds.get(PovWaterKind.AquariumColumn)).toBe(8 * 6);
+    expect(aqKinds.get(PovWaterKind.AquariumDryGlass)).toBe(8 * 6);
+    expect(aqKinds.get(PovWaterKind.ExposedSide) ?? 0).toBe(0);
+    // Verify tank top surface is clamped flush inside [4.04 .. 5.96] with zero outer lip overhang!
+    for (let i = 0; i < aqMesh.vertexCount; i++) {
+      const o = i * WATER_VERTEX_STRIDE;
+      if (aqMesh.vertices[o + 6] === PovWaterKind.AquariumTop) {
+        expect(aqMesh.vertices[o]!).toBeGreaterThanOrEqual(4.039);
+        expect(aqMesh.vertices[o]!).toBeLessThanOrEqual(5.961);
+        expect(aqMesh.vertices[o + 2]!).toBeGreaterThanOrEqual(4.039);
+        expect(aqMesh.vertices[o + 2]!).toBeLessThanOrEqual(5.961);
+      }
+    }
+
+    // 3. Dry Aquarium Glass tank (waterLevel all 0): still emits subtle dry acrylic glass panes, zero columns
+    const dryAq = makeMap(10, 10, 2);
+    dryAq.sceneryElements = new Int32Array(wallList.flat());
+    dryAq.sceneryCount = wallList.length;
+    const dryMesh = buildWaterMesh(dryAq);
+    const dryKinds = countByKind(dryMesh.vertices, dryMesh.vertexCount);
+    expect(dryKinds.get(PovWaterKind.AquariumDryGlass)).toBe(8 * 6);
+    expect(dryKinds.get(PovWaterKind.AquariumColumn) ?? 0).toBe(0);
+    expect(dryKinds.get(PovWaterKind.AquariumTop) ?? 0).toBe(0);
+
+    // 4. Stepped / elevated non-aquarium water basin: emits ExposedSide vertical water faces
+    const stepped = makeMap(10, 10, 2);
+    stepped.waterLevel[4 * 10 + 4] = 6; // elevated water tile bordered by lower water (5,4) and 3 dry tiles
+    stepped.waterLevel[4 * 10 + 5] = 4; // lower water tile bordered by 3 dry tiles
+    const steppedMesh = buildWaterMesh(stepped);
+    const steppedKinds = countByKind(steppedMesh.vertices, steppedMesh.vertexCount);
+    expect(steppedKinds.get(PovWaterKind.OpenTop)).toBe(2 * 6);
+    // Upper tile has 4 exposed edges (1 down to lower water + 3 down to dry floor); lower tile has 3 down to dry floor
+    expect(steppedKinds.get(PovWaterKind.ExposedSide)).toBe(7 * 6);
+
+    // 5. waterLayoutFingerprint invalidates immediately on AquariumGlass barrier or waterLevel changes
+    const fpDry = waterLayoutFingerprint(dryAq);
+    const fpNoWalls = waterLayoutFingerprint(makeMap(10, 10, 2));
+    const fpWet = waterLayoutFingerprint(aq);
+    expect(fpDry).not.toBe(fpNoWalls);
+    expect(fpWet).not.toBe(fpDry);
   });
 });
