@@ -1010,4 +1010,86 @@ describe('coaster-pov-mesh', () => {
     // All 6 archetypes must generate genuinely distinct sculpted car geometry (not one shared box!)
     expect(new Set(cockpitVertCounts.values()).size).toBeGreaterThanOrEqual(5);
   });
+
+  it('builds sunlit rolling countryside hills & distant treelines beyond the park edge, plus station canopies & concrete support footings', () => {
+    const sim = new Simulation({ seed: 77, width: 48, height: 48 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    const { world } = sim;
+    world.map.fillFlat(4);
+    world.map.waterLevel.fill(0);
+    world.map.ownership.fill(OWNED);
+    world.economy.cash = 10_000_000;
+    world.research.unlocked.add(RideType.IronVortex);
+    world.research.unlocked.add(RideType.WoodenCoaster);
+
+    const anvil = BUILTIN_DESIGNS.find((d) => d.name === 'Anvil Braid')!;
+    run({ type: 'createRide', rideType: anvil.rideType, x: 16, y: 20, dir: 0 });
+    const steelId = world.rides.slotToId[0]!;
+    for (const cmd of planDesign(anvil, steelId, { x: 16, y: 20, level: 4, dir: 0 }).commands) {
+      run(cmd);
+    }
+
+    const briar = BUILTIN_DESIGNS.find((d) => d.name === 'Briar Cyclone')!;
+    run({ type: 'createRide', rideType: briar.rideType, x: 12, y: 8, dir: 0 });
+    const woodId = world.rides.slotToId[1]!;
+    for (const cmd of planDesign(briar, woodId, { x: 12, y: 8, level: 4, dir: 0 }).commands) {
+      run(cmd);
+    }
+
+    const map = extractMapData(world.map);
+    const snapshot = createSnapshot({
+      guests: 16,
+      staff: 4,
+      vehicles: 32,
+      litter: 8,
+      mapTiles: map.width * map.height,
+    });
+    writeSnapshot(world, snapshot);
+
+    // 1. Rolling countryside hills + distant woodland foliage outside park bounds [0..48]
+    const terrain = buildTerrainAndPathsMesh(map);
+    let minOutX = Infinity;
+    let maxOutX = -Infinity;
+    let minHillY = Infinity;
+    let maxHillY = -Infinity;
+    let outerFoliageVerts = 0;
+    for (let i = 0; i < terrain.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const x = terrain.vertices[o]!;
+      const y = terrain.vertices[o + 1]!;
+      const z = terrain.vertices[o + 2]!;
+      const mat = terrain.vertices[o + 9]!;
+      const outside = x < -2 || x > map.width + 2 || z < -2 || z > map.height + 2;
+      if (!outside) continue;
+      if (x < minOutX) minOutX = x;
+      if (x > maxOutX) maxOutX = x;
+      if (mat === PovMaterial.Terrain) {
+        if (y < minHillY) minHillY = y;
+        if (y > maxHillY) maxHillY = y;
+      } else if (mat === PovMaterial.Foliage) {
+        outerFoliageVerts++;
+      }
+    }
+    expect(minOutX).toBeLessThan(-100);
+    expect(maxOutX).toBeGreaterThan(map.width + 100);
+    expect(maxHillY - minHillY).toBeGreaterThan(3.0);
+    expect(outerFoliageVerts).toBeGreaterThan(1000);
+
+    // 2. Concrete masonry footing pads + brick trackbeds emitted across steel & wooden coasters
+    const splines = buildAllPovTracksFromSnapshot(snapshot);
+    const tracks = buildAllTracksMesh(splines, map);
+    let masonryVerts = 0;
+    let paintStationVerts = 0;
+    for (let i = 0; i < tracks.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const mat = tracks.vertices[o + 9]!;
+      if (mat === PovMaterial.Masonry) masonryVerts++;
+      if (mat === PovMaterial.Paint) paintStationVerts++;
+    }
+    expect(masonryVerts).toBeGreaterThan(500);
+    expect(paintStationVerts).toBeGreaterThan(100);
+  });
 });
