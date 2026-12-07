@@ -66,7 +66,10 @@ export function handleSceneryTool(
     ? (wallEdge ?? deps.sceneryRotation())
     : resolveSceneryRotation(deps.sim.map, x, y, item, deps.sceneryRotation());
   const lockedZ = explicitZ ?? deps.sceneryLockedZ?.() ?? null;
-  const z = elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight(), rotation, lockedZ);
+  const z = elevatedSceneryBase(deps.sim.map, x, y, item, deps.sceneryHeight(), rotation, lockedZ, {
+    autoSnap: true,
+    snapshot: deps.sim.latest,
+  });
   const [primaryColor, secondaryColor] = deps.sceneryColours?.() ?? [0, 0];
   deps.sim.command(
     remove

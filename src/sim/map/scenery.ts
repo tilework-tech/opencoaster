@@ -229,6 +229,7 @@ export function planSceneryPlacement(
   const base = z ?? defaultBase;
   const foundation =
     !definition.edgeWall &&
+    !definition.roof &&
     !definition.aquatic &&
     !sceneryFollowsTerrain(definition) &&
     base === ground;
