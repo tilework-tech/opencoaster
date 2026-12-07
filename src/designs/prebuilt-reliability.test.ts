@@ -177,9 +177,14 @@ function expectValidPovSpline(world: World, rideId: number, label: string): void
 
   const mesh = buildAllTracksMesh(splines, map);
   expect(mesh.vertexCount, `${label}: POV track mesh has vertices`).toBeGreaterThan(0);
+  let nonFiniteIndex = -1;
   for (let i = 0; i < mesh.vertices.length; i++) {
-    expect(Number.isFinite(mesh.vertices[i]!), `${label}: finite mesh vertex`).toBe(true);
+    if (!Number.isFinite(mesh.vertices[i]!)) {
+      nonFiniteIndex = i;
+      break;
+    }
   }
+  expect(nonFiniteIndex, `${label}: finite mesh vertex`).toBe(-1);
   for (let s = 0; s <= 24; s++) {
     const frame = samplePovSpline(spline!, (spline!.totalLength * s) / 24, { speedKmh: 45 });
     for (const val of [
