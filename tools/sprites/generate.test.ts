@@ -379,12 +379,12 @@ describe('generated sprite catalogue', () => {
     expect(waterTexture(8).pixels).toEqual(first.pixels);
   });
 
-  it('keeps bright ripples sparse over the blue water', () => {
+  it('keeps the 1-tile water texture velvety and free of repeating white foam sparkles', () => {
     const glints = worldRamp(ramp('foam'));
     for (const frame of sprites.get('water/surface')!.frames) {
       const highlights = frame.pixels.filter((index) => glints.includes(index)).length;
-      expect(highlights).toBeGreaterThan(15);
-      expect(highlights).toBeLessThan(frame.pixels.length / 4);
+      expect(highlights).toBe(0);
+      expect(new Set(frame.pixels).size).toBeGreaterThanOrEqual(4);
     }
   });
 

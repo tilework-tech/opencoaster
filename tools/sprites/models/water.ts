@@ -1,17 +1,17 @@
 import { hash2, orderedDither } from '../noise';
-import { ramp, waterColor, worldRamp } from '../palette';
+import { waterColor } from '../palette';
 import type { Sprite } from '../raster';
 
 export const WATER_FRAMES = 8;
 export const WATER_TEXTURE_SIZE = 64;
 
-const SKY_SHEEN = worldRamp(ramp('foam'))[1]!;
-const SPARKLE_BRIGHT = worldRamp(ramp('foam'))[4]!;
 const TAU = Math.PI * 2;
 
 /**
- * Classic isometric slate-teal lake water with subtle undulating wave body and crisp animated
- * 1-2px pixel sparkles across 8 seamlessly tiling frames (matching OpenRCT2 water ratios).
+ * Seamless velvety slate-teal lake water surface across 8 looping frames.
+ * Keeps the base 1-tile texture free of repeating bright sparkle dots so adjacent tiles
+ * never show a mechanical grid; sunlit glints and multi-tile wave variation are applied
+ * in non-repeating world space by the renderers and ambient park effects.
  */
 export function waterTexture(frame: number): Sprite {
   const size = WATER_TEXTURE_SIZE;
@@ -22,34 +22,19 @@ export function waterTexture(frame: number): Sprite {
     for (let x = 0; x < size; x++) {
       const u = (x * TAU) / size;
       const v = (y * TAU) / size;
-      // Screen-horizontal wave fronts (`u + v` phase) gently undulating along `u - v`
+      // Screen-horizontal gentle swells (`u + v`) softly modulated along `u - v`
       const alongY = u + v;
       const alongX = u - v;
-      const swell = Math.sin(alongY * 2 - time + Math.sin(alongX) * 0.45);
-      const rippleA = Math.sin(alongY * 4 - time + Math.sin(alongX * 2 + time) * 0.5);
-      const rippleB = Math.sin(alongY * 6 + time + Math.cos(alongX * 2 - time) * 0.35);
-      const grain = (hash2(x, y, 31) - 0.5) * 0.55;
+      const swell = Math.sin(alongY * 2 - time + Math.sin(alongX) * 0.6);
+      const rippleA = Math.sin(alongY * 3 - time + Math.sin(alongX * 2 + time) * 0.55);
+      const rippleB = Math.sin(alongY * 4 + time + Math.cos(alongX * 2 - time) * 0.45);
+      const cross = Math.cos(alongX * 2 - alongY + time) * 0.34;
+      const grain = (hash2(x, y, 31) - 0.5) * 0.28;
       const wave =
-        swell * 0.36 + rippleA * 0.48 + rippleB * 0.24 + grain + orderedDither(x, y) * 0.16;
+        swell * 0.36 + rippleA * 0.28 + rippleB * 0.16 + cross + grain + orderedDither(x, y) * 0.26;
 
-      // Crisp 1-2px animated sunlit water sparkles flickering across wave crests
-      const cellX = (x + f * 3) & (size - 1);
-      const cellY = (y + f * 2) & (size - 1);
-      const glintSeed = hash2(cellX >> 1, cellY, 71);
-      const sparkleCore = glintSeed > 0.984 && rippleA > 0.42 && Math.sin(alongX * 2 + time) > 0.1;
-      const sparkleEdge =
-        !sparkleCore &&
-        glintSeed > 0.96 &&
-        rippleA > 0.6 &&
-        Math.sin(alongX + alongY + time) > 0.22;
-      if (sparkleCore) {
-        pixels[y * size + x] = SPARKLE_BRIGHT;
-      } else if (sparkleEdge) {
-        pixels[y * size + x] = SKY_SHEEN;
-      } else {
-        const slot = Math.round(2.05 + wave * 1.85);
-        pixels[y * size + x] = waterColor(slot);
-      }
+      const slot = Math.round(2.05 + wave * 1.35);
+      pixels[y * size + x] = waterColor(slot);
     }
   }
   return { width: size, height: size, anchor: { x: 0, y: 0 }, pixels };
