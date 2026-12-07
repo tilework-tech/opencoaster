@@ -3,7 +3,7 @@ import type { GroundShadowTile } from './ground-shadows';
 import { TILE_H, TILE_W, Z_PIXELS } from './projection';
 import type { SurfaceTransform } from './depth-surface';
 
-/** Paints the same ellipse as the GPU on the two terrain triangles, using the existing depth image. */
+/** Paints the same oriented ellipse, capsule or continuous ribbon as the GPU on the terrain/water triangles. */
 export function paintGroundShadow(
   tile: GroundShadowTile,
   image: ImageData,
@@ -25,6 +25,16 @@ export function paintGroundShadow(
     water,
     alpha,
   } = tile;
+  const axisX = tile.axisX ?? SHADOW_X;
+  const axisY = tile.axisY ?? SHADOW_Y;
+  const ribbonHalf = tile.ribbonHalf ?? 0;
+  const feather = tile.feather ?? 0;
+  const isRibbon = ribbonHalf > 0 && feather > 0;
+  const invMajor = 1 / major;
+  const invMinor = 1 / minor;
+  const invTwoFeather = isRibbon ? 1 / (2 * feather) : 0;
+  const ribbonReach = ribbonHalf + feather;
+
   const tx = (tile.x - tile.y) * (TILE_W / 2) * scale + x;
   const ty = ((tile.x + tile.y) * (TILE_H / 2) - base * Z_PIXELS) * scale + y;
   const u0 = Math.max(0, centreU - reachU);
@@ -39,8 +49,8 @@ export function paintGroundShadow(
   const c = (slope >> 2) & 1;
   const d = (slope >> 3) & 1;
 
-  // Invert the affine tile-to-screen projection once per triangle. Clamp to the ellipse's box
-  // so people shadows touch only a few backing pixels, even though their receiver is a full tile.
+  // Invert the affine tile-to-screen projection once per triangle. Clamp to the shape's box
+  // so small shadows touch only a few backing pixels, even though their receiver is a full tile.
   const paint = (origin: number, riseU: number, riseV: number, back?: boolean) => {
     const du = (TILE_H / 2 - Z_PIXELS * riseU) * scale;
     const dv = (TILE_H / 2 - Z_PIXELS * riseV) * scale;
@@ -52,8 +62,8 @@ export function paintGroundShadow(
     const across = (minX + 0.5 - tx) / halfWidth;
     const stepU = (dv * invY) / halfWidth;
     const stepV = stepU - 1 / halfWidth;
-    const alongStep = (stepU * SHADOW_X + stepV * SHADOW_Y) / major;
-    const sidewaysStep = (stepV * SHADOW_X - stepU * SHADOW_Y) / minor;
+    const alongStep = stepU * axisX + stepV * axisY;
+    const sidewaysStep = stepV * axisX - stepU * axisY;
     const receiverStep = riseU * stepU + riseV * stepV;
     for (let py = minY; py < maxY; py++) {
       const sy = py + 0.5 - startY;
@@ -61,8 +71,8 @@ export function paintGroundShadow(
       let v = u - across;
       const dx = u - centreU;
       const dy = v - centreV;
-      let along = (dx * SHADOW_X + dy * SHADOW_Y) / major;
-      let sideways = (dy * SHADOW_X - dx * SHADOW_Y) / minor;
+      let along = dx * axisX + dy * axisY;
+      let sideways = dy * axisX - dx * axisY;
       let receiver = base + origin + riseU * u + riseV * v;
       const row = py * width;
       for (
@@ -75,12 +85,31 @@ export function paintGroundShadow(
           sideways += sidewaysStep,
           receiver += receiverStep
       ) {
-        const falloff = 1 - along * along - sideways * sideways;
-        if (falloff <= 0 || u < 0 || v < 0 || u > spanU || v > spanV) continue;
+        if (u < 0 || v < 0 || u > spanU || v > spanV) continue;
         if (back !== undefined && u + v > 1 !== back) continue;
+        let weight: number;
+        if (isRibbon) {
+          const syNorm = sideways * invMinor;
+          const side = 1 - syNorm * syNorm;
+          if (side <= 0) continue;
+          const absAlong = along < 0 ? -along : along;
+          const endW = (ribbonReach - absAlong) * invTwoFeather;
+          if (endW <= 0) continue;
+          weight = side * side * (endW >= 1 ? 1 : endW);
+        } else {
+          const absAlong = along < 0 ? -along : along;
+          const ax =
+            ribbonHalf > 0
+              ? (absAlong > ribbonHalf ? absAlong - ribbonHalf : 0) * invMajor
+              : along * invMajor;
+          const syNorm = sideways * invMinor;
+          const falloff = 1 - ax * ax - syNorm * syNorm;
+          if (falloff <= 0) continue;
+          weight = falloff * falloff;
+        }
         const pixel = row + px;
         if (!shadowReceiverVisible(receiver, heights[pixel]!, water)) continue;
-        const amount = falloff * falloff * alpha;
+        const amount = weight * alpha;
         const at = pixel * 4;
         data[at] += (SHADOW_RGB[0] - data[at]!) * amount;
         data[at + 1] += (SHADOW_RGB[1] - data[at + 1]!) * amount;
