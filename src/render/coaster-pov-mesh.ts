@@ -727,92 +727,310 @@ function appendTerrainGeometry(
     }
   }
 
-  // Extend a gentle horizon apron outside the park edges so distant hills meet the sky dome cleanly
-  const skirtR = perimeterCount > 0 ? (perimeterR / perimeterCount) * 0.85 : 0.32;
-  const skirtG = perimeterCount > 0 ? (perimeterG / perimeterCount) * 0.85 : 0.5;
-  const skirtB = perimeterCount > 0 ? (perimeterB / perimeterCount) * 0.85 : 0.28;
-  const skirtY = Math.max(0, (perimeterCount > 0 ? perimeterH / perimeterCount : 0.5) - 0.12);
-  const pad = 90;
+  // Rolling sunlit countryside hills, patchwork meadows, and distant layered treelines
+  // surrounding the park perimeter (eliminates stark flat horizon cutoff!)
+  const skirtR = perimeterCount > 0 ? perimeterR / perimeterCount : 0.34;
+  const skirtG = perimeterCount > 0 ? perimeterG / perimeterCount : 0.5;
+  const skirtB = perimeterCount > 0 ? perimeterB / perimeterCount : 0.24;
+  const skirtY = Math.max(0, (perimeterCount > 0 ? perimeterH / perimeterCount : 0.5) - 0.06);
   const w = map.width;
   const h = map.height;
-  const upN: Vec3 = { x: 0, y: 1, z: 0 };
-  // North, South, West, East outer plains
-  builder.pushQuad(
-    -pad,
-    skirtY,
-    -pad,
-    w + pad,
-    skirtY,
-    -pad,
-    w + pad,
-    skirtY,
-    0,
-    -pad,
-    skirtY,
-    0,
-    skirtR,
-    skirtG,
-    skirtB,
-    PovMaterial.Terrain,
-    upN,
-  );
-  builder.pushQuad(
-    -pad,
-    skirtY,
-    h,
-    w + pad,
-    skirtY,
-    h,
-    w + pad,
-    skirtY,
-    h + pad,
-    -pad,
-    skirtY,
-    h + pad,
-    skirtR,
-    skirtG,
-    skirtB,
-    PovMaterial.Terrain,
-    upN,
-  );
-  builder.pushQuad(
-    -pad,
-    skirtY,
-    0,
-    0,
-    skirtY,
-    0,
-    0,
-    skirtY,
-    h,
-    -pad,
-    skirtY,
-    h,
-    skirtR,
-    skirtG,
-    skirtB,
-    PovMaterial.Terrain,
-    upN,
-  );
-  builder.pushQuad(
-    w,
-    skirtY,
-    0,
-    w + pad,
-    skirtY,
-    0,
-    w + pad,
-    skirtY,
-    h,
-    w,
-    skirtY,
-    h,
-    skirtR,
-    skirtG,
-    skirtB,
-    PovMaterial.Terrain,
-    upN,
-  );
+
+  const countrysideHeight = (wx: number, wz: number): number => {
+    const dx = wx < 0 ? -wx : wx > w ? wx - w : 0;
+    const dz = wz < 0 ? -wz : wz > h ? wz - h : 0;
+    const d = Math.hypot(dx, dz);
+    if (d <= 1.2) return skirtY;
+    // Smooth quadratic ramp out of park perimeter so boundary seam stays completely flat
+    const ramp = Math.min(1, Math.max(0, (d - 1.2) / 26));
+    const smoothRamp = ramp * ramp * (3 - 2 * ramp);
+    const farRamp = Math.min(1, Math.max(0, (d - 38) / 130));
+    const ridge1 = Math.sin(wx * 0.032 + wz * 0.021) * Math.cos(wx * 0.019 - wz * 0.037);
+    const ridge2 = Math.sin(wx * 0.068 - wz * 0.054 + 1.4) * 0.45;
+    const ridge3 = Math.cos(wx * 0.014 + wz * 0.017 + 0.7) * 0.75;
+    const rolling = 0.52 + 0.48 * ridge1 + ridge2 * 0.35 + ridge3 * 0.45;
+    const nearHills = Math.max(0, rolling) * 5.8 * smoothRamp;
+    const farMountains =
+      Math.max(0, 0.45 + 0.55 * ridge1 + ridge3 * 0.65) * 18.5 * farRamp * farRamp;
+    return skirtY + nearHills + farMountains;
+  };
+
+  const countrysideNormal = (wx: number, wz: number): Vec3 => {
+    const eps = 2.0;
+    const hL = countrysideHeight(wx - eps, wz);
+    const hR = countrysideHeight(wx + eps, wz);
+    const hD = countrysideHeight(wx, wz - eps);
+    const hU = countrysideHeight(wx, wz + eps);
+    const nx = hL - hR;
+    const ny = 2 * eps;
+    const nz = hD - hU;
+    const inv = 1 / (Math.hypot(nx, ny, nz) || 1);
+    return { x: nx * inv, y: ny * inv, z: nz * inv };
+  };
+
+  const countrysideColor = (wx: number, wz: number, wy: number): [number, number, number] => {
+    const dx = wx < 0 ? -wx : wx > w ? wx - w : 0;
+    const dz = wz < 0 ? -wz : wz > h ? wz - h : 0;
+    const d = Math.hypot(dx, dz);
+    const blend = Math.min(1, d / 16);
+    // Warm sunlit RCT3 English/European countryside meadow & patchwork fields
+    const warpX = wx + Math.sin(wz * 0.045) * 9.0;
+    const warpZ = wz + Math.cos(wx * 0.042) * 9.0;
+    const fx = Math.floor(warpX / 24);
+    const fz = Math.floor(warpZ / 24);
+    const patch = tileHash(fx + 1024, fz + 2048);
+    let pr: number;
+    let pg: number;
+    let pb: number;
+    if (patch < 0.24) {
+      // Sunlit golden wheat / warm pastoral meadow
+      pr = 0.56;
+      pg = 0.58;
+      pb = 0.22;
+    } else if (patch < 0.55) {
+      // Bright sunlit spring pasture green
+      pr = 0.36;
+      pg = 0.54;
+      pb = 0.18;
+    } else if (patch < 0.8) {
+      // Rich emerald meadow
+      pr = 0.27;
+      pg = 0.46;
+      pb = 0.16;
+    } else {
+      // Deep wooded hillside olive-forest
+      pr = 0.21;
+      pg = 0.38;
+      pb = 0.14;
+    }
+    // High distant mountain ridges shift slightly cooler green-slate
+    const elevT = Math.min(1, Math.max(0, (wy - skirtY - 8) / 14));
+    pr = pr * (1 - elevT * 0.22) + 0.32 * elevT * 0.22;
+    pg = pg * (1 - elevT * 0.18) + 0.42 * elevT * 0.18;
+    pb = pb * (1 - elevT * 0.12) + 0.34 * elevT * 0.12;
+    return [
+      skirtR * (1 - blend) + pr * blend,
+      skirtG * (1 - blend) + pg * blend,
+      skirtB * (1 - blend) + pb * blend,
+    ];
+  };
+
+  // Concentric rectangular rings around [0..w] x [0..h] so all vertices stitch with ZERO cracks!
+  const ringDists = [0, 3.5, 11, 23, 40, 66, 102, 148, 205] as const;
+  const sideSegs = 24;
+  const ringPoint = (ringD: number, side: number, u: number): [number, number] => {
+    const x0 = -ringD;
+    const x1 = w + ringD;
+    const z0 = -ringD;
+    const z1 = h + ringD;
+    if (side === 0) return [x0 + (x1 - x0) * u, z0]; // North
+    if (side === 1) return [x1, z0 + (z1 - z0) * u]; // East
+    if (side === 2) return [x1 - (x1 - x0) * u, z1]; // South
+    return [x0, z1 - (z1 - z0) * u]; // West
+  };
+
+  for (let rIdx = 0; rIdx < ringDists.length - 1; rIdx++) {
+    const d0 = ringDists[rIdx]!;
+    const d1 = ringDists[rIdx + 1]!;
+    for (let side = 0; side < 4; side++) {
+      for (let s = 0; s < sideSegs; s++) {
+        const u0 = s / sideSegs;
+        const u1 = (s + 1) / sideSegs;
+        const [ax, az] = ringPoint(d0, side, u0);
+        const [bx, bz] = ringPoint(d0, side, u1);
+        const [cx, cz] = ringPoint(d1, side, u1);
+        const [dx, dz] = ringPoint(d1, side, u0);
+        const ay = countrysideHeight(ax, az);
+        const by = countrysideHeight(bx, bz);
+        const cy = countrysideHeight(cx, cz);
+        const dy = countrysideHeight(dx, dz);
+
+        const nA = countrysideNormal(ax, az);
+        const nB = countrysideNormal(bx, bz);
+        const nC = countrysideNormal(cx, cz);
+        const nD = countrysideNormal(dx, dz);
+        const cA = countrysideColor(ax, az, ay);
+        const cB = countrysideColor(bx, bz, by);
+        const cC = countrysideColor(cx, cz, cy);
+        const cD = countrysideColor(dx, dz, dy);
+
+        // Smooth per-vertex normal & color countryside quads
+        builder.pushVertex(ax, ay, az, nA.x, nA.y, nA.z, cA[0], cA[1], cA[2], PovMaterial.Terrain);
+        builder.pushVertex(bx, by, bz, nB.x, nB.y, nB.z, cB[0], cB[1], cB[2], PovMaterial.Terrain);
+        builder.pushVertex(cx, cy, cz, nC.x, nC.y, nC.z, cC[0], cC[1], cC[2], PovMaterial.Terrain);
+
+        builder.pushVertex(ax, ay, az, nA.x, nA.y, nA.z, cA[0], cA[1], cA[2], PovMaterial.Terrain);
+        builder.pushVertex(cx, cy, cz, nC.x, nC.y, nC.z, cC[0], cC[1], cC[2], PovMaterial.Terrain);
+        builder.pushVertex(dx, dy, dz, nD.x, nD.y, nD.z, cD[0], cD[1], cD[2], PovMaterial.Terrain);
+      }
+    }
+  }
+
+  // Distant layered countryside treelines & pastoral hedgerows dotting the surrounding hills!
+  // Soft rounded rolling woodland domes (never sharp geometric pyramid spikes!)
+  const emitCountrysideTreeClump = (
+    cx: number,
+    cz: number,
+    rad: number,
+    height: number,
+    seed: number,
+  ) => {
+    const baseY = countrysideHeight(cx, cz) - 0.18;
+    const isDarkWood = seed > 0.58;
+    const segs = 6;
+    const rShade = 0.86 + seed * 0.28;
+    const botR = (isDarkWood ? 0.13 : 0.18) * rShade;
+    const botG = (isDarkWood ? 0.28 : 0.36) * rShade;
+    const botB = (isDarkWood ? 0.1 : 0.11) * rShade;
+    const topR = (isDarkWood ? 0.34 : 0.48) * rShade;
+    const topG = (isDarkWood ? 0.52 : 0.66) * rShade;
+    const topB = (isDarkWood ? 0.15 : 0.17) * rShade;
+    const shoulderY = baseY + height * 0.62;
+    const crownY = baseY + height * 0.86;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2 + seed * 6.28;
+      const a1 = ((i + 1) / segs) * Math.PI * 2 + seed * 6.28;
+      const c0 = Math.cos(a0);
+      const s0 = Math.sin(a0);
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+      const r0 = rad * (0.88 + 0.22 * Math.sin(i * 2.1 + seed * 9));
+      const r1 = rad * (0.88 + 0.22 * Math.sin((i + 1) * 2.1 + seed * 9));
+      const midR = (botR + topR) * 0.54;
+      const midG = (botG + topG) * 0.54;
+      const midB = (botB + topB) * 0.54;
+      // Rounded woodland base
+      builder.pushVertex(
+        cx + c0 * r0 * 0.94,
+        baseY,
+        cz + s0 * r0 * 0.94,
+        c0 * 0.82,
+        0.3,
+        s0 * 0.82,
+        botR,
+        botG,
+        botB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.94,
+        baseY,
+        cz + s1 * r1 * 0.94,
+        c1 * 0.82,
+        0.3,
+        s1 * 0.82,
+        botR,
+        botG,
+        botB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.82,
+        shoulderY,
+        cz + s1 * r1 * 0.82,
+        c1 * 0.58,
+        0.8,
+        s1 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+
+      builder.pushVertex(
+        cx + c0 * r0 * 0.94,
+        baseY,
+        cz + s0 * r0 * 0.94,
+        c0 * 0.82,
+        0.3,
+        s0 * 0.82,
+        botR,
+        botG,
+        botB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.82,
+        shoulderY,
+        cz + s1 * r1 * 0.82,
+        c1 * 0.58,
+        0.8,
+        s1 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c0 * r0 * 0.82,
+        shoulderY,
+        cz + s0 * r0 * 0.82,
+        c0 * 0.58,
+        0.8,
+        s0 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+
+      // Gentle sunlit rounded tree-line canopy dome
+      builder.pushVertex(
+        cx + c0 * r0 * 0.82,
+        shoulderY,
+        cz + s0 * r0 * 0.82,
+        c0 * 0.58,
+        0.8,
+        s0 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.82,
+        shoulderY,
+        cz + s1 * r1 * 0.82,
+        c1 * 0.58,
+        0.8,
+        s1 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(cx, crownY, cz, 0, 1, 0, topR, topG, topB, PovMaterial.Foliage);
+    }
+  };
+
+  for (const bandDist of [8, 22, 46, 82]) {
+    const clumpsPerSide = bandDist < 30 ? 18 : 14;
+    for (let side = 0; side < 4; side++) {
+      for (let k = 0; k < clumpsPerSide; k++) {
+        const h1 = tileHash(side * 97 + k * 13, bandDist * 7 + 19);
+        if (h1 < 0.24) continue; // Natural sunlit meadow clearings between hedgerows
+        const u = (k + 0.15 + h1 * 0.7) / clumpsPerSide;
+        const dJit = bandDist + (tileHash(k * 31, bandDist + side * 53) - 0.5) * (bandDist * 0.35);
+        const [cx, cz] = ringPoint(dJit, side, u);
+        const radScale = bandDist < 15 ? 0.95 : bandDist < 35 ? 1.25 : bandDist < 65 ? 1.65 : 2.15;
+        const hScale = bandDist < 15 ? 0.85 : bandDist < 35 ? 1.05 : bandDist < 65 ? 1.3 : 1.6;
+        const rad = (1.15 + h1 * 0.95) * radScale;
+        const height = (1.45 + tileHash(k * 17 + side, bandDist) * 1.15) * hScale;
+        emitCountrysideTreeClump(cx, cz, rad, height, h1);
+        // Add a smaller companion woodland lobe beside most clumps for natural hedgerow clusters
+        if (h1 > 0.42) {
+          const ang = h1 * Math.PI * 6;
+          emitCountrysideTreeClump(
+            cx + Math.cos(ang) * rad * 0.72,
+            cz + Math.sin(ang) * rad * 0.72,
+            rad * 0.68,
+            height * 0.74,
+            (h1 + 0.37) % 1,
+          );
+        }
+      }
+    }
+  }
 
   // Zoo exhibit perimeter barriers fallback (skipped once detailed 3D zooWallMesh barriers are loaded)
   const scData = includeFallbackBarriers ? map.sceneryElements : undefined;
@@ -2263,6 +2481,9 @@ export function buildAllTracksMesh(
 
     let lastTieArc = -1;
     let lastSupportArc = -1;
+    let lastCatwalkPostArc = -1;
+    let lastChainToothArc = -1;
+    let lastStationPostArc = -1;
     const tieSpacing = isWood ? 0.24 : 0.34;
     const supportSpacing = isWood ? 1.2 : 2.15;
 
@@ -2423,32 +2644,107 @@ export function buildAllTracksMesh(
         );
       }
 
-      // Chain lift / Cable lift center drive rail & safety catwalk
+      const arc = spline.s[i]!;
+      const fx = spline.forward[a]!;
+      const fy = spline.forward[a + 1]!;
+      const fz = spline.forward[a + 2]!;
+
+      // Chain lift / Cable lift center drive trough, dog teeth & stepped safety catwalk with stanchions
       if (segMode === PieceMode.ChainLift || segMode === PieceMode.CableLift) {
-        sweep(0, -0.012, 0.026, 0.016, 0.32, 0.34, 0.38, PovMaterial.SteelTrack);
-        // Side evacuation catwalk + handrail on lift hills (iconic coaster detail!)
+        // Dark metallic recessed chain trough + raised side flange guards
+        sweep(0, -0.018, 0.032, 0.012, 0.22, 0.24, 0.28, PovMaterial.SteelTrack);
+        sweep(-0.028, -0.005, 0.007, 0.01, 0.44, 0.47, 0.52, PovMaterial.SteelTrack);
+        sweep(0.028, -0.005, 0.007, 0.01, 0.44, 0.47, 0.52, PovMaterial.SteelTrack);
+        // Repeating metallic chain links / anti-rollback teeth along the lift center trough
+        if (arc - lastChainToothArc >= 0.14) {
+          lastChainToothArc = arc;
+          builder.pushBeam(
+            ax - rnx * 0.02 + unx * -0.002,
+            ay - rny * 0.02 + uny * -0.002,
+            az - rnz * 0.02 + unz * -0.002,
+            ax + rnx * 0.02 + unx * -0.002,
+            ay + rny * 0.02 + uny * -0.002,
+            az + rnz * 0.02 + unz * -0.002,
+            fx,
+            fy,
+            fz,
+            unx,
+            uny,
+            unz,
+            0.014,
+            0.009,
+            0.56,
+            0.59,
+            0.64,
+            PovMaterial.SteelTrack,
+          );
+        }
+
+        // Side evacuation catwalk stairs, vertical handrail stanchions, mid-rail & top handrail!
         if (!isSuspended) {
           const cwSide = 0.255;
-          sweep(
-            cwSide,
-            -0.03,
-            0.068,
-            0.012,
-            isWood ? 0.62 : 0.45,
-            isWood ? 0.46 : 0.48,
-            isWood ? 0.3 : 0.52,
-            isWood ? PovMaterial.WoodTrack : PovMaterial.SteelTrack,
-          );
-          sweep(
-            cwSide + 0.06,
-            0.14,
-            0.01,
-            0.01,
-            isWood ? 0.68 : 0.76,
-            isWood ? 0.5 : 0.78,
-            isWood ? 0.34 : 0.82,
-            isWood ? PovMaterial.WoodTrack : PovMaterial.SteelTrack,
-          );
+          const cwMat = isWood ? PovMaterial.WoodTrack : PovMaterial.SteelTrack;
+          const cwR = isWood ? 0.62 : 0.46;
+          const cwG = isWood ? 0.46 : 0.49;
+          const cwB = isWood ? 0.3 : 0.54;
+          const hrR = isWood ? 0.68 : 0.78;
+          const hrG = isWood ? 0.52 : 0.81;
+          const hrB = isWood ? 0.35 : 0.85;
+          // Catwalk deck stringer
+          sweep(cwSide, -0.032, 0.072, 0.011, cwR, cwG, cwB, cwMat);
+          // Top handrail + mid safety rail
+          sweep(cwSide + 0.064, 0.148, 0.01, 0.01, hrR, hrG, hrB, cwMat);
+          sweep(cwSide + 0.064, 0.062, 0.007, 0.007, hrR * 0.88, hrG * 0.88, hrB * 0.88, cwMat);
+
+          // Vertical handrail stanchion posts + stepped stair treads every 0.42 tile units
+          if (arc - lastCatwalkPostArc >= 0.42) {
+            lastCatwalkPostArc = arc;
+            // Vertical stanchion post anchoring handrail firmly to catwalk deck
+            const px = ax + rnx * (cwSide + 0.064);
+            const py = ay + rny * (cwSide + 0.064);
+            const pz = az + rnz * (cwSide + 0.064);
+            builder.pushBeam(
+              px + unx * -0.03,
+              py + uny * -0.03,
+              pz + unz * -0.03,
+              px + unx * 0.15,
+              py + uny * 0.15,
+              pz + unz * 0.15,
+              fx,
+              fy,
+              fz,
+              rnx,
+              rny,
+              rnz,
+              0.009,
+              0.009,
+              hrR * 0.86,
+              hrG * 0.86,
+              hrB * 0.86,
+              cwMat,
+            );
+            // Crisp catwalk step cleat across deck width
+            builder.pushBeam(
+              ax + rnx * (cwSide - 0.065) + unx * -0.016,
+              ay + rny * (cwSide - 0.065) + uny * -0.016,
+              az + rnz * (cwSide - 0.065) + unz * -0.016,
+              ax + rnx * (cwSide + 0.065) + unx * -0.016,
+              ay + rny * (cwSide + 0.065) + uny * -0.016,
+              az + rnz * (cwSide + 0.065) + unz * -0.016,
+              fx,
+              fy,
+              fz,
+              unx,
+              uny,
+              unz,
+              0.018,
+              0.008,
+              cwR * 0.78,
+              cwG * 0.78,
+              cwB * 0.78,
+              cwMat,
+            );
+          }
         }
       } else if (
         segMode === PieceMode.Brake ||
@@ -2469,24 +2765,136 @@ export function buildAllTracksMesh(
         );
       }
 
-      // Station boarding platforms flanking the station track
+      // Upgraded Station boarding platforms: textured timber/brick decks, yellow safety borders,
+      // outer railings, boarding air-gates, brick trackbed & open-air station canopy roof!
       if ((segFlags & PieceFlag.Station) !== 0 && !isSuspended) {
-        for (const side of [-1, 1]) {
-          if (isRoad) {
-            sweep(side * 0.44, -0.004, 0.055, 0.018, 0.66, 0.54, 0.4, PovMaterial.WoodTrack);
-          } else {
-            sweep(side * 0.35, -0.04, 0.14, 0.032, 0.66, 0.54, 0.4, PovMaterial.WoodTrack);
+        if (isRoad) {
+          for (const side of [-1, 1]) {
+            sweep(side * 0.44, -0.004, 0.055, 0.018, 0.68, 0.56, 0.42, PovMaterial.WoodTrack);
+          }
+        } else {
+          // Dressed brick/gravel trackbed slab between platforms (strictly above groundY & water)
+          if (!isWater) {
+            sweep(0, -0.054, 0.24, 0.012, 0.64, 0.36, 0.28, PovMaterial.Masonry);
+          }
+          for (const side of [-1, 1]) {
+            // Main timber/masonry boarding deck platform
+            sweep(side * 0.38, -0.036, 0.165, 0.028, 0.64, 0.5, 0.35, PovMaterial.WoodTrack);
+            // Crisp painted yellow/cream safety warning strip along trackside platform edge
+            sweep(side * 0.228, -0.006, 0.016, 0.006, 0.94, 0.78, 0.22, PovMaterial.Paint);
+            // Outer platform safety fence rails (top & mid bars)
+            sweep(side * 0.535, 0.145, 0.011, 0.011, 0.88, 0.86, 0.82, PovMaterial.WoodTrack);
+            sweep(side * 0.535, 0.072, 0.009, 0.009, 0.78, 0.74, 0.68, PovMaterial.WoodTrack);
+            // Sloped open-air station canopy roof eaves (generous headroom above eye height!)
+            const roofCol: [number, number, number] = isWood
+              ? [0.46, 0.26, 0.16]
+              : [0.24, 0.34, 0.48];
+            sweep(
+              side * 0.32,
+              0.66,
+              0.3,
+              0.018,
+              roofCol[0],
+              roofCol[1],
+              roofCol[2],
+              isWood ? PovMaterial.WoodTrack : PovMaterial.Paint,
+            );
+            // Roof fascia trim beam along outer eaves
+            sweep(side * 0.58, 0.635, 0.022, 0.028, 0.88, 0.84, 0.74, PovMaterial.WoodTrack);
+          }
+          // Central peaked canopy ridge beam
+          sweep(0, 0.705, 0.055, 0.028, 0.86, 0.82, 0.72, PovMaterial.WoodTrack);
+
+          // Periodic station canopy columns, air-gate posts & overhead rafters (plus clean end-frame at station exit)
+          const isStationEnd =
+            i + 1 >= n - 1 || (spline.pieceFlags[i + 1]! & PieceFlag.Station) === 0;
+          const emitStationFrame = (cx: number, cy: number, cz: number): void => {
+            for (const side of [-1, 1]) {
+              const px = cx + rnx * (side * 0.535);
+              const py = cy + rny * (side * 0.535);
+              const pz = cz + rnz * (side * 0.535);
+              // Vertical canopy pillar from platform deck up to roof eaves
+              builder.pushBeam(
+                px + unx * -0.01,
+                py + uny * -0.01,
+                pz + unz * -0.01,
+                px + unx * 0.64,
+                py + uny * 0.64,
+                pz + unz * 0.64,
+                fx,
+                fy,
+                fz,
+                rnx,
+                rny,
+                rnz,
+                0.022,
+                0.022,
+                0.44,
+                0.3,
+                0.19,
+                PovMaterial.WoodTrack,
+              );
+              // Boarding air-gate stanchion near trackside safety line
+              const gx = cx + rnx * (side * 0.27);
+              const gy = cy + rny * (side * 0.27);
+              const gz = cz + rnz * (side * 0.27);
+              builder.pushBeam(
+                gx + unx * -0.01,
+                gy + uny * -0.01,
+                gz + unz * -0.01,
+                gx + unx * 0.135,
+                gy + uny * 0.135,
+                gz + unz * 0.135,
+                fx,
+                fy,
+                fz,
+                rnx,
+                rny,
+                rnz,
+                0.012,
+                0.012,
+                0.76,
+                0.24,
+                0.22,
+                PovMaterial.SteelTrack,
+              );
+            }
+            // Overhead station tie rafter spanning across both columns
+            builder.pushBeam(
+              cx - rnx * 0.54 + unx * 0.625,
+              cy - rny * 0.54 + uny * 0.625,
+              cz - rnz * 0.54 + unz * 0.625,
+              cx + rnx * 0.54 + unx * 0.625,
+              cy + rny * 0.54 + uny * 0.625,
+              cz + rnz * 0.54 + unz * 0.625,
+              fx,
+              fy,
+              fz,
+              unx,
+              uny,
+              unz,
+              0.02,
+              0.022,
+              0.42,
+              0.28,
+              0.18,
+              PovMaterial.WoodTrack,
+            );
+          };
+          if (arc - lastStationPostArc >= 1.15) {
+            lastStationPostArc = arc;
+            emitStationFrame(ax, ay, az);
+          }
+          if (isStationEnd && arc - lastStationPostArc > 0.22) {
+            lastStationPostArc = arc;
+            emitStationFrame(bx, by, bz);
           }
         }
       }
 
       // Crossties connecting spine & twin running rails
-      const arc = spline.s[i]!;
       if (!isWater && !isSingleRail && !isRoad && arc - lastTieArc >= tieSpacing) {
         lastTieArc = arc;
-        const fx = spline.forward[a]!;
-        const fy = spline.forward[a + 1]!;
-        const fz = spline.forward[a + 2]!;
         const tieY = isWood ? -0.058 : spineOffset * 0.55;
         builder.pushBeam(
           ax - rnx * (railHalfGauge + 0.025) + unx * tieY,
@@ -2503,14 +2911,14 @@ export function buildAllTracksMesh(
           unz,
           isWood ? 0.028 : 0.018,
           isWood ? 0.02 : 0.016,
-          spine[0] * 0.92,
-          spine[1] * 0.92,
-          spine[2] * 0.92,
+          spine[0] * 0.88,
+          spine[1] * 0.88,
+          spine[2] * 0.88,
           railMat,
         );
       }
 
-      // Ground supports (tubular steel columns or wooden cross-braced lattice bents)
+      // Ground supports (tubular steel columns or wooden double-X cross-braced lattice bents + footings)
       if (arc - lastSupportArc >= supportSpacing) {
         // Don't plant columns hanging upside down inside vertical loops
         if (
@@ -2527,56 +2935,57 @@ export function buildAllTracksMesh(
           if (drop > 0.22) {
             lastSupportArc = arc;
             if (isWood) {
-              // Iconic wooden coaster A-frame / twin-post lattice truss bent!
+              // Iconic wooden coaster A-frame / twin-post lattice truss bent with double-X bracing & footings!
               const spreadTop = 0.2;
               const spreadBot = Math.min(0.45, spreadTop + drop * 0.06);
               // Horizontal right vector projected onto XZ plane so bents stand plumb
               const hrLen = Math.hypot(rnx, rnz) || 1;
               const hrx = rnx / hrLen;
               const hrz = rnz / hrLen;
-              const postR = 0.026;
-              // Twin vertical/battered timber legs
-              builder.pushBeam(
-                ax - hrx * spreadBot,
-                groundY - 0.08,
-                az - hrz * spreadBot,
-                ax - hrx * spreadTop,
-                topY,
-                az - hrz * spreadTop,
-                hrx,
-                0,
-                hrz,
-                -hrz,
-                0,
-                hrx,
-                postR,
-                postR,
-                support[0],
-                support[1],
-                support[2],
-                PovMaterial.WoodTrack,
-              );
-              builder.pushBeam(
-                ax + hrx * spreadBot,
-                groundY - 0.08,
-                az + hrz * spreadBot,
-                ax + hrx * spreadTop,
-                topY,
-                az + hrz * spreadTop,
-                hrx,
-                0,
-                hrz,
-                -hrz,
-                0,
-                hrx,
-                postR,
-                postR,
-                support[0],
-                support[1],
-                support[2],
-                PovMaterial.WoodTrack,
-              );
-              // Horizontal ledger beams & X-bracing bays
+              const postR = 0.027;
+              // Twin vertical/battered timber legs + concrete footing piers at base
+              for (const side of [-1, 1] as const) {
+                const bx0 = ax + hrx * spreadBot * side;
+                const bz0 = az + hrz * spreadBot * side;
+                const bx1 = ax + hrx * spreadTop * side;
+                const bz1 = az + hrz * spreadTop * side;
+                const legGroundY = terrainHeightAt3D(map, bx0, bz0);
+                builder.pushBeam(
+                  bx0,
+                  legGroundY - 0.06,
+                  bz0,
+                  bx1,
+                  topY,
+                  bz1,
+                  hrx,
+                  0,
+                  hrz,
+                  -hrz,
+                  0,
+                  hrx,
+                  postR,
+                  postR,
+                  support[0],
+                  support[1],
+                  support[2],
+                  PovMaterial.WoodTrack,
+                );
+                // Concrete pier footing anchoring each timber bent leg firmly to the ground
+                builder.pushOrientedBox(
+                  { x: bx0, y: legGroundY + 0.022, z: bz0 },
+                  { x: 1, y: 0, z: 0 },
+                  { x: 0, y: 1, z: 0 },
+                  { x: 0, y: 0, z: 1 },
+                  0.064,
+                  0.038,
+                  0.064,
+                  0.66,
+                  0.65,
+                  0.61,
+                  PovMaterial.Masonry,
+                );
+              }
+              // Horizontal ledger beams & double-X cross-bracing bays
               const bayStep = 0.65;
               const bays = Math.min(12, Math.max(1, Math.floor(drop / bayStep)));
               for (let k = 0; k < bays; k++) {
@@ -2607,7 +3016,7 @@ export function buildAllTracksMesh(
                   support[2] * 0.92,
                   PovMaterial.WoodTrack,
                 );
-                // Diagonal cross-brace
+                // Double X-bracing diagonals (`/` and `\`)
                 builder.pushBeam(
                   ax - hrx * sp0,
                   y0,
@@ -2621,22 +3030,43 @@ export function buildAllTracksMesh(
                   -hrz,
                   0,
                   hrx,
-                  0.013,
-                  0.013,
+                  0.012,
+                  0.012,
                   support[0] * 0.85,
                   support[1] * 0.85,
                   support[2] * 0.85,
                   PovMaterial.WoodTrack,
                 );
+                builder.pushBeam(
+                  ax + hrx * sp0,
+                  y0,
+                  az + hrz * sp0,
+                  ax - hrx * sp1,
+                  y1,
+                  az - hrz * sp1,
+                  0,
+                  1,
+                  0,
+                  -hrz,
+                  0,
+                  hrx,
+                  0.012,
+                  0.012,
+                  support[0] * 0.82,
+                  support[1] * 0.82,
+                  support[2] * 0.82,
+                  PovMaterial.WoodTrack,
+                );
               }
             } else {
-              // Sleek tubular steel support column + concrete footing
+              // Sleek tubular steel support column + NL2/RCT3 two-step concrete footing & baseplate!
               const colX = isSuspended ? ax + rnx * 0.36 : ax;
               const colZ = isSuspended ? az + rnz * 0.36 : az;
+              const colGroundY = terrainHeightAt3D(map, colX, colZ);
               const colRadius = 0.044;
               builder.pushBeam(
                 colX,
-                groundY - 0.08,
+                colGroundY - 0.06,
                 colZ,
                 colX,
                 topY,
@@ -2654,6 +3084,22 @@ export function buildAllTracksMesh(
                 support[2],
                 PovMaterial.SteelTrack,
               );
+              // Top gusset flange collar where steel column meets coaster track spine
+              if (!isWater) {
+                builder.pushOrientedBox(
+                  { x: colX, y: topY - 0.018, z: colZ },
+                  { x: 1, y: 0, z: 0 },
+                  { x: 0, y: 1, z: 0 },
+                  { x: 0, y: 0, z: 1 },
+                  0.064,
+                  0.022,
+                  0.064,
+                  support[0] * 0.82,
+                  support[1] * 0.82,
+                  support[2] * 0.82,
+                  PovMaterial.SteelTrack,
+                );
+              }
               if (isSuspended) {
                 // Inverted L-arm connecting column top to overhead spine
                 builder.pushBeam(
@@ -2677,19 +3123,45 @@ export function buildAllTracksMesh(
                   PovMaterial.SteelTrack,
                 );
               }
-              // Concrete footer pad at base
+              // Two-step chamfered concrete footing plinth + bolted dark steel anchor plate
               builder.pushOrientedBox(
-                { x: colX, y: groundY + 0.02, z: colZ },
+                { x: colX, y: colGroundY + 0.018, z: colZ },
                 { x: 1, y: 0, z: 0 },
                 { x: 0, y: 1, z: 0 },
                 { x: 0, y: 0, z: 1 },
-                0.085,
-                0.045,
-                0.085,
-                0.62,
-                0.62,
-                0.6,
-                PovMaterial.Cliff,
+                0.125,
+                0.032,
+                0.125,
+                0.68,
+                0.67,
+                0.63,
+                PovMaterial.Masonry,
+              );
+              builder.pushOrientedBox(
+                { x: colX, y: colGroundY + 0.058, z: colZ },
+                { x: 1, y: 0, z: 0 },
+                { x: 0, y: 1, z: 0 },
+                { x: 0, y: 0, z: 1 },
+                0.088,
+                0.026,
+                0.088,
+                0.76,
+                0.75,
+                0.71,
+                PovMaterial.Masonry,
+              );
+              builder.pushOrientedBox(
+                { x: colX, y: colGroundY + 0.088, z: colZ },
+                { x: 1, y: 0, z: 0 },
+                { x: 0, y: 1, z: 0 },
+                { x: 0, y: 0, z: 1 },
+                0.066,
+                0.01,
+                0.066,
+                0.32,
+                0.35,
+                0.4,
+                PovMaterial.SteelTrack,
               );
             }
           }
@@ -3310,19 +3782,20 @@ function buildOpenCockpitBay(
     car.loft(rings, outerMat, { capStart: true, capEnd: true });
   }
 
-  // Deep shaded cockpit footwell floor overlapping solidly INSIDE both side walls (±(wIn + 0.012)) + forward bulkhead
-  const floorHalfW = wIn + 0.012;
+  // Deep shaded cockpit footwell floor elevated cleanly above concave lift-hill & 60° banked-curve rail chord sag!
+  const floorHalfW = wIn + 0.014;
+  const floorU = Math.max(botU + 0.036, 0.058);
   car.loft(
     [
       [
-        { f: f0, r: -floorHalfW, u: botU + 0.008, col: floorCol },
-        { f: f0, r: 0, u: botU + 0.006, col: floorCol },
-        { f: f0, r: floorHalfW, u: botU + 0.008, col: floorCol },
+        { f: f0, r: -floorHalfW, u: floorU, col: floorCol },
+        { f: f0, r: 0, u: floorU - 0.002, col: floorCol },
+        { f: f0, r: floorHalfW, u: floorU, col: floorCol },
       ],
       [
-        { f: f1 + 0.018, r: -floorHalfW, u: botU + 0.008, col: floorCol },
-        { f: f1 + 0.018, r: 0, u: botU + 0.006, col: floorCol },
-        { f: f1 + 0.018, r: floorHalfW, u: botU + 0.008, col: floorCol },
+        { f: f1 + 0.018, r: -floorHalfW, u: floorU, col: floorCol },
+        { f: f1 + 0.018, r: 0, u: floorU - 0.002, col: floorCol },
+        { f: f1 + 0.018, r: floorHalfW, u: floorU, col: floorCol },
       ],
       [
         { f: f1 + 0.018, r: -floorHalfW, u: rimU + 0.005, col: innerWallCol },
@@ -4600,8 +5073,8 @@ export function collectPovBillboards(
 ): PovBillboardBatch[] {
   const builder = new PageBillboardBuilder();
   const viewRot = cameraViewRotation(camForward);
-  const maxDistSq = 125 * 125;
-  const maxPeopleDistSq = 40 * 40;
+  const maxDistSq = 175 * 175;
+  const maxPeopleDistSq = 82 * 82;
 
   // 1. Scenery & Trees (fallback billboards only for any scenery item not rendered in true 3D)
   const scData = map.sceneryElements;

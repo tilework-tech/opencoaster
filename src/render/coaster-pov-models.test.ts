@@ -244,4 +244,58 @@ describe('coaster-pov-models', () => {
       }
     }
   });
+
+  it('emits intact solid root-flared trunks (never triangle-pruned) and leafy crowns for every deciduous, evergreen, and flowering tree species', () => {
+    const items = [
+      SceneryItem.Conifer,
+      SceneryItem.OakTree,
+      SceneryItem.BirchTree,
+      SceneryItem.AutumnTree,
+      SceneryItem.BlossomTree,
+      SceneryItem.TopiaryTree,
+    ] as const;
+    const groundY = 4 * 0.25;
+
+    for (const item of items) {
+      const sim = new Simulation({ seed: 53, width: 24, height: 24 });
+      sim.world.map.fillFlat(4);
+      sim.world.map.waterLevel.fill(0);
+      sim.world.map.ownership.fill(OWNED);
+      sim.world.economy.cash = 1_000_000;
+      sim.enqueue({ type: 'placeScenery', x: 12, y: 12, item, rotation: 0 });
+      sim.applyPendingCommands();
+
+      const map = extractMapData(sim.world.map);
+      const snapshot = createSnapshot({
+        guests: 8,
+        staff: 2,
+        vehicles: 4,
+        litter: 4,
+        mapTiles: map.width * map.height,
+      });
+      writeSnapshot(sim.world, snapshot);
+      const mesh = povWorldModels.buildStaticPropsMesh(map, snapshot);
+
+      let lowerBaseVerts = 0;
+      let canopyVerts = 0;
+      for (let v = 0; v < mesh.vertexCount; v++) {
+        const o = v * LIT_VERTEX_STRIDE;
+        const py = mesh.vertices[o + 1]!;
+        const mat = mesh.vertices[o + 9]!;
+        const nLen = Math.hypot(
+          mesh.vertices[o + 3]!,
+          mesh.vertices[o + 4]!,
+          mesh.vertices[o + 5]!,
+        );
+        expect(nLen).toBeCloseTo(1, 2);
+        if (py < groundY + 0.35 && mat !== 8) lowerBaseVerts++;
+        if (mat === 8) canopyVerts++;
+      }
+      // Solid intact root-flared trunk / stone urn base + lush multi-cluster foliage crown
+      expect(lowerBaseVerts, `solid trunk/base verts for scenery ${item}`).toBeGreaterThanOrEqual(
+        18,
+      );
+      expect(canopyVerts, `foliage canopy verts for scenery ${item}`).toBeGreaterThanOrEqual(120);
+    }
+  });
 });

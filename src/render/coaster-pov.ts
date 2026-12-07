@@ -20,6 +20,7 @@ import {
   LIT_VERTEX_STRIDE,
   pathsLayoutFingerprint,
   PovMaterial,
+  terrainHeightAt3D,
   terrainLayoutFingerprint,
 } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
@@ -59,7 +60,9 @@ export interface PovRenderParams {
 const FOV_Y_RAD = (68 * Math.PI) / 180;
 export const POV_NEAR_PLANE = 0.035;
 const NEAR_PLANE = POV_NEAR_PLANE;
-const FAR_PLANE = 260;
+const FAR_PLANE = 340;
+const SHADOW_MAP_SIZE = 512;
+const SHADOW_ORTHO_RADIUS = 36;
 
 /** Builds column-major 4x4 perspective projection matrix. */
 function perspectiveMat4(fovY: number, aspect: number, near: number, far: number): Float32Array {
@@ -82,6 +85,38 @@ function perspectiveMat4(fovY: number, aspect: number, near: number, far: number
     0,
     2 * far * near * nf,
     0,
+  ]);
+}
+
+/** Builds column-major 4x4 orthographic projection matrix for directional sun shadow mapping. */
+function orthoMat4(
+  left: number,
+  right: number,
+  bottom: number,
+  top: number,
+  near: number,
+  far: number,
+): Float32Array {
+  const rl = 1 / (right - left);
+  const tb = 1 / (top - bottom);
+  const fn = 1 / (far - near);
+  return new Float32Array([
+    2 * rl,
+    0,
+    0,
+    0,
+    0,
+    2 * tb,
+    0,
+    0,
+    0,
+    0,
+    -2 * fn,
+    0,
+    -(right + left) * rl,
+    -(top + bottom) * tb,
+    -(far + near) * fn,
+    1,
   ]);
 }
 
@@ -125,9 +160,75 @@ function multiplyMat4(a: Float32Array, b: Float32Array): Float32Array {
   return out;
 }
 
+/** Builds a texel-snapped directional sun shadow ViewProj matrix focused ahead of the rider camera. */
+function buildSunShadowViewProj(eye: Vec3, camForward: Vec3, golden: number): Float32Array {
+  // Match exact shader sun direction (points FROM scene TOWARD sun)
+  const rawLx = 0.55 * (1 - golden) + -0.74 * golden;
+  const rawLy = 0.68 * (1 - golden) + 0.19 * golden;
+  const rawLz = -0.48 * (1 - golden) + -0.66 * golden;
+  const lLen = Math.hypot(rawLx, rawLy, rawLz) || 1;
+  const lx = rawLx / lLen;
+  const ly = rawLy / lLen;
+  const lz = rawLz / lLen;
+
+  // Light looks FROM sun TOWARD scene (-L)
+  const fwd: Vec3 = { x: -lx, y: -ly, z: -lz };
+  // Right = normalize(fwd x (0, 1, 0))
+  const rx0 = -fwd.z;
+  const rz0 = fwd.x;
+  const rLen = Math.hypot(rx0, rz0) || 1;
+  const right: Vec3 = { x: rx0 / rLen, y: 0, z: rz0 / rLen };
+  // Up = right x fwd
+  const up: Vec3 = {
+    x: right.y * fwd.z - right.z * fwd.y,
+    y: right.z * fwd.x - right.x * fwd.z,
+    z: right.x * fwd.y - right.y * fwd.x,
+  };
+
+  // Focus shadow box ahead of the rider so nearby tracks, trees, stations & supports cast razor-crisp shadows
+  const hLen = Math.hypot(camForward.x, camForward.z) || 1;
+  const rawCx = eye.x + (camForward.x / hLen) * 16;
+  const rawCy = Math.max(0.5, eye.y * 0.45);
+  const rawCz = eye.z + (camForward.z / hLen) * 16;
+
+  // Snap center in light space to shadow texel grid so shadows stay rock-solid during camera motion!
+  const texelWorld = (SHADOW_ORTHO_RADIUS * 2) / SHADOW_MAP_SIZE;
+  const lsX =
+    Math.round((rawCx * right.x + rawCy * right.y + rawCz * right.z) / texelWorld) * texelWorld;
+  const lsY = Math.round((rawCx * up.x + rawCy * up.y + rawCz * up.z) / texelWorld) * texelWorld;
+  const lsZ = rawCx * fwd.x + rawCy * fwd.y + rawCz * fwd.z;
+  const cx = right.x * lsX + up.x * lsY + fwd.x * lsZ;
+  const cy = right.y * lsX + up.y * lsY + fwd.y * lsZ;
+  const cz = right.z * lsX + up.z * lsY + fwd.z * lsZ;
+
+  const lightEye: Vec3 = { x: cx + lx * 55, y: cy + ly * 55, z: cz + lz * 55 };
+  const lightView = viewMat4(lightEye, right, up, fwd);
+  const lightProj = orthoMat4(
+    -SHADOW_ORTHO_RADIUS,
+    SHADOW_ORTHO_RADIUS,
+    -SHADOW_ORTHO_RADIUS,
+    SHADOW_ORTHO_RADIUS,
+    4,
+    130,
+  );
+  return multiplyMat4(lightProj, lightView);
+}
+
 // ============================================================================
 // GLSL ES 3.00 SHADERS
 // ============================================================================
+
+const SHADOW_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform mat4 uShadowViewProj;
+void main() {
+  gl_Position = uShadowViewProj * vec4(aPos, 1.0);
+}`;
+
+const SHADOW_FS = `#version 300 es
+precision highp float;
+void main() {}`;
 
 const SKY_VS = `#version 300 es
 precision highp float;
@@ -136,7 +237,7 @@ out vec2 vNdc;
 void main() {
   vec2 p = POS[gl_VertexID];
   vNdc = p;
-  gl_Position = vec4(p, 0.9999, 1.0);
+  gl_Position = vec4(p, 0.99999, 1.0);
 }`;
 
 const SKY_FS = `#version 300 es
@@ -168,15 +269,20 @@ float noise2(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float fbm(vec2 p) {
+float fbm3(vec2 p) {
   float v = 0.0;
-  float amp = 0.5;
-  for (int i = 0; i < 4; i++) {
+  float amp = 0.56;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 3; i++) {
     v += amp * noise2(p);
-    p = p * 2.04 + vec2(13.7, 7.3);
-    amp *= 0.5;
+    p = rot * p * 2.08 + vec2(11.3, 7.1);
+    amp *= 0.48;
   }
   return v;
+}
+
+float fbm2(vec2 p) {
+  return noise2(p) * 0.66 + noise2(p * 2.13 + vec2(7.4, -5.2)) * 0.34;
 }
 
 void main() {
@@ -187,12 +293,12 @@ void main() {
   );
   float elev = clamp(rd.y, -0.35, 1.0);
 
-  // Day palette
-  vec3 dayZenith = vec3(0.11, 0.41, 0.84);
-  vec3 dayMid = vec3(0.36, 0.68, 0.96);
-  vec3 dayHorizon = vec3(0.82, 0.92, 0.99);
-  vec3 daySky = mix(dayHorizon, dayMid, smoothstep(0.0, 0.32, max(0.0, elev)));
-  daySky = mix(daySky, dayZenith, smoothstep(0.25, 0.88, max(0.0, elev)));
+  // RCT3 sunlit summer sky: crisp cobalt zenith -> clear azure mid -> warm luminous pale horizon
+  vec3 dayZenith = vec3(0.08, 0.34, 0.78);
+  vec3 dayMid = vec3(0.28, 0.62, 0.94);
+  vec3 dayHorizon = vec3(0.84, 0.93, 0.99);
+  vec3 daySky = mix(dayHorizon, dayMid, smoothstep(0.0, 0.28, max(0.0, elev)));
+  daySky = mix(daySky, dayZenith, smoothstep(0.22, 0.84, max(0.0, elev)));
 
   // Golden Hour palette (deep twilight indigo -> dusky rose-plum -> fiery coral -> liquid gold)
   vec3 ghZenith = vec3(0.07, 0.09, 0.25);
@@ -209,29 +315,56 @@ void main() {
 
   vec3 sky = mix(daySky, ghSky, uGolden);
 
-  // Solar scattering & sun disc
+  // Subtle warm atmospheric scatter band hugging the daytime horizon
+  float horizBand = exp(-max(0.0, elev) * 9.5);
   float sunDot = max(0.0, dot(rd, sunDir));
-  vec3 dayGlow = vec3(1.0, 0.96, 0.84) * (pow(sunDot, 12.0) * 0.24 + pow(sunDot, 260.0) * 1.1);
+  sky += mix(vec3(0.10, 0.09, 0.04) * horizBand * (0.4 + 0.6 * sunDot), vec3(0.0), uGolden);
+
+  // Solar scattering & crisp sun disc
+  vec3 dayGlow = vec3(1.0, 0.96, 0.84) * (pow(sunDot, 14.0) * 0.20 + pow(sunDot, 320.0) * 1.05);
   vec3 ghGlow =
     vec3(1.0, 0.56, 0.22) * pow(sunDot, 5.0) * 0.48 +
     vec3(1.0, 0.84, 0.48) * pow(sunDot, 28.0) * 0.58 +
     vec3(1.0, 0.97, 0.84) * smoothstep(0.9985, 0.99945, sunDot) * 1.6;
   sky += mix(dayGlow, ghGlow, uGolden);
 
-  // Procedural sky dome clouds (above horizon)
-  if (rd.y > 0.025) {
-    vec2 cloudUv = rd.xz / (rd.y + 0.18) * 1.35 + vec2(uTime * 0.012, -uTime * 0.006);
-    float n = fbm(cloudUv);
-    float cloudMask = smoothstep(0.47, 0.76, n) * smoothstep(0.025, 0.22, rd.y);
-    vec3 dayCloud = mix(vec3(0.78, 0.86, 0.95), vec3(1.0, 0.99, 0.97), smoothstep(0.45, 0.78, n));
-    vec3 ghCloudBase = mix(vec3(0.28, 0.14, 0.28), vec3(0.98, 0.52, 0.26), pow(sunDot, 2.2) * 0.85 + 0.25);
-    vec3 ghCloudLit = mix(ghCloudBase, vec3(1.0, 0.86, 0.54), pow(sunDot, 6.0) * 0.9);
-    sky = mix(sky, mix(dayCloud, ghCloudLit, uGolden), cloudMask * 0.72);
+  // Dual-layer procedural clouds (high wispy cirrus + crisp sunlit volumetric cumulus puffs!)
+  if (rd.y > 0.015) {
+    float horizonFade = smoothstep(0.015, 0.16, rd.y);
+    // Layer 1: High-altitude wispy cirrus streaks
+    vec2 cirrusUv = rd.xz / (rd.y + 0.28) * vec2(1.4, 3.2) + vec2(uTime * 0.008, -uTime * 0.004);
+    float warp = noise2(cirrusUv * 0.65);
+    float cirrus = fbm2(cirrusUv + vec2(warp * 1.1, -warp * 0.55));
+    float cirrusMask = smoothstep(0.56, 0.80, cirrus) * horizonFade * 0.40;
+    vec3 cirrusCol = mix(vec3(0.95, 0.98, 1.0), vec3(1.0, 0.78, 0.52), uGolden);
+    sky = mix(sky, cirrusCol, cirrusMask);
+
+    // Layer 2: Crisp sculpted sunlit cumulus clouds with sun-offset volumetric base shading
+    vec2 cumUv = rd.xz / (rd.y + 0.14) * 1.65 + vec2(uTime * 0.014, -uTime * 0.007);
+    float baseShape = fbm3(cumUv);
+    float puffDetail = fbm2(cumUv * 2.65 + vec2(4.2, -3.1));
+    float density = baseShape * 0.72 + puffDetail * 0.28;
+    float cumMask = smoothstep(0.52, 0.69, density) * horizonFade;
+
+    if (cumMask > 0.01) {
+      // Sample slightly toward sun ONLY inside visible cumulus pixels for crisp volumetric shading
+      vec2 sunStep = sunDir.xz * 0.12;
+      float sunSample = fbm3(cumUv + sunStep) * 0.72 + noise2((cumUv + sunStep) * 2.65 + vec2(4.2, -3.1)) * 0.28;
+      float selfLit = clamp(0.54 + (density - sunSample) * 3.4 + (density - 0.54) * 1.1, 0.0, 1.0);
+
+      vec3 dayCloudShade = vec3(0.66, 0.77, 0.89);
+      vec3 dayCloudLit = vec3(1.0, 0.995, 0.97);
+      vec3 dayCloud = mix(dayCloudShade, dayCloudLit, selfLit);
+
+      vec3 ghCloudBase = mix(vec3(0.28, 0.14, 0.28), vec3(0.98, 0.50, 0.24), pow(sunDot, 2.0) * 0.8 + 0.25);
+      vec3 ghCloudLit = mix(ghCloudBase, vec3(1.0, 0.88, 0.56), clamp(selfLit * 0.65 + pow(sunDot, 5.0) * 0.65, 0.0, 1.0));
+      sky = mix(sky, mix(dayCloud, ghCloudLit, uGolden), cumMask * 0.92);
+    }
   }
 
-  // Soft ground haze below horizon
-  vec3 belowColor = mix(vec3(0.42, 0.55, 0.42), vec3(0.24, 0.15, 0.17), uGolden);
-  sky = mix(belowColor, sky, smoothstep(-0.18, 0.01, rd.y));
+  // Soft pastoral horizon haze below eye horizon
+  vec3 belowColor = mix(vec3(0.56, 0.68, 0.54), vec3(0.26, 0.16, 0.18), uGolden);
+  sky = mix(belowColor, sky, smoothstep(-0.16, 0.01, rd.y));
 
   outColor = vec4(sky, 1.0);
 }`;
@@ -244,30 +377,37 @@ layout(location = 2) in vec3 aColor;
 layout(location = 3) in float aMat;
 
 uniform mat4 uViewProj;
+uniform mat4 uShadowViewProj;
 
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vColor;
 out float vMat;
+out vec4 vShadowPos;
 
 void main() {
   vWorldPos = aPos;
   vNormal = aNormal;
   vColor = aColor;
   vMat = aMat;
+  vShadowPos = uShadowViewProj * vec4(aPos + normalize(aNormal) * 0.055, 1.0);
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }`;
 
 const LIT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DShadow;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vColor;
 in float vMat;
+in vec4 vShadowPos;
 
 uniform vec3 uCamEye;
 uniform float uGolden;
 uniform float uTime;
+uniform sampler2DShadow uShadowMap;
+uniform float uShadowTexel;
 
 out vec4 outColor;
 
@@ -277,15 +417,47 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float sampleShadow(vec4 sp, float dist) {
+  vec3 proj = sp.xyz / max(0.0001, sp.w);
+  proj = proj * 0.5 + 0.5;
+  if (proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z >= 0.998 || proj.z <= 0.001) {
+    return 1.0;
+  }
+  float refZ = proj.z - 0.0020;
+  float s;
+  if (dist > 18.0) {
+    // Hardware 2x2 bilinear PCF in a single tap at mid/far distance
+    s = texture(uShadowMap, vec3(proj.xy, refZ));
+  } else {
+    float t = uShadowTexel * 0.72;
+    s =
+      texture(uShadowMap, vec3(proj.xy + vec2( t,  t), refZ)) * 0.5 +
+      texture(uShadowMap, vec3(proj.xy + vec2(-t, -t), refZ)) * 0.5;
+  }
+  // Softly fade shadows near shadow-box edge so there is never a hard cutoff line
+  float edge = max(abs(proj.x - 0.5), abs(proj.y - 0.5)) * 2.0;
+  float fade = smoothstep(0.82, 0.98, edge);
+  return mix(s, 1.0, fade);
+}
+
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamEye - vWorldPos);
-  // Orient double-sided procedural mesh faces cleanly toward the camera
-  if (dot(N, V) < 0.0) N = -N;
   float dist = length(uCamEye - vWorldPos);
 
   vec3 sunDayDir = normalize(vec3(0.55, 0.68, -0.48));
-  vec3 sunGhDir = normalize(vec3(-0.74, 0.145, -0.66));
+  vec3 sunGhDir = normalize(vec3(-0.74, 0.19, -0.66));
   vec3 L = normalize(mix(sunDayDir, sunGhDir, uGolden));
 
   vec3 albedo = vColor;
@@ -295,87 +467,140 @@ void main() {
   bool isMasonry = (vMat > 9.5 && vMat < 10.5);
   bool isPaint = (vMat > 10.5);
 
-  // Crisp procedural surface micro-detail by material
+  // Orient double-sided procedural faces toward camera, but NEVER invert smooth foliage
+  // crown normals into pitch-black underside slivers at grazing silhouettes!
+  if (isFoliage) {
+    N = normalize(vec3(N.x, max(N.y, -0.14), N.z));
+  } else if (dot(N, V) < 0.0) {
+    N = -N;
+  }
+
+  float detailFade = 1.0 - smoothstep(12.0, 42.0, dist);
+
+  // Crisp multi-frequency procedural surface detail by material (fast organic noise — zero voxel blocks!)
   if (vMat < 0.5) {
-    // Terrain: fine organic meadow/earth micro-grain without loud mowing stripes,
-    // lifted gently in daylight so isometric turf albedos match 3D sky exposure
-    float grain = sin(vWorldPos.x * 11.0) * cos(vWorldPos.z * 11.0) * 0.022 +
-                  (hash21(floor(vWorldPos.xz * 7.0)) - 0.5) * 0.04;
-    albedo *= (1.0 + grain) * mix(1.18, 1.04, uGolden);
+    // Terrain: sunlit RCT3 meadow grass with warm sunlit patches, clover tufts & crisp close-up grass blades
+    vec2 wp = vWorldPos.xz;
+    float macroPatch =
+      0.5 +
+      0.30 * sin(wp.x * 0.24 + cos(wp.y * 0.19) * 1.4) +
+      0.20 * cos(wp.y * 0.31 - sin(wp.x * 0.27) * 1.1);
+    float midTuft = noise2(wp * 3.4);
+    float bladeGrain = 0.0;
+    if (detailFade > 0.01) {
+      float fineBlade = noise2(wp * vec2(26.0, 29.0) + vec2(4.1, 2.7)) - 0.5;
+      float microTuft = sin(wp.x * 42.0 + fineBlade * 6.0) * cos(wp.y * 39.0 - fineBlade * 5.0) * 0.22;
+      bladeGrain = (fineBlade * 0.68 + microTuft) * detailFade;
+    }
+    float isGreenTurf = smoothstep(0.02, 0.12, albedo.g - max(albedo.r * 0.92, albedo.b));
+    // Calibrate isometric turf to warm sunlit RCT3 meadow green (R/G ~ 0.72-0.78, zero cold blue-grey!)
+    vec3 warmMeadow = albedo * mix(vec3(1.0), vec3(1.30, 1.13, 0.54), isGreenTurf * (1.0 - uGolden * 0.7));
+    vec3 sunlitPatchCol = mix(warmMeadow * vec3(0.84, 0.90, 0.84), warmMeadow * vec3(1.18, 1.11, 0.78), clamp(macroPatch, 0.0, 1.0));
+    albedo = mix(albedo, sunlitPatchCol, isGreenTurf);
+    float microMod = (midTuft - 0.5) * 0.36 + bladeGrain;
+    albedo *= (1.0 + microMod);
   } else if (vMat < 1.5) {
     // Cliff walls: crisp horizontal terracotta/rock geological strata & crevice shadows
     float layer = vWorldPos.y * 14.0 + sin(vWorldPos.x * 2.5 + vWorldPos.z * 2.5) * 0.6;
     float band = fract(layer);
-    float ledge = band < 0.14 ? -0.14 : (band < 0.28 ? 0.09 : 0.0);
-    float strata = sin(layer * 6.28318) * 0.06 + ledge;
+    float ledge = band < 0.14 ? -0.16 : (band < 0.28 ? 0.10 : 0.0);
+    float rockGrain = detailFade > 0.01 ? (noise2(vWorldPos.xz * 12.0 + vWorldPos.y * 14.0) - 0.5) * 0.14 * detailFade : 0.0;
+    float strata = sin(layer * 6.28318) * 0.06 + ledge + rockGrain;
     albedo *= (1.0 + strata);
   } else if (vMat < 2.5) {
-    // Footpaths: calm fine-grained paving seams & aggregate micro-grain
-    vec2 tileUv = fract(vWorldPos.xz * 4.0);
-    float seam = smoothstep(0.0, 0.06, tileUv.x) * smoothstep(0.0, 0.06, tileUv.y);
-    float agg = (hash21(floor(vWorldPos.xz * 18.0)) - 0.5) * 0.035;
-    albedo *= (mix(0.92, 1.03, seam) + agg);
+    // Footpaths: crisp brick/cobblestone paving seams & tactile aggregate micro-grain
+    float rowOff = step(0.5, fract(vWorldPos.z * 2.25)) * 0.5;
+    vec2 brickUv = fract(vec2(vWorldPos.x * 4.5 + rowOff, vWorldPos.z * 4.5));
+    float seam = smoothstep(0.0, 0.075, brickUv.x) * smoothstep(0.0, 0.075, brickUv.y);
+    float tileTone = (hash21(floor(vec2(vWorldPos.x * 4.5 + rowOff, vWorldPos.z * 4.5))) - 0.5) * 0.11;
+    float agg = detailFade > 0.01 ? (noise2(vWorldPos.xz * 24.0) - 0.5) * 0.10 * detailFade : 0.0;
+    albedo *= (mix(0.84, 1.04, seam) + tileTone + agg);
   } else if (vMat > 4.5 && vMat < 5.5) {
-    // Timber wood grain
-    float wood = sin((vWorldPos.x + vWorldPos.y * 2.5 + vWorldPos.z) * 26.0) * 0.05;
-    albedo *= (1.0 + wood);
+    // Timber wood planks & organic bark grain (stations, wooden coasters, tree trunks)
+    float grain = sin((vWorldPos.x * 1.2 + vWorldPos.y * 2.8 + vWorldPos.z * 1.2) * 24.0) * 0.06;
+    float plank = smoothstep(0.0, 0.06, fract((vWorldPos.x + vWorldPos.z) * 5.0));
+    float barkNoise = detailFade > 0.01 ? (noise2(vec2((vWorldPos.x + vWorldPos.z) * 14.0, vWorldPos.y * 9.0)) - 0.5) * 0.15 * detailFade : 0.0;
+    albedo *= (mix(0.88, 1.03, plank) + grain + barkNoise);
   } else if (vMat > 5.5 && vMat < 6.5) {
     // Water flume channel shimmer
     float rip = sin(vWorldPos.x * 12.0 + uTime * 5.0) * cos(vWorldPos.z * 12.0 - uTime * 4.0);
-    albedo += vec3(0.06, 0.08, 0.10) * rip;
+    albedo += vec3(0.07, 0.09, 0.11) * rip;
   } else if (isFoliage) {
-    // Lush organic foliage dapple
-    float leafGrain = (hash21(floor(vWorldPos.xz * 12.0 + vWorldPos.y * 10.0)) - 0.5) * 0.075;
-    albedo *= (1.0 + leafGrain);
+    // Crisp organic RCT3 leafy canopy dapple: distinct leaf clusters + deep leafy crevices + sunlit leaf flecks
+    vec2 leafUvA = vWorldPos.xz * 6.4 + vec2(vWorldPos.y * 5.1, -vWorldPos.y * 4.2);
+    float nA = noise2(leafUvA);
+    float nB = detailFade > 0.01 ? noise2(vWorldPos.xz * 21.0 + vec2(-vWorldPos.y * 17.5, vWorldPos.y * 19.0)) : 0.5;
+    float leafCluster = smoothstep(0.22, 0.78, nA * 0.62 + nB * 0.38);
+    float leafSpeck = (nB - 0.5) * 0.44 * detailFade;
+    float dapple = mix(0.68, 1.26, leafCluster) + leafSpeck;
+    albedo *= dapple;
+    albedo += vec3(0.07, 0.06, 0.01) * smoothstep(0.64, 0.92, nB) * max(0.0, N.y * 0.6 + 0.4) * (1.0 - uGolden * 0.5);
   } else if (isMasonry) {
-    // Subtle dressed stone/brick micro-variation
-    float stoneGrain = (hash21(floor(vWorldPos.xz * 10.0 + vWorldPos.y * 12.0)) - 0.5) * 0.045;
-    albedo *= (1.0 + stoneGrain);
+    // Dressed stone/brick/concrete footing micro-variation
+    vec2 mUv = fract(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 5.0);
+    float mortar = smoothstep(0.0, 0.07, mUv.x) * smoothstep(0.0, 0.07, mUv.y);
+    float stoneGrain = detailFade > 0.01 ? (noise2(vWorldPos.xz * 16.0 + vWorldPos.y * 14.0) - 0.5) * 0.12 * detailFade : 0.0;
+    albedo *= (mix(0.89, 1.04, mortar) + stoneGrain);
   }
 
   vec3 viewDir = normalize(vWorldPos - uCamEye);
-  vec3 sunColor = mix(vec3(1.02, 0.98, 0.90), vec3(1.18, 0.62, 0.28), uGolden);
-  vec3 skyFill = mix(vec3(0.46, 0.60, 0.80), vec3(0.24, 0.18, 0.36), uGolden);
-  vec3 groundFill = mix(vec3(0.26, 0.30, 0.22), vec3(0.18, 0.11, 0.13), uGolden);
+  // Warm golden sunlight vs cool sky-blue shadow bounce (fixes cold blue-grey daylight grass!)
+  vec3 sunColor = mix(vec3(1.24, 1.11, 0.83), vec3(1.24, 0.64, 0.28), uGolden);
+  vec3 skyFill = mix(vec3(0.32, 0.48, 0.72), vec3(0.24, 0.18, 0.36), uGolden);
+  vec3 groundFill = mix(vec3(0.24, 0.30, 0.18), vec3(0.18, 0.11, 0.13), uGolden);
   vec3 hemi = mix(groundFill, skyFill, N.y * 0.5 + 0.5);
 
   vec3 color;
   if (isEmissive) {
     // Self-illuminated warm lantern glass, fairground chasing bulbs, beacons & lit windows
-    color = albedo * mix(1.08, 1.48, uGolden) + vec3(0.24, 0.15, 0.04) * uGolden;
+    color = albedo * mix(1.12, 1.52, uGolden) + vec3(0.24, 0.15, 0.04) * uGolden;
   } else {
-    float wrapAmt = isFoliage ? 0.52 : 0.26;
-    float wrapDiff = max(0.0, (dot(N, L) + wrapAmt) / (1.0 + wrapAmt));
-    float hemiWeight = isFoliage ? mix(0.84, 0.54, uGolden) : mix(0.68, 0.52, uGolden);
-    color = albedo * (hemi * hemiWeight + sunColor * wrapDiff * mix(0.76, 0.94, uGolden));
+    // Directional cast shadow map modulation (skip far distance outside shadow box for speed)
+    float shadowVis = dist < 54.0 ? sampleShadow(vShadowPos, dist) : 1.0;
+    // Slightly soften self-shadowing inside dense foliage so backlit crowns still glow vibrantly
+    float effectiveShadow = isFoliage ? mix(0.50, 1.0, shadowVis) : mix(0.28, 1.0, shadowVis);
+    // Keep foreground rider cockpit cleanly lit without near-field self-shadow acne
+    if (dist < 0.85) effectiveShadow = mix(1.0, effectiveShadow, smoothstep(0.45, 0.85, dist));
 
-    // Specular highlights on steel rails, glossy cars, glass panes, water channels & painted rides
-    float specPower = isGlass ? 64.0 : ((vMat > 2.5 && vMat < 4.5) ? 44.0 : (isPaint ? 24.0 : 14.0));
+    float wrapAmt = isFoliage ? 0.42 : 0.16;
+    float wrapDiff = max(0.0, (dot(N, L) + wrapAmt) / (1.0 + wrapAmt));
+    float hemiWeight = isFoliage ? mix(0.56, 0.46, uGolden) : mix(0.46, 0.44, uGolden);
+    float sunWeight = isFoliage ? mix(0.96, 1.02, uGolden) : mix(0.98, 1.05, uGolden);
+    color = albedo * (hemi * hemiWeight + sunColor * wrapDiff * sunWeight * effectiveShadow);
+
+    // Subtle sunlit daylight crown translucency & warm rim highlight on foliage!
+    if (isFoliage) {
+      float crownRim = pow(1.0 - max(0.0, dot(N, V)), 2.2) * max(0.0, N.y * 0.6 + 0.4);
+      float sunBack = pow(max(0.0, dot(viewDir, L)), 3.0);
+      color += albedo * vec3(0.32, 0.36, 0.08) * (crownRim * 0.35 + sunBack * 0.42) * effectiveShadow * (1.0 - uGolden * 0.4);
+    }
+
+    // Crisp specular highlights on steel rails, glossy cars, glass panes, water channels & painted rides
+    float specPower = isGlass ? 72.0 : ((vMat > 2.5 && vMat < 4.5) ? 54.0 : (isPaint ? 26.0 : 16.0));
     float specStrength = isGlass
-      ? 0.82
+      ? 0.88
       : (vMat > 3.5 && vMat < 4.5)
-        ? 0.65
+        ? 0.72
         : (vMat > 2.5 && vMat < 3.5)
-          ? 0.52
+          ? 0.66
           : (vMat > 5.5 && vMat < 6.5)
-            ? 0.38
+            ? 0.44
             : isPaint
-              ? 0.20
-              : 0.05;
+              ? 0.22
+              : 0.04;
     vec3 H = normalize(L + V);
-    float spec = pow(max(0.0, dot(N, H)), specPower) * specStrength;
+    float spec = pow(max(0.0, dot(N, H)), specPower) * specStrength * effectiveShadow;
     color += sunColor * spec;
 
-    // Sky/sunset Fresnel reflections on glass panels, observation cabin windows & glossy fiberglass cars
+    // Sky/sunset Fresnel reflections on glass panels, aquarium walls & glossy fiberglass cars
     if (isGlass) {
-      float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.6);
-      vec3 reflSky = mix(vec3(0.56, 0.80, 0.98), vec3(1.0, 0.62, 0.30), uGolden);
-      color = mix(color, reflSky, clamp(fresnel * 0.52, 0.0, 0.65));
+      float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.4);
+      vec3 reflSky = mix(vec3(0.56, 0.82, 0.99), vec3(1.0, 0.62, 0.30), uGolden);
+      color = mix(color, reflSky, clamp(fresnel * 0.56, 0.0, 0.68));
     } else if (vMat > 3.5 && vMat < 4.5) {
-      // Subtle lacquered fiberglass clearcoat sky sheen along sculpted car hood curves
-      float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.2);
-      vec3 reflSky = mix(vec3(0.68, 0.84, 0.98), vec3(1.0, 0.68, 0.36), uGolden);
-      color = mix(color, reflSky, clamp(fresnel * 0.22, 0.0, 0.26));
+      float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.0);
+      vec3 reflSky = mix(vec3(0.68, 0.85, 0.99), vec3(1.0, 0.68, 0.36), uGolden);
+      color = mix(color, reflSky, clamp(fresnel * 0.24, 0.0, 0.28));
     }
 
     // Golden Hour warm backlit rim lighting & foliage sun translucency
@@ -385,29 +610,32 @@ void main() {
       if (isFoliage) {
         float backLight = pow(max(0.0, dot(viewDir, L)), 3.0);
         color += vec3(0.36, 0.20, 0.05) * backLight * uGolden;
-        color += vec3(0.95, 0.55, 0.22) * rim * sunAlign * 0.24 * uGolden;
+        color += vec3(0.95, 0.55, 0.22) * rim * sunAlign * 0.26 * uGolden;
       } else if (vMat > 2.5) {
         color += vec3(1.0, 0.64, 0.28) * rim * sunAlign * 0.36 * uGolden;
       }
     }
   }
 
-  // Aerial perspective / sunset horizon silhouette fog
+  // Warm pale atmospheric perspective / sunset horizon silhouette fog
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
-  vec3 dayFog = vec3(0.76, 0.88, 0.98);
+  vec3 dayFog = mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
   vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15);
   vec3 fogCol = mix(dayFog, ghFog, uGolden);
 
   // Darken distant coasters, rides & conifer silhouettes slightly in Golden Hour before fogging
-  float silhouetteFade = smoothstep(16.0, 56.0, dist) * uGolden;
+  float silhouetteFade = smoothstep(18.0, 62.0, dist) * uGolden;
   if (!isEmissive && (vMat > 2.5 || isFoliage)) {
     color = mix(color, color * vec3(0.34, 0.25, 0.36), silhouetteFade * (isFoliage ? 0.58 : 0.48));
   }
 
-  float fogDensity = mix(0.0085, 0.0125, uGolden);
+  float fogDensity = mix(0.0052, 0.0095, uGolden);
   float fogFactor = 1.0 - exp(-dist * fogDensity);
-  float maxFog = isEmissive ? 0.55 : 0.92;
+  float maxFog = isEmissive ? 0.50 : 0.94;
   color = mix(color, fogCol, clamp(fogFactor, 0.0, maxFog));
+
+  // Gentle highlight rolloff so bright sunlit crowns & chrome sparkle cleanly without hard clipping
+  color = color / (1.0 + max(vec3(0.0), color - 0.88) * 0.42);
 
   outColor = vec4(color, 1.0);
 }`;
@@ -434,37 +662,39 @@ void main() {
   vec3 V = normalize(uCamEye - vWorldPos);
   float dist = length(uCamEye - vWorldPos);
 
-  // Dual-octave animated ripples
-  float w1 = sin(vWorldPos.x * 5.2 + uTime * 2.4 + vWorldPos.z * 2.1);
-  float w2 = cos(vWorldPos.z * 6.4 - uTime * 1.9 - vWorldPos.x * 2.8);
-  vec3 N = normalize(vec3((w1 + w2) * 0.045, 1.0, (w1 - w2) * 0.045));
+  // Multi-directional rotated organic ripples (eliminates regular grid checkerboard pattern!)
+  vec2 p = vWorldPos.xz;
+  float w1 = sin(dot(p, vec2(2.7, 1.9)) + uTime * 2.2);
+  float w2 = cos(dot(p, vec2(-2.1, 3.3)) - uTime * 1.8);
+  float w3 = sin(dot(p, vec2(4.9, -4.1)) + uTime * 3.1) * 0.55;
+  vec3 N = normalize(vec3((w1 + w3) * 0.055, 1.0, (w2 - w3) * 0.055));
 
   vec3 sunDayDir = normalize(vec3(0.55, 0.68, -0.48));
-  vec3 sunGhDir = normalize(vec3(-0.74, 0.145, -0.66));
+  vec3 sunGhDir = normalize(vec3(-0.74, 0.19, -0.66));
   vec3 L = normalize(mix(sunDayDir, sunGhDir, uGolden));
 
-  float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.0);
-  float caustic = pow(max(0.0, 1.0 - abs(w1 * 0.5 + w2 * 0.5)), 4.0);
-  vec3 deepCol = mix(vec3(0.22, 0.31, 0.35), vec3(0.11, 0.14, 0.28), uGolden);
-  vec3 reflCol = mix(vec3(0.37, 0.48, 0.53), vec3(0.98, 0.58, 0.30), uGolden);
-  vec3 color = mix(deepCol, reflCol, clamp(0.32 + fresnel * 0.64, 0.0, 0.95));
-  color += mix(vec3(0.08, 0.14, 0.16), vec3(0.18, 0.12, 0.06), uGolden) * caustic * 0.48;
+  float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.6);
+  float caustic = pow(max(0.0, 1.0 - abs(w1 * 0.45 + w2 * 0.45 + w3 * 0.25)), 3.2);
+  vec3 deepCol = mix(vec3(0.11, 0.36, 0.48), vec3(0.10, 0.15, 0.30), uGolden);
+  vec3 reflCol = mix(vec3(0.42, 0.72, 0.92), vec3(0.98, 0.58, 0.30), uGolden);
+  vec3 color = mix(deepCol, reflCol, clamp(0.28 + fresnel * 0.68, 0.0, 0.94));
+  color += mix(vec3(0.10, 0.22, 0.24), vec3(0.20, 0.14, 0.07), uGolden) * caustic * 0.45;
 
   vec3 H = normalize(L + V);
-  float sparkle = pow(max(0.0, dot(N, H)), 96.0);
-  color += mix(vec3(1.0, 0.98, 0.9), vec3(1.0, 0.82, 0.45), uGolden) * sparkle * 1.2;
+  float sparkle = pow(max(0.0, dot(N, H)), 110.0);
+  color += mix(vec3(1.0, 0.98, 0.90), vec3(1.0, 0.82, 0.45), uGolden) * sparkle * 1.45;
 
   vec3 viewDir = normalize(vWorldPos - uCamEye);
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
   vec3 fogCol = mix(
-    vec3(0.76, 0.88, 0.98),
+    mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45),
     mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15),
     uGolden
   );
-  float fogFactor = 1.0 - exp(-dist * mix(0.0085, 0.0125, uGolden));
-  color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.92));
+  float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
+  color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.94));
 
-  outColor = vec4(color, 0.84);
+  outColor = vec4(color, 0.86);
 }`;
 
 const BILLBOARD_VS = `#version 300 es
@@ -525,11 +755,11 @@ void main() {
     color = mix(color, mix(warmLit, silhouette, silFactor), uGolden);
   }
 
-  vec3 dayFog = vec3(0.76, 0.88, 0.98);
+  vec3 dayFog = vec3(0.79, 0.90, 0.98);
   vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), pow(sunAlign, 4.0) * 0.85 + 0.15);
   vec3 fogCol = mix(dayFog, ghFog, uGolden);
-  float fogFactor = 1.0 - exp(-dist * mix(0.0085, 0.0125, uGolden));
-  color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.92));
+  float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
+  color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.94));
 
   outColor = vec4(color, 1.0);
 }`;
@@ -1115,6 +1345,7 @@ interface StaticBuffer {
  */
 export class CoasterPovWebGL2Renderer {
   private readonly gl: WebGL2RenderingContext;
+  private readonly shadowProg: WebGLProgram;
   private readonly skyProg: WebGLProgram;
   private readonly litProg: WebGLProgram;
   private readonly waterProg: WebGLProgram;
@@ -1122,6 +1353,10 @@ export class CoasterPovWebGL2Renderer {
   private readonly lightProg: WebGLProgram;
   private readonly splashProg: WebGLProgram;
   private readonly lensProg: WebGLProgram;
+
+  private readonly shadowFbo: WebGLFramebuffer | null;
+  private readonly shadowTex: WebGLTexture | null;
+  private readonly shadowLoc: WebGLUniformLocation | null;
 
   private readonly emptyVao: WebGLVertexArrayObject;
   private terrainBuf: StaticBuffer | null = null;
@@ -1151,6 +1386,8 @@ export class CoasterPovWebGL2Renderer {
   private cachedPropsFingerprint = '';
   private cachedDynamicPropsKey = '';
   private cachedDynamicPropsCount = 0;
+  private cachedShadowKey = '';
+  private cachedShadowViewProj: Float32Array | null = null;
   private cachedSplines: Map<number, PovTrackSpline> = new Map();
   private cachedLights: PovLightPoint[] = [];
   private cachedLightsTick = -1;
@@ -1195,6 +1432,7 @@ export class CoasterPovWebGL2Renderer {
         // Fallback gracefully to sprite billboards if lazy chunk fails to load
       });
 
+    this.shadowProg = linkProgram(gl, SHADOW_VS, SHADOW_FS);
     this.skyProg = linkProgram(gl, SKY_VS, SKY_FS);
     this.litProg = linkProgram(gl, LIT_VS, LIT_FS);
     this.waterProg = linkProgram(gl, WATER_VS, WATER_FS);
@@ -1203,6 +1441,49 @@ export class CoasterPovWebGL2Renderer {
     this.splashProg = linkProgram(gl, SPLASH_VS, SPLASH_FS);
     this.lensProg = linkProgram(gl, LENS_VS, LENS_FS);
 
+    // Directional sun depth shadow map FBO (hardware bilinear PCF via sampler2DShadow!)
+    const shadowTex = gl.createTexture();
+    const shadowFbo = gl.createFramebuffer();
+    if (shadowTex && shadowFbo) {
+      gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.DEPTH_COMPONENT16,
+        SHADOW_MAP_SIZE,
+        SHADOW_MAP_SIZE,
+        0,
+        gl.DEPTH_COMPONENT,
+        gl.UNSIGNED_SHORT,
+        null,
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+      gl.drawBuffers([gl.NONE]);
+      gl.readBuffer(gl.NONE);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+        this.shadowFbo = shadowFbo;
+        this.shadowTex = shadowTex;
+      } else {
+        gl.deleteFramebuffer(shadowFbo);
+        gl.deleteTexture(shadowTex);
+        this.shadowFbo = null;
+        this.shadowTex = null;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    } else {
+      this.shadowFbo = null;
+      this.shadowTex = null;
+    }
+
+    this.shadowLoc = gl.getUniformLocation(this.shadowProg, 'uShadowViewProj');
     this.skyLoc = {
       uCamForward: gl.getUniformLocation(this.skyProg, 'uCamForward'),
       uCamRight: gl.getUniformLocation(this.skyProg, 'uCamRight'),
@@ -1214,9 +1495,12 @@ export class CoasterPovWebGL2Renderer {
     };
     this.litLoc = {
       uViewProj: gl.getUniformLocation(this.litProg, 'uViewProj'),
+      uShadowViewProj: gl.getUniformLocation(this.litProg, 'uShadowViewProj'),
       uCamEye: gl.getUniformLocation(this.litProg, 'uCamEye'),
       uGolden: gl.getUniformLocation(this.litProg, 'uGolden'),
       uTime: gl.getUniformLocation(this.litProg, 'uTime'),
+      uShadowMap: gl.getUniformLocation(this.litProg, 'uShadowMap'),
+      uShadowTexel: gl.getUniformLocation(this.litProg, 'uShadowTexel'),
     };
     this.waterLoc = {
       uViewProj: gl.getUniformLocation(this.waterProg, 'uViewProj'),
@@ -1483,51 +1767,103 @@ export class CoasterPovWebGL2Renderer {
     const h = this.canvas.height;
     if (w === 0 || h === 0) return;
 
-    gl.viewport(0, 0, w, h);
-    gl.disable(gl.CULL_FACE);
-    gl.clearColor(0.1, 0.2, 0.35, 1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-
     const aspect = w / Math.max(1, h);
     const tanHalfFov = Math.tan(FOV_Y_RAD * 0.5);
     const golden = lighting === 'golden-hour' ? 1.0 : 0.0;
+
+    // Refresh cached dynamic 3D animated rides & zoo animals before shadow + main pass
+    if (models) {
+      const animBucket = Math.floor(timeSec * 4);
+      const camCellX = Math.floor(frame.eye.x / 6);
+      const camCellZ = Math.floor(frame.eye.z / 6);
+      const dynKey = `${snapshot.tick}|${snapshot.rides.count}|${snapshot.animals.count}|${animBucket}|${camCellX}|${camCellZ}`;
+      if (dynKey !== this.cachedDynamicPropsKey) {
+        this.cachedDynamicPropsKey = dynKey;
+        const dynProps = models.buildDynamicPropsMesh(snapshot, map, frame.eye, timeSec);
+        this.cachedDynamicPropsCount = dynProps.vertexCount;
+        if (dynProps.vertexCount > 0) {
+          gl.bindVertexArray(this.dynamicPropsVao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.dynamicPropsVbo);
+          gl.bufferData(gl.ARRAY_BUFFER, dynProps.vertices, gl.DYNAMIC_DRAW);
+        }
+      }
+    }
 
     const proj = perspectiveMat4(FOV_Y_RAD, aspect, NEAR_PLANE, FAR_PLANE);
     const view = viewMat4(frame.eye, frame.camRight, frame.camUp, frame.camForward);
     const viewProj = multiplyMat4(proj, view);
 
-    // ------------------------------------------------------------------------
-    // Pass 1: Procedural Sky Dome & Sunset Clouds (no depth write)
-    // ------------------------------------------------------------------------
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.BLEND);
-    gl.useProgram(this.skyProg);
-    gl.uniform3f(
-      this.skyLoc.uCamForward!,
-      frame.camForward.x,
-      frame.camForward.y,
-      frame.camForward.z,
-    );
-    gl.uniform3f(this.skyLoc.uCamRight!, frame.camRight.x, frame.camRight.y, frame.camRight.z);
-    gl.uniform3f(this.skyLoc.uCamUp!, frame.camUp.x, frame.camUp.y, frame.camUp.z);
-    gl.uniform1f(this.skyLoc.uAspect!, aspect);
-    gl.uniform1f(this.skyLoc.uTanHalfFov!, tanHalfFov);
-    gl.uniform1f(this.skyLoc.uGolden!, golden);
-    gl.uniform1f(this.skyLoc.uTime!, timeSec);
-    gl.bindVertexArray(this.emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // Cache directional shadow map by 4-tile snapped frustum cell + park fingerprints (avoids redundant redraws!)
+    const hLen = Math.hypot(frame.camForward.x, frame.camForward.z) || 1;
+    const focusCellX = Math.round((frame.eye.x + (frame.camForward.x / hLen) * 16) / 4);
+    const focusCellZ = Math.round((frame.eye.z + (frame.camForward.z / hLen) * 16) / 4);
+    const focusCellY = Math.round(Math.max(0.5, frame.eye.y * 0.45) / 3);
+    const shadowKey = `${focusCellX}|${focusCellY}|${focusCellZ}|${golden}|${this.cachedTrackFingerprint}|${this.cachedPropsFingerprint}`;
+    if (!this.cachedShadowViewProj || shadowKey !== this.cachedShadowKey) {
+      this.cachedShadowKey = shadowKey;
+      this.cachedShadowViewProj = buildSunShadowViewProj(frame.eye, frame.camForward, golden);
+
+      // ----------------------------------------------------------------------
+      // Pass 0: Real-Time Directional Sun Shadow Map (grounded shadows under trees, tracks, supports, stalls!)
+      // ----------------------------------------------------------------------
+      if (this.shadowFbo && this.shadowTex) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+        gl.viewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+        gl.colorMask(false, false, false, false);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(true);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(2.2, 4.0);
+        gl.useProgram(this.shadowProg);
+        gl.uniformMatrix4fv(this.shadowLoc, false, this.cachedShadowViewProj);
+
+        if (this.trackBuf && this.trackBuf.vertexCount > 0) {
+          gl.bindVertexArray(this.trackBuf.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, this.trackBuf.vertexCount);
+        }
+        if (this.worldPropsBuf && this.worldPropsBuf.vertexCount > 0) {
+          gl.bindVertexArray(this.worldPropsBuf.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, this.worldPropsBuf.vertexCount);
+        }
+        if (models && this.cachedDynamicPropsCount > 0) {
+          gl.bindVertexArray(this.dynamicPropsVao);
+          gl.drawArrays(gl.TRIANGLES, 0, this.cachedDynamicPropsCount);
+        }
+
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.colorMask(true, true, true, true);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+    }
+    const shadowViewProj = this.cachedShadowViewProj;
+
+    gl.viewport(0, 0, w, h);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0.28, 0.62, 0.94, 1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
 
     // ------------------------------------------------------------------------
-    // Pass 2: Lit 3D Terrain, Cliffs, Footpaths, All Coaster Tracks & Trains
+    // Pass 1: Lit 3D Terrain, Countryside, Footpaths, Coaster Tracks, Props & Trains
+    // Drawn BEFORE the procedural sky dome so Early-Z skips sky cloud shading behind opaque world!
     // ------------------------------------------------------------------------
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
+    gl.disable(gl.BLEND);
     gl.useProgram(this.litProg);
     gl.uniformMatrix4fv(this.litLoc.uViewProj!, false, viewProj);
+    gl.uniformMatrix4fv(this.litLoc.uShadowViewProj!, false, shadowViewProj);
     gl.uniform3f(this.litLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
     gl.uniform1f(this.litLoc.uGolden!, golden);
     gl.uniform1f(this.litLoc.uTime!, timeSec);
+    gl.uniform1f(this.litLoc.uShadowTexel!, 1.35 / SHADOW_MAP_SIZE);
+    if (this.shadowTex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+      gl.uniform1i(this.litLoc.uShadowMap!, 1);
+    }
 
     if (this.terrainBuf && this.terrainBuf.vertexCount > 0) {
       // Push terrain slightly back in depth so footpaths, curbs, and ground tracks never Z-fight at distance
@@ -1555,25 +1891,9 @@ export class CoasterPovWebGL2Renderer {
     }
 
     // Dynamic 3D animated flat rides, rising tower cabins & live 3D zoo animals
-    if (models) {
-      const animBucket = Math.floor(timeSec * 4);
-      const camCellX = Math.floor(frame.eye.x / 6);
-      const camCellZ = Math.floor(frame.eye.z / 6);
-      const dynKey = `${snapshot.tick}|${snapshot.rides.count}|${snapshot.animals.count}|${animBucket}|${camCellX}|${camCellZ}`;
-      if (dynKey !== this.cachedDynamicPropsKey) {
-        this.cachedDynamicPropsKey = dynKey;
-        const dynProps = models.buildDynamicPropsMesh(snapshot, map, frame.eye, timeSec);
-        this.cachedDynamicPropsCount = dynProps.vertexCount;
-        if (dynProps.vertexCount > 0) {
-          gl.bindVertexArray(this.dynamicPropsVao);
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.dynamicPropsVbo);
-          gl.bufferData(gl.ARRAY_BUFFER, dynProps.vertices, gl.DYNAMIC_DRAW);
-        }
-      }
-      if (this.cachedDynamicPropsCount > 0) {
-        gl.bindVertexArray(this.dynamicPropsVao);
-        gl.drawArrays(gl.TRIANGLES, 0, this.cachedDynamicPropsCount);
-      }
+    if (models && this.cachedDynamicPropsCount > 0) {
+      gl.bindVertexArray(this.dynamicPropsVao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.cachedDynamicPropsCount);
     }
 
     // Dynamic cars across park + toggleable sculpted Front-Car Nose & Lap-Bar
@@ -1591,6 +1911,29 @@ export class CoasterPovWebGL2Renderer {
       gl.bufferData(gl.ARRAY_BUFFER, carsMesh.vertices, gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, carsMesh.vertexCount);
     }
+
+    // ------------------------------------------------------------------------
+    // Pass 2: Procedural Sky Dome & Layered Cumulus/Cirrus Clouds (Early-Z at far plane!)
+    // ------------------------------------------------------------------------
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+    gl.useProgram(this.skyProg);
+    gl.uniform3f(
+      this.skyLoc.uCamForward!,
+      frame.camForward.x,
+      frame.camForward.y,
+      frame.camForward.z,
+    );
+    gl.uniform3f(this.skyLoc.uCamRight!, frame.camRight.x, frame.camRight.y, frame.camRight.z);
+    gl.uniform3f(this.skyLoc.uCamUp!, frame.camUp.x, frame.camUp.y, frame.camUp.z);
+    gl.uniform1f(this.skyLoc.uAspect!, aspect);
+    gl.uniform1f(this.skyLoc.uTanHalfFov!, tanHalfFov);
+    gl.uniform1f(this.skyLoc.uGolden!, golden);
+    gl.uniform1f(this.skyLoc.uTime!, timeSec);
+    gl.bindVertexArray(this.emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
 
     // ------------------------------------------------------------------------
     // Pass 3: 3D Perspective Atlas Billboards (Guests, Staff, Balloons + unmapped fallbacks)
@@ -1772,6 +2115,9 @@ export class CoasterPovWebGL2Renderer {
     for (const tex of this.pageTextures.values()) gl.deleteTexture(tex);
     this.pageTextures.clear();
 
+    if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
+    if (this.shadowTex) gl.deleteTexture(this.shadowTex);
+    gl.deleteProgram(this.shadowProg);
     gl.deleteProgram(this.skyProg);
     gl.deleteProgram(this.litProg);
     gl.deleteProgram(this.waterProg);
@@ -1784,7 +2130,8 @@ export class CoasterPovWebGL2Renderer {
 
 /**
  * Lightweight 3D software Canvas2D fallback when WebGL2 is unavailable.
- * Projects the sky gradient, horizon, and 3D coaster rails smoothly in perspective.
+ * Projects the sunlit sky, cumulus clouds, rolling countryside hills, distant treelines,
+ * 3D coaster tracks with ties/supports, and sculpted front car smoothly in perspective.
  */
 export class CoasterPovCanvas2DFallback {
   private readonly ctx: CanvasRenderingContext2D | null;
@@ -1811,26 +2158,92 @@ export class CoasterPovCanvas2DFallback {
     const h = this.canvas.height;
     if (w === 0 || h === 0) return;
 
-    const { frame, lighting, snapshot, activeSpline, activeLeadCarRowIndex, showCarOverlay } =
+    const { frame, lighting, snapshot, map, activeSpline, activeLeadCarRowIndex, showCarOverlay } =
       params;
     const golden = lighting === 'golden-hour';
 
-    // Sky & ground gradient
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+    // Camera-pitch-aware horizon height + heading parallax for rolling countryside hills & clouds
+    const pitchFrac = Math.max(-0.42, Math.min(0.42, frame.camForward.y * 0.72));
+    const horizonY = h * (0.52 + pitchFrac);
+    const headingAngle = Math.atan2(frame.camForward.z, frame.camForward.x);
+
+    // Rich sunlit sky & warm meadow ground gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, Math.max(1, horizonY));
     if (golden) {
-      skyGrad.addColorStop(0, '#161b48');
-      skyGrad.addColorStop(0.42, '#c8502e');
-      skyGrad.addColorStop(0.55, '#ffd074');
-      skyGrad.addColorStop(0.56, '#363b28');
-      skyGrad.addColorStop(1, '#1d2419');
+      skyGrad.addColorStop(0, '#141a46');
+      skyGrad.addColorStop(0.55, '#c44b2c');
+      skyGrad.addColorStop(1, '#ffd278');
     } else {
-      skyGrad.addColorStop(0, '#1f6cd6');
-      skyGrad.addColorStop(0.52, '#c8e6ff');
-      skyGrad.addColorStop(0.54, '#568d4a');
-      skyGrad.addColorStop(1, '#365a30');
+      skyGrad.addColorStop(0, '#1658c4');
+      skyGrad.addColorStop(0.55, '#5ca8f2');
+      skyGrad.addColorStop(1, '#d8eefc');
     }
     ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, w, Math.max(0, horizonY + 2));
+
+    // Crisp sunlit cumulus cloud puffs drifting across upper sky (separate subpaths so zero notch artifacts!)
+    if (horizonY > 24) {
+      const fillPuff = (px: number, py: number, prx: number, pry: number) => {
+        ctx.beginPath();
+        ctx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      for (let i = 0; i < 8; i++) {
+        const baseX = ((((i * 0.19 - headingAngle * 0.22) % 1) + 1) % 1) * (w + 260) - 130;
+        const cy = horizonY * (0.18 + (i % 4) * 0.16);
+        const rx = w * (0.062 + (i % 3) * 0.024);
+        const ry = rx * 0.34;
+        // Soft cool-shaded cumulus belly underneath
+        ctx.fillStyle = golden ? 'rgba(218, 128, 92, 0.42)' : 'rgba(182, 206, 232, 0.56)';
+        fillPuff(baseX, cy + ry * 0.28, rx * 1.02, ry * 0.72);
+        // Bright sunlit cumulus crown puffs
+        ctx.fillStyle = golden ? 'rgba(255, 204, 138, 0.62)' : 'rgba(255, 253, 248, 0.88)';
+        fillPuff(baseX - rx * 0.48, cy + ry * 0.22, rx * 0.62, ry * 0.72);
+        fillPuff(baseX + rx * 0.52, cy + ry * 0.18, rx * 0.66, ry * 0.76);
+        fillPuff(baseX, cy - ry * 0.06, rx * 0.88, ry * 0.94);
+      }
+    }
+
+    // Layered rolling countryside hills & misty ridges along the horizon
+    const drawHillLayer = (
+      baseY: number,
+      amp: number,
+      freq: number,
+      phase: number,
+      fill: string,
+    ) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      const steps = 40;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const a = u * Math.PI * 2 * freq + headingAngle * (1.2 + freq * 0.4) + phase;
+        const y =
+          baseY -
+          (Math.sin(a) * 0.55 + Math.cos(a * 1.9 + phase) * 0.32 + Math.sin(a * 3.1) * 0.13 + 0.8) *
+            amp;
+        ctx.lineTo(u * w, y);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawHillLayer(horizonY + 8, h * 0.06, 1.1, 0.4, golden ? '#6f4a50' : '#96b9ab');
+    drawHillLayer(horizonY + 14, h * 0.042, 1.7, 2.1, golden ? '#4e3f35' : '#6b9d50');
+
+    // Warm sunlit park meadow ground below horizon
+    const groundGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+    if (golden) {
+      groundGrad.addColorStop(0, '#44462c');
+      groundGrad.addColorStop(1, '#202619');
+    } else {
+      groundGrad.addColorStop(0, '#72a846');
+      groundGrad.addColorStop(0.45, '#598d36');
+      groundGrad.addColorStop(1, '#3e6b27');
+    }
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, horizonY + 8, w, Math.max(0, h - horizonY));
 
     // Project 3D track splines in software perspective
     const splines = this.getSplines(snapshot);
@@ -1859,6 +2272,69 @@ export class CoasterPovCanvas2DFallback {
       const isWater = spline.style === 'water' || spline.style === 'trough';
       const rise = spline.railRiseTiles;
       const halfGauge = isWater ? 0.2 : spline.style === 'wood' ? 0.155 : 0.145;
+
+      // Ground supports & crossties in Canvas2D fallback for grounded depth
+      ctx.strokeStyle = rgbCss(
+        cols.support[0] * 0.85,
+        cols.support[1] * 0.85,
+        cols.support[2] * 0.85,
+      );
+      ctx.lineWidth = Math.max(1.5, w / 640);
+      ctx.beginPath();
+      for (let i = 0; i < spline.count; i += 6) {
+        const o = i * 3;
+        const sx = spline.pos[o]!;
+        const sy = spline.pos[o + 1]!;
+        const sz = spline.pos[o + 2]!;
+        if ((sx - frame.eye.x) ** 2 + (sz - frame.eye.z) ** 2 > 1800) continue;
+        const gY = terrainHeightAt3D(map, sx, sz);
+        if (sy - gY > 0.25 && spline.up[o + 1]! > 0.3) {
+          const pTop = projectPt(sx, sy - 0.06, sz);
+          const pBot = projectPt(sx, gY, sz);
+          if (pTop && pBot) {
+            ctx.moveTo(pTop[0], pTop[1]);
+            ctx.lineTo(pBot[0], pBot[1]);
+          }
+        }
+      }
+      ctx.stroke();
+
+      // Track crossties
+      if (!isWater) {
+        ctx.strokeStyle = rgbCss(cols.spine[0] * 0.82, cols.spine[1] * 0.82, cols.spine[2] * 0.82);
+        ctx.lineWidth = Math.max(1.5, w / 520);
+        ctx.beginPath();
+        for (let i = 0; i < spline.count; i += 2) {
+          const o = i * 3;
+          const dx = spline.pos[o]! - frame.eye.x;
+          const dz = spline.pos[o + 2]! - frame.eye.z;
+          if (dx * dx + dz * dz > 900) continue;
+          const pL = projectPt(
+            spline.pos[o]! - spline.right[o]! * halfGauge + spline.up[o]! * (rise - 0.03),
+            spline.pos[o + 1]! -
+              spline.right[o + 1]! * halfGauge +
+              spline.up[o + 1]! * (rise - 0.03),
+            spline.pos[o + 2]! -
+              spline.right[o + 2]! * halfGauge +
+              spline.up[o + 2]! * (rise - 0.03),
+          );
+          const pR = projectPt(
+            spline.pos[o]! + spline.right[o]! * halfGauge + spline.up[o]! * (rise - 0.03),
+            spline.pos[o + 1]! +
+              spline.right[o + 1]! * halfGauge +
+              spline.up[o + 1]! * (rise - 0.03),
+            spline.pos[o + 2]! +
+              spline.right[o + 2]! * halfGauge +
+              spline.up[o + 2]! * (rise - 0.03),
+          );
+          if (pL && pR) {
+            ctx.moveTo(pL[0], pL[1]);
+            ctx.lineTo(pR[0], pR[1]);
+          }
+        }
+        ctx.stroke();
+      }
+      ctx.lineWidth = Math.max(2, w / 420);
 
       // Water flume channel blue ribbon fill in Canvas2D fallback (culled to nearby visible segments)
       if (isWater) {
