@@ -1,6 +1,7 @@
 import type { Stats } from '../worker/protocol';
 import type { Snapshot } from '../worker/snapshot';
 import type { ControlHint } from './control-hint';
+import { lightingPresetLabel, type LightingPreset } from './display-options';
 import { element, gauge, setText } from './dom';
 import { formatDate, formatMoney } from './format';
 import { icon } from './icons';
@@ -16,6 +17,56 @@ export interface StatusBarActions {
   /** Called with the clicked message so the camera/ride window can follow it. */
   followNews(item: NewsItem): void;
   dismissMessage(): void;
+  cycleLighting?: () => void;
+}
+
+function lightingIconSvg(preset: LightingPreset): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  if (preset === 'day') {
+    path.setAttribute(
+      'd',
+      'M10 6.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6ZM10 1.8v2.2m0 12v2.2M1.8 10H4m12 0h2.2M4.2 4.2l1.6 1.6m8.4 8.4 1.6 1.6M15.8 4.2l-1.6 1.6m-8.4 8.4-1.6 1.6',
+    );
+    path.setAttribute('fill', '#f5b82e');
+    path.setAttribute('stroke', '#9a5b08');
+    path.setAttribute('stroke-width', '1.5');
+    path.setAttribute('stroke-linecap', 'round');
+  } else if (preset === 'golden-hour') {
+    path.setAttribute(
+      'd',
+      'M2.5 14.5h15M5.2 14.5a4.8 4.8 0 0 1 9.6 0M10 4.2v2.4M4.8 7.2l1.7 1.7M15.2 7.2l-1.7 1.7',
+    );
+    path.setAttribute('fill', '#ff9838');
+    path.setAttribute('stroke', '#9c3e08');
+    path.setAttribute('stroke-width', '1.6');
+    path.setAttribute('stroke-linecap', 'round');
+  } else if (preset === 'night') {
+    path.setAttribute(
+      'd',
+      'M13.6 12.6A5.6 5.6 0 0 1 7.4 4.2a6.2 6.2 0 1 0 8.4 8.4 5.5 5.5 0 0 1-2.2 0Z',
+    );
+    path.setAttribute('fill', '#ffd86b');
+    path.setAttribute('stroke', '#223366');
+    path.setAttribute('stroke-width', '1.2');
+    path.setAttribute('stroke-linejoin', 'round');
+  } else {
+    // Auto day/night cycle: half-sun + crescent badge
+    path.setAttribute(
+      'd',
+      'M10 3.2a6.8 6.8 0 1 0 0 13.6 6.8 6.8 0 0 0 0-13.6Zm0 1.8v10a5 5 0 0 1 0-10Z',
+    );
+    path.setAttribute('fill', '#436988');
+    path.setAttribute('stroke', '#2a4157');
+    path.setAttribute('stroke-width', '1.1');
+  }
+  svg.append(path);
+  return svg;
 }
 
 const WEATHER: ReadonlyArray<readonly [IconName, string]> = [
@@ -35,6 +86,8 @@ export class StatusBar {
   private readonly dismiss: HTMLButtonElement;
   private readonly date: HTMLElement;
   private readonly weather: HTMLElement;
+  private readonly lighting: HTMLButtonElement | null;
+  private lightingPreset: LightingPreset | null = null;
   private latest: NewsItem | null = null;
   private rendered = false;
   private weatherKind = -1;
@@ -103,8 +156,17 @@ export class StatusBar {
     (this.date as HTMLButtonElement).type = 'button';
     this.date.addEventListener('click', actions.openNews);
     this.weather = element('div', 'status-weather');
+    if (actions.cycleLighting) {
+      this.lighting = element('button', 'status-lighting');
+      this.lighting.type = 'button';
+      this.lighting.addEventListener('click', actions.cycleLighting);
+      hints.watch(this.lighting, 'Switch lighting (Day / Golden Hour / Night / Auto)', 'above');
+      situationBox.append(this.date, this.lighting, this.weather);
+    } else {
+      this.lighting = null;
+      situationBox.append(this.date, this.weather);
+    }
     statusBox.append(this.cash, this.guests, ratingButton);
-    situationBox.append(this.date, this.weather);
     const message = element('div', 'status-message');
     message.append(this.ticker, this.dismiss, history);
     this.root.append(message, statusBox, situationBox);
@@ -155,6 +217,18 @@ export class StatusBar {
       this.weather.setAttribute('aria-label', label);
     }
     this.weather.dataset.temperature = `${snapshot.weather.temperature}°C`;
+  }
+
+  setLightingPreset(preset: LightingPreset): void {
+    if (!this.lighting || this.lightingPreset === preset) return;
+    this.lightingPreset = preset;
+    this.lighting.dataset.preset = preset;
+    const label = lightingPresetLabel(preset);
+    const tip = `Lighting: ${label} (click to cycle)`;
+    this.lighting.title = tip;
+    this.lighting.setAttribute('aria-label', tip);
+    this.hints.setText(this.lighting, tip);
+    this.lighting.replaceChildren(lightingIconSvg(preset));
   }
 
   dispose(): void {
