@@ -196,18 +196,26 @@ for (const backend of ['webgl2', 'canvas2d'] as const) {
         if (backend === 'webgl2') await page.evaluate(() => window.__coasterPov!.awaitModels());
         if (lighting === lightings[0]) {
           // Freeze the lead car on the level crest straight so every capture shares one camera
-          await expect
-            .poll(
-              async () => {
-                const p = await page.evaluate(() => window.__coasterPov!.getState().progress);
-                return p >= CREST_PROGRESS[0] && p <= CREST_PROGRESS[1];
-              },
-              { timeout: 120_000, intervals: [40] },
-            )
-            .toBe(true);
-          await page.evaluate(() =>
-            (window as unknown as { __sim: SimLike }).__sim.setPaused(true),
+          const frozen = await page.evaluate(
+            ([lo, hi]) =>
+              new Promise<boolean>((resolve) => {
+                const deadline = performance.now() + 150_000;
+                const tick = () => {
+                  const p = window.__coasterPov!.getState().progress;
+                  if (p >= lo && p <= hi) {
+                    (window as unknown as { __sim: SimLike }).__sim.setPaused(true);
+                    resolve(true);
+                  } else if (performance.now() > deadline) {
+                    resolve(false);
+                  } else {
+                    requestAnimationFrame(tick);
+                  }
+                };
+                tick();
+              }),
+            CREST_PROGRESS,
           );
+          expect(frozen).toBe(true);
         }
         for (const view of VIEWS) {
           await page.evaluate(
