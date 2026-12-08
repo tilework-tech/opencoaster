@@ -1,0 +1,534 @@
+[
+  {
+    "capture": "desert-canvas2d-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.422,
+      "horizonMeanRgb": [
+        149,
+        192,
+        185
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        185,
+        186,
+        190
+      ]
+    }
+  },
+  {
+    "capture": "desert-canvas2d-day-side",
+    "before": {
+      "horizonGreenFrac": 0.371,
+      "horizonMeanRgb": [
+        149,
+        193,
+        194
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        180,
+        189,
+        200
+      ]
+    }
+  },
+  {
+    "capture": "desert-webgl2-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.293,
+      "horizonMeanRgb": [
+        145,
+        171,
+        169
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.059,
+      "horizonMeanRgb": [
+        161,
+        164,
+        157
+      ]
+    }
+  },
+  {
+    "capture": "desert-webgl2-day-side",
+    "before": {
+      "horizonGreenFrac": 0.309,
+      "horizonMeanRgb": [
+        148,
+        179,
+        175
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.09,
+      "horizonMeanRgb": [
+        173,
+        169,
+        151
+      ]
+    }
+  },
+  {
+    "capture": "desert-webgl2-golden-hour-ahead",
+    "before": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        164,
+        91,
+        61
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        167,
+        88,
+        60
+      ]
+    }
+  },
+  {
+    "capture": "desert-webgl2-golden-hour-side",
+    "before": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        173,
+        97,
+        63
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        165,
+        86,
+        60
+      ]
+    }
+  },
+  {
+    "capture": "highland-canvas2d-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.422,
+      "horizonMeanRgb": [
+        149,
+        192,
+        185
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        151,
+        175,
+        198
+      ]
+    }
+  },
+  {
+    "capture": "highland-canvas2d-day-side",
+    "before": {
+      "horizonGreenFrac": 0.37,
+      "horizonMeanRgb": [
+        149,
+        193,
+        194
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        152,
+        181,
+        207
+      ]
+    }
+  },
+  {
+    "capture": "highland-webgl2-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.33,
+      "horizonMeanRgb": [
+        141,
+        171,
+        175
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.01,
+      "horizonMeanRgb": [
+        123,
+        143,
+        155
+      ]
+    }
+  },
+  {
+    "capture": "highland-webgl2-day-side",
+    "before": {
+      "horizonGreenFrac": 0.344,
+      "horizonMeanRgb": [
+        147,
+        180,
+        184
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.033,
+      "horizonMeanRgb": [
+        131,
+        154,
+        167
+      ]
+    }
+  },
+  {
+    "capture": "savanna-canvas2d-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.422,
+      "horizonMeanRgb": [
+        149,
+        192,
+        185
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        178,
+        193,
+        197
+      ]
+    }
+  },
+  {
+    "capture": "savanna-canvas2d-day-side",
+    "before": {
+      "horizonGreenFrac": 0.367,
+      "horizonMeanRgb": [
+        149,
+        193,
+        194
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        174,
+        195,
+        206
+      ]
+    }
+  },
+  {
+    "capture": "savanna-webgl2-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.388,
+      "horizonMeanRgb": [
+        141,
+        172,
+        164
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.093,
+      "horizonMeanRgb": [
+        160,
+        179,
+        172
+      ]
+    }
+  },
+  {
+    "capture": "savanna-webgl2-day-side",
+    "before": {
+      "horizonGreenFrac": 0.36,
+      "horizonMeanRgb": [
+        148,
+        181,
+        176
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.064,
+      "horizonMeanRgb": [
+        167,
+        188,
+        185
+      ]
+    }
+  },
+  {
+    "capture": "temperate-canvas2d-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.422,
+      "horizonMeanRgb": [
+        149,
+        192,
+        185
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.422,
+      "horizonMeanRgb": [
+        149,
+        192,
+        185
+      ]
+    }
+  },
+  {
+    "capture": "temperate-canvas2d-day-side",
+    "before": {
+      "horizonGreenFrac": 0.37,
+      "horizonMeanRgb": [
+        149,
+        193,
+        194
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.367,
+      "horizonMeanRgb": [
+        149,
+        193,
+        194
+      ]
+    }
+  },
+  {
+    "capture": "temperate-webgl2-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.353,
+      "horizonMeanRgb": [
+        135,
+        164,
+        157
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.352,
+      "horizonMeanRgb": [
+        135,
+        164,
+        156
+      ]
+    }
+  },
+  {
+    "capture": "temperate-webgl2-day-side",
+    "before": {
+      "horizonGreenFrac": 0.319,
+      "horizonMeanRgb": [
+        150,
+        179,
+        167
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.317,
+      "horizonMeanRgb": [
+        150,
+        179,
+        167
+      ]
+    }
+  },
+  {
+    "capture": "temperate-webgl2-golden-hour-ahead",
+    "before": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        168,
+        93,
+        58
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        168,
+        93,
+        58
+      ]
+    }
+  },
+  {
+    "capture": "temperate-webgl2-golden-hour-side",
+    "before": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        179,
+        99,
+        60
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        179,
+        99,
+        60
+      ]
+    }
+  },
+  {
+    "capture": "tropical-coast-canvas2d-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.386,
+      "horizonMeanRgb": [
+        147,
+        191,
+        188
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.013,
+      "horizonMeanRgb": [
+        145,
+        202,
+        229
+      ]
+    }
+  },
+  {
+    "capture": "tropical-coast-canvas2d-day-side",
+    "before": {
+      "horizonGreenFrac": 0.358,
+      "horizonMeanRgb": [
+        149,
+        193,
+        195
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.034,
+      "horizonMeanRgb": [
+        148,
+        202,
+        230
+      ]
+    }
+  },
+  {
+    "capture": "tropical-coast-webgl2-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.338,
+      "horizonMeanRgb": [
+        150,
+        182,
+        181
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.038,
+      "horizonMeanRgb": [
+        160,
+        200,
+        217
+      ]
+    }
+  },
+  {
+    "capture": "tropical-coast-webgl2-day-side",
+    "before": {
+      "horizonGreenFrac": 0.344,
+      "horizonMeanRgb": [
+        151,
+        186,
+        184
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.067,
+      "horizonMeanRgb": [
+        161,
+        202,
+        219
+      ]
+    }
+  },
+  {
+    "capture": "tundra-canvas2d-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.422,
+      "horizonMeanRgb": [
+        149,
+        192,
+        185
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        187,
+        217,
+        244
+      ]
+    }
+  },
+  {
+    "capture": "tundra-canvas2d-day-side",
+    "before": {
+      "horizonGreenFrac": 0.368,
+      "horizonMeanRgb": [
+        149,
+        193,
+        194
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0,
+      "horizonMeanRgb": [
+        182,
+        215,
+        244
+      ]
+    }
+  },
+  {
+    "capture": "tundra-webgl2-day-ahead",
+    "before": {
+      "horizonGreenFrac": 0.349,
+      "horizonMeanRgb": [
+        131,
+        166,
+        160
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.187,
+      "horizonMeanRgb": [
+        126,
+        151,
+        148
+      ]
+    }
+  },
+  {
+    "capture": "tundra-webgl2-day-side",
+    "before": {
+      "horizonGreenFrac": 0.329,
+      "horizonMeanRgb": [
+        146,
+        181,
+        181
+      ]
+    },
+    "after": {
+      "horizonGreenFrac": 0.078,
+      "horizonMeanRgb": [
+        147,
+        170,
+        177
+      ]
+    }
+  }
+]
