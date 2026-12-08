@@ -26,6 +26,10 @@ import {
   WATER_VERTEX_STRIDE,
   waterLayoutFingerprint,
 } from './coaster-pov-mesh';
+import { HifiCarBakery } from './coaster-pov-car-bakery';
+import { colorHifiCar } from './coaster-pov-vehicles';
+import { colorTrackKit, type TrackKitInstance } from './coaster-pov-track-kit';
+import type { PovHifiCarInstance } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
 import {
   detectPovHorizonBiome,
@@ -84,15 +88,18 @@ export interface PovRenderParams {
   onSplash?: (intensity: number) => void;
 }
 
+const IDENTITY_MAT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const FOV_Y_RAD = (68 * Math.PI) / 180;
 export const POV_NEAR_PLANE = 0.035;
 const NEAR_PLANE = POV_NEAR_PLANE;
 const FAR_PLANE = 340;
 const SHADOW_MAP_SIZE = 768;
 const SHADOW_ORTHO_RADIUS = 40;
-const INST_LOD0_DIST = 22;
+const INST_LOD0_DIST = 16;
 const INST_GROUND_LOD0_DIST = 14;
 const INST_LOD1_DIST = 175;
+/** Bolted track hardware is drawn at full detail within this many tiles of the rider. */
+const TRACK_KIT_NEAR_DIST = 8;
 
 /** Builds column-major 4x4 perspective projection matrix. */
 function perspectiveMat4(fovY: number, aspect: number, near: number, far: number): Float32Array {
@@ -377,6 +384,18 @@ float sampleShadow(vec4 sp, float dist) {
   return mix(s, 1.0, smoothstep(0.82, 0.98, edge));
 }
 
+vec3 bumpFromHeight(vec3 N, vec3 pos, float h) {
+  vec3 dpdx = dFdx(pos);
+  vec3 dpdy = dFdy(pos);
+  float dhdx = dFdx(h);
+  float dhdy = dFdy(h);
+  vec3 r1 = cross(dpdy, N);
+  vec3 r2 = cross(N, dpdx);
+  float det = dot(dpdx, r1);
+  vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+  return normalize(abs(det) * N - grad);
+}
+
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamEye - vWorldPos);
@@ -393,11 +412,15 @@ void main() {
   bool isMasonry = (vMat > 9.5 && vMat < 10.5);
   bool isSteel = (vMat > 2.5 && vMat < 3.5);
 
+  bool isLeaf = (vMat > 7.5 && vMat < 8.5);
   if (isWood) {
-    // Bark texture on tree trunks & limbs, weathered timber planks on benches/bins
+    // Bark texture on tree trunks & limbs, weathered timber planks on benches/bins; the bark's
+    // luminance doubles as a height field so ridges and fissures catch the light up close
     float layer = abs(N.y) < 0.72 ? 1.0 : 2.0;
     vec3 barkTex = texture(uMatTextures, vec3(vUv, layer)).rgb * 2.0;
     albedo *= mix(vec3(1.0), barkTex, 0.85);
+    float relief = (1.0 - smoothstep(3.0, 14.0, dist)) * (layer < 1.5 ? 1.0 : 0.0);
+    N = bumpFromHeight(N, vWorldPos, dot(barkTex, vec3(0.3333)) * 0.0045 * relief);
   } else if (isMasonry) {
     vec3 stoneTex = texture(uMatTextures, vec3(vUv, 3.0)).rgb * 2.0;
     albedo *= mix(vec3(1.0), stoneTex, 0.78);
@@ -414,8 +437,17 @@ void main() {
   } else {
     float shadowVis = dist < 54.0 ? sampleShadow(vShadowPos, dist) : 1.0;
     float effectiveShadow = mix(0.32, 1.0, shadowVis);
-    float wrapDiff = max(0.0, (dot(N, L) + 0.16) / 1.16);
+    float wrap = isLeaf ? 0.45 : 0.16;
+    float wrapDiff = max(0.0, (dot(N, L) + wrap) / (1.0 + wrap));
     color = albedo * (hemi * mix(0.46, 0.44, uGolden) + sunColor * wrapDiff * mix(0.98, 1.05, uGolden) * effectiveShadow);
+    if (isLeaf) {
+      // Sun glowing through thin palm leaflets
+      vec3 vd = normalize(vWorldPos - uCamEye);
+      float back = pow(max(0.0, dot(vd, L)), 2.6);
+      color += albedo * vec3(0.34, 0.4, 0.1) * back * 0.6 * effectiveShadow;
+      vec3 Hh = normalize(L + V);
+      color += sunColor * pow(max(0.0, dot(N, Hh)), 20.0) * 0.07 * effectiveShadow;
+    }
     if (isSteel) {
       vec3 H = normalize(L + V);
       float spec = pow(max(0.0, dot(N, H)), 48.0) * 0.58 * effectiveShadow;
@@ -716,23 +748,38 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColor;
 layout(location = 3) in float aMat;
+// Per-instance transform columns for instanced track hardware
+layout(location = 5) in vec4 aInst0;
+layout(location = 6) in vec4 aInst1;
+layout(location = 7) in vec4 aInst2;
+layout(location = 8) in vec4 aInst3;
 
 uniform mat4 uViewProj;
 uniform mat4 uShadowViewProj;
+uniform float uInstanced;
+// Rigid model transform for GPU-resident car models (identity for world-space meshes)
+uniform mat4 uModel;
+// 1 when the mesh is in object space: procedural textures then follow the model, not the world
+uniform float uObjSpace;
 
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vColor;
 out float vMat;
 out vec4 vShadowPos;
+out vec3 vTexPos;
 
 void main() {
-  vWorldPos = aPos;
-  vNormal = aNormal;
+  mat4 model = uInstanced > 0.5 ? mat4(aInst0, aInst1, aInst2, aInst3) : uModel;
+  vec3 worldPos = (model * vec4(aPos, 1.0)).xyz;
+  vec3 worldN = mat3(model) * aNormal;
+  vWorldPos = worldPos;
+  vNormal = worldN;
   vColor = aColor;
   vMat = aMat;
-  vShadowPos = uShadowViewProj * vec4(aPos + normalize(aNormal) * 0.055, 1.0);
-  gl_Position = uViewProj * vec4(aPos, 1.0);
+  vTexPos = (uObjSpace > 0.5 ? aPos : worldPos) * 6.0;
+  vShadowPos = uShadowViewProj * vec4(worldPos + normalize(worldN) * 0.055, 1.0);
+  gl_Position = uViewProj * vec4(worldPos, 1.0);
 }`;
 
 const LIT_FS = `#version 300 es
@@ -744,11 +791,13 @@ in vec3 vNormal;
 in vec3 vColor;
 in float vMat;
 in vec4 vShadowPos;
+in vec3 vTexPos;
 
 uniform vec3 uCamEye;
 uniform float uGolden;
 uniform vec3 uHorizonFog;
 uniform float uHorizonBiome;
+uniform float uObjSpace;
 uniform float uTime;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
@@ -771,6 +820,45 @@ float noise2(vec2 p) {
   float c = hash21(i + vec2(0.0, 1.0));
   float d = hash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// 3D value noise for object-space procedural materials (vTexPos is in metres)
+float hash31(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float noise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i), hash31(i + vec3(1, 0, 0)), f.x), mix(hash31(i + vec3(0, 1, 0)), hash31(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0, 0, 1)), hash31(i + vec3(1, 0, 1)), f.x), mix(hash31(i + vec3(0, 1, 1)), hash31(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}
+
+// Perturbs N by the screen-space gradient of a scalar height field (no tangents needed)
+vec3 bumpFromHeight(vec3 N, vec3 pos, float h) {
+  vec3 dpdx = dFdx(pos);
+  vec3 dpdy = dFdy(pos);
+  float dhdx = dFdx(h);
+  float dhdy = dFdy(h);
+  vec3 r1 = cross(dpdy, N);
+  vec3 r2 = cross(N, dpdx);
+  float det = dot(dpdx, r1);
+  vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+  return normalize(abs(det) * N - grad);
+}
+
+// Sky/ground environment colour seen along a reflected ray
+vec3 envColor(vec3 R, float golden) {
+  vec3 sky = mix(vec3(0.52, 0.72, 0.95), vec3(0.98, 0.62, 0.36), golden);
+  vec3 zenith = mix(vec3(0.30, 0.52, 0.86), vec3(0.42, 0.30, 0.52), golden);
+  vec3 ground = mix(vec3(0.20, 0.25, 0.16), vec3(0.20, 0.13, 0.12), golden);
+  vec3 up = mix(sky, zenith, smoothstep(0.15, 0.9, R.y));
+  return mix(ground, up, smoothstep(-0.06, 0.08, R.y));
 }
 
 float sampleShadow(vec4 sp, float dist) {
@@ -810,7 +898,7 @@ void main() {
   bool isMasonry = (vMat > 9.5 && vMat < 10.5);
   bool isPaint = (vMat > 10.5 && vMat < 11.5);
   bool isCountryside = (vMat > 11.5 && vMat < 12.5);
-  bool isOcean = (vMat > 12.5);
+  bool isOcean = (vMat > 12.5 && vMat < 13.5);
 
   if (isFoliage) {
     N = normalize(vec3(N.x, max(N.y, -0.14), N.z));
@@ -918,6 +1006,45 @@ void main() {
     N = normalize(vec3(r1 * 0.07 * rippleFade, 1.0, r2 * 0.07 * rippleFade));
   }
 
+  // Hand-built vehicle and track materials (object-space on GPU car models, world-space otherwise)
+  bool isGloss = (vMat > 3.5 && vMat < 4.5);
+  bool isSteel = (vMat > 2.5 && vMat < 3.5);
+  bool isRubber = (vMat > 13.5 && vMat < 14.5);
+  bool isUphol = (vMat > 14.5 && vMat < 15.5);
+  bool isMetal = (vMat > 15.5 && vMat < 16.5);
+  vec3 Ncoat = N;
+  float nearFade = 1.0 - smoothstep(2.5, 9.0, dist);
+  if (isGloss && uObjSpace > 0.5) {
+    // Gel-coat orange peel under a smooth clear coat
+    float peel = noise3(vTexPos * 140.0) + 0.5 * noise3(vTexPos * 310.0);
+    N = bumpFromHeight(N, vWorldPos, peel * 0.00003 * nearFade);
+    albedo *= 0.985 + 0.03 * noise3(vTexPos * 9.0);
+  } else if (isSteel) {
+    // Painted structural steel: mottled film build; up close, fine specks of wear and grime
+    float mott = noise3(vTexPos * 3.1);
+    if (dist < 14.0) {
+      mott = mott * 0.6 + noise3(vTexPos * 23.0) * 0.4;
+      float speck = smoothstep(0.83, 0.93, noise3(vTexPos * 95.0)) * nearFade;
+      albedo = mix(albedo, albedo * 0.55 + vec3(0.10, 0.09, 0.08), speck * 0.5);
+      if (nearFade > 0.0) N = bumpFromHeight(N, vWorldPos, noise3(vTexPos * 120.0) * 0.00003 * nearFade);
+    }
+    albedo *= 0.9 + 0.18 * mott;
+  } else if (isRubber) {
+    float grit = noise3(vTexPos * 260.0);
+    albedo *= 0.86 + 0.26 * grit;
+    N = bumpFromHeight(N, vWorldPos, grit * 0.00004 * nearFade);
+  } else if (isUphol) {
+    // Pebble-grain vinyl
+    float grain = noise3(vTexPos * 420.0) * 0.7 + noise3(vTexPos * 95.0) * 0.3;
+    albedo *= 0.9 + 0.2 * grain;
+    N = bumpFromHeight(N, vWorldPos, grain * 0.000045 * nearFade);
+  } else if (isMetal) {
+    // Brushed / polished metal: fine directional streaks along the part
+    float brush = noise3(vTexPos * vec3(900.0, 18.0, 18.0)) * 0.6 + noise3(vTexPos * vec3(18.0, 900.0, 18.0)) * 0.4;
+    albedo *= 0.9 + 0.16 * brush;
+    N = bumpFromHeight(N, vWorldPos, brush * 0.00002 * nearFade);
+  }
+
   vec3 viewDir = normalize(vWorldPos - uCamEye);
   // Warm golden sunlight vs cool sky-blue shadow bounce (fixes cold blue-grey daylight grass!)
   vec3 sunColor = mix(vec3(1.24, 1.11, 0.83), vec3(1.24, 0.64, 0.28), uGolden);
@@ -966,8 +1093,35 @@ void main() {
               ? 0.22
               : 0.04;
     vec3 H = normalize(L + V);
+    if (isRubber) {
+      specPower = 10.0;
+      specStrength = 0.05;
+    } else if (isUphol) {
+      specPower = 22.0;
+      specStrength = 0.14;
+    } else if (isMetal) {
+      specPower = 96.0;
+      specStrength = 1.1;
+    } else if (isGloss && uObjSpace > 0.5) {
+      specPower = 34.0;
+      specStrength = 0.28;
+    }
     float spec = pow(max(0.0, dot(N, H)), specPower) * specStrength * effectiveShadow;
     color += sunColor * spec;
+    if (isGloss && uObjSpace > 0.5) {
+      // Clear coat: sharp sun glint plus a Fresnel-weighted sky/ground reflection
+      float coat = pow(max(0.0, dot(Ncoat, H)), 260.0) * 1.6 * effectiveShadow;
+      float fres = 0.04 + 0.96 * pow(1.0 - max(0.0, dot(Ncoat, V)), 5.0);
+      color += sunColor * coat;
+      color = mix(color, envColor(reflect(-V, Ncoat), uGolden), clamp(fres * 0.55 + 0.03, 0.0, 0.38));
+    } else if (isMetal) {
+      float fres = 0.5 + 0.5 * pow(1.0 - max(0.0, dot(N, V)), 5.0);
+      vec3 env = envColor(reflect(-V, N), uGolden);
+      color = mix(color, env * albedo * 1.25, clamp(fres * 0.62, 0.0, 0.8));
+    } else if (isUphol) {
+      // Soft vinyl sheen at grazing angles
+      color += albedo * hemi * pow(1.0 - max(0.0, dot(N, V)), 3.0) * 0.5;
+    }
 
     // Sky/sunset Fresnel reflections on glass panels, aquarium walls & glossy fiberglass cars
     if (isOcean) {
@@ -978,7 +1132,7 @@ void main() {
       float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.4);
       vec3 reflSky = mix(vec3(0.56, 0.82, 0.99), vec3(1.0, 0.62, 0.30), uGolden);
       color = mix(color, reflSky, clamp(fresnel * 0.56, 0.0, 0.68));
-    } else if (vMat > 3.5 && vMat < 4.5) {
+    } else if (vMat > 3.5 && vMat < 4.5 && uObjSpace < 0.5) {
       float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.0);
       vec3 reflSky = mix(vec3(0.68, 0.85, 0.99), vec3(1.0, 0.68, 0.36), uGolden);
       color = mix(color, reflSky, clamp(fresnel * 0.24, 0.0, 0.28));
@@ -992,7 +1146,7 @@ void main() {
         float backLight = pow(max(0.0, dot(viewDir, L)), 3.0);
         color += vec3(0.36, 0.20, 0.05) * backLight * uGolden;
         color += vec3(0.95, 0.55, 0.22) * rim * sunAlign * 0.26 * uGolden;
-      } else if (vMat > 2.5 && vMat < 11.5) {
+      } else if ((vMat > 2.5 && vMat < 11.5) || vMat > 13.5) {
         color += vec3(1.0, 0.64, 0.28) * rim * sunAlign * 0.36 * uGolden;
       }
     }
@@ -1006,7 +1160,7 @@ void main() {
 
   // Darken distant coasters, rides & conifer silhouettes slightly in Golden Hour before fogging
   float silhouetteFade = smoothstep(18.0, 62.0, dist) * uGolden;
-  if (!isEmissive && ((vMat > 2.5 && vMat < 11.5) || isFoliage)) {
+  if (!isEmissive && (((vMat > 2.5 && vMat < 11.5) || vMat > 13.5) || isFoliage)) {
     color = mix(color, color * vec3(0.34, 0.25, 0.36), silhouetteFade * (isFoliage ? 0.58 : 0.48));
   }
 
@@ -1866,6 +2020,16 @@ interface InstancedFoliageGpu {
   countLod1: number;
 }
 
+/** One level of detail of an instanced track-hardware group. */
+interface KitLodGpu {
+  vao: WebGLVertexArrayObject;
+  vbo: WebGLBuffer;
+  ibo: WebGLBuffer;
+  inst: WebGLBuffer;
+  indexCount: number;
+  count: number;
+}
+
 interface InstancedFurnitureGpu {
   mesh: InstancedMeshGpu;
   instBuf: WebGLBuffer;
@@ -1923,6 +2087,21 @@ export class CoasterPovWebGL2Renderer {
   private trackBuf: StaticBuffer | null = null;
   private worldPropsBuf: StaticBuffer | null = null;
 
+  private readonly carBakery = new HifiCarBakery();
+  /** Instanced track hardware groups (one draw per part and paint scheme). */
+  private trackKitGpu: Array<{
+    part: string;
+    matrices: Float32Array;
+    near: KitLodGpu;
+    far: KitLodGpu;
+  }> = [];
+  private trackKitCellKey = '';
+  private readonly carGpu = new Map<
+    string,
+    { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; count: number }
+  >();
+  private readonly hifiCars: PovHifiCarInstance[] = [];
+  private readonly modelMat = new Float32Array(16);
   private readonly dynamicVao: WebGLVertexArrayObject;
   private readonly dynamicVbo: WebGLBuffer;
   private readonly dynamicPropsVao: WebGLVertexArrayObject;
@@ -2129,6 +2308,9 @@ export class CoasterPovWebGL2Renderer {
       uShadowMap: gl.getUniformLocation(this.litProg, 'uShadowMap'),
       uShadowTexel: gl.getUniformLocation(this.litProg, 'uShadowTexel'),
       uMatTextures: gl.getUniformLocation(this.litProg, 'uMatTextures'),
+      uModel: gl.getUniformLocation(this.litProg, 'uModel'),
+      uObjSpace: gl.getUniformLocation(this.litProg, 'uObjSpace'),
+      uInstanced: gl.getUniformLocation(this.litProg, 'uInstanced'),
     };
     this.waterLoc = {
       uViewProj: gl.getUniformLocation(this.waterProg, 'uViewProj'),
@@ -2385,6 +2567,120 @@ export class CoasterPovWebGL2Renderer {
     }
   }
 
+  private deleteTrackKit(): void {
+    const gl = this.gl;
+    for (const g of this.trackKitGpu) {
+      for (const lod of [g.near, g.far]) {
+        gl.deleteVertexArray(lod.vao);
+        gl.deleteBuffer(lod.vbo);
+        gl.deleteBuffer(lod.ibo);
+        gl.deleteBuffer(lod.inst);
+      }
+    }
+    this.trackKitGpu = [];
+    this.trackKitCellKey = '';
+  }
+
+  /** Splits every kit group's instances into near (full detail) and far (light) sets. */
+  private partitionTrackKit(eye: Vec3): void {
+    const key = `${Math.floor(eye.x / 6)}|${Math.floor(eye.z / 6)}`;
+    if (key === this.trackKitCellKey) return;
+    this.trackKitCellKey = key;
+    const gl = this.gl;
+    const nearSq = TRACK_KIT_NEAR_DIST * TRACK_KIT_NEAR_DIST;
+    for (const g of this.trackKitGpu) {
+      const n = g.matrices.length / 16;
+      const near = new Float32Array(g.matrices.length);
+      const far = new Float32Array(g.matrices.length);
+      let nc = 0;
+      let fc = 0;
+      for (let i = 0; i < n; i++) {
+        const o = i * 16;
+        const dx = g.matrices[o + 12]! - eye.x;
+        const dz = g.matrices[o + 14]! - eye.z;
+        const m = g.matrices.subarray(o, o + 16);
+        if (dx * dx + dz * dz < nearSq) near.set(m, nc++ * 16);
+        else far.set(m, fc++ * 16);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, g.near.inst);
+      gl.bufferData(gl.ARRAY_BUFFER, near.subarray(0, nc * 16), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, g.far.inst);
+      gl.bufferData(gl.ARRAY_BUFFER, far.subarray(0, fc * 16), gl.DYNAMIC_DRAW);
+      g.near.count = nc;
+      // Carriage bolts vanish at range; every other part keeps a light silhouette
+      g.far.count = g.part === 'wood-joint' ? 0 : fc;
+    }
+  }
+
+  /** Groups kit instances by part and paint and uploads one instanced mesh per group. */
+  private uploadTrackKit(kit: ReadonlyArray<TrackKitInstance>): void {
+    this.deleteTrackKit();
+    const gl = this.gl;
+    const groups = new Map<string, TrackKitInstance[]>();
+    for (const inst of kit) {
+      const key = `${inst.part}|${inst.paint.join(',')}|${inst.railPaint.join(',')}`;
+      const list = groups.get(key);
+      if (list) list.push(inst);
+      else groups.set(key, [inst]);
+    }
+    const makeLod = (mesh: { vertices: Float32Array; index: Uint32Array }) => {
+      const vao = gl.createVertexArray()!;
+      const vbo = gl.createBuffer()!;
+      const ibo = gl.createBuffer()!;
+      const inst = gl.createBuffer()!;
+      this.configureLitVao(vao, vbo);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, inst);
+      for (let c = 0; c < 4; c++) {
+        gl.enableVertexAttribArray(5 + c);
+        gl.vertexAttribPointer(5 + c, 4, gl.FLOAT, false, 64, c * 16);
+        gl.vertexAttribDivisor(5 + c, 1);
+      }
+      gl.bindVertexArray(null);
+      return { vao, vbo, ibo, inst, indexCount: mesh.index.length, count: 0 };
+    };
+    for (const list of groups.values()) {
+      const first = list[0]!;
+      const matrices = new Float32Array(list.length * 16);
+      list.forEach((k, i) => matrices.set(k.m, i * 16));
+      this.trackKitGpu.push({
+        part: first.part,
+        matrices,
+        near: makeLod(colorTrackKit(first.part, first.paint, first.railPaint)),
+        far: makeLod(colorTrackKit(first.part, first.paint, first.railPaint, true)),
+      });
+    }
+    this.trackKitCellKey = '';
+  }
+
+  /** GPU buffers for a car's best available LOD in its livery (uploaded once, then reused). */
+  private hifiCarGpu(car: PovHifiCarInstance): { vao: WebGLVertexArrayObject; count: number } {
+    const lod = this.carBakery.resolve(car.arch, car.variant, car.lod);
+    const c = car.color;
+    const key = `${car.arch}|${car.variant}|${lod}|${c[0]},${c[1]},${c[2]}`;
+    const hit = this.carGpu.get(key);
+    if (hit) return hit;
+    const gl = this.gl;
+    const mesh = colorHifiCar(car.arch, car.variant, lod, c);
+    const vao = gl.createVertexArray()!;
+    const vbo = gl.createBuffer()!;
+    const ibo = gl.createBuffer()!;
+    this.configureLitVao(vao, vbo);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    const entry = { vao, vbo, ibo, count: mesh.index.length };
+    this.carGpu.set(key, entry);
+    return entry;
+  }
+
   private configureLitVao(vao: WebGLVertexArrayObject, vbo: WebGLBuffer): void {
     const gl = this.gl;
     gl.bindVertexArray(vao);
@@ -2457,7 +2753,8 @@ export class CoasterPovWebGL2Renderer {
 
   /** Resolves once the lazy-loaded 3D park model registry is ready. */
   awaitModels(): Promise<void> {
-    return this.modelsReadyPromise;
+    // World models, then any detailed train models requested by frames drawn so far
+    return this.modelsReadyPromise.then(() => this.carBakery.idle());
   }
 
   /** Whether the lazy-loaded 3D park models have finished loading. */
@@ -2492,7 +2789,9 @@ export class CoasterPovWebGL2Renderer {
       this.cachedSplines = buildAllPovTracksFromSnapshot(snapshot);
       this.cachedTrackFingerprint = fp;
       this.deleteStaticBuffer(this.trackBuf);
-      this.trackBuf = this.uploadStaticLitMesh(buildAllTracksMesh(this.cachedSplines, map));
+      const kit: TrackKitInstance[] = [];
+      this.trackBuf = this.uploadStaticLitMesh(buildAllTracksMesh(this.cachedSplines, map, kit));
+      this.uploadTrackKit(kit);
     }
     return this.cachedSplines;
   }
@@ -2734,6 +3033,9 @@ export class CoasterPovWebGL2Renderer {
     gl.disable(gl.BLEND);
     gl.useProgram(this.litProg);
     gl.uniformMatrix4fv(this.litLoc.uViewProj!, false, viewProj);
+    gl.uniformMatrix4fv(this.litLoc.uModel!, false, IDENTITY_MAT4);
+    gl.uniform1f(this.litLoc.uObjSpace!, 0);
+    gl.uniform1f(this.litLoc.uInstanced!, 0);
     gl.uniformMatrix4fv(this.litLoc.uShadowViewProj!, false, shadowViewProj);
     gl.uniform3f(this.litLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
     gl.uniform1f(this.litLoc.uGolden!, golden);
@@ -2776,6 +3078,20 @@ export class CoasterPovWebGL2Renderer {
       staticTriangles += this.trackBuf.vertexCount / 3;
       drawCalls++;
     }
+    if (this.trackKitGpu.length > 0) {
+      this.partitionTrackKit(frame.eye);
+      gl.uniform1f(this.litLoc.uInstanced!, 1);
+      for (const g of this.trackKitGpu) {
+        for (const lod of [g.near, g.far]) {
+          if (lod.count === 0) continue;
+          gl.bindVertexArray(lod.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, lod.indexCount, gl.UNSIGNED_INT, 0, lod.count);
+          instancedTriangles += (lod.indexCount / 3) * lod.count;
+          drawCalls++;
+        }
+      }
+      gl.uniform1f(this.litLoc.uInstanced!, 0);
+    }
 
     // Cached static 3D park models (landmarks, stalls, huts, towers, zoo barriers, fences)
     if (this.worldPropsBuf && this.worldPropsBuf.vertexCount > 0) {
@@ -2794,6 +3110,7 @@ export class CoasterPovWebGL2Renderer {
     }
 
     // Dynamic cars across park + high-tessellation sculpted Front-Car Nose & Restraints
+    this.hifiCars.length = 0;
     const carsMesh = buildDynamicCarsAndCockpitMesh(
       snapshot,
       splines,
@@ -2801,6 +3118,7 @@ export class CoasterPovWebGL2Renderer {
       activeSpline,
       activeLeadCarRowIndex,
       showCarOverlay,
+      this.hifiCars,
     );
     if (carsMesh.vertexCount > 0) {
       gl.bindVertexArray(this.dynamicVao);
@@ -2809,6 +3127,37 @@ export class CoasterPovWebGL2Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, carsMesh.vertexCount);
       dynamicTriangles += carsMesh.vertexCount / 3;
       drawCalls++;
+    }
+    // Detailed steel/wooden trains: baked indexed models resident on the GPU, one draw per car
+    if (this.hifiCars.length > 0) {
+      gl.uniform1f(this.litLoc.uObjSpace!, 1);
+      const m = this.modelMat;
+      for (const car of this.hifiCars) {
+        const gpu = this.hifiCarGpu(car);
+        m[0] = car.right.x;
+        m[1] = car.right.y;
+        m[2] = car.right.z;
+        m[3] = 0;
+        m[4] = car.up.x;
+        m[5] = car.up.y;
+        m[6] = car.up.z;
+        m[7] = 0;
+        m[8] = car.forward.x;
+        m[9] = car.forward.y;
+        m[10] = car.forward.z;
+        m[11] = 0;
+        m[12] = car.pos.x;
+        m[13] = car.pos.y;
+        m[14] = car.pos.z;
+        m[15] = 1;
+        gl.uniformMatrix4fv(this.litLoc.uModel!, false, m);
+        gl.bindVertexArray(gpu.vao);
+        gl.drawElements(gl.TRIANGLES, gpu.count, gl.UNSIGNED_INT, 0);
+        dynamicTriangles += gpu.count / 3;
+        drawCalls++;
+      }
+      gl.uniformMatrix4fv(this.litLoc.uModel!, false, IDENTITY_MAT4);
+      gl.uniform1f(this.litLoc.uObjSpace!, 0);
     }
 
     // ------------------------------------------------------------------------
@@ -3158,6 +3507,14 @@ export class CoasterPovWebGL2Renderer {
     gl.deleteVertexArray(this.emptyVao);
     gl.deleteVertexArray(this.dynamicVao);
     gl.deleteBuffer(this.dynamicVbo);
+    for (const car of this.carGpu.values()) {
+      gl.deleteVertexArray(car.vao);
+      gl.deleteBuffer(car.vbo);
+      gl.deleteBuffer(car.ibo);
+    }
+    this.carGpu.clear();
+    this.carBakery.dispose();
+    this.deleteTrackKit();
     gl.deleteVertexArray(this.dynamicPropsVao);
     gl.deleteBuffer(this.dynamicPropsVbo);
     gl.deleteVertexArray(this.billboardVao);

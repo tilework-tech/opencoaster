@@ -488,6 +488,16 @@ class IndexedBuilder {
     }
   }
 
+  /** Offsets the last `count` vertices (for primitives built around the origin). */
+  translateLastVerts(count: number, dx: number, dy: number, dz: number): void {
+    const n = this.verts.length / INST_MESH_VERTEX_STRIDE;
+    for (let i = Math.max(0, n - count); i < n; i++) {
+      this.verts[i * INST_MESH_VERTEX_STRIDE] += dx;
+      this.verts[i * INST_MESH_VERTEX_STRIDE + 1] += dy;
+      this.verts[i * INST_MESH_VERTEX_STRIDE + 2] += dz;
+    }
+  }
+
   finish(): IndexedInstMesh {
     return {
       vertices: new Float32Array(this.verts),
@@ -540,496 +550,6 @@ function cardBasis(
 const BARK_DARK: Rgb3 = [0.27, 0.19, 0.12];
 const BARK_MID: Rgb3 = [0.39, 0.27, 0.17];
 const BARK_WARM: Rgb3 = [0.48, 0.34, 0.22];
-const BIRCH_DARK: Rgb3 = [0.34, 0.31, 0.28];
-const BIRCH_WHITE: Rgb3 = [0.88, 0.87, 0.82];
-const CHERRY_DARK: Rgb3 = [0.28, 0.18, 0.16];
-const CHERRY_MID: Rgb3 = [0.4, 0.26, 0.23];
-
-function buildBroadleafTree(opts: {
-  seed: number;
-  cardKind: FoliageCardKind;
-  trunkH: number;
-  trunkR0: number;
-  trunkR1: number;
-  bark0: Rgb3;
-  bark1: Rgb3;
-  bark2: Rgb3;
-  birchBands?: boolean;
-  crownCenterY: number;
-  crownRx: number;
-  crownRy: number;
-  deepCol: Rgb3;
-  midCol: Rgb3;
-  sunCol: Rgb3;
-  lod: 0 | 1;
-}): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
-  const {
-    seed,
-    cardKind,
-    trunkH,
-    trunkR0,
-    trunkR1,
-    bark0,
-    bark1,
-    bark2,
-    birchBands,
-    crownCenterY,
-    crownRx,
-    crownRy,
-    deepCol,
-    midCol,
-    sunCol,
-    lod,
-  } = opts;
-  const rng = makeRng(seed);
-  const opaque = new IndexedBuilder();
-  const leaves = new IndexedBuilder();
-
-  const trunkSegs = lod === 0 ? 14 : 8;
-  // Smooth root-flared furrowed trunk anchored below ground (-0.10) for zero slope gap
-  opaque.addTrunk(
-    [
-      { x: 0, y: -0.1, z: 0, r: trunkR0 * 1.24, flare: 0.2, col: bark0 },
-      { x: 0.004, y: 0.08, z: -0.004, r: trunkR0, flare: 0.1, col: bark0 },
-      {
-        x: 0.012,
-        y: trunkH * 0.38,
-        z: 0.008,
-        r: trunkR0 * 0.82,
-        col: birchBands ? BIRCH_DARK : bark1,
-      },
-      { x: -0.008, y: trunkH * 0.72, z: 0.014, r: trunkR1 * 1.15, col: bark1 },
-      { x: 0, y: trunkH, z: 0, r: trunkR1, col: bark2 },
-    ],
-    trunkSegs,
-    PovMaterial.WoodTrack,
-  );
-
-  // Primary & secondary spreading woody boughs visible inside the lush leaf-card crown!
-  const primaryCount = lod === 0 ? 5 : 3;
-  const branchTips: Array<[number, number, number]> = [[0, crownCenterY + crownRy * 0.62, 0]];
-  for (let i = 0; i < primaryCount; i++) {
-    const yaw = (i / primaryCount) * Math.PI * 2 + (rng() - 0.5) * 0.4;
-    const startY = trunkH * (0.68 + rng() * 0.24);
-    const reach = crownRx * (0.58 + rng() * 0.26);
-    const endY = crownCenterY + (rng() - 0.25) * crownRy * 0.72;
-    const midX = Math.cos(yaw) * reach * 0.52;
-    const midZ = Math.sin(yaw) * reach * 0.52;
-    const midY = (startY + endY) * 0.52 + 0.06;
-    const ex = Math.cos(yaw) * reach;
-    const ez = Math.sin(yaw) * reach;
-
-    opaque.addBranchChain(
-      [
-        { p: [0, startY, 0], r: trunkR1 * 0.74, col: bark1 },
-        { p: [midX, midY, midZ], r: trunkR1 * 0.46, col: bark1 },
-        { p: [ex, endY, ez], r: trunkR1 * 0.22, col: bark2 },
-      ],
-      lod === 0 ? 8 : 5,
-    );
-    branchTips.push([ex, endY, ez]);
-
-    if (lod === 0) {
-      // 2 secondary sub-branches forking outward & upward from each primary limb
-      for (const side of [-1, 1] as const) {
-        const subYaw = yaw + side * (0.48 + rng() * 0.35);
-        const subReach = crownRx * (0.34 + rng() * 0.22);
-        const sx = midX + Math.cos(subYaw) * subReach;
-        const sz = midZ + Math.sin(subYaw) * subReach;
-        const sy = midY + 0.16 + rng() * 0.24;
-        opaque.addBranchChain(
-          [
-            { p: [midX, midY, midZ], r: trunkR1 * 0.38, col: bark1 },
-            { p: [sx, sy, sz], r: trunkR1 * 0.14, col: bark2 },
-          ],
-          6,
-        );
-        branchTips.push([sx, sy, sz]);
-      }
-    }
-  }
-
-  // Lush volumetric multi-layered curved botanical leaf cards enveloping every branch tip!
-  const crownCenter: [number, number, number] = [0, crownCenterY, 0];
-  const crownRadius = Math.max(crownRx, crownRy);
-  const cols = lod === 0 ? 2 : 1;
-  const rows = lod === 0 ? 2 : 1;
-
-  // Layer 1: Dense branch-tip botanical sprig bouquets (6–7 outward + tangentially rotated cards per tip)
-  const perTip = lod === 0 ? 7 : 5;
-  for (const tip of branchTips) {
-    for (let k = 0; k < perTip; k++) {
-      const a = (k / perTip) * Math.PI * 2 + rng() * 0.7;
-      const elev = -0.35 + rng() * 1.15;
-      const dist = (0.08 + rng() * 0.24) * crownRx;
-      const cx = tip[0] + Math.cos(a) * Math.cos(elev) * dist;
-      const cy = tip[1] + Math.sin(elev) * dist * 0.78;
-      const cz = tip[2] + Math.sin(a) * Math.cos(elev) * dist;
-
-      // Orient outward from crown center with full organic 360-deg roll so crowns billow naturally (zero vertical bristles!)
-      const outYaw = Math.atan2(cz, cx) + (rng() - 0.5) * 1.25;
-      const tilt = -0.45 + rng() * 1.05;
-      const roll = rng() * Math.PI * 2;
-      const basis = cardBasis(outYaw, tilt, roll);
-      const cardScale = (lod === 0 ? 0.5 + rng() * 0.2 : 0.68 + rng() * 0.22) * (crownRx / 0.66);
-
-      leaves.addCurvedLeafCard({
-        cx,
-        cy,
-        cz,
-        right: basis.right,
-        up: basis.up,
-        fwd: basis.fwd,
-        width: cardScale * 1.14,
-        height: cardScale * (0.9 + rng() * 0.14),
-        arch: cardScale * 0.16,
-        cup: cardScale * 0.13,
-        cardKind,
-        crownCenter,
-        crownRadius,
-        deepCol,
-        midCol,
-        sunCol,
-        cols,
-        rows,
-        flipU: rng() > 0.5,
-      });
-    }
-  }
-
-  // Layer 2: Outer crown silhouette dome & horizontal overhead/underside volume cards
-  // (ensures trees look rich & full from BOTH high panoramas AND inverted coasters below!)
-  const domeCount = lod === 0 ? 52 : 16;
-  for (let i = 0; i < domeCount; i++) {
-    // Golden-angle Fibonacci distribution around ellipsoid crown shell
-    const t = (i + 0.5) / domeCount;
-    const phi = Math.acos(1 - 1.78 * t); // Covers top crown down past equator
-    const theta = i * 2.3999632 + rng() * 0.28;
-    const shell = 0.62 + rng() * 0.34;
-    const cx = Math.sin(phi) * Math.cos(theta) * crownRx * shell;
-    const cy = crownCenterY + Math.cos(phi) * crownRy * shell;
-    const cz = Math.sin(phi) * Math.sin(theta) * crownRx * shell;
-
-    const tilt = (Math.PI * 0.5 - phi) * 0.72 + (rng() - 0.5) * 0.45;
-    const basis = cardBasis(theta + (rng() - 0.5) * 0.55, tilt, rng() * Math.PI * 2);
-    const cardScale = (lod === 0 ? 0.52 + rng() * 0.2 : 0.7 + rng() * 0.22) * (crownRx / 0.66);
-
-    leaves.addCurvedLeafCard({
-      cx,
-      cy,
-      cz,
-      right: basis.right,
-      up: basis.up,
-      fwd: basis.fwd,
-      width: cardScale * 1.14,
-      height: cardScale * 0.94,
-      arch: cardScale * 0.18,
-      cup: cardScale * 0.14,
-      cardKind,
-      crownCenter,
-      crownRadius,
-      deepCol,
-      midCol,
-      sunCol,
-      cols,
-      rows,
-      flipU: (i & 1) === 0,
-    });
-  }
-
-  return { opaque: opaque.finish(), leaves: leaves.finish() };
-}
-
-/**
- * High-poly Evergreen Conifer / Spruce with real furrowed trunk, radiating drooping woody boughs,
- * and 110+ layered curved Pine Needle Bough cards (ZERO pointy geometric cones!).
- */
-function buildConiferTree(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
-  const rng = makeRng(0x59a0ce1 + lod * 77);
-  const opaque = new IndexedBuilder();
-  const leaves = new IndexedBuilder();
-
-  const trunkSegs = lod === 0 ? 12 : 8;
-  opaque.addTrunk(
-    [
-      { x: 0, y: -0.1, z: 0, r: 0.148, flare: 0.18, col: BARK_DARK },
-      { x: 0, y: 0.24, z: 0, r: 0.102, col: BARK_MID },
-      { x: 0.008, y: 0.95, z: -0.006, r: 0.064, col: BARK_MID },
-      { x: -0.005, y: 1.65, z: 0.005, r: 0.028, col: BARK_WARM },
-      { x: 0, y: 2.15, z: 0, r: 0.008, col: BARK_WARM },
-    ],
-    trunkSegs,
-  );
-
-  const deepPine: Rgb3 = [0.11, 0.25, 0.11];
-  const midPine: Rgb3 = [0.22, 0.44, 0.15];
-  const sunPine: Rgb3 = [0.46, 0.68, 0.2];
-  const crownCenter: [number, number, number] = [0, 1.15, 0];
-  const cols = lod === 0 ? 3 : 2;
-  const rows = lod === 0 ? 2 : 1;
-
-  // 7 natural irregular bough tiers from lower skirt up to feathery apex
-  const tiers = lod === 0 ? 7 : 4;
-  for (let tIdx = 0; tIdx < tiers; tIdx++) {
-    const hFrac = tIdx / (tiers - 1); // 0 = bottom, 1 = top
-    const tierY = 0.34 + hFrac * 1.62;
-    const radius = (0.74 - hFrac * 0.52) * (0.95 + rng() * 0.12);
-    const boughsInTier =
-      lod === 0 ? Math.max(5, Math.round(9 - hFrac * 4)) : Math.max(4, Math.round(6 - hFrac * 2));
-    const phase = tIdx * 0.78 + rng() * 0.3;
-
-    for (let b = 0; b < boughsInTier; b++) {
-      const yaw = phase + (b / boughsInTier) * Math.PI * 2 + (rng() - 0.5) * 0.26;
-      const bLen = radius * (0.88 + rng() * 0.24);
-      const droop = (0.14 - hFrac * 0.1) * bLen;
-      const tipX = Math.cos(yaw) * bLen;
-      const tipZ = Math.sin(yaw) * bLen;
-      const tipY = tierY - droop;
-
-      // Woody bough skeleton on lower/mid tiers in LOD0
-      if (lod === 0 && hFrac < 0.72) {
-        opaque.addBranchChain(
-          [
-            { p: [0, tierY + 0.04, 0], r: 0.026 * (1 - hFrac * 0.5), col: BARK_DARK },
-            { p: [tipX * 0.68, tierY - droop * 0.45, tipZ * 0.68], r: 0.011, col: BARK_MID },
-          ],
-          5,
-          PovMaterial.WoodTrack,
-          false,
-        );
-      }
-
-      // Main outward drooping pine needle bough card (flat/arched like real spruce boughs!)
-      const boughCards = lod === 0 ? 2 : 1;
-      for (let c = 0; c < boughCards; c++) {
-        const cy = tierY - droop * (0.38 + c * 0.25) + (rng() - 0.5) * 0.06;
-        const dist = bLen * (0.48 + c * 0.18);
-        const cx = Math.cos(yaw) * dist;
-        const cz = Math.sin(yaw) * dist;
-        // Card lies outward & gently sloped downward (like layered spruce branches!)
-        const rightX = -Math.sin(yaw);
-        const rightZ = Math.cos(yaw);
-        const slope = -0.32 + hFrac * 0.42 + (c === 1 ? 0.36 : 0) + (rng() - 0.5) * 0.18;
-        const cs = Math.cos(slope);
-        const ss = Math.sin(slope);
-        const upX = Math.cos(yaw) * cs;
-        const upY = ss;
-        const upZ = Math.sin(yaw) * cs;
-        // Normal pointing mostly upward + outward
-        const fwdX = -Math.cos(yaw) * ss;
-        const fwdY = cs;
-        const fwdZ = -Math.sin(yaw) * ss;
-
-        const w = (0.42 + (1 - hFrac) * 0.34) * (lod === 0 ? 1.0 : 1.25);
-        const h = bLen * (lod === 0 ? 0.92 : 1.12);
-        leaves.addCurvedLeafCard({
-          cx,
-          cy,
-          cz,
-          right: [rightX, 0, rightZ],
-          up: [upX, upY, upZ],
-          fwd: [fwdX, fwdY, fwdZ],
-          width: w,
-          height: h,
-          arch: h * 0.18,
-          cup: w * 0.12,
-          cardKind: FoliageCardKind.Pine,
-          crownCenter,
-          crownRadius: 1.05,
-          deepCol: deepPine,
-          midCol: midPine,
-          sunCol: sunPine,
-          cols,
-          rows,
-          flipU: ((b + c) & 1) === 0,
-        });
-      }
-
-      // Extra vertical side-profile fullness card in LOD0 so boughs never thin out edge-on!
-      if (lod === 0 && (b & 1) === 0) {
-        const basis = cardBasis(yaw + 0.25, 0.25, (rng() - 0.5) * 0.5);
-        const w = 0.36 + (1 - hFrac) * 0.26;
-        leaves.addCurvedLeafCard({
-          cx: tipX * 0.55,
-          cy: tipY + 0.08,
-          cz: tipZ * 0.55,
-          right: basis.right,
-          up: basis.up,
-          fwd: basis.fwd,
-          width: w,
-          height: w * 1.05,
-          arch: w * 0.15,
-          cup: w * 0.1,
-          cardKind: FoliageCardKind.Pine,
-          crownCenter,
-          crownRadius: 1.05,
-          deepCol: deepPine,
-          midCol: midPine,
-          sunCol: sunPine,
-          cols: 2,
-          rows: 2,
-          flipU: rng() > 0.5,
-        });
-      }
-    }
-  }
-
-  // Feathery upright spruce crown leader spire (3 crossed curved cards)
-  for (let i = 0; i < 3; i++) {
-    const yaw = (i / 3) * Math.PI;
-    const basis = cardBasis(yaw, 0.05, 0);
-    leaves.addCurvedLeafCard({
-      cx: 0,
-      cy: 2.1,
-      cz: 0,
-      right: basis.right,
-      up: [0, 1, 0],
-      fwd: basis.fwd,
-      width: 0.34,
-      height: 0.52,
-      arch: 0.05,
-      cup: 0.04,
-      cardKind: FoliageCardKind.Pine,
-      crownCenter,
-      crownRadius: 1.05,
-      deepCol: midPine,
-      midCol: sunPine,
-      sunCol: [0.54, 0.76, 0.24],
-      cols: 2,
-      rows: 2,
-    });
-  }
-
-  return { opaque: opaque.finish(), leaves: leaves.finish() };
-}
-
-/** High-poly Tropical Palm with curved 14-sided ringed trunk & 16 arched curved Palm Fronds! */
-function buildPalmTree(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
-  const rng = makeRng(0x9a1a77 + lod * 53);
-  const opaque = new IndexedBuilder();
-  const leaves = new IndexedBuilder();
-
-  const segs = lod === 0 ? 14 : 8;
-  const trunkRings: Array<{
-    x: number;
-    y: number;
-    z: number;
-    r: number;
-    flare?: number;
-    col: Rgb3;
-  }> = [];
-  const steps = lod === 0 ? 14 : 7;
-  const palmA: Rgb3 = [0.58, 0.44, 0.3];
-  const palmB: Rgb3 = [0.43, 0.31, 0.21];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const y = -0.1 + t * 2.02;
-    const swayX = Math.sin(t * Math.PI * 0.78) * 0.22;
-    const swayZ = (1 - Math.cos(t * Math.PI * 0.5)) * 0.08;
-    // Alternating leaf-scar ridges along the palm trunk!
-    const notch = lod === 0 ? ((i & 1) === 0 ? 1.06 : 0.94) : 1.0;
-    const r = (0.12 - t * 0.056) * notch;
-    trunkRings.push({
-      x: swayX,
-      y,
-      z: swayZ,
-      r,
-      flare: i === 0 ? 0.15 : 0,
-      col: (i & 1) === 0 ? palmA : palmB,
-    });
-  }
-  opaque.addTrunk(trunkRings, segs, PovMaterial.WoodTrack, 2.4);
-
-  const top = trunkRings[trunkRings.length - 1]!;
-  const [u0, v0, u1, v1] = foliageCardUvRect(FoliageCardKind.Palm);
-  const deepPalm: Rgb3 = [0.16, 0.36, 0.11];
-  const midPalm: Rgb3 = [0.34, 0.58, 0.15];
-  const sunPalm: Rgb3 = [0.58, 0.78, 0.2];
-
-  // Gracefully arched multi-segment Palm Fronds fanning in 2 natural whorls
-  const frondCount = lod === 0 ? 16 : 9;
-  const frondSteps = lod === 0 ? 7 : 4;
-  for (let f = 0; f < frondCount; f++) {
-    const upperTier = f >= Math.floor(frondCount * 0.55);
-    const yaw = (f / frondCount) * Math.PI * 2 + (upperTier ? 0.35 : 0) + (rng() - 0.5) * 0.2;
-    const frondLen = (upperTier ? 0.92 : 1.18) + rng() * 0.18;
-    const frondW = (upperTier ? 0.44 : 0.54) + rng() * 0.08;
-    const lift = upperTier ? 0.48 : 0.24;
-    const droop = upperTier ? 0.42 : 0.68;
-
-    const dx = Math.cos(yaw);
-    const dz = Math.sin(yaw);
-    const rx = -dz;
-    const rz = dx;
-    const rowsIdx: Array<[number, number, number]> = [];
-
-    for (let s = 0; s <= frondSteps; s++) {
-      const t = s / frondSteps;
-      const horiz = t * frondLen;
-      const archY = Math.sin(t * Math.PI * 0.78) * lift - t * t * droop;
-      const cx = top.x + dx * horiz;
-      const cy = top.y + archY;
-      const cz = top.z + dz * horiz;
-      const widthScale = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.94 + 0.1) * 0.55 + 0.45;
-      const hw = frondW * 0.5 * widthScale;
-      const vDrop = hw * 0.28; // Natural V-crease fold across leaflets
-      const col =
-        t < 0.45
-          ? mixRgb(deepPalm, midPalm, t / 0.45)
-          : mixRgb(midPalm, sunPalm, (t - 0.45) / 0.55);
-      const uvV = v1 + (v0 - v1) * t;
-      const nx = dx * 0.32;
-      const ny = 0.88 - t * 0.35;
-      const nz = dz * 0.32;
-
-      const leftV = leaves.addVert(
-        cx - rx * hw,
-        cy - vDrop,
-        cz - rz * hw,
-        nx - rx * 0.25,
-        ny,
-        nz - rz * 0.25,
-        u0,
-        uvV,
-        col,
-        PovMaterial.Foliage,
-      );
-      const midV = leaves.addVert(
-        cx,
-        cy + vDrop * 0.35,
-        cz,
-        nx,
-        ny + 0.18,
-        nz,
-        (u0 + u1) * 0.5,
-        uvV,
-        mixRgb(col, sunPalm, 0.22),
-        PovMaterial.Foliage,
-      );
-      const rightV = leaves.addVert(
-        cx + rx * hw,
-        cy - vDrop,
-        cz + rz * hw,
-        nx + rx * 0.25,
-        ny,
-        nz + rz * 0.25,
-        u1,
-        uvV,
-        col,
-        PovMaterial.Foliage,
-      );
-      rowsIdx.push([leftV, midV, rightV]);
-    }
-    for (let s = 0; s < frondSteps; s++) {
-      const r0 = rowsIdx[s]!;
-      const r1 = rowsIdx[s + 1]!;
-      leaves.addQuad(r0[0], r0[1], r1[1], r1[0]);
-      leaves.addQuad(r0[1], r0[2], r1[2], r1[1]);
-    }
-  }
-
-  return { opaque: opaque.finish(), leaves: leaves.finish() };
-}
 
 /** High-poly Sculpted Topiary in a 16-sided classical stone pedestal urn with crisp leafy clipped globes! */
 function buildTopiaryTree(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
@@ -1392,258 +912,111 @@ export function getInstancedFoliageArchetypes(): Map<
     });
   };
 
-  register('conifer', buildConiferTree);
+  register('conifer', buildPineTree);
   register('oak', (lod) =>
-    buildBroadleafTree({
-      seed: 0x0a40100 + lod * 17,
-      cardKind: FoliageCardKind.Oak,
-      trunkH: 0.86,
-      trunkR0: 0.155,
-      trunkR1: 0.082,
-      bark0: BARK_DARK,
-      bark1: BARK_MID,
-      bark2: BARK_WARM,
-      crownCenterY: 1.24,
-      crownRx: 0.7,
-      crownRy: 0.56,
-      deepCol: [0.13, 0.29, 0.1],
-      midCol: [0.31, 0.55, 0.14],
-      sunCol: [0.6, 0.78, 0.2],
+    buildDeciduousTree(
+      {
+        seed: 0x0a40100,
+        kind: FoliageCardKind.Oak,
+        boleH: 0.62,
+        boleR: 0.13,
+        scaffolds: 4,
+        spread: 0.82,
+        limbLen: 0.46,
+        crownCenterY: 1.22,
+        crownR: 0.72,
+        barkLow: [0.38, 0.33, 0.27],
+        barkHigh: [0.48, 0.41, 0.32],
+        deep: [0.12, 0.26, 0.09],
+        mid: [0.28, 0.5, 0.13],
+        sun: [0.56, 0.74, 0.2],
+        leafSize: 0.4,
+        leafCount: 8,
+      },
       lod,
-    }),
+    ),
   );
   register('birch', (lod) =>
-    buildBroadleafTree({
-      seed: 0xb1a4200 + lod * 17,
-      cardKind: FoliageCardKind.Birch,
-      trunkH: 1.18,
-      trunkR0: 0.088,
-      trunkR1: 0.044,
-      bark0: BIRCH_DARK,
-      bark1: BIRCH_WHITE,
-      bark2: BIRCH_WHITE,
-      birchBands: true,
-      crownCenterY: 1.56,
-      crownRx: 0.56,
-      crownRy: 0.64,
-      deepCol: [0.22, 0.42, 0.12],
-      midCol: [0.45, 0.68, 0.17],
-      sunCol: [0.72, 0.86, 0.25],
+    buildDeciduousTree(
+      {
+        seed: 0xb1a4200,
+        kind: FoliageCardKind.Birch,
+        boleH: 0.95,
+        boleR: 0.07,
+        scaffolds: 3,
+        spread: 0.48,
+        limbLen: 0.42,
+        crownCenterY: 1.55,
+        crownR: 0.58,
+        barkLow: [0.62, 0.6, 0.56],
+        barkHigh: [0.88, 0.87, 0.82],
+        bands: true,
+        deep: [0.2, 0.38, 0.11],
+        mid: [0.42, 0.64, 0.16],
+        sun: [0.7, 0.84, 0.24],
+        leafSize: 0.28,
+        leafCount: 6,
+      },
       lod,
-    }),
+    ),
   );
   register('autumn', (lod) =>
-    buildBroadleafTree({
-      seed: 0xaa70300 + lod * 17,
-      cardKind: FoliageCardKind.Maple,
-      trunkH: 0.84,
-      trunkR0: 0.145,
-      trunkR1: 0.075,
-      bark0: BARK_DARK,
-      bark1: BARK_MID,
-      bark2: BARK_WARM,
-      crownCenterY: 1.22,
-      crownRx: 0.68,
-      crownRy: 0.54,
-      deepCol: [0.5, 0.16, 0.08],
-      midCol: [0.85, 0.36, 0.1],
-      sunCol: [0.98, 0.72, 0.18],
+    buildDeciduousTree(
+      {
+        seed: 0xaa70300,
+        kind: FoliageCardKind.Maple,
+        boleH: 0.66,
+        boleR: 0.12,
+        scaffolds: 4,
+        spread: 0.7,
+        limbLen: 0.44,
+        crownCenterY: 1.22,
+        crownR: 0.68,
+        barkLow: [0.36, 0.31, 0.26],
+        barkHigh: [0.46, 0.39, 0.31],
+        deep: [0.5, 0.16, 0.08],
+        mid: [0.85, 0.36, 0.1],
+        sun: [0.98, 0.72, 0.18],
+        leafSize: 0.32,
+        leafCount: 6,
+      },
       lod,
-    }),
+    ),
   );
   register('blossom', (lod) =>
-    buildBroadleafTree({
-      seed: 0xc4e2400 + lod * 17,
-      cardKind: FoliageCardKind.Blossom,
-      trunkH: 0.82,
-      trunkR0: 0.135,
-      trunkR1: 0.068,
-      bark0: CHERRY_DARK,
-      bark1: CHERRY_MID,
-      bark2: CHERRY_MID,
-      crownCenterY: 1.18,
-      crownRx: 0.66,
-      crownRy: 0.5,
-      deepCol: [0.72, 0.4, 0.5],
-      midCol: [0.94, 0.68, 0.78],
-      sunCol: [1.0, 0.92, 0.96],
+    buildDeciduousTree(
+      {
+        seed: 0xc4e2400,
+        kind: FoliageCardKind.Blossom,
+        boleH: 0.6,
+        boleR: 0.11,
+        scaffolds: 4,
+        spread: 0.9,
+        limbLen: 0.44,
+        crownCenterY: 1.15,
+        crownR: 0.66,
+        barkLow: [0.26, 0.17, 0.15],
+        barkHigh: [0.4, 0.26, 0.23],
+        deep: [0.72, 0.4, 0.5],
+        mid: [0.94, 0.68, 0.78],
+        sun: [1.0, 0.92, 0.96],
+        leafSize: 0.32,
+        leafCount: 6,
+      },
       lod,
-    }),
+    ),
   );
-  register('palm', buildPalmTree);
+  register('palm', buildCoconutPalm);
   register('topiary', buildTopiaryTree);
   register('shrub', (lod) => buildShrubOrFlower(false, lod));
   register('flower-bed', (lod) => buildShrubOrFlower(true, lod));
-  register('redwood', buildRedwoodTree);
+  register('redwood', buildGiantRedwood);
   register('snow-conifer', buildSnowConiferTree);
   register('cactus', buildFlutedCactus);
   register('acacia', buildAcaciaTree);
 
   cachedFoliageArchetypes = map;
   return map;
-}
-
-/**
- * Monumental 2×2 Ancient Giant Sequoia / Redwood: massive 16-sided deeply fluted cinnamon-red
- * buttressed trunk soaring 4.1+ tiles tall, sweeping upper woody limbs, and dense old-growth
- * layered evergreen redwood needle boughs (LOD0 ~2,100 tris, LOD1 ~420 tris).
- */
-function buildRedwoodTree(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
-  const rng = makeRng(0x5ec01a01 + lod * 61);
-  const opaque = new IndexedBuilder();
-  const leaves = new IndexedBuilder();
-
-  const barkBase: Rgb3 = [0.36, 0.15, 0.08];
-  const barkMid: Rgb3 = [0.54, 0.23, 0.13];
-  const barkSun: Rgb3 = [0.64, 0.29, 0.17];
-  const trunkSegs = lod === 0 ? 16 : 10;
-
-  // Massive fluted cinnamon-bark trunk with sweeping root buttresses
-  opaque.addTrunk(
-    [
-      { x: 0, y: -0.14, z: 0, r: 0.54, flare: 0.28, col: barkBase },
-      { x: 0, y: 0.16, z: 0, r: 0.42, flare: 0.22, col: barkBase },
-      { x: 0.012, y: 0.65, z: -0.01, r: 0.34, flare: 0.14, col: barkMid },
-      { x: -0.01, y: 1.35, z: 0.012, r: 0.28, flare: 0.09, col: barkMid },
-      { x: 0.008, y: 2.15, z: -0.008, r: 0.22, flare: 0.06, col: barkSun },
-      { x: -0.006, y: 3.05, z: 0.006, r: 0.14, col: barkSun },
-      { x: 0, y: 3.85, z: 0, r: 0.065, col: barkSun },
-      { x: 0, y: 4.22, z: 0, r: 0.018, col: barkSun },
-    ],
-    trunkSegs,
-    PovMaterial.WoodTrack,
-    1.15,
-  );
-
-  // Sculpted exposed redwood root buttress ribs gripping the earth around the base
-  if (lod === 0) {
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      opaque.addBranchChain(
-        [
-          { p: [ca * 0.3, 0.46, sa * 0.3], r: 0.105, col: barkMid },
-          { p: [ca * 0.48, 0.14, sa * 0.48], r: 0.125, col: barkBase },
-          { p: [ca * 0.68, -0.08, sa * 0.68], r: 0.085, col: barkBase },
-        ],
-        6,
-        PovMaterial.WoodTrack,
-        true,
-      );
-    }
-  }
-
-  const deepNeedles: Rgb3 = [0.08, 0.24, 0.11];
-  const midNeedles: Rgb3 = [0.18, 0.43, 0.18];
-  const sunNeedles: Rgb3 = [0.36, 0.62, 0.24];
-  const crownCenter: [number, number, number] = [0, 2.75, 0];
-  const cols = lod === 0 ? 3 : 2;
-  const rows = lod === 0 ? 2 : 1;
-
-  // Tall old-growth redwood foliage starts ~40% up the monumental trunk and builds rich irregular tiers
-  const tiers = lod === 0 ? 9 : 5;
-  for (let tIdx = 0; tIdx < tiers; tIdx++) {
-    const hFrac = tIdx / (tiers - 1);
-    const tierY = 1.48 + hFrac * 2.55;
-    // Authentic sequoia dome silhouette: widest in mid-upper crown, softly rounded ancient dome top
-    const crownProfile = Math.sin(Math.pow(hFrac, 0.85) * Math.PI * 0.82 + 0.28);
-    const radius = (0.48 + crownProfile * 0.88) * (0.94 + rng() * 0.14);
-    const boughsInTier =
-      lod === 0
-        ? Math.max(6, Math.round(10 - hFrac * 3.5))
-        : Math.max(4, Math.round(6 - hFrac * 2));
-    const phase = tIdx * 0.85 + rng() * 0.35;
-
-    for (let b = 0; b < boughsInTier; b++) {
-      const yaw = phase + (b / boughsInTier) * Math.PI * 2 + (rng() - 0.5) * 0.28;
-      const bLen = radius * (0.86 + rng() * 0.26);
-      const droop = (0.14 - hFrac * 0.16) * bLen;
-      const tipX = Math.cos(yaw) * bLen;
-      const tipZ = Math.sin(yaw) * bLen;
-
-      if (lod === 0 && hFrac < 0.8) {
-        opaque.addBranchChain(
-          [
-            { p: [0, tierY + 0.05, 0], r: 0.068 * (1 - hFrac * 0.45), col: barkMid },
-            {
-              p: [tipX * 0.45, tierY - droop * 0.2, tipZ * 0.45],
-              r: 0.042 * (1 - hFrac * 0.45),
-              col: barkMid,
-            },
-            { p: [tipX * 0.82, tierY - droop * 0.65, tipZ * 0.82], r: 0.02, col: barkSun },
-          ],
-          6,
-          PovMaterial.WoodTrack,
-          false,
-        );
-      }
-
-      const boughCards = lod === 0 ? 2 : 1;
-      for (let c = 0; c < boughCards; c++) {
-        const dist = bLen * (0.46 + c * 0.26);
-        const cx = Math.cos(yaw) * dist;
-        const cz = Math.sin(yaw) * dist;
-        const cy = tierY - droop * (0.35 + c * 0.22) + (rng() - 0.5) * 0.1;
-        const rightX = -Math.sin(yaw);
-        const rightZ = Math.cos(yaw);
-        const slope = -0.24 + hFrac * 0.36 + (c === 1 ? 0.32 : 0) + (rng() - 0.5) * 0.18;
-        const cs = Math.cos(slope);
-        const ss = Math.sin(slope);
-        leaves.addCurvedLeafCard({
-          cx,
-          cy,
-          cz,
-          right: [rightX, 0, rightZ],
-          up: [Math.cos(yaw) * cs, ss, Math.sin(yaw) * cs],
-          fwd: [-Math.cos(yaw) * ss, cs, -Math.sin(yaw) * ss],
-          width: bLen * (lod === 0 ? 0.78 : 1.05),
-          height: bLen * (lod === 0 ? 0.92 : 1.12),
-          arch: bLen * 0.16,
-          cup: bLen * 0.1,
-          cardKind: FoliageCardKind.Pine,
-          crownCenter,
-          crownRadius: 1.65,
-          deepCol: deepNeedles,
-          midCol: midNeedles,
-          sunCol: sunNeedles,
-          cols,
-          rows,
-          flipU: ((b + c) & 1) === 0,
-        });
-      }
-    }
-  }
-
-  // Lush rounded ancient redwood apex dome tuft
-  const apexCount = lod === 0 ? 6 : 3;
-  for (let i = 0; i < apexCount; i++) {
-    const yaw = (i / apexCount) * Math.PI * 2;
-    const basis = cardBasis(yaw, 0.35, (rng() - 0.5) * 0.35);
-    leaves.addCurvedLeafCard({
-      cx: Math.cos(yaw) * 0.16,
-      cy: 4.14 + (rng() - 0.5) * 0.12,
-      cz: Math.sin(yaw) * 0.16,
-      right: basis.right,
-      up: basis.up,
-      fwd: basis.fwd,
-      width: 0.72,
-      height: 0.72,
-      arch: 0.12,
-      cup: 0.08,
-      cardKind: FoliageCardKind.Pine,
-      crownCenter,
-      crownRadius: 1.65,
-      deepCol: midNeedles,
-      midCol: sunNeedles,
-      sunCol: sunNeedles,
-      cols,
-      rows,
-      flipU: (i & 1) === 0,
-    });
-  }
-
-  return { opaque: opaque.finish(), leaves: leaves.finish() };
 }
 
 /**
@@ -2076,4 +1449,1039 @@ export function resolveInstancedFoliageSpec(sprite: string): InstancedFoliageSpe
 
 export function mapScenerySpriteToInstancedFoliage(sprite: string): InstancedFoliageKind | null {
   return resolveInstancedFoliageSpec(sprite)?.kind ?? null;
+}
+
+// ============================================================================
+// GROWN TREES: branching skeletons, bark tubes and leaf clusters
+// ============================================================================
+//
+// Species are grown from a seeded skeleton instead of placed blobs: a trunk polyline, scaffold
+// limbs spawned with phyllotaxis (137.5° divergence) and child branches whose radii follow the
+// pipe model (r_parent² ≈ Σ r_child²). Leaf clusters sit on the terminal twigs, so foliage is
+// carried by visible wood. Proportions follow real trees at the Coaster Cam's 1 tile ≈ 6 m:
+//
+// - Pine: Scots/white pine habit — straight bole, branches in annual whorls of 4–5, the lowest
+//   whorls self-pruned to dead stubs, needle tufts in brush-like clusters at the twig ends,
+//   grey plated bark low on the bole turning orange-brown in the crown.
+// - Deciduous (oak, birch, autumn maple, cherry): short bole splitting into 3–5 scaffold limbs
+//   that fork twice, leaf clusters layered over every twig tip, root flare at the base.
+// - Giant redwood: buttressed, deeply fluted cinnamon trunk; short drooping limbs from ~35%
+//   height with flat layered needle sprays; narrow crown rounding off at the top.
+// - Coconut palm: leaning, slightly S-curved trunk with a swollen base and ring leaf scars,
+//   frond boots under the crown, pinnate fronds of individual drooping leaflets, coconuts.
+
+type V3t = [number, number, number];
+
+function vnorm(a: readonly [number, number, number]): V3t {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+}
+function vcross(a: readonly [number, number, number], b: readonly [number, number, number]): V3t {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function vadd(a: readonly number[], b: readonly number[], s = 1): V3t {
+  return [a[0]! + b[0]! * s, a[1]! + b[1]! * s, a[2]! + b[2]! * s];
+}
+/** Rotates `v` around unit axis `k` by `ang` (Rodrigues). */
+function vrot(
+  v: readonly [number, number, number],
+  k: readonly [number, number, number],
+  ang: number,
+): V3t {
+  const c = Math.cos(ang);
+  const s = Math.sin(ang);
+  const d = v[0] * k[0] + v[1] * k[1] + v[2] * k[2];
+  const kx = vcross(k, v);
+  return [
+    v[0] * c + kx[0] * s + k[0] * d * (1 - c),
+    v[1] * c + kx[1] * s + k[1] * d * (1 - c),
+    v[2] * c + kx[2] * s + k[2] * d * (1 - c),
+  ];
+}
+
+interface Limb {
+  pts: V3t[];
+  radii: number[];
+  depth: number;
+}
+
+/**
+ * Bark tube along `pts` with parallel-transport rings, UVs scaled so bark texels stay square
+ * (u wraps the circumference, v runs along the arc), an optional radius modulation `flute(a, t)`
+ * for buttresses, fluting and leaf-scar rings, and a colour ramp with baked occlusion.
+ */
+function barkTube(
+  b: IndexedBuilder,
+  pts: ReadonlyArray<V3t>,
+  radii: ReadonlyArray<number>,
+  segs: number,
+  colAt: (t: number, a: number) => Rgb3,
+  opts: { flute?: (a: number, t: number) => number; uvPerTile?: number; capEnd?: boolean } = {},
+): void {
+  const n = pts.length;
+  if (n < 2) return;
+  const T: V3t[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)]!;
+    const c = pts[Math.min(n - 1, i + 1)]!;
+    T.push(vnorm([c[0] - a[0], c[1] - a[1], c[2] - a[2]]));
+  }
+  let N: V3t = vnorm(vcross(T[0]!, Math.abs(T[0]![1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+  const uvk = opts.uvPerTile ?? 2.4;
+  const circ = Math.max(radii[0]! * Math.PI * 2, 0.05);
+  const uWraps = Math.max(1, Math.round(circ * uvk));
+  let arc = 0;
+  const rings: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    if (i > 0) {
+      const p = pts[i - 1]!;
+      const q = pts[i]!;
+      arc += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    }
+    const t = n > 1 ? i / (n - 1) : 0;
+    const Ti = T[i]!;
+    const dp = N[0] * Ti[0] + N[1] * Ti[1] + N[2] * Ti[2];
+    N = vnorm([N[0] - Ti[0] * dp, N[1] - Ti[1] * dp, N[2] - Ti[2] * dp]);
+    const B = vcross(Ti, N);
+    // Taper slope tilts normals toward the tip
+    const dr =
+      (radii[Math.min(n - 1, i + 1)]! - radii[Math.max(0, i - 1)]!) /
+      Math.max(1e-4, 2 * (radii[0]! + 0.02));
+    const row: number[] = [];
+    for (let j = 0; j <= segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const radial: V3t = [N[0] * ca + B[0] * sa, N[1] * ca + B[1] * sa, N[2] * ca + B[2] * sa];
+      const f = opts.flute ? opts.flute(a, t) : 1;
+      const r = radii[i]! * f;
+      const p = vadd(pts[i]!, radial, r);
+      const nn = vnorm([radial[0] - Ti[0] * dr, radial[1] - Ti[1] * dr, radial[2] - Ti[2] * dr]);
+      row.push(
+        b.addVert(
+          p[0],
+          p[1],
+          p[2],
+          nn[0],
+          nn[1],
+          nn[2],
+          (j / segs) * uWraps,
+          arc * uvk,
+          colAt(t, a),
+          PovMaterial.WoodTrack,
+        ),
+      );
+    }
+    rings.push(row);
+  }
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = 0; j < segs; j++)
+      b.addQuad(rings[i]![j]!, rings[i]![j + 1]!, rings[i + 1]![j + 1]!, rings[i + 1]![j]!);
+  }
+  if (opts.capEnd !== false) {
+    const last = pts[n - 1]!;
+    const tip = b.addVert(
+      last[0],
+      last[1],
+      last[2],
+      T[n - 1]![0],
+      T[n - 1]![1],
+      T[n - 1]![2],
+      0.5,
+      arc * uvk,
+      colAt(1, 0),
+      PovMaterial.WoodTrack,
+    );
+    const lr = rings[n - 1]!;
+    for (let j = 0; j < segs; j++) b.addTri(lr[j]!, lr[j + 1]!, tip);
+  }
+}
+
+/** Grows a limb from `start` along `dir`: curved by `bend` toward `pull`, with wander noise. */
+function growLimb(
+  rng: () => number,
+  start: V3t,
+  dir: V3t,
+  length: number,
+  r0: number,
+  r1: number,
+  steps: number,
+  pull: V3t,
+  bend: number,
+  wander: number,
+  depth: number,
+): Limb {
+  const pts: V3t[] = [start];
+  const radii: number[] = [r0];
+  let d = vnorm(dir);
+  let p = start;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    d = vnorm([
+      d[0] + (pull[0] * bend) / steps + (rng() - 0.5) * wander,
+      d[1] + (pull[1] * bend) / steps + (rng() - 0.5) * wander * 0.6,
+      d[2] + (pull[2] * bend) / steps + (rng() - 0.5) * wander,
+    ]);
+    p = vadd(p, d, length / steps);
+    pts.push(p);
+    radii.push(r0 + (r1 - r0) * Math.pow(t, 0.8));
+  }
+  return { pts, radii, depth };
+}
+
+/** Point and tangent at fraction `t` along a limb polyline. */
+function limbAt(l: Limb, t: number): { p: V3t; d: V3t; r: number } {
+  const n = l.pts.length - 1;
+  const f = Math.min(n - 1e-6, Math.max(0, t * n));
+  const i = Math.floor(f);
+  const u = f - i;
+  const a = l.pts[i]!;
+  const c = l.pts[i + 1]!;
+  return {
+    p: [a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u],
+    d: vnorm([c[0] - a[0], c[1] - a[1], c[2] - a[2]]),
+    r: l.radii[i]! + (l.radii[i + 1]! - l.radii[i]!) * u,
+  };
+}
+
+/** A direction leaving `axis` at `angle` from it, rotated by `azimuth` around it. */
+function branchDir(axis: V3t, angle: number, azimuth: number): V3t {
+  const ref: V3t = Math.abs(axis[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0];
+  const side = vnorm(vcross(axis, ref));
+  const tilted = vrot(axis, side, angle);
+  return vnorm(vrot(tilted, axis, azimuth));
+}
+
+/** Leaf cluster of curved cards around a twig tip, oriented outward from the crown. */
+function leafCluster(
+  leaves: IndexedBuilder,
+  rng: () => number,
+  tip: V3t,
+  twigDir: V3t,
+  count: number,
+  size: number,
+  kind: FoliageCardKind,
+  crownCenter: V3t,
+  crownRadius: number,
+  deep: Rgb3,
+  mid: Rgb3,
+  sun: Rgb3,
+  lod: 0 | 1,
+  flatness = 0,
+): void {
+  const out = vnorm([
+    tip[0] - crownCenter[0],
+    (tip[1] - crownCenter[1]) * 0.7 + 0.25,
+    tip[2] - crownCenter[2],
+  ]);
+  for (let k = 0; k < count; k++) {
+    // Cards fan around the twig, biased outward; `flatness` lays them into horizontal sprays
+    const yaw =
+      Math.atan2(out[2] + twigDir[2] * 0.6, out[0] + twigDir[0] * 0.6) + (rng() - 0.5) * 2.2;
+    const tilt = (rng() - 0.35) * 1.1 * (1 - flatness) + flatness * (1.25 + (rng() - 0.5) * 0.3);
+    const basis = cardBasis(
+      yaw,
+      tilt,
+      rng() * Math.PI * 2 * (1 - flatness) + (rng() - 0.5) * 0.5 * flatness,
+    );
+    const off = size * (0.18 + rng() * 0.32);
+    const c: V3t = [
+      tip[0] + basis.fwd[0] * off * 0.4 + twigDir[0] * off * 0.5 + (rng() - 0.5) * size * 0.3,
+      tip[1] + basis.fwd[1] * off * 0.3 + twigDir[1] * off * 0.4 + (rng() - 0.5) * size * 0.22,
+      tip[2] + basis.fwd[2] * off * 0.4 + twigDir[2] * off * 0.5 + (rng() - 0.5) * size * 0.3,
+    ];
+    const s = size * (0.78 + rng() * 0.4);
+    leaves.addCurvedLeafCard({
+      cx: c[0],
+      cy: c[1],
+      cz: c[2],
+      right: basis.right,
+      up: basis.up,
+      fwd: basis.fwd,
+      width: s * 1.08,
+      height: s,
+      arch: s * 0.16,
+      cup: s * 0.13,
+      cardKind: kind,
+      crownCenter,
+      crownRadius,
+      deepCol: deep,
+      midCol: mid,
+      sunCol: sun,
+      cols: lod === 0 ? 2 : 1,
+      rows: lod === 0 ? 2 : 1,
+      flipU: rng() > 0.5,
+    });
+  }
+}
+
+/** Bark colour with baked occlusion: darker low on the bole, inside the crown and at forks. */
+function barkShade(base: Rgb3, top: Rgb3, t: number, exposure: number): Rgb3 {
+  const c = mixRgb(base, top, t);
+  const k = 0.55 + 0.45 * clamp01(exposure);
+  return [c[0] * k, c[1] * k, c[2] * k];
+}
+
+function buildPineTree(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
+  const rng = makeRng(0x9e3779b1 + lod * 101);
+  const opaque = new IndexedBuilder();
+  const leaves = new IndexedBuilder();
+  const H = 2.2;
+  const greyBark: Rgb3 = [0.3, 0.26, 0.23];
+  const orangeBark: Rgb3 = [0.62, 0.36, 0.2];
+  const crownCenter: V3t = [0, 1.35, 0];
+  const deep: Rgb3 = [0.06, 0.17, 0.09];
+  const mid: Rgb3 = [0.13, 0.3, 0.15];
+  const sun: Rgb3 = [0.29, 0.47, 0.21];
+
+  // Bole: straight with a slight sweep, root flare at the base
+  const trunk = growLimb(
+    rng,
+    [0, -0.1, 0],
+    [0.02, 1, 0.01],
+    H + 0.1,
+    0.105,
+    0.012,
+    lod === 0 ? 14 : 7,
+    [0, 1, 0],
+    0.2,
+    0.025,
+    0,
+  );
+  barkTube(
+    opaque,
+    trunk.pts,
+    trunk.radii.map((r, i) => (i === 0 ? r * 1.35 : r)),
+    lod === 0 ? 14 : 8,
+    (t, a) =>
+      barkShade(greyBark, orangeBark, Math.pow(t, 0.7), 0.9 - 0.25 * Math.sin(a * 3 + t * 9)),
+    {
+      flute: (a, t) => 1 + (t < 0.08 ? 0.18 * Math.max(0, Math.cos(a * 4)) * (1 - t / 0.08) : 0),
+      uvPerTile: 2.6,
+    },
+  );
+
+  // Whorls: annual rings of 4–5 branches, the lowest ones dead stubs
+  const whorls = lod === 0 ? 9 : 4;
+  for (let w = 0; w < whorls; w++) {
+    const h = w / (whorls - 1);
+    const y = 0.42 + h * 1.62;
+    const dead = h < 0.12;
+    const count = dead ? 3 : 4 + (rng() > 0.5 ? 1 : 0);
+    const phase = w * 2.4 + rng();
+    const len = dead
+      ? 0.1 + rng() * 0.05
+      : (0.66 * Math.pow(1 - h, 1.05) + 0.1) * (0.88 + rng() * 0.24);
+    for (let k = 0; k < count; k++) {
+      const az = phase + (k / count) * Math.PI * 2 + (rng() - 0.5) * 0.5;
+      const dir: V3t = vnorm([Math.cos(az), 0.18 + h * 0.5 + (rng() - 0.5) * 0.12, Math.sin(az)]);
+      const tr = limbAt(trunk, (y + 0.1) / (H + 0.1));
+      const r0 = Math.max(0.008, tr.r * (dead ? 0.22 : 0.42));
+      const limb = growLimb(
+        rng,
+        tr.p,
+        dir,
+        len,
+        r0,
+        r0 * 0.25,
+        dead ? 2 : lod === 0 ? 4 : 2,
+        [0, dead ? -1 : 1, 0],
+        dead ? 0.3 : 0.35,
+        0.12,
+        1,
+      );
+      if (lod === 0) {
+        barkTube(
+          opaque,
+          limb.pts,
+          limb.radii,
+          lod === 0 ? 5 : 3,
+          (t) =>
+            barkShade(greyBark, dead ? greyBark : orangeBark, t * 0.6 + h * 0.4, 0.55 + t * 0.4),
+          {
+            uvPerTile: 3,
+          },
+        );
+      }
+      if (dead) continue;
+      // Laterals in the branch plane, needle tufts on every twig end
+      const laterals = lod === 0 ? 2 : 1;
+      const tips: Array<{ p: V3t; d: V3t }> = [{ p: limb.pts[limb.pts.length - 1]!, d: dir }];
+      for (let j = 0; j < laterals; j++) {
+        const at = limbAt(limb, 0.35 + (j / Math.max(1, laterals)) * 0.5);
+        const ld = branchDir(
+          at.d,
+          0.75 + rng() * 0.3,
+          (j % 2 === 0 ? 1 : -1) * Math.PI * 0.5 + (rng() - 0.5) * 0.6,
+        );
+        const lat = growLimb(
+          rng,
+          at.p,
+          vnorm([ld[0], ld[1] * 0.4 + 0.12, ld[2]]),
+          len * (0.32 + rng() * 0.15),
+          at.r * 0.55,
+          at.r * 0.2,
+          2,
+          [0, 1, 0],
+          0.3,
+          0.1,
+          2,
+        );
+        if (lod === 0)
+          barkTube(
+            opaque,
+            lat.pts,
+            lat.radii,
+            4,
+            () => barkShade(orangeBark, orangeBark, 0.5, 0.7),
+            { capEnd: true, uvPerTile: 3 },
+          );
+        tips.push({ p: lat.pts[lat.pts.length - 1]!, d: ld });
+      }
+      if (lod === 0 && h < 0.6) {
+        const mid1 = limbAt(limb, 0.62);
+        tips.push({ p: mid1.p, d: dir });
+      }
+      for (const tp of tips) {
+        leafCluster(
+          leaves,
+          rng,
+          tp.p,
+          tp.d,
+          lod === 0 ? 3 : 2,
+          (0.22 + (1 - h) * 0.12) * (lod === 0 ? 1 : 1.35),
+          FoliageCardKind.Pine,
+          crownCenter,
+          0.9,
+          deep,
+          mid,
+          sun,
+          lod,
+          0.55,
+        );
+      }
+    }
+  }
+  // Leader tuft
+  leafCluster(
+    leaves,
+    rng,
+    [trunk.pts[trunk.pts.length - 1]![0], H - 0.05, trunk.pts[trunk.pts.length - 1]![2]],
+    [0, 1, 0],
+    lod === 0 ? 4 : 2,
+    0.28,
+    FoliageCardKind.Pine,
+    crownCenter,
+    1.0,
+    mid,
+    sun,
+    [0.46, 0.66, 0.26],
+    lod,
+    0,
+  );
+  return { opaque: opaque.finish(), leaves: leaves.finish() };
+}
+
+interface DeciduousSpec {
+  seed: number;
+  kind: FoliageCardKind;
+  boleH: number;
+  boleR: number;
+  scaffolds: number;
+  /** Scaffold angle from vertical (radians). */
+  spread: number;
+  limbLen: number;
+  crownCenterY: number;
+  crownR: number;
+  barkLow: Rgb3;
+  barkHigh: Rgb3;
+  deep: Rgb3;
+  mid: Rgb3;
+  sun: Rgb3;
+  /** Dark horizontal lenticel bands (birch). */
+  bands?: boolean;
+  /** Leaf card size and cards per cluster. */
+  leafSize: number;
+  leafCount: number;
+}
+
+function buildDeciduousTree(
+  spec: DeciduousSpec,
+  lod: 0 | 1,
+): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
+  const rng = makeRng(spec.seed + lod * 17);
+  const opaque = new IndexedBuilder();
+  const leaves = new IndexedBuilder();
+  const crownCenter: V3t = [0, spec.crownCenterY, 0];
+  const segsFor = (depth: number) =>
+    lod === 0 ? ([14, 9, 6, 4][depth] ?? 4) : ([8, 5, 4, 3][depth] ?? 3);
+  const colFor = (depth: number) => (t: number, a: number) => {
+    let c = barkShade(
+      spec.barkLow,
+      spec.barkHigh,
+      Math.min(1, depth * 0.3 + t * 0.3),
+      0.6 + depth * 0.12 + 0.12 * Math.sin(a * 2 + t * 7),
+    );
+    if (spec.bands && depth <= 1) {
+      const band = Math.sin(t * 60 + a * 0.5) > 0.86 ? 0.45 : 1;
+      c = [c[0] * band, c[1] * band, c[2] * band];
+    }
+    return c;
+  };
+
+  const bole = growLimb(
+    rng,
+    [0, -0.1, 0],
+    [0.03, 1, -0.02],
+    spec.boleH + 0.1,
+    spec.boleR,
+    spec.boleR * 0.72,
+    lod === 0 ? 6 : 3,
+    [0, 1, 0],
+    0.1,
+    0.05,
+    0,
+  );
+  barkTube(
+    opaque,
+    bole.pts,
+    bole.radii.map((r, i) => (i === 0 ? r * 1.3 : r)),
+    segsFor(0),
+    colFor(0),
+    {
+      flute: (a, t) =>
+        1 + (t < 0.3 ? 0.16 * Math.pow(Math.max(0, Math.cos(a * 5 + 0.7)), 2) * (1 - t / 0.3) : 0),
+      capEnd: false,
+      uvPerTile: 2.4,
+    },
+  );
+  const top = bole.pts[bole.pts.length - 1]!;
+  const tips: Array<{ p: V3t; d: V3t }> = [];
+  const skeleton: Array<{ p: V3t; r: number }> = [];
+  const grow = (start: V3t, dir: V3t, len: number, r0: number, depth: number) => {
+    const limb = growLimb(
+      rng,
+      start,
+      dir,
+      len,
+      r0,
+      r0 * (depth >= 2 ? 0.35 : 0.62),
+      lod === 0 ? 4 : 2,
+      [0, 1, 0],
+      depth === 1 ? 0.25 : 0.12,
+      0.22,
+      depth,
+    );
+    if (lod === 0 || depth <= 1) {
+      barkTube(opaque, limb.pts, limb.radii, segsFor(depth), colFor(depth), { uvPerTile: 3 });
+    }
+    limb.pts.forEach((p, i) => skeleton.push({ p, r: limb.radii[i]! }));
+    const end = limb.pts[limb.pts.length - 1]!;
+    const maxDepth = lod === 0 ? 3 : 2;
+    if (depth >= maxDepth) {
+      tips.push({ p: end, d: dir });
+      return;
+    }
+    // Fork: two (sometimes three) children at the end, one lateral partway along
+    const kids = rng() > 0.7 ? 3 : 2;
+    const rChild = (limb.radii[limb.radii.length - 1]! / Math.sqrt(kids)) * 1.05;
+    const enddir = limbAt(limb, 0.99).d;
+    for (let k = 0; k < kids; k++) {
+      const d = branchDir(enddir, 0.38 + rng() * 0.3, (k / kids) * Math.PI * 2 + rng() * 1.2);
+      grow(end, vnorm([d[0], d[1] + 0.12, d[2]]), len * (0.62 + rng() * 0.12), rChild, depth + 1);
+    }
+    if (depth <= 1) {
+      const at = limbAt(limb, 0.45 + rng() * 0.2);
+      const d = branchDir(at.d, 0.7 + rng() * 0.3, rng() * Math.PI * 2);
+      grow(at.p, d, len * 0.5, at.r * 0.5, depth + 2);
+    }
+  };
+  for (let k = 0; k < spec.scaffolds; k++) {
+    const az = k * 2.39996 + rng() * 0.4;
+    const d = vnorm([
+      Math.sin(spec.spread) * Math.cos(az),
+      Math.cos(spec.spread),
+      Math.sin(spec.spread) * Math.sin(az),
+    ]);
+    const at = limbAt(bole, 0.72 + rng() * 0.26);
+    grow(
+      at.p,
+      d,
+      spec.limbLen * (0.85 + rng() * 0.3),
+      ((spec.boleR * 0.72) / Math.sqrt(spec.scaffolds)) * 1.25,
+      1,
+    );
+  }
+  // Central leader continuing the bole
+  grow(top, [0.05, 1, 0.02], spec.limbLen * 0.8, spec.boleR * 0.42, 1);
+
+  // Crown shell: wherever the grown skeleton leaves a gap in the crown's silhouette, a twig
+  // grows from the nearest branch out to the shell so the outline stays full and rounded
+  const shellPts = lod === 0 ? 30 : 6;
+  for (let k = 0; k < shellPts; k++) {
+    const t = (k + 0.5) / shellPts;
+    const phi = Math.acos(1 - 1.7 * t);
+    const th = k * 2.39996;
+    const sp: V3t = [
+      Math.sin(phi) * Math.cos(th) * spec.crownR * 0.92,
+      spec.crownCenterY + Math.cos(phi) * spec.crownR * 0.72,
+      Math.sin(phi) * Math.sin(th) * spec.crownR * 0.92,
+    ];
+    let nearTip = Infinity;
+    for (const tp of tips) {
+      nearTip = Math.min(nearTip, Math.hypot(tp.p[0] - sp[0], tp.p[1] - sp[1], tp.p[2] - sp[2]));
+    }
+    if (nearTip < spec.crownR * 0.3) continue;
+    let best = skeleton[0]!;
+    let bd = Infinity;
+    for (const n of skeleton) {
+      if (n.r > spec.boleR * 0.5) continue;
+      const d = Math.hypot(n.p[0] - sp[0], n.p[1] - sp[1], n.p[2] - sp[2]);
+      if (d < bd) {
+        bd = d;
+        best = n;
+      }
+    }
+    const dir = vnorm([sp[0] - best.p[0], sp[1] - best.p[1], sp[2] - best.p[2]]);
+    const twig = growLimb(
+      rng,
+      best.p,
+      dir,
+      bd,
+      Math.min(best.r * 0.7, 0.014),
+      0.004,
+      2,
+      [0, 1, 0],
+      0.1,
+      0.15,
+      3,
+    );
+    if (lod === 0) barkTube(opaque, twig.pts, twig.radii, 4, colFor(3), { uvPerTile: 3 });
+    tips.push({ p: twig.pts[twig.pts.length - 1]!, d: dir });
+  }
+
+  // Layered leaf clusters: every tip plus a fill layer pulled toward the crown shell
+  for (const tp of tips) {
+    leafCluster(
+      leaves,
+      rng,
+      tp.p,
+      tp.d,
+      lod === 0 ? spec.leafCount : Math.ceil(spec.leafCount * 0.4),
+      spec.leafSize * (lod === 0 ? 1 : 1.45),
+      spec.kind,
+      crownCenter,
+      spec.crownR,
+      spec.deep,
+      spec.mid,
+      spec.sun,
+      lod,
+    );
+  }
+  if (lod === 0) {
+    for (const tp of tips) {
+      if (rng() > 0.85) continue;
+      const toC = vnorm([
+        crownCenter[0] - tp.p[0],
+        crownCenter[1] - tp.p[1],
+        crownCenter[2] - tp.p[2],
+      ]);
+      const inner = vadd(tp.p, toC, spec.crownR * 0.28);
+      leafCluster(
+        leaves,
+        rng,
+        inner,
+        tp.d,
+        4,
+        spec.leafSize * 0.95,
+        spec.kind,
+        crownCenter,
+        spec.crownR,
+        spec.deep,
+        spec.mid,
+        spec.sun,
+        lod,
+      );
+    }
+  }
+  return { opaque: opaque.finish(), leaves: leaves.finish() };
+}
+
+function buildGiantRedwood(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
+  const rng = makeRng(0x5e9a01d + lod * 61);
+  const opaque = new IndexedBuilder();
+  const leaves = new IndexedBuilder();
+  const H = 4.25;
+  const barkLow: Rgb3 = [0.4, 0.17, 0.09];
+  const barkHigh: Rgb3 = [0.62, 0.29, 0.16];
+  const deep: Rgb3 = [0.07, 0.2, 0.1];
+  const mid: Rgb3 = [0.16, 0.38, 0.17];
+  const sun: Rgb3 = [0.33, 0.56, 0.22];
+  const crownCenter: V3t = [0, 3.0, 0];
+
+  const trunk = growLimb(
+    rng,
+    [0, -0.16, 0],
+    [0.01, 1, 0.0],
+    H + 0.16,
+    0.36,
+    0.02,
+    lod === 0 ? 22 : 10,
+    [0, 1, 0],
+    0.05,
+    0.012,
+    0,
+  );
+  // Pipe-like taper: stays thick, narrows in the crown; buttresses and deep fluting low down
+  const radii = trunk.radii.map((_, i) => {
+    const t = i / (trunk.radii.length - 1);
+    return 0.36 * Math.pow(1 - t, 0.75) + 0.02 + (t < 0.06 ? 0.14 * (1 - t / 0.06) : 0);
+  });
+  const ridges = 13;
+  barkTube(
+    opaque,
+    trunk.pts,
+    radii,
+    lod === 0 ? 40 : 10,
+    (t, a) =>
+      barkShade(
+        barkLow,
+        barkHigh,
+        Math.pow(t, 0.6),
+        0.75 + 0.25 * Math.cos(a * ridges + Math.sin(t * 20) * 0.8),
+      ),
+    {
+      flute: (a, t) => {
+        const fl =
+          lod === 0
+            ? 0.075 * (1 - t * 0.6) * Math.cos(a * ridges + Math.sin(t * 20 + a * 3) * 0.8)
+            : 0;
+        const buttress =
+          t < 0.1
+            ? 0.32 * Math.pow(Math.max(0, Math.cos(a * 4 + 0.4)), 3) * Math.pow(1 - t / 0.1, 1.5)
+            : 0;
+        return 1 + fl + buttress;
+      },
+      uvPerTile: 1.5,
+    },
+  );
+
+  // Short drooping limbs with upturned ends from ~35% height; flat needle sprays along them
+  const limbs = lod === 0 ? 48 : 16;
+  for (let k = 0; k < limbs; k++) {
+    const h = k / (limbs - 1);
+    const y = 1.45 + h * (H - 1.7);
+    const t = (y + 0.16) / (H + 0.16);
+    const at = limbAt(trunk, t);
+    const trunkR = 0.36 * Math.pow(1 - t, 0.75) + 0.02;
+    const az = k * 2.39996 + rng() * 0.5;
+    const len =
+      (0.62 * Math.sin(Math.pow(1 - h, 0.7) * Math.PI * 0.62 + 0.25) + 0.08) * (0.85 + rng() * 0.3);
+    const dir: V3t = vnorm([Math.cos(az), -0.2 + h * 0.35, Math.sin(az)]);
+    const limb = growLimb(
+      rng,
+      vadd(at.p, dir, trunkR * 0.7),
+      dir,
+      len,
+      0.03 * (1 - h * 0.6) + 0.008,
+      0.006,
+      lod === 0 ? 4 : 2,
+      [0, 1, 0],
+      0.5,
+      0.1,
+      1,
+    );
+    if (lod === 0) {
+      barkTube(
+        opaque,
+        limb.pts,
+        limb.radii,
+        6,
+        (tt) => barkShade(barkLow, barkHigh, 0.5 + tt * 0.3, 0.5 + tt * 0.3),
+        { uvPerTile: 3 },
+      );
+    }
+    // Sprays: layered flat pads along the outer two thirds
+    const pads = lod === 0 ? 4 : 2;
+    for (let p = 0; p < pads; p++) {
+      const pt = limbAt(limb, Math.min(1, 0.3 + (p / Math.max(1, pads)) * 0.75));
+      leafCluster(
+        leaves,
+        rng,
+        pt.p,
+        pt.d,
+        lod === 0 ? 3 : 2,
+        (0.36 + (1 - h) * 0.14) * (lod === 0 ? 1 : 1.4),
+        FoliageCardKind.Pine,
+        crownCenter,
+        1.3,
+        deep,
+        mid,
+        sun,
+        lod,
+        0.65,
+      );
+    }
+  }
+  // Rounded crown top
+  leafCluster(
+    leaves,
+    rng,
+    [0, H - 0.1, 0],
+    [0, 1, 0],
+    lod === 0 ? 7 : 3,
+    0.34,
+    FoliageCardKind.Pine,
+    crownCenter,
+    1.3,
+    mid,
+    sun,
+    [0.42, 0.62, 0.26],
+    lod,
+    0.2,
+  );
+  return { opaque: opaque.finish(), leaves: leaves.finish() };
+}
+
+function buildCoconutPalm(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: IndexedInstMesh } {
+  const rng = makeRng(0xc0c0a1 + lod * 53);
+  const opaque = new IndexedBuilder();
+  const leaves = new IndexedBuilder();
+  const trunkGrey: Rgb3 = [0.62, 0.57, 0.49];
+  const trunkTop: Rgb3 = [0.68, 0.62, 0.5];
+  const scar: Rgb3 = [0.33, 0.29, 0.24];
+
+  // Leaning, gently S-curved trunk, swollen bole at the base
+  const steps = lod === 0 ? 26 : 10;
+  const pts: V3t[] = [];
+  const radii: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    pts.push([
+      Math.sin(t * Math.PI * 0.85) * 0.26 + t * 0.06,
+      -0.1 + t * 2.1,
+      (1 - Math.cos(t * Math.PI * 0.6)) * 0.09,
+    ]);
+    radii.push(0.072 - t * 0.022 + (t < 0.08 ? 0.05 * (1 - t / 0.08) : 0));
+  }
+  const rings = 34;
+  barkTube(
+    opaque,
+    pts,
+    radii,
+    lod === 0 ? 16 : 8,
+    (t, a) => {
+      const ring = lod === 0 ? Math.pow(Math.abs(Math.sin(t * rings * Math.PI)), 6) : 0;
+      const c = mixRgb(mixRgb(trunkGrey, trunkTop, t), scar, (1 - ring) * 0.55);
+      const k = 0.8 + 0.2 * Math.cos(a + 0.6);
+      return [c[0] * k, c[1] * k, c[2] * k];
+    },
+    {
+      flute: (_a, t) =>
+        lod === 0 ? 1 + 0.06 * Math.pow(Math.abs(Math.sin(t * rings * Math.PI)), 6) : 1,
+      uvPerTile: 2.2,
+      capEnd: false,
+    },
+  );
+  const top = pts[steps]!;
+
+  // Frond boots (old leaf bases) and coconuts under the crown
+  const bootCount = lod === 0 ? 10 : 5;
+  for (let k = 0; k < bootCount; k++) {
+    const az = (k / bootCount) * Math.PI * 2 + rng() * 0.3;
+    const d: V3t = vnorm([Math.cos(az), 0.9, Math.sin(az)]);
+    const b = growLimb(
+      rng,
+      vadd(top, [0, -0.06, 0]),
+      d,
+      0.12,
+      0.028,
+      0.012,
+      2,
+      [0, -1, 0],
+      0.2,
+      0.05,
+      1,
+    );
+    barkTube(opaque, b.pts, b.radii, lod === 0 ? 6 : 4, () => [0.46, 0.36, 0.22], { uvPerTile: 3 });
+  }
+  if (lod === 0) {
+    for (let k = 0; k < 5; k++) {
+      const az = (k / 5) * Math.PI * 2 + 0.4;
+      const c: V3t = [
+        top[0] + Math.cos(az) * 0.055,
+        top[1] - 0.05 - (k % 2) * 0.03,
+        top[2] + Math.sin(az) * 0.055,
+      ];
+      opaque.addLathe(
+        [
+          { y: -0.04, r: 0.0001, col: [0.36, 0.42, 0.14] },
+          { y: -0.032, r: 0.024, col: [0.4, 0.46, 0.16] },
+          { y: 0, r: 0.04, col: [0.46, 0.5, 0.18] },
+          { y: 0.032, r: 0.024, col: [0.4, 0.44, 0.16] },
+          { y: 0.04, r: 0.0001, col: [0.32, 0.36, 0.12] },
+        ] as Array<{ y: number; r: number; col: Rgb3 }>,
+        10,
+        PovMaterial.Paint,
+      );
+      // addLathe builds at the origin: shift the just-built vertices to the cluster point
+      opaque.translateLastVerts(5 * 11, c[0], c[1], c[2]);
+    }
+  }
+
+  // Pinnate fronds: arched rachis with two rows of drooping leaflets
+  const fronds = lod === 0 ? 16 : 9;
+  for (let f = 0; f < fronds; f++) {
+    const upper = f % 2 === 1;
+    const az = (f / fronds) * Math.PI * 2 + (upper ? 0.2 : 0) + (rng() - 0.5) * 0.2;
+    const len = (upper ? 1.0 : 1.2) + rng() * 0.2;
+    const lift = upper ? 0.55 : 0.3;
+    const droop = upper ? 0.5 : 0.85;
+    const out: V3t = [Math.cos(az), 0, Math.sin(az)];
+    const side: V3t = [-Math.sin(az), 0, Math.cos(az)];
+    const rs = lod === 0 ? 12 : 6;
+    const rachis: V3t[] = [];
+    const rr: number[] = [];
+    for (let i = 0; i <= rs; i++) {
+      const t = i / rs;
+      rachis.push([
+        top[0] + out[0] * t * len,
+        top[1] + Math.sin(t * Math.PI * 0.7) * lift - t * t * droop,
+        top[2] + out[2] * t * len,
+      ]);
+      rr.push(0.013 * (1 - t) + 0.002);
+    }
+    if (lod === 0) {
+      barkTube(opaque, rachis, rr, 5, (t) => mixRgb([0.5, 0.52, 0.22], [0.42, 0.5, 0.2], t), {
+        uvPerTile: 3,
+      });
+    }
+    const pairs = lod === 0 ? 26 : 0;
+    const green: Rgb3 = [0.26, 0.46, 0.13];
+    const greenSun: Rgb3 = [0.48, 0.66, 0.2];
+    const greenDeep: Rgb3 = [0.14, 0.3, 0.09];
+    for (let i = 0; i < pairs; i++) {
+      const t = 0.12 + (i / pairs) * 0.86;
+      const fi = Math.min(rs - 1, Math.floor(t * rs));
+      const u = t * rs - fi;
+      const a = rachis[fi]!;
+      const c = rachis[fi + 1]!;
+      const base: V3t = [
+        a[0] + (c[0] - a[0]) * u,
+        a[1] + (c[1] - a[1]) * u,
+        a[2] + (c[2] - a[2]) * u,
+      ];
+      const along = vnorm([c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+      const lLen = 0.36 * Math.sin(Math.pow(t, 0.7) * Math.PI * 0.95 + 0.08) + 0.05;
+      for (const s of [-1, 1] as const) {
+        // Leaflet ribbon: leaves the rachis forward and sideways, droops under its weight
+        const dir = vnorm([
+          side[0] * s * 0.86 + along[0] * 0.5,
+          -0.18 - t * 0.2,
+          side[2] * s * 0.86 + along[2] * 0.5,
+        ]);
+        const w = 0.022 * (1 - t * 0.4);
+        const segsL = 3;
+        let prevL = -1;
+        let prevR = -1;
+        for (let k = 0; k <= segsL; k++) {
+          const tt = k / segsL;
+          const p: V3t = [
+            base[0] + dir[0] * lLen * tt,
+            base[1] + dir[1] * lLen * tt - tt * tt * lLen * 0.35,
+            base[2] + dir[2] * lLen * tt,
+          ];
+          const ww = w * Math.sin(Math.min(1, tt * 1.6 + 0.15) * Math.PI * 0.9);
+          const perp = vnorm(vcross(dir, [0, 1, 0]));
+          const n = vnorm(vcross(perp, dir));
+          const col = mixRgb(greenDeep, mixRgb(green, greenSun, t), 0.45 + tt * 0.55);
+          const l = opaque.addVert(
+            p[0] - perp[0] * ww,
+            p[1] - perp[1] * ww + ww * 0.25,
+            p[2] - perp[2] * ww,
+            n[0],
+            n[1],
+            n[2],
+            0,
+            tt,
+            col,
+            PovMaterial.Foliage,
+          );
+          const r = opaque.addVert(
+            p[0] + perp[0] * ww,
+            p[1] + perp[1] * ww + ww * 0.25,
+            p[2] + perp[2] * ww,
+            n[0],
+            n[1],
+            n[2],
+            1,
+            tt,
+            col,
+            PovMaterial.Foliage,
+          );
+          if (k > 0) opaque.addQuad(prevL, prevR, r, l);
+          prevL = l;
+          prevR = r;
+        }
+      }
+    }
+    if (lod === 1) {
+      // Far LOD: the old card frond along the rachis
+      const [u0, v0, u1, v1] = foliageCardUvRect(FoliageCardKind.Palm);
+      let pl = -1;
+      let pm = -1;
+      let pr = -1;
+      for (let i = 0; i <= rs; i++) {
+        const t = i / rs;
+        const p = rachis[i]!;
+        const hw = 0.28 * Math.sin(Math.pow(t, 0.65) * Math.PI * 0.94 + 0.1) + 0.04;
+        const col = mixRgb(greenDeep, greenSun, t);
+        const vv = v1 + (v0 - v1) * t;
+        const l = leaves.addVert(
+          p[0] - side[0] * hw,
+          p[1] - hw * 0.3,
+          p[2] - side[2] * hw,
+          0,
+          1,
+          0,
+          u0,
+          vv,
+          col,
+          PovMaterial.Foliage,
+        );
+        const m = leaves.addVert(
+          p[0],
+          p[1] + 0.01,
+          p[2],
+          0,
+          1,
+          0,
+          (u0 + u1) * 0.5,
+          vv,
+          col,
+          PovMaterial.Foliage,
+        );
+        const r = leaves.addVert(
+          p[0] + side[0] * hw,
+          p[1] - hw * 0.3,
+          p[2] + side[2] * hw,
+          0,
+          1,
+          0,
+          u1,
+          vv,
+          col,
+          PovMaterial.Foliage,
+        );
+        if (i > 0) {
+          leaves.addQuad(pl, pm, m, l);
+          leaves.addQuad(pm, pr, r, m);
+        }
+        pl = l;
+        pm = m;
+        pr = r;
+      }
+    }
+  }
+  return { opaque: opaque.finish(), leaves: leaves.finish() };
 }
