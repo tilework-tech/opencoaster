@@ -1015,10 +1015,11 @@ void main() {
   vec3 Ncoat = N;
   float nearFade = 1.0 - smoothstep(2.5, 9.0, dist);
   if (isGloss && uObjSpace > 0.5) {
-    // Gel-coat orange peel under a smooth clear coat
-    float peel = noise3(vTexPos * 140.0) + 0.5 * noise3(vTexPos * 310.0);
-    N = bumpFromHeight(N, vWorldPos, peel * 0.00003 * nearFade);
-    albedo *= 0.985 + 0.03 * noise3(vTexPos * 9.0);
+    // Gel-coat orange peel under a smooth clear coat (only where it can be resolved)
+    if (nearFade > 0.0) {
+      float peel = noise3(vTexPos * 140.0) + 0.5 * noise3(vTexPos * 310.0);
+      N = bumpFromHeight(N, vWorldPos, peel * 0.00003 * nearFade);
+    }
   } else if (isSteel) {
     // Painted structural steel: mottled film build; up close, fine specks of wear and grime
     float mott = noise3(vTexPos * 3.1);
@@ -3132,7 +3133,14 @@ export class CoasterPovWebGL2Renderer {
     if (this.hifiCars.length > 0) {
       gl.uniform1f(this.litLoc.uObjSpace!, 1);
       const m = this.modelMat;
+      const cf = frame.camForward;
       for (const car of this.hifiCars) {
+        // Skip cars wholly behind the camera (bounding radius ~0.4 tiles incl. the nose)
+        const behind =
+          (car.pos.x - frame.eye.x) * cf.x +
+          (car.pos.y - frame.eye.y) * cf.y +
+          (car.pos.z - frame.eye.z) * cf.z;
+        if (behind < -0.45) continue;
         const gpu = this.hifiCarGpu(car);
         m[0] = car.right.x;
         m[1] = car.right.y;

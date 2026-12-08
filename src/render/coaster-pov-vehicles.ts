@@ -86,7 +86,8 @@ const COAMING: Surface = { col: [0.15, 0.15, 0.17], mat: MAT_UPHOLSTERY };
 const SEAT_SHELL: Surface = { col: [0.13, 0.135, 0.15], mat: MAT_GLOSS, wear: 0.35 };
 const VINYL_BLACK: Surface = { col: [0.105, 0.11, 0.125], mat: MAT_UPHOLSTERY };
 const VINYL_PIPING: Surface = { col: [0.07, 0.072, 0.08], mat: MAT_UPHOLSTERY };
-const FOAM: Surface = { col: [0.085, 0.09, 0.1], mat: MAT_UPHOLSTERY };
+/** Restraint padding: vinyl dyed to the train's livery (dark shade of the paint colour). */
+const FOAM: Surface = { col: [0.82, 0.82, 0.82], mat: MAT_UPHOLSTERY, slot: PaintSlot.PrimaryDark };
 const VINYL_RED: Surface = { col: [0.56, 0.08, 0.07], mat: MAT_UPHOLSTERY };
 const VINYL_RED_DEEP: Surface = { col: [0.4, 0.05, 0.05], mat: MAT_UPHOLSTERY };
 const BELT: Surface = { col: [0.08, 0.08, 0.09], mat: MAT_UPHOLSTERY };
@@ -949,7 +950,7 @@ function buildSteelCar(
       grabHandle: true,
       channels: 3,
     });
-    if (arch === 'steel-otsr') otsrHarness(b, q, 0, seatZ, STEEL_CUSHION_U, 2.75, 0.178);
+    if (arch === 'steel-otsr') otsrHarness(b, q, 0, seatZ, STEEL_CUSHION_U, 2.85, 0.172);
     else lapBar(b, q, 0, seatZ, STEEL_CUSHION_U, 0.07, STEEL_FLOOR_U);
   } else {
     for (const x of [-0.074, 0.074]) {
