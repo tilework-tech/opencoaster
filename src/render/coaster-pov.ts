@@ -822,23 +822,6 @@ float noise2(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// 3D value noise for object-space procedural materials (vTexPos is in metres)
-float hash31(vec3 p) {
-  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-
-float noise3(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(hash31(i), hash31(i + vec3(1, 0, 0)), f.x), mix(hash31(i + vec3(0, 1, 0)), hash31(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(hash31(i + vec3(0, 0, 1)), hash31(i + vec3(1, 0, 1)), f.x), mix(hash31(i + vec3(0, 1, 1)), hash31(i + vec3(1, 1, 1)), f.x), f.y),
-    f.z);
-}
-
 // Perturbs N by the screen-space gradient of a scalar height field (no tangents needed)
 vec3 bumpFromHeight(vec3 N, vec3 pos, float h) {
   vec3 dpdx = dFdx(pos);
@@ -1006,7 +989,8 @@ void main() {
     N = normalize(vec3(r1 * 0.07 * rippleFade, 1.0, r2 * 0.07 * rippleFade));
   }
 
-  // Hand-built vehicle and track materials (object-space on GPU car models, world-space otherwise)
+  // Hand-built vehicle and track materials (object-space on GPU car models, world-space otherwise).
+  // 2D value noise on a skewed projection of vTexPos (metres) keeps the per-pixel cost low.
   bool isGloss = (vMat > 3.5 && vMat < 4.5);
   bool isSteel = (vMat > 2.5 && vMat < 3.5);
   bool isRubber = (vMat > 13.5 && vMat < 14.5);
@@ -1014,36 +998,31 @@ void main() {
   bool isMetal = (vMat > 15.5 && vMat < 16.5);
   vec3 Ncoat = N;
   float nearFade = 1.0 - smoothstep(2.5, 9.0, dist);
+  vec2 tp = vec2(vTexPos.x + vTexPos.y * 0.61, vTexPos.z - vTexPos.y * 0.47);
   if (isGloss && uObjSpace > 0.5) {
     // Gel-coat orange peel under a smooth clear coat (only where it can be resolved)
-    if (nearFade > 0.0) {
-      float peel = noise3(vTexPos * 140.0) + 0.5 * noise3(vTexPos * 310.0);
-      N = bumpFromHeight(N, vWorldPos, peel * 0.00003 * nearFade);
-    }
+    if (nearFade > 0.0) N = bumpFromHeight(N, vWorldPos, noise2(tp * 160.0) * 0.00003 * nearFade);
   } else if (isSteel) {
     // Painted structural steel: mottled film build; up close, fine specks of wear and grime
-    float mott = noise3(vTexPos * 3.1);
+    float mott = noise2(tp * 3.1);
     if (dist < 14.0) {
-      mott = mott * 0.6 + noise3(vTexPos * 23.0) * 0.4;
-      float speck = smoothstep(0.83, 0.93, noise3(vTexPos * 95.0)) * nearFade;
+      mott = mott * 0.6 + noise2(tp * 23.0) * 0.4;
+      float speck = step(0.93, hash21(floor(tp * 95.0))) * nearFade;
       albedo = mix(albedo, albedo * 0.55 + vec3(0.10, 0.09, 0.08), speck * 0.5);
-      if (nearFade > 0.0) N = bumpFromHeight(N, vWorldPos, noise3(vTexPos * 120.0) * 0.00003 * nearFade);
     }
     albedo *= 0.9 + 0.18 * mott;
   } else if (isRubber) {
-    float grit = noise3(vTexPos * 260.0);
+    float grit = noise2(tp * 260.0);
     albedo *= 0.86 + 0.26 * grit;
-    N = bumpFromHeight(N, vWorldPos, grit * 0.00004 * nearFade);
   } else if (isUphol) {
     // Pebble-grain vinyl
-    float grain = noise3(vTexPos * 420.0) * 0.7 + noise3(vTexPos * 95.0) * 0.3;
+    float grain = noise2(tp * 420.0);
     albedo *= 0.9 + 0.2 * grain;
-    N = bumpFromHeight(N, vWorldPos, grain * 0.000045 * nearFade);
+    if (nearFade > 0.0) N = bumpFromHeight(N, vWorldPos, grain * 0.000045 * nearFade);
   } else if (isMetal) {
     // Brushed / polished metal: fine directional streaks along the part
-    float brush = noise3(vTexPos * vec3(900.0, 18.0, 18.0)) * 0.6 + noise3(vTexPos * vec3(18.0, 900.0, 18.0)) * 0.4;
+    float brush = noise2(vec2(tp.x * 900.0, tp.y * 18.0));
     albedo *= 0.9 + 0.16 * brush;
-    N = bumpFromHeight(N, vWorldPos, brush * 0.00002 * nearFade);
   }
 
   vec3 viewDir = normalize(vWorldPos - uCamEye);
