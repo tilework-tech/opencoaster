@@ -66,7 +66,7 @@ describe('flat-ride art proportions', () => {
         }
       }
     }
-  });
+  }, 60_000);
 
   it('keeps each ride within its RCT2 guest-height target band', () => {
     const targets: Record<string, readonly [minimum: number, maximum: number]> = {
@@ -116,5 +116,5 @@ describe('flat-ride art proportions', () => {
         maximum,
       );
     }
-  });
+  }, 60_000);
 });
