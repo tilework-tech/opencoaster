@@ -11,3 +11,6 @@ the seated rider's eye (`*-eye-*`). The train is parked at 14% of the circuit fo
 
 - `pairs/` — labelled side-by-side BEFORE | AFTER
 - `before/`, `after/` — full-resolution originals
+- `before-timing.json`, `after-timing.json` — rider-view frame costs (`cpuMsPerFrame` = JS build + submit per frame; `fullFrameMs` = frame forced to completion, i.e. SwiftShader software rasterisation) and renderer stats (triangles, draw calls)
+
+Final AFTER set captured from feat/hifi-pov-models @ the commit named in the PR.

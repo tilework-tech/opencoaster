@@ -1,0 +1,182 @@
+{
+  "steel-lead-34": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-lead-side": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-car1-rear34": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-car1-top": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-wheels": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-eye-ahead": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 6.973249999992549,
+    "fullFrameMs": 825.953749999986
+  },
+  "steel-eye-down": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-eye-back": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-track": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-column-base": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-column-full": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-pine": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-oak": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-redwood": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-palm": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-pine-close": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-oak-close": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-redwood-base": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "tree-palm-crown": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-canvas2d-lead-34": {
+    "backend": "canvas2d",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "steel-canvas2d-eye-ahead": {
+    "backend": "canvas2d",
+    "cpuMsPerFrame": 23.771500000031665,
+    "fullFrameMs": 35.68125000002328
+  },
+  "steel-canvas2d-eye-back": {
+    "backend": "canvas2d",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-lead-34": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-lead-side": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-car1-rear34": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-car1-top": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-wheels": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-eye-ahead": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 9.330499999970197,
+    "fullFrameMs": 945.9256250000326
+  },
+  "wood-eye-down": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-eye-back": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-track": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-column-base": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-column-full": {
+    "backend": "webgl2",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-canvas2d-lead-34": {
+    "backend": "canvas2d",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  },
+  "wood-canvas2d-eye-ahead": {
+    "backend": "canvas2d",
+    "cpuMsPerFrame": 27.48000000002794,
+    "fullFrameMs": 30.540625000023283
+  },
+  "wood-canvas2d-eye-back": {
+    "backend": "canvas2d",
+    "cpuMsPerFrame": 0,
+    "fullFrameMs": 0
+  }
+}
