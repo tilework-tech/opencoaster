@@ -998,18 +998,15 @@ void main() {
   bool isMetal = (vMat > 15.5 && vMat < 16.5);
   vec3 Ncoat = N;
   float nearFade = 1.0 - smoothstep(2.5, 9.0, dist);
-  vec2 tp = vec2(vTexPos.x + vTexPos.y * 0.61, vTexPos.z - vTexPos.y * 0.47);
+  // Wrapped so the hash keeps full float precision far from the world origin
+  vec2 tp = mod(vec2(vTexPos.x + vTexPos.y * 0.61, vTexPos.z - vTexPos.y * 0.47), 97.0);
   if (isGloss && uObjSpace > 0.5) {
     // Gel-coat orange peel under a smooth clear coat (only where it can be resolved)
     if (nearFade > 0.0) N = bumpFromHeight(N, vWorldPos, noise2(tp * 160.0) * 0.00003 * nearFade);
   } else if (isSteel) {
-    // Painted structural steel: mottled film build; up close, fine specks of wear and grime
+    // Painted structural steel: mottled film build, finer variation up close
     float mott = noise2(tp * 3.1);
-    if (dist < 14.0) {
-      mott = mott * 0.6 + noise2(tp * 23.0) * 0.4;
-      float speck = step(0.93, hash21(floor(tp * 95.0))) * nearFade;
-      albedo = mix(albedo, albedo * 0.55 + vec3(0.10, 0.09, 0.08), speck * 0.5);
-    }
+    if (dist < 14.0) mott = mott * 0.6 + noise2(tp * 23.0) * 0.4;
     albedo *= 0.9 + 0.18 * mott;
   } else if (isRubber) {
     float grit = noise2(tp * 260.0);
