@@ -8,6 +8,7 @@ import {
 } from '../render/coaster-pov-camera';
 import type { PovCameraFrame } from '../render/coaster-pov-camera';
 import { CoasterPovCanvas2DFallback, CoasterPovWebGL2Renderer } from '../render/coaster-pov';
+import type { PovHorizonBiome } from '../render/coaster-pov-horizon';
 import type { PovLightingPreset } from '../render/coaster-pov';
 import type { MapData } from '../render/renderer';
 import { spritePages } from '../render/sprite-pages';
@@ -46,6 +47,8 @@ export interface CoasterPovState {
   fps: number;
   backend: 'webgl2' | 'canvas2d' | 'none';
   modelsLoaded: boolean;
+  /** Landscape family of the backdrop outside the park, matched to the park's biome. */
+  horizonBiome: PovHorizonBiome;
   splashActive: boolean;
   lensWetness: number;
 }
@@ -425,6 +428,10 @@ export class CoasterPovOverlay {
       fps: Math.round(this.fps),
       backend: this.backend,
       modelsLoaded: this.webglRenderer?.modelsLoaded ?? false,
+      horizonBiome:
+        this.webglRenderer?.horizonBiomeName ??
+        this.fallbackRenderer?.horizonBiomeName ??
+        'temperate',
       splashActive: this.webglRenderer?.splashActive ?? false,
       lensWetness: Math.round((this.webglRenderer?.lensWetness ?? 0) * 1000) / 1000,
     };

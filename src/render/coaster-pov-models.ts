@@ -16,6 +16,14 @@ import { renderedScenery } from './barrier-art';
 import { worldToPov3D } from './coaster-pov-camera';
 import type { Vec3 as PovVec3 } from './coaster-pov-camera';
 import {
+  detectPovHorizonBiome,
+  POV_TROPICAL_SEA_DROP,
+  povHorizonIslands,
+  povHorizonSkirtY,
+  povIslandHeight,
+  type PovHorizonBiome,
+} from './coaster-pov-horizon';
+import {
   countrysideElevationAt3D,
   LIT_VERTEX_STRIDE,
   PATH_DECK_PROP_LIFT,
@@ -1638,6 +1646,66 @@ function tileHash01(x: number, y: number, salt: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Distant instanced foliage outside the park for each horizon biome. */
+const HORIZON_FOLIAGE: Readonly<
+  Record<
+    PovHorizonBiome,
+    {
+      kinds: readonly InstancedFoliageKind[];
+      /** Placement hash below which a slot stays an open clearing. */
+      clearing: number;
+      /** Highest ground rise above the park skirt that still grows trees. */
+      maxRise: number;
+      /** Ring bands (tiles outside the park) that get instanced trees. */
+      bands: readonly number[];
+      tint: readonly [number, number, number];
+    }
+  >
+> = {
+  temperate: {
+    kinds: ['oak', 'conifer', 'oak', 'birch', 'conifer', 'autumn'],
+    clearing: 0.28,
+    maxRise: Infinity,
+    bands: [9, 22, 44],
+    tint: [1, 1, 1],
+  },
+  tundra: {
+    kinds: ['snow-conifer'],
+    clearing: 0.34,
+    maxRise: 7,
+    bands: [9],
+    tint: [0.96, 0.98, 1.02],
+  },
+  desert: {
+    kinds: ['cactus', 'palm', 'cactus'],
+    clearing: 0.66,
+    maxRise: 2.6,
+    bands: [9, 22, 44],
+    tint: [1, 0.96, 0.86],
+  },
+  'tropical-coast': {
+    kinds: ['palm'],
+    clearing: 0.3,
+    maxRise: Infinity,
+    bands: [9, 22, 44],
+    tint: [1, 1, 1],
+  },
+  savanna: {
+    kinds: ['acacia'],
+    clearing: 0.52,
+    maxRise: 3.2,
+    bands: [9, 22, 44],
+    tint: [1.04, 0.98, 0.76],
+  },
+  highland: {
+    kinds: ['conifer'],
+    clearing: 0.38,
+    maxRise: 4.5,
+    bands: [9],
+    tint: [0.78, 0.84, 0.8],
+  },
+};
+
 function treeFoliageTint(
   sprite: string,
   sx: number,
@@ -2538,14 +2606,9 @@ function buildStaticSceneInternal(
   if (instancedOut) {
     const mw = map.width;
     const mh = map.height;
-    const countrysideKinds: InstancedFoliageKind[] = [
-      'oak',
-      'conifer',
-      'oak',
-      'birch',
-      'conifer',
-      'autumn',
-    ];
+    const horizonBiome = detectPovHorizonBiome(map);
+    const style = HORIZON_FOLIAGE[horizonBiome];
+    const skirtY = povHorizonSkirtY(map, LEVEL_TO_Y);
     const ringPoint = (ringD: number, side: number, u: number): [number, number] => {
       const x0 = -ringD;
       const x1 = mw + ringD;
@@ -2556,40 +2619,90 @@ function buildStaticSceneInternal(
       if (side === 2) return [x1 - (x1 - x0) * u, z1];
       return [x0, z1 - (z1 - z0) * u];
     };
-    for (const bandDist of [9, 22, 44]) {
+    const pushHorizonTree = (
+      kind: InstancedFoliageKind,
+      cx: number,
+      wy: number,
+      cz: number,
+      h1: number,
+      k: number,
+      salt: number,
+      scaleMul: number,
+      sy: number,
+      leanSalt: number,
+    ) => {
+      const tint =
+        kind === 'snow-conifer' || kind === 'cactus'
+          ? treeFoliageTint('tree-cactus', k, salt, 761)
+          : treeFoliageTint(`tree-${kind}`, k, salt, 761);
+      pushInstFoliage(kind, {
+        wx: cx,
+        wy,
+        wz: cz,
+        xyScale: (0.95 + h1 * 0.45) * scaleMul,
+        yawRad: h1 * Math.PI * 2,
+        yScale: sy * scaleMul,
+        leanX: (tileHash01(k, leanSalt, 773) - 0.5) * 0.06,
+        leanZ: (tileHash01(leanSalt, k, 787) - 0.5) * 0.06,
+        tintR: tint[0] * style.tint[0],
+        tintG: tint[1] * style.tint[1],
+        tintB: tint[2] * style.tint[2],
+        phase: h1 * Math.PI * 2,
+      });
+    };
+    for (const bandDist of style.bands) {
       const clumpsPerSide = bandDist < 25 ? 12 : 10;
       for (let side = 0; side < 4; side++) {
         for (let k = 0; k < clumpsPerSide; k++) {
           const h1 = tileHash01(side * 97 + k * 13, bandDist * 7 + 19, 711);
-          if (h1 < 0.28) continue; // Natural sunlit meadow clearings
+          if (h1 < style.clearing) continue; // Natural clearings between distant trees
           const u = (k + 0.15 + h1 * 0.7) / clumpsPerSide;
           const dJit =
             bandDist + (tileHash01(k * 31, bandDist + side * 53, 723) - 0.5) * (bandDist * 0.34);
           const [cx, cz] = ringPoint(dJit, side, u);
-          const wy = countrysideElevationAt3D(map, cx, cz) - 0.04;
+          const ground = countrysideElevationAt3D(map, cx, cz, horizonBiome);
+          // Valley/shore-only biomes: no trees on peaks, mesa tops, or under the sea
+          if (ground - skirtY > style.maxRise) continue;
+          if (horizonBiome === 'tropical-coast' && ground < skirtY - POV_TROPICAL_SEA_DROP + 0.2) {
+            continue;
+          }
           const kind =
-            countrysideKinds[
-              Math.floor(tileHash01(k * 17, side * 41 + bandDist, 739) * countrysideKinds.length) %
-                countrysideKinds.length
+            style.kinds[
+              Math.floor(tileHash01(k * 17, side * 41 + bandDist, 739) * style.kinds.length) %
+                style.kinds.length
             ]!;
           const scaleMul = bandDist < 16 ? 1.15 : bandDist < 32 ? 1.45 : 1.85;
-          const sxy = (0.95 + h1 * 0.45) * scaleMul;
-          const sy = (0.95 + tileHash01(k, bandDist, 751) * 0.48) * scaleMul;
-          const tint = treeFoliageTint(`tree-${kind}`, k, side + bandDist, 761);
-          pushInstFoliage(kind, {
-            wx: cx,
-            wy,
-            wz: cz,
-            xyScale: sxy,
-            yawRad: h1 * Math.PI * 2,
-            yScale: sy,
-            leanX: (tileHash01(k, side, 773) - 0.5) * 0.06,
-            leanZ: (tileHash01(side, k, 787) - 0.5) * 0.06,
-            tintR: tint[0],
-            tintG: tint[1],
-            tintB: tint[2],
-            phase: h1 * Math.PI * 2,
-          });
+          const sy = 0.95 + tileHash01(k, bandDist, 751) * 0.48;
+          pushHorizonTree(kind, cx, ground - 0.04, cz, h1, k, side + bandDist, scaleMul, sy, side);
+        }
+      }
+    }
+    if (horizonBiome === 'tropical-coast') {
+      // Palms ring each distant island's beach & jungle foothills (never on open water)
+      const seaY = skirtY - POV_TROPICAL_SEA_DROP;
+      for (const island of povHorizonIslands(mw, mh)) {
+        const palms = 14;
+        for (let p = 0; p < palms; p++) {
+          const h1 = tileHash01(island.seed * 53 + p, 977, 991);
+          const a = ((p + h1 * 0.8) / palms) * Math.PI * 2;
+          const rr = island.radius * (0.55 + tileHash01(p, island.seed, 983) * 0.3);
+          const px = island.x + Math.cos(a) * rr;
+          const pz = island.z + Math.sin(a) * rr;
+          const above = povIslandHeight(island, px, pz);
+          if (above < 0.3) continue;
+          const sy = 0.9 + tileHash01(island.seed, p, 997) * 0.4;
+          pushHorizonTree(
+            'palm',
+            px,
+            seaY + above - 0.05,
+            pz,
+            h1,
+            p,
+            400 + island.seed,
+            2.0,
+            sy,
+            island.seed,
+          );
         }
       }
     }
