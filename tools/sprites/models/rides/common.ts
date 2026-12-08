@@ -1,21 +1,30 @@
-import { box, cylinder } from '../../mesh';
-import type { Mesh } from '../../mesh';
-import { material } from '../../mesh';
-import { ramp } from '../../palette';
+import type { Material, Mesh } from '../../mesh';
+import { ellipsoid, merge, modelDetail } from '../hifi/geom';
+import { plain } from '../hifi/textures';
 import { RIDE_MODELS } from '../rides';
 import type { RideModel } from '../rides';
 
-const BODY = material(ramp('blue'));
-const ALT_BODY = material(ramp('red'));
-const SKIN = material(ramp('skin'));
+const BODY = plain([70, 92, 128], 'paint', 3, 'blue');
+const ALT_BODY = plain([150, 66, 58], 'paint', 4, 'red');
+const SKIN = plain([214, 164, 128], 'paint', 5, 'skin');
+const HAIR = plain([74, 52, 40], 'paint', 6, 'wood');
 
 export type Seat = readonly [x: number, y: number, z: number];
 
-export function rider(x: number, y: number, z: number, color = BODY): Mesh {
-  return [
-    ...box([x - 0.055, y - 0.05, z], [x + 0.055, y + 0.05, z + 0.15], color),
-    ...cylinder(x, y, z + 0.15, z + 0.24, 0.05, 0.05, 6, SKIN, { capBottom: true }),
-  ];
+/** Seated guest (0.24 tall from the seat): rounded torso, shoulders, neck, head and hair. */
+export function rider(x: number, y: number, z: number, color: Material = BODY): Mesh {
+  if (modelDetail() < 1)
+    return merge(
+      ellipsoid([x, y, z + 0.085], 0.055, 0.045, 0.085, color, 6, 3),
+      ellipsoid([x, y, z + 0.198], 0.04, 0.038, 0.042, SKIN, 6, 3),
+    );
+  return merge(
+    ellipsoid([x, y, z + 0.075], 0.05, 0.045, 0.078, color, 10, 6),
+    ellipsoid([x, y, z + 0.13], 0.058, 0.042, 0.024, color, 10, 4),
+    ellipsoid([x, y, z + 0.155], 0.018, 0.018, 0.02, SKIN, 6, 3),
+    ellipsoid([x, y, z + 0.198], 0.04, 0.038, 0.042, SKIN, 10, 6),
+    ellipsoid([x, y, z + 0.215], 0.042, 0.04, 0.026, HAIR, 10, 4),
+  );
 }
 
 export function withRiders(name: string, seatsAt: (frame: number) => readonly Seat[]): RideModel {

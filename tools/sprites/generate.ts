@@ -20,6 +20,8 @@ import { WATER_FRAMES, waterTexture } from './models/water';
 import { RIDE_CATALOG } from '../../src/sim/rides/ride-types';
 import type { RideCategory, RideTypeDef } from '../../src/sim/rides/ride-types';
 import { goKartsSupportSprites } from './models/go-karts';
+import { setBakedAo } from './models/hifi/ao';
+import { setModelDetail } from './models/hifi/geom';
 import { rideSpriteName, themedWallSpriteName, wallSpriteName } from '../../src/render/world-art';
 import { RIDE_MODELS } from './models/ride-catalog';
 import { FLAT_SPRITE_MODULES } from './models/flat-ride-models';
@@ -111,6 +113,10 @@ const MAX_RIDE_FIT = 1.3;
  * Uniform scale that brings a ride's widest ground extent to its tile edge without drawing wider
  * than the 64px tile diamond. Rides that already fill their tile keep their size.
  */
+// Sprite bakes carry ambient occlusion; enable it before any model is built.
+setBakedAo(true);
+setModelDetail(1);
+
 export function rideFitScale(poses: readonly Mesh[]): number {
   let extent = 0;
   let width = 0;

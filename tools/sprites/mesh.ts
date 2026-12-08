@@ -33,11 +33,50 @@ export interface Material {
    * ambient occlusion and soft silhouette edge shading.
    */
   selfLitRgb?: boolean;
+  /**
+   * When true, `rgbShader` receives the triangle's object-space texture point (`Triangle.o`,
+   * stamped by `stampObjectSpace` before posing, levelling and camera rotation) and that
+   * triangle's object-space face normal instead of the camera-space position and normal, so
+   * procedural textures stay glued to the model across frames and camera views.
+   */
+  objectSpace?: boolean;
 }
 
 export interface Triangle {
   v: readonly [Vec3, Vec3, Vec3];
   material: Material;
+  /** Optional per-vertex unit normals for smooth (Phong-interpolated) shading of curved surfaces. */
+  n?: readonly [Vec3, Vec3, Vec3];
+  /** Optional per-vertex object-space texture coordinates, preserved by every transform. */
+  o?: readonly [Vec3, Vec3, Vec3];
+  /** Optional per-vertex baked ambient occlusion (1 = open sky, 0 = fully occluded). */
+  ao?: readonly [number, number, number];
+}
+
+/** Copies a triangle's optional vertex attributes onto `out`, transforming normals with `normalFn`. */
+function withAttributes(
+  source: Triangle,
+  out: Triangle,
+  normalFn?: (n: Vec3, at: Vec3) => Vec3,
+): Triangle {
+  if (source.n)
+    out.n = (normalFn
+      ? source.n.map((n, k) => normalFn(n, source.v[k]!))
+      : source.n) as unknown as Triangle['n'];
+  if (source.o) out.o = source.o;
+  if (source.ao) out.ao = source.ao;
+  return out;
+}
+
+function normalize3(p: Vec3): Vec3 {
+  const l = Math.hypot(p[0], p[1], p[2]) || 1;
+  return [p[0] / l, p[1] / l, p[2] / l];
+}
+
+/** Records each vertex's current position as its object-space texture coordinate (if unset). */
+export function stampObjectSpace(mesh: Mesh): Mesh {
+  for (const t of mesh) if (!t.o) t.o = t.v;
+  return mesh;
 }
 
 export type Mesh = Triangle[];
@@ -176,10 +215,12 @@ export function loft(sectionA: readonly Vec3[], sectionB: readonly Vec3[], mat: 
 }
 
 export function translateMesh(mesh: Mesh, dx: number, dy: number, dz: number): Mesh {
-  return mesh.map((t) => ({
-    material: t.material,
-    v: t.v.map((p) => [p[0] + dx, p[1] + dy, p[2] + dz] as Vec3) as unknown as Triangle['v'],
-  }));
+  return mesh.map((t) =>
+    withAttributes(t, {
+      material: t.material,
+      v: t.v.map((p) => [p[0] + dx, p[1] + dy, p[2] + dz] as Vec3) as unknown as Triangle['v'],
+    }),
+  );
 }
 
 /** Rotates around the vertical axis by quarter turns in the sense of the renderer's camera rotation. */
@@ -190,10 +231,16 @@ export function rotatePoint(p: Vec3, quarterTurns: number): Vec3 {
 
 export function rotateMesh(mesh: Mesh, quarterTurns: number): Mesh {
   if (((quarterTurns % 4) + 4) % 4 === 0) return mesh;
-  return mesh.map((t) => ({
-    material: t.material,
-    v: t.v.map((p) => rotatePoint(p, quarterTurns)) as unknown as Triangle['v'],
-  }));
+  return mesh.map((t) =>
+    withAttributes(
+      t,
+      {
+        material: t.material,
+        v: t.v.map((p) => rotatePoint(p, quarterTurns)) as unknown as Triangle['v'],
+      },
+      (n) => rotatePoint(n, quarterTurns),
+    ),
+  );
 }
 
 /**
@@ -202,11 +249,44 @@ export function rotateMesh(mesh: Mesh, quarterTurns: number): Mesh {
  */
 export const PHYSICAL_Z = 39.19 / 16;
 
+/**
+ * Applies `fn` to every vertex. Smooth normals follow the inverse transpose of `fn`'s local
+ * Jacobian (estimated by finite differences), so they stay correct under rotation and scaling.
+ */
 export function mapMesh(mesh: Mesh, fn: (p: Vec3) => Vec3): Mesh {
-  return mesh.map((t) => ({
-    material: t.material,
-    v: t.v.map(fn) as unknown as Triangle['v'],
-  }));
+  const e = 1e-4;
+  const normalFn = (n: Vec3, at: Vec3): Vec3 => {
+    const base = fn(at);
+    const col = (axis: 0 | 1 | 2): Vec3 => {
+      const q: [number, number, number] = [at[0], at[1], at[2]];
+      q[axis] += e;
+      const r = fn(q);
+      return [(r[0] - base[0]) / e, (r[1] - base[1]) / e, (r[2] - base[2]) / e];
+    };
+    const a = col(0);
+    const b = col(1);
+    const c = col(2);
+    // Cofactor matrix = det(J) * J^-T; the scale is removed by normalisation.
+    const cof = [
+      [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]],
+      [c[1] * a[2] - c[2] * a[1], c[2] * a[0] - c[0] * a[2], c[0] * a[1] - c[1] * a[0]],
+      [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    ];
+    const det = a[0] * cof[0]![0]! + a[1] * cof[0]![1]! + a[2] * cof[0]![2]!;
+    const sign = det < 0 ? -1 : 1;
+    return normalize3([
+      sign * (cof[0]![0]! * n[0] + cof[1]![0]! * n[1] + cof[2]![0]! * n[2]),
+      sign * (cof[0]![1]! * n[0] + cof[1]![1]! * n[1] + cof[2]![1]! * n[2]),
+      sign * (cof[0]![2]! * n[0] + cof[1]![2]! * n[1] + cof[2]![2]! * n[2]),
+    ]);
+  };
+  return mesh.map((t) =>
+    withAttributes(
+      t,
+      { material: t.material, v: t.v.map(fn) as unknown as Triangle['v'] },
+      normalFn,
+    ),
+  );
 }
 
 /** Converts a mesh authored in physical tile units to height levels. */
@@ -314,26 +394,58 @@ export function clipMesh(mesh: Mesh, minX: number, maxX: number, minY: number, m
     [1, -1, maxY],
   ];
   const out: Mesh = [];
+  // Clip vertex: position followed by optional normal, texture point and occlusion, flattened.
+  type ClipVertex = number[];
+  const lerp = (a: ClipVertex, b: ClipVertex, t: number): ClipVertex =>
+    a.map((value, k) => value + (b[k]! - value) * t);
   for (const triangle of mesh) {
-    let polygon: Vec3[] = [...triangle.v];
+    const { n, o, ao } = triangle;
+    const inside = triangle.v.every(
+      (p) => p[0] >= minX && p[0] <= maxX && p[1] >= minY && p[1] <= maxY,
+    );
+    if (inside) {
+      out.push(triangle);
+      continue;
+    }
+    let polygon: ClipVertex[] = triangle.v.map((p, k) => [
+      ...p,
+      ...(n ? n[k]! : []),
+      ...(o ? o[k]! : []),
+      ...(ao ? [ao[k]!] : []),
+    ]);
     for (const [axis, sign, limit] of planes) {
-      const next: Vec3[] = [];
+      const next: ClipVertex[] = [];
       for (let i = 0; i < polygon.length; i++) {
-        const a = polygon[i];
-        const b = polygon[(i + 1) % polygon.length];
-        const da = (a[axis] - limit) * sign;
-        const db = (b[axis] - limit) * sign;
+        const a = polygon[i]!;
+        const b = polygon[(i + 1) % polygon.length]!;
+        const da = (a[axis]! - limit) * sign;
+        const db = (b[axis]! - limit) * sign;
         if (da >= 0) next.push(a);
-        if (da >= 0 !== db >= 0) {
-          const t = da / (da - db);
-          next.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
-        }
+        if (da >= 0 !== db >= 0) next.push(lerp(a, b, da / (da - db)));
       }
       polygon = next;
       if (polygon.length < 3) break;
     }
-    for (let i = 1; i + 1 < polygon.length; i++)
-      out.push({ v: [polygon[0], polygon[i], polygon[i + 1]], material: triangle.material });
+    const pos = (c: ClipVertex): Vec3 => [c[0]!, c[1]!, c[2]!];
+    let offset = 3;
+    const nAt = n ? offset : -1;
+    if (n) offset += 3;
+    const oAt = o ? offset : -1;
+    if (o) offset += 3;
+    const aoAt = ao ? offset : -1;
+    const slice = (c: ClipVertex, at: number): Vec3 => [c[at]!, c[at + 1]!, c[at + 2]!];
+    for (let i = 1; i + 1 < polygon.length; i++) {
+      const corners = [polygon[0]!, polygon[i]!, polygon[i + 1]!];
+      const tri: Triangle = {
+        v: corners.map(pos) as unknown as Triangle['v'],
+        material: triangle.material,
+      };
+      if (nAt >= 0)
+        tri.n = corners.map((c) => normalize3(slice(c, nAt))) as unknown as Triangle['n'];
+      if (oAt >= 0) tri.o = corners.map((c) => slice(c, oAt)) as unknown as Triangle['o'];
+      if (aoAt >= 0) tri.ao = corners.map((c) => c[aoAt]!) as unknown as Triangle['ao'];
+      out.push(tri);
+    }
   }
   return out;
 }
