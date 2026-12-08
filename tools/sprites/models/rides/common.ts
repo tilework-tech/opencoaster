@@ -19,11 +19,10 @@ export function rider(x: number, y: number, z: number, color: Material = BODY): 
       ellipsoid([x, y, z + 0.198], 0.04, 0.038, 0.042, SKIN, 6, 3),
     );
   return merge(
-    ellipsoid([x, y, z + 0.075], 0.05, 0.045, 0.078, color, 10, 6),
-    ellipsoid([x, y, z + 0.13], 0.058, 0.042, 0.024, color, 10, 4),
-    ellipsoid([x, y, z + 0.155], 0.018, 0.018, 0.02, SKIN, 6, 3),
-    ellipsoid([x, y, z + 0.198], 0.04, 0.038, 0.042, SKIN, 10, 6),
-    ellipsoid([x, y, z + 0.215], 0.042, 0.04, 0.026, HAIR, 10, 4),
+    ellipsoid([x, y, z + 0.075], 0.05, 0.045, 0.078, color, 8, 4),
+    ellipsoid([x, y, z + 0.13], 0.058, 0.042, 0.024, color, 8, 3),
+    ellipsoid([x, y, z + 0.198], 0.04, 0.038, 0.042, SKIN, 8, 4),
+    ellipsoid([x, y, z + 0.215], 0.042, 0.04, 0.026, HAIR, 8, 3),
   );
 }
 

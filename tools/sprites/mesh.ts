@@ -400,6 +400,15 @@ export function clipMesh(mesh: Mesh, minX: number, maxX: number, minY: number, m
     a.map((value, k) => value + (b[k]! - value) * t);
   for (const triangle of mesh) {
     const { n, o, ao } = triangle;
+    const [ta, tb, tc] = triangle.v;
+    // Reject triangles wholly outside one plane before allocating anything.
+    if (
+      (ta[0] < minX && tb[0] < minX && tc[0] < minX) ||
+      (ta[0] > maxX && tb[0] > maxX && tc[0] > maxX) ||
+      (ta[1] < minY && tb[1] < minY && tc[1] < minY) ||
+      (ta[1] > maxY && tb[1] > maxY && tc[1] > maxY)
+    )
+      continue;
     const inside = triangle.v.every(
       (p) => p[0] >= minX && p[0] <= maxX && p[1] >= minY && p[1] <= maxY,
     );
