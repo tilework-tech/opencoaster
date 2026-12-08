@@ -27,6 +27,16 @@ import {
   waterLayoutFingerprint,
 } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
+import {
+  detectPovHorizonBiome,
+  POV_HORIZON_BIOME_INDEX,
+  POV_HORIZON_CANVAS,
+  POV_HORIZON_DAY_BELOW,
+  POV_HORIZON_DAY_FOG,
+  POV_HORIZON_GOLDEN_BELOW,
+  type PovHorizonBiome,
+  type PovHorizonSilhouette,
+} from './coaster-pov-horizon';
 import type { PovWorldModelProvider } from './coaster-pov-models';
 import {
   getInstancedFoliageArchetypes,
@@ -340,6 +350,7 @@ in vec4 vShadowPos;
 
 uniform vec3 uCamEye;
 uniform float uGolden;
+uniform vec3 uHorizonFog;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
 uniform sampler2DArray uMatTextures;
@@ -414,7 +425,7 @@ void main() {
 
   vec3 viewDir = normalize(vWorldPos - uCamEye);
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
-  vec3 dayFog = mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
+  vec3 dayFog = mix(uHorizonFog, vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
   vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15);
   vec3 fogCol = mix(dayFog, ghFog, uGolden);
   float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
@@ -483,6 +494,7 @@ in vec4 vShadowPos;
 
 uniform vec3 uCamEye;
 uniform float uGolden;
+uniform vec3 uHorizonFog;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
 uniform sampler2D uFoliageAtlas;
@@ -547,7 +559,7 @@ void main() {
   }
 
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
-  vec3 dayFog = mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
+  vec3 dayFog = mix(uHorizonFog, vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
   vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15);
   vec3 fogCol = mix(dayFog, ghFog, uGolden);
   float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
@@ -576,6 +588,8 @@ uniform vec3 uCamUp;
 uniform float uAspect;
 uniform float uTanHalfFov;
 uniform float uGolden;
+uniform vec3 uHorizonBelowDay;
+uniform vec3 uHorizonBelowGolden;
 uniform float uTime;
 out vec4 outColor;
 
@@ -689,8 +703,8 @@ void main() {
     }
   }
 
-  // Soft pastoral horizon haze below eye horizon
-  vec3 belowColor = mix(vec3(0.56, 0.68, 0.54), vec3(0.26, 0.16, 0.18), uGolden);
+  // Soft biome-tinted horizon haze below eye horizon
+  vec3 belowColor = mix(uHorizonBelowDay, uHorizonBelowGolden, uGolden);
   sky = mix(belowColor, sky, smoothstep(-0.16, 0.01, rd.y));
 
   outColor = vec4(sky, 1.0);
@@ -733,6 +747,8 @@ in vec4 vShadowPos;
 
 uniform vec3 uCamEye;
 uniform float uGolden;
+uniform vec3 uHorizonFog;
+uniform float uHorizonBiome;
 uniform float uTime;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
@@ -792,7 +808,9 @@ void main() {
   bool isFoliage = (vMat > 7.5 && vMat < 8.5);
   bool isGlass = (vMat > 8.5 && vMat < 9.5);
   bool isMasonry = (vMat > 9.5 && vMat < 10.5);
-  bool isPaint = (vMat > 10.5);
+  bool isPaint = (vMat > 10.5 && vMat < 11.5);
+  bool isCountryside = (vMat > 11.5 && vMat < 12.5);
+  bool isOcean = (vMat > 12.5);
 
   if (isFoliage) {
     N = normalize(vec3(N.x, max(N.y, -0.14), N.z));
@@ -819,7 +837,9 @@ void main() {
     vec3 warmMeadow = albedo * mix(vec3(1.0), vec3(1.24, 1.12, 0.56), isGreenTurf * (1.0 - uGolden * 0.7));
     vec3 sunlitPatchCol = mix(warmMeadow * vec3(0.88, 0.92, 0.86), warmMeadow * vec3(1.14, 1.09, 0.82), clamp(macroPatch, 0.0, 1.0));
     albedo = mix(albedo, sunlitPatchCol, isGreenTurf);
-    albedo *= mix(vec3(1.0), grassDetail, isGreenTurf * 0.92 + 0.16);
+    // Luminance-only micro-detail on non-grass ground so sand, snow and rock never pick up a green cast
+    vec3 neutralDetail = vec3(dot(grassDetail, vec3(0.3333)));
+    albedo *= mix(vec3(1.0), mix(neutralDetail, grassDetail, isGreenTurf), isGreenTurf * 0.92 + 0.16);
   } else if (vMat < 1.5) {
     // Cliff walls: crisp geological rock strata + stone texture
     float layer = vWorldPos.y * 14.0 + sin(vWorldPos.x * 2.5 + vWorldPos.z * 2.5) * 0.6;
@@ -856,6 +876,46 @@ void main() {
       : (absN.x > absN.z ? vec2(vWorldPos.z, vWorldPos.y) : vec2(vWorldPos.x, vWorldPos.y)) * 1.1;
     vec3 masonTex = texture(uMatTextures, vec3(mUv, 3.0)).rgb * 2.0;
     albedo *= mix(vec3(1.0), masonTex, 0.85);
+  } else if (isCountryside) {
+    // Biome horizon ground: neutral luminance grain (never tints snow, sand or rock green),
+    // per-pixel slope rock and canyon strata so peaks and mesas read crisply at any vertex density
+    vec2 wp = vWorldPos.xz;
+    float grain = dot(texture(uMatTextures, vec3(wp * 0.27, 0.0)).rgb, vec3(0.3333)) * 2.0;
+    vec2 rockUv = vec2((vWorldPos.x + vWorldPos.z) * 0.21, vWorldPos.y * 0.42);
+    float rockLum = dot(texture(uMatTextures, vec3(rockUv, 3.0)).rgb, vec3(0.3333)) * 2.0;
+    float steep = smoothstep(0.84, 0.58, N.y);
+    float macro = noise2(wp * 0.045);
+    if (uHorizonBiome < 1.5) {
+      // Tundra: crisp snow crust, exposed dark alpine granite on steep faces
+      vec3 granite = vec3(0.27, 0.28, 0.32) * (0.82 + 0.36 * macro);
+      albedo = mix(albedo * mix(1.0, grain, 0.08), granite * mix(1.0, rockLum, 0.6), steep * 0.9);
+    } else if (uHorizonBiome < 2.5) {
+      // Desert: stratified terracotta canyon bands on mesa walls, fine dune-sand grain
+      float layer = vWorldPos.y * 0.62 + sin(wp.x * 0.05 + wp.y * 0.043) * 0.32;
+      float band = fract(layer);
+      vec3 strata = band < 0.34
+        ? vec3(0.60, 0.29, 0.18)
+        : (band < 0.7 ? vec3(0.73, 0.43, 0.26) : vec3(0.83, 0.62, 0.43));
+      albedo = mix(albedo * mix(1.0, grain, 0.14), strata * mix(1.0, rockLum, 0.45), steep);
+    } else if (uHorizonBiome < 3.5) {
+      // Tropical coast: soft beach-sand and island-jungle grain
+      albedo *= mix(1.0, grain, 0.16);
+    } else if (uHorizonBiome < 4.5) {
+      // Savanna: dry golden grass grain, weathered granite on kopje faces
+      vec3 kopje = vec3(0.55, 0.47, 0.39) * (0.85 + 0.3 * macro);
+      albedo = mix(albedo * mix(1.0, grain, 0.3) * (0.92 + 0.16 * macro), kopje * mix(1.0, rockLum, 0.55), steep * 0.85);
+    } else {
+      // Highland: heather and moss grain, dark slate on crag faces
+      vec3 slate = vec3(0.27, 0.29, 0.32) * (0.84 + 0.32 * macro);
+      albedo = mix(albedo * mix(1.0, grain, 0.26), slate * mix(1.0, rockLum, 0.6), steep * 0.85);
+    }
+  } else if (isOcean) {
+    // Ocean: gentle animated swell ripples that fade out toward the horizon
+    vec2 wp = vWorldPos.xz;
+    float r1 = sin(wp.x * 0.62 + uTime * 1.1 + sin(wp.y * 0.21) * 2.2);
+    float r2 = sin(wp.y * 0.71 - uTime * 0.9 + sin(wp.x * 0.17) * 2.0);
+    float rippleFade = 1.0 - smoothstep(30.0, 160.0, dist);
+    N = normalize(vec3(r1 * 0.07 * rippleFade, 1.0, r2 * 0.07 * rippleFade));
   }
 
   vec3 viewDir = normalize(vWorldPos - uCamEye);
@@ -891,8 +951,10 @@ void main() {
     }
 
     // Crisp specular highlights on steel rails, glossy cars, glass panes, water channels & painted rides
-    float specPower = isGlass ? 72.0 : ((vMat > 2.5 && vMat < 4.5) ? 54.0 : (isPaint ? 26.0 : 16.0));
-    float specStrength = isGlass
+    float specPower = isOcean ? 110.0 : isGlass ? 72.0 : ((vMat > 2.5 && vMat < 4.5) ? 54.0 : (isPaint ? 26.0 : 16.0));
+    float specStrength = isOcean
+      ? 0.75
+      : isGlass
       ? 0.88
       : (vMat > 3.5 && vMat < 4.5)
         ? 0.72
@@ -908,7 +970,11 @@ void main() {
     color += sunColor * spec;
 
     // Sky/sunset Fresnel reflections on glass panels, aquarium walls & glossy fiberglass cars
-    if (isGlass) {
+    if (isOcean) {
+      float fresnel = pow(1.0 - max(0.0, dot(N, V)), 4.0);
+      vec3 reflSky = mix(vec3(0.62, 0.84, 0.98), vec3(1.0, 0.6, 0.32), uGolden);
+      color = mix(color, reflSky, clamp(0.04 + fresnel * 0.4, 0.0, 0.36));
+    } else if (isGlass) {
       float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.4);
       vec3 reflSky = mix(vec3(0.56, 0.82, 0.99), vec3(1.0, 0.62, 0.30), uGolden);
       color = mix(color, reflSky, clamp(fresnel * 0.56, 0.0, 0.68));
@@ -926,7 +992,7 @@ void main() {
         float backLight = pow(max(0.0, dot(viewDir, L)), 3.0);
         color += vec3(0.36, 0.20, 0.05) * backLight * uGolden;
         color += vec3(0.95, 0.55, 0.22) * rim * sunAlign * 0.26 * uGolden;
-      } else if (vMat > 2.5) {
+      } else if (vMat > 2.5 && vMat < 11.5) {
         color += vec3(1.0, 0.64, 0.28) * rim * sunAlign * 0.36 * uGolden;
       }
     }
@@ -934,13 +1000,13 @@ void main() {
 
   // Warm pale atmospheric perspective / sunset horizon silhouette fog
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
-  vec3 dayFog = mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
+  vec3 dayFog = mix(uHorizonFog, vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45);
   vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15);
   vec3 fogCol = mix(dayFog, ghFog, uGolden);
 
   // Darken distant coasters, rides & conifer silhouettes slightly in Golden Hour before fogging
   float silhouetteFade = smoothstep(18.0, 62.0, dist) * uGolden;
-  if (!isEmissive && (vMat > 2.5 || isFoliage)) {
+  if (!isEmissive && ((vMat > 2.5 && vMat < 11.5) || isFoliage)) {
     color = mix(color, color * vec3(0.34, 0.25, 0.36), silhouetteFade * (isFoliage ? 0.58 : 0.48));
   }
 
@@ -978,6 +1044,7 @@ in vec3 vNormal;
 in vec2 vMeta;
 uniform vec3 uCamEye;
 uniform float uGolden;
+uniform vec3 uHorizonFog;
 uniform float uTime;
 out vec4 outColor;
 
@@ -1126,7 +1193,7 @@ void main() {
   vec3 viewDir = normalize(vWorldPos - uCamEye);
   float sunFogAmt = pow(max(0.0, dot(viewDir, L)), 4.0);
   vec3 fogCol = mix(
-    mix(vec3(0.79, 0.90, 0.98), vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45),
+    mix(uHorizonFog, vec3(0.93, 0.95, 0.92), sunFogAmt * 0.45),
     mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15),
     uGolden
   );
@@ -1173,6 +1240,7 @@ in vec3 vWorldPos;
 uniform sampler2D uAtlas;
 uniform vec3 uCamEye;
 uniform float uGolden;
+uniform vec3 uHorizonFog;
 
 out vec4 outColor;
 
@@ -1194,7 +1262,7 @@ void main() {
     color = mix(color, mix(warmLit, silhouette, silFactor), uGolden);
   }
 
-  vec3 dayFog = vec3(0.79, 0.90, 0.98);
+  vec3 dayFog = uHorizonFog;
   vec3 ghFog = mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), pow(sunAlign, 4.0) * 0.85 + 0.15);
   vec3 fogCol = mix(dayFog, ghFog, uGolden);
   float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
@@ -1871,6 +1939,8 @@ export class CoasterPovWebGL2Renderer {
   private lastPagesVersion = -1;
   private cachedMap: MapData | null = null;
   private cachedTerrainFingerprint = '';
+  private cachedHorizonKey = '';
+  private horizonBiome: PovHorizonBiome = 'temperate';
   private cachedWaterFingerprint = '';
   private cachedPathsFingerprint = '';
   private cachedTrackFingerprint = '';
@@ -2021,6 +2091,7 @@ export class CoasterPovWebGL2Renderer {
       uShadowViewProj: gl.getUniformLocation(this.instOpaqueProg, 'uShadowViewProj'),
       uCamEye: gl.getUniformLocation(this.instOpaqueProg, 'uCamEye'),
       uGolden: gl.getUniformLocation(this.instOpaqueProg, 'uGolden'),
+      uHorizonFog: gl.getUniformLocation(this.instOpaqueProg, 'uHorizonFog'),
       uShadowMap: gl.getUniformLocation(this.instOpaqueProg, 'uShadowMap'),
       uShadowTexel: gl.getUniformLocation(this.instOpaqueProg, 'uShadowTexel'),
       uMatTextures: gl.getUniformLocation(this.instOpaqueProg, 'uMatTextures'),
@@ -2030,6 +2101,7 @@ export class CoasterPovWebGL2Renderer {
       uShadowViewProj: gl.getUniformLocation(this.instFoliageProg, 'uShadowViewProj'),
       uCamEye: gl.getUniformLocation(this.instFoliageProg, 'uCamEye'),
       uGolden: gl.getUniformLocation(this.instFoliageProg, 'uGolden'),
+      uHorizonFog: gl.getUniformLocation(this.instFoliageProg, 'uHorizonFog'),
       uTime: gl.getUniformLocation(this.instFoliageProg, 'uTime'),
       uShadowMap: gl.getUniformLocation(this.instFoliageProg, 'uShadowMap'),
       uShadowTexel: gl.getUniformLocation(this.instFoliageProg, 'uShadowTexel'),
@@ -2042,6 +2114,8 @@ export class CoasterPovWebGL2Renderer {
       uAspect: gl.getUniformLocation(this.skyProg, 'uAspect'),
       uTanHalfFov: gl.getUniformLocation(this.skyProg, 'uTanHalfFov'),
       uGolden: gl.getUniformLocation(this.skyProg, 'uGolden'),
+      uHorizonBelowDay: gl.getUniformLocation(this.skyProg, 'uHorizonBelowDay'),
+      uHorizonBelowGolden: gl.getUniformLocation(this.skyProg, 'uHorizonBelowGolden'),
       uTime: gl.getUniformLocation(this.skyProg, 'uTime'),
     };
     this.litLoc = {
@@ -2049,6 +2123,8 @@ export class CoasterPovWebGL2Renderer {
       uShadowViewProj: gl.getUniformLocation(this.litProg, 'uShadowViewProj'),
       uCamEye: gl.getUniformLocation(this.litProg, 'uCamEye'),
       uGolden: gl.getUniformLocation(this.litProg, 'uGolden'),
+      uHorizonFog: gl.getUniformLocation(this.litProg, 'uHorizonFog'),
+      uHorizonBiome: gl.getUniformLocation(this.litProg, 'uHorizonBiome'),
       uTime: gl.getUniformLocation(this.litProg, 'uTime'),
       uShadowMap: gl.getUniformLocation(this.litProg, 'uShadowMap'),
       uShadowTexel: gl.getUniformLocation(this.litProg, 'uShadowTexel'),
@@ -2058,12 +2134,14 @@ export class CoasterPovWebGL2Renderer {
       uViewProj: gl.getUniformLocation(this.waterProg, 'uViewProj'),
       uCamEye: gl.getUniformLocation(this.waterProg, 'uCamEye'),
       uGolden: gl.getUniformLocation(this.waterProg, 'uGolden'),
+      uHorizonFog: gl.getUniformLocation(this.waterProg, 'uHorizonFog'),
       uTime: gl.getUniformLocation(this.waterProg, 'uTime'),
     };
     this.bbLoc = {
       uViewProj: gl.getUniformLocation(this.billboardProg, 'uViewProj'),
       uCamEye: gl.getUniformLocation(this.billboardProg, 'uCamEye'),
       uGolden: gl.getUniformLocation(this.billboardProg, 'uGolden'),
+      uHorizonFog: gl.getUniformLocation(this.billboardProg, 'uHorizonFog'),
       uAtlas: gl.getUniformLocation(this.billboardProg, 'uAtlas'),
     };
     this.lightLoc = {
@@ -2387,6 +2465,11 @@ export class CoasterPovWebGL2Renderer {
     return this.worldModels !== null;
   }
 
+  /** Horizon biome of the last rendered park. */
+  get horizonBiomeName(): PovHorizonBiome {
+    return this.horizonBiome;
+  }
+
   /** Whether 3D water splash particles or camera-lens wetness are currently active. */
   get splashActive(): boolean {
     return this.waterSplash.activeCount > 0 || this.waterSplash.lensWetness > 0.001;
@@ -2436,10 +2519,19 @@ export class CoasterPovWebGL2Renderer {
     // heights, water levels, Aquarium Glass barriers, or path elements change!
     const mapChanged = map !== this.cachedMap;
     const terrainFp = terrainLayoutFingerprint(map, wantFallbackBarriers);
-    if (mapChanged || terrainFp !== this.cachedTerrainFingerprint) {
+    // Re-classify the horizon biome only when terrain materials or scenery change
+    const horizonKey = `${terrainFp}|${map.sceneryCount ?? 0}`;
+    if (mapChanged || horizonKey !== this.cachedHorizonKey) {
+      this.horizonBiome = detectPovHorizonBiome(map);
+      this.cachedHorizonKey = horizonKey;
+    }
+    const terrainKey = `${terrainFp}|${this.horizonBiome}`;
+    if (mapChanged || terrainKey !== this.cachedTerrainFingerprint) {
       this.deleteStaticBuffer(this.terrainBuf);
-      this.terrainBuf = this.uploadStaticLitMesh(buildTerrainMesh(map, wantFallbackBarriers));
-      this.cachedTerrainFingerprint = terrainFp;
+      this.terrainBuf = this.uploadStaticLitMesh(
+        buildTerrainMesh(map, wantFallbackBarriers, this.horizonBiome),
+      );
+      this.cachedTerrainFingerprint = terrainKey;
     }
 
     const waterFp = waterLayoutFingerprint(map);
@@ -2471,7 +2563,7 @@ export class CoasterPovWebGL2Renderer {
     // ONLY when park layout changes — never per frame!
     const models = this.worldModels;
     if (models) {
-      const propsFp = models.staticPropsFingerprint(map, snapshot);
+      const propsFp = `${models.staticPropsFingerprint(map, snapshot)}|${this.horizonBiome}`;
       if (propsFp !== this.cachedPropsFingerprint) {
         this.cachedPropsFingerprint = propsFp;
         this.cachedLodCellKey = '';
@@ -2496,6 +2588,8 @@ export class CoasterPovWebGL2Renderer {
     const aspect = w / Math.max(1, h);
     const tanHalfFov = Math.tan(FOV_Y_RAD * 0.5);
     const golden = lighting === 'golden-hour' ? 1.0 : 0.0;
+    const horizonFog = POV_HORIZON_DAY_FOG[this.horizonBiome];
+    const horizonBiomeIndex = POV_HORIZON_BIOME_INDEX[this.horizonBiome];
 
     let staticTriangles = 0;
     let dynamicTriangles = 0;
@@ -2643,6 +2737,8 @@ export class CoasterPovWebGL2Renderer {
     gl.uniformMatrix4fv(this.litLoc.uShadowViewProj!, false, shadowViewProj);
     gl.uniform3f(this.litLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
     gl.uniform1f(this.litLoc.uGolden!, golden);
+    gl.uniform3fv(this.litLoc.uHorizonFog!, horizonFog);
+    gl.uniform1f(this.litLoc.uHorizonBiome!, horizonBiomeIndex);
     gl.uniform1f(this.litLoc.uTime!, timeSec);
     gl.uniform1f(this.litLoc.uShadowTexel!, 1.35 / SHADOW_MAP_SIZE);
     if (this.shadowTex) {
@@ -2723,6 +2819,7 @@ export class CoasterPovWebGL2Renderer {
     gl.uniformMatrix4fv(this.instOpaqueLoc.uShadowViewProj!, false, shadowViewProj);
     gl.uniform3f(this.instOpaqueLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
     gl.uniform1f(this.instOpaqueLoc.uGolden!, golden);
+    gl.uniform3fv(this.instOpaqueLoc.uHorizonFog!, horizonFog);
     gl.uniform1f(this.instOpaqueLoc.uShadowTexel!, 1.35 / SHADOW_MAP_SIZE);
     if (this.shadowTex) {
       gl.activeTexture(gl.TEXTURE1);
@@ -2787,6 +2884,7 @@ export class CoasterPovWebGL2Renderer {
     gl.uniformMatrix4fv(this.instFoliageLoc.uShadowViewProj!, false, shadowViewProj);
     gl.uniform3f(this.instFoliageLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
     gl.uniform1f(this.instFoliageLoc.uGolden!, golden);
+    gl.uniform3fv(this.instFoliageLoc.uHorizonFog!, horizonFog);
     gl.uniform1f(this.instFoliageLoc.uTime!, timeSec);
     gl.uniform1f(this.instFoliageLoc.uShadowTexel!, 1.35 / SHADOW_MAP_SIZE);
     if (this.shadowTex) {
@@ -2848,6 +2946,8 @@ export class CoasterPovWebGL2Renderer {
     gl.uniform1f(this.skyLoc.uAspect!, aspect);
     gl.uniform1f(this.skyLoc.uTanHalfFov!, tanHalfFov);
     gl.uniform1f(this.skyLoc.uGolden!, golden);
+    gl.uniform3fv(this.skyLoc.uHorizonBelowDay!, POV_HORIZON_DAY_BELOW[this.horizonBiome]);
+    gl.uniform3fv(this.skyLoc.uHorizonBelowGolden!, POV_HORIZON_GOLDEN_BELOW[this.horizonBiome]);
     gl.uniform1f(this.skyLoc.uTime!, timeSec);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2862,6 +2962,7 @@ export class CoasterPovWebGL2Renderer {
       gl.uniformMatrix4fv(this.bbLoc.uViewProj!, false, viewProj);
       gl.uniform3f(this.bbLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
       gl.uniform1f(this.bbLoc.uGolden!, golden);
+      gl.uniform3fv(this.bbLoc.uHorizonFog!, horizonFog);
       gl.uniform1i(this.bbLoc.uAtlas!, 0);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(this.billboardVao);
@@ -2887,6 +2988,7 @@ export class CoasterPovWebGL2Renderer {
       gl.uniformMatrix4fv(this.waterLoc.uViewProj!, false, viewProj);
       gl.uniform3f(this.waterLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
       gl.uniform1f(this.waterLoc.uGolden!, golden);
+      gl.uniform3fv(this.waterLoc.uHorizonFog!, horizonFog);
       gl.uniform1f(this.waterLoc.uTime!, timeSec);
       gl.bindVertexArray(this.waterBuf.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.waterBuf.vertexCount);
@@ -3097,9 +3199,16 @@ export class CoasterPovCanvas2DFallback {
   private cachedWaterMesh: WaterMeshData | null = null;
   private cloudScratch: HTMLCanvasElement | null = null;
   private cloudScratchCtx: CanvasRenderingContext2D | null = null;
+  private cachedHorizonKey = '';
+  private horizonBiome: PovHorizonBiome = 'temperate';
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d');
+  }
+
+  /** Horizon biome of the last rendered park. */
+  get horizonBiomeName(): PovHorizonBiome {
+    return this.horizonBiome;
   }
 
   getSplines(snapshot: Snapshot): Map<number, PovTrackSpline> {
@@ -3121,6 +3230,14 @@ export class CoasterPovCanvas2DFallback {
     const { frame, lighting, snapshot, map, activeSpline, activeLeadCarRowIndex, showCarOverlay } =
       params;
     const golden = lighting === 'golden-hour';
+
+    // Biome-matched horizon backdrop (re-classified only when terrain or scenery changes)
+    const horizonKey = `${terrainLayoutFingerprint(map, false)}|${map.sceneryCount ?? 0}`;
+    if (horizonKey !== this.cachedHorizonKey) {
+      this.cachedHorizonKey = horizonKey;
+      this.horizonBiome = detectPovHorizonBiome(map);
+    }
+    const palette = POV_HORIZON_CANVAS[this.horizonBiome];
 
     // Camera-pitch-aware horizon height + heading parallax for rolling countryside hills & clouds
     const pitchFrac = Math.max(-0.42, Math.min(0.42, frame.camForward.y * 0.72));
@@ -3187,43 +3304,100 @@ export class CoasterPovCanvas2DFallback {
       }
     }
 
-    // Layered rolling countryside hills & misty ridges along the horizon
+    // Layered biome horizon silhouettes (rolling hills, alpine peaks, mesas, islands, kopjes, crags)
+    const silhouetteAt = (shape: PovHorizonSilhouette, a: number, phase: number): number => {
+      const rolling =
+        Math.sin(a) * 0.55 + Math.cos(a * 1.9 + phase) * 0.32 + Math.sin(a * 3.1) * 0.13;
+      switch (shape) {
+        case 'peaks': {
+          const ridge = 1 - Math.abs(Math.sin(a * 1.6 + phase));
+          const ridge2 = 1 - Math.abs(Math.sin(a * 3.7 + phase * 1.3));
+          return ridge * ridge * 1.5 + ridge2 * 0.45 + 0.1;
+        }
+        case 'mesas': {
+          const n = Math.sin(a * 1.3 + phase) * 0.6 + Math.sin(a * 2.9 + phase * 0.7) * 0.4;
+          const plateau = Math.min(1, Math.max(0, (n - 0.05) * 6));
+          return 0.25 + plateau * 1.15;
+        }
+        case 'ocean': {
+          const n = Math.sin(a * 2.3 + phase) * 0.6 + Math.sin(a * 5.1 + phase * 1.7) * 0.4;
+          const island = Math.max(0, n - 0.45) * 2.2;
+          return island * island * 1.4;
+        }
+        case 'kopjes': {
+          const bump = Math.max(0, Math.sin(a * 2.7 + phase) - 0.55) * 2.4;
+          return 0.35 + rolling * 0.25 + bump * bump * 0.9;
+        }
+        case 'crags': {
+          const ridge = 1 - Math.abs(Math.sin(a * 2.2 + phase));
+          return 0.45 + rolling * 0.4 + ridge * ridge * 0.8;
+        }
+        default:
+          return rolling + 0.8;
+      }
+    };
     const drawHillLayer = (
       baseY: number,
       amp: number,
       freq: number,
       phase: number,
       fill: string,
+      shape: PovHorizonSilhouette,
     ) => {
       ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.moveTo(0, h);
-      const steps = 40;
+      const steps = shape === 'rolling' ? 40 : 72;
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const a = u * Math.PI * 2 * freq + headingAngle * (1.2 + freq * 0.4) + phase;
-        const y =
-          baseY -
-          (Math.sin(a) * 0.55 + Math.cos(a * 1.9 + phase) * 0.32 + Math.sin(a * 3.1) * 0.13 + 0.8) *
-            amp;
-        ctx.lineTo(u * w, y);
+        ctx.lineTo(u * w, baseY - silhouetteAt(shape, a, phase) * amp);
       }
       ctx.lineTo(w, h);
       ctx.closePath();
       ctx.fill();
     };
-    drawHillLayer(horizonY + 8, h * 0.06, 1.1, 0.4, golden ? '#6f4a50' : '#96b9ab');
-    drawHillLayer(horizonY + 14, h * 0.042, 1.7, 2.1, golden ? '#4e3f35' : '#6b9d50');
+    const farShape = palette.silhouette;
+    const nearShape: PovHorizonSilhouette =
+      farShape === 'peaks' || farShape === 'rolling'
+        ? farShape
+        : farShape === 'ocean'
+          ? 'ocean'
+          : 'rolling';
+    drawHillLayer(
+      horizonY + 8,
+      h * 0.06,
+      1.1,
+      0.4,
+      golden ? palette.farGolden : palette.far,
+      farShape,
+    );
+    if (farShape !== 'ocean') {
+      drawHillLayer(
+        horizonY + 14,
+        h * (farShape === 'rolling' ? 0.042 : 0.026),
+        1.7,
+        2.1,
+        golden ? palette.nearGolden : palette.near,
+        nearShape,
+      );
+    }
 
-    // Warm sunlit park meadow ground below horizon
+    // Biome ground (meadow, snowfield, dune sand, sea-and-beach, golden grass, or heather) below horizon
     const groundGrad = ctx.createLinearGradient(0, horizonY, 0, h);
-    if (golden) {
-      groundGrad.addColorStop(0, '#44462c');
-      groundGrad.addColorStop(1, '#202619');
+    const stops = golden ? palette.groundGolden : palette.ground;
+    if (farShape === 'ocean' && !golden) {
+      groundGrad.addColorStop(0, stops[0]!);
+      groundGrad.addColorStop(0.3, palette.near);
+      groundGrad.addColorStop(0.36, stops[1]!);
+      groundGrad.addColorStop(1, stops[2]!);
+    } else if (stops.length === 2) {
+      groundGrad.addColorStop(0, stops[0]!);
+      groundGrad.addColorStop(1, stops[1]!);
     } else {
-      groundGrad.addColorStop(0, '#72a846');
-      groundGrad.addColorStop(0.45, '#598d36');
-      groundGrad.addColorStop(1, '#3e6b27');
+      groundGrad.addColorStop(0, stops[0]!);
+      groundGrad.addColorStop(0.45, stops[1]!);
+      groundGrad.addColorStop(1, stops[2]!);
     }
     ctx.fillStyle = groundGrad;
     ctx.fillRect(0, horizonY + 8, w, Math.max(0, h - horizonY));

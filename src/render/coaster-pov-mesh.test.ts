@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../sim/core/simulation';
 import { OWNED, PathFlag } from '../sim/map/tile-map';
-import { PathRailing, PathStyle } from '../sim/map/styles';
+import { LandMaterial, PathRailing, PathStyle, terrainAppearance } from '../sim/map/styles';
+import { SceneryItem } from '../sim/map/scenery';
 import { RideType } from '../sim/rides/ride-types';
 import { BUILTIN_DESIGNS } from '../designs/builtin';
 import { circuit } from '../designs/builtin-circuit';
@@ -24,10 +25,13 @@ import {
   buildDynamicCarsAndCockpitMesh,
   buildPathsMesh,
   buildTerrainAndPathsMesh,
+  buildTerrainMesh,
   buildWaterMesh,
   collectPovLights,
+  countrysideElevationAt3D,
   defaultTrackColors,
   defaultVehicleColor,
+  detectPovHorizonBiome,
   LIT_VERTEX_STRIDE,
   PATH_DECK_LIFT,
   pathsLayoutFingerprint,
@@ -38,6 +42,8 @@ import {
   WATER_VERTEX_STRIDE,
   waterLayoutFingerprint,
 } from './coaster-pov-mesh';
+import { POV_TROPICAL_SEA_DROP } from './coaster-pov-horizon';
+import { povWorldModels } from './coaster-pov-models';
 
 describe('coaster-pov-mesh', () => {
   it('builds valid non-NaN 3D terrain, water, steel & wood coaster tracks, cars, cockpit, and lamp lights', () => {
@@ -1615,5 +1621,239 @@ describe('coaster-pov-mesh', () => {
     const fpWet = waterLayoutFingerprint(aq);
     expect(fpDry).not.toBe(fpNoWalls);
     expect(fpWet).not.toBe(fpDry);
+  });
+});
+
+describe('coaster-pov biome horizons', () => {
+  /** A flat 48×48 park painted with `material`, optionally with a central lake and palm grove. */
+  function biomeMap(
+    material: LandMaterial,
+    opts: { lake?: boolean; palms?: boolean; perimeterWater?: boolean } = {},
+  ) {
+    const sim = new Simulation({ seed: 5, width: 48, height: 48 });
+    const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {
+      sim.enqueue(cmd);
+      sim.applyPendingCommands();
+    };
+    const map = sim.world.map;
+    map.fillFlat(4);
+    map.waterLevel.fill(0);
+    map.ownership.fill(OWNED);
+    sim.world.economy.cash = 10_000_000;
+    for (let i = 0; i < map.width * map.height; i++) {
+      map.terrain[i] = terrainAppearance(material, 0);
+      map.refreshTileSurface(i);
+    }
+    const flood = (x0: number, x1: number, y0: number, y1: number) => {
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const i = y * map.width + x;
+          map.heights[i] = 2;
+          map.waterLevel[i] = 4;
+          map.refreshTileSurface(i);
+        }
+      }
+    };
+    if (opts.lake) flood(14, 33, 14, 33);
+    if (opts.perimeterWater) flood(0, 47, 0, 1);
+    if (opts.palms) {
+      for (let k = 0; k < 4; k++) {
+        run({ type: 'placeScenery', x: 6 + k * 3, y: 40, item: SceneryItem.PalmTree, rotation: 0 });
+      }
+    }
+    return extractMapData(map);
+  }
+
+  const outsideVerts = (
+    mesh: { vertices: Float32Array; vertexCount: number },
+    w: number,
+    h: number,
+  ) => {
+    const out: Array<{
+      x: number;
+      y: number;
+      z: number;
+      r: number;
+      g: number;
+      b: number;
+      mat: number;
+    }> = [];
+    for (let i = 0; i < mesh.vertexCount; i++) {
+      const o = i * LIT_VERTEX_STRIDE;
+      const x = mesh.vertices[o]!;
+      const z = mesh.vertices[o + 2]!;
+      if (x > -6 && x < w + 6 && z > -6 && z < h + 6) continue;
+      out.push({
+        x,
+        y: mesh.vertices[o + 1]!,
+        z,
+        r: mesh.vertices[o + 6]!,
+        g: mesh.vertices[o + 7]!,
+        b: mesh.vertices[o + 8]!,
+        mat: mesh.vertices[o + 9]!,
+      });
+    }
+    return out;
+  };
+  const greenDominant = (v: { r: number; g: number; b: number }) =>
+    v.g > v.r * 1.04 && v.g > v.b * 1.04;
+
+  it('classifies the park perimeter, water and scenery into the six horizon biomes', () => {
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Grass))).toBe('temperate');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Meadow))).toBe('temperate');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.TundraSnow))).toBe('tundra');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Frost))).toBe('tundra');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.RoseSand))).toBe('desert');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.DesertSand, { lake: true }))).toBe('desert');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Sand))).toBe('desert');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Sand, { lake: true }))).toBe(
+      'tropical-coast',
+    );
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Sand, { palms: true }))).toBe(
+      'tropical-coast',
+    );
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Sand, { perimeterWater: true }))).toBe(
+      'tropical-coast',
+    );
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.SavannaGrass))).toBe('savanna');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Rock))).toBe('highland');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Basalt))).toBe('highland');
+    // A bare-earth perimeter follows the park's dominant non-earth material
+    const mixed = biomeMap(LandMaterial.Dirt);
+    for (let y = 10; y < 38; y++) {
+      for (let x = 10; x < 38; x++)
+        mixed.terrain![y * 48 + x] = terrainAppearance(LandMaterial.Rock, 0);
+    }
+    expect(detectPovHorizonBiome(mixed)).toBe('highland');
+    expect(detectPovHorizonBiome(biomeMap(LandMaterial.Dirt))).toBe('temperate');
+  });
+
+  it('keeps the temperate countryside horizon byte-identical to the PR #352 rolling green hills', () => {
+    const map = biomeMap(LandMaterial.Grass);
+    const auto = buildTerrainMesh(map);
+    const explicit = buildTerrainMesh(map, true, 'temperate');
+    expect(auto.vertexCount).toBe(explicit.vertexCount);
+    expect(Array.from(auto.vertices.subarray(0, auto.vertexCount * LIT_VERTEX_STRIDE))).toEqual(
+      Array.from(explicit.vertices.subarray(0, explicit.vertexCount * LIT_VERTEX_STRIDE)),
+    );
+    const outside = outsideVerts(auto, 48, 48);
+    const hills = outside.filter((v) => v.mat === PovMaterial.Terrain);
+    expect(hills.length).toBeGreaterThan(1000);
+    expect(outside.some((v) => v.mat === PovMaterial.Countryside)).toBe(false);
+    expect(hills.filter(greenDominant).length / hills.length).toBeGreaterThan(0.6);
+    expect(outside.filter((v) => v.mat === PovMaterial.Foliage).length).toBeGreaterThan(1000);
+    // The exported elevation helper still matches the PR #352 formula for temperate parks
+    expect(countrysideElevationAt3D(map, -60, 24)).toBe(
+      countrysideElevationAt3D(map, -60, 24, 'temperate'),
+    );
+  });
+
+  it('builds snowy alpine peaks with zero green horizon vertices around tundra parks', () => {
+    const map = biomeMap(LandMaterial.TundraSnow);
+    const outside = outsideVerts(buildTerrainMesh(map), 48, 48);
+    const ground = outside.filter((v) => v.mat === PovMaterial.Countryside);
+    expect(ground.length).toBeGreaterThan(20_000);
+    expect(ground.filter(greenDominant)).toEqual([]);
+    expect(outside.some((v) => v.mat === PovMaterial.Foliage)).toBe(false);
+    const ys = ground.map((v) => v.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(18);
+    // Mostly bright snow with blue-white balance; some dark exposed granite on steep faces
+    const snow = ground.filter((v) => v.r > 0.75 && v.b >= v.g && v.g >= v.r - 0.01);
+    expect(snow.length / ground.length).toBeGreaterThan(0.5);
+    expect(ground.some((v) => v.r < 0.45 && v.g < 0.45 && v.b < 0.5)).toBe(true);
+    // Seamless boundary: inner ring sits at the park skirt height
+    const skirt = ground.filter((v) => Math.min(Math.abs(v.x), Math.abs(v.z)) < 0.01);
+    for (const v of skirt) expect(v.y).toBeCloseTo(ground[0]!.y, 0);
+  });
+
+  it('builds warm sand dunes and terracotta red-rock mesas around desert parks', () => {
+    const map = biomeMap(LandMaterial.RoseSand);
+    const ground = outsideVerts(buildTerrainMesh(map), 48, 48).filter(
+      (v) => v.mat === PovMaterial.Countryside,
+    );
+    expect(ground.filter(greenDominant)).toEqual([]);
+    for (const v of ground) {
+      expect(v.r).toBeGreaterThan(v.g);
+      expect(v.g).toBeGreaterThan(v.b);
+    }
+    // Flat-topped mesas: many vertices sit at least 8 tiles above the skirt
+    const skirtY = Math.min(...ground.map((v) => v.y));
+    expect(ground.filter((v) => v.y - skirtY > 8).length).toBeGreaterThan(500);
+  });
+
+  it('surrounds tropical-coast parks with a beach, a turquoise ocean plane and jungle islands', () => {
+    const map = biomeMap(LandMaterial.Sand, { lake: true });
+    const outside = outsideVerts(buildTerrainMesh(map), 48, 48);
+    const ocean = outside.filter((v) => v.mat === PovMaterial.Ocean);
+    expect(ocean.length).toBeGreaterThan(500);
+    const seaY = ocean[0]!.y;
+    for (const v of ocean) {
+      expect(v.y).toBe(seaY);
+      expect(v.b).toBeGreaterThan(v.r);
+      expect(v.g).toBeGreaterThan(v.r);
+    }
+    const ground = outside.filter((v) => v.mat === PovMaterial.Countryside);
+    // Island summits rise well above the sea with green jungle slopes; zero English pasture
+    const islandTops = ground.filter((v) => v.y > seaY + 6);
+    expect(islandTops.length).toBeGreaterThan(50);
+    expect(ground.filter((v) => v.y > seaY + 1 && greenDominant(v)).length).toBeGreaterThan(200);
+    expect(outside.some((v) => v.mat === PovMaterial.Terrain)).toBe(false);
+    // Every green-dominant vertex is island jungle, never the beach ring next to the park
+    for (const v of ground.filter(greenDominant)) {
+      expect(Math.max(Math.abs(v.x - 24), Math.abs(v.z - 24))).toBeGreaterThan(60);
+    }
+  });
+
+  it('builds golden savanna plains and dark highland crags', () => {
+    const savanna = outsideVerts(
+      buildTerrainMesh(biomeMap(LandMaterial.SavannaGrass)),
+      48,
+      48,
+    ).filter((v) => v.mat === PovMaterial.Countryside);
+    expect(savanna.filter(greenDominant)).toEqual([]);
+    const golden = savanna.filter((v) => v.r > v.g && v.g > v.b && v.r > 0.55);
+    expect(golden.length / savanna.length).toBeGreaterThan(0.6);
+
+    const highland = outsideVerts(buildTerrainMesh(biomeMap(LandMaterial.Rock)), 48, 48).filter(
+      (v) => v.mat === PovMaterial.Countryside,
+    );
+    const ys = highland.map((v) => v.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(12);
+    const meanLum =
+      highland.reduce((s, v) => s + 0.3 * v.r + 0.59 * v.g + 0.11 * v.b, 0) / highland.length;
+    expect(meanLum).toBeLessThan(0.45);
+  });
+
+  it('plants biome-matched distant foliage outside the park (never trees on the open sea)', () => {
+    const kindsOutside = (map: ReturnType<typeof biomeMap>) => {
+      const snapshot = createSnapshot({
+        guests: 1,
+        staff: 1,
+        vehicles: 1,
+        litter: 1,
+        mapTiles: map.width * map.height,
+      });
+      const scene = povWorldModels.buildStaticAndInstancedScene(map, snapshot);
+      const kinds = new Map<string, Array<{ wx: number; wy: number; wz: number }>>();
+      for (const [kind, list] of scene.instanced.foliage) {
+        const out = list.filter((p) => p.wx < -1 || p.wx > 49 || p.wz < -1 || p.wz > 49);
+        if (out.length > 0) kinds.set(kind, out);
+      }
+      return kinds;
+    };
+    const temperate = kindsOutside(biomeMap(LandMaterial.Grass));
+    expect([...temperate.keys()].sort()).toEqual(['autumn', 'birch', 'conifer', 'oak']);
+    expect([...kindsOutside(biomeMap(LandMaterial.TundraSnow)).keys()]).toEqual(['snow-conifer']);
+    expect([...kindsOutside(biomeMap(LandMaterial.SavannaGrass)).keys()]).toEqual(['acacia']);
+    expect([...kindsOutside(biomeMap(LandMaterial.Rock)).keys()]).toEqual(['conifer']);
+    const desertKinds = [...kindsOutside(biomeMap(LandMaterial.RoseSand)).keys()];
+    for (const k of desertKinds) expect(['cactus', 'palm']).toContain(k);
+
+    const tropicalMap = biomeMap(LandMaterial.Sand, { lake: true });
+    const tropical = kindsOutside(tropicalMap);
+    expect([...tropical.keys()]).toEqual(['palm']);
+    const skirtGround = countrysideElevationAt3D(tropicalMap, -0.5, 24, 'tropical-coast');
+    const sea = skirtGround - POV_TROPICAL_SEA_DROP;
+    for (const p of tropical.get('palm')!) expect(p.wy).toBeGreaterThan(sea + 0.1);
   });
 });
