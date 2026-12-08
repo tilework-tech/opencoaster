@@ -17,7 +17,8 @@ import { startStarterPark, toolbarTool } from './footpath-helpers';
  * red-rock desert, tropical lagoon, savanna zoo, rocky highland, temperate forest) with a flat
  * build pad and a looping coaster in its centre, so the backdrop outside the park is what the
  * rider sees. `POV_BIOME_PROOF_DIR` saves matched WebGL2 + Canvas2D captures there;
- * `POV_BIOME_CAPTURE_ONLY=1` skips the biome assertions (for capturing a pre-change build).
+ * `POV_BIOME_CAPTURE_ONLY=1` skips the biome assertions (for capturing a pre-change build) and
+ * `POV_BIOME_PARKS=tundra,desert` limits the run to those parks.
  */
 const PARKS = [
   { biome: 'tundra', scenario: 'frostfall-summit' },
@@ -29,6 +30,7 @@ const PARKS = [
 ] as const;
 
 const PROOF_DIR = process.env.POV_BIOME_PROOF_DIR;
+const ONLY = process.env.POV_BIOME_PARKS?.split(',');
 const CAPTURE_ONLY = process.env.POV_BIOME_CAPTURE_ONLY === '1';
 
 function buildBiomePark(scenarioId: string): Uint8Array {
@@ -140,6 +142,13 @@ async function horizonStats(page: Page) {
   });
 }
 
+/** Level crest straight of the Anvil Braid layout (fraction of the circuit). */
+const CREST_PROGRESS = [0.12, 0.16] as const;
+
+interface SimLike {
+  setPaused(paused: boolean): void;
+}
+
 const VIEWS = [
   { tag: 'ahead', yawDeg: 0, pitchDeg: 3 },
   { tag: 'side', yawDeg: 72, pitchDeg: 4 },
@@ -147,7 +156,7 @@ const VIEWS = [
 
 for (const backend of ['webgl2', 'canvas2d'] as const) {
   test(`Coaster Cam horizon matches each park's biome (${backend})`, async ({ page }) => {
-    test.setTimeout(600_000);
+    test.setTimeout(1_200_000);
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
     if (backend === 'canvas2d') {
@@ -167,7 +176,7 @@ for (const backend of ['webgl2', 'canvas2d'] as const) {
     if (PROOF_DIR) await mkdir(PROOF_DIR, { recursive: true });
     const scorecard: Record<string, unknown> = {};
 
-    for (const park of PARKS) {
+    for (const park of PARKS.filter((p) => !ONLY || ONLY.includes(p.biome))) {
       await importPark(page, `pov-${park.biome}.ocsave`, buildBiomePark(park.scenario));
       const lightings =
         backend === 'webgl2' && (park.biome === 'temperate' || park.biome === 'desert')
@@ -185,6 +194,21 @@ for (const backend of ['webgl2', 'canvas2d'] as const) {
         const state = await page.evaluate(() => window.__coasterPov!.getState());
         expect(state.backend).toBe(backend);
         if (backend === 'webgl2') await page.evaluate(() => window.__coasterPov!.awaitModels());
+        if (lighting === lightings[0]) {
+          // Freeze the lead car on the level crest straight so every capture shares one camera
+          await expect
+            .poll(
+              async () => {
+                const p = await page.evaluate(() => window.__coasterPov!.getState().progress);
+                return p >= CREST_PROGRESS[0] && p <= CREST_PROGRESS[1];
+              },
+              { timeout: 120_000, intervals: [40] },
+            )
+            .toBe(true);
+          await page.evaluate(() =>
+            (window as unknown as { __sim: SimLike }).__sim.setPaused(true),
+          );
+        }
         for (const view of VIEWS) {
           await page.evaluate(
             (v) => window.__coasterPov!.setLook({ yawDeg: v.yawDeg, pitchDeg: v.pitchDeg }),
@@ -201,6 +225,7 @@ for (const backend of ['webgl2', 'canvas2d'] as const) {
         if (!CAPTURE_ONLY) expect(after.horizonBiome).toBe(park.biome);
         await page.evaluate(() => window.__coasterPov!.close());
       }
+      await page.evaluate(() => (window as unknown as { __sim: SimLike }).__sim.setPaused(false));
       if (!CAPTURE_ONLY && (park.biome === 'tundra' || park.biome === 'desert')) {
         const side = scorecard[`${park.biome}-${backend}-day-side`] as { greenFrac: number };
         expect(side.greenFrac).toBeLessThan(0.12);
