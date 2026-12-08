@@ -1364,292 +1364,234 @@ function appendTerrainGeometry(
 
   if (biome !== 'temperate') {
     appendBiomeHorizon(builder, w, h, biome, skirtY, [skirtR, skirtG, skirtB]);
-  } else {
-    // Concentric rectangular rings around [0..w] x [0..h] so all vertices stitch with ZERO cracks!
-    const ringDists = [0, 3.5, 11, 23, 40, 66, 102, 148, 205] as const;
-    const sideSegs = 24;
-    const ringPoint = (ringD: number, side: number, u: number): [number, number] => {
-      const x0 = -ringD;
-      const x1 = w + ringD;
-      const z0 = -ringD;
-      const z1 = h + ringD;
-      if (side === 0) return [x0 + (x1 - x0) * u, z0]; // North
-      if (side === 1) return [x1, z0 + (z1 - z0) * u]; // East
-      if (side === 2) return [x1 - (x1 - x0) * u, z1]; // South
-      return [x0, z1 - (z1 - z0) * u]; // West
-    };
+    appendFallbackBarriers(builder, map, includeFallbackBarriers);
+    return;
+  }
 
-    for (let rIdx = 0; rIdx < ringDists.length - 1; rIdx++) {
-      const d0 = ringDists[rIdx]!;
-      const d1 = ringDists[rIdx + 1]!;
-      for (let side = 0; side < 4; side++) {
-        for (let s = 0; s < sideSegs; s++) {
-          const u0 = s / sideSegs;
-          const u1 = (s + 1) / sideSegs;
-          const [ax, az] = ringPoint(d0, side, u0);
-          const [bx, bz] = ringPoint(d0, side, u1);
-          const [cx, cz] = ringPoint(d1, side, u1);
-          const [dx, dz] = ringPoint(d1, side, u0);
-          const ay = countrysideHeight(ax, az);
-          const by = countrysideHeight(bx, bz);
-          const cy = countrysideHeight(cx, cz);
-          const dy = countrysideHeight(dx, dz);
+  // Concentric rectangular rings around [0..w] x [0..h] so all vertices stitch with ZERO cracks!
+  const ringDists = [0, 3.5, 11, 23, 40, 66, 102, 148, 205] as const;
+  const sideSegs = 24;
+  const ringPoint = (ringD: number, side: number, u: number): [number, number] => {
+    const x0 = -ringD;
+    const x1 = w + ringD;
+    const z0 = -ringD;
+    const z1 = h + ringD;
+    if (side === 0) return [x0 + (x1 - x0) * u, z0]; // North
+    if (side === 1) return [x1, z0 + (z1 - z0) * u]; // East
+    if (side === 2) return [x1 - (x1 - x0) * u, z1]; // South
+    return [x0, z1 - (z1 - z0) * u]; // West
+  };
 
-          const nA = countrysideNormal(ax, az);
-          const nB = countrysideNormal(bx, bz);
-          const nC = countrysideNormal(cx, cz);
-          const nD = countrysideNormal(dx, dz);
-          const cA = countrysideColor(ax, az, ay);
-          const cB = countrysideColor(bx, bz, by);
-          const cC = countrysideColor(cx, cz, cy);
-          const cD = countrysideColor(dx, dz, dy);
+  for (let rIdx = 0; rIdx < ringDists.length - 1; rIdx++) {
+    const d0 = ringDists[rIdx]!;
+    const d1 = ringDists[rIdx + 1]!;
+    for (let side = 0; side < 4; side++) {
+      for (let s = 0; s < sideSegs; s++) {
+        const u0 = s / sideSegs;
+        const u1 = (s + 1) / sideSegs;
+        const [ax, az] = ringPoint(d0, side, u0);
+        const [bx, bz] = ringPoint(d0, side, u1);
+        const [cx, cz] = ringPoint(d1, side, u1);
+        const [dx, dz] = ringPoint(d1, side, u0);
+        const ay = countrysideHeight(ax, az);
+        const by = countrysideHeight(bx, bz);
+        const cy = countrysideHeight(cx, cz);
+        const dy = countrysideHeight(dx, dz);
 
-          // Smooth per-vertex normal & color countryside quads
-          builder.pushVertex(
-            ax,
-            ay,
-            az,
-            nA.x,
-            nA.y,
-            nA.z,
-            cA[0],
-            cA[1],
-            cA[2],
-            PovMaterial.Terrain,
-          );
-          builder.pushVertex(
-            bx,
-            by,
-            bz,
-            nB.x,
-            nB.y,
-            nB.z,
-            cB[0],
-            cB[1],
-            cB[2],
-            PovMaterial.Terrain,
-          );
-          builder.pushVertex(
-            cx,
-            cy,
-            cz,
-            nC.x,
-            nC.y,
-            nC.z,
-            cC[0],
-            cC[1],
-            cC[2],
-            PovMaterial.Terrain,
-          );
+        const nA = countrysideNormal(ax, az);
+        const nB = countrysideNormal(bx, bz);
+        const nC = countrysideNormal(cx, cz);
+        const nD = countrysideNormal(dx, dz);
+        const cA = countrysideColor(ax, az, ay);
+        const cB = countrysideColor(bx, bz, by);
+        const cC = countrysideColor(cx, cz, cy);
+        const cD = countrysideColor(dx, dz, dy);
 
-          builder.pushVertex(
-            ax,
-            ay,
-            az,
-            nA.x,
-            nA.y,
-            nA.z,
-            cA[0],
-            cA[1],
-            cA[2],
-            PovMaterial.Terrain,
-          );
-          builder.pushVertex(
-            cx,
-            cy,
-            cz,
-            nC.x,
-            nC.y,
-            nC.z,
-            cC[0],
-            cC[1],
-            cC[2],
-            PovMaterial.Terrain,
-          );
-          builder.pushVertex(
-            dx,
-            dy,
-            dz,
-            nD.x,
-            nD.y,
-            nD.z,
-            cD[0],
-            cD[1],
-            cD[2],
-            PovMaterial.Terrain,
-          );
-        }
+        // Smooth per-vertex normal & color countryside quads
+        builder.pushVertex(ax, ay, az, nA.x, nA.y, nA.z, cA[0], cA[1], cA[2], PovMaterial.Terrain);
+        builder.pushVertex(bx, by, bz, nB.x, nB.y, nB.z, cB[0], cB[1], cB[2], PovMaterial.Terrain);
+        builder.pushVertex(cx, cy, cz, nC.x, nC.y, nC.z, cC[0], cC[1], cC[2], PovMaterial.Terrain);
+
+        builder.pushVertex(ax, ay, az, nA.x, nA.y, nA.z, cA[0], cA[1], cA[2], PovMaterial.Terrain);
+        builder.pushVertex(cx, cy, cz, nC.x, nC.y, nC.z, cC[0], cC[1], cC[2], PovMaterial.Terrain);
+        builder.pushVertex(dx, dy, dz, nD.x, nD.y, nD.z, cD[0], cD[1], cD[2], PovMaterial.Terrain);
       }
     }
+  }
 
-    // Far-horizon hazy treeline ridges (near/mid countryside hills at 8..60 tiles now use real GPU-instanced trees!)
-    const emitCountrysideTreeClump = (
-      cx: number,
-      cz: number,
-      rad: number,
-      height: number,
-      seed: number,
-    ) => {
-      const baseY = countrysideHeight(cx, cz) - 0.65;
-      const isDarkWood = seed > 0.58;
-      const segs = 12;
-      const rShade = 0.86 + seed * 0.28;
-      const botR = (isDarkWood ? 0.13 : 0.18) * rShade;
-      const botG = (isDarkWood ? 0.28 : 0.36) * rShade;
-      const botB = (isDarkWood ? 0.1 : 0.11) * rShade;
-      const topR = (isDarkWood ? 0.34 : 0.48) * rShade;
-      const topG = (isDarkWood ? 0.52 : 0.66) * rShade;
-      const topB = (isDarkWood ? 0.15 : 0.17) * rShade;
-      const shoulderY = baseY + height * 0.62;
-      const crownY = baseY + height * 0.86;
-      for (let i = 0; i < segs; i++) {
-        const a0 = (i / segs) * Math.PI * 2 + seed * 6.28;
-        const a1 = ((i + 1) / segs) * Math.PI * 2 + seed * 6.28;
-        const c0 = Math.cos(a0);
-        const s0 = Math.sin(a0);
-        const c1 = Math.cos(a1);
-        const s1 = Math.sin(a1);
-        const r0 = rad * (0.88 + 0.22 * Math.sin(i * 2.1 + seed * 9));
-        const r1 = rad * (0.88 + 0.22 * Math.sin((i + 1) * 2.1 + seed * 9));
-        const midR = (botR + topR) * 0.54;
-        const midG = (botG + topG) * 0.54;
-        const midB = (botB + topB) * 0.54;
-        // Rounded woodland base
-        builder.pushVertex(
-          cx + c0 * r0 * 0.94,
-          baseY,
-          cz + s0 * r0 * 0.94,
-          c0 * 0.82,
-          0.3,
-          s0 * 0.82,
-          botR,
-          botG,
-          botB,
-          PovMaterial.Foliage,
-        );
-        builder.pushVertex(
-          cx + c1 * r1 * 0.94,
-          baseY,
-          cz + s1 * r1 * 0.94,
-          c1 * 0.82,
-          0.3,
-          s1 * 0.82,
-          botR,
-          botG,
-          botB,
-          PovMaterial.Foliage,
-        );
-        builder.pushVertex(
-          cx + c1 * r1 * 0.82,
-          shoulderY,
-          cz + s1 * r1 * 0.82,
-          c1 * 0.58,
-          0.8,
-          s1 * 0.58,
-          midR,
-          midG,
-          midB,
-          PovMaterial.Foliage,
-        );
+  // Far-horizon hazy treeline ridges (near/mid countryside hills at 8..60 tiles now use real GPU-instanced trees!)
+  const emitCountrysideTreeClump = (
+    cx: number,
+    cz: number,
+    rad: number,
+    height: number,
+    seed: number,
+  ) => {
+    const baseY = countrysideHeight(cx, cz) - 0.65;
+    const isDarkWood = seed > 0.58;
+    const segs = 12;
+    const rShade = 0.86 + seed * 0.28;
+    const botR = (isDarkWood ? 0.13 : 0.18) * rShade;
+    const botG = (isDarkWood ? 0.28 : 0.36) * rShade;
+    const botB = (isDarkWood ? 0.1 : 0.11) * rShade;
+    const topR = (isDarkWood ? 0.34 : 0.48) * rShade;
+    const topG = (isDarkWood ? 0.52 : 0.66) * rShade;
+    const topB = (isDarkWood ? 0.15 : 0.17) * rShade;
+    const shoulderY = baseY + height * 0.62;
+    const crownY = baseY + height * 0.86;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2 + seed * 6.28;
+      const a1 = ((i + 1) / segs) * Math.PI * 2 + seed * 6.28;
+      const c0 = Math.cos(a0);
+      const s0 = Math.sin(a0);
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+      const r0 = rad * (0.88 + 0.22 * Math.sin(i * 2.1 + seed * 9));
+      const r1 = rad * (0.88 + 0.22 * Math.sin((i + 1) * 2.1 + seed * 9));
+      const midR = (botR + topR) * 0.54;
+      const midG = (botG + topG) * 0.54;
+      const midB = (botB + topB) * 0.54;
+      // Rounded woodland base
+      builder.pushVertex(
+        cx + c0 * r0 * 0.94,
+        baseY,
+        cz + s0 * r0 * 0.94,
+        c0 * 0.82,
+        0.3,
+        s0 * 0.82,
+        botR,
+        botG,
+        botB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.94,
+        baseY,
+        cz + s1 * r1 * 0.94,
+        c1 * 0.82,
+        0.3,
+        s1 * 0.82,
+        botR,
+        botG,
+        botB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.82,
+        shoulderY,
+        cz + s1 * r1 * 0.82,
+        c1 * 0.58,
+        0.8,
+        s1 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
 
-        builder.pushVertex(
-          cx + c0 * r0 * 0.94,
-          baseY,
-          cz + s0 * r0 * 0.94,
-          c0 * 0.82,
-          0.3,
-          s0 * 0.82,
-          botR,
-          botG,
-          botB,
-          PovMaterial.Foliage,
-        );
-        builder.pushVertex(
-          cx + c1 * r1 * 0.82,
-          shoulderY,
-          cz + s1 * r1 * 0.82,
-          c1 * 0.58,
-          0.8,
-          s1 * 0.58,
-          midR,
-          midG,
-          midB,
-          PovMaterial.Foliage,
-        );
-        builder.pushVertex(
-          cx + c0 * r0 * 0.82,
-          shoulderY,
-          cz + s0 * r0 * 0.82,
-          c0 * 0.58,
-          0.8,
-          s0 * 0.58,
-          midR,
-          midG,
-          midB,
-          PovMaterial.Foliage,
-        );
+      builder.pushVertex(
+        cx + c0 * r0 * 0.94,
+        baseY,
+        cz + s0 * r0 * 0.94,
+        c0 * 0.82,
+        0.3,
+        s0 * 0.82,
+        botR,
+        botG,
+        botB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.82,
+        shoulderY,
+        cz + s1 * r1 * 0.82,
+        c1 * 0.58,
+        0.8,
+        s1 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c0 * r0 * 0.82,
+        shoulderY,
+        cz + s0 * r0 * 0.82,
+        c0 * 0.58,
+        0.8,
+        s0 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
 
-        // Gentle sunlit rounded tree-line canopy dome
-        builder.pushVertex(
-          cx + c0 * r0 * 0.82,
-          shoulderY,
-          cz + s0 * r0 * 0.82,
-          c0 * 0.58,
-          0.8,
-          s0 * 0.58,
-          midR,
-          midG,
-          midB,
-          PovMaterial.Foliage,
-        );
-        builder.pushVertex(
-          cx + c1 * r1 * 0.82,
-          shoulderY,
-          cz + s1 * r1 * 0.82,
-          c1 * 0.58,
-          0.8,
-          s1 * 0.58,
-          midR,
-          midG,
-          midB,
-          PovMaterial.Foliage,
-        );
-        builder.pushVertex(cx, crownY, cz, 0, 1, 0, topR, topG, topB, PovMaterial.Foliage);
-      }
-    };
+      // Gentle sunlit rounded tree-line canopy dome
+      builder.pushVertex(
+        cx + c0 * r0 * 0.82,
+        shoulderY,
+        cz + s0 * r0 * 0.82,
+        c0 * 0.58,
+        0.8,
+        s0 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(
+        cx + c1 * r1 * 0.82,
+        shoulderY,
+        cz + s1 * r1 * 0.82,
+        c1 * 0.58,
+        0.8,
+        s1 * 0.58,
+        midR,
+        midG,
+        midB,
+        PovMaterial.Foliage,
+      );
+      builder.pushVertex(cx, crownY, cz, 0, 1, 0, topR, topG, topB, PovMaterial.Foliage);
+    }
+  };
 
-    for (const bandDist of [84]) {
-      const clumpsPerSide = 14;
-      for (let side = 0; side < 4; side++) {
-        for (let k = 0; k < clumpsPerSide; k++) {
-          const h1 = tileHash(side * 97 + k * 13, bandDist * 7 + 19);
-          if (h1 < 0.24) continue; // Natural sunlit meadow clearings between hedgerows
-          const u = (k + 0.15 + h1 * 0.7) / clumpsPerSide;
-          const dJit =
-            bandDist + (tileHash(k * 31, bandDist + side * 53) - 0.5) * (bandDist * 0.35);
-          const [cx, cz] = ringPoint(dJit, side, u);
-          const radScale =
-            bandDist < 15 ? 0.95 : bandDist < 35 ? 1.25 : bandDist < 65 ? 1.65 : 2.15;
-          const hScale = bandDist < 15 ? 0.85 : bandDist < 35 ? 1.05 : bandDist < 65 ? 1.3 : 1.6;
-          const rad = (1.15 + h1 * 0.95) * radScale;
-          const height = (1.45 + tileHash(k * 17 + side, bandDist) * 1.15) * hScale;
-          emitCountrysideTreeClump(cx, cz, rad, height, h1);
-          // Add a smaller companion woodland lobe beside most clumps for natural hedgerow clusters
-          if (h1 > 0.42) {
-            const ang = h1 * Math.PI * 6;
-            emitCountrysideTreeClump(
-              cx + Math.cos(ang) * rad * 0.72,
-              cz + Math.sin(ang) * rad * 0.72,
-              rad * 0.68,
-              height * 0.74,
-              (h1 + 0.37) % 1,
-            );
-          }
+  for (const bandDist of [84]) {
+    const clumpsPerSide = 14;
+    for (let side = 0; side < 4; side++) {
+      for (let k = 0; k < clumpsPerSide; k++) {
+        const h1 = tileHash(side * 97 + k * 13, bandDist * 7 + 19);
+        if (h1 < 0.24) continue; // Natural sunlit meadow clearings between hedgerows
+        const u = (k + 0.15 + h1 * 0.7) / clumpsPerSide;
+        const dJit = bandDist + (tileHash(k * 31, bandDist + side * 53) - 0.5) * (bandDist * 0.35);
+        const [cx, cz] = ringPoint(dJit, side, u);
+        const radScale = bandDist < 15 ? 0.95 : bandDist < 35 ? 1.25 : bandDist < 65 ? 1.65 : 2.15;
+        const hScale = bandDist < 15 ? 0.85 : bandDist < 35 ? 1.05 : bandDist < 65 ? 1.3 : 1.6;
+        const rad = (1.15 + h1 * 0.95) * radScale;
+        const height = (1.45 + tileHash(k * 17 + side, bandDist) * 1.15) * hScale;
+        emitCountrysideTreeClump(cx, cz, rad, height, h1);
+        // Add a smaller companion woodland lobe beside most clumps for natural hedgerow clusters
+        if (h1 > 0.42) {
+          const ang = h1 * Math.PI * 6;
+          emitCountrysideTreeClump(
+            cx + Math.cos(ang) * rad * 0.72,
+            cz + Math.sin(ang) * rad * 0.72,
+            rad * 0.68,
+            height * 0.74,
+            (h1 + 0.37) % 1,
+          );
         }
       }
     }
   }
 
+  appendFallbackBarriers(builder, map, includeFallbackBarriers);
+}
+
+function appendFallbackBarriers(
+  builder: FloatBuilder,
+  map: MapData,
+  includeFallbackBarriers: boolean,
+): void {
   // Zoo exhibit perimeter barriers fallback (skipped once detailed 3D zooWallMesh barriers are loaded)
   const scData = includeFallbackBarriers ? map.sceneryElements : undefined;
   const scCount = includeFallbackBarriers
