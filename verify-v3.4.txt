@@ -1,0 +1,24 @@
+=== FFPROBE VERIFICATION ===
+  File:       out/opencoaster-launch-trailer.mp4 (79.08 MB)
+  Duration:   50.310s (target 50.310s)
+  Video:      h264 1920x1080 @ 60/1 fps (yuv420p)
+  Audio:      aac 48000 Hz, 2 ch
+=== AUDIO VERIFICATION ===
+  Integrated Loudness: -13.89 LUFS (target -14.0 LUFS)
+  True Peak:           -1.42 dBTP (limit < -1.0 dBTP)
+  Max Sample Peak:     -1.60 dBFS (0 clipped samples)
+  Apex Silence Window: -91.0 dB (28.251s +0.55s, DEAD SILENT)
+  Balloon POP Impulse: -2.0 dB (41.900s +0.35s)
+  Final Black Tail:    -91.0 dB (49.870s +0.38s, SILENT)
+=== VISUAL ARTIFACTS EXTRACTED ===
+  out/storyboard-contact-sheet.png
+  out/keyframe-00-nori-intro.png
+  out/keyframe-01-lift-forest.png
+  out/keyframe-08-vertical-climb.png
+  out/keyframe-09-logo-card.png
+  out/keyframe-12-vertical-loop.png
+  out/keyframe-10-balloon-rising.png
+  out/keyframe-10-balloon-pop.png
+  out/keyframe-11-feature-wordcloud.png
+  out/keyframe-02-world-flashes.png
+[verify] ALL CHECKS PASSED!
