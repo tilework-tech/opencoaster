@@ -22,7 +22,14 @@ import {
 } from '../worker/snapshot';
 import type { Snapshot, SnapshotLayer } from '../worker/snapshot';
 import { RideFlag, RideInfo, RIDE_INFO_STRIDE, snapshotMazeLayout } from '../worker/snapshot';
-import { hasPathAddition, PathFlag, SALE_LAND, SALE_RIGHTS } from '../sim/map/tile-map';
+import {
+  DIR_DX,
+  DIR_DY,
+  hasPathAddition,
+  PathFlag,
+  SALE_LAND,
+  SALE_RIGHTS,
+} from '../sim/map/tile-map';
 import { FLOWER_BED } from '../sim/staff/grounds';
 import {
   aquariumMapGeometry,
@@ -162,6 +169,15 @@ import type { GroundShadowTile } from './ground-shadows';
 import { ParkLightBuffer, atmosphereAt, collectParkLights } from './night-lighting';
 import type { Rgb } from './night-lighting';
 import { WebGLNightPass } from './night-pass-webgl';
+import {
+  WATER_BED_TINT_GLSL,
+  WATER_DEEP_GLSL,
+  WATER_FOAM_GLSL,
+  WATER_LOOK_GLSL,
+  WATER_MID_GLSL,
+  WATER_SHALLOW_GLSL,
+  waterSkyLight,
+} from './water-look';
 import { ParkEffects } from './park-effects';
 import { EffectArt, paintEffectCell } from './park-effect-art';
 import {
@@ -433,6 +449,20 @@ interface MeshExtras {
 }
 const NO_MESH_EXTRAS: MeshExtras = {};
 
+/** Tint-slot code telling ground shading where a water surface lies (surface height + 1). */
+function waterSurfaceCode(level: number): number {
+  return level * Z_STEP - WATER_BANK.surfaceInset + 1;
+}
+
+/** Cliff faces take the water of the tile they face, which is what floods them. */
+function cliffWaterMesh(map: MapData, x: number, y: number, direction: number): MeshExtras {
+  const nx = x + DIR_DX[direction]!;
+  const ny = y + DIR_DY[direction]!;
+  if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return NO_MESH_EXTRAS;
+  const level = map.waterLevel?.[ny * map.width + nx] ?? 0;
+  return level > 0 ? { colour: waterSurfaceCode(level) } : NO_MESH_EXTRAS;
+}
+
 /** What `captureObjectIds` needs to know about an instance beyond the instance buffer. */
 interface CaptureRecord {
   id: number;
@@ -609,6 +639,8 @@ flat in highp float vSpriteTint;
 in float vHeight;
 uniform float uIdMode;
 uniform float uWaterTime;
+uniform vec3 uWaterSky;
+uniform vec3 uWaterSun;
 ${Array.from({ length: TEXTURE_SLOTS }, (_, slot) => `uniform sampler2D uAtlas${slot};`).join('\n')}
 ${Array.from({ length: TEXTURE_SLOTS }, (_, slot) => `uniform sampler2D uHeights${slot};`).join('\n')}
 out vec4 outColor;
@@ -646,9 +678,6 @@ vec4 landOverlay() {
   return colour;
 }
 ${SPRITE_TINT_SHADER}
-float waterHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
 float causticWeb(vec2 p, float t) {
   vec2 q = p * 2.35;
   vec2 warp = vec2(
@@ -661,10 +690,12 @@ float causticWeb(vec2 p, float t) {
   float web = max(pow(w1, 4.2), pow(w2, 4.2)) * 0.72 + pow(w1 * w2, 2.4) * 0.55;
   return clamp(web, 0.0, 1.0);
 }
+${WATER_LOOK_GLSL}
 void main() {
   if (holeDiscard(vHole, vTileUv)) discard;
   if (vMeshMode > 2.5 && vMeshMode < 3.5 && vWaterDepth < 0.0) discard;
-  outColor = sampleAtlas(vUv);
+  // Water is fully procedural, so it skips the atlas fetch.
+  outColor = vMeshMode > 2.5 && vMeshMode < 3.5 ? vec4(0.0, 0.0, 0.0, 1.0) : sampleAtlas(vUv);
   if (vSpriteTint > 0.0 && vMeshMode < 0.5) outColor.rgb = tintSprite(outColor.rgb, uint(vSpriteTint));
   float height = vHeight;
   if (vMeshMode < -0.5) {
@@ -759,86 +790,51 @@ void main() {
       float sc2 = float((shoreCode >> 10) & 7);
       float sc3 = float((shoreCode >> 13) & 7);
       float shoreDist = mix(mix(sc0, sc1, vTileUv.x), mix(sc3, sc2, vTileUv.x), vTileUv.y) * (3.0 / 7.0);
-      float lapPhase = sin((vWorldTile.x + vWorldTile.y) * 5.2 - uWaterTime * 1.15 + sin((vWorldTile.x - vWorldTile.y) * 2.7) * 0.9);
-      float waveEdge = lapPhase * 0.95;
-      float slopeFoam = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth * 0.45)}, ${glslFloat(WATER_BANK.foamDepth * 1.35)}, depth + waveEdge);
-      float wetRim = 1.0 - smoothstep(0.0, ${glslFloat(WATER_BANK.foamDepth * 0.65)}, depth);
-      float edgeFoam = 0.0;
-      float edgeRim = 0.0;
+      vec2 p = vWorldTile;
+      float t = uWaterTime;
+      // Waterline lapping: the foam line creeps up and back down the bank.
+      float foam = 0.0;
+      if (depth < ${glslFloat(WATER_BANK.foamDepth * 1.6 + 2.5)} || shoreEdges > 0) {
+      float lap = sin(t * 0.55 + (p.x + p.y) * 0.9 + sin((p.x - p.y) * 1.3) * 1.2);
+      float bankBand = 1.0 - smoothstep(0.0, ${glslFloat(WATER_BANK.foamDepth * 1.6)}, depth + lap * 2.2);
+      float edgeBand = 0.0;
       if (shoreEdges > 0) {
-        float ripple = 0.018 * lapPhase;
-        float band = 0.072 + ripple;
-        float rimBand = 0.036;
-        if ((shoreEdges & 1) != 0) {
-          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, vTileUv.y));
-          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, vTileUv.y));
-        }
-        if ((shoreEdges & 2) != 0) {
-          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, 1.0 - vTileUv.x));
-          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, 1.0 - vTileUv.x));
-        }
-        if ((shoreEdges & 4) != 0) {
-          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, 1.0 - vTileUv.y));
-          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, 1.0 - vTileUv.y));
-        }
-        if ((shoreEdges & 8) != 0) {
-          edgeFoam = max(edgeFoam, 1.0 - smoothstep(band * 0.22, band, vTileUv.x));
-          edgeRim = max(edgeRim, 1.0 - smoothstep(0.0, rimBand, vTileUv.x));
-        }
+        float reach = 0.1 + 0.025 * lap;
+        if ((shoreEdges & 1) != 0) edgeBand = max(edgeBand, 1.0 - smoothstep(0.0, reach, vTileUv.y));
+        if ((shoreEdges & 2) != 0) edgeBand = max(edgeBand, 1.0 - smoothstep(0.0, reach, 1.0 - vTileUv.x));
+        if ((shoreEdges & 4) != 0) edgeBand = max(edgeBand, 1.0 - smoothstep(0.0, reach, 1.0 - vTileUv.y));
+        if ((shoreEdges & 8) != 0) edgeBand = max(edgeBand, 1.0 - smoothstep(0.0, reach, vTileUv.x));
       }
-      float foam = max(slopeFoam, edgeFoam * 0.72);
-      float rim = max(wetRim, edgeRim * 0.65);
-      float shallow = 1.0 - smoothstep(${glslFloat(WATER_BANK.foamDepth)}, ${glslFloat(WATER_BANK.shallowDepth)}, depth);
-      float deep = smoothstep(${glslFloat(WATER_BANK.shallowDepth)}, ${glslFloat(WATER_BANK.deepDepth)}, depth);
-      if (vTerrainShade >= 1.5) {
-        // Clear deep tropical teal Aquarium top water surface with seamless world-space caustic ripples
-        float clarity = clamp(vTerrainShade - 2.0, 0.0, 1.0);
-        float causticScale = clarity * clarity * (0.35 + 0.65 * clarity);
-        float surfWeb = causticWeb(vWorldTile * 1.18 + vec2(0.4, 0.2), uWaterTime * 1.05);
+      foam = waterFoam(p, t, max(bankBand, edgeBand * 0.85));
+      }
+      // Aquarium tank tops (shade 2 + clarity) and open water share one lit surface.
+      bool tank = vTerrainShade >= 1.5;
+      float clarity = clamp(vTerrainShade - 2.0, 0.0, 1.0);
+      float depthMix = tank
+        ? mix(0.55, 0.12, clarity)
+        : clamp(max(
+            smoothstep(2.0, ${glslFloat(WATER_BANK.deepDepth)}, depth),
+            smoothstep(0.15, 2.6, shoreDist) * 0.85
+          ), 0.0, 1.0);
+      vec3 body = depthMix < 0.5
+        ? mix(${WATER_SHALLOW_GLSL}, ${WATER_MID_GLSL}, depthMix * 2.0)
+        : mix(${WATER_MID_GLSL}, ${WATER_DEEP_GLSL}, depthMix * 2.0 - 1.0);
+      if (tank) {
+        float deep = smoothstep(${glslFloat(WATER_BANK.shallowDepth)}, ${glslFloat(WATER_BANK.deepDepth)}, depth);
         vec3 clearSurf = mix(vec3(0.14, 0.39, 0.46), vec3(0.10, 0.31, 0.38), deep * 0.42);
-        clearSurf = mix(clearSurf, vec3(0.58, 0.81, 0.86), surfWeb * 0.22 * causticScale);
         vec3 murkySurf = mix(vec3(0.19, 0.38, 0.26), vec3(0.13, 0.27, 0.19), deep * 0.5);
-        outColor.rgb = mix(outColor.rgb, mix(murkySurf, clearSurf, clarity), 0.80);
-        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.86, 0.90), foam * (0.18 + clarity * 0.14));
-        outColor.a = mix(mix(0.76, 0.41, clarity), 0.68, foam * 0.30);
-      } else {
-        // Organic non-repeating world-space slate-teal lake water (PR #340 palette: #486467, sat 0.27..0.38, lum 85..102)
-        float swellA = sin((vWorldTile.x + vWorldTile.y) * 1.85 - uWaterTime * 0.58 + sin((vWorldTile.x - vWorldTile.y) * 1.13) * 0.75);
-        float swellB = sin((vWorldTile.x * 2.91 - vWorldTile.y * 1.47) + uWaterTime * 0.42);
-        float rippleW = sin((vWorldTile.x + vWorldTile.y) * 4.35 - uWaterTime * 0.85 + cos((vWorldTile.x - vWorldTile.y) * 2.27) * 0.6);
-        float waveTone = swellA * 0.46 + swellB * 0.28 + rippleW * 0.26;
-
-        // Progressive shallow-to-deep shading 1-2 tiles inward from shore
-        float shoreProx = clamp(1.0 - shoreDist * 0.42, 0.0, 1.0);
-        float shallowMix = clamp(max(shallow, shoreProx * 0.55), 0.0, 1.0);
-        float inwardDeep = smoothstep(0.6, 2.6, shoreDist);
-        float deepMix = clamp(deep * 0.55 + inwardDeep * 0.55, 0.0, 1.0);
-
-        outColor.rgb = mix(outColor.rgb, vec3(0.30, 0.43, 0.46), shallowMix * 0.24);
-        outColor.rgb = mix(outColor.rgb, vec3(0.18, 0.28, 0.32), deepMix * 0.26);
-        // Subtle multi-tile wave light/shadow undulation so adjacent tiles never look copy-pasted
-        outColor.rgb *= 1.0 + waveTone * 0.052;
-
-        // Non-repeating world-space sunlit water glints scattered along wave crests
-        vec2 isoP = vec2(vWorldTile.x - vWorldTile.y, (vWorldTile.x + vWorldTile.y) * 2.15);
-        vec2 gGrid = isoP * vec2(1.37, 2.19) + vec2(uWaterTime * 0.07, -uWaterTime * 0.04);
-        vec2 gCell = floor(gGrid);
-        vec2 gLocal = fract(gGrid) - 0.5;
-        float gSeed = waterHash(gCell);
-        float gSeed2 = waterHash(gCell + vec2(19.3, 47.1));
-        vec2 gOff = (vec2(gSeed, gSeed2) - 0.5) * 0.46;
-        vec2 d = (gLocal - gOff) * vec2(1.25, 4.2);
-        float spot = exp(-dot(d, d) * 10.5);
-        float twinkle = 0.5 + 0.5 * sin(uWaterTime * 1.45 + gSeed * 25.13);
-        float glint = step(0.81, gSeed) * spot * twinkle * twinkle * smoothstep(-0.25, 0.82, swellA + rippleW * 0.5);
-        outColor.rgb = mix(outColor.rgb, vec3(0.82, 0.91, 0.94), glint * 0.66);
-
-        // Soft damp dark rim right at shoreline contact + gentle animated lapping highlight
-        outColor.rgb = mix(outColor.rgb, vec3(0.22, 0.31, 0.33), rim * 0.22);
-        float lapHighlight = foam * (0.68 + 0.32 * (0.5 + 0.5 * lapPhase));
-        outColor.rgb = mix(outColor.rgb, vec3(0.74, 0.83, 0.86), lapHighlight * 0.24);
-        outColor.a = mix(0.88, 1.0, smoothstep(0.0, 22.0, depth));
+        body = mix(${WATER_MID_GLSL}, mix(murkySurf, clearSurf, clarity), 0.8);
       }
+      WaterLight lit = waterLight(p, t, body, depthMix, tank ? 0.7 : 1.0);
+      vec3 col = lit.colour;
+      if (!tank && depthMix < 0.85) {
+        // Soft sun caustics on the visible bed in the shallows.
+        col += vec3(0.08, 0.08, 0.05) * waterBedCaustic(p, t) * (1.0 - depthMix / 0.85) * (1.0 - foam);
+      }
+      outColor.rgb = mix(col, ${WATER_FOAM_GLSL}, foam * (tank ? 0.35 : 0.6));
+      outColor.a = tank
+        ? max(mix(mix(0.76, 0.41, clarity), 0.9, lit.alpha - 0.4), foam * 0.4)
+        : max(lit.alpha, foam * 0.7);
     }
   }
   if ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5)) {
@@ -850,6 +846,17 @@ void main() {
       float dim = 1.0 - vTerrainShade;
       outColor.rgb *= vec3(1.0 - dim * 1.10, 1.0 - dim * 1.04, 1.0 - dim * 0.94);
     }
+  }
+  if (vSpriteTint > 0.5 && ((vMeshMode > 0.5 && vMeshMode < 1.5) || (vMeshMode > 3.5 && vMeshMode < 4.5))) {
+    // Ground under or beside water carries the water surface height (+1) in its tint slot.
+    float below = (vSpriteTint - 1.0) - vHeight * ${glslFloat(Z_STEP)};
+    float submerged = smoothstep(0.0, 5.0, below);
+    float lum = dot(outColor.rgb, vec3(0.3, 0.59, 0.11));
+    vec3 bed = mix(vec3(lum), outColor.rgb, 0.5) * ${WATER_BED_TINT_GLSL} + vec3(0.03, 0.035, 0.02);
+    bed = mix(bed, bed * vec3(0.72, 0.82, 0.84), smoothstep(8.0, 80.0, below));
+    outColor.rgb = mix(outColor.rgb, bed, submerged);
+    float wet = (1.0 - smoothstep(0.0, 12.0, -below)) * (1.0 - submerged);
+    outColor.rgb *= 1.0 - wet * 0.3;
   }
   if (vGhost > 5.5) {
     outColor.a *= ${glslFloat(AVIARY_CANOPY_ALPHA)};
@@ -1098,9 +1105,13 @@ export class WebGL2Renderer implements Renderer {
     rotation: WebGLUniformLocation | null;
     idMode: WebGLUniformLocation | null;
     waterTime: WebGLUniformLocation | null;
+    waterSky: WebGLUniformLocation | null;
+    waterSun: WebGLUniformLocation | null;
   } | null = null;
   private idMode = false;
   private waterTime = 0;
+  private waterSky: readonly [number, number, number] = [0, 0, 0];
+  private waterSun: readonly [number, number, number] = [0, 0, 0];
   private nextObjectId = FIRST_INSTANCE_OBJECT_ID;
   /** Per-instance capture data, indexed like `instanceData`, while `captureObjectIds` runs. */
   private captureRecords: (CaptureRecord | undefined)[] | null = null;
@@ -1643,7 +1654,11 @@ export class WebGL2Renderer implements Renderer {
     else this.rideCells.reset();
     if (snapshot) this.appendPatrolAreas(snapshot, map, camera, viewportWidth, viewportHeight);
     const waterTick = this.reducedMotion?.matches ? 0 : (snapshot?.tick ?? 0);
-    this.waterTime = waterTick * 0.05;
+    // Water moves on the wall clock so a paused or fast-forwarded park keeps a calm, steady swell.
+    this.waterTime = this.reducedMotion?.matches ? 0 : ((performance.now() / 1000) % 3600) * 2;
+    const skyLight = waterSkyLight(atmosphere);
+    this.waterSky = skyLight.sky;
+    this.waterSun = skyLight.sun;
     this.appendWater(map, snapshot, camera, viewportWidth, viewportHeight, waterTick);
     if (!idMode)
       this.appendAquariumGlassPanels(map, snapshot, camera, viewportWidth, viewportHeight);
@@ -1826,6 +1841,8 @@ export class WebGL2Renderer implements Renderer {
     gl.uniform1f(uniforms.rotation, rotation);
     gl.uniform1f(uniforms.idMode, this.idMode ? 1 : 0);
     gl.uniform1f(uniforms.waterTime, this.waterTime);
+    gl.uniform3f(uniforms.waterSky, this.waterSky[0], this.waterSky[1], this.waterSky[2]);
+    gl.uniform3f(uniforms.waterSun, this.waterSun[0], this.waterSun[1], this.waterSun[2]);
     for (let index = 0; index < this.runs.length; index++) {
       const run = this.runs[index];
       // The ground overlay and translucent surfaces are depth tested but never hide what is drawn
@@ -1956,6 +1973,8 @@ export class WebGL2Renderer implements Renderer {
       rotation: gl.getUniformLocation(shaderProgram, 'uRotation'),
       idMode: gl.getUniformLocation(shaderProgram, 'uIdMode'),
       waterTime: gl.getUniformLocation(shaderProgram, 'uWaterTime'),
+      waterSky: gl.getUniformLocation(shaderProgram, 'uWaterSky'),
+      waterSun: gl.getUniformLocation(shaderProgram, 'uWaterSun'),
     };
 
     this.groundChunks.clear();
@@ -3076,6 +3095,9 @@ export class WebGL2Renderer implements Renderer {
     const corners = viewTerrainCornerHeights(worldCorners, rotation);
     const cutHeight = this.activeCutHeight;
     const hideTop = isBaseAboveCutAway(height, cutHeight);
+    const tileWater = map.waterLevel?.[index] ?? 0;
+    const waterMesh: MeshExtras =
+      tileWater > height ? { colour: waterSurfaceCode(tileWater) } : NO_MESH_EXTRAS;
     if (!hideTop) {
       if (meshesOnly) {
         const trench = this.trenches.tiles.get(index);
@@ -3112,6 +3134,7 @@ export class WebGL2Renderer implements Renderer {
           corners,
           shade,
           contours,
+          waterMesh,
         );
         for (let edge = 0; edge < 4; edge++) {
           const blend = terrainBlendMaterial(map, x, y, edge, terrainSurface);
@@ -3128,6 +3151,7 @@ export class WebGL2Renderer implements Renderer {
             corners,
             shade,
             contours,
+            waterMesh,
           );
         }
         for (let corner = 0; corner < 4; corner++) {
@@ -3145,6 +3169,7 @@ export class WebGL2Renderer implements Renderer {
             corners,
             shade,
             contours,
+            waterMesh,
           );
         }
         for (let edge = 0; edge < 4; edge++) {
@@ -3162,6 +3187,7 @@ export class WebGL2Renderer implements Renderer {
             corners,
             shade,
             contours,
+            waterMesh,
           );
         }
       }
@@ -3212,6 +3238,8 @@ export class WebGL2Renderer implements Renderer {
           4,
           cliffCorners,
           cliffShade,
+          0,
+          cliffWaterMesh(map, x, y, direction),
         );
       }
     }
