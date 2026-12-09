@@ -1,12 +1,12 @@
 {
   "play-overview": {
-    "renderMedianMs": 101.65500000026077,
-    "renderP90Ms": 129.410000000149,
-    "frameMeanMs": 109.75753571428572
+    "renderMedianMs": 127.7800000011921,
+    "renderP90Ms": 152.72499999962747,
+    "frameMeanMs": 131.78042857142856
   },
   "lake-deep": {
-    "renderMedianMs": 72.84499999973923,
-    "renderP90Ms": 81.12999999988824,
-    "frameMeanMs": 74.8779642857143
+    "renderMedianMs": 73.52000000141561,
+    "renderP90Ms": 81.2949999999255,
+    "frameMeanMs": 76.06839285714288
   }
 }
