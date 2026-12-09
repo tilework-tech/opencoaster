@@ -1,0 +1,14 @@
+6.871s 01-lift-forest -> 02-lift-desert @frame 232: shift=(0,0) = 0.000 px
+8.806s 02-lift-desert -> 03-lift-tundra @frame 348: shift=(0,0) = 0.000 px
+10.742s 03-lift-tundra -> 01-lift-forest @frame 465: shift=(0,0) = 0.000 px
+11.710s 01-lift-forest -> 05-lift-tropical @frame 523: shift=(0,0) = 0.000 px
+12.677s 05-lift-tropical -> 04-lift-zoo @frame 581: shift=(0,0) = 0.000 px
+13.645s 04-lift-zoo -> 06-lift-autumn @frame 639: shift=(0,0) = 0.000 px
+14.613s 06-lift-autumn -> 07-lift-medieval @frame 697: shift=(0,0) = 0.000 px
+15.581s 07-lift-medieval -> 02-lift-desert @frame 755: shift=(0,0) = 0.000 px
+16.065s 02-lift-desert -> 05-lift-tropical @frame 784: shift=(0,0) = 0.000 px
+16.548s 05-lift-tropical -> 04-lift-zoo @frame 813: shift=(0,0) = 0.000 px
+17.032s 04-lift-zoo -> 03-lift-tundra @frame 842: shift=(0,0) = 0.000 px
+17.516s 03-lift-tundra -> 08-lift-empty @frame 871: shift=(0,0) = 0.000 px
+18.968s 08-lift-empty -> 01-lift-forest @frame 958: shift=(0,0) = 0.000 px
+MAX rail/car shift across 14 lift cuts: 0.000 px

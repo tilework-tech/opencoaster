@@ -1,0 +1,19 @@
+{
+  "modelLoadMs": 42,
+  "frameMsP50": 2083.3,
+  "frameMsP95": 2916.5,
+  "frameMsMax": 5616.4,
+  "povStats": {
+    "totalTriangles": 334954,
+    "instancedTriangles": 45298,
+    "staticTriangles": 243390,
+    "dynamicTriangles": 46266,
+    "drawCalls": 24,
+    "instancedDrawCalls": 15,
+    "treeInstancesLod0": 0,
+    "treeInstancesLod1": 77,
+    "furnitureInstances": 26,
+    "lastFrameMs": 3.3,
+    "avgFrameMs": 4.24
+  }
+}
