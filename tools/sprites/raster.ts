@@ -110,6 +110,30 @@ function facingNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 {
   return [nx, ny, nz];
 }
 
+/** Unflipped geometric normal of a triangle (orientation follows its winding). */
+function rawNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 {
+  const ux = b[0] - a[0];
+  const uy = b[1] - a[1];
+  const uz = b[2] - a[2];
+  const vx = c[0] - a[0];
+  const vy = c[1] - a[1];
+  const vz = c[2] - a[2];
+  const nx = uy * vz - uz * vy;
+  const ny = uz * vx - ux * vz;
+  const nz = ux * vy - uy * vx;
+  const length = Math.hypot(nx, ny, nz) || 1;
+  return [nx / length, ny / length, nz / length];
+}
+
+/** Darkens a written pixel by baked ambient occlusion, shifting the shadow slightly cool. */
+function applyAo(rgba: Uint8Array, at: number, ao: number): void {
+  const k = 1 - (1 - (ao < 0 ? 0 : ao)) * 0.5;
+  const cOff = at * 4;
+  rgba[cOff] = quantize6(rgba[cOff]! * k);
+  rgba[cOff + 1] = quantize6(rgba[cOff + 1]! * (k * 0.97 + 0.03));
+  rgba[cOff + 2] = quantize6(rgba[cOff + 2]! * (k * 0.9 + 0.1));
+}
+
 function diffuse([nx, ny, nz]: Vec3): number {
   const lambert = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
   return (AMBIENT + (1 - AMBIENT) * lambert) * RAMP_LEVELS;
@@ -245,6 +269,8 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
   const faceNdotL = world ? new Float32Array(triCount) : undefined;
   const faceSmooth = world ? new Uint8Array(triCount) : undefined;
   const scratchP: [number, number, number] = [0, 0, 0];
+  const scratchO: [number, number, number] = [0, 0, 0];
+  const scratchN: [number, number, number] = [0, 0, 0];
 
   for (let index = 0; index < triCount; index++) {
     const tri = mesh[index]!;
@@ -269,7 +295,11 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
     if (faceNdotL) faceNdotL[index] = ndotl;
     const diffuseLight = diffuse(normal);
     const mat = tri.material;
-    if (faceSmooth && mat.selfLitRgb) faceSmooth[index] = 1;
+    const vn = world ? tri.n : undefined;
+    const vo = world && mat.objectSpace ? tri.o : undefined;
+    const vao = world ? tri.ao : undefined;
+    if (faceSmooth && (mat.selfLitRgb || vn)) faceSmooth[index] = 1;
+    const objNormal: Vec3 = vo ? rawNormal(vo[0], vo[1], vo[2]) : normal;
     const level = Math.max(
       0,
       Math.min(
@@ -342,16 +372,65 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
         const at = rowOffset + px;
         if (d <= depth[at]! + 1e-6) continue;
         const pz3 = w0 * v0z + w1 * v1z + w2 * v2z;
+        // Smooth (Phong) shading: interpolate vertex normals and relight this pixel.
+        let pxNormal: Vec3 = normal;
+        let pxNdotl = ndotl;
+        let pxSpecular = specular;
+        let pxLight = light;
+        let pxLevel = level;
+        if (vn) {
+          const a = vn[0];
+          const b = vn[1];
+          const c = vn[2];
+          let nx = w0 * a[0] + w1 * b[0] + w2 * c[0];
+          let ny = w0 * a[1] + w1 * b[1] + w2 * c[1];
+          let nzs = w0 * a[2] + w1 * b[2] + w2 * c[2];
+          const l = Math.hypot(nx, ny, nzs) || 1;
+          nx /= l;
+          ny /= l;
+          nzs /= l;
+          if (nx * normal[0] + ny * normal[1] + nzs * normal[2] < 0) {
+            nx = -nx;
+            ny = -ny;
+            nzs = -nzs;
+          }
+          scratchN[0] = nx;
+          scratchN[1] = ny;
+          scratchN[2] = nzs;
+          pxNormal = scratchN;
+          pxNdotl = nx * LIGHT[0] + ny * LIGHT[1] + nzs * LIGHT[2];
+          const lambert = pxNdotl > 0 ? pxNdotl : 0;
+          const dl = (AMBIENT + (1 - AMBIENT) * lambert) * RAMP_LEVELS;
+          pxSpecular =
+            mat.fixedLevel === undefined
+              ? gloss *
+                Math.max(0, nx * HALF_LIGHT[0] + ny * HALF_LIGHT[1] + nzs * HALF_LIGHT[2]) **
+                  tightness
+              : 0;
+          pxLight = dl - 0.45 + pxSpecular + levelBias;
+          pxLevel = Math.max(
+            0,
+            Math.min(RAMP_LEVELS - 1, (mat.fixedLevel ?? Math.floor(dl)) + levelBias),
+          );
+        }
+        const pxAo = vao ? w0 * vao[0] + w1 * vao[1] + w2 * vao[2] : 1;
         if (rgbShader && world) {
           scratchP[0] = w0 * v0x + w1 * v1x + w2 * v2x;
           scratchP[1] = w0 * v0y + w1 * v1y + w2 * v2y;
           scratchP[2] = pz3;
-          const rgb = rgbShader(scratchP, normal, ndotl, level);
+          let rgb: readonly [number, number, number] | null;
+          if (vo) {
+            scratchO[0] = w0 * vo[0][0] + w1 * vo[1][0] + w2 * vo[2][0];
+            scratchO[1] = w0 * vo[0][1] + w1 * vo[1][1] + w2 * vo[2][1];
+            scratchO[2] = w0 * vo[0][2] + w1 * vo[1][2] + w2 * vo[2][2];
+            rgb = rgbShader(scratchO, objNormal, pxNdotl, pxLevel);
+          } else rgb = rgbShader(scratchP, pxNormal, pxNdotl, pxLevel);
           if (!rgb) continue;
           depth[at] = d;
           heights[at] = pz3;
           if (faces) faces[at] = faceIndex;
-          pixels[at] = shades[Math.max(0, Math.min(maxShadeIdx, Math.round(level * shadeScale)))]!;
+          pixels[at] =
+            shades[Math.max(0, Math.min(maxShadeIdx, Math.round(pxLevel * shadeScale)))]!;
           if (rgba) {
             if (mat.fixedLevel !== undefined || mat.selfLitRgb) {
               const cOff = at * 4;
@@ -360,8 +439,19 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
               rgba[cOff + 2] = quantize6(rgb[2]);
               rgba[cOff + 3] = 255;
             } else {
-              writeLitRgbShader(rgba, at, rgb[0], rgb[1], rgb[2], ndotl, nz, specular, levelBias);
+              writeLitRgbShader(
+                rgba,
+                at,
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                pxNdotl,
+                pxNormal[2],
+                pxSpecular,
+                levelBias,
+              );
             }
+            if (pxAo < 0.999 && mat.fixedLevel === undefined) applyAo(rgba, at, pxAo);
           }
           continue;
         }
@@ -431,7 +521,7 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
             const gy = Math.floor((py3 * 24 - pz3 * 14) * pixelScale);
             archDelta = (hash2(gx, gy, 9) - 0.5) * grain;
           }
-          const continuous = (light + archDelta) * shadeScale;
+          const continuous = (pxLight + archDelta) * shadeScale;
           const dither = orderedDither(worldX, worldY);
           const shade = Math.floor(continuous + 0.5 + dither * 0.65);
           pixels[at] = shades[Math.max(0, Math.min(maxShadeIdx, shade))]!;
@@ -454,7 +544,8 @@ function rasterize(mesh: Mesh, options: RenderOptions, world: boolean, pixelScal
               bg += 66 * glassGlint;
               bb += 82 * glassGlint;
             }
-            writeHueShiftedRgba(rgba, at, br, bg, bb, ndotl, nz, specular, 1);
+            writeHueShiftedRgba(rgba, at, br, bg, bb, pxNdotl, pxNormal[2], pxSpecular, 1);
+            if (pxAo < 0.999) applyAo(rgba, at, pxAo);
           }
         } else if (shader) {
           scratchP[0] = w0 * v0x + w1 * v1x + w2 * v2x;

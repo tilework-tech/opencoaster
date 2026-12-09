@@ -1,3 +1,4 @@
+import { realtimeLod } from '../hifi/kit';
 import {
   beam,
   box,
@@ -14,6 +15,7 @@ import { hash2 } from '../../noise';
 import { ramp } from '../../palette';
 import { botanicalFoliageMaterial, leafCluster } from '../botanical-trees';
 import { edge, ellipsoid, line, turn } from './landmark-mesh';
+import { crownwatchKeep } from '../hifi/keep';
 
 const clamp = (v: number): number => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
 
@@ -316,66 +318,6 @@ function turretRoof(x = 0, y = 0, z = 0, radius = 0.45): Mesh {
   ];
 }
 
-/** 16-segment fortified round castle stone tower with corbel machicolations, arrow loops & merlons. */
-function stoneTower(x: number, y: number, height: number): Mesh {
-  return [
-    ...turn(
-      x,
-      y,
-      [
-        [0, 0.425, mortarPlinth],
-        [0.14, 0.395, castleStone],
-        [0.26, 0.34, castleStone],
-        [height - 0.32, 0.315, castleStone],
-        [height - 0.24, 0.365, limestone],
-        [height - 0.16, 0.415, castleStone],
-        [height, 0.415, castleStone],
-      ],
-      16,
-    ),
-    // Carved stone corbel brackets beneath the parapet ring
-    ...Array.from({ length: 12 }, (_, i) => {
-      const a = (i / 12) * Math.PI * 2;
-      const cx = x + 0.355 * Math.cos(a);
-      const cy = y + 0.355 * Math.sin(a);
-      return box(
-        [cx - 0.032, cy - 0.032, height - 0.28],
-        [cx + 0.032, cy + 0.032, height - 0.16],
-        limestone,
-      );
-    }).flat(),
-    // Alternating crenellated merlons with dressed limestone coping caps
-    ...Array.from({ length: 10 }, (_, i) => {
-      const a = (i / 10) * Math.PI * 2;
-      const mx = x + 0.342 * Math.cos(a);
-      const my = y + 0.342 * Math.sin(a);
-      return [
-        ...box(
-          [mx - 0.068, my - 0.068, height - 0.01],
-          [mx + 0.068, my + 0.068, height + 0.165],
-          castleStone,
-        ),
-        ...box(
-          [mx - 0.074, my - 0.074, height + 0.16],
-          [mx + 0.074, my + 0.074, height + 0.195],
-          limestone,
-        ),
-      ];
-    }).flat(),
-    // Chamfered stone arrow slits with sills & warm interior torch flicker on upper loops
-    ...[0.52, 1.28, 1.92].flatMap((z, idx) => [
-      ...box(
-        [x - 0.044, y + 0.308, z],
-        [x + 0.044, y + 0.338, z + 0.24],
-        idx === 1 ? flameOuter : darkWindow,
-      ),
-      ...box([x - 0.088, y + 0.285, z - 0.025], [x + 0.088, y + 0.35, z + 0.005], limestone),
-      ...box([x + 0.302, y - 0.044, z + 0.08], [x + 0.335, y + 0.044, z + 0.3], darkWindow),
-      ...box([x + 0.285, y - 0.086, z + 0.055], [x + 0.348, y + 0.086, z + 0.085], limestone),
-    ]),
-  ];
-}
-
 /** 13-voussoir dressed medieval stone gatehouse arch with projecting keystone. */
 function stoneArch(cx: number, y: number, bottom: number, radius: number): Mesh {
   return Array.from({ length: 13 }, (_, i) => {
@@ -406,83 +348,7 @@ function stoneArch(cx: number, y: number, bottom: number, radius: number): Mesh 
 }
 
 function keep(): Mesh {
-  return [
-    // Stepped cobble & ashlar castle foundation plinth
-    ...box([-0.46, -0.44, 0], [2.46, 1.45, 0.1], mortarPlinth),
-    ...box([0.2, -0.28, 0.09], [1.8, 0.96, 2.18], castleStone),
-    // Molded corbel stringcourse & parapet walk
-    ...box([0.16, -0.32, 1.94], [1.84, 1.05, 2.05], limestone),
-    // Four flanking round stone towers — rear twin taller towers + front crenellated gate towers
-    ...[-0.02, 1.99].flatMap((x) => stoneTower(x, 1.0, 2.66)),
-    ...stoneTower(1.89, -0.02, 2.32),
-    ...turretRoof(1.89, -0.02, 2.45, 0.43),
-    ...stoneTower(0.0, -0.02, 2.38),
-    ...turretRoof(0.0, -0.02, 2.5, 0.43),
-    // Recessed Gothic-arched castle portal with studded oak gate & wrought-iron portcullis
-    ...box([0.6, 0.93, 0.1], [1.4, 0.995, 0.68], oak),
-    ...polygon(
-      [
-        [0.6, 0.99, 0.68],
-        [1.4, 0.99, 0.68],
-        [1.0, 0.995, 1.08],
-      ],
-      oak,
-    ),
-    ...stoneArch(1, 1.035, 0.67, 0.4),
-    // Portcullis iron vertical & horizontal bars
-    ...[0.7, 0.85, 1.0, 1.15, 1.3].flatMap((x) =>
-      beam([x, 1.015, 0.14], [x, 1.015, 0.97 - Math.abs(x - 1) * 0.66], 0.03, iron),
-    ),
-    ...[0.35, 0.62].flatMap((z) => beam([0.62, 1.018, z], [1.38, 1.018, z], 0.028, iron)),
-    // Flanking iron gatehouse wall torches with glowing flames
-    ...[0.5, 1.5].flatMap((tx) => [
-      ...beam([tx, 1.03, 0.66], [tx, 1.1, 0.88], 0.032, iron),
-      ...ellipsoid([tx, 1.1, 0.94], [0.042, 0.042, 0.068], flameOuter, 8),
-      ...ellipsoid([tx, 1.1, 0.96], [0.022, 0.022, 0.04], flameInner, 6),
-    ]),
-    // Battlement merlons across the central curtain wall
-    ...[0.46, 0.78, 1.1, 1.42].flatMap((x) => [
-      ...box([x, 0.89, 2.06], [x + 0.17, 1.06, 2.3], castleStone),
-      ...box([x - 0.01, 0.88, 2.29], [x + 0.18, 1.07, 2.33], limestone),
-    ]),
-    // High rooftop oak flagpole & rippling crimson swallowtail castle banner
-    ...cylinder(0.95, 0.36, 2.14, 3.5, 0.034, 0.024, 10, oak),
-    ...ellipsoid([0.95, 0.36, 3.53], [0.048, 0.048, 0.056], gold, 8),
-    ...polygon(
-      [
-        [0.95, 0.36, 3.46],
-        [1.7, 0.44, 3.36],
-        [1.42, 0.41, 3.24],
-        [1.68, 0.44, 3.13],
-        [0.95, 0.36, 3.17],
-      ],
-      crimson,
-    ),
-    // Draped heraldic tapestry shield banner above the gatehouse arch
-    ...beam([0.78, 1.045, 1.77], [1.22, 1.045, 1.77], 0.03, gold),
-    ...polygon(
-      [
-        [0.81, 1.03, 1.76],
-        [1.19, 1.03, 1.76],
-        [1.19, 1.055, 1.32],
-        [1.0, 1.06, 1.24],
-        [0.81, 1.055, 1.32],
-      ],
-      crimson,
-    ),
-    // Golden crown emblem on gate tapestry
-    ...line(
-      [
-        [0.86, 1.065, 1.62],
-        [0.93, 1.065, 1.46],
-        [1.0, 1.065, 1.6],
-        [1.07, 1.065, 1.46],
-        [1.14, 1.065, 1.62],
-      ],
-      0.03,
-      gold,
-    ),
-  ];
+  return realtimeLod(crownwatchKeep(), 5600);
 }
 
 function drawbridge(): Mesh {

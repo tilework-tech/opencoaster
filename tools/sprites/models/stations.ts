@@ -1,3 +1,4 @@
+import { realtimeLod } from './hifi/kit';
 import { beam, box, cylinder, material, PHYSICAL_Z, polygon, quad, rotateZ } from '../mesh';
 import type { Material, Mesh, Vec3 } from '../mesh';
 import { RIDE_CATALOG } from '../../../src/sim/rides/ride-types';
@@ -6,6 +7,7 @@ import type { TrackArt } from '../../../src/render/coaster-art';
 import { hash2 } from '../noise';
 import { ramp } from '../palette';
 import { ellipsoid } from './scenery-themes/landmark-mesh';
+import { coasterStationHut } from './hifi/station-hut';
 
 type Rgb = readonly [number, number, number];
 
@@ -821,6 +823,7 @@ function marquee(part: 'entrance' | 'exit', color: Material, y = 0.358, zBottom 
  * Sized strictly within RIDE_HUT_SPRITE_BOUNDS (width <= 64, anchor.y <= 48, bottom <= 16).
  */
 export function stationHutMesh(category: RideCategory, part: 'entrance' | 'exit'): Mesh {
+  if (category === 'coaster') return realtimeLod(coasterStationHut(part), 2600);
   const spec = CATEGORY_STYLE[category] ?? CATEGORY_STYLE.gentle;
   const roof = part === 'exit' ? ROOF_EVERGREEN : spec.roof;
   const valanceA = part === 'exit' ? HERITAGE_GREEN : spec.valanceA;

@@ -51,7 +51,15 @@ export function rideCellMesh(
   return translateMesh(rotateMesh(clipped, view), -centre[0], -centre[1], 0);
 }
 
-/** The whole placed model expressed in the same frame as `rideCellMesh(…, cellIndex, view)`. */
+/** How far beyond a cell's prism `rideCellContext` keeps geometry, in tiles. */
+const CONTEXT_MARGIN = 0.35;
+
+/**
+ * The placed model around cell `cellIndex`, expressed in the same frame as
+ * `rideCellMesh(…, cellIndex, view)`: every triangle reaching within `CONTEXT_MARGIN` of the
+ * cell's prism (its open overhang sides included), which is all geometry that can continue a cut
+ * edge of the slice.
+ */
 export function rideCellContext(
   placed: Mesh,
   footprint: Footprint,
@@ -59,6 +67,18 @@ export function rideCellContext(
   view: number,
 ): Mesh {
   const [i, j] = footprint[cellIndex];
+  const has = (di: number, dj: number): boolean =>
+    footprint.some(([x, y]) => x === i + di && y === j + dj);
+  const minX = i - 0.5 - (has(-1, 0) ? 0 : OVERHANG) - CONTEXT_MARGIN;
+  const maxX = i + 0.5 + (has(1, 0) ? 0 : OVERHANG) + CONTEXT_MARGIN;
+  const minY = j - 0.5 - (has(0, -1) ? 0 : OVERHANG) - CONTEXT_MARGIN;
+  const maxY = j + 0.5 + (has(0, 1) ? 0 : OVERHANG) + CONTEXT_MARGIN;
+  const near = placed.filter(({ v: [a, b, c] }) => {
+    if (a[0] < minX && b[0] < minX && c[0] < minX) return false;
+    if (a[0] > maxX && b[0] > maxX && c[0] > maxX) return false;
+    if (a[1] < minY && b[1] < minY && c[1] < minY) return false;
+    return !(a[1] > maxY && b[1] > maxY && c[1] > maxY);
+  });
   const centre = rotatePoint([i, j, 0], view);
-  return translateMesh(rotateMesh(placed, view), -centre[0], -centre[1], 0);
+  return translateMesh(rotateMesh(near, view), -centre[0], -centre[1], 0);
 }
