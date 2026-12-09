@@ -161,7 +161,7 @@ export interface LitMeshData {
 
 /**
  * Floats per 3D water vertex: pos(3) + normal(3) + meta(2: kind, depthFrac).
- * - `meta.x`: `PovWaterKind` (0=open top, 1=aquarium top, 2=aquarium water column, 3=aquarium dry glass, 4=exposed water side)
+ * - `meta.x`: `PovWaterKind` (0=open top, 1=aquarium top, 2=aquarium water column, 3=aquarium dry glass, 4=exposed water side, 5=open sea)
  * - `meta.y`: normalized vertical depth fraction (`0.0` at top/waterline/meniscus -> `1.0` at bottom/floor)
  */
 export const WATER_VERTEX_STRIDE = 8;
@@ -172,6 +172,8 @@ export const enum PovWaterKind {
   AquariumColumn = 2,
   AquariumDryGlass = 3,
   ExposedSide = 4,
+  /** Opaque open sea beyond the park edge (tropical-coast horizon). */
+  OpenSea = 5,
 }
 
 export interface WaterMeshData {
@@ -8027,4 +8029,164 @@ export function collectPovLights(
   }
 
   return lights;
+}
+
+/** Field samples per tile edge in {@link buildWaterField}. */
+export const WATER_FIELD_SUBDIV = 4;
+/** Surface height written where a sample has no open water above it. */
+export const WATER_FIELD_NO_SURFACE = -64;
+
+export interface WaterFieldData {
+  /** Interleaved RG floats, row-major over `width × height` samples. */
+  data: Float32Array;
+  width: number;
+  height: number;
+  /** Whether any tile holds water. */
+  hasWater: boolean;
+}
+
+/**
+ * Samples the water body over the map at {@link WATER_FIELD_SUBDIV} samples per tile, for
+ * bilinear lookup in the POV shaders. Sample `(i, j)` sits at world `((i + 0.5) / sub, (j + 0.5) / sub)`.
+ *
+ * - R: open-water surface height (world Y) of the sample's tile, or of the highest flooded
+ *   neighbour for dry shore tiles, so the lake bed below can be tinted and caustic-lit.
+ *   {@link WATER_FIELD_NO_SURFACE} on dry land and inside Aquarium tanks (glass columns already
+ *   tint what sits behind them).
+ * - G: water depth above the terrain (world units). Negative on dry shore, so the bilinear
+ *   zero crossing traces the real shoreline for foam, absorption and the wet edge.
+ */
+export function buildWaterField(map: MapData): WaterFieldData {
+  const wl = map.waterLevel;
+  const w = map.width;
+  const h = map.height;
+  const sub = WATER_FIELD_SUBDIV;
+  const fw = w * sub;
+  const fh = h * sub;
+  const data = new Float32Array(fw * fh * 2);
+  if (!wl) {
+    for (let i = 0; i < fw * fh; i++) {
+      data[i * 2] = WATER_FIELD_NO_SURFACE;
+      data[i * 2 + 1] = -1;
+    }
+    return { data, width: fw, height: fh, hasWater: false };
+  }
+  const aquariumGeo = aquariumMapGeometry(map);
+  // Per-tile surface height (NaN when dry) and aquarium flag
+  const surf = new Float32Array(w * h);
+  let hasWater = false;
+  const tankAt = (i: number): boolean => aquariumGeo.hasTanks && aquariumGeo.tankTiles[i] === 1;
+  for (let i = 0; i < w * h; i++) {
+    const water = wl[i]!;
+    // Aquarium tanks never lend their (raised) surface to neighbouring dry tiles
+    if (water > map.heights[i]! && !tankAt(i)) {
+      surf[i] = aquariumWaterSurfaceHeight(water) * LEVEL_TO_Y;
+      hasWater = true;
+    } else {
+      surf[i] = Number.NaN;
+    }
+  }
+  for (let ty = 0; ty < h; ty++) {
+    for (let tx = 0; tx < w; tx++) {
+      const idx = ty * w + tx;
+      let s = surf[idx]!;
+      if (Number.isNaN(s)) {
+        // Dry tile: borrow the highest flooded neighbour so the shoreline crossing is continuous
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = tx + dx;
+            const ny = ty + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const ns = surf[ny * w + nx]!;
+            if (!Number.isNaN(ns) && (Number.isNaN(s) || ns > s)) s = ns;
+          }
+        }
+      }
+      const tank = tankAt(idx);
+      if (tank) s = aquariumWaterSurfaceHeight(wl[idx]!) * LEVEL_TO_Y;
+      for (let sy = 0; sy < sub; sy++) {
+        for (let sx = 0; sx < sub; sx++) {
+          const o = ((ty * sub + sy) * fw + tx * sub + sx) * 2;
+          if (Number.isNaN(s)) {
+            data[o] = WATER_FIELD_NO_SURFACE;
+            data[o + 1] = -1;
+            continue;
+          }
+          const ground = terrainHeightAt3D(map, tx + (sx + 0.5) / sub, ty + (sy + 0.5) / sub);
+          data[o] = tank ? WATER_FIELD_NO_SURFACE : s;
+          data[o + 1] = Math.max(-1, Math.min(16, s - ground));
+        }
+      }
+    }
+  }
+  // Soften per-tile terrain steps in the submerged depth (keeps the bank crossing in place)
+  const g = new Float32Array(fw * fh);
+  for (let i = 0; i < fw * fh; i++) g[i] = data[i * 2 + 1]!;
+  for (let y = 0; y < fh; y++) {
+    for (let x = 0; x < fw; x++) {
+      const c = g[y * fw + x]!;
+      if (c <= 0.05) continue;
+      let sum = 0;
+      let n = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= fw || yy >= fh) continue;
+          const v = g[yy * fw + xx]!;
+          if (v <= 0) continue;
+          sum += v;
+          n++;
+        }
+      }
+      // Never deepen shallows past their own value: shore samples keep their gradient
+      data[(y * fw + x) * 2 + 1] = Math.min(c, sum / n) * 0.5 + (sum / n) * 0.5;
+    }
+  }
+  return { data, width: fw, height: fh, hasWater };
+}
+
+/**
+ * Moves the horizon ocean (`PovMaterial.Ocean`) triangles out of a lit terrain mesh into a water
+ * mesh of `PovWaterKind.OpenSea`, so the sea is shaded by the water pass like park water.
+ */
+export function splitOceanFromLitMesh(mesh: LitMeshData): {
+  land: LitMeshData;
+  sea: WaterMeshData;
+} {
+  const v = mesh.vertices;
+  const triCount = Math.floor(mesh.vertexCount / 3);
+  let seaTris = 0;
+  for (let t = 0; t < triCount; t++) {
+    if (v[t * 3 * LIT_VERTEX_STRIDE + 9] === PovMaterial.Ocean) seaTris++;
+  }
+  if (seaTris === 0) return { land: mesh, sea: { vertices: new Float32Array(0), vertexCount: 0 } };
+  const land = new Float32Array((triCount - seaTris) * 3 * LIT_VERTEX_STRIDE);
+  const sea = new Float32Array(seaTris * 3 * WATER_VERTEX_STRIDE);
+  let lo = 0;
+  let so = 0;
+  for (let t = 0; t < triCount; t++) {
+    const base = t * 3 * LIT_VERTEX_STRIDE;
+    if (v[base + 9] !== PovMaterial.Ocean) {
+      land.set(v.subarray(base, base + 3 * LIT_VERTEX_STRIDE), lo);
+      lo += 3 * LIT_VERTEX_STRIDE;
+      continue;
+    }
+    for (let k = 0; k < 3; k++) {
+      const o = base + k * LIT_VERTEX_STRIDE;
+      sea[so] = v[o]!;
+      sea[so + 1] = v[o + 1]!;
+      sea[so + 2] = v[o + 2]!;
+      sea[so + 3] = 0;
+      sea[so + 4] = 1;
+      sea[so + 5] = 0;
+      sea[so + 6] = PovWaterKind.OpenSea;
+      sea[so + 7] = 0;
+      so += WATER_VERTEX_STRIDE;
+    }
+  }
+  return {
+    land: { vertices: land, vertexCount: (triCount - seaTris) * 3 },
+    sea: { vertices: sea, vertexCount: seaTris * 3 },
+  };
 }
