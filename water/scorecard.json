@@ -1,0 +1,122 @@
+[
+  {
+    "shot": "lake-deep-r0",
+    "backend": "webgl2",
+    "tag": "before",
+    "lumMean": 89.5,
+    "satMean": 0.371,
+    "p95p5": 13.1,
+    "highlightPct": 0.05,
+    "anisotropy": 2.16
+  },
+  {
+    "shot": "lake-deep-r0",
+    "backend": "webgl2",
+    "tag": "after",
+    "lumMean": 83.5,
+    "satMean": 0.258,
+    "p95p5": 16.1,
+    "highlightPct": 0,
+    "anisotropy": 3.1
+  },
+  {
+    "shot": "lake-deep-r0",
+    "backend": "canvas2d",
+    "tag": "before",
+    "lumMean": 88.7,
+    "satMean": 0.373,
+    "p95p5": 14.5,
+    "highlightPct": 0,
+    "anisotropy": 1.37
+  },
+  {
+    "shot": "lake-deep-r0",
+    "backend": "canvas2d",
+    "tag": "after",
+    "lumMean": 85.8,
+    "satMean": 0.262,
+    "p95p5": 20.4,
+    "highlightPct": 0,
+    "anisotropy": 4.87
+  },
+  {
+    "shot": "lake-shore-r0",
+    "backend": "webgl2",
+    "tag": "before",
+    "lumMean": 89.3,
+    "satMean": 0.371,
+    "p95p5": 12.6,
+    "highlightPct": 0.02,
+    "anisotropy": 2.14
+  },
+  {
+    "shot": "lake-shore-r0",
+    "backend": "webgl2",
+    "tag": "after",
+    "lumMean": 84.4,
+    "satMean": 0.253,
+    "p95p5": 16.1,
+    "highlightPct": 0,
+    "anisotropy": 5.5
+  },
+  {
+    "shot": "lake-shore-r0",
+    "backend": "canvas2d",
+    "tag": "before",
+    "lumMean": 88.4,
+    "satMean": 0.374,
+    "p95p5": 13.5,
+    "highlightPct": 0,
+    "anisotropy": 1.36
+  },
+  {
+    "shot": "lake-shore-r0",
+    "backend": "canvas2d",
+    "tag": "after",
+    "lumMean": 86.9,
+    "satMean": 0.259,
+    "p95p5": 20.4,
+    "highlightPct": 0,
+    "anisotropy": 4.57
+  },
+  {
+    "shot": "river-r0",
+    "backend": "webgl2",
+    "tag": "before",
+    "lumMean": 92.9,
+    "satMean": 0.363,
+    "p95p5": 14.9,
+    "highlightPct": 0.04,
+    "anisotropy": 1.73
+  },
+  {
+    "shot": "river-r0",
+    "backend": "webgl2",
+    "tag": "after",
+    "lumMean": 90.7,
+    "satMean": 0.232,
+    "p95p5": 19.4,
+    "highlightPct": 0.93,
+    "anisotropy": 1.2
+  },
+  {
+    "shot": "river-r0",
+    "backend": "canvas2d",
+    "tag": "before",
+    "lumMean": 92.1,
+    "satMean": 0.362,
+    "p95p5": 16.1,
+    "highlightPct": 0.01,
+    "anisotropy": 1.55
+  },
+  {
+    "shot": "river-r0",
+    "backend": "canvas2d",
+    "tag": "after",
+    "lumMean": 95,
+    "satMean": 0.233,
+    "p95p5": 22.5,
+    "highlightPct": 0,
+    "anisotropy": 1.19
+  }
+]
