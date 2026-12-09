@@ -13,6 +13,8 @@ import {
   buildDynamicCarsAndCockpitMesh,
   buildPathsMesh,
   buildTerrainMesh,
+  buildWaterField,
+  splitOceanFromLitMesh,
   buildWaterMesh,
   collectPovBillboards,
   collectPovLights,
@@ -56,6 +58,7 @@ import type {
   PovInstancedSceneData,
 } from './coaster-pov-foliage';
 import { createFoliageAtlasTexture, createWorldMaterialTextureArray } from './coaster-pov-textures';
+import { POV_WATER_GLSL, POV_WATER_LOOK } from './coaster-pov-water';
 import type { MapData } from './renderer';
 import type { SpritePages } from './sprite-pages';
 
@@ -1177,8 +1180,16 @@ uniform vec3 uCamEye;
 uniform float uGolden;
 uniform vec3 uHorizonFog;
 uniform float uTime;
+uniform sampler2D uWaterField;
+uniform vec2 uMapSize;
+uniform vec3 uDeepCol;
+uniform vec3 uReflLand;
+uniform float uLandRidge;
+uniform float uTurbidity;
+uniform float uFoam;
+uniform float uChop;
 out vec4 outColor;
-
+${POV_WATER_GLSL}
 void main() {
   vec3 V = normalize(uCamEye - vWorldPos);
   float dist = length(uCamEye - vWorldPos);
@@ -1197,40 +1208,82 @@ void main() {
   vec3 color;
   float alpha;
 
-  if (kind < 1.5) {
-    // Horizontal top water surface: 0 = open lake/pond, 1 = Aquarium tank top surface
-    bool isAquarium = kind >= 0.5;
+  if (kind < 1.5 || kind > 4.5) {
+    // Horizontal top water surface: 0 = open lake/pond, 1 = Aquarium tank top, 5 = open sea
+    bool isAquarium = kind >= 0.5 && kind < 1.5;
+    bool isSea = kind > 4.5;
     vec2 p = vWorldPos.xz;
-    float w1 = sin(dot(p, vec2(2.7, 1.9)) + uTime * 2.2);
-    float w2 = cos(dot(p, vec2(-2.1, 3.3)) - uTime * 1.8);
-    float w3 = sin(dot(p, vec2(4.9, -4.1)) + uTime * 3.1) * 0.55;
-    float ripAmp = isAquarium ? 0.042 : 0.055;
-    vec3 N = normalize(faceN + vec3((w1 + w3) * ripAmp, 0.0, (w2 - w3) * ripAmp));
+    vec2 field = texture(uWaterField, p / uMapSize).rg;
+    float depth = isSea ? 8.0 : (isAquarium ? max(field.g, 0.6) : field.g);
+    // Display tanks hold filtered, crystal-clear water
+    float turbidity = isAquarium ? 0.8 : uTurbidity;
+    vec3 deepCol = isAquarium ? vec3(0.0, 0.4, 0.54) : uDeepCol;
 
-    float ndv = max(0.0, dot(N, V));
-    float fresnel = pow(1.0 - ndv, 2.6);
-    float caustic = pow(max(0.0, 1.0 - abs(w1 * 0.45 + w2 * 0.45 + w3 * 0.25)), 3.2);
+    float footprint = dist * 0.0019 / max(0.12, abs(V.y));
+    // The sea rolls in a longer swell than park lakes
+    vec2 slope = isSea
+      ? waterSlope(p * 0.5, uTime, footprint * 0.5, 1.15, 3)
+      : waterSlope(p, uTime, footprint, uChop * (isAquarium ? 0.45 : 1.0), 6);
+    // Shallows calm down (wave energy drops near the bank) without going glassy
+    slope *= mix(0.55, 1.0, smoothstep(0.0, 0.25, depth));
+    vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
+    if (viewedFromBehind) N = -N;
 
-    vec3 deepCol = isAquarium
-      ? mix(vec3(0.08, 0.42, 0.52), vec3(0.10, 0.20, 0.34), uGolden)
-      : mix(vec3(0.11, 0.36, 0.48), vec3(0.10, 0.15, 0.30), uGolden);
-    vec3 reflCol = isAquarium
-      ? mix(vec3(0.40, 0.78, 0.90), vec3(0.98, 0.62, 0.32), uGolden)
-      : mix(vec3(0.42, 0.72, 0.92), vec3(0.98, 0.58, 0.30), uGolden);
+    float ndv = max(0.02, dot(N, V));
+    // Slightly lifted Schlick curve: keeps the sky readable on water seen from the lift hill
+    float fresnel = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
+    // Sub-pixel waves still tilt facets toward the viewer: cap the grazing mirror so the
+    // body colour survives far across the lake instead of washing out to horizon white
+    fresnel = min(fresnel, mix(0.82, 0.62, smoothstep(0.02, 0.3, footprint)));
+    vec3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    vec3 sunCol = mix(vec3(1.24, 1.11, 0.83), vec3(1.24, 0.64, 0.28), uGolden);
+    vec3 refl = waterSkyColor(R, uGolden, L, uTime, uReflLand, isAquarium ? 0.0 : uLandRidge, step(0.12, fresnel));
+
+    // Light travelling through the water column: the refracted ray is steeper than the view ray
+    float cosT = sqrt(max(0.0, 1.0 - (1.0 - ndv * ndv) / 1.77));
+    float path = max(0.0, depth) / max(0.22, cosT);
+    float trans = exp(-path * turbidity);
+    // In-scattered body colour, lit by sky + sun (cooler and dimmer under golden-hour light)
+    vec3 body = deepCol * mix(vec3(1.0), vec3(0.7, 0.5, 0.62), uGolden);
+    body += deepCol * sunCol * max(0.0, L.y) * 0.9 + deepCol * vec3(0.55, 0.42, 0.6) * uGolden;
+
+    float kept = (1.0 - fresnel) * trans;
+    alpha = 1.0 - kept;
+    vec3 premul = refl * fresnel + body * (1.0 - fresnel) * (1.0 - trans);
+
+    // Sun: a tight mirror glint plus broader glitter on wave facets
+    float nh = max(0.0, dot(N, H));
+    if (nh > 0.97) {
+      float glint = pow(nh, 1400.0) * 60.0 + pow(nh, 220.0) * 3.0;
+      float fresL = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(H, V)), 5.0);
+      premul += sunCol * glint * fresL;
+    }
 
     if (viewedFromBehind) {
-      // Viewing underside of water surface from low angle: luminous sky-tinted total-internal refraction
+      // Under the surface (aquarium tops seen from below): bright total internal reflection
       vec3 underCol = mix(vec3(0.24, 0.62, 0.76), vec3(0.68, 0.44, 0.34), uGolden);
-      color = mix(deepCol, underCol, clamp(0.45 + (1.0 - ndv) * 0.42, 0.0, 0.92));
-      color += mix(vec3(0.16, 0.34, 0.38), vec3(0.26, 0.18, 0.09), uGolden) * caustic * 0.5;
-      alpha = isAquarium ? 0.52 : 0.68;
-    } else {
-      color = mix(deepCol, reflCol, clamp((isAquarium ? 0.22 : 0.28) + fresnel * 0.64, 0.0, 0.94));
-      color += mix(vec3(0.10, 0.24, 0.26), vec3(0.20, 0.14, 0.07), uGolden) * caustic * (isAquarium ? 0.55 : 0.45);
-      float sparkle = pow(max(0.0, dot(N, H)), 110.0);
-      color += mix(vec3(1.0, 0.98, 0.90), vec3(1.0, 0.82, 0.45), uGolden) * sparkle * (isAquarium ? 1.25 : 1.45);
-      alpha = isAquarium ? clamp(0.66 + fresnel * 0.12, 0.64, 0.78) : 0.86;
+      premul = underCol * 0.72;
+      alpha = isAquarium ? 0.52 : 0.72;
     }
+
+    // Soft lapping foam and a bright wet line where the surface meets the bank
+    if (!isAquarium && !isSea && uFoam > 0.0 && depth < 0.16) {
+      float lap = sin(uTime * 1.1 + wNoise(p * 1.3) * 6.0) * 0.012;
+      float n1 = wNoise(p * 7.0 + vec2(uTime * 0.21, -uTime * 0.17));
+      float n2 = fract(n1 * 7.13 + 0.37);
+      float edge = 1.0 - smoothstep(0.0, 0.045 + lap + n1 * 0.04, depth);
+      float lace = smoothstep(0.42, 0.72, n1 * 0.6 + n2 * 0.4) * (1.0 - smoothstep(0.02, 0.11, depth));
+      float foam = clamp(edge * (0.55 + 0.45 * n2) + lace * 0.6, 0.0, 1.0) * uFoam;
+      vec3 foamCol = sunCol * 0.62 * max(0.25, L.y + 0.2) + mix(vec3(0.42, 0.48, 0.52), vec3(0.34, 0.24, 0.30), uGolden);
+      premul = mix(premul, foamCol, foam * 0.85);
+      alpha = mix(alpha, 1.0, foam * 0.85);
+    }
+    // Never cut a hard edge where the surface meets a shelving bank
+    float shoreFade = smoothstep(-0.004, 0.02, depth);
+    premul *= shoreFade;
+    alpha *= shoreFade;
+    color = premul / max(alpha, 0.001);
   } else if (kind < 2.5) {
     // Kind 2: Vertical Aquarium underwater water column behind glass wall
     float uWall = abs(baseN.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
@@ -1332,6 +1385,49 @@ void main() {
   color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.94));
 
   outColor = vec4(color, alpha);
+}`;
+
+/**
+ * Lake-bed pass: drawn over open-water tops before the surface, multiplying what lies under the
+ * water by its depth-dependent absorption (red goes first) and adding animated caustics.
+ * Blend is (DST_COLOR, SRC_COLOR): framebuffer *= 2 * src.
+ */
+const BED_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vMeta;
+uniform vec3 uCamEye;
+uniform float uGolden;
+uniform float uTime;
+uniform sampler2D uWaterField;
+uniform vec2 uMapSize;
+uniform float uTurbidity;
+out vec4 outColor;
+${POV_WATER_GLSL}
+void main() {
+  if (vMeta.x > 0.5) discard;
+  float depth = texture(uWaterField, vWorldPos.xz / uMapSize).g;
+  if (depth <= 0.0) discard;
+  vec3 toEye = uCamEye - vWorldPos;
+  float dist = length(toEye);
+  vec3 V = toEye / dist;
+  if (V.y <= 0.0) discard;
+  float cosT = sqrt(max(0.0, 1.0 - (1.0 - V.y * V.y) / 1.77));
+  // Sunlight down to the bed plus the view ray back up through the column
+  float path = depth + depth / max(0.22, cosT);
+  vec3 factor = exp(-path * uTurbidity * vec3(0.42, 0.11, 0.035));
+  float causticFade = exp(-depth * 2.2) * smoothstep(0.0, 0.04, depth) * (1.0 - smoothstep(18.0, 40.0, dist));
+  if (causticFade > 0.01) {
+    // Ridged noise network seen through a refracting, moving surface
+    vec2 cp = vWorldPos.xz * 2.6 + vec2(sin(vWorldPos.z * 1.7 + uTime * 0.9), cos(vWorldPos.x * 1.9 - uTime * 0.8)) * 0.18;
+    float c1 = 1.0 - abs(wNoise(cp + vec2(uTime * 0.23, uTime * 0.11)) * 2.0 - 1.0);
+    float c2 = 1.0 - abs(wNoise(cp * 1.37 + vec2(-uTime * 0.19, uTime * 0.27) + 9.1) * 2.0 - 1.0);
+    float caustic = pow(c1, 7.0) * 0.7 + pow(c1 * c2, 5.0) * 0.9;
+    float sunUp = mix(0.68, 0.19, uGolden);
+    factor *= 1.0 + caustic * causticFade * sunUp * 1.6;
+  }
+  outColor = vec4(min(factor * 0.5, vec3(1.0)), 1.0);
 }`;
 
 const BILLBOARD_VS = `#version 300 es
@@ -2061,6 +2157,12 @@ export class CoasterPovWebGL2Renderer {
   private terrainBuf: StaticBuffer | null = null;
   private pathsBuf: StaticBuffer | null = null;
   private waterBuf: StaticBuffer | null = null;
+  private seaBuf: StaticBuffer | null = null;
+  private waterFieldTex: WebGLTexture | null = null;
+  private waterFieldOn = false;
+  private readonly bedProg: WebGLProgram;
+  private readonly bedLoc: Record<string, WebGLUniformLocation | null>;
+  private waterMapSize: [number, number] = [1, 1];
   private trackBuf: StaticBuffer | null = null;
   private worldPropsBuf: StaticBuffer | null = null;
 
@@ -2160,6 +2262,7 @@ export class CoasterPovWebGL2Renderer {
     this.skyProg = linkProgram(gl, SKY_VS, SKY_FS);
     this.litProg = linkProgram(gl, LIT_VS, LIT_FS);
     this.waterProg = linkProgram(gl, WATER_VS, WATER_FS);
+    this.bedProg = linkProgram(gl, WATER_VS, BED_FS);
     this.billboardProg = linkProgram(gl, BILLBOARD_VS, BILLBOARD_FS);
     this.lightProg = linkProgram(gl, LIGHT_VS, LIGHT_FS);
     this.splashProg = linkProgram(gl, SPLASH_VS, SPLASH_FS);
@@ -2289,12 +2392,29 @@ export class CoasterPovWebGL2Renderer {
       uObjSpace: gl.getUniformLocation(this.litProg, 'uObjSpace'),
       uInstanced: gl.getUniformLocation(this.litProg, 'uInstanced'),
     };
+    this.bedLoc = {
+      uViewProj: gl.getUniformLocation(this.bedProg, 'uViewProj'),
+      uCamEye: gl.getUniformLocation(this.bedProg, 'uCamEye'),
+      uGolden: gl.getUniformLocation(this.bedProg, 'uGolden'),
+      uTime: gl.getUniformLocation(this.bedProg, 'uTime'),
+      uWaterField: gl.getUniformLocation(this.bedProg, 'uWaterField'),
+      uMapSize: gl.getUniformLocation(this.bedProg, 'uMapSize'),
+      uTurbidity: gl.getUniformLocation(this.bedProg, 'uTurbidity'),
+    };
     this.waterLoc = {
       uViewProj: gl.getUniformLocation(this.waterProg, 'uViewProj'),
       uCamEye: gl.getUniformLocation(this.waterProg, 'uCamEye'),
       uGolden: gl.getUniformLocation(this.waterProg, 'uGolden'),
       uHorizonFog: gl.getUniformLocation(this.waterProg, 'uHorizonFog'),
       uTime: gl.getUniformLocation(this.waterProg, 'uTime'),
+      uWaterField: gl.getUniformLocation(this.waterProg, 'uWaterField'),
+      uMapSize: gl.getUniformLocation(this.waterProg, 'uMapSize'),
+      uDeepCol: gl.getUniformLocation(this.waterProg, 'uDeepCol'),
+      uReflLand: gl.getUniformLocation(this.waterProg, 'uReflLand'),
+      uLandRidge: gl.getUniformLocation(this.waterProg, 'uLandRidge'),
+      uTurbidity: gl.getUniformLocation(this.waterProg, 'uTurbidity'),
+      uFoam: gl.getUniformLocation(this.waterProg, 'uFoam'),
+      uChop: gl.getUniformLocation(this.waterProg, 'uChop'),
     };
     this.bbLoc = {
       uViewProj: gl.getUniformLocation(this.billboardProg, 'uViewProj'),
@@ -2684,6 +2804,62 @@ export class CoasterPovWebGL2Renderer {
     return { vao, vbo, vertexCount: mesh.vertexCount };
   }
 
+  /** Uploads the bilinear water surface / depth field sampled by the water and lit shaders. */
+  private uploadWaterField(map: MapData): void {
+    const gl = this.gl;
+    const field = buildWaterField(map);
+    this.waterFieldOn = field.hasWater;
+    this.waterMapSize = [map.width, map.height];
+    if (!this.waterFieldTex) this.waterFieldTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.waterFieldTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RG16F,
+      field.width,
+      field.height,
+      0,
+      gl.RG,
+      gl.FLOAT,
+      field.data,
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  /** Uploads the per-biome water look shared by the water pass and the lit (bed + ocean) pass. */
+  private setWaterLookUniforms(
+    loc: Record<string, WebGLUniformLocation | null>,
+    golden: number,
+  ): void {
+    const gl = this.gl;
+    const look = POV_WATER_LOOK[this.horizonBiome];
+    const below =
+      golden > 0.5
+        ? POV_HORIZON_GOLDEN_BELOW[this.horizonBiome]
+        : POV_HORIZON_DAY_BELOW[this.horizonBiome];
+    const fog =
+      golden > 0.5 ? ([0.5, 0.26, 0.34] as const) : POV_HORIZON_DAY_FOG[this.horizonBiome];
+    // Mirrored far shore: biome ground softened by aerial haze
+    const land = [0, 1, 2].map((c) => (below[c]! * 0.65 + fog[c]! * 0.35) * 0.8);
+    if (this.waterFieldTex) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.waterFieldTex);
+      if (loc.uWaterField) gl.uniform1i(loc.uWaterField, 4);
+    }
+    if (loc.uMapSize) gl.uniform2f(loc.uMapSize, this.waterMapSize[0], this.waterMapSize[1]);
+    if (loc.uDeepCol) gl.uniform3f(loc.uDeepCol, look.deep[0], look.deep[1], look.deep[2]);
+    if (loc.uReflLand) gl.uniform3f(loc.uReflLand, land[0]!, land[1]!, land[2]!);
+    if (loc.uLandRidge) gl.uniform1f(loc.uLandRidge, look.ridge);
+    if (loc.uTurbidity) gl.uniform1f(loc.uTurbidity, look.turbidity);
+    if (loc.uFoam) gl.uniform1f(loc.uFoam, look.foam);
+    if (loc.uChop) gl.uniform1f(loc.uChop, look.chop);
+  }
+
   private uploadStaticWaterMesh(mesh: WaterMeshData): StaticBuffer {
     const gl = this.gl;
     const vao = gl.createVertexArray()!;
@@ -2804,9 +2980,12 @@ export class CoasterPovWebGL2Renderer {
     const terrainKey = `${terrainFp}|${this.horizonBiome}`;
     if (mapChanged || terrainKey !== this.cachedTerrainFingerprint) {
       this.deleteStaticBuffer(this.terrainBuf);
-      this.terrainBuf = this.uploadStaticLitMesh(
+      this.deleteStaticBuffer(this.seaBuf);
+      const { land, sea } = splitOceanFromLitMesh(
         buildTerrainMesh(map, wantFallbackBarriers, this.horizonBiome),
       );
+      this.terrainBuf = this.uploadStaticLitMesh(land);
+      this.seaBuf = sea.vertexCount > 0 ? this.uploadStaticWaterMesh(sea) : null;
       this.cachedTerrainFingerprint = terrainKey;
     }
 
@@ -2815,6 +2994,7 @@ export class CoasterPovWebGL2Renderer {
       this.deleteStaticBuffer(this.waterBuf);
       const waterMesh = buildWaterMesh(map);
       this.waterBuf = waterMesh.vertexCount > 0 ? this.uploadStaticWaterMesh(waterMesh) : null;
+      this.uploadWaterField(map);
       this.cachedWaterFingerprint = waterFp;
     }
 
@@ -3313,18 +3493,38 @@ export class CoasterPovWebGL2Renderer {
     // ------------------------------------------------------------------------
     // Pass 4: Shimmering Translucent 3D Water Planes
     // ------------------------------------------------------------------------
-    if (this.waterBuf && this.waterBuf.vertexCount > 0) {
+    const waterBuf = this.waterBuf && this.waterBuf.vertexCount > 0 ? this.waterBuf : null;
+    if (waterBuf || this.seaBuf) {
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
+      if (waterBuf && this.waterFieldOn) {
+        // Lake beds: depth absorption + caustics multiplied into what is already under the water
+        gl.blendFunc(gl.DST_COLOR, gl.SRC_COLOR);
+        gl.useProgram(this.bedProg);
+        gl.uniformMatrix4fv(this.bedLoc.uViewProj!, false, viewProj);
+        gl.uniform3f(this.bedLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
+        gl.uniform1f(this.bedLoc.uGolden!, golden);
+        gl.uniform1f(this.bedLoc.uTime!, timeSec);
+        this.setWaterLookUniforms(this.bedLoc, golden);
+        gl.bindVertexArray(waterBuf.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, waterBuf.vertexCount);
+      }
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.waterProg);
       gl.uniformMatrix4fv(this.waterLoc.uViewProj!, false, viewProj);
       gl.uniform3f(this.waterLoc.uCamEye!, frame.eye.x, frame.eye.y, frame.eye.z);
       gl.uniform1f(this.waterLoc.uGolden!, golden);
       gl.uniform3fv(this.waterLoc.uHorizonFog!, horizonFog);
       gl.uniform1f(this.waterLoc.uTime!, timeSec);
-      gl.bindVertexArray(this.waterBuf.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.waterBuf.vertexCount);
+      this.setWaterLookUniforms(this.waterLoc, golden);
+      if (this.seaBuf) {
+        gl.bindVertexArray(this.seaBuf.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, this.seaBuf.vertexCount);
+      }
+      if (waterBuf) {
+        gl.bindVertexArray(waterBuf.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, waterBuf.vertexCount);
+      }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
@@ -3461,7 +3661,12 @@ export class CoasterPovWebGL2Renderer {
     const gl = this.gl;
     this.deleteStaticBuffer(this.terrainBuf);
     this.deleteStaticBuffer(this.pathsBuf);
+    gl.deleteProgram(this.bedProg);
     this.deleteStaticBuffer(this.waterBuf);
+    this.deleteStaticBuffer(this.seaBuf);
+    this.seaBuf = null;
+    if (this.waterFieldTex) gl.deleteTexture(this.waterFieldTex);
+    this.waterFieldTex = null;
     this.deleteStaticBuffer(this.trackBuf);
     this.deleteStaticBuffer(this.worldPropsBuf);
     this.terrainBuf = null;
@@ -3550,6 +3755,115 @@ export class CoasterPovCanvas2DFallback {
   /** Horizon biome of the last rendered park. */
   get horizonBiomeName(): PovHorizonBiome {
     return this.horizonBiome;
+  }
+
+  /**
+   * Draws all water top surfaces as one seamless shape: a view-dependent gradient from the
+   * mirrored horizon down to the deep body colour, then sun glitter, ripple glints and shore foam.
+   */
+  private drawCanvasWaterSurface(
+    ctx: CanvasRenderingContext2D,
+    tiles: Map<number, Array<[number, number]>>,
+    wetAt: (tx: number, tz: number) => boolean,
+    w: number,
+    h: number,
+    horizonY: number,
+    golden: boolean,
+    frame: PovCameraFrame,
+    projectPt: (x: number, y: number, z: number) => [number, number] | null,
+    timeSec: number,
+  ): void {
+    if (tiles.size === 0) return;
+    const look = POV_WATER_LOOK[this.horizonBiome];
+    const shape = new Path2D();
+    let minY = h;
+    for (const quad of tiles.values()) {
+      shape.moveTo(quad[0]![0], quad[0]![1]);
+      for (let i = 1; i < 4; i++) shape.lineTo(quad[i]![0], quad[i]![1]);
+      shape.closePath();
+      for (const pt of quad) minY = Math.min(minY, pt[1]);
+    }
+    const css = (c: readonly number[], a = 1): string =>
+      `rgba(${Math.round(Math.min(1, c[0]!) * 255)},${Math.round(Math.min(1, c[1]!) * 255)},${Math.round(Math.min(1, c[2]!) * 255)},${a})`;
+    const deep = look.deep;
+    const skyHorizon = golden ? [1.0, 0.78, 0.46] : [0.8, 0.9, 0.97];
+    const skyMid = golden ? [0.82, 0.42, 0.3] : [0.42, 0.66, 0.88];
+    const body = golden
+      ? [deep[0] * 1.6 + 0.08, deep[1] * 1.1 + 0.04, deep[2] * 1.3 + 0.08]
+      : [deep[0] * 1.4 + 0.03, deep[1] * 1.4 + 0.05, deep[2] * 1.4 + 0.07];
+    const top = Math.max(0, Math.min(minY, horizonY + 4));
+    const grad = ctx.createLinearGradient(0, top, 0, h);
+    grad.addColorStop(0, css(skyHorizon, 0.96));
+    grad.addColorStop(0.18, css(skyMid, 0.94));
+    grad.addColorStop(0.55, css([body[0] * 1.25, body[1] * 1.2, body[2] * 1.15], 0.92));
+    grad.addColorStop(1, css(body, 0.9));
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.fill(shape);
+    ctx.clip(shape);
+
+    // Sun glitter path below the sun's screen position
+    const sun = golden ? { x: -0.74, y: 0.19, z: -0.66 } : { x: 0.55, y: 0.68, z: -0.48 };
+    const sunPt = projectPt(
+      frame.eye.x + sun.x * 200,
+      frame.eye.y + sun.y * 200,
+      frame.eye.z + sun.z * 200,
+    );
+    let seed = 1;
+    const rand = (): number => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const phase = Math.floor(timeSec * 6);
+    if (sunPt && sunPt[0] > -w * 0.3 && sunPt[0] < w * 1.3) {
+      ctx.fillStyle = golden ? 'rgba(255, 214, 150, 0.85)' : 'rgba(255, 252, 236, 0.9)';
+      seed = 7 + phase;
+      for (let i = 0; i < 140; i++) {
+        const v = rand();
+        const y = top + (h - top) * v * v;
+        const spread = (12 + (y - top) * 0.55) * (golden ? 0.7 : 1);
+        const x = sunPt[0] + (rand() + rand() + rand() - 1.5) * spread;
+        const len = 2 + (y - top) * 0.05 * rand();
+        ctx.fillRect(x - len, y, len * 2, Math.max(1, (y - top) * 0.008));
+      }
+    }
+    // Ripple glints: short horizontal sky-coloured strokes, denser and finer toward the horizon
+    ctx.fillStyle = golden ? 'rgba(255, 200, 140, 0.28)' : 'rgba(225, 242, 255, 0.3)';
+    seed = 31 + (phase >> 1);
+    for (let i = 0; i < 260; i++) {
+      const v = rand();
+      const y = top + (h - top) * v * v;
+      const x = rand() * w;
+      const len = 3 + (y - top) * 0.09 * rand();
+      ctx.fillRect(x, y, len, Math.max(1, (y - top) * 0.006));
+    }
+    ctx.restore();
+
+    // Shore foam along every top edge that borders dry land
+    ctx.strokeStyle = golden ? 'rgba(255, 226, 196, 0.55)' : 'rgba(244, 250, 252, 0.6)';
+    ctx.lineCap = 'round';
+    for (const [key, quad] of tiles) {
+      const tx = key % 4096;
+      const tz = Math.floor(key / 4096);
+      // quad corners: (x0,z0) (x0,z1) (x1,z1) (x1,z0)
+      const edges: Array<[number, number, number]> = [
+        [tx - 1, tz, 0],
+        [tx, tz + 1, 1],
+        [tx + 1, tz, 2],
+        [tx, tz - 1, 3],
+      ];
+      for (const [nx, nz, e] of edges) {
+        if (wetAt(nx, nz)) continue;
+        const a = quad[e]!;
+        const b = quad[(e + 1) % 4]!;
+        const width = Math.max(1, (Math.max(a[1], b[1]) - horizonY) * 0.012);
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+      }
+    }
   }
 
   getSplines(snapshot: Snapshot): Map<number, PovTrackSpline> {
@@ -3782,6 +4096,7 @@ export class CoasterPovCanvas2DFallback {
         p3: [number, number];
         kind: number;
       }> = [];
+      const topTiles = new Map<number, Array<[number, number]>>();
       for (let q = 0; q < quadCount; q++) {
         const base = q * 6 * WATER_VERTEX_STRIDE;
         const o0 = base;
@@ -3802,19 +4117,39 @@ export class CoasterPovCanvas2DFallback {
         const p3 = projectPt(v[o3]!, v[o3 + 1]!, v[o3 + 2]!);
         if (!p0 || !p1 || !p2 || !p3) continue;
         waterQuads.push({ depth, p0, p1, p2, p3, kind: v[o0 + 6]! });
+        const kind = v[o0 + 6]!;
+        if (kind === PovWaterKind.OpenTop || kind === PovWaterKind.AquariumTop) {
+          const xs = Math.min(v[o0]!, v[o1]!, v[o2]!, v[o3]!);
+          const zs = Math.min(v[o0 + 2]!, v[o1 + 2]!, v[o2 + 2]!, v[o3 + 2]!);
+          topTiles.set(Math.floor(zs + 0.02) * 4096 + Math.floor(xs + 0.02), [p0, p1, p2, p3]);
+        }
       }
       waterQuads.sort((a, b) => b.depth - a.depth);
+      const wetAt = (tx: number, tz: number): boolean => {
+        if (tx < 0 || tz < 0 || tx >= map.width || tz >= map.height) return false;
+        const i = tz * map.width + tx;
+        return (map.waterLevel?.[i] ?? 0) > map.heights[i]!;
+      };
+      this.drawCanvasWaterSurface(
+        ctx,
+        topTiles,
+        wetAt,
+        w,
+        h,
+        horizonY,
+        golden,
+        frame,
+        projectPt,
+        params.timeSec,
+      );
       for (const q of waterQuads) {
+        if (q.kind === PovWaterKind.OpenTop || q.kind === PovWaterKind.AquariumTop) continue;
         if (q.kind === PovWaterKind.AquariumColumn) {
           ctx.fillStyle = golden ? 'rgba(34, 78, 108, 0.44)' : 'rgba(26, 122, 152, 0.44)';
         } else if (q.kind === PovWaterKind.AquariumDryGlass) {
           ctx.fillStyle = golden ? 'rgba(235, 184, 134, 0.18)' : 'rgba(196, 232, 246, 0.18)';
-        } else if (q.kind === PovWaterKind.AquariumTop) {
-          ctx.fillStyle = golden ? 'rgba(116, 106, 98, 0.66)' : 'rgba(42, 146, 174, 0.66)';
-        } else if (q.kind === PovWaterKind.ExposedSide) {
-          ctx.fillStyle = golden ? 'rgba(54, 84, 114, 0.78)' : 'rgba(36, 118, 162, 0.78)';
         } else {
-          ctx.fillStyle = golden ? 'rgba(128, 92, 74, 0.78)' : 'rgba(48, 126, 176, 0.78)';
+          ctx.fillStyle = golden ? 'rgba(54, 84, 114, 0.78)' : 'rgba(36, 118, 162, 0.78)';
         }
         ctx.beginPath();
         ctx.moveTo(q.p0[0], q.p0[1]);

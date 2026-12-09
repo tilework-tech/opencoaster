@@ -26,6 +26,7 @@ import {
   buildPathsMesh,
   buildTerrainAndPathsMesh,
   buildTerrainMesh,
+  buildWaterField,
   buildWaterMesh,
   collectPovLights,
   countrysideElevationAt3D,
@@ -38,6 +39,9 @@ import {
   povCarArchetype,
   PovMaterial,
   PovWaterKind,
+  splitOceanFromLitMesh,
+  WATER_FIELD_NO_SURFACE,
+  WATER_FIELD_SUBDIV,
   terrainHeightAt3D,
   WATER_VERTEX_STRIDE,
   waterLayoutFingerprint,
@@ -1781,6 +1785,25 @@ describe('coaster-pov biome horizons', () => {
     expect(ground.filter((v) => v.y - skirtY > 8).length).toBeGreaterThan(500);
   });
 
+  it('moves the tropical ocean plane out of the lit terrain into an open-sea water mesh', () => {
+    const map = biomeMap(LandMaterial.Sand, { lake: true });
+    const terrain = buildTerrainMesh(map);
+    const { land, sea } = splitOceanFromLitMesh(terrain);
+    expect(sea.vertexCount).toBeGreaterThan(500);
+    expect(land.vertexCount + sea.vertexCount).toBe(terrain.vertexCount);
+    for (let i = 0; i < land.vertexCount; i++) {
+      expect(land.vertices[i * LIT_VERTEX_STRIDE + 9]).not.toBe(PovMaterial.Ocean);
+    }
+    const seaY = sea.vertices[1]!;
+    for (let i = 0; i < sea.vertexCount; i++) {
+      expect(sea.vertices[i * WATER_VERTEX_STRIDE + 1]).toBe(seaY);
+      expect(sea.vertices[i * WATER_VERTEX_STRIDE + 6]).toBe(PovWaterKind.OpenSea);
+    }
+    // Parks without a sea keep their mesh untouched
+    const inland = buildTerrainMesh(biomeMap(LandMaterial.Grass, {}));
+    expect(splitOceanFromLitMesh(inland).land).toBe(inland);
+  });
+
   it('surrounds tropical-coast parks with a beach, a turquoise ocean plane and jungle islands', () => {
     const map = biomeMap(LandMaterial.Sand, { lake: true });
     const outside = outsideVerts(buildTerrainMesh(map), 48, 48);
@@ -1855,5 +1878,58 @@ describe('coaster-pov biome horizons', () => {
     const skirtGround = countrysideElevationAt3D(tropicalMap, -0.5, 24, 'tropical-coast');
     const sea = skirtGround - POV_TROPICAL_SEA_DROP;
     for (const p of tropical.get('palm')!) expect(p.wy).toBeGreaterThan(sea + 0.1);
+  });
+});
+
+describe('buildWaterField', () => {
+  const makeMap = (w: number, h: number, baseH: number) => {
+    const total = w * h;
+    return {
+      width: w,
+      height: h,
+      heights: new Uint8Array(total).fill(baseH),
+      slope: new Uint8Array(total),
+      terrain: new Uint8Array(total),
+      surface: new Uint8Array(total),
+      waterLevel: new Uint8Array(total),
+      ownership: new Uint8Array(total).fill(OWNED),
+      sceneryElements: new Int32Array(0),
+      sceneryCount: 0,
+    };
+  };
+
+  it('stores surface height and depth over a lake and a negative depth on its banks', () => {
+    const map = makeMap(8, 8, 4);
+    for (let y = 2; y <= 5; y++) {
+      for (let x = 2; x <= 5; x++) {
+        map.heights[y * 8 + x] = 1;
+        map.waterLevel[y * 8 + x] = 4;
+      }
+    }
+    const field = buildWaterField(map as unknown as Parameters<typeof buildWaterField>[0]);
+    const sub = WATER_FIELD_SUBDIV;
+    expect(field.hasWater).toBe(true);
+    expect(field.width).toBe(8 * sub);
+    const at = (wx: number, wz: number) => {
+      const o = (Math.floor(wz * sub) * field.width + Math.floor(wx * sub)) * 2;
+      return [field.data[o]!, field.data[o + 1]!] as const;
+    };
+    const [surf, depth] = at(3.5, 3.5);
+    expect(surf).toBeGreaterThan(0);
+    expect(depth).toBeGreaterThan(0.5);
+    // Dry bank next to the lake borrows the lake surface and sits above it
+    const [bankSurf, bankDepth] = at(1.5, 3.5);
+    expect(bankSurf).toBeCloseTo(surf, 5);
+    expect(bankDepth).toBeLessThan(0);
+    // Far inland: no water surface at all
+    expect(at(0.1, 0.1)[0]).toBe(WATER_FIELD_NO_SURFACE);
+  });
+
+  it('reports no water on a dry map', () => {
+    const field = buildWaterField(
+      makeMap(4, 4, 2) as unknown as Parameters<typeof buildWaterField>[0],
+    );
+    expect(field.hasWater).toBe(false);
+    expect(field.data[0]).toBe(WATER_FIELD_NO_SURFACE);
   });
 });
