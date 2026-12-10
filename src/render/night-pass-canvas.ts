@@ -7,6 +7,7 @@ import {
   POOL_RADIUS_Y,
 } from './night-lighting';
 import type { Atmosphere, LightPalette, ParkLightBuffer, Rgb } from './night-lighting';
+import { cpuBackedCopy } from './cpu-canvas';
 
 const HOT_FILAMENT: Rgb = [255, 247, 219];
 
@@ -60,7 +61,7 @@ function multiRingGlowSprite(
   }
   ctx.fillStyle = gradient;
   ctx.fillRect(-1, -1, 2, 2);
-  return sprite;
+  return cpuBackedCopy(sprite);
 }
 
 /**

@@ -1,5 +1,6 @@
 import type { PageFrame, SpritePages } from './sprite-pages';
 import { spriteAnchorScreenShift } from './ground-anchor';
+import { cpuBackedCopy } from './cpu-canvas';
 
 export type CanvasAtlas = SpritePages;
 
@@ -92,6 +93,7 @@ export function drawGhostSprite(
       sprite.fillStyle = REFUSED_TINT;
       sprite.fillRect(0, 0, frame.width, frame.height);
     }
+    pixels = cpuBackedCopy(pixels);
     cached[tone] = pixels;
   }
   ctx.save();
