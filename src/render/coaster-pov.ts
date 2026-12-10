@@ -1191,6 +1191,7 @@ uniform float uLandRidge;
 uniform float uTurbidity;
 uniform float uFoam;
 uniform float uChop;
+uniform float uIce;
 out vec4 outColor;
 ${POV_WATER_GLSL}
 void main() {
@@ -1211,7 +1212,16 @@ void main() {
   vec3 color;
   float alpha;
 
-  if (kind < 1.5 || kind > 4.5) {
+  if (uIce > 0.5 && kind < 0.5) {
+    // Frozen lake (tundra): a glossy ice sheet with plate cracks and drifted snow
+    vec2 p = vWorldPos.xz;
+    float depth = texture(uWaterField, p / uMapSize).g;
+    float footprint = dist * 0.0019 / max(0.12, abs(V.y));
+    vec3 sunCol = mix(vec3(1.24, 1.11, 0.83), vec3(1.24, 0.64, 0.28), uGolden);
+    color = povIce(p, depth, footprint, V, L, uGolden, sunCol, uReflLand, uLandRidge);
+    if (viewedFromBehind) color *= 0.6;
+    alpha = smoothstep(-0.004, 0.02, depth);
+  } else if (kind < 1.5 || kind > 4.5) {
     // Horizontal top water surface: 0 = open lake/pond, 1 = Aquarium tank top, 5 = open sea
     bool isAquarium = kind >= 0.5 && kind < 1.5;
     bool isSea = kind > 4.5;
@@ -1247,20 +1257,31 @@ void main() {
     float cosT = sqrt(max(0.0, 1.0 - (1.0 - ndv * ndv) / 1.77));
     float path = max(0.0, depth) / max(0.22, cosT);
     float trans = exp(-path * turbidity);
-    // In-scattered body colour, lit by sky + sun (cooler and dimmer under golden-hour light)
-    vec3 body = deepCol * mix(vec3(1.0), vec3(0.7, 0.5, 0.62), uGolden);
-    body += deepCol * sunCol * max(0.0, L.y) * 0.9 + deepCol * vec3(0.55, 0.42, 0.6) * uGolden;
+    // In-scattered body colour, lit by sky + sun. Under golden-hour light the low sun barely
+    // reaches into the water, so the body stays a deep, saturated teal instead of a lilac wash.
+    // Mixing an equally bright teal body into the orange mirror would average to grey-pink,
+    // so the dusk body is dark and the reflection carries the hue.
+    vec3 body = deepCol * mix(vec3(1.0), vec3(0.32, 0.45, 0.55), uGolden);
+    body += deepCol * sunCol * max(0.0, L.y) * mix(0.9, 0.3, uGolden);
 
     float kept = (1.0 - fresnel) * trans;
     alpha = 1.0 - kept;
     vec3 premul = refl * fresnel + body * (1.0 - fresnel) * (1.0 - trans);
 
-    // Sun: a tight mirror glint plus broader glitter on wave facets
+    // Sun: a tight mirror glint plus broader glitter on wave facets. A low golden-hour sun
+    // spreads its glitter into a long warm path across the water.
     float nh = max(0.0, dot(N, H));
-    if (nh > 0.97) {
-      float glint = pow(nh, 1400.0) * 60.0 + pow(nh, 220.0) * 3.0;
+    float glintFloor = mix(0.97, 0.9, uGolden);
+    if (nh > glintFloor) {
+      float glint = pow(nh, 1400.0) * 60.0 + pow(nh, mix(220.0, 90.0, uGolden)) * mix(3.0, 2.2, uGolden);
       float fresL = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(H, V)), 5.0);
-      premul += sunCol * glint * fresL;
+      premul += sunCol * glint * mix(fresL, max(fresL, 0.35), uGolden);
+    }
+    if (uGolden > 0.01 && nh > 0.8) {
+      // Dusk glitter path: scattered facets flash toward the low sun
+      float sparkle = smoothstep(0.62, 0.86, wNoise(p * 5.0 + slope * 30.0 + vec2(uTime * 0.7, -uTime * 0.5)));
+      sparkle = mix(0.35, sparkle, 1.0 - smoothstep(0.03, 0.12, footprint));
+      premul += sunCol * pow(nh, 28.0) * sparkle * 1.6 * uGolden;
     }
 
     if (viewedFromBehind) {
@@ -1278,7 +1299,7 @@ void main() {
       float edge = 1.0 - smoothstep(0.0, 0.045 + lap + n1 * 0.04, depth);
       float lace = smoothstep(0.42, 0.72, n1 * 0.6 + n2 * 0.4) * (1.0 - smoothstep(0.02, 0.11, depth));
       float foam = clamp(edge * (0.55 + 0.45 * n2) + lace * 0.6, 0.0, 1.0) * uFoam;
-      vec3 foamCol = sunCol * 0.62 * max(0.25, L.y + 0.2) + mix(vec3(0.42, 0.48, 0.52), vec3(0.34, 0.24, 0.30), uGolden);
+      vec3 foamCol = sunCol * 0.62 * max(0.25, L.y + 0.2) + mix(vec3(0.42, 0.48, 0.52), vec3(0.2, 0.16, 0.16), uGolden);
       premul = mix(premul, foamCol, foam * 0.85);
       alpha = mix(alpha, 1.0, foam * 0.85);
     }
@@ -1384,7 +1405,9 @@ void main() {
     mix(vec3(0.50, 0.26, 0.34), vec3(0.99, 0.64, 0.32), sunFogAmt * 0.85 + 0.15),
     uGolden
   );
-  float fogFactor = 1.0 - exp(-dist * mix(0.0052, 0.0095, uGolden));
+  // The golden-hour plum haze greys a dark lake into a milky lilac sheet; water keeps more of
+  // its own colour through it (the far shore and sky in its mirror already carry the haze)
+  float fogFactor = 1.0 - exp(-dist * 0.0052);
   color = mix(color, fogCol, clamp(fogFactor, 0.0, 0.94));
 
   outColor = vec4(color, alpha);
@@ -2418,6 +2441,7 @@ export class CoasterPovWebGL2Renderer {
       uTurbidity: gl.getUniformLocation(this.waterProg, 'uTurbidity'),
       uFoam: gl.getUniformLocation(this.waterProg, 'uFoam'),
       uChop: gl.getUniformLocation(this.waterProg, 'uChop'),
+      uIce: gl.getUniformLocation(this.waterProg, 'uIce'),
     };
     this.bbLoc = {
       uViewProj: gl.getUniformLocation(this.billboardProg, 'uViewProj'),
@@ -2847,8 +2871,11 @@ export class CoasterPovWebGL2Renderer {
         : POV_HORIZON_DAY_BELOW[this.horizonBiome];
     const fog =
       golden > 0.5 ? ([0.5, 0.26, 0.34] as const) : POV_HORIZON_DAY_FOG[this.horizonBiome];
-    // Mirrored far shore: biome ground softened by aerial haze
-    const land = [0, 1, 2].map((c) => (below[c]! * 0.65 + fog[c]! * 0.35) * 0.8);
+    // Mirrored far shore: biome ground softened by aerial haze; against a sunset it is a dark
+    // silhouette rather than a hazy lilac band
+    const land = [0, 1, 2].map((c) =>
+      golden > 0.5 ? below[c]! * 0.5 : (below[c]! * 0.65 + fog[c]! * 0.35) * 0.8,
+    );
     if (this.waterFieldTex) {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.waterFieldTex);
@@ -2861,6 +2888,7 @@ export class CoasterPovWebGL2Renderer {
     if (loc.uTurbidity) gl.uniform1f(loc.uTurbidity, look.turbidity);
     if (loc.uFoam) gl.uniform1f(loc.uFoam, look.foam);
     if (loc.uChop) gl.uniform1f(loc.uChop, look.chop);
+    if (loc.uIce) gl.uniform1f(loc.uIce, look.ice ? 1 : 0);
   }
 
   private uploadStaticWaterMesh(mesh: WaterMeshData): StaticBuffer {
@@ -3500,7 +3528,7 @@ export class CoasterPovWebGL2Renderer {
     if (waterBuf || this.seaBuf) {
       gl.enable(gl.BLEND);
       gl.depthMask(false);
-      if (waterBuf && this.waterFieldOn) {
+      if (waterBuf && this.waterFieldOn && !POV_WATER_LOOK[this.horizonBiome].ice) {
         // Lake beds: depth absorption + caustics multiplied into what is already under the water
         gl.blendFunc(gl.DST_COLOR, gl.SRC_COLOR);
         gl.useProgram(this.bedProg);
@@ -3788,11 +3816,16 @@ export class CoasterPovCanvas2DFallback {
     }
     const css = (c: readonly number[], a = 1): string =>
       `rgba(${Math.round(Math.min(1, c[0]!) * 255)},${Math.round(Math.min(1, c[1]!) * 255)},${Math.round(Math.min(1, c[2]!) * 255)},${a})`;
+    if (look.ice) {
+      this.drawCanvasIceSurface(ctx, shape, tiles, wetAt, h, horizonY, minY, golden);
+      return;
+    }
     const deep = look.deep;
-    const skyHorizon = golden ? [1.0, 0.78, 0.46] : [0.8, 0.9, 0.97];
-    const skyMid = golden ? [0.82, 0.42, 0.3] : [0.42, 0.66, 0.88];
+    // Golden hour: a saturated sunset band over a dark dusk body (matches the WebGL2 water)
+    const skyHorizon = golden ? [0.98, 0.6, 0.24] : [0.8, 0.9, 0.97];
+    const skyMid = golden ? [0.72, 0.26, 0.14] : [0.42, 0.66, 0.88];
     const body = golden
-      ? [deep[0] * 1.6 + 0.08, deep[1] * 1.1 + 0.04, deep[2] * 1.3 + 0.08]
+      ? [deep[0] * 0.5 + 0.03, deep[1] * 0.6 + 0.03, deep[2] * 0.8 + 0.1]
       : [deep[0] * 1.4 + 0.03, deep[1] * 1.4 + 0.05, deep[2] * 1.4 + 0.07];
     const top = Math.max(0, Math.min(minY, horizonY + 4));
     const grad = ctx.createLinearGradient(0, top, 0, h);
@@ -3861,6 +3894,89 @@ export class CoasterPovCanvas2DFallback {
         const b = quad[(e + 1) % 4]!;
         const width = Math.max(1, (Math.max(a[1], b[1]) - horizonY) * 0.012);
         ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+      }
+    }
+  }
+
+  /**
+   * Canvas2D frozen lake: a glossy ice gradient, white plate cracks laid out per tile and
+   * drifted snow along every bank.
+   */
+  private drawCanvasIceSurface(
+    ctx: CanvasRenderingContext2D,
+    shape: Path2D,
+    tiles: Map<number, Array<[number, number]>>,
+    wetAt: (tx: number, tz: number) => boolean,
+    h: number,
+    horizonY: number,
+    minY: number,
+    golden: boolean,
+  ): void {
+    const top = Math.max(0, Math.min(minY, horizonY + 4));
+    const grad = ctx.createLinearGradient(0, top, 0, h);
+    grad.addColorStop(0, golden ? 'rgb(206, 160, 140)' : 'rgb(170, 200, 216)');
+    grad.addColorStop(0.3, golden ? 'rgb(96, 104, 128)' : 'rgb(84, 132, 160)');
+    grad.addColorStop(1, golden ? 'rgb(34, 58, 80)' : 'rgb(30, 82, 110)');
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.fill(shape);
+    ctx.clip(shape);
+    // Plate cracks: a few hashed segments across each tile, interpolated inside its screen quad
+    const at = (q: Array<[number, number]>, u: number, v: number): [number, number] => {
+      const a = q[0]!;
+      const b = q[1]!;
+      const c = q[2]!;
+      const d = q[3]!;
+      // quad corners: (x0,z0) (x0,z1) (x1,z1) (x1,z0)
+      const lx = a[0] + (d[0] - a[0]) * u;
+      const ly = a[1] + (d[1] - a[1]) * u;
+      const rx = b[0] + (c[0] - b[0]) * u;
+      const ry = b[1] + (c[1] - b[1]) * u;
+      return [lx + (rx - lx) * v, ly + (ry - ly) * v];
+    };
+    ctx.strokeStyle = golden ? 'rgba(255, 228, 204, 0.6)' : 'rgba(240, 250, 255, 0.7)';
+    ctx.lineCap = 'round';
+    for (const [key, quad] of tiles) {
+      const span = Math.abs(quad[2]![1] - quad[0]![1]) + Math.abs(quad[2]![0] - quad[0]![0]);
+      if (span < 6) continue;
+      ctx.lineWidth = Math.max(1, span * 0.012);
+      // Only half the tiles carry a crack, edge to edge, so the sheet reads as large plates
+      const hsh = Math.imul(key + 1, 2654435761) ^ 40503;
+      if (hsh >>> 31) continue;
+      const v0 = (hsh & 0xff) / 255;
+      const um = ((hsh >>> 8) & 0xff) / 255;
+      const vm = ((hsh >>> 16) & 0xff) / 255;
+      const v1 = ((hsh >>> 23) & 0xff) / 255;
+      const p0 = at(quad, 0, v0);
+      const pm = at(quad, um, vm);
+      const p1 = at(quad, 1, v1);
+      ctx.beginPath();
+      ctx.moveTo(p0[0], p0[1]);
+      ctx.lineTo(pm[0], pm[1]);
+      ctx.lineTo(p1[0], p1[1]);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Drifted snow along every bank
+    ctx.strokeStyle = golden ? 'rgba(250, 226, 210, 0.92)' : 'rgba(246, 250, 253, 0.95)';
+    for (const [key, quad] of tiles) {
+      const tx = key % 4096;
+      const tz = Math.floor(key / 4096);
+      const edges: Array<[number, number, number]> = [
+        [tx - 1, tz, 0],
+        [tx, tz + 1, 1],
+        [tx + 1, tz, 2],
+        [tx, tz - 1, 3],
+      ];
+      for (const [nx, nz, e] of edges) {
+        if (wetAt(nx, nz)) continue;
+        const a = quad[e]!;
+        const b = quad[(e + 1) % 4]!;
+        ctx.lineWidth = Math.max(2, (Math.max(a[1], b[1]) - horizonY) * 0.035);
         ctx.beginPath();
         ctx.moveTo(a[0], a[1]);
         ctx.lineTo(b[0], b[1]);
