@@ -86,8 +86,13 @@ const browserSource: SpritePageSource = {
 
 interface QueuedLoad {
   priority: number;
+  /** `colour:<page>` or `heights:<page>`, so a queued load can be moved up. */
+  key: string;
   run: () => Promise<void>;
 }
+
+/** Queue rank of pages a park draw is waiting for: ahead of eager pages nothing draws yet. */
+const WORLD_DRAW_RANK = -1;
 
 /**
  * Atlas pages shared by both renderers and 2D menu previews.
@@ -244,6 +249,19 @@ export class SpritePages {
       this.inFlightLoads > 0 ||
       this.loadQueue.length > 0
     );
+  }
+
+  /**
+   * True while the park view still waits for art: the manifest or the eager `world` category
+   * (terrain and ground art) is loading, or a colour or height page a park draw requested is
+   * loading or queued. Pages only menus or previews asked for do not count.
+   */
+  hasPendingWorldLoads(): boolean {
+    if (!this.manifest || !this.loaded.has('world')) return true;
+    for (const page of this.worldPages) {
+      if (this.colorRequested.has(page) || this.heightRequested.has(page)) return true;
+    }
+    return false;
   }
 
   /** Number of distinct categories currently having color pages fetched/decoded. */
@@ -417,17 +435,21 @@ export class SpritePages {
    */
   requestPageHeights(page: number): void {
     const info = this.manifest?.pages[page];
+    const rank = this.worldDrawDepth > 0 ? WORLD_DRAW_RANK : 0;
+    if (this.heightRequested.has(page)) {
+      this.promoteLoad(`heights:${page}`, rank);
+      return;
+    }
     if (
       !info ||
       !info.depthFile ||
       this.heights.has(page) ||
-      this.heightRequested.has(page) ||
       Date.now() < (this.heightRetryAfter.get(page) ?? 0)
     )
       return;
     this.heightRequested.add(page);
     const reload = this.heightRetryAfter.has(page);
-    void this.enqueueImageLoad(0, async () => {
+    void this.enqueueImageLoad(rank, `heights:${page}`, async () => {
       const image = await this.source.image(`${this.baseUrl}${info.depthFile}`, reload);
       if (image.width !== info.width || image.height !== info.height) {
         image.close();
@@ -528,10 +550,27 @@ export class SpritePages {
     }
   }
 
-  private enqueueImageLoad<T>(priority: number, task: () => Promise<T>): Promise<T> {
+  /** Moves a queued load up to `priority` (lower runs sooner); in-flight loads are unaffected. */
+  private promoteLoad(key: string, priority: number): void {
+    const index = this.loadQueue.findIndex((entry) => entry.key === key);
+    if (index < 0 || this.loadQueue[index]!.priority <= priority) return;
+    const [entry] = this.loadQueue.splice(index, 1);
+    entry!.priority = priority;
+    this.insertQueued(entry!);
+  }
+
+  private insertQueued(entry: QueuedLoad): void {
+    // Insert in priority order (lower number = higher priority; FIFO within same priority).
+    let idx = this.loadQueue.length;
+    while (idx > 0 && this.loadQueue[idx - 1]!.priority > entry.priority) idx--;
+    this.loadQueue.splice(idx, 0, entry);
+  }
+
+  private enqueueImageLoad<T>(priority: number, key: string, task: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const entry: QueuedLoad = {
         priority,
+        key,
         run: async () => {
           try {
             resolve(await task());
@@ -540,10 +579,7 @@ export class SpritePages {
           }
         },
       };
-      // Insert in priority order (lower number = higher priority; FIFO within same priority).
-      let idx = this.loadQueue.length;
-      while (idx > 0 && this.loadQueue[idx - 1]!.priority > priority) idx--;
-      this.loadQueue.splice(idx, 0, entry);
+      this.insertQueued(entry);
       this.pumpQueue();
     });
   }
@@ -599,7 +635,10 @@ export class SpritePages {
     if (world) this.markWorldPage(page);
     const existing = this.colorInFlight.get(page);
     if (existing) {
-      if (world) this.requestPageHeights(page);
+      if (world) {
+        this.promoteLoad(`colour:${page}`, WORLD_DRAW_RANK);
+        this.requestPageHeights(page);
+      }
       return existing;
     }
     if (Date.now() < (this.colorRetryAfter.get(page) ?? 0)) {
@@ -607,10 +646,10 @@ export class SpritePages {
     }
     const category = info.category;
     const lazy = manifest.categories[category]?.lazy ?? false;
-    const rank = priority === 'high' || !lazy ? 0 : 1;
+    const rank = world ? WORLD_DRAW_RANK : priority === 'high' || !lazy ? 0 : 1;
     const reload = this.colorRetryAfter.has(page) || this.retryAfter.has(category);
     this.colorRequested.add(page);
-    const promise = this.enqueueImageLoad(rank, async () => {
+    const promise = this.enqueueImageLoad(rank, `colour:${page}`, async () => {
       const image = await this.source.image(`${this.baseUrl}${info.file}`, reload);
       if (image.width !== info.width || image.height !== info.height) {
         image.close();

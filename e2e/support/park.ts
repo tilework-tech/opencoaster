@@ -226,6 +226,7 @@ export async function importWorld(page: Page, bytes: Uint8Array): Promise<void> 
     buffer: Buffer.from(bytes),
   });
   await expect(page.getByText('Imported save file.')).toBeAttached();
+  await expect(page.locator('.park-veil')).toBeHidden({ timeout: 40_000 });
   await page.waitForTimeout(1500);
   const closeButtons = page.locator('.ui-window button[aria-label^="Close"]');
   while (await closeButtons.count()) await closeButtons.first().click();

@@ -99,6 +99,11 @@ export async function bootstrap(): Promise<void> {
   registerPwa();
 
   const parkReveal = new ParkReveal(canvas);
+  if (import.meta.env.DEV) {
+    const debug = window as unknown as Record<string, unknown>;
+    debug.__spritePages = spritePages;
+    debug.__renderer = renderer;
+  }
   const sim = new SimClient();
   if (import.meta.env.DEV) (window as unknown as { __sim?: SimClient }).__sim = sim;
   sim.onMap = (map, newGame) => {
@@ -1299,11 +1304,12 @@ export async function bootstrap(): Promise<void> {
         now,
       );
       renderer.drawViewports(sim.latest, liveViewports, refreshViewportIds);
+      renderer.setWarmingUp?.(parkReveal.held);
       renderer.draw(sim.latest, camera);
       if (parkReveal.held) {
         parkReveal.frame(
           now,
-          spritePages.hasPendingLoads() || (renderer.hasPendingArt?.() ?? false),
+          spritePages.hasPendingWorldLoads() || (renderer.hasPendingArt?.() ?? false),
           renderer.visibleSpriteCount,
         );
       }

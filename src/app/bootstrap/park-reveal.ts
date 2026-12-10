@@ -1,5 +1,8 @@
-/** Frames in a row with no art loading before a held park view is shown. */
-export const REVEAL_SETTLED_FRAMES = 2;
+/**
+ * Drawn frames in a row with no art loading before a held park view is shown. The check runs after
+ * the frame's draw, so one frame that requested no new pages and has every page uploaded is complete.
+ */
+export const REVEAL_SETTLED_FRAMES = 1;
 /** Longest a park view is held for its art; after this it is shown even if pages are still loading. */
 export const REVEAL_TIMEOUT_MS = 20_000;
 /** Matches the `.park-veil` opacity transition in index.html. */

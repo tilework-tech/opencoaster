@@ -141,6 +141,11 @@ export interface Renderer {
   /** True while art the last frames drew is loaded but not yet usable (e.g. awaiting GPU upload). */
   hasPendingArt?(): boolean;
   /**
+   * Set while the park is hidden behind its loading veil: the renderer may stall frames to make
+   * loaded art usable at once (WebGL2 uploads every arrived page instead of a few per frame).
+   */
+  setWarmingUp?(warmingUp: boolean): void;
+  /**
    * Refreshes cached offscreen views when requested and presents each into its output canvas.
    * Call before `draw` in the same frame: WebGL2 stages views in the main canvas.
    */
