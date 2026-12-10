@@ -1598,6 +1598,24 @@ export class WebGL2Renderer implements Renderer {
     forcedIdMode?: boolean,
     unlimitedUploads = false,
   ): boolean {
+    return spritePages.worldDraw(() =>
+      this.renderWorldFrame(snapshot, camera, target, output, forcedIdMode, unlimitedUploads),
+    );
+  }
+
+  /** True while atlas pages this renderer has drawn wait for a texture upload. */
+  hasPendingArt(): boolean {
+    return this.pendingColorUploads.size > 0 || this.pendingHeightUploads.size > 0;
+  }
+
+  private renderWorldFrame(
+    snapshot: Snapshot | null,
+    camera: Camera,
+    target: WebGLFramebuffer | null,
+    output?: { width: number; height: number; cssWidth: number; cssHeight: number },
+    forcedIdMode?: boolean,
+    unlimitedUploads = false,
+  ): boolean {
     this.resolveHeldSlots(snapshot);
     const gl = this.gl;
     const canvas = this.canvas;

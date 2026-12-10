@@ -109,6 +109,34 @@ describe('sprite page loading', () => {
     expect(store.pageHeights(1)).toBeUndefined();
   });
 
+  it('fetches a lazy page and its heights together, before any frame draws them, inside a world draw', async () => {
+    const { store, image } = makeStore();
+    store.start();
+    await settle();
+
+    // A park viewport draw meets an unloaded ride: colour and heights are both requested now,
+    // so the ride arrives in one wave instead of colour, then a draw, then heights.
+    expect(store.worldDraw(() => store.resolve('rides/coaster/steel/track'))).toBeUndefined();
+    await settle();
+
+    expect(image.mock.calls.map(([url]) => url)).toEqual([
+      '/sprites/atlas/world-0.png',
+      '/sprites/atlas/coaster-steel-0.png',
+      '/sprites/atlas/coaster-steel-0.depth.png',
+    ]);
+    expect(store.pageImage(1)).toBeDefined();
+    expect(store.pageHeights(1)).toBeDefined();
+    expect(store.hasPendingLoads()).toBe(false);
+
+    // Menu lookups outside a world draw still never fetch heights.
+    store.resolve('rides/coaster/wood/track');
+    await settle();
+    expect(store.pageHeights(2)).toBeUndefined();
+    expect(image.mock.calls.map(([url]) => url)).not.toContain(
+      '/sprites/atlas/coaster-wood-0.depth.png',
+    );
+  });
+
   it('loads a lazy category color page without fetching its depth page on resolve()', async () => {
     const { store, image } = makeStore();
     const arrived = vi.fn();

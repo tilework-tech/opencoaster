@@ -93,9 +93,10 @@ interface QueuedLoad {
  * Atlas pages shared by both renderers and 2D menu previews.
  *
  * - Eager categories load color pages at start; lazy categories load color pages on demand.
- * - Height (`.depth.png`) pages are NEVER loaded by `requestCategory()` or `resolve()` — they
- *   are fetched lazily via `requestPageHeights(page)` only when WebGL2 or Canvas2D draws that
- *   page in the park viewport. 2D menu previews never touch depth pages.
+ * - Height (`.depth.webp`) pages are NEVER loaded by `requestCategory()` or a menu `resolve()`.
+ *   They are fetched via `requestPageHeights(page)` when WebGL2 or Canvas2D draws that page in
+ *   the park viewport, or alongside the colour page when a `worldDraw` first requests it. 2D menu
+ *   previews never touch depth pages.
  * - Loads are concurrency-limited and priority-queued, notifications are batched per animation
  *   frame, and unused lazy `ImageBitmap`s are evicted via LRU with `bitmap.close()`.
  */
@@ -135,6 +136,8 @@ export class SpritePages {
   /** Pages loaded in the current frame wave; protected until listeners draw and cache them. */
   private readonly pendingEvictProtectPages = new Set<number>();
   private evictedPages = 0;
+  /** Nesting depth of `worldDraw` calls; colour pages requested inside also fetch their heights. */
+  private worldDrawDepth = 0;
 
   constructor(
     private readonly baseUrl: string = spriteAssetBase(),
@@ -306,6 +309,20 @@ export class SpritePages {
     return true;
   }
 
+  /**
+   * Runs one park-viewport draw. Colour pages first requested inside it are world pages: they are
+   * pinned like drawn pages and their height pages are fetched in parallel instead of after the
+   * colour page arrives and is drawn, so a viewport's art arrives in one wave.
+   */
+  worldDraw<T>(draw: () => T): T {
+    this.worldDrawDepth++;
+    try {
+      return draw();
+    } finally {
+      this.worldDrawDepth--;
+    }
+  }
+
   /** Subscribes to page arrivals; returns the unsubscribe function. */
   onPagesLoaded(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -359,7 +376,7 @@ export class SpritePages {
 
   /**
    * Starts loading a single color page on demand (deduplicated per page).
-   * Height (`.depth.png`) pages are NEVER fetched here.
+   * Height pages are fetched here only inside `worldDraw`.
    */
   requestPageColor(page: number, priority: 'high' | 'normal' = 'normal'): void {
     void this.ensurePageColor(page, priority).catch(() => {});
@@ -367,7 +384,7 @@ export class SpritePages {
 
   /**
    * Starts loading all color pages of a category if they are not loaded or in flight.
-   * Height (`.depth.png`) pages are NOT fetched here — call `requestPageHeights(page)` when a
+   * Height pages are NOT fetched here (outside `worldDraw`) — call `requestPageHeights(page)` when a
    * world renderer actually needs depth occlusion for a page.
    */
   requestCategory(category: string, priority: 'high' | 'normal' = 'normal'): void {
@@ -578,8 +595,13 @@ export class SpritePages {
     const manifest = this.manifest;
     const info = manifest?.pages[page];
     if (!manifest || !info || this.images.has(page)) return Promise.resolve();
+    const world = this.worldDrawDepth > 0;
+    if (world) this.markWorldPage(page);
     const existing = this.colorInFlight.get(page);
-    if (existing) return existing;
+    if (existing) {
+      if (world) this.requestPageHeights(page);
+      return existing;
+    }
     if (Date.now() < (this.colorRetryAfter.get(page) ?? 0)) {
       return Promise.reject(new Error(`Sprite page backing off: ${info.file}`));
     }
@@ -623,6 +645,7 @@ export class SpritePages {
         this.colorInFlight.delete(page);
       });
     this.colorInFlight.set(page, promise);
+    if (world) this.requestPageHeights(page);
     return promise;
   }
 }

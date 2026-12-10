@@ -381,6 +381,27 @@ describe('world art depth pages', () => {
       }
   });
 
+  it('writes height pages as lossless WebP', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'opencoaster-depth-webp-'));
+    temporaryDirectories.push(root);
+    const source = join(root, 'source');
+    const output = join(root, 'out');
+    const sprite = renderMesh(box([-0.25, -0.25, 0], [0.25, 0.25, 2], material(ramp('asphalt'))));
+    await writeSpriteDef(source, {
+      key: 'scenery/column',
+      frames: [sprite],
+      footprint: { width: 1, height: 1 },
+    });
+    const manifest = await packSprites(source, output);
+    const packed = manifest.sprites['scenery/column'];
+    const page = manifest.pages[packed.frames[0].page];
+    expect(page.depthFile).toMatch(/\.depth\.webp$/);
+    expect((await sharp(join(output, page.depthFile)).metadata()).format).toBe('webp');
+    // Heights round-trip exactly: the column's top face centre sits 32px above the anchor.
+    const depthAt = await readDepthAt(output, manifest, 'scenery/column', 0);
+    expect(depthAt(packed.anchor.x, packed.anchor.y - 32)).toBeCloseTo(2, 1);
+  });
+
   it('gives sprites without a height map an upright card through their anchor', async () => {
     const source = await makeFixture();
     const output = join(dirname(source), 'out');

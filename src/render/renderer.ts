@@ -138,6 +138,8 @@ export interface Renderer {
   /** True when the floating balloon with `id` has already been popped locally. */
   isBalloonPopped(id: number): boolean;
   draw(snapshot: Snapshot | null, camera: Camera): void;
+  /** True while art the last frames drew is loaded but not yet usable (e.g. awaiting GPU upload). */
+  hasPendingArt?(): boolean;
   /**
    * Refreshes cached offscreen views when requested and presents each into its output canvas.
    * Call before `draw` in the same frame: WebGL2 stages views in the main canvas.

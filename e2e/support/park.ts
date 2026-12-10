@@ -67,6 +67,7 @@ export async function startScenario(page: Page, name: string): Promise<void> {
     .click();
   await expect(page.locator('.game-toolbar')).toBeVisible();
   await expect(page.locator('.hud')).toContainText('tick');
+  await expect(page.locator('.park-veil')).toBeHidden({ timeout: 40_000 });
 }
 
 export async function startStarterPark(page: Page): Promise<void> {

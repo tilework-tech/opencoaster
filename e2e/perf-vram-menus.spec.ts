@@ -132,7 +132,7 @@ test('browsing all New Attraction tabs uses pre-baked thumbnails with zero lazy 
   page.on('request', (req) => {
     const u = req.url();
     if (!u.includes('/atlas/')) return;
-    if (u.endsWith('.depth.png')) netDepthRequests++;
+    if (/\.depth\.(png|webp)$/.test(u)) netDepthRequests++;
     else if (u.endsWith('.png')) netColorRequests++;
   });
 
@@ -168,8 +168,8 @@ test('browsing all New Attraction tabs uses pre-baked thumbnails with zero lazy 
   const depthDuringMenus = netDepthRequests - baselineDepth;
   const colorDuringMenus = netColorRequests - baselineColor;
 
-  // 1. Menu browsing must NEVER fetch .depth.png height pages.
-  expect(depthDuringMenus, 'menu browsing must not fetch .depth.png pages').toBe(0);
+  // 1. Menu browsing must NEVER fetch height pages.
+  expect(depthDuringMenus, 'menu browsing must not fetch height pages').toBe(0);
 
   // 2. Menu browsing must NEVER upload menu-only atlas pages to WebGL2 VRAM.
   expect(
