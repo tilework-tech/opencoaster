@@ -192,6 +192,29 @@ async function placeCamera(page, zoom) {
   }, zoom);
 }
 
+/**
+ * Visits every view the timed modes use (zoom 1, and points along the zoom 0.5 pan sweep) so
+ * lazily loaded art is in place before timing; otherwise its one-off loads land in whichever
+ * mode first needs them.
+ */
+async function warmUp(page) {
+  const centre = await placeCamera(page, 1);
+  await page.waitForTimeout(2000);
+  for (let step = 0; step <= 8; step++) {
+    const t = step / 8;
+    await page.evaluate(
+      ({ centre, t }) => {
+        const c = window.__camera;
+        c.zoom = 0.5;
+        c.x = centre.x + (t - 0.5) * 1900;
+        c.y = centre.y + (t - 0.5) * 950;
+      },
+      { centre, t },
+    );
+    await page.waitForTimeout(1200);
+  }
+}
+
 async function measure(page, mode, profileFile) {
   const { zoom, pan } = MODES[mode];
   const centre = await placeCamera(page, zoom);
@@ -312,6 +335,7 @@ for (const parkPath of parks) {
   for (const renderer of renderers) {
     for (let run = 0; run < runs; run++) {
       const { context, page } = await openPark(renderer, parkPath);
+      await warmUp(page);
       for (const mode of modes) {
         if (profileDir) mkdirSync(profileDir, { recursive: true });
         const r = await measure(
@@ -321,7 +345,16 @@ for (const parkPath of parks) {
         );
         const frame = summarize(r.gaps);
         const work = summarize(r.work);
-        const row = { park, renderer, mode, run, frames: r.gaps.length, frame, work };
+        const row = {
+          park,
+          renderer,
+          mode,
+          run,
+          frames: r.gaps.length,
+          frame,
+          work,
+          samples: r.gaps,
+        };
         rows.push(row);
         console.log(
           `${park.padEnd(30)} ${renderer.padEnd(8)} ${mode.padEnd(10)} n=${String(r.gaps.length).padStart(4)} ` +
