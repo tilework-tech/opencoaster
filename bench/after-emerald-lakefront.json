@@ -1,0 +1,35 @@
+[
+  {
+    "park": "emerald-lakefront",
+    "renderer": "webgl2",
+    "median": 621.6350000016391,
+    "p95": 1137.734999999404,
+    "p99": 1302.4350000005215,
+    "mean": 656.581399999978,
+    "frames": 200,
+    "stats": {
+      "totalTriangles": 631440,
+      "instancedTriangles": 500239,
+      "staticTriangles": 91392,
+      "dynamicTriangles": 39809,
+      "drawCalls": 46,
+      "instancedDrawCalls": 28,
+      "treeInstancesLod0": 24,
+      "treeInstancesLod1": 1519,
+      "furnitureInstances": 12,
+      "lastFrameMs": 0.79,
+      "avgFrameMs": 1.04,
+      "shadowPass": false
+    }
+  },
+  {
+    "park": "emerald-lakefront",
+    "renderer": "canvas2d",
+    "median": 7.325000001117587,
+    "p95": 12.740000000223517,
+    "p99": 13.18999999947846,
+    "mean": 7.727325000017881,
+    "frames": 200,
+    "stats": null
+  }
+]

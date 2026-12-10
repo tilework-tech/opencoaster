@@ -1,0 +1,35 @@
+[
+  {
+    "park": "trailer-forest-golden",
+    "renderer": "webgl2",
+    "median": 518.945000000298,
+    "p95": 1165.4399999994785,
+    "p99": 1309.425000000745,
+    "mean": 565.8948250000086,
+    "frames": 200,
+    "stats": {
+      "totalTriangles": 849318,
+      "instancedTriangles": 395239,
+      "staticTriangles": 370072,
+      "dynamicTriangles": 84007,
+      "drawCalls": 53,
+      "instancedDrawCalls": 16,
+      "treeInstancesLod0": 10,
+      "treeInstancesLod1": 660,
+      "furnitureInstances": 58,
+      "lastFrameMs": 0.43,
+      "avgFrameMs": 1.17,
+      "shadowPass": false
+    }
+  },
+  {
+    "park": "trailer-forest-golden",
+    "renderer": "canvas2d",
+    "median": 9.049999998882413,
+    "p95": 40.78500000014901,
+    "p99": 51.43999999947846,
+    "mean": 15.070125000057741,
+    "frames": 200,
+    "stats": null
+  }
+]

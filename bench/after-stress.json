@@ -1,0 +1,35 @@
+[
+  {
+    "park": "stress",
+    "renderer": "webgl2",
+    "median": 554.1550000011921,
+    "p95": 947.7400000002235,
+    "p99": 1048.960000000894,
+    "mean": 570.675749999974,
+    "frames": 200,
+    "stats": {
+      "totalTriangles": 557902,
+      "instancedTriangles": 238081,
+      "staticTriangles": 252059,
+      "dynamicTriangles": 67762,
+      "drawCalls": 70,
+      "instancedDrawCalls": 35,
+      "treeInstancesLod0": 11,
+      "treeInstancesLod1": 499,
+      "furnitureInstances": 1,
+      "lastFrameMs": 1.15,
+      "avgFrameMs": 2.08,
+      "shadowPass": false
+    }
+  },
+  {
+    "park": "stress",
+    "renderer": "canvas2d",
+    "median": 6.25,
+    "p95": 8.485000001266599,
+    "p99": 8.83500000089407,
+    "mean": 6.3211749999783935,
+    "frames": 200,
+    "stats": null
+  }
+]

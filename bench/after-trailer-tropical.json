@@ -1,0 +1,35 @@
+[
+  {
+    "park": "trailer-tropical",
+    "renderer": "webgl2",
+    "median": 213.68500000052154,
+    "p95": 637.019999999553,
+    "p99": 828.5800000000745,
+    "mean": 287.2989250000194,
+    "frames": 200,
+    "stats": {
+      "totalTriangles": 727760,
+      "instancedTriangles": 414312,
+      "staticTriangles": 268544,
+      "dynamicTriangles": 44904,
+      "drawCalls": 48,
+      "instancedDrawCalls": 17,
+      "treeInstancesLod0": 8,
+      "treeInstancesLod1": 895,
+      "furnitureInstances": 13,
+      "lastFrameMs": 0.84,
+      "avgFrameMs": 0.71,
+      "shadowPass": false
+    }
+  },
+  {
+    "park": "trailer-tropical",
+    "renderer": "canvas2d",
+    "median": 7.230000000447035,
+    "p95": 25.08999999985099,
+    "p99": 26.365000000223517,
+    "mean": 10.777325000036507,
+    "frames": 200,
+    "stats": null
+  }
+]

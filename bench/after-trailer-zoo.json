@@ -1,0 +1,35 @@
+[
+  {
+    "park": "trailer-zoo",
+    "renderer": "webgl2",
+    "median": 232.65499999932945,
+    "p95": 732.445000000298,
+    "p99": 953.695000000298,
+    "mean": 311.89012500001115,
+    "frames": 200,
+    "stats": {
+      "totalTriangles": 576410,
+      "instancedTriangles": 216240,
+      "staticTriangles": 297664,
+      "dynamicTriangles": 62506,
+      "drawCalls": 53,
+      "instancedDrawCalls": 14,
+      "treeInstancesLod0": 0,
+      "treeInstancesLod1": 452,
+      "furnitureInstances": 19,
+      "lastFrameMs": 2.76,
+      "avgFrameMs": 1.31,
+      "shadowPass": false
+    }
+  },
+  {
+    "park": "trailer-zoo",
+    "renderer": "canvas2d",
+    "median": 7.904999999329448,
+    "p95": 31.269999999552965,
+    "p99": 37.975000001490116,
+    "mean": 14.227524999994785,
+    "frames": 200,
+    "stats": null
+  }
+]
