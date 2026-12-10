@@ -45,6 +45,25 @@
         height: 100dvh;
         pointer-events: none;
       }
+      .park-veil {
+        position: fixed;
+        inset: 0;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #10151b;
+        pointer-events: none;
+        opacity: 1;
+        transition: opacity 0.3s ease-out;
+      }
+      .park-veil.park-veil-out {
+        opacity: 0;
+      }
+      .park-veil-label {
+        color: #f4f0dd99;
+        font-size: 14px;
+      }
       .track-preview {
         position: fixed;
         inset: 0;

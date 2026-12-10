@@ -1087,6 +1087,8 @@ export class WebGL2Renderer implements Renderer {
   private readonly pageLastUsedFrame = new Map<number, number>();
   private frameCounter = 0;
   private uploadsThisFrame = 0;
+  /** While the park is hidden behind its loading veil, page uploads are not spread over frames. */
+  private warmingUp = false;
   private frameUploadLimit = MAX_PAGE_UPLOADS_PER_FRAME;
   private uploadStartMs = 0;
   /** Bound for pages without heights: (0, 0) in RG8, so sprites fall back to an upright card. */
@@ -1598,6 +1600,28 @@ export class WebGL2Renderer implements Renderer {
     forcedIdMode?: boolean,
     unlimitedUploads = false,
   ): boolean {
+    return spritePages.worldDraw(() =>
+      this.renderWorldFrame(snapshot, camera, target, output, forcedIdMode, unlimitedUploads),
+    );
+  }
+
+  setWarmingUp(warmingUp: boolean): void {
+    this.warmingUp = warmingUp;
+  }
+
+  /** True while atlas pages this renderer has drawn wait for a texture upload. */
+  hasPendingArt(): boolean {
+    return this.pendingColorUploads.size > 0 || this.pendingHeightUploads.size > 0;
+  }
+
+  private renderWorldFrame(
+    snapshot: Snapshot | null,
+    camera: Camera,
+    target: WebGLFramebuffer | null,
+    output?: { width: number; height: number; cssWidth: number; cssHeight: number },
+    forcedIdMode?: boolean,
+    unlimitedUploads = false,
+  ): boolean {
     this.resolveHeldSlots(snapshot);
     const gl = this.gl;
     const canvas = this.canvas;
@@ -2089,6 +2113,7 @@ export class WebGL2Renderer implements Renderer {
   }
 
   private hasUploadBudget(): boolean {
+    if (this.warmingUp) return true;
     if (this.uploadsThisFrame >= this.frameUploadLimit) return false;
     if (this.uploadsThisFrame === 0) return true;
     return performance.now() - this.uploadStartMs < PAGE_UPLOAD_BUDGET_MS;

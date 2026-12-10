@@ -582,6 +582,10 @@ export class Canvas2DRenderer implements Renderer {
   }
 
   draw(snapshot: Snapshot | null, cam: Camera): void {
+    spritePages.worldDraw(() => this.drawWorld(snapshot, cam));
+  }
+
+  private drawWorld(snapshot: Snapshot | null, cam: Camera): void {
     const real = this.ctx;
     const map = this.map;
     if (!real) return;

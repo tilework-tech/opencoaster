@@ -7,6 +7,7 @@ import { SNAPSHOT_STRIDE } from '../../worker/snapshot';
 import { showsLandOverlay } from '../tools/land-overlay';
 import { createRenderer } from '../../render/create-renderer';
 import { spritePages } from '../../render/sprite-pages';
+import { ParkReveal } from './park-reveal';
 import { WeatherOverlay } from '../../render/weather-overlay';
 import type { Camera } from '../../render/renderer';
 import {
@@ -97,10 +98,17 @@ export async function bootstrap(): Promise<void> {
   const renderer = selection.renderer;
   registerPwa();
 
+  const parkReveal = new ParkReveal(canvas);
+  if (import.meta.env.DEV) {
+    const debug = window as unknown as Record<string, unknown>;
+    debug.__spritePages = spritePages;
+    debug.__renderer = renderer;
+  }
   const sim = new SimClient();
   if (import.meta.env.DEV) (window as unknown as { __sim?: SimClient }).__sim = sim;
   sim.onMap = (map, newGame) => {
     if (newGame) {
+      parkReveal.hold(performance.now());
       spritePages.resetWorldPages();
       heatmapHolder.controller?.clear();
     }
@@ -1296,7 +1304,15 @@ export async function bootstrap(): Promise<void> {
         now,
       );
       renderer.drawViewports(sim.latest, liveViewports, refreshViewportIds);
+      renderer.setWarmingUp?.(parkReveal.held);
       renderer.draw(sim.latest, camera);
+      if (parkReveal.held) {
+        parkReveal.frame(
+          now,
+          spritePages.hasPendingWorldLoads() || (renderer.hasPendingArt?.() ?? false),
+          renderer.visibleSpriteCount,
+        );
+      }
       weather.draw(
         session ? (latest?.weather.kind ?? 0) : 0,
         now,
