@@ -1,0 +1,5 @@
+trailer-autumn-fairground-canvas2d-static-out.png max   0  differing px       0 (0.000%)
+trailer-autumn-fairground-canvas2d-static.png    max   0  differing px       0 (0.000%)
+trailer-zoo-canvas2d-static-out.png              max   1  differing px    2732 (0.296%)
+trailer-zoo-canvas2d-static.png                  max   1  differing px   12138 (1.317%)
+worst max per-pixel difference: 1

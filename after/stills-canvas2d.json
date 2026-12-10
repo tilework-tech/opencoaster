@@ -1,0 +1,58 @@
+[
+  {
+    "park": "trailer-zoo",
+    "renderer": "canvas2d",
+    "mode": "static",
+    "tick": 8881,
+    "hash": -741776498
+  },
+  {
+    "park": "trailer-zoo",
+    "renderer": "canvas2d",
+    "mode": "static-out",
+    "tick": 8881,
+    "hash": -741776498
+  },
+  {
+    "park": "trailer-autumn-fairground",
+    "renderer": "canvas2d",
+    "mode": "static",
+    "tick": 8881,
+    "hash": 1295074156
+  },
+  {
+    "park": "trailer-autumn-fairground",
+    "renderer": "canvas2d",
+    "mode": "static-out",
+    "tick": 8881,
+    "hash": 1295074156
+  },
+  {
+    "park": "trailer-forest-golden",
+    "renderer": "canvas2d",
+    "mode": "static",
+    "tick": 8881,
+    "hash": 1555680546
+  },
+  {
+    "park": "trailer-forest-golden",
+    "renderer": "canvas2d",
+    "mode": "static-out",
+    "tick": 8881,
+    "hash": 1555680546
+  },
+  {
+    "park": "emerald-lakefront-played",
+    "renderer": "canvas2d",
+    "mode": "static",
+    "tick": 196609,
+    "hash": 243639155
+  },
+  {
+    "park": "emerald-lakefront-played",
+    "renderer": "canvas2d",
+    "mode": "static-out",
+    "tick": 196609,
+    "hash": 243639155
+  }
+]
