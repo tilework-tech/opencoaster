@@ -2110,14 +2110,7 @@ export class WebGL2Renderer implements Renderer {
     ] as const;
     for (const [location, size, floatOffset] of layout) {
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(
-        location,
-        size,
-        gl.FLOAT,
-        false,
-        INSTANCE_FLOATS * 4,
-        floatOffset * 4,
-      );
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, INSTANCE_FLOATS * 4, floatOffset * 4);
       gl.vertexAttribDivisor(location, 0);
     }
   }
@@ -2766,7 +2759,11 @@ export class WebGL2Renderer implements Renderer {
         expandQuad(this.instanceData, i * INSTANCE_FLOATS, this.quadData, i * QUAD_FLOATS);
       this.ensureQuadCapacity(this.count);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.groundDepthBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, this.quadData.subarray(0, this.count * QUAD_FLOATS), gl.DYNAMIC_DRAW);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        this.quadData.subarray(0, this.count * QUAD_FLOATS),
+        gl.DYNAMIC_DRAW,
+      );
       this.count = 0;
     }
     if (this.groundDepthCount === 0) return;

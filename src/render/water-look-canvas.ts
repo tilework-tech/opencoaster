@@ -6,6 +6,7 @@ import {
   WATER_VIEW_DIR,
   type WaterSkyLight,
 } from './water-look';
+import { cpuBackedCopy } from './cpu-canvas';
 
 /**
  * Canvas2D water surface: one seamless overlay of lit wind ripples (sky reflection lighter,
@@ -164,7 +165,7 @@ function bakeRipple(frame: number): HTMLCanvasElement | null {
     }
   }
   g.putImageData(img, 0, 0);
-  return canvas;
+  return cpuBackedCopy(canvas);
 }
 
 function bakeFoam(): HTMLCanvasElement | null {
@@ -188,7 +189,7 @@ function bakeFoam(): HTMLCanvasElement | null {
       img.data[idx + 3] = Math.round(t * t * (3 - 2 * t) * 140);
     }
   g.putImageData(img, 0, 0);
-  return canvas;
+  return cpuBackedCopy(canvas);
 }
 
 const rippleCanvases: (HTMLCanvasElement | null | undefined)[] = [];

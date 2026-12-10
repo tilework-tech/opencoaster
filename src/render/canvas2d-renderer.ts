@@ -163,6 +163,7 @@ import {
   terrainTileCorners,
   waterShoreViewEdges,
 } from './terrain-geometry';
+import { cpuBackedCopy } from './cpu-canvas';
 
 /** Cached 8-frame world-space seamless underwater caustic ribbon tiles for Canvas2D Aquariums. */
 const CAUSTIC_PATTERN_SIZE = 160;
@@ -210,6 +211,7 @@ function aquariumCausticPattern(
       }
       g.putImageData(img, 0, 0);
     }
+    tile = cpuBackedCopy(tile);
     causticCanvases[f] = tile;
   }
   return tile ? ctx.createPattern(tile, 'repeat') : null;

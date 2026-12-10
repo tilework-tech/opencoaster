@@ -4,15 +4,17 @@
  * reports per-frame times. Usage:
  *   node bench/render/frame-time.mjs --url http://127.0.0.1:5173 --park a.ocsave[,b.ocsave]
  *     [--renderer webgl2,canvas2d] [--mode static,static-out,pan-out] [--seconds 8] [--runs 1]
- *     [--still-dir dir] [--json out.json]
+ *     [--sync N] [--still-dir dir] [--profile-dir dir] [--json out.json]
  * Modes: `static` (zoom 1, camera still), `static-out` (zoom 0.5), `pan-out` (zoom 0.5, camera
  * sweeping a fixed path by a fixed step each frame). The simulation keeps running during timing.
- * Frame time is the interval between successive animation frames with vsync and the frame-rate
- * limit off, so it covers JavaScript, GPU (SwiftShader) and compositing; `work` is the time spent
- * inside animation-frame callbacks (main-thread JavaScript plus synchronous GL calls).
- * `--still-dir` also writes a deterministic still per park, renderer and mode: the simulation is
+ * `frame` is the interval between successive animation frames, so it covers JavaScript, GPU
+ * (SwiftShader) and compositing; `work` is the time inside animation-frame callbacks. With
+ * `--sync N` the app's frame loop is held and N renderer draws are timed one by one, each
+ * flushed with a one-pixel readback: steadier numbers for comparing changes to the renderer.
+ * `--still-dir` also writes a deterministic still per park, renderer and zoom: the simulation is
  * stepped exactly one tick after load and paused, and the page clock is frozen, so two builds of
- * the same save can be compared pixel for pixel.
+ * the same save can be compared pixel for pixel (see compare-stills.mjs). `--profile-dir` saves a
+ * CPU profile of each timed window.
  */
 import { chromium } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -60,9 +62,6 @@ async function openPark(renderer, parkPath, paused = false) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
-  await page.addInitScript((ablate) => {
-    if (ablate) window.__ablate = Object.fromEntries(ablate.split('+').map((k) => [k, true]));
-  }, process.env.BENCH_ABLATE ?? '');
   await page.addInitScript((renderer) => {
     localStorage.setItem('opencoaster-option-reduce-resolution-when-slow', 'false');
     if (renderer === 'canvas2d') {
@@ -236,7 +235,7 @@ async function measure(page, mode, profileFile) {
         }
         b.step = null;
         b.hold(false);
-        return { work, gaps: work, dbg: { ...window.__dbgRuns, depth: window.__dbgDepth } };
+        return { work, gaps: work };
       }, syncDraws)
     : await page.evaluate(async (seconds) => {
         const b = window.__bench;
@@ -247,17 +246,7 @@ async function measure(page, mode, profileFile) {
         await new Promise((r) => setTimeout(r, seconds * 1000));
         b.on = false;
         b.step = null;
-        return {
-          work: b.work,
-          gaps: b.gaps,
-          hud: document.querySelector('.hud')?.textContent,
-          dbg: {
-            ...window.__dbgRuns,
-            canvases: [...document.querySelectorAll('canvas')]
-              .filter((c) => c.offsetWidth > 0)
-              .map((c) => `${c.className}:${c.width}x${c.height}`),
-          },
-        };
+        return { work: b.work, gaps: b.gaps };
       }, seconds);
   if (cdp) {
     const { profile } = await cdp.send('Profiler.stop');
@@ -324,8 +313,6 @@ for (const parkPath of parks) {
         const work = summarize(r.work);
         const row = { park, renderer, mode, run, frames: r.gaps.length, frame, work };
         rows.push(row);
-        if (process.env.BENCH_DEBUG)
-          console.log(JSON.stringify(r.dbg), r.gaps.map((g) => g.toFixed(0)).join(' '));
         console.log(
           `${park.padEnd(30)} ${renderer.padEnd(8)} ${mode.padEnd(10)} n=${String(r.gaps.length).padStart(4)} ` +
             `frame p50 ${frame.median.toFixed(1)} p95 ${frame.p95.toFixed(1)} p99 ${frame.p99.toFixed(1)} | ` +
