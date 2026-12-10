@@ -54,7 +54,8 @@ import {
   rideCourse,
   submarineCourseIsWet,
 } from './special-courses';
-import { faceBoardingAwayFromRide, rideBoardingTiles, setBoardingFront } from './ride-boarding';
+import { rideBoardingTiles, setBoardingFront } from './ride-boarding';
+import { inferBoardingFronts } from './boarding-front';
 import type { RideType } from './ride-types';
 import { RidePhase, RideState } from './ride-store';
 import { RideResult } from './ride-results';
@@ -213,6 +214,10 @@ function findDisembarkTile(world: World, slot: number): [number, number] | null 
   return nearest;
 }
 
+/** Only the gate being placed takes a new front; the ride's other gate keeps its own. */
+const ENTRANCE_ONLY = { entrance: true, exit: false } as const;
+const EXIT_ONLY = { entrance: false, exit: true } as const;
+
 function placeBoardingTile(
   world: World,
   rideId: number,
@@ -361,10 +366,10 @@ function placeBoardingTile(
     ride.entranceY[slot] = y;
     ride.entranceBaseLevel[slot] = finalLevel;
     ride.entrancePlaced[slot] = 1;
-    faceBoardingAwayFromRide(world, slot);
+    inferBoardingFronts(world, slot, ENTRANCE_ONLY);
     if (moved) {
       refreshQueueIndex(world);
-      faceBoardingAwayFromRide(world, slot);
+      inferBoardingFronts(world, slot, ENTRANCE_ONLY);
       recomputePathEdges(world.map, tile);
       refreshRideQueueConnections(world);
     } else {
@@ -375,14 +380,17 @@ function placeBoardingTile(
     ride.exitY[slot] = y;
     ride.exitBaseLevel[slot] = finalLevel;
     ride.exitPlaced[slot] = 1;
-    faceBoardingAwayFromRide(world, slot);
+    inferBoardingFronts(world, slot, EXIT_ONLY);
     if (moved) {
       refreshQueueIndex(world);
-      faceBoardingAwayFromRide(world, slot);
+      inferBoardingFronts(world, slot, EXIT_ONLY);
       recomputePathEdges(world.map, tile);
       refreshRideQueueConnections(world);
     } else if (ride.entrancePlaced[slot]) {
       connectQueueFromEntrance(world, slot);
+    } else {
+      // Mark the exit now so it joins only its front edge before any entrance exists.
+      refreshQueueIndex(world);
     }
   }
   if (isMaze(world, slot)) {

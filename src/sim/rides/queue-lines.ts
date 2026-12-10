@@ -10,7 +10,7 @@ import {
 } from '../map/tile-map';
 import { queueOpening, queueRouteEdges, recomputePathEdges, trimEntranceLinks } from '../map/paths';
 import { RIDE_CATALOG } from './ride-types';
-import { inferBoardingFronts } from './boarding-front';
+import { ensureBoardingFronts } from './boarding-front';
 import type { RideType } from './ride-types';
 import { DIR_DX, DIR_DY } from '../pathfinding/directions';
 import { GuestState } from '../guests/guest-store';
@@ -107,22 +107,6 @@ function writeMark(world: World, key: number, on: boolean): void {
   if (on) data[e] |= key & 1 ? PATH_EXIT_MARK : PATH_ENTRANCE_MARK;
 }
 
-/** Gives a ride's entrance and exit pieces a front edge when they have none, facing as the connections do. */
-function ensureFronts(world: World, slot: number): void {
-  const ride = world.rides.cols;
-  const map = world.map;
-  const missing = (x: number, y: number): boolean => {
-    if (!map.inBounds(x, y)) return false;
-    const e = map.pathElement(map.index(x, y), -1);
-    return e >= 0 && !(map.elData[e] & PATH_FRONT_KNOWN);
-  };
-  if (
-    (ride.entrancePlaced[slot] && missing(ride.entranceX[slot], ride.entranceY[slot])) ||
-    (ride.exitPlaced[slot] && missing(ride.exitX[slot], ride.exitY[slot]))
-  )
-    inferBoardingFronts(world, slot);
-}
-
 /**
  * Writes each ride's entrance and exit onto the path tiles that hold them, so queue pieces know
  * where a line starts and which tile they must never join. Returns true when anything changed.
@@ -153,11 +137,17 @@ function syncBoardingMarks(world: World): boolean {
       }
     }
   } else {
-    for (let k = 0; k < q.markCount; k++) writeMark(world, q.marks[k], false);
+    // Unmark only tiles that lose their mark: kept marks keep their front edge.
+    for (let k = 0; k < q.markCount; k++) {
+      const key = q.marks[k];
+      let kept = false;
+      for (let j = 0; j < n && !kept; j++) kept = next[j] === key;
+      if (!kept) writeMark(world, key, false);
+    }
   }
   for (let k = 0; k < n; k++) writeMark(world, next[k], true);
   for (let slot = 0; slot < world.rides.count; slot++)
-    if (usesQueue(world, slot)) ensureFronts(world, slot);
+    if (usesQueue(world, slot)) ensureBoardingFronts(world, slot);
   for (let k = 0; k < n; k++) {
     if (next[k] & 1) continue;
     const tile = next[k] >> 1;
