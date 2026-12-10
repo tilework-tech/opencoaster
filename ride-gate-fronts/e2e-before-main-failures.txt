@@ -1,0 +1,8 @@
+    +   "coaster ride 11 exit at 31,23 (want front 2): front 1",
+    +   "coaster ride 11 exit at 31,23 (want front 2): hut drawn facing 1",
+    +   "coaster ride 11 exit at 31,23 (want front 2): joins edges 0b0",
+    +   "coaster ride 11 exit at 31,23 (want front 2): path in front does not join it",
+    +   "coaster ride 11 exit at 31,23 (want front 2): sprite rides/coaster/wood/stations/exit/facing-1/view-0",
+    +   "coaster ride 11 exit at 31,23 (want front 2): sprite rides/coaster/wood/stations/exit/facing-1/view-1",
+    +   "coaster ride 11 exit at 31,23 (want front 2): sprite rides/coaster/wood/stations/exit/facing-1/view-2",
+    +   "coaster ride 11 exit at 31,23 (want front 2): sprite rides/coaster/wood/stations/exit/facing-1/view-3",
