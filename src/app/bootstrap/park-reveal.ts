@@ -8,6 +8,24 @@ export const REVEAL_TIMEOUT_MS = 20_000;
 /** Matches the `.park-veil` opacity transition in index.html. */
 const VEIL_FADE_MS = 300;
 
+/** What a drawn frame reports to the reveal gate. */
+export interface RevealFrameArt {
+  /** The snapshot the frame drew; null while a new park's first snapshot has not arrived. */
+  snapshot: object | null;
+  /** A sprite page the park view draws is loading or queued. */
+  worldLoadsPending: boolean;
+  /** The renderer has loaded art it has not made usable yet (e.g. awaiting a GPU upload). */
+  uploadsPending: boolean;
+}
+
+/**
+ * True while a held park frame is incomplete. Without a snapshot the frame drew only terrain, so it
+ * requested none of the park's ride, stall or scenery pages and cannot show that nothing is loading.
+ */
+export function revealArtPending(art: RevealFrameArt): boolean {
+  return art.snapshot === null || art.worldLoadsPending || art.uploadsPending;
+}
+
 /**
  * Decides when a newly loaded park may be shown. `hold` starts a wait; each drawn frame reports
  * whether any sprite art is still loading or waiting to upload. The park is shown once the art has
