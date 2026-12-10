@@ -36,6 +36,13 @@ import { animalSprite } from './animal-art';
 import { aquariumMapGeometry, aquariumWaterSurfaceHeight } from './aquarium-water';
 import { projectPointOntoSpline, samplePovSpline, worldToPov3D } from './coaster-pov-camera';
 import type { PovCameraFrame, PovTrackSpline, PovTrackStyle, Vec3 } from './coaster-pov-camera';
+import {
+  indexedMeshHit,
+  notePovClearance,
+  PovClearanceField,
+  type PovClearanceIgnore,
+  type PovClearanceOptions,
+} from './coaster-pov-clearance';
 import { PATH_SURFACE_Z, pathAdditionPlacements } from './ground-anchor';
 import { POV_WATER_LOOK } from './coaster-pov-water';
 import { LAMP_HEAD_HEIGHT } from './night-lighting';
@@ -97,6 +104,7 @@ import {
   type HifiLod,
 } from './coaster-pov-vehicles';
 import {
+  getTrackKitModel,
   KIT_GRATING_BAY,
   kitMatrix,
   type TrackKitInstance,
@@ -210,6 +218,21 @@ class FloatBuilder {
 
   constructor(initialCapacity = 4096) {
     this.buf = new Float32Array(initialCapacity);
+  }
+
+  /** Vertices written so far. */
+  get vertexCount(): number {
+    return this.len / LIT_VERTEX_STRIDE;
+  }
+
+  /** Live vertex storage (valid up to `vertexCount`). */
+  get data(): Float32Array {
+    return this.buf;
+  }
+
+  /** Drops every vertex written after `vertexCount` was `mark`. */
+  rewind(mark: number): void {
+    this.len = Math.min(this.len, mark * LIT_VERTEX_STRIDE);
   }
 
   private ensure(extra: number): void {
@@ -3661,17 +3684,99 @@ export function defaultVehicleColor(
   return isoSwatch(key);
 }
 
+/** Own-track arc on each side of a support's attachment that the support may touch. */
+export const SUPPORT_ATTACH_ARC = 0.45;
+
+/** Index of an envelope box hit by any track-kit instance in `[first, end)`, or -1. */
+export function kitInstancesHit(
+  field: PovClearanceField,
+  kit: readonly TrackKitInstance[],
+  first: number,
+  ignore: PovClearanceIgnore,
+  end = kit.length,
+): number {
+  for (let k = first; k < end; k++) {
+    const inst = kit[k]!;
+    const model = getTrackKitModel(inst.part);
+    const m = inst.m;
+    const hit = indexedMeshHit(
+      field,
+      model.pos,
+      3,
+      model.vertexCount,
+      model.index,
+      (x, y, z, out, o) => {
+        out[o] = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
+        out[o + 1] = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+        out[o + 2] = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+      },
+      ignore,
+    );
+    if (hit >= 0) return hit;
+  }
+  return -1;
+}
+
+/** Radius the Canvas2D Coaster Cam's support lines are treated as for clearance. */
+export const FALLBACK_SUPPORT_RADIUS = 0.03;
+
+/**
+ * Ground support lines the Canvas2D Coaster Cam draws for `spline` (every 6th sample within
+ * `sqrt(maxDistSq)` tiles of `eye`), as flat `[x, topY, z, groundY]` quadruples. Columns that
+ * would cross any train's clearance envelope (`field`) are left out.
+ */
+export function povFallbackSupportColumns(
+  spline: PovTrackSpline,
+  map: MapData,
+  field: PovClearanceField | null,
+  eye: { x: number; z: number } | null,
+  maxDistSq = 1800,
+): number[] {
+  const out: number[] = [];
+  const loopLength = spline.closed ? spline.totalLength : 0;
+  for (let i = 0; i < spline.count; i += 6) {
+    const o = i * 3;
+    const sx = spline.pos[o]!;
+    const sy = spline.pos[o + 1]!;
+    const sz = spline.pos[o + 2]!;
+    if (eye && (sx - eye.x) ** 2 + (sz - eye.z) ** 2 > maxDistSq) continue;
+    const gY = terrainHeightAt3D(map, sx, sz);
+    if (sy - gY <= 0.25 || spline.up[o + 1]! <= 0.3) continue;
+    const arc = spline.s[i]!;
+    if (
+      field &&
+      !field.columnClear(sx, sz, FALLBACK_SUPPORT_RADIUS, gY, sy - 0.06, {
+        rideId: spline.rideId,
+        arcLo: arc - SUPPORT_ATTACH_ARC,
+        arcHi: arc + SUPPORT_ATTACH_ARC,
+        loopLength,
+      })
+    )
+      continue;
+    out.push(sx, sy - 0.06, sz, gY);
+  }
+  return out;
+}
+
 /**
  * Extrudes true 3D track geometry (twin tubular steel rails, central spine, crossties,
  * chain-lift center rail & catwalk, brake fins, station platforms, wooden lattice truss bents,
  * and tubular steel support columns) for EVERY tracked ride in the park!
+ *
+ * Supports that would enter any train's clearance envelope are left out (`clearance`
+ * defaults to an enforced envelope built from `splines`; pass `null` to disable it).
  */
 export function buildAllTracksMesh(
   splines: ReadonlyMap<number, PovTrackSpline>,
   map: MapData,
   kitOut?: TrackKitInstance[],
+  clearance?: PovClearanceOptions | null,
 ): LitMeshData {
   const builder = new FloatBuilder(32768);
+  const clr =
+    clearance === undefined
+      ? { field: PovClearanceField.fromSplines(splines.values()), enforce: true }
+      : clearance;
   /** With a kit sink, bolted hardware is placed as GPU instances instead of plain boxes. */
   const hifi = kitOut !== undefined;
   const WORLD_X = { x: 1, y: 0, z: 0 };
@@ -3721,6 +3826,8 @@ export function buildAllTracksMesh(
 
     let lastTieArc = -1;
     let lastSupportArc = -1;
+    /** True while consecutive support attempts are blocked by the envelope (one drop per run). */
+    let supportBlocked = false;
     let lastCatwalkPostArc = -1;
     let lastChainToothArc = -1;
     let lastGratingArc = -1;
@@ -4557,6 +4664,9 @@ export function buildAllTracksMesh(
               (isSuspended ? 0.08 : isRoad ? -0.024 : isWater ? -0.075 : isWood ? -0.08 : -0.09);
             const drop = topY - groundY;
             if (drop > 0.22) {
+              const prevSupportArc = lastSupportArc;
+              const supportMark = builder.vertexCount;
+              const kitMark = kitOut ? kitOut.length : 0;
               lastSupportArc = arc;
               if (isWood) {
                 const spreadTop = 0.2;
@@ -4840,6 +4950,53 @@ export function buildAllTracksMesh(
                     PovMaterial.SteelTrack,
                     true,
                   );
+              }
+              // Keep the support out of every train's swept path, including this ride's own track
+              // away from the attachment point; skipped supports retry at the next sub-frame.
+              if (clr) {
+                const ignore: PovClearanceIgnore = {
+                  rideId: spline.rideId,
+                  arcLo: arc - SUPPORT_ATTACH_ARC,
+                  arcHi: arc + SUPPORT_ATTACH_ARC,
+                  loopLength: spline.closed ? spline.totalLength : 0,
+                };
+                let hit = clr.field.meshHit(
+                  builder.data,
+                  LIT_VERTEX_STRIDE,
+                  supportMark,
+                  builder.vertexCount,
+                  ignore,
+                );
+                if (hit < 0 && kitOut) hit = kitInstancesHit(clr.field, kitOut, kitMark, ignore);
+                if (hit >= 0) {
+                  if (!supportBlocked) {
+                    notePovClearance(clr, 'conflict', 'support', hit, spline.rideName, [
+                      ax,
+                      (topY + groundY) / 2,
+                      az,
+                    ]);
+                  }
+                  if (clr.enforce) {
+                    builder.rewind(supportMark);
+                    if (kitOut) kitOut.length = kitMark;
+                    lastSupportArc = prevSupportArc;
+                    if (!supportBlocked) notePovClearance(clr, 'dropped', 'support', hit);
+                    supportBlocked = true;
+                  }
+                } else {
+                  supportBlocked = false;
+                }
+              }
+              if (clearance?.report?.supportSpans && lastSupportArc === arc) {
+                clearance.report.supportSpans.push({
+                  rideId: spline.rideId,
+                  arc,
+                  loopLength: spline.closed ? spline.totalLength : 0,
+                  firstVertex: supportMark,
+                  endVertex: builder.vertexCount,
+                  firstKit: kitMark,
+                  endKit: kitOut ? kitOut.length : 0,
+                });
               }
             }
           }
