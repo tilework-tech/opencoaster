@@ -32,6 +32,18 @@ import { HifiCarBakery } from './coaster-pov-car-bakery';
 import { PovClearanceField } from './coaster-pov-clearance';
 import { colorHifiCar } from './coaster-pov-vehicles';
 import { colorTrackKit, type TrackKitInstance } from './coaster-pov-track-kit';
+import {
+  boundsInFrustum,
+  boxInFrustum,
+  buildTriangleBlockBounds,
+  CULL_BLOCK_TRIANGLES,
+  frustumPlanes,
+  indexTriangleList,
+  instanceBoxBounds,
+  sphereInFrustum,
+  vertexBounds,
+  visibleBlockRanges,
+} from './coaster-pov-culling';
 import type { PovHifiCarInstance } from './coaster-pov-mesh';
 import type { LitMeshData, PovLightPoint, WaterMeshData } from './coaster-pov-mesh';
 import {
@@ -104,6 +116,72 @@ const INST_GROUND_LOD0_DIST = 14;
 const INST_LOD1_DIST = 175;
 /** Bolted track hardware is drawn at full detail within this many tiles of the rider. */
 const TRACK_KIT_NEAR_DIST = 8;
+/** Two-digit lowercase hex for each byte value. */
+const HEX_BYTE: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, '0'),
+);
+
+/** `#rrggbb` for linear 0–1 channels, rounded and clamped like the Canvas2D `rgb()` colours. */
+function cssHexColor(r: number, g: number, b: number): string {
+  return (
+    '#' +
+    HEX_BYTE[Math.max(0, Math.min(255, Math.round(r * 255)))]! +
+    HEX_BYTE[Math.max(0, Math.min(255, Math.round(g * 255)))]! +
+    HEX_BYTE[Math.max(0, Math.min(255, Math.round(b * 255)))]!
+  );
+}
+
+/** Projected Canvas2D triangles in reusable typed storage. */
+class CanvasTriangleList {
+  xy = new Float64Array(0);
+  depth = new Float64Array(0);
+  style: string[] = [];
+  private order = new Uint32Array(0);
+  private tmp = new Uint32Array(0);
+
+  reserve(n: number): this {
+    if (this.depth.length < n) {
+      const cap = Math.max(n, this.depth.length * 2);
+      this.xy = new Float64Array(cap * 6);
+      this.depth = new Float64Array(cap);
+      this.order = new Uint32Array(cap);
+      this.tmp = new Uint32Array(cap);
+    }
+    return this;
+  }
+
+  /**
+   * Indices of the first `n` triangles by descending depth, equal depths in index order (the
+   * order a stable `sort((a, b) => b.depth - a.depth)` gives). Bottom-up merge sort.
+   */
+  sortByDepthDescending(n: number): Uint32Array {
+    let src = this.order;
+    let dst = this.tmp;
+    for (let i = 0; i < n; i++) src[i] = i;
+    const d = this.depth;
+    for (let width = 1; width < n; width *= 2) {
+      for (let lo = 0; lo < n; lo += width * 2) {
+        const mid = Math.min(lo + width, n);
+        const hi = Math.min(lo + width * 2, n);
+        let a = lo;
+        let b = mid;
+        let o = lo;
+        while (a < mid && b < hi) {
+          dst[o++] = d[src[a]!]! >= d[src[b]!]! ? src[a++]! : src[b++]!;
+        }
+        while (a < mid) dst[o++] = src[a++]!;
+        while (b < hi) dst[o++] = src[b++]!;
+      }
+      const t = src;
+      src = dst;
+      dst = t;
+    }
+    return src;
+  }
+}
+
+/** Canvas2D draws car triangles up to this view depth (tiles). */
+const CANVAS_CAR_MAX_DEPTH = 48;
 
 /** Builds column-major 4x4 perspective projection matrix. */
 function perspectiveMat4(fovY: number, aspect: number, near: number, far: number): Float32Array {
@@ -2098,6 +2176,10 @@ interface StaticBuffer {
   vao: WebGLVertexArrayObject;
   vbo: WebGLBuffer;
   vertexCount: number;
+  /** Per-block bounds for frustum culling (lit meshes larger than a few blocks). */
+  bounds?: Float32Array;
+  /** Triangle index (one entry per triangle-list vertex) when vertices are shared. */
+  ibo?: WebGLBuffer;
 }
 
 interface InstancedMeshGpu {
@@ -2116,8 +2198,64 @@ interface InstancedFoliageGpu {
   lod1Leaves: InstancedMeshGpu;
   instBufLod0: WebGLBuffer;
   instBufLod1: WebGLBuffer;
+  /** Instances per LOD for the current 6-tile cell (shadow casters). */
   countLod0: number;
   countLod1: number;
+  lod0List: InstancedPlacement[];
+  lod1List: InstancedPlacement[];
+  /** Instances per LOD inside the view frustum (main pass). */
+  visLod0: number;
+  visLod1: number;
+  /** Model-space bounds of every LOD mesh: horizontal radius and height range. */
+  bounds: InstanceModelBounds;
+}
+
+interface InstanceModelBounds {
+  radiusXZ: number;
+  minY: number;
+  maxY: number;
+}
+
+function instMeshBounds(meshes: ReadonlyArray<IndexedInstMesh>): InstanceModelBounds {
+  const b: InstanceModelBounds = { radiusXZ: 0, minY: 0, maxY: 0 };
+  for (const m of meshes) {
+    for (let v = 0; v < m.vertexCount; v++) {
+      const o = v * INST_MESH_VERTEX_STRIDE;
+      b.radiusXZ = Math.max(b.radiusXZ, Math.hypot(m.vertices[o]!, m.vertices[o + 2]!));
+      b.minY = Math.min(b.minY, m.vertices[o + 1]!);
+      b.maxY = Math.max(b.maxY, m.vertices[o + 1]!);
+    }
+  }
+  return b;
+}
+
+/**
+ * True when an instance placed as the instanced vertex shaders place it (scale, yaw, lean and
+ * up to ~0.033 tiles of wind sway) may intersect the frustum.
+ */
+function placementInFrustum(
+  planes: Float64Array,
+  p: InstancedPlacement,
+  b: InstanceModelBounds,
+): boolean {
+  const ya = b.minY * p.yScale;
+  const yb = b.maxY * p.yScale;
+  const yLo = Math.min(ya, yb);
+  const yHi = Math.max(ya, yb);
+  const yAbs = Math.max(Math.abs(yLo), Math.abs(yHi));
+  const r = b.radiusXZ * Math.abs(p.xyScale);
+  const ex = r + yAbs * Math.abs(p.leanX) + 0.05;
+  const ez = r + yAbs * Math.abs(p.leanZ) + 0.05;
+  return boxInFrustum(
+    planes,
+    p.wx - ex,
+    p.wy + yLo - 0.05,
+    p.wz - ez,
+    p.wx + ex,
+    p.wy + yHi + 0.05,
+    p.wz + ez,
+    0.05,
+  );
 }
 
 /** One level of detail of an instanced track-hardware group. */
@@ -2133,7 +2271,12 @@ interface KitLodGpu {
 interface InstancedFurnitureGpu {
   mesh: InstancedMeshGpu;
   instBuf: WebGLBuffer;
+  /** Instances for the current 6-tile cell (shadow casters). */
   count: number;
+  list: InstancedPlacement[];
+  /** Instances inside the view frustum (main pass). */
+  visCount: number;
+  bounds: InstanceModelBounds;
 }
 
 export interface PovRenderStats {
@@ -2148,6 +2291,8 @@ export interface PovRenderStats {
   furnitureInstances: number;
   lastFrameMs: number;
   avgFrameMs: number;
+  /** Whether this frame re-rendered the sun shadow map. */
+  shadowPass: boolean;
 }
 
 /**
@@ -2198,16 +2343,33 @@ export class CoasterPovWebGL2Renderer {
   private trackKitGpu: Array<{
     part: string;
     matrices: Float32Array;
+    /** World box per instance, for frustum culling. */
+    bounds: Float32Array;
+    /** 1 where the instance uses the near (full-detail) mesh, from the last partition. */
+    near01: Uint8Array;
+    /** Scratch for the instances uploaded each frame. */
+    scratch: Float32Array;
     near: KitLodGpu;
     far: KitLodGpu;
   }> = [];
   private trackKitCellKey = '';
   private readonly carGpu = new Map<
     string,
-    { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; count: number }
+    {
+      vao: WebGLVertexArrayObject;
+      vbo: WebGLBuffer;
+      ibo: WebGLBuffer;
+      count: number;
+      /** Distance from the model origin to its furthest vertex. */
+      radius: number;
+    }
   >();
   private readonly hifiCars: PovHifiCarInstance[] = [];
   private readonly modelMat = new Float32Array(16);
+  private readonly viewPlanes = new Float64Array(24);
+  private readonly shadowPlanes = new Float64Array(24);
+  private cullRanges = new Int32Array(0);
+  private lastCulledVertices = 0;
   private readonly dynamicVao: WebGLVertexArrayObject;
   private readonly dynamicVbo: WebGLBuffer;
   private readonly dynamicPropsVao: WebGLVertexArrayObject;
@@ -2315,6 +2477,16 @@ export class CoasterPovWebGL2Renderer {
         instBufLod1,
         countLod0: 0,
         countLod1: 0,
+        lod0List: [],
+        lod1List: [],
+        visLod0: 0,
+        visLod1: 0,
+        bounds: instMeshBounds([
+          arch.lod0Opaque,
+          arch.lod0Leaves,
+          arch.lod1Opaque,
+          arch.lod1Leaves,
+        ]),
       });
     }
     for (const [kind, arch] of getInstancedFurnitureArchetypes()) {
@@ -2323,6 +2495,9 @@ export class CoasterPovWebGL2Renderer {
         mesh: this.uploadInstancedMesh(arch.mesh, instBuf),
         instBuf,
         count: 0,
+        list: [],
+        visCount: 0,
+        bounds: instMeshBounds([arch.mesh]),
       });
     }
 
@@ -2618,7 +2793,6 @@ export class CoasterPovWebGL2Renderer {
     if (cellKey === this.cachedLodCellKey) return;
     this.cachedLodCellKey = cellKey;
 
-    const gl = this.gl;
     const treeLod0Sq = INST_LOD0_DIST * INST_LOD0_DIST;
     const groundLod0Sq = INST_GROUND_LOD0_DIST * INST_GROUND_LOD0_DIST;
     const lod1Sq = INST_LOD1_DIST * INST_LOD1_DIST;
@@ -2630,6 +2804,8 @@ export class CoasterPovWebGL2Renderer {
       if (!placements || placements.length === 0) {
         gpu.countLod0 = 0;
         gpu.countLod1 = 0;
+        gpu.lod0List = [];
+        gpu.lod1List = [];
         continue;
       }
       const lod0Sq =
@@ -2657,16 +2833,11 @@ export class CoasterPovWebGL2Renderer {
           lod1.push(p);
         }
       }
+      // Uploaded per pass by `cullInstances`
       gpu.countLod0 = lod0.length;
       gpu.countLod1 = lod1.length;
-      if (lod0.length > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instBufLod0);
-        gl.bufferData(gl.ARRAY_BUFFER, this.packInstances(lod0), gl.DYNAMIC_DRAW);
-      }
-      if (lod1.length > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instBufLod1);
-        gl.bufferData(gl.ARRAY_BUFFER, this.packInstances(lod1), gl.DYNAMIC_DRAW);
-      }
+      gpu.lod0List = lod0;
+      gpu.lod1List = lod1;
     }
 
     const furnMaxSq = 85 * 85;
@@ -2674,6 +2845,7 @@ export class CoasterPovWebGL2Renderer {
       const placements = scene.furniture.get(kind);
       if (!placements || placements.length === 0) {
         gpu.count = 0;
+        gpu.list = [];
         continue;
       }
       const near: InstancedPlacement[] = [];
@@ -2687,10 +2859,36 @@ export class CoasterPovWebGL2Renderer {
         near.push(p);
       }
       gpu.count = near.length;
-      if (near.length > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instBuf);
-        gl.bufferData(gl.ARRAY_BUFFER, this.packInstances(near), gl.DYNAMIC_DRAW);
+      gpu.list = near;
+    }
+  }
+
+  /**
+   * Uploads, in order, only the cell's instances that may touch the frustum `planes` (the view
+   * for the main pass, the sun's box for the shadow pass) and sets the `vis*` counts to draw.
+   * Instances left out could not produce fragments or shadow-map depth.
+   */
+  private cullInstances(planes: Float64Array): void {
+    const gl = this.gl;
+    const upload = (
+      buf: WebGLBuffer,
+      list: InstancedPlacement[],
+      bounds: InstanceModelBounds,
+    ): number => {
+      const vis: InstancedPlacement[] = [];
+      for (const p of list) if (placementInFrustum(planes, p, bounds)) vis.push(p);
+      if (vis.length > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, this.packInstances(vis), gl.DYNAMIC_DRAW);
       }
+      return vis.length;
+    };
+    for (const gpu of this.foliageGpu.values()) {
+      gpu.visLod0 = upload(gpu.instBufLod0, gpu.lod0List, gpu.bounds);
+      gpu.visLod1 = upload(gpu.instBufLod1, gpu.lod1List, gpu.bounds);
+    }
+    for (const gpu of this.furnitureGpu.values()) {
+      gpu.visCount = upload(gpu.instBuf, gpu.list, gpu.bounds);
     }
   }
 
@@ -2713,26 +2911,49 @@ export class CoasterPovWebGL2Renderer {
     const key = `${Math.floor(eye.x / 6)}|${Math.floor(eye.z / 6)}`;
     if (key === this.trackKitCellKey) return;
     this.trackKitCellKey = key;
-    const gl = this.gl;
     const nearSq = TRACK_KIT_NEAR_DIST * TRACK_KIT_NEAR_DIST;
     for (const g of this.trackKitGpu) {
       const n = g.matrices.length / 16;
-      const near = new Float32Array(g.matrices.length);
-      const far = new Float32Array(g.matrices.length);
-      let nc = 0;
-      let fc = 0;
       for (let i = 0; i < n; i++) {
         const o = i * 16;
         const dx = g.matrices[o + 12]! - eye.x;
         const dz = g.matrices[o + 14]! - eye.z;
-        const m = g.matrices.subarray(o, o + 16);
-        if (dx * dx + dz * dz < nearSq) near.set(m, nc++ * 16);
-        else far.set(m, fc++ * 16);
+        g.near01[i] = dx * dx + dz * dz < nearSq ? 1 : 0;
+      }
+    }
+  }
+
+  /**
+   * Uploads the near and far instances whose boxes may touch the view frustum, keeping their
+   * order, so instances that could not produce fragments are never drawn.
+   */
+  private cullTrackKit(planes: Float64Array): void {
+    const gl = this.gl;
+    for (const g of this.trackKitGpu) {
+      const n = g.matrices.length / 16;
+      const buf = g.scratch;
+      // Near instances fill the scratch from the front, far ones from the back (reversed)
+      let nc = 0;
+      let fc = 0;
+      for (let i = 0; i < n; i++) {
+        if (!boundsInFrustum(planes, g.bounds, i, 0.05)) continue;
+        const m = g.matrices.subarray(i * 16, i * 16 + 16);
+        if (g.near01[i]) buf.set(m, nc++ * 16);
+        else buf.set(m, (n - 1 - fc++) * 16);
+      }
+      // Restore the far instances' original order next to the near ones
+      const far = buf.subarray((n - fc) * 16, n * 16);
+      for (let a = 0, b = fc - 1; a < b; a++, b--) {
+        for (let k = 0; k < 16; k++) {
+          const t = far[a * 16 + k]!;
+          far[a * 16 + k] = far[b * 16 + k]!;
+          far[b * 16 + k] = t;
+        }
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, g.near.inst);
-      gl.bufferData(gl.ARRAY_BUFFER, near.subarray(0, nc * 16), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, nc * 16), gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, g.far.inst);
-      gl.bufferData(gl.ARRAY_BUFFER, far.subarray(0, fc * 16), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, far, gl.DYNAMIC_DRAW);
       g.near.count = nc;
       // Carriage bolts vanish at range; every other part keeps a light silhouette
       g.far.count = g.part === 'wood-joint' ? 0 : fc;
@@ -2774,18 +2995,33 @@ export class CoasterPovWebGL2Renderer {
       const first = list[0]!;
       const matrices = new Float32Array(list.length * 16);
       list.forEach((k, i) => matrices.set(k.m, i * 16));
+      const nearMesh = colorTrackKit(first.part, first.paint, first.railPaint);
+      const farMesh = colorTrackKit(first.part, first.paint, first.railPaint, true);
+      const box = vertexBounds(nearMesh.vertices, LIT_VERTEX_STRIDE);
+      const farBox = vertexBounds(farMesh.vertices, LIT_VERTEX_STRIDE);
+      for (let k = 0; k < 3; k++) {
+        box[k] = Math.min(box[k]!, farBox[k]!);
+        box[k + 3] = Math.max(box[k + 3]!, farBox[k + 3]!);
+      }
       this.trackKitGpu.push({
         part: first.part,
         matrices,
-        near: makeLod(colorTrackKit(first.part, first.paint, first.railPaint)),
-        far: makeLod(colorTrackKit(first.part, first.paint, first.railPaint, true)),
+        bounds: instanceBoxBounds(matrices, box),
+        near01: new Uint8Array(list.length),
+        scratch: new Float32Array(matrices.length),
+        near: makeLod(nearMesh),
+        far: makeLod(farMesh),
       });
     }
     this.trackKitCellKey = '';
   }
 
   /** GPU buffers for a car's best available LOD in its livery (uploaded once, then reused). */
-  private hifiCarGpu(car: PovHifiCarInstance): { vao: WebGLVertexArrayObject; count: number } {
+  private hifiCarGpu(car: PovHifiCarInstance): {
+    vao: WebGLVertexArrayObject;
+    count: number;
+    radius: number;
+  } {
     const lod = this.carBakery.resolve(car.arch, car.variant, car.lod);
     const c = car.color;
     const key = `${car.arch}|${car.variant}|${lod}|${c[0]},${c[1]},${c[2]}`;
@@ -2803,7 +3039,14 @@ export class CoasterPovWebGL2Renderer {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    const entry = { vao, vbo, ibo, count: mesh.index.length };
+    let radius = 0;
+    for (let o = 0; o < mesh.vertices.length; o += LIT_VERTEX_STRIDE) {
+      radius = Math.max(
+        radius,
+        Math.hypot(mesh.vertices[o]!, mesh.vertices[o + 1]!, mesh.vertices[o + 2]!),
+      );
+    }
+    const entry = { vao, vbo, ibo, count: mesh.index.length, radius };
     this.carGpu.set(key, entry);
     return entry;
   }
@@ -2830,8 +3073,48 @@ export class CoasterPovWebGL2Renderer {
     const vbo = gl.createBuffer()!;
     this.configureLitVao(vao, vbo);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
-    return { vao, vbo, vertexCount: mesh.vertexCount };
+    if (mesh.vertexCount <= CULL_BLOCK_TRIANGLES * 3 * 4) {
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+      return { vao, vbo, vertexCount: mesh.vertexCount };
+    }
+    // Large meshes: cull by block, and share vertices between triangles so each is shaded once
+    const bounds = buildTriangleBlockBounds(mesh.vertices, mesh.vertexCount, LIT_VERTEX_STRIDE);
+    const indexed = indexTriangleList(mesh.vertices, mesh.vertexCount, LIT_VERTEX_STRIDE);
+    gl.bufferData(gl.ARRAY_BUFFER, indexed.vertices, gl.STATIC_DRAW);
+    const ibo = gl.createBuffer()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexed.index, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, vbo, ibo, vertexCount: mesh.vertexCount, bounds };
+  }
+
+  /**
+   * Draws the blocks of a static mesh that may touch the frustum `planes`, in buffer order.
+   * Returns the number of draw calls issued; `this.lastCulledVertices` holds the vertices drawn.
+   */
+  private drawStaticCulled(buf: StaticBuffer, planes: Float64Array): number {
+    const gl = this.gl;
+    gl.bindVertexArray(buf.vao);
+    if (!buf.bounds) {
+      if (buf.ibo) gl.drawElements(gl.TRIANGLES, buf.vertexCount, gl.UNSIGNED_INT, 0);
+      else gl.drawArrays(gl.TRIANGLES, 0, buf.vertexCount);
+      this.lastCulledVertices = buf.vertexCount;
+      return 1;
+    }
+    const need = buf.bounds.length / 3;
+    if (this.cullRanges.length < need) this.cullRanges = new Int32Array(need);
+    const ranges = visibleBlockRanges(buf.bounds, buf.vertexCount, planes, this.cullRanges);
+    let verts = 0;
+    for (let r = 0; r < ranges; r++) {
+      const first = this.cullRanges[r * 2]!;
+      const count = this.cullRanges[r * 2 + 1]!;
+      if (buf.ibo) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
+      else gl.drawArrays(gl.TRIANGLES, first, count);
+      verts += count;
+    }
+    this.lastCulledVertices = verts;
+    return ranges;
   }
 
   /** Uploads the bilinear water surface / depth field sampled by the water and lit shaders. */
@@ -2916,6 +3199,7 @@ export class CoasterPovWebGL2Renderer {
     if (!buf) return;
     this.gl.deleteVertexArray(buf.vao);
     this.gl.deleteBuffer(buf.vbo);
+    if (buf.ibo) this.gl.deleteBuffer(buf.ibo);
   }
 
   private syncAtlasTextures(pages: SpritePages): void {
@@ -3132,6 +3416,7 @@ export class CoasterPovWebGL2Renderer {
     const proj = perspectiveMat4(FOV_Y_RAD, aspect, NEAR_PLANE, FAR_PLANE);
     const view = viewMat4(frame.eye, frame.camRight, frame.camUp, frame.camForward);
     const viewProj = multiplyMat4(proj, view);
+    const viewPlanes = frustumPlanes(viewProj, this.viewPlanes);
 
     // Cache directional shadow map by 6-tile rider position cell + park fingerprints
     // (head-look yaw/pitch NEVER invalidates or re-renders the shadow map!)
@@ -3139,9 +3424,12 @@ export class CoasterPovWebGL2Renderer {
     const focusCellZ = Math.round(frame.eye.z / 6);
     const focusCellY = Math.round(Math.max(0.5, frame.eye.y * 0.45) / 4);
     const shadowKey = `${focusCellX}|${focusCellY}|${focusCellZ}|${golden}|${this.cachedTrackFingerprint}|${this.cachedPropsFingerprint}`;
-    if (!this.cachedShadowViewProj || shadowKey !== this.cachedShadowKey) {
+    let shadowViewProj = this.cachedShadowViewProj;
+    const shadowPass = !shadowViewProj || shadowKey !== this.cachedShadowKey;
+    if (!shadowViewProj || shadowPass) {
       this.cachedShadowKey = shadowKey;
-      this.cachedShadowViewProj = buildSunShadowViewProj(frame.eye, golden);
+      shadowViewProj = buildSunShadowViewProj(frame.eye, golden);
+      this.cachedShadowViewProj = shadowViewProj;
 
       // ----------------------------------------------------------------------
       // Pass 0: Real-Time Directional Sun Shadow Map (grounded shadows under trees, tracks, supports, stalls!)
@@ -3158,14 +3446,13 @@ export class CoasterPovWebGL2Renderer {
         gl.polygonOffset(2.2, 4.0);
         gl.useProgram(this.shadowProg);
         gl.uniformMatrix4fv(this.shadowLoc, false, this.cachedShadowViewProj);
+        const shadowPlanes = frustumPlanes(this.cachedShadowViewProj, this.shadowPlanes);
 
         if (this.trackBuf && this.trackBuf.vertexCount > 0) {
-          gl.bindVertexArray(this.trackBuf.vao);
-          gl.drawArrays(gl.TRIANGLES, 0, this.trackBuf.vertexCount);
+          this.drawStaticCulled(this.trackBuf, shadowPlanes);
         }
         if (this.worldPropsBuf && this.worldPropsBuf.vertexCount > 0) {
-          gl.bindVertexArray(this.worldPropsBuf.vao);
-          gl.drawArrays(gl.TRIANGLES, 0, this.worldPropsBuf.vertexCount);
+          this.drawStaticCulled(this.worldPropsBuf, shadowPlanes);
         }
         if (models && this.cachedDynamicPropsCount > 0) {
           gl.bindVertexArray(this.dynamicPropsVao);
@@ -3173,6 +3460,7 @@ export class CoasterPovWebGL2Renderer {
         }
 
         // Instanced trees (trunks + alpha-cutout dappled leaf crowns!) & park furniture into shadow map
+        this.cullInstances(shadowPlanes);
         gl.useProgram(this.instShadowProg);
         gl.uniformMatrix4fv(this.instShadowLoc.uShadowViewProj!, false, this.cachedShadowViewProj);
         if (this.foliageAtlasTex) {
@@ -3183,40 +3471,40 @@ export class CoasterPovWebGL2Renderer {
         gl.uniform1f(this.instShadowLoc.uAlphaCutout!, 0.0);
         for (const [kind, gpu] of this.foliageGpu) {
           if (kind === 'flower-bed' || kind === 'shrub') continue;
-          if (gpu.countLod0 > 0 && gpu.lod0Opaque.indexCount > 0) {
+          if (gpu.visLod0 > 0 && gpu.lod0Opaque.indexCount > 0) {
             gl.bindVertexArray(gpu.lod0Opaque.vao);
             gl.drawElementsInstanced(
               gl.TRIANGLES,
               gpu.lod0Opaque.indexCount,
               gl.UNSIGNED_SHORT,
               0,
-              gpu.countLod0,
+              gpu.visLod0,
             );
           }
         }
         for (const gpu of this.furnitureGpu.values()) {
-          if (gpu.count > 0 && gpu.mesh.indexCount > 0) {
+          if (gpu.visCount > 0 && gpu.mesh.indexCount > 0) {
             gl.bindVertexArray(gpu.mesh.vao);
             gl.drawElementsInstanced(
               gl.TRIANGLES,
               gpu.mesh.indexCount,
               gl.UNSIGNED_SHORT,
               0,
-              gpu.count,
+              gpu.visCount,
             );
           }
         }
         gl.uniform1f(this.instShadowLoc.uAlphaCutout!, 1.0);
         for (const [kind, gpu] of this.foliageGpu) {
           if (kind === 'flower-bed' || kind === 'shrub') continue;
-          if (gpu.countLod0 > 0 && gpu.shadowLeaves.indexCount > 0) {
+          if (gpu.visLod0 > 0 && gpu.shadowLeaves.indexCount > 0) {
             gl.bindVertexArray(gpu.shadowLeaves.vao);
             gl.drawElementsInstanced(
               gl.TRIANGLES,
               gpu.shadowLeaves.indexCount,
               gl.UNSIGNED_SHORT,
               0,
-              gpu.countLod0,
+              gpu.visLod0,
             );
           }
         }
@@ -3226,7 +3514,6 @@ export class CoasterPovWebGL2Renderer {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
     }
-    const shadowViewProj = this.cachedShadowViewProj;
 
     gl.viewport(0, 0, w, h);
     gl.disable(gl.CULL_FACE);
@@ -3268,28 +3555,23 @@ export class CoasterPovWebGL2Renderer {
       // Push terrain slightly back in depth so footpaths, curbs, and ground tracks never Z-fight at distance
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.25, 2.0);
-      gl.bindVertexArray(this.terrainBuf.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.terrainBuf.vertexCount);
+      drawCalls += this.drawStaticCulled(this.terrainBuf, viewPlanes);
       gl.disable(gl.POLYGON_OFFSET_FILL);
-      staticTriangles += this.terrainBuf.vertexCount / 3;
-      drawCalls++;
+      staticTriangles += this.lastCulledVertices / 3;
     }
 
     if (this.pathsBuf && this.pathsBuf.vertexCount > 0) {
-      gl.bindVertexArray(this.pathsBuf.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.pathsBuf.vertexCount);
-      staticTriangles += this.pathsBuf.vertexCount / 3;
-      drawCalls++;
+      drawCalls += this.drawStaticCulled(this.pathsBuf, viewPlanes);
+      staticTriangles += this.lastCulledVertices / 3;
     }
 
     if (this.trackBuf && this.trackBuf.vertexCount > 0) {
-      gl.bindVertexArray(this.trackBuf.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.trackBuf.vertexCount);
-      staticTriangles += this.trackBuf.vertexCount / 3;
-      drawCalls++;
+      drawCalls += this.drawStaticCulled(this.trackBuf, viewPlanes);
+      staticTriangles += this.lastCulledVertices / 3;
     }
     if (this.trackKitGpu.length > 0) {
       this.partitionTrackKit(frame.eye);
+      this.cullTrackKit(viewPlanes);
       gl.uniform1f(this.litLoc.uInstanced!, 1);
       for (const g of this.trackKitGpu) {
         for (const lod of [g.near, g.far]) {
@@ -3305,10 +3587,8 @@ export class CoasterPovWebGL2Renderer {
 
     // Cached static 3D park models (landmarks, stalls, huts, towers, zoo barriers, fences)
     if (this.worldPropsBuf && this.worldPropsBuf.vertexCount > 0) {
-      gl.bindVertexArray(this.worldPropsBuf.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.worldPropsBuf.vertexCount);
-      staticTriangles += this.worldPropsBuf.vertexCount / 3;
-      drawCalls++;
+      drawCalls += this.drawStaticCulled(this.worldPropsBuf, viewPlanes);
+      staticTriangles += this.lastCulledVertices / 3;
     }
 
     // Dynamic 3D animated flat rides, rising tower cabins & live 3D zoo animals
@@ -3351,6 +3631,12 @@ export class CoasterPovWebGL2Renderer {
           (car.pos.z - frame.eye.z) * cf.z;
         if (behind < -0.45) continue;
         const gpu = this.hifiCarGpu(car);
+        // (right, up, forward) is orthonormal, so the model stays within its radius of `pos`
+        if (
+          !sphereInFrustum(viewPlanes, car.pos.x, car.pos.y, car.pos.z, gpu.radius * 1.05 + 0.05)
+        ) {
+          continue;
+        }
         m[0] = car.right.x;
         m[1] = car.right.y;
         m[2] = car.right.z;
@@ -3380,6 +3666,7 @@ export class CoasterPovWebGL2Renderer {
     // ------------------------------------------------------------------------
     // Pass 1.5: High-Poly GPU-Instanced Branching Trunks, Urns & Ornate Park Furniture (1 call/type!)
     // ------------------------------------------------------------------------
+    this.cullInstances(viewPlanes);
     gl.useProgram(this.instOpaqueProg);
     gl.uniformMatrix4fv(this.instOpaqueLoc.uViewProj!, false, viewProj);
     gl.uniformMatrix4fv(this.instOpaqueLoc.uShadowViewProj!, false, shadowViewProj);
@@ -3398,45 +3685,45 @@ export class CoasterPovWebGL2Renderer {
       gl.uniform1i(this.instOpaqueLoc.uMatTextures!, 2);
     }
     for (const gpu of this.foliageGpu.values()) {
-      if (gpu.countLod0 > 0 && gpu.lod0Opaque.indexCount > 0) {
+      if (gpu.visLod0 > 0 && gpu.lod0Opaque.indexCount > 0) {
         gl.bindVertexArray(gpu.lod0Opaque.vao);
         gl.drawElementsInstanced(
           gl.TRIANGLES,
           gpu.lod0Opaque.indexCount,
           gl.UNSIGNED_SHORT,
           0,
-          gpu.countLod0,
+          gpu.visLod0,
         );
-        instancedTriangles += gpu.lod0Opaque.triangleCount * gpu.countLod0;
+        instancedTriangles += gpu.lod0Opaque.triangleCount * gpu.visLod0;
         instancedDrawCalls++;
         drawCalls++;
       }
-      if (gpu.countLod1 > 0 && gpu.lod1Opaque.indexCount > 0) {
+      if (gpu.visLod1 > 0 && gpu.lod1Opaque.indexCount > 0) {
         gl.bindVertexArray(gpu.lod1Opaque.vao);
         gl.drawElementsInstanced(
           gl.TRIANGLES,
           gpu.lod1Opaque.indexCount,
           gl.UNSIGNED_SHORT,
           0,
-          gpu.countLod1,
+          gpu.visLod1,
         );
-        instancedTriangles += gpu.lod1Opaque.triangleCount * gpu.countLod1;
+        instancedTriangles += gpu.lod1Opaque.triangleCount * gpu.visLod1;
         instancedDrawCalls++;
         drawCalls++;
       }
     }
     for (const gpu of this.furnitureGpu.values()) {
-      if (gpu.count > 0 && gpu.mesh.indexCount > 0) {
+      if (gpu.visCount > 0 && gpu.mesh.indexCount > 0) {
         gl.bindVertexArray(gpu.mesh.vao);
         gl.drawElementsInstanced(
           gl.TRIANGLES,
           gpu.mesh.indexCount,
           gl.UNSIGNED_SHORT,
           0,
-          gpu.count,
+          gpu.visCount,
         );
-        instancedTriangles += gpu.mesh.triangleCount * gpu.count;
-        furnitureInstances += gpu.count;
+        instancedTriangles += gpu.mesh.triangleCount * gpu.visCount;
+        furnitureInstances += gpu.visCount;
         instancedDrawCalls++;
         drawCalls++;
       }
@@ -3464,31 +3751,31 @@ export class CoasterPovWebGL2Renderer {
       gl.uniform1i(this.instFoliageLoc.uFoliageAtlas!, 3);
     }
     for (const gpu of this.foliageGpu.values()) {
-      treeInstancesLod0 += gpu.countLod0;
-      treeInstancesLod1 += gpu.countLod1;
-      if (gpu.countLod0 > 0 && gpu.lod0Leaves.indexCount > 0) {
+      treeInstancesLod0 += gpu.visLod0;
+      treeInstancesLod1 += gpu.visLod1;
+      if (gpu.visLod0 > 0 && gpu.lod0Leaves.indexCount > 0) {
         gl.bindVertexArray(gpu.lod0Leaves.vao);
         gl.drawElementsInstanced(
           gl.TRIANGLES,
           gpu.lod0Leaves.indexCount,
           gl.UNSIGNED_SHORT,
           0,
-          gpu.countLod0,
+          gpu.visLod0,
         );
-        instancedTriangles += gpu.lod0Leaves.triangleCount * gpu.countLod0;
+        instancedTriangles += gpu.lod0Leaves.triangleCount * gpu.visLod0;
         instancedDrawCalls++;
         drawCalls++;
       }
-      if (gpu.countLod1 > 0 && gpu.lod1Leaves.indexCount > 0) {
+      if (gpu.visLod1 > 0 && gpu.lod1Leaves.indexCount > 0) {
         gl.bindVertexArray(gpu.lod1Leaves.vao);
         gl.drawElementsInstanced(
           gl.TRIANGLES,
           gpu.lod1Leaves.indexCount,
           gl.UNSIGNED_SHORT,
           0,
-          gpu.countLod1,
+          gpu.visLod1,
         );
-        instancedTriangles += gpu.lod1Leaves.triangleCount * gpu.countLod1;
+        instancedTriangles += gpu.lod1Leaves.triangleCount * gpu.visLod1;
         instancedDrawCalls++;
         drawCalls++;
       }
@@ -3705,6 +3992,7 @@ export class CoasterPovWebGL2Renderer {
       furnitureInstances,
       lastFrameMs: Math.round(lastFrameMs * 100) / 100,
       avgFrameMs: Math.round(this.avgFrameMs * 100) / 100,
+      shadowPass,
     };
   }
 
@@ -3801,6 +4089,10 @@ export class CoasterPovCanvas2DFallback {
   private cachedWaterMesh: WaterMeshData | null = null;
   private cloudScratch: HTMLCanvasElement | null = null;
   private cloudScratchCtx: CanvasRenderingContext2D | null = null;
+  /** Reused per-frame storage for the projected car triangles. */
+  private readonly carTris = new CanvasTriangleList();
+  /** Lighting preset the cloud silhouette in `cloudScratch` was drawn for. */
+  private cloudScratchGolden: boolean | null = null;
   private cachedHorizonKey = '';
   private horizonBiome: PovHorizonBiome = 'temperate';
 
@@ -4074,7 +4366,9 @@ export class CoasterPovCanvas2DFallback {
     ctx.fillRect(0, 0, w, Math.max(0, horizonY + 2));
 
     // Clean unified cumulus clouds (rendered opaque into a reusable offscreen silhouette then
-    // composited at uniform alpha — ZERO overlapping internal oval seams or rings!)
+    // composited at uniform alpha — ZERO overlapping internal oval seams or rings!). Every cloud
+    // uses the same silhouette, so it is drawn once per lighting preset rather than per cloud
+    // per frame (redrawing a canvas between drawImage calls forces a flush each time).
     if (horizonY > 24) {
       if (!this.cloudScratch && typeof document !== 'undefined') {
         const scratch = document.createElement('canvas');
@@ -4082,22 +4376,19 @@ export class CoasterPovCanvas2DFallback {
         scratch.height = 112;
         this.cloudScratch = scratch;
         this.cloudScratchCtx = scratch.getContext('2d');
+        this.cloudScratchGolden = null;
       }
       const sCtx = this.cloudScratchCtx;
       if (sCtx && this.cloudScratch) {
         const sw = this.cloudScratch.width;
         const sh = this.cloudScratch.height;
-        const drawScratchPuff = (px: number, py: number, prx: number, pry: number) => {
-          sCtx.beginPath();
-          sCtx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
-          sCtx.fill();
-        };
-        const prevAlpha = ctx.globalAlpha;
-        for (let i = 0; i < 8; i++) {
-          const baseX = ((((i * 0.19 - headingAngle * 0.22) % 1) + 1) % 1) * (w + 260) - 130;
-          const cy = horizonY * (0.18 + (i % 4) * 0.16);
-          const drawW = w * (0.145 + (i % 3) * 0.052);
-          const drawH = drawW * (sh / sw);
+        if (this.cloudScratchGolden !== golden) {
+          this.cloudScratchGolden = golden;
+          const drawScratchPuff = (px: number, py: number, prx: number, pry: number) => {
+            sCtx.beginPath();
+            sCtx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
+            sCtx.fill();
+          };
           sCtx.clearRect(0, 0, sw, sh);
           // 1. Opaque cool-shaded lower cumulus belly
           sCtx.fillStyle = golden ? '#d6825e' : '#bfd4ea';
@@ -4111,8 +4402,15 @@ export class CoasterPovCanvas2DFallback {
           drawScratchPuff(sw * 0.42, sh * 0.46, sw * 0.24, sh * 0.28);
           drawScratchPuff(sw * 0.58, sh * 0.48, sw * 0.25, sh * 0.26);
           drawScratchPuff(sw * 0.5, sh * 0.42, sw * 0.22, sh * 0.29);
-          // 3. Composite clean unified cloud onto sky at smooth uniform alpha
-          ctx.globalAlpha = golden ? 0.74 : 0.88;
+        }
+        const prevAlpha = ctx.globalAlpha;
+        // 3. Composite the clean unified cloud onto the sky at smooth uniform alpha
+        ctx.globalAlpha = golden ? 0.74 : 0.88;
+        for (let i = 0; i < 8; i++) {
+          const baseX = ((((i * 0.19 - headingAngle * 0.22) % 1) + 1) % 1) * (w + 260) - 130;
+          const cy = horizonY * (0.18 + (i % 4) * 0.16);
+          const drawW = w * (0.145 + (i % 3) * 0.052);
+          const drawH = drawW * (sh / sw);
           ctx.drawImage(this.cloudScratch, baseX - drawW * 0.5, cy - drawH * 0.5, drawW, drawH);
         }
         ctx.globalAlpha = prevAlpha;
@@ -4490,6 +4788,8 @@ export class CoasterPovCanvas2DFallback {
       activeSpline,
       activeLeadCarRowIndex,
       showCarOverlay,
+      undefined,
+      { near: NEAR_PLANE, far: CANVAS_CAR_MAX_DEPTH },
     );
     if (carsMesh.vertexCount >= 3) {
       const sunX = golden ? -0.74 : 0.55;
@@ -4500,18 +4800,12 @@ export class CoasterPovCanvas2DFallback {
       const ly = sunY * sunInv;
       const lz = sunZ * sunInv;
 
-      const tris: Array<{
-        depth: number;
-        ax: number;
-        ay: number;
-        bx: number;
-        by: number;
-        cx: number;
-        cy: number;
-        style: string;
-      }> = [];
       const v = carsMesh.vertices;
       const triCount = Math.floor(carsMesh.vertexCount / 3);
+      const tris = this.carTris.reserve(triCount);
+      let n = 0;
+      const [vp0, vp1, , vp3, vp4, vp5, , vp7, vp8, vp9, , vp11, vp12, vp13, , vp15] =
+        vp as unknown as number[];
       for (let t = 0; t < triCount; t++) {
         const o0 = t * 3 * LIT_VERTEX_STRIDE;
         const o1 = o0 + LIT_VERTEX_STRIDE;
@@ -4527,21 +4821,7 @@ export class CoasterPovCanvas2DFallback {
         const cy = v[o2 + 1]!;
         const cz = v[o2 + 2]!;
 
-        const p0 = projectPt(ax, ay, az);
-        const p1 = projectPt(bx, by, bz);
-        const p2 = projectPt(cx, cy, cz);
-        if (!p0 || !p1 || !p2) continue;
-
-        // Fast viewport frustum culling for distant off-screen park trains
-        if (
-          (p0[0] < -80 && p1[0] < -80 && p2[0] < -80) ||
-          (p0[0] > w + 80 && p1[0] > w + 80 && p2[0] > w + 80) ||
-          (p0[1] < -80 && p1[1] < -80 && p2[1] < -80) ||
-          (p0[1] > h + 80 && p1[1] > h + 80 && p2[1] > h + 80)
-        ) {
-          continue;
-        }
-
+        // Depth window first: it is cheaper than projecting and rejects most far-train triangles
         const d0 =
           (ax - frame.eye.x) * frame.camForward.x +
           (ay - frame.eye.y) * frame.camForward.y +
@@ -4555,7 +4835,32 @@ export class CoasterPovCanvas2DFallback {
           (cy - frame.eye.y) * frame.camForward.y +
           (cz - frame.eye.z) * frame.camForward.z;
         const avgDepth = (d0 + d1 + d2) / 3;
-        if (avgDepth <= NEAR_PLANE || avgDepth > 48) continue;
+        if (avgDepth <= NEAR_PLANE || avgDepth > CANVAS_CAR_MAX_DEPTH) continue;
+
+        // Same arithmetic as `projectPt`, without allocating a point per vertex
+        const cw0 = vp3 * ax + vp7 * ay + vp11 * az + vp15;
+        if (cw0 <= NEAR_PLANE) continue;
+        const cw1 = vp3 * bx + vp7 * by + vp11 * bz + vp15;
+        if (cw1 <= NEAR_PLANE) continue;
+        const cw2 = vp3 * cx + vp7 * cy + vp11 * cz + vp15;
+        if (cw2 <= NEAR_PLANE) continue;
+        const sx0 = (((vp0 * ax + vp4 * ay + vp8 * az + vp12) / cw0) * 0.5 + 0.5) * w;
+        const sy0 = (0.5 - ((vp1 * ax + vp5 * ay + vp9 * az + vp13) / cw0) * 0.5) * h;
+        const sx1 = (((vp0 * bx + vp4 * by + vp8 * bz + vp12) / cw1) * 0.5 + 0.5) * w;
+        const sy1 = (0.5 - ((vp1 * bx + vp5 * by + vp9 * bz + vp13) / cw1) * 0.5) * h;
+        const sx2 = (((vp0 * cx + vp4 * cy + vp8 * cz + vp12) / cw2) * 0.5 + 0.5) * w;
+        const sy2 = (0.5 - ((vp1 * cx + vp5 * cy + vp9 * cz + vp13) / cw2) * 0.5) * h;
+
+        // Fast viewport frustum culling for distant off-screen park trains
+        if (
+          (sx0 < -80 && sx1 < -80 && sx2 < -80) ||
+          (sx0 > w + 80 && sx1 > w + 80 && sx2 > w + 80) ||
+          (sy0 < -80 && sy1 < -80 && sy2 < -80) ||
+          (sy0 > h + 80 && sy1 > h + 80 && sy2 > h + 80)
+        ) {
+          continue;
+        }
+
         // Max-biased depth prevents elongated hood polygons from sorting in front of foreground restraints
         const depth = Math.max(d0, d1, d2) * 0.65 + avgDepth * 0.35;
 
@@ -4623,30 +4928,62 @@ export class CoasterPovCanvas2DFallback {
           b = ab * (ambB + sunB * diff) + spec * (golden ? 0.45 : 0.9);
         }
 
-        tris.push({
-          depth,
-          ax: p0[0],
-          ay: p0[1],
-          bx: p1[0],
-          by: p1[1],
-          cx: p2[0],
-          cy: p2[1],
-          style: rgbCss(r, g, b),
-        });
+        const xy = n * 6;
+        tris.xy[xy] = sx0;
+        tris.xy[xy + 1] = sy0;
+        tris.xy[xy + 2] = sx1;
+        tris.xy[xy + 3] = sy1;
+        tris.xy[xy + 4] = sx2;
+        tris.xy[xy + 5] = sy2;
+        tris.depth[n] = depth;
+        tris.style[n] = cssHexColor(r, g, b);
+        n++;
       }
 
-      tris.sort((a, b) => b.depth - a.depth);
+      // Far to near; equal depths keep emission order
+      const order = tris.sortByDepthDescending(n);
       ctx.lineWidth = 0.65;
-      for (const tri of tris) {
-        ctx.fillStyle = tri.style;
+      // Setting a colour string parses it, so only set it when it changes
+      let fill = '';
+      let stroke = '';
+      for (let k = 0; k < n; k++) {
+        const i = order[k]!;
+        const xy = i * 6;
+        const ax = tris.xy[xy]!;
+        const ay = tris.xy[xy + 1]!;
+        const bx = tris.xy[xy + 2]!;
+        const by = tris.xy[xy + 3]!;
+        const cx = tris.xy[xy + 4]!;
+        const cy = tris.xy[xy + 5]!;
+        const stroked = tris.depth[i]! < 1.5;
+        // A triangle wholly off the canvas touches no pixel (the stroke's miter joins reach at
+        // most 10 × half the 0.65 line width past a vertex)
+        const pad = stroked ? 4 : 1;
+        if (
+          (ax < -pad && bx < -pad && cx < -pad) ||
+          (ax > w + pad && bx > w + pad && cx > w + pad) ||
+          (ay < -pad && by < -pad && cy < -pad) ||
+          (ay > h + pad && by > h + pad && cy > h + pad)
+        ) {
+          continue;
+        }
+        const style = tris.style[i]!;
+        if (style !== fill) {
+          ctx.fillStyle = style;
+          fill = style;
+        }
         ctx.beginPath();
-        ctx.moveTo(tri.ax, tri.ay);
-        ctx.lineTo(tri.bx, tri.by);
-        ctx.lineTo(tri.cx, tri.cy);
-        ctx.closePath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.lineTo(cx, cy);
+        // fill() closes the triangle itself; only the outline stroke needs the closing edge
+        if (stroked) ctx.closePath();
         ctx.fill();
-        if (tri.depth < 1.5) {
-          ctx.strokeStyle = tri.style;
+        if (stroked) {
+          if (style !== stroke) {
+            ctx.strokeStyle = style;
+            stroke = style;
+          }
           ctx.stroke();
         }
       }
