@@ -22,13 +22,14 @@ import {
   LIT_VERTEX_STRIDE,
   pathsLayoutFingerprint,
   PovMaterial,
+  povFallbackSupportColumns,
   PovWaterKind,
-  terrainHeightAt3D,
   terrainLayoutFingerprint,
   WATER_VERTEX_STRIDE,
   waterLayoutFingerprint,
 } from './coaster-pov-mesh';
 import { HifiCarBakery } from './coaster-pov-car-bakery';
+import { PovClearanceField } from './coaster-pov-clearance';
 import { colorHifiCar } from './coaster-pov-vehicles';
 import { colorTrackKit, type TrackKitInstance } from './coaster-pov-track-kit';
 import type { PovHifiCarInstance } from './coaster-pov-mesh';
@@ -2228,6 +2229,8 @@ export class CoasterPovWebGL2Renderer {
   private cachedWaterFingerprint = '';
   private cachedPathsFingerprint = '';
   private cachedTrackFingerprint = '';
+  /** Clearance envelope of the cached splines; supports and scenery are kept out of it. */
+  private clearanceField: PovClearanceField = PovClearanceField.empty();
   private cachedPropsFingerprint = '';
   private cachedDynamicPropsKey = '';
   private cachedDynamicPropsCount = 0;
@@ -2941,6 +2944,11 @@ export class CoasterPovWebGL2Renderer {
     return this.modelsReadyPromise.then(() => this.carBakery.idle());
   }
 
+  /** Lazily loaded 3D park model provider, once available. */
+  get worldModelProvider(): PovWorldModelProvider | null {
+    return this.worldModels;
+  }
+
   /** Whether the lazy-loaded 3D park models have finished loading. */
   get modelsLoaded(): boolean {
     return this.worldModels !== null;
@@ -2972,9 +2980,15 @@ export class CoasterPovWebGL2Renderer {
     if (map !== this.cachedMap || fp !== this.cachedTrackFingerprint) {
       this.cachedSplines = buildAllPovTracksFromSnapshot(snapshot);
       this.cachedTrackFingerprint = fp;
+      this.clearanceField = PovClearanceField.fromSplines(this.cachedSplines.values());
       this.deleteStaticBuffer(this.trackBuf);
       const kit: TrackKitInstance[] = [];
-      this.trackBuf = this.uploadStaticLitMesh(buildAllTracksMesh(this.cachedSplines, map, kit));
+      this.trackBuf = this.uploadStaticLitMesh(
+        buildAllTracksMesh(this.cachedSplines, map, kit, {
+          field: this.clearanceField,
+          enforce: true,
+        }),
+      );
       this.uploadTrackKit(kit);
     }
     return this.cachedSplines;
@@ -3046,16 +3060,22 @@ export class CoasterPovWebGL2Renderer {
       this.cachedLightsTick = -1;
     }
 
+    const splines = this.getSplines(snapshot, map);
+
     // Rebuild cached static 3D park models & GPU-instanced botanical foliage/furniture placements
-    // ONLY when park layout changes — never per frame!
+    // ONLY when park layout changes — never per frame! Track edits rebuild them too, because
+    // scenery is trimmed to the coaster clearance envelope.
     const models = this.worldModels;
     if (models) {
-      const propsFp = `${models.staticPropsFingerprint(map, snapshot)}|${this.horizonBiome}`;
+      const propsFp = `${models.staticPropsFingerprint(map, snapshot)}|${this.horizonBiome}|${this.cachedTrackFingerprint}`;
       if (propsFp !== this.cachedPropsFingerprint) {
         this.cachedPropsFingerprint = propsFp;
         this.cachedLodCellKey = '';
         this.deleteStaticBuffer(this.worldPropsBuf);
-        const built = models.buildStaticAndInstancedScene(map, snapshot);
+        const built = models.buildStaticAndInstancedScene(map, snapshot, {
+          field: this.clearanceField,
+          enforce: true,
+        });
         this.worldPropsBuf =
           built.staticMesh.vertexCount > 0 ? this.uploadStaticLitMesh(built.staticMesh) : null;
         this.cachedInstancedScene = built.instanced;
@@ -3065,7 +3085,6 @@ export class CoasterPovWebGL2Renderer {
     const renderStartMs = performance.now();
     this.updateInstancedLods(frame.eye, frame.camForward);
 
-    const splines = this.getSplines(snapshot, map);
     this.syncAtlasTextures(pages);
 
     const w = this.canvas.width;
@@ -3097,7 +3116,10 @@ export class CoasterPovWebGL2Renderer {
       const dynKey = `${animalBucket}|${snapshot.rides.count}|${snapshot.animals.count}|${animBucket}|${camCellX}|${camCellZ}`;
       if (dynKey !== this.cachedDynamicPropsKey) {
         this.cachedDynamicPropsKey = dynKey;
-        const dynProps = models.buildDynamicPropsMesh(snapshot, map, frame.eye, timeSec);
+        const dynProps = models.buildDynamicPropsMesh(snapshot, map, frame.eye, timeSec, {
+          field: this.clearanceField,
+          enforce: true,
+        });
         this.cachedDynamicPropsCount = dynProps.vertexCount;
         if (dynProps.vertexCount > 0) {
           gl.bindVertexArray(this.dynamicPropsVao);
@@ -3772,6 +3794,9 @@ export class CoasterPovCanvas2DFallback {
   private readonly ctx: CanvasRenderingContext2D | null;
   private cachedFingerprint = '';
   private cachedSplines: Map<number, PovTrackSpline> = new Map();
+  private clearanceField: PovClearanceField = PovClearanceField.empty();
+  private readonly supportColumns = new Map<number, number[]>();
+  private supportColumnsMap: MapData | null = null;
   private cachedWaterFp = '';
   private cachedWaterMesh: WaterMeshData | null = null;
   private cloudScratch: HTMLCanvasElement | null = null;
@@ -3990,8 +4015,24 @@ export class CoasterPovCanvas2DFallback {
     if (fp !== this.cachedFingerprint) {
       this.cachedFingerprint = fp;
       this.cachedSplines = buildAllPovTracksFromSnapshot(snapshot);
+      this.clearanceField = PovClearanceField.fromSplines(this.cachedSplines.values());
+      this.supportColumns.clear();
     }
     return this.cachedSplines;
+  }
+
+  /** Support columns of `spline` clear of every clearance envelope, cached per track layout and map. */
+  private supportColumnsFor(spline: PovTrackSpline, map: MapData): number[] {
+    if (map !== this.supportColumnsMap) {
+      this.supportColumnsMap = map;
+      this.supportColumns.clear();
+    }
+    let columns = this.supportColumns.get(spline.rideId);
+    if (!columns) {
+      columns = povFallbackSupportColumns(spline, map, this.clearanceField, null);
+      this.supportColumns.set(spline.rideId, columns);
+    }
+    return columns;
   }
 
   render(params: PovRenderParams): void {
@@ -4317,20 +4358,16 @@ export class CoasterPovCanvas2DFallback {
       );
       ctx.lineWidth = Math.max(1.5, w / 640);
       ctx.beginPath();
-      for (let i = 0; i < spline.count; i += 6) {
-        const o = i * 3;
-        const sx = spline.pos[o]!;
-        const sy = spline.pos[o + 1]!;
-        const sz = spline.pos[o + 2]!;
+      const columns = this.supportColumnsFor(spline, map);
+      for (let c = 0; c < columns.length; c += 4) {
+        const sx = columns[c]!;
+        const sz = columns[c + 2]!;
         if ((sx - frame.eye.x) ** 2 + (sz - frame.eye.z) ** 2 > 1800) continue;
-        const gY = terrainHeightAt3D(map, sx, sz);
-        if (sy - gY > 0.25 && spline.up[o + 1]! > 0.3) {
-          const pTop = projectPt(sx, sy - 0.06, sz);
-          const pBot = projectPt(sx, gY, sz);
-          if (pTop && pBot) {
-            ctx.moveTo(pTop[0], pTop[1]);
-            ctx.lineTo(pBot[0], pBot[1]);
-          }
+        const pTop = projectPt(sx, columns[c + 1]!, sz);
+        const pBot = projectPt(sx, columns[c + 3]!, sz);
+        if (pTop && pBot) {
+          ctx.moveTo(pTop[0], pTop[1]);
+          ctx.lineTo(pBot[0], pBot[1]);
         }
       }
       ctx.stroke();

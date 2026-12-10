@@ -13,8 +13,16 @@ import type { Snapshot } from '../worker/snapshot';
 import { ANIMAL_POSES, animalSpecies, animalState, animalVariant } from './animal-art';
 import type { AnimalPose } from './animal-art';
 import { renderedScenery } from './barrier-art';
-import { worldToPov3D } from './coaster-pov-camera';
+import { buildAllPovTracksFromSnapshot, worldToPov3D } from './coaster-pov-camera';
 import type { Vec3 as PovVec3 } from './coaster-pov-camera';
+import {
+  indexedMeshHit,
+  notePovClearance,
+  POV_CLEARANCE_TRIM_STEPS,
+  PovClearanceField,
+  type PovClearanceOptions,
+  vertexRangeCentre,
+} from './coaster-pov-clearance';
 import {
   detectPovHorizonBiome,
   POV_TROPICAL_SEA_DROP,
@@ -32,10 +40,14 @@ import {
 } from './coaster-pov-mesh';
 import type { LitMeshData } from './coaster-pov-mesh';
 import {
+  getInstancedFoliageArchetypes,
+  getInstancedFurnitureArchetypes,
+  INST_MESH_VERTEX_STRIDE,
   mapScenerySpriteToInstancedFoliage,
   resolveInstancedFoliageSpec,
 } from './coaster-pov-foliage';
 import type {
+  IndexedInstMesh,
   InstancedFoliageKind,
   InstancedFurnitureKind,
   InstancedPlacement,
@@ -105,6 +117,12 @@ interface BakedLocalMesh {
 class LitVertexAccumulator {
   private buf: Float32Array;
   private len = 0;
+  /** Envelope every appended instance is checked against (trimmed or dropped on conflict). */
+  clearance: PovClearanceOptions | null = null;
+  /** Conflict category for instances appended next. */
+  category = 'scenery';
+  /** Model key for conflict reports (scenery sprite), if known. */
+  detail: string | undefined = undefined;
 
   constructor(
     initialFloats = 16384,
@@ -115,6 +133,30 @@ class LitVertexAccumulator {
 
   get vertexCount(): number {
     return this.len / LIT_VERTEX_STRIDE;
+  }
+
+  /** Live vertex storage (valid up to `vertexCount`). */
+  get vertices(): Float32Array {
+    return this.buf;
+  }
+
+  reset(): void {
+    this.len = 0;
+  }
+
+  /** Like `appendBaked`, but a conflicting instance is dropped rather than shrunk. */
+  appendBakedRigid(
+    baked: BakedLocalMesh,
+    wx: number,
+    wy: number,
+    wz: number,
+    rot: Rotation,
+    xyScale = 1,
+    yScale = 1,
+  ): void {
+    const start = this.len;
+    this.writeBaked(baked, wx, wy, wz, rot, xyScale, yScale, null, null);
+    this.keepClear(start, null);
   }
 
   private ensure(extra: number): boolean {
@@ -146,6 +188,60 @@ class LitVertexAccumulator {
     yScale = 1,
     tintRgb?: readonly [number, number, number] | null,
     terrainConform?: MapData | null,
+  ): void {
+    const start = this.len;
+    this.writeBaked(baked, wx, wy, wz, rot, xyScale, yScale, tintRgb, terrainConform);
+    this.keepClear(start, (s) =>
+      this.writeBaked(baked, wx, wy, wz, rot, xyScale * s, yScale * s, tintRgb, terrainConform),
+    );
+  }
+
+  /**
+   * Checks the vertices written since `start` against the clearance envelope. On a conflict
+   * with enforcement on, rewrites the instance through `rescale` at the trim steps (uniform
+   * shrink about its base) and keeps the first that clears, else drops it.
+   */
+  private keepClear(start: number, rescale: ((s: number) => void) | null): void {
+    const clr = this.clearance;
+    if (!clr || this.len === start) return;
+    const first = start / LIT_VERTEX_STRIDE;
+    const hit = clr.field.meshHit(this.buf, LIT_VERTEX_STRIDE, first, this.vertexCount);
+    if (hit < 0) return;
+    notePovClearance(
+      clr,
+      'conflict',
+      this.category,
+      hit,
+      this.detail,
+      clr.report
+        ? vertexRangeCentre(this.buf, LIT_VERTEX_STRIDE, first, this.vertexCount)
+        : undefined,
+    );
+    if (!clr.enforce) return;
+    if (rescale) {
+      for (const s of POV_CLEARANCE_TRIM_STEPS) {
+        this.len = start;
+        rescale(s);
+        if (clr.field.meshHit(this.buf, LIT_VERTEX_STRIDE, first, this.vertexCount) < 0) {
+          notePovClearance(clr, 'trimmed', this.category, hit);
+          return;
+        }
+      }
+    }
+    this.len = start;
+    notePovClearance(clr, 'dropped', this.category, hit);
+  }
+
+  private writeBaked(
+    baked: BakedLocalMesh,
+    wx: number,
+    wy: number,
+    wz: number,
+    rot: Rotation,
+    xyScale: number,
+    yScale: number,
+    tintRgb: readonly [number, number, number] | null | undefined,
+    terrainConform: MapData | null | undefined,
   ): void {
     const floatCount = baked.vertexCount * LIT_VERTEX_STRIDE;
     if (floatCount === 0 || !this.ensure(floatCount)) return;
@@ -313,7 +409,12 @@ class LitVertexAccumulator {
     pushQuad(x1, y0, z1, x1, y1, z1, x0, y1, z1, x0, y0, z1, 0, 0, 1);
     // -Z
     pushQuad(x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, 0, 0, -1);
+    const start = this.len;
     this.len = o;
+    const category = this.category;
+    this.category = 'scaffolding';
+    this.keepClear(start, null);
+    this.category = category;
   }
 
   /**
@@ -332,6 +433,36 @@ class LitVertexAccumulator {
     foliageMul?: readonly [number, number, number] | null,
     leanX = 0,
     leanZ = 0,
+  ): void {
+    const start = this.len;
+    this.writeOrganic(baked, wx, wy, wz, yawRad, xyScale, yScale, foliageMul, leanX, leanZ);
+    this.keepClear(start, (s) =>
+      this.writeOrganic(
+        baked,
+        wx,
+        wy,
+        wz,
+        yawRad,
+        xyScale * s,
+        yScale * s,
+        foliageMul,
+        leanX,
+        leanZ,
+      ),
+    );
+  }
+
+  private writeOrganic(
+    baked: BakedLocalMesh,
+    wx: number,
+    wy: number,
+    wz: number,
+    yawRad: number,
+    xyScale: number,
+    yScale: number,
+    foliageMul: readonly [number, number, number] | null | undefined,
+    leanX: number,
+    leanZ: number,
   ): void {
     const floatCount = baked.vertexCount * LIT_VERTEX_STRIDE;
     if (floatCount === 0 || !this.ensure(floatCount)) return;
@@ -1575,16 +1706,24 @@ export interface PovWorldModelProvider {
   has3dRide(type: RideType): boolean;
   has3dAnimal(packed: number): boolean;
   staticPropsFingerprint(map: MapData, snapshot: Snapshot): string;
-  buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData;
+  /** `clearance` defaults to an enforced envelope from the snapshot's tracks; `null` disables it. */
+  buildStaticPropsMesh(
+    map: MapData,
+    snapshot: Snapshot,
+    clearance?: PovClearanceOptions | null,
+  ): LitMeshData;
   buildStaticAndInstancedScene(
     map: MapData,
     snapshot: Snapshot,
+    clearance?: PovClearanceOptions | null,
   ): { staticMesh: LitMeshData; instanced: PovInstancedSceneData };
+  /** With `clearance`, animated rides are trimmed once per layout and animals in a train's path skipped. */
   buildDynamicPropsMesh(
     snapshot: Snapshot,
     map: MapData,
     camEye: PovVec3,
     timeSec: number,
+    clearance?: PovClearanceOptions | null,
   ): LitMeshData;
 }
 
@@ -1798,11 +1937,20 @@ function buildStaticSceneInternal(
   map: MapData,
   snapshot: Snapshot,
   instancedOut: PovInstancedSceneData | null,
+  clearance: PovClearanceOptions | null,
 ): LitMeshData {
   const acc = new LitVertexAccumulator(65536, MAX_STATIC_VERTICES * LIT_VERTEX_STRIDE);
+  acc.clearance = clearance;
 
   const pushInstFoliage = (kind: InstancedFoliageKind, placement: InstancedPlacement): void => {
     if (!instancedOut) return;
+    if (clearance) {
+      const arch = getInstancedFoliageArchetypes().get(kind);
+      const meshes = arch
+        ? [arch.lod0Opaque, arch.lod0Leaves, arch.lod1Opaque, arch.lod1Leaves]
+        : [];
+      if (!keepInstancedClear(clearance, meshes, placement, acc.category, kind)) return;
+    }
     let list = instancedOut.foliage.get(kind);
     if (!list) {
       list = [];
@@ -1813,6 +1961,11 @@ function buildStaticSceneInternal(
 
   const pushInstFurniture = (kind: InstancedFurnitureKind, placement: InstancedPlacement): void => {
     if (!instancedOut) return;
+    if (clearance) {
+      const arch = getInstancedFurnitureArchetypes().get(kind);
+      if (!keepInstancedClear(clearance, arch ? [arch.mesh] : [], placement, 'path-prop', kind))
+        return;
+    }
     let list = instancedOut.furniture.get(kind);
     if (!list) {
       list = [];
@@ -1883,6 +2036,7 @@ function buildStaticSceneInternal(
 
     const isService =
       def.category === 'stall' || def.category === 'shop' || def.category === 'facility';
+    acc.category = isService ? 'stall' : 'ride';
 
     const appendPovScaffolding = (
       tiles: ReadonlyArray<readonly [number, number]>,
@@ -2138,6 +2292,7 @@ function buildStaticSceneInternal(
   }
 
   // 2. Pathway Additions (3D Victorian Lamps, Benches, Bins, Shelters, Queue TVs)
+  acc.category = 'path-prop';
   const paths = map.pathElements;
   const pathCount = Math.min(map.pathCount ?? 0, paths ? paths.length / 6 : 0);
   for (let i = 0; i < pathCount; i++) {
@@ -2236,6 +2391,7 @@ function buildStaticSceneInternal(
   const scData = map.sceneryElements;
   const scCount = Math.min(map.sceneryCount ?? 0, scData ? scData.length / 5 : 0);
   const treeIndices: number[] = [];
+  acc.category = 'scenery';
 
   for (let i = 0; i < scCount; i++) {
     const o = i * 5;
@@ -2276,6 +2432,7 @@ function buildStaticSceneInternal(
     if (!def) continue;
     const isMultiTile = !!def.footprint && (def.footprint[0] > 1 || def.footprint[1] > 1);
     const instSpec = instancedOut ? resolveInstancedFoliageSpec(def.sprite) : null;
+    acc.detail = def.sprite;
     if (!isMultiTile && (isBaseTreeSprite(def.sprite) || def.tree)) {
       markTile(sx, sy, TILE_TREE);
       treeIndices.push(i);
@@ -2375,6 +2532,8 @@ function buildStaticSceneInternal(
   const groveTrees: Array<{ sx: number; sy: number; def: SceneryDefinition; neighbors: number }> =
     [];
 
+  acc.category = 'tree';
+  acc.detail = undefined;
   for (const idx of treeIndices) {
     const o = idx * 5;
     const sx = scData![o]!;
@@ -2711,20 +2870,139 @@ function buildStaticSceneInternal(
   return acc.finish();
 }
 
-function buildStaticPropsMesh(map: MapData, snapshot: Snapshot): LitMeshData {
-  return buildStaticSceneInternal(map, snapshot, null);
+function buildStaticPropsMesh(
+  map: MapData,
+  snapshot: Snapshot,
+  clearance?: PovClearanceOptions | null,
+): LitMeshData {
+  return buildStaticSceneInternal(map, snapshot, null, defaultClearance(snapshot, clearance));
 }
 
 function buildStaticAndInstancedScene(
   map: MapData,
   snapshot: Snapshot,
+  clearance?: PovClearanceOptions | null,
 ): { staticMesh: LitMeshData; instanced: PovInstancedSceneData } {
   const instanced: PovInstancedSceneData = {
     foliage: new Map(),
     furniture: new Map(),
   };
-  const staticMesh = buildStaticSceneInternal(map, snapshot, instanced);
+  const staticMesh = buildStaticSceneInternal(
+    map,
+    snapshot,
+    instanced,
+    defaultClearance(snapshot, clearance),
+  );
   return { staticMesh, instanced };
+}
+
+/** Enforced envelope from the snapshot's tracks unless the caller passes one (or `null`). */
+function defaultClearance(
+  snapshot: Snapshot,
+  clearance: PovClearanceOptions | null | undefined,
+): PovClearanceOptions | null {
+  if (clearance !== undefined) return clearance;
+  return {
+    field: PovClearanceField.fromSplines(buildAllPovTracksFromSnapshot(snapshot).values()),
+    enforce: true,
+  };
+}
+
+const instMeshBounds = new WeakMap<
+  IndexedInstMesh,
+  { radiusXZ: number; minY: number; maxY: number }
+>();
+
+/** Horizontal radius and vertical range of an instanced archetype mesh in its local frame. */
+function instMeshBound(m: IndexedInstMesh): { radiusXZ: number; minY: number; maxY: number } {
+  let b = instMeshBounds.get(m);
+  if (b) return b;
+  let r2 = 0;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let v = 0; v < m.vertexCount; v++) {
+    const o = v * INST_MESH_VERTEX_STRIDE;
+    const x = m.vertices[o]!;
+    const y = m.vertices[o + 1]!;
+    const z = m.vertices[o + 2]!;
+    r2 = Math.max(r2, x * x + z * z);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  b = { radiusXZ: Math.sqrt(r2), minY: Math.min(minY, 0), maxY: Math.max(maxY, 0) };
+  instMeshBounds.set(m, b);
+  return b;
+}
+
+/**
+ * Checks a GPU-instanced placement (placed like `INST_OPAQUE_VS`, wind sway aside) against the
+ * envelope; on conflict shrinks it in place at the trim steps, or returns false to drop it.
+ */
+function keepInstancedClear(
+  clr: PovClearanceOptions,
+  meshes: readonly IndexedInstMesh[],
+  p: InstancedPlacement,
+  category: string,
+  detail: string,
+): boolean {
+  const hitAt = (s: number): number => {
+    const cy = Math.cos(p.yawRad);
+    const sy = Math.sin(p.yawRad);
+    const xs = p.xyScale * s;
+    const ys = p.yScale * s;
+    // Cheap reject on each mesh's yaw-independent bound before placing its vertices
+    const near = meshes.some((m) => {
+      const b = instMeshBound(m);
+      const y0 = p.wy + Math.min(b.minY * ys, 0);
+      const y1 = p.wy + b.maxY * ys;
+      const leanX = Math.abs(p.leanX) * Math.max(Math.abs(b.minY), Math.abs(b.maxY)) * ys;
+      const leanZ = Math.abs(p.leanZ) * Math.max(Math.abs(b.minY), Math.abs(b.maxY)) * ys;
+      const r = b.radiusXZ * xs;
+      return clr.field.aabbMayHit(
+        p.wx - r - leanX,
+        y0,
+        p.wz - r - leanZ,
+        p.wx + r + leanX,
+        y1,
+        p.wz + r + leanZ,
+      );
+    });
+    if (!near) return -1;
+    const place = (x: number, y: number, z: number, out: Float32Array, o: number): void => {
+      const px = x * xs;
+      const py = y * ys;
+      const pz = z * xs;
+      out[o] = p.wx + px * cy - pz * sy + py * p.leanX;
+      out[o + 1] = p.wy + py;
+      out[o + 2] = p.wz + px * sy + pz * cy + py * p.leanZ;
+    };
+    for (const m of meshes) {
+      const hit = indexedMeshHit(
+        clr.field,
+        m.vertices,
+        INST_MESH_VERTEX_STRIDE,
+        m.vertexCount,
+        m.indices,
+        place,
+      );
+      if (hit >= 0) return hit;
+    }
+    return -1;
+  };
+  const hit = hitAt(1);
+  if (hit < 0) return true;
+  notePovClearance(clr, 'conflict', category, hit, detail, [p.wx, p.wy, p.wz]);
+  if (!clr.enforce) return true;
+  for (const s of POV_CLEARANCE_TRIM_STEPS) {
+    if (hitAt(s) < 0) {
+      p.xyScale *= s;
+      p.yScale *= s;
+      notePovClearance(clr, 'trimmed', category, hit);
+      return true;
+    }
+  }
+  notePovClearance(clr, 'dropped', category, hit);
+  return false;
 }
 
 /**
@@ -2738,8 +3016,10 @@ function buildDynamicPropsMesh(
   map: MapData,
   camEye: PovVec3,
   timeSec: number,
+  clearance?: PovClearanceOptions | null,
 ): LitMeshData {
   const acc = new LitVertexAccumulator(16384, MAX_DYNAMIC_VERTICES * LIT_VERTEX_STRIDE);
+  const clr = clearance ?? null;
   const maxRideDistSq = 175 * 175;
   const maxAnimalDistSq = 125 * 125;
 
@@ -2775,16 +3055,35 @@ function buildDynamicPropsMesh(
       const animFrame = Math.floor(timeSec * 4) % 9;
       const cabinBaked = resolveTowerPartBaked(type, 'cabin', animFrame);
       if (cabinBaked) {
-        acc.appendBaked(
-          cabinBaked,
-          cx,
-          (baseLevel + cabinLvl) * LEVEL_TO_Y,
-          cz,
-          dir,
-          1,
-          TOWER_LEVEL_Y_SCALE,
-          vTint,
-        );
+        const towerH = Math.max(4, info[o + RideInfo.TowerHeight] || 8);
+        const s = clr
+          ? animatedRideClearScale(
+              clr,
+              `tower|${type}|${cx}|${cz}|${dir}|${baseLevel}|${towerH}`,
+              [cx, baseLevel * LEVEL_TO_Y, cz],
+              (emit) => {
+                for (let f = 0; f < 9; f++) {
+                  const baked = resolveTowerPartBaked(type, 'cabin', f);
+                  if (!baked) continue;
+                  for (let lvl = 0; lvl <= towerH; lvl++) {
+                    emit(baked, cx, (baseLevel + lvl) * LEVEL_TO_Y, cz, dir, TOWER_LEVEL_Y_SCALE);
+                  }
+                }
+              },
+            )
+          : 1;
+        if (s > 0) {
+          acc.appendBaked(
+            cabinBaked,
+            cx,
+            (baseLevel + cabinLvl) * LEVEL_TO_Y,
+            cz,
+            dir,
+            s,
+            TOWER_LEVEL_Y_SCALE * s,
+            vTint,
+          );
+        }
       }
       continue;
     }
@@ -2796,9 +3095,29 @@ function buildDynamicPropsMesh(
     const frameIdx = rideSpriteFrame(phase, snapshot.tick, rideMod.frames, phaseProgress);
     const resolved = resolveFlatRideBaked(type, frameIdx);
     if (resolved) {
-      acc.appendBaked(resolved.baked, cx, baseLevel * LEVEL_TO_Y, cz, dir, 1, 1, vTint);
+      // One scale for every animation frame, so a ride never changes size while it runs
+      const s = clr
+        ? animatedRideClearScale(
+            clr,
+            `flat|${type}|${cx}|${cz}|${dir}|${baseLevel}`,
+            [cx, baseLevel * LEVEL_TO_Y, cz],
+            (emit) => {
+              for (let f = 0; f < rideMod.frames; f++) {
+                const r = resolveFlatRideBaked(type, f);
+                if (r) emit(r.baked, cx, baseLevel * LEVEL_TO_Y, cz, dir, 1);
+              }
+            },
+          )
+        : 1;
+      if (s > 0) {
+        acc.appendBaked(resolved.baked, cx, baseLevel * LEVEL_TO_Y, cz, dir, s, s, vTint);
+      }
     }
   }
+
+  // Animals walk freely, so one that would enter a train's path is skipped for that update
+  acc.clearance = clr;
+  acc.category = 'animal';
 
   // 2. Live 3D Zoo Animals
   const animals = snapshot.animals;
@@ -2834,10 +3153,74 @@ function buildDynamicPropsMesh(
     const scale = (juvenile ? 0.65 : 1.0) * ANIMAL_WORLD_SCALE;
     // Anchor feet flush on terrain surface at (p.x, p.z)
     const groundY = Math.max(p.y, terrainHeightAt3D(map, p.x, p.z));
-    acc.appendBaked(baked, p.x, groundY, p.z, heading, scale, scale);
+    acc.appendBakedRigid(baked, p.x, groundY, p.z, heading, scale, scale);
   }
 
   return acc.finish();
+}
+
+const animatedRideScales = new WeakMap<PovClearanceField, Map<string, number>>();
+
+/**
+ * Largest trim step (1 = untouched, 0 = skip) at which every pose `poses` emits stays out of
+ * the envelope. Cached per envelope and ride placement, so it is computed once per layout.
+ */
+function animatedRideClearScale(
+  clr: PovClearanceOptions,
+  key: string,
+  at: readonly [number, number, number],
+  poses: (
+    emit: (
+      baked: BakedLocalMesh,
+      x: number,
+      y: number,
+      z: number,
+      rot: Rotation,
+      yScale: number,
+    ) => void,
+  ) => void,
+): number {
+  let cache = animatedRideScales.get(clr.field);
+  if (!cache) {
+    cache = new Map();
+    animatedRideScales.set(clr.field, cache);
+  }
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const probe = new LitVertexAccumulator(16384, MAX_DYNAMIC_VERTICES * LIT_VERTEX_STRIDE);
+  let firstHit = -1;
+  const clears = (s: number): boolean => {
+    let ok = true;
+    poses((baked, x, y, z, rot, yScale) => {
+      if (!ok) return;
+      probe.reset();
+      probe.appendBaked(baked, x, y, z, rot, s, yScale * s);
+      const hit = clr.field.meshHit(probe.vertices, LIT_VERTEX_STRIDE, 0, probe.vertexCount);
+      if (hit >= 0) {
+        ok = false;
+        if (firstHit < 0) firstHit = hit;
+      }
+    });
+    return ok;
+  };
+  let scale = 1;
+  if (!clears(1)) {
+    notePovClearance(clr, 'conflict', 'ride', firstHit, key.split('|')[0], at);
+    scale = 0;
+    if (clr.enforce) {
+      for (const s of POV_CLEARANCE_TRIM_STEPS) {
+        if (clears(s)) {
+          scale = s;
+          break;
+        }
+      }
+      notePovClearance(clr, scale > 0 ? 'trimmed' : 'dropped', 'ride', firstHit);
+    } else {
+      scale = 1;
+    }
+  }
+  cache.set(key, scale);
+  return scale;
 }
 
 export const povWorldModels: PovWorldModelProvider = {

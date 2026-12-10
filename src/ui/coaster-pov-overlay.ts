@@ -7,6 +7,7 @@ import {
   samplePovSpline,
 } from '../render/coaster-pov-camera';
 import type { PovCameraFrame } from '../render/coaster-pov-camera';
+import type { PovClearanceAuditSummary } from '../render/coaster-pov-clearance-audit';
 import { CoasterPovCanvas2DFallback, CoasterPovWebGL2Renderer } from '../render/coaster-pov';
 import type { PovHorizonBiome } from '../render/coaster-pov-horizon';
 import type { PovLightingPreset } from '../render/coaster-pov';
@@ -69,6 +70,11 @@ export interface CoasterPovApi {
   setCarOverlayVisible(visible: boolean): void;
   awaitModels(): Promise<void>;
   getState(): CoasterPovState;
+  /**
+   * Counts what the active backend would draw inside any coaster's clearance envelope for the
+   * current park (`remaining` is 0 when clear). `unfiltered` audits the scene with clearance off.
+   */
+  auditClearance(options?: { unfiltered?: boolean }): Promise<PovClearanceAuditSummary | null>;
 }
 
 declare global {
@@ -267,6 +273,7 @@ export class CoasterPovOverlay {
       setCarOverlayVisible: (visible) => this.setCarOverlayVisible(visible),
       awaitModels: () => this.awaitModels(),
       getState: () => this.getState(),
+      auditClearance: (options) => this.auditClearance(options?.unfiltered === true),
     };
   }
 
@@ -393,6 +400,18 @@ export class CoasterPovOverlay {
     this.trainIndex = (((this.trainIndex + delta) % count) + count) % count;
     this.tracker.reset();
     this.syncControlsUi();
+  }
+
+  private async auditClearance(unfiltered: boolean): Promise<PovClearanceAuditSummary | null> {
+    const snapshot = this.getSnapshot();
+    const map = this.getMap();
+    if (!snapshot || !map || this.backend === 'none') return null;
+    if (this.backend === 'webgl2') await this.awaitModels();
+    const models =
+      this.backend === 'webgl2' ? (this.webglRenderer?.worldModelProvider ?? null) : null;
+    const { auditPovClearance, summarizePovClearanceAudit } =
+      await import('../render/coaster-pov-clearance-audit');
+    return summarizePovClearanceAudit(auditPovClearance(snapshot, map, models, !unfiltered));
   }
 
   async awaitModels(): Promise<void> {
