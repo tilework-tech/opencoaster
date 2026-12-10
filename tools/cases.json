@@ -1,0 +1,876 @@
+[
+ {
+  "park": "trailer-medieval",
+  "category": "support",
+  "detail": "Night Talon 4",
+  "n": 1,
+  "ride": 3,
+  "rideName": "Night Talon 4",
+  "hitArc": 25.55,
+  "arc": 23.15,
+  "yaw": 127.3,
+  "pitch": 9.8,
+  "at": [
+   18.65,
+   1.97,
+   32.37
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-medieval-support-Night_Talon_4-r3-a25_55"
+ },
+ {
+  "park": "trailer-medieval",
+  "category": "support",
+  "detail": "Night Talon 4",
+  "n": 1,
+  "ride": 3,
+  "rideName": "Night Talon 4",
+  "hitArc": 25.55,
+  "arc": 23.15,
+  "yaw": 127.3,
+  "pitch": 9.8,
+  "at": [
+   18.65,
+   1.97,
+   32.37
+  ],
+  "renderer": "canvas2d",
+  "id": "trailer-medieval-support-Night_Talon_4-r3-a25_55-c2d"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "support",
+  "detail": "Cliff Plunge 4",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Night Talon 3",
+  "hitArc": 87.83,
+  "arc": 85.43,
+  "yaw": 28,
+  "pitch": -0.7,
+  "at": [
+   57.5,
+   2.14,
+   16
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tropical-support-Cliff_Plunge_4-r2-a87_83"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "support",
+  "detail": "Cliff Plunge 4",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Night Talon 3",
+  "hitArc": 87.83,
+  "arc": 85.43,
+  "yaw": 28,
+  "pitch": -0.7,
+  "at": [
+   57.5,
+   2.14,
+   16
+  ],
+  "renderer": "canvas2d",
+  "id": "trailer-tropical-support-Cliff_Plunge_4-r2-a87_83-c2d"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "support",
+  "detail": "Cliff Plunge 4",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Night Talon 3",
+  "hitArc": 83.17,
+  "arc": 80.77,
+  "yaw": 10.7,
+  "pitch": 12.8,
+  "at": [
+   57.5,
+   2.72,
+   11.95
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tropical-support-Cliff_Plunge_4-r2-a83_17"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "support",
+  "detail": "Cliff Plunge 4",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Night Talon 3",
+  "hitArc": 83.17,
+  "arc": 80.77,
+  "yaw": 10.7,
+  "pitch": 12.8,
+  "at": [
+   57.5,
+   2.72,
+   11.95
+  ],
+  "renderer": "canvas2d",
+  "id": "trailer-tropical-support-Cliff_Plunge_4-r2-a83_17-c2d"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "path-prop",
+  "detail": "lamp",
+  "n": 2,
+  "ride": 3,
+  "rideName": "Cliff Plunge 4",
+  "hitArc": 71.8,
+  "arc": 69.4,
+  "yaw": 25.4,
+  "pitch": -28.1,
+  "at": [
+   57.5,
+   1.05,
+   36.88
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tropical-path-prop-lamp-r3-a71_8"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "tree",
+  "detail": "acacia",
+  "n": 1,
+  "ride": 3,
+  "rideName": "Cliff Plunge 4",
+  "hitArc": 34.75,
+  "arc": 32.35,
+  "yaw": 31.5,
+  "pitch": -26.6,
+  "at": [
+   60.64,
+   1.83,
+   5.32
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tropical-tree-acacia-r3-a34_75"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "tree",
+  "detail": "acacia",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Night Talon 3",
+  "hitArc": 51.91,
+  "arc": 49.51,
+  "yaw": -51,
+  "pitch": -39,
+  "at": [
+   26.16,
+   1.14,
+   9.45
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tropical-tree-acacia-r2-a51_91"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "tree",
+  "detail": "palm",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Night Talon 3",
+  "hitArc": 68.69,
+  "arc": 66.29,
+  "yaw": -37.7,
+  "pitch": -16.9,
+  "at": [
+   43.34,
+   1.14,
+   9.43
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tropical-tree-palm-r2-a68_69"
+ },
+ {
+  "park": "trailer-tropical",
+  "category": "tree",
+  "detail": "acacia",
+  "n": 1,
+  "ride": 3,
+  "rideName": "Cliff Plunge 4",
+  "hitArc": 30.58,
+  "arc": 28.18,
+  "yaw": -49.1,
+  "pitch": -51.2,
+  "at": [
+   55.28,
+   1.66,
+   9.37
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tropical-tree-acacia-r3-a30_58"
+ },
+ {
+  "park": "trailer-tundra",
+  "category": "support",
+  "detail": "Alpine Sled 3",
+  "n": 1,
+  "ride": 1,
+  "rideName": "Steel Looping Coaster 2",
+  "hitArc": 52.24,
+  "arc": 49.84,
+  "yaw": -7.2,
+  "pitch": 12.7,
+  "at": [
+   32.21,
+   2.64,
+   17.62
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tundra-support-Alpine_Sled_3-r1-a52_24"
+ },
+ {
+  "park": "trailer-tundra",
+  "category": "support",
+  "detail": "Alpine Sled 3",
+  "n": 1,
+  "ride": 1,
+  "rideName": "Steel Looping Coaster 2",
+  "hitArc": 52.24,
+  "arc": 49.84,
+  "yaw": -7.2,
+  "pitch": 12.7,
+  "at": [
+   32.21,
+   2.64,
+   17.62
+  ],
+  "renderer": "canvas2d",
+  "id": "trailer-tundra-support-Alpine_Sled_3-r1-a52_24-c2d"
+ },
+ {
+  "park": "trailer-tundra",
+  "category": "support",
+  "detail": "Alpine Sled 3",
+  "n": 1,
+  "ride": 1,
+  "rideName": "Steel Looping Coaster 2",
+  "hitArc": 38.8,
+  "arc": 36.4,
+  "yaw": 30.1,
+  "pitch": 8.7,
+  "at": [
+   45,
+   2.2,
+   17.5
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tundra-support-Alpine_Sled_3-r1-a38_8"
+ },
+ {
+  "park": "trailer-tundra",
+  "category": "support",
+  "detail": "Alpine Sled 3",
+  "n": 1,
+  "ride": 1,
+  "rideName": "Steel Looping Coaster 2",
+  "hitArc": 38.8,
+  "arc": 36.4,
+  "yaw": 30.1,
+  "pitch": 8.7,
+  "at": [
+   45,
+   2.2,
+   17.5
+  ],
+  "renderer": "canvas2d",
+  "id": "trailer-tundra-support-Alpine_Sled_3-r1-a38_8-c2d"
+ },
+ {
+  "park": "trailer-tundra",
+  "category": "support",
+  "detail": "Wooden Coaster 4",
+  "n": 3,
+  "ride": 0,
+  "rideName": "Magline Loop 1",
+  "hitArc": 65.5,
+  "arc": 63.1,
+  "yaw": 25.7,
+  "pitch": -1.7,
+  "at": [
+   59.56,
+   2.39,
+   47.04
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-tundra-support-Wooden_Coaster_4-r0-a65_5"
+ },
+ {
+  "park": "trailer-tundra",
+  "category": "support",
+  "detail": "Wooden Coaster 4",
+  "n": 3,
+  "ride": 0,
+  "rideName": "Magline Loop 1",
+  "hitArc": 65.5,
+  "arc": 63.1,
+  "yaw": 25.7,
+  "pitch": -1.7,
+  "at": [
+   59.56,
+   2.39,
+   47.04
+  ],
+  "renderer": "canvas2d",
+  "id": "trailer-tundra-support-Wooden_Coaster_4-r0-a65_5-c2d"
+ },
+ {
+  "park": "trailer-zoo",
+  "category": "tree",
+  "detail": "acacia",
+  "n": 2,
+  "ride": 1,
+  "rideName": "Skyline Flyer 2",
+  "hitArc": 21.39,
+  "arc": 18.99,
+  "yaw": -23.8,
+  "pitch": -32.3,
+  "at": [
+   33.54,
+   1.9,
+   5.41
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-zoo-tree-acacia-r1-a21_39"
+ },
+ {
+  "park": "trailer-zoo",
+  "category": "tree",
+  "detail": "acacia",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Wooden Coaster 3",
+  "hitArc": 37.44,
+  "arc": 35.04,
+  "yaw": -40.1,
+  "pitch": -40.1,
+  "at": [
+   18.22,
+   1,
+   21.25
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-zoo-tree-acacia-r2-a37_44"
+ },
+ {
+  "park": "trailer-zoo",
+  "category": "tree",
+  "detail": "acacia",
+  "n": 1,
+  "ride": 3,
+  "rideName": "Iron Vortex 4",
+  "hitArc": 18.27,
+  "arc": 15.87,
+  "yaw": -36,
+  "pitch": -29.1,
+  "at": [
+   59.33,
+   1,
+   21.33
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-zoo-tree-acacia-r3-a18_27"
+ },
+ {
+  "park": "trailer-zoo",
+  "category": "tree",
+  "detail": "acacia",
+  "n": 1,
+  "ride": 2,
+  "rideName": "Wooden Coaster 3",
+  "hitArc": 14.69,
+  "arc": 12.29,
+  "yaw": -47.1,
+  "pitch": -43.2,
+  "at": [
+   39.74,
+   1,
+   22.18
+  ],
+  "renderer": "webgl2",
+  "id": "trailer-zoo-tree-acacia-r2-a14_69"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Wooden Coaster 13",
+  "n": 2,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 104.08,
+  "arc": 101.68,
+  "yaw": -25.9,
+  "pitch": 20.3,
+  "at": [
+   42.11,
+   3.34,
+   27.5
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-support-Wooden_Coaster_13-r13-a104_08"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Wooden Coaster 13",
+  "n": 2,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 104.08,
+  "arc": 101.68,
+  "yaw": -25.9,
+  "pitch": 20.3,
+  "at": [
+   42.11,
+   3.34,
+   27.5
+  ],
+  "renderer": "canvas2d",
+  "id": "bramblewood-support-Wooden_Coaster_13-r13-a104_08-c2d"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 37.7,
+  "arc": 35.3,
+  "yaw": 25.9,
+  "pitch": 27.3,
+  "at": [
+   31.5,
+   3.94,
+   50.44
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a37_7"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 37.7,
+  "arc": 35.3,
+  "yaw": 25.9,
+  "pitch": 27.3,
+  "at": [
+   31.5,
+   3.94,
+   50.44
+  ],
+  "renderer": "canvas2d",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a37_7-c2d"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 48.82,
+  "arc": 46.42,
+  "yaw": -0.2,
+  "pitch": 24.2,
+  "at": [
+   36.34,
+   2.78,
+   55.23
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a48_82"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 48.82,
+  "arc": 46.42,
+  "yaw": -0.2,
+  "pitch": 24.2,
+  "at": [
+   36.34,
+   2.78,
+   55.23
+  ],
+  "renderer": "canvas2d",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a48_82-c2d"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 54.44,
+  "arc": 52.04,
+  "yaw": -2,
+  "pitch": -9.3,
+  "at": [
+   37.59,
+   2.05,
+   50.07
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a54_44"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 54.44,
+  "arc": 52.04,
+  "yaw": -2,
+  "pitch": -9.3,
+  "at": [
+   37.59,
+   2.05,
+   50.07
+  ],
+  "renderer": "canvas2d",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a54_44-c2d"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 96.18,
+  "arc": 93.78,
+  "yaw": 14.7,
+  "pitch": 40.6,
+  "at": [
+   35.53,
+   2.64,
+   30.69
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a96_18"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 96.18,
+  "arc": 93.78,
+  "yaw": 14.7,
+  "pitch": 40.6,
+  "at": [
+   35.53,
+   2.64,
+   30.69
+  ],
+  "renderer": "canvas2d",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a96_18-c2d"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 142.38,
+  "arc": 139.98,
+  "yaw": 25.7,
+  "pitch": 6,
+  "at": [
+   31.67,
+   2.12,
+   23.5
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a142_38"
+ },
+ {
+  "park": "bramblewood",
+  "category": "support",
+  "detail": "Steel Looping Coaster 14",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 142.38,
+  "arc": 139.98,
+  "yaw": 25.7,
+  "pitch": 6,
+  "at": [
+   31.67,
+   2.12,
+   23.5
+  ],
+  "renderer": "canvas2d",
+  "id": "bramblewood-support-Steel_Looping_Coaster_14-r13-a142_38-c2d"
+ },
+ {
+  "park": "bramblewood",
+  "category": "tree",
+  "detail": "conifer",
+  "n": 2,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 107.59,
+  "arc": 105.19,
+  "yaw": 1.2,
+  "pitch": -19.6,
+  "at": [
+   26.45,
+   1.75,
+   17.45
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-tree-conifer-r12-a107_59"
+ },
+ {
+  "park": "bramblewood",
+  "category": "tree",
+  "detail": "oak",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 90.78,
+  "arc": 88.38,
+  "yaw": 31.3,
+  "pitch": -8,
+  "at": [
+   39.45,
+   2,
+   33.45
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-tree-oak-r13-a90_78"
+ },
+ {
+  "park": "bramblewood",
+  "category": "tree",
+  "detail": "birch",
+  "n": 4,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 37.92,
+  "arc": 35.52,
+  "yaw": 1.6,
+  "pitch": -45,
+  "at": [
+   47.45,
+   1.5,
+   43.53
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-tree-birch-r12-a37_92"
+ },
+ {
+  "park": "bramblewood",
+  "category": "tree",
+  "detail": "conifer",
+  "n": 5,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 30.6,
+  "arc": 28.2,
+  "yaw": -6.6,
+  "pitch": -30.5,
+  "at": [
+   38.55,
+   1.5,
+   50.49
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-tree-conifer-r13-a30_6"
+ },
+ {
+  "park": "bramblewood",
+  "category": "ride",
+  "detail": "flat",
+  "n": 1,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 123.7,
+  "arc": 121.3,
+  "yaw": -20.2,
+  "pitch": 4.8,
+  "at": [
+   20.5,
+   2,
+   28.5
+  ],
+  "renderer": "webgl2",
+  "id": "bramblewood-ride-flat-r12-a123_7"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "sundial",
+  "n": 2,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 106.22,
+  "arc": 103.82,
+  "yaw": 0,
+  "pitch": -9.8,
+  "at": [
+   27.5,
+   2.13,
+   17.5
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-sundial-r12-a106_22"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "winter-weir-large",
+  "n": 3,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 118.72,
+  "arc": 116.32,
+  "yaw": -5.5,
+  "pitch": 7.9,
+  "at": [
+   20,
+   2.57,
+   23.5
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-winter-weir-large-r12-a118_72"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "royal-castle-gatehouse",
+  "n": 3,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 79.69,
+  "arc": 77.29,
+  "yaw": 15.4,
+  "pitch": 8.9,
+  "at": [
+   50.5,
+   3.45,
+   24.5
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-royal-castle-gatehouse-r12-a79_69"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "red-rock-arch",
+  "n": 1,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 126.63,
+  "arc": 124.23,
+  "yaw": 3.3,
+  "pitch": -5.2,
+  "at": [
+   22.98,
+   2.59,
+   27.51
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-red-rock-arch-r12-a126_63"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "arctic-igloo",
+  "n": 3,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 75.94,
+  "arc": 73.54,
+  "yaw": -0.1,
+  "pitch": -1.1,
+  "at": [
+   50.5,
+   2.32,
+   27.51
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-arctic-igloo-r12-a75_94"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "zoo-viewing-pavilion",
+  "n": 1,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 77,
+  "arc": 74.6,
+  "yaw": 0.2,
+  "pitch": 1.8,
+  "at": [
+   35.5,
+   2.42,
+   34.5
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-zoo-viewing-pavilion-r13-a77"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "juniper-ridge-roof",
+  "n": 1,
+  "ride": 12,
+  "rideName": "Wooden Coaster 13",
+  "hitArc": 63.77,
+  "arc": 61.37,
+  "yaw": 0,
+  "pitch": -9.6,
+  "at": [
+   50.5,
+   1.91,
+   39.5
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-juniper-ridge-roof-r12-a63_77"
+ },
+ {
+  "park": "stress",
+  "category": "scenery",
+  "detail": "keeper-talk-podium",
+  "n": 2,
+  "ride": 13,
+  "rideName": "Steel Looping Coaster 14",
+  "hitArc": 8.51,
+  "arc": 6.11,
+  "yaw": -5.2,
+  "pitch": 1.7,
+  "at": [
+   31.72,
+   2.43,
+   44.53
+  ],
+  "renderer": "webgl2",
+  "id": "stress-scenery-keeper-talk-podium-r13-a8_51"
+ }
+]
