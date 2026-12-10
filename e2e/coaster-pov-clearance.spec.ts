@@ -13,8 +13,13 @@ const PARKS = [
   {
     name: 'trailer-tropical',
     file: 'src/render/fixtures/pov-clearance/trailer-tropical.ocsave.gz',
+    coasters: 4,
   },
-  { name: 'bramblewood-hollow', file: 'src/save/fixtures/bramblewood-hollow-v25.ocsave' },
+  {
+    name: 'bramblewood-hollow',
+    file: 'src/save/fixtures/bramblewood-hollow-v25.ocsave',
+    coasters: 2,
+  },
 ] as const;
 
 function parkBytes(file: string): Buffer {
@@ -58,12 +63,14 @@ for (const backend of ['webgl2', 'canvas2d'] as const) {
       }
       await importPark(page, park.name, parkBytes(park.file));
 
-      // Open the first coaster that has a track
+      // Open the first coaster with a train (opening any other ride closes Coaster Cam again)
       let opened = false;
       for (let id = 0; id < 32 && !opened; id++) {
         opened = await page.evaluate((rideId) => {
-          const ok = window.__coasterPov!.open(rideId, { hud: false });
-          return ok && window.__coasterPov!.getState().trainCount > 0;
+          const pov = window.__coasterPov!;
+          if (!pov.open(rideId, { hud: false })) return false;
+          const state = pov.getState();
+          return state.active && state.rideId === rideId && state.trainCount > 0;
         }, id);
       }
       expect(opened).toBe(true);
@@ -73,14 +80,14 @@ for (const backend of ['webgl2', 'canvas2d'] as const) {
 
       const after = await page.evaluate(() => window.__coasterPov!.auditClearance());
       expect(after, JSON.stringify(after)).not.toBeNull();
-      expect(after!.rides).toBeGreaterThan(0);
+      expect(after!.rides).toBe(park.coasters);
       expect(after!.remaining, JSON.stringify(after)).toBe(0);
 
       const before = await page.evaluate(() =>
         window.__coasterPov!.auditClearance({ unfiltered: true }),
       );
       // The unfiltered scene of these parks does intersect: the audit is not vacuous
-      if (backend === 'webgl2') expect(before!.remaining).toBeGreaterThan(0);
+      expect(before!.remaining).toBeGreaterThan(0);
 
       await page.evaluate(() => window.__coasterPov!.close());
       expect(errors).toEqual([]);

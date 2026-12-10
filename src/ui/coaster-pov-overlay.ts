@@ -403,14 +403,16 @@ export class CoasterPovOverlay {
   }
 
   private async auditClearance(unfiltered: boolean): Promise<PovClearanceAuditSummary | null> {
-    const snapshot = this.getSnapshot();
-    const map = this.getMap();
-    if (!snapshot || !map || this.backend === 'none') return null;
+    if (this.backend === 'none') return null;
     if (this.backend === 'webgl2') await this.awaitModels();
-    const models =
-      this.backend === 'webgl2' ? (this.webglRenderer?.worldModelProvider ?? null) : null;
     const { auditPovClearance, summarizePovClearanceAudit } =
       await import('../render/coaster-pov-clearance-audit');
+    // Read the snapshot only now and audit synchronously: snapshots are recycled to the worker
+    // between frames, so one held across an await can be detached.
+    const snapshot = this.getSnapshot();
+    const map = this.getMap();
+    if (!snapshot || !map) return null;
+    const models = this.webglRenderer?.worldModelProvider ?? null;
     return summarizePovClearanceAudit(auditPovClearance(snapshot, map, models, !unfiltered));
   }
 
