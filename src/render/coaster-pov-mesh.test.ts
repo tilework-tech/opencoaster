@@ -151,6 +151,44 @@ describe('coaster-pov-mesh', () => {
     expect(lights.length).toBeGreaterThan(0);
   });
 
+  it('lays lake-bed sediment instead of green turf under open water', () => {
+    const sim = new Simulation({ seed: 5, width: 24, height: 24 });
+    const { world } = sim;
+    world.map.fillFlat(4);
+    world.map.waterLevel.fill(0);
+    for (let i = 0; i < world.map.heights.length; i++) {
+      world.map.terrain[i] = terrainAppearance(LandMaterial.Grass, 0, 0);
+      world.map.refreshTile(i);
+    }
+    for (let y = 8; y < 14; y++) {
+      for (let x = 8; x < 14; x++) {
+        const idx = y * world.map.width + x;
+        world.map.heights[idx] = 3;
+        world.map.waterLevel[idx] = 4;
+      }
+    }
+    const map = extractMapData(world.map);
+    const mesh = buildTerrainMesh(map, true, 'temperate');
+    let lawn = 0;
+    let bed = 0;
+    for (let o = 0; o < mesh.vertices.length; o += LIT_VERTEX_STRIDE) {
+      const v = mesh.vertices;
+      if (v[o + 4]! < 0.95) continue; // top faces only
+      const x = v[o]!;
+      const z = v[o + 2]!;
+      const green = v[o + 7]! > v[o + 6]! * 1.1 && v[o + 7]! > v[o + 8]!;
+      if (x > 8.2 && x < 13.8 && z > 8.2 && z < 13.8) {
+        bed++;
+        expect(green).toBe(false);
+      } else if (x < 6 || z < 6) {
+        if (green) lawn++;
+      }
+    }
+    expect(bed).toBeGreaterThan(0);
+    // Dry land around the pond keeps its grass
+    expect(lawn).toBeGreaterThan(0);
+  });
+
   it('excludes all trailing cars of the active rider train while keeping other coasters visible', () => {
     const sim = new Simulation({ seed: 19, width: 48, height: 48 });
     const run = (cmd: Parameters<Simulation['enqueue']>[0]) => {

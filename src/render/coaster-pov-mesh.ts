@@ -37,6 +37,7 @@ import { aquariumMapGeometry, aquariumWaterSurfaceHeight } from './aquarium-wate
 import { projectPointOntoSpline, samplePovSpline, worldToPov3D } from './coaster-pov-camera';
 import type { PovCameraFrame, PovTrackSpline, PovTrackStyle, Vec3 } from './coaster-pov-camera';
 import { PATH_SURFACE_Z, pathAdditionPlacements } from './ground-anchor';
+import { POV_WATER_LOOK } from './coaster-pov-water';
 import { LAMP_HEAD_HEIGHT } from './night-lighting';
 import { SCENERY_LANTERNS } from './park-effects';
 import {
@@ -1212,6 +1213,14 @@ function appendConiferStands(
   }
 }
 
+/** Turf materials replaced by the biome's lake-bed sediment where they lie under open water. */
+const SUBMERGED_TURF: ReadonlySet<string> = new Set([
+  'grass',
+  'meadow',
+  'savanna-grass',
+  'rainforest-floor',
+]);
+
 function appendTerrainGeometry(
   builder: FloatBuilder,
   map: MapData,
@@ -1220,6 +1229,9 @@ function appendTerrainGeometry(
   biome: PovHorizonBiome,
 ): void {
   const tris = terrainMeshTriangles(0);
+  const water = map.waterLevel;
+  const aquariumGeo = water ? aquariumMapGeometry(map) : null;
+  const bedRgb = POV_WATER_LOOK[biome].bed;
 
   let perimeterR = 0;
   let perimeterG = 0;
@@ -1234,7 +1246,14 @@ function appendTerrainGeometry(
       const slope = map.slope[idx] ?? 0;
       const app = terrainTileAppearance(map, idx);
       const mat = terrainMaterial(app);
-      const baseRgb = getHex(mat.color);
+      // Turf does not grow on a lake bed: submerged grass reads as silt or sand instead, so
+      // shallow water never shows a green lawn through it (aquarium tank floors keep their own)
+      const submergedTurf =
+        water !== undefined &&
+        water[idx]! > h &&
+        SUBMERGED_TURF.has(mat.key) &&
+        !(aquariumGeo!.hasTanks && aquariumGeo!.tankTiles[idx] === 1);
+      const baseRgb = submergedTurf ? bedRgb : getHex(mat.color);
       const jitter = 0.97 + tileHash(x, y) * 0.06;
       const r = Math.min(1, baseRgb[0] * jitter);
       const g = Math.min(1, baseRgb[1] * jitter);
