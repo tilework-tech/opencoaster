@@ -1,0 +1,15 @@
+02-flash-desert            nose=(0,0) ncc=0.527  rail=(0,0) ncc=0.847
+03-flash-tundra            nose=(0,0) ncc=0.384  rail=(0,0) ncc=0.868
+04-flash-forest-return     nose=(0,0) ncc=0.495  rail=(0,0) ncc=0.902
+05-flash-tropical          nose=(0,0) ncc=0.243  rail=(0,0) ncc=0.901
+06-flash-zoo               nose=(0,0) ncc=0.236  rail=(0,0) ncc=0.909
+07-flash-autumn            nose=(0,0) ncc=0.475  rail=(0,0) ncc=0.920
+08-flash-medieval          nose=(0,0) ncc=0.482  rail=(0,0) ncc=0.873
+09-flash-desert-rapid      nose=(0,0) ncc=0.531  rail=(0,0) ncc=0.857
+10-flash-tropical-rapid    nose=(0,0) ncc=0.340  rail=(0,0) ncc=0.902
+11-flash-zoo-rapid         nose=(0,0) ncc=0.411  rail=(0,0) ncc=0.901
+12-flash-tundra-rapid      nose=(0,0) ncc=0.434  rail=(0,0) ncc=0.814
+13-flash-empty             nose=(0,0) ncc=0.283  rail=(0,0) ncc=0.811
+14-flash-forest-prebump    nose=(0,0) ncc=0.559  rail=(0,0) ncc=0.852
+15-vertical-climb          nose=(0,0) ncc=0.792  rail=(0,0) ncc=0.908
+MAX SHIFT 0.000 px
