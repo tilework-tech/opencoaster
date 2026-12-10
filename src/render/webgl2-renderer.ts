@@ -284,6 +284,16 @@ const MAX_PAGE_UPLOADS_PER_FRAME = 2;
 /** Per-frame CPU upload budget (ms) for lazy atlas page GPU uploads. */
 const PAGE_UPLOAD_BUDGET_MS = 2.5;
 const INITIAL_INSTANCE_CAPACITY = 16_384;
+/**
+ * Each instance is drawn as its own quad: four vertices carrying a copy of the instance's
+ * attributes, joined by two indexed triangles in the vertex order of the old instanced strip. Small
+ * instanced draws cost a per-instance setup on some WebGL implementations (SwiftShader spends
+ * roughly 15 microseconds on each), and indexed quads let each run draw from an offset without
+ * re-pointing every attribute.
+ */
+const QUAD_VERTICES = 4;
+const QUAD_INDICES = 6;
+const QUAD_FLOATS = QUAD_VERTICES * INSTANCE_FLOATS;
 
 interface ViewportTarget {
   framebuffer: WebGLFramebuffer;
@@ -1074,6 +1084,9 @@ export class WebGL2Renderer implements Renderer {
   } | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private quadBuffer: WebGLBuffer | null = null;
+  private quadIndexBuffer: WebGLBuffer | null = null;
+  /** Quads covered by the corner and index buffers. */
+  private quadCapacity = 0;
   private instanceBuffer: WebGLBuffer | null = null;
   private groundDepthVao: WebGLVertexArrayObject | null = null;
   private groundDepthBuffer: WebGLBuffer | null = null;
@@ -1093,7 +1106,6 @@ export class WebGL2Renderer implements Renderer {
   private uploadStartMs = 0;
   /** Bound for pages without heights: (0, 0) in RG8, so sprites fall back to an upright card. */
   private fallbackHeightTexture: WebGLTexture | null = null;
-  private attributeBase = 0;
   private readonly coasterScene = new CoasterScene();
   private readonly trenches = new TrenchIndex();
   private readonly rideCells = new RideCellScene();
@@ -1139,7 +1151,8 @@ export class WebGL2Renderer implements Renderer {
   /** Index in `runs` of the first water-surface/aquarium shadow run (after translucent water). */
   private waterShadowRun = 0;
   private readonly runs: { start: number; count: number; pages: number[] }[] = [];
-  private orderedData = new Float32Array(INITIAL_INSTANCE_CAPACITY * INSTANCE_FLOATS);
+  /** Painter-ordered instances, four vertex copies each (see QUAD_VERTICES). */
+  private quadData = new Float32Array(INITIAL_INSTANCE_CAPACITY * QUAD_FLOATS);
   private readonly projected = new Float64Array(2);
   private readonly tileCoordinates = new Int32Array(2);
   private order = new Int32Array(INITIAL_INSTANCE_CAPACITY);
@@ -1886,8 +1899,7 @@ export class WebGL2Renderer implements Renderer {
         gl.uniform2f(this.shadowUniforms.viewport, viewportWidth, viewportHeight);
         gl.uniform2f(this.shadowUniforms.camera, cameraX, cameraY);
         gl.uniform1f(this.shadowUniforms.zoom, zoom);
-        if (run.start !== this.attributeBase) this.pointInstanceAttributes(run.start);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, run.count);
+        this.drawQuads(run.start, run.count);
         gl.useProgram(this.program);
         continue;
       }
@@ -1905,11 +1917,21 @@ export class WebGL2Renderer implements Renderer {
             this.fallbackHeightTexture,
         );
       }
-      if (run.start !== this.attributeBase) this.pointInstanceAttributes(run.start);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, run.count);
+      this.drawQuads(run.start, run.count);
     }
     gl.depthMask(true);
-    if (this.attributeBase !== 0) this.pointInstanceAttributes(0);
+  }
+
+  /** Draws `count` quads from quad `start` of the bound vertex array. */
+  private drawQuads(start: number, count: number): void {
+    const gl = this.gl;
+    if (!gl) return;
+    gl.drawElements(
+      gl.TRIANGLES,
+      count * QUAD_INDICES,
+      gl.UNSIGNED_INT,
+      start * QUAD_INDICES * Uint32Array.BYTES_PER_ELEMENT,
+    );
   }
 
   dispose(): void {
@@ -1937,6 +1959,7 @@ export class WebGL2Renderer implements Renderer {
       if (this.instanceBuffer) gl.deleteBuffer(this.instanceBuffer);
       if (this.groundDepthBuffer) gl.deleteBuffer(this.groundDepthBuffer);
       if (this.quadBuffer) gl.deleteBuffer(this.quadBuffer);
+      if (this.quadIndexBuffer) gl.deleteBuffer(this.quadIndexBuffer);
       if (this.vao) gl.deleteVertexArray(this.vao);
       if (this.groundDepthVao) gl.deleteVertexArray(this.groundDepthVao);
       if (this.program) gl.deleteProgram(this.program);
@@ -2011,16 +2034,16 @@ export class WebGL2Renderer implements Renderer {
     this.groundDepthVao = gl.createVertexArray();
     this.groundDepthBuffer = gl.createBuffer();
     this.quadBuffer = gl.createBuffer();
+    this.quadIndexBuffer = gl.createBuffer();
     if (
       !this.vao ||
       !this.instanceBuffer ||
       !this.groundDepthVao ||
       !this.groundDepthBuffer ||
-      !this.quadBuffer
+      !this.quadBuffer ||
+      !this.quadIndexBuffer
     )
       throw new Error('Could not allocate sprite and ground depth buffers');
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     for (const [vao, buffer] of [
       [this.vao, this.instanceBuffer],
       [this.groundDepthVao, this.groundDepthBuffer],
@@ -2029,10 +2052,14 @@ export class WebGL2Renderer implements Renderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      this.pointInstanceAttributes(0, buffer);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.quadIndexBuffer);
+      this.pointInstanceAttributes(buffer);
     }
+    gl.bindVertexArray(null);
+    this.quadCapacity = 0;
+    this.ensureQuadCapacity(this.depths.length);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, this.quadData.byteLength, gl.DYNAMIC_DRAW);
     this.bufferCapacity = this.depths.length;
     this.groundDepthKey = '';
     this.groundDepthCount = 0;
@@ -2059,7 +2086,8 @@ export class WebGL2Renderer implements Renderer {
   }
 
   /** Points the per-instance attributes at the instance `base` entries into the buffer. */
-  private pointInstanceAttributes(base: number, buffer = this.instanceBuffer): void {
+  /** Points the instance attributes of the bound vertex array at `buffer`'s expanded quads. */
+  private pointInstanceAttributes(buffer: WebGLBuffer): void {
     const gl = this.gl;
     if (!gl) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -2082,17 +2110,42 @@ export class WebGL2Renderer implements Renderer {
     ] as const;
     for (const [location, size, floatOffset] of layout) {
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(
-        location,
-        size,
-        gl.FLOAT,
-        false,
-        INSTANCE_FLOATS * 4,
-        (base * INSTANCE_FLOATS + floatOffset) * 4,
-      );
-      gl.vertexAttribDivisor(location, 1);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, INSTANCE_FLOATS * 4, floatOffset * 4);
+      gl.vertexAttribDivisor(location, 0);
     }
-    if (buffer === this.instanceBuffer) this.attributeBase = base;
+  }
+
+  /**
+   * Grows the shared corner and index buffers to cover `quads`. Every quad repeats the corners
+   * (0,0), (1,0), (0,1), (1,1) and the triangles (0,1,2), (2,1,3) of a four-vertex strip.
+   */
+  private ensureQuadCapacity(quads: number): void {
+    const gl = this.gl;
+    if (!gl || !this.vao || !this.quadBuffer || !this.quadIndexBuffer || quads <= this.quadCapacity)
+      return;
+    let capacity = Math.max(this.quadCapacity, INITIAL_INSTANCE_CAPACITY);
+    while (capacity < quads) capacity *= 2;
+    const corners = new Float32Array(capacity * QUAD_VERTICES * 2);
+    const indices = new Uint32Array(capacity * QUAD_INDICES);
+    for (let quad = 0; quad < capacity; quad++) {
+      corners.set(QUAD_CORNERS, quad * QUAD_VERTICES * 2);
+      const base = quad * QUAD_VERTICES;
+      const at = quad * QUAD_INDICES;
+      indices[at] = base;
+      indices[at + 1] = base + 1;
+      indices[at + 2] = base + 2;
+      indices[at + 3] = base + 2;
+      indices[at + 4] = base + 1;
+      indices[at + 5] = base + 3;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+    // The element binding belongs to the vertex array; both arrays share this buffer.
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.quadIndexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    this.quadCapacity = capacity;
   }
 
   private deleteTextures(): void {
@@ -2702,10 +2755,13 @@ export class WebGL2Renderer implements Renderer {
       this.buildGroundDepth(map, camera.rotation, range);
       this.groundDepthKey = key;
       this.groundDepthCount = this.count;
+      for (let i = 0; i < this.count; i++)
+        expandQuad(this.instanceData, i * INSTANCE_FLOATS, this.quadData, i * QUAD_FLOATS);
+      this.ensureQuadCapacity(this.count);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.groundDepthBuffer);
       gl.bufferData(
         gl.ARRAY_BUFFER,
-        this.instanceData.subarray(0, this.count * INSTANCE_FLOATS),
+        this.quadData.subarray(0, this.count * QUAD_FLOATS),
         gl.DYNAMIC_DRAW,
       );
       this.count = 0;
@@ -2725,7 +2781,7 @@ export class WebGL2Renderer implements Renderer {
     gl.uniform2f(uniforms.camera, camera.x, camera.y);
     gl.uniform1f(uniforms.zoom, camera.zoom);
     gl.uniform1f(uniforms.rotation, camera.rotation);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.groundDepthCount);
+    this.drawQuads(0, this.groundDepthCount);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
   }
@@ -4957,7 +5013,7 @@ export class WebGL2Renderer implements Renderer {
     const nextTranslucent = new Uint8Array(nextCapacity);
     nextTranslucent.set(this.translucent);
     this.translucent = nextTranslucent;
-    this.orderedData = new Float32Array(nextCapacity * INSTANCE_FLOATS);
+    this.quadData = new Float32Array(nextCapacity * QUAD_FLOATS);
     this.order = new Int32Array(nextCapacity);
     this.partition = new Int32Array(nextCapacity);
     this.orderedPages = new Int16Array(nextCapacity);
@@ -4997,10 +5053,7 @@ export class WebGL2Renderer implements Renderer {
     this.order = partition;
     for (let i = 0; i < this.count; i++) {
       const source = this.order[i];
-      const from = source * INSTANCE_FLOATS;
-      const to = i * INSTANCE_FLOATS;
-      for (let j = 0; j < INSTANCE_FLOATS; j++)
-        this.orderedData[to + j] = this.instanceData[from + j];
+      expandQuad(this.instanceData, source * INSTANCE_FLOATS, this.quadData, i * QUAD_FLOATS);
       this.orderedPages[i] = this.pageIds[source];
     }
     const sections = [
@@ -5016,19 +5069,34 @@ export class WebGL2Renderer implements Renderer {
       runStarts.push(this.runs.length);
       const built = buildTextureRuns(this.orderedPages.subarray(from, to), TEXTURE_SLOTS);
       for (const run of built.runs) this.runs.push({ ...run, start: run.start + from });
-      for (let i = from; i < to; i++)
-        this.orderedData[i * INSTANCE_FLOATS + SLOT_FLOAT] = built.slots[i - from];
+      for (let i = from; i < to; i++) {
+        const slot = built.slots[i - from];
+        const at = i * QUAD_FLOATS + SLOT_FLOAT;
+        for (let vertex = 0; vertex < QUAD_VERTICES; vertex++)
+          this.quadData[at + vertex * INSTANCE_FLOATS] = slot;
+      }
     }
     this.opaqueRun = runStarts[1];
     this.shadowRun = runStarts[2];
     this.translucentRun = runStarts[3];
     this.waterShadowRun = runStarts[4];
+    this.ensureQuadCapacity(this.count);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     if (this.depths.length > this.bufferCapacity) {
-      gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, this.quadData.byteLength, gl.DYNAMIC_DRAW);
       this.bufferCapacity = this.depths.length;
     }
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.orderedData, 0, this.count * INSTANCE_FLOATS);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.quadData, 0, this.count * QUAD_FLOATS);
+  }
+}
+
+const QUAD_CORNERS = [0, 0, 1, 0, 0, 1, 1, 1];
+
+/** Writes one instance's attributes to each of its quad's four vertices. */
+function expandQuad(source: Float32Array, from: number, target: Float32Array, to: number): void {
+  for (let vertex = 0; vertex < QUAD_VERTICES; vertex++) {
+    const at = to + vertex * INSTANCE_FLOATS;
+    for (let j = 0; j < INSTANCE_FLOATS; j++) target[at + j] = source[from + j];
   }
 }
 

@@ -7,6 +7,7 @@ import {
   POOL_RADIUS_Y,
 } from './night-lighting';
 import type { Atmosphere, LightPalette, ParkLightBuffer, Rgb } from './night-lighting';
+import { cpuContext2d } from './cpu-canvas';
 
 const HOT_FILAMENT: Rgb = [255, 247, 219];
 
@@ -29,7 +30,7 @@ function multiRingGlowSprite(
   const sprite = document.createElement('canvas');
   sprite.width = width;
   sprite.height = height;
-  const ctx = sprite.getContext('2d')!;
+  const ctx = cpuContext2d(sprite)!;
   ctx.setTransform(width / 2, 0, 0, height / 2, width / 2, height / 2);
   const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
   const stops = 16;

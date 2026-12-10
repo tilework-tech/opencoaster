@@ -1,5 +1,6 @@
 import type { PageFrame, SpritePages } from './sprite-pages';
 import { spriteAnchorScreenShift } from './ground-anchor';
+import { cpuContext2d } from './cpu-canvas';
 
 export type CanvasAtlas = SpritePages;
 
@@ -74,7 +75,7 @@ export function drawGhostSprite(
     pixels = document.createElement('canvas');
     pixels.width = frame.width;
     pixels.height = frame.height;
-    const sprite = pixels.getContext('2d');
+    const sprite = cpuContext2d(pixels);
     if (!sprite) return false;
     sprite.drawImage(
       image,

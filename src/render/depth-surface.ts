@@ -36,7 +36,15 @@ export class DepthSurface {
   private kinds = new Map<number, string>();
   private pageOf = new Map<PageImage, number>();
   private pageOfVersion = -1;
-  private readonly frames = new Map<string, CompositeFrame | null>();
+  /**
+   * Decoded frames with the colour and height page images they were read from. A page load or
+   * eviction elsewhere leaves these valid; an entry is read again only when its own page images
+   * change.
+   */
+  private readonly frames = new Map<
+    string,
+    { page: number; frame: CompositeFrame | null; colour?: PageImage; heights?: PageImage }
+  >();
   private readonly frameKeys = new Map<string, string>();
   private readonly framePixelScale = new Map<string, number>();
   private framesVersion = -1;
@@ -303,10 +311,10 @@ export class DepthSurface {
     if (this.framesVersion !== this.pages.version) this.indexFrames();
     this.pages.markWorldPage(page);
     const key = `${page}:${x}:${y}:${width}:${height}`;
-    const cached = this.frames.get(key);
-    if (cached !== undefined) return cached;
     const colour = this.pages.pageImage(page);
     const heights = this.pages.pageHeights(page);
+    const cached = this.frames.get(key);
+    if (cached && cached.colour === colour && cached.heights === heights) return cached.frame;
     if (colour && !heights) {
       this.pages.requestPageHeights(page);
       return null;
@@ -323,7 +331,7 @@ export class DepthSurface {
         { x: 0, y: 0, width, height },
       );
     }
-    this.frames.set(key, decoded);
+    this.frames.set(key, { page, frame: decoded, colour, heights });
     return decoded;
   }
 
@@ -345,7 +353,13 @@ export class DepthSurface {
   }
 
   private indexFrames(): void {
-    this.frames.clear();
+    // Drop only frames whose pages were evicted or replaced, so memory follows resident pages.
+    for (const [key, entry] of this.frames)
+      if (
+        entry.colour !== this.pages.pageImage(entry.page) ||
+        entry.heights !== this.pages.pageHeights(entry.page)
+      )
+        this.frames.delete(key);
     this.frameKeys.clear();
     this.framePixelScale.clear();
     const manifest = this.pages.spriteEntries;

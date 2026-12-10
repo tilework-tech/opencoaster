@@ -6,6 +6,7 @@ import {
   WATER_VIEW_DIR,
   type WaterSkyLight,
 } from './water-look';
+import { cpuContext2d } from './cpu-canvas';
 
 /**
  * Canvas2D water surface: one seamless overlay of lit wind ripples (sky reflection lighter,
@@ -79,7 +80,7 @@ function makeCanvas(width: number, height: number): HTMLCanvasElement | null {
 function bakeRipple(frame: number): HTMLCanvasElement | null {
   const [w, h] = WATER_RIPPLE_SIZE;
   const canvas = makeCanvas(w, h);
-  const g = canvas?.getContext('2d');
+  const g = canvas && cpuContext2d(canvas);
   if (!canvas || !g || typeof g.createImageData !== 'function') return canvas;
   const img = g.createImageData(w, h);
   const data = img.data;
@@ -170,7 +171,7 @@ function bakeRipple(frame: number): HTMLCanvasElement | null {
 function bakeFoam(): HTMLCanvasElement | null {
   const [w, h] = FOAM_SIZE;
   const canvas = makeCanvas(w, h);
-  const g = canvas?.getContext('2d');
+  const g = canvas && cpuContext2d(canvas);
   if (!canvas || !g || typeof g.createImageData !== 'function') return canvas;
   const img = g.createImageData(w, h);
   const a = new Float64Array(3);

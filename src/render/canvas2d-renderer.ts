@@ -163,6 +163,7 @@ import {
   terrainTileCorners,
   waterShoreViewEdges,
 } from './terrain-geometry';
+import { cpuContext2d } from './cpu-canvas';
 
 /** Cached 8-frame world-space seamless underwater caustic ribbon tiles for Canvas2D Aquariums. */
 const CAUSTIC_PATTERN_SIZE = 160;
@@ -183,7 +184,7 @@ function aquariumCausticPattern(
     tile = document.createElement('canvas');
     tile.width = CAUSTIC_PATTERN_SIZE;
     tile.height = CAUSTIC_PATTERN_SIZE;
-    const g = tile.getContext('2d');
+    const g = cpuContext2d(tile);
     if (g && typeof g.createImageData === 'function') {
       const img = g.createImageData(CAUSTIC_PATTERN_SIZE, CAUSTIC_PATTERN_SIZE);
       const data = img.data;
@@ -300,6 +301,11 @@ const XRAY_HEIGHT_BOOST = 200;
 const XRAY_ALPHA = 0.55;
 const COASTER_CULL_RADIUS = 160;
 const SEAM = 0.5;
+/**
+ * Slack, in world-screen pixels, around a tile's own ground drawing (terrain, cliff faces, water,
+ * foam strokes and seams) when deciding whether any of it can land on the canvas.
+ */
+const GROUND_DRAW_MARGIN = 16;
 /** Ground-layer key offset of a raised tile repainted over the cliff faces behind it. */
 const PATH_DX = [1, 0, -1, 0];
 const PATH_DY = [0, 1, 0, -1];
@@ -1135,6 +1141,12 @@ export class Canvas2DRenderer implements Renderer {
     // edges.
     const minY = cam.y - this.ch / 2 / (z * this.dpr) - TILE_H - 32 * Z_PIXELS;
     const maxY = cam.y + this.ch / 2 / (z * this.dpr) + TILE_H + 32 * Z_PIXELS;
+    // The canvas in world-screen pixels. A tile's ground drawing spans its diamond raised to its
+    // highest corner or water level, down to its cliff faces, which end at ground level or above.
+    const viewLeft = cam.x - this.cw / 2 / (z * this.dpr) - GROUND_DRAW_MARGIN;
+    const viewRight = cam.x + this.cw / 2 / (z * this.dpr) + GROUND_DRAW_MARGIN;
+    const viewTop = cam.y - this.ch / 2 / (z * this.dpr) - GROUND_DRAW_MARGIN;
+    const viewBottom = cam.y + this.ch / 2 / (z * this.dpr) + GROUND_DRAW_MARGIN;
     const aquariumGeo = aquariumMapGeometry(map);
     const vertexShoreDist = waterVertexShoreDistance(map);
     const waterTick = this.reducedMotion?.matches ? 0 : this.tick;
@@ -1164,10 +1176,17 @@ export class Canvas2DRenderer implements Renderer {
         const liftBottom = lift + ((mask >> ((top + 2) & 3)) & 1) * Z_PIXELS;
         const liftLeft = lift + ((mask >> ((top + 3) & 3)) & 1) * Z_PIXELS;
         const waterLevel = map.waterLevel?.[i] ?? 0;
+        // Ground drawn wholly off the canvas changes no pixels, so it is skipped; the tile's
+        // paths and props are still queued below.
+        const groundOnScreen =
+          sx + TILE_W / 2 >= viewLeft &&
+          sx - TILE_W / 2 <= viewRight &&
+          sy + TILE_H >= viewTop &&
+          sy - Math.max(tileHeight + 2, waterLevel) * Z_PIXELS <= viewBottom;
         const appearance = terrainTileAppearance(map, i);
         const material = terrainMaterial(appearance);
         const terrainSurface = material.key;
-        if (!hideTerrain) {
+        if (!hideTerrain && groundOnScreen) {
           ctx.fillStyle = waterLevel > tileHeight ? LAKE_BED_COLOR : material.color;
           ctx.beginPath();
           // Tiles overlap their neighbours by SEAM px so antialiased edges leave no background gaps.
@@ -1275,9 +1294,9 @@ export class Canvas2DRenderer implements Renderer {
         }
         // Paint viewer-facing cliff walls inline in painter's order so foreground rims always
         // cover vertical cliff faces behind them cleanly across arbitrary sheer height drops.
-        this.drawCliffFaces(ctx, map, cam, x, y, i, mask, appearance);
+        if (groundOnScreen) this.drawCliffFaces(ctx, map, cam, x, y, i, mask, appearance);
         const isAquariumWater = aquariumGeo.hasTanks && aquariumGeo.tankTiles[i] === 1;
-        if (!hideTerrain && isAquariumWater && waterLevel > tileHeight) {
+        if (groundOnScreen && !hideTerrain && isAquariumWater && waterLevel > tileHeight) {
           // Clear deep tropical teal underwater light absorption + seamless world-space caustic light ribbons
           const aqPalette = aquariumWaterPalette(tileAquariumClarity(snapshot, i));
           const br = (aqPalette.seabedRgb >> 16) & 255;
@@ -1301,7 +1320,12 @@ export class Canvas2DRenderer implements Renderer {
           }
           ctx.restore();
         }
-        if (waterLevel > 0 && !isAquariumWater && !isBaseAboveCutAway(waterLevel, cutHeight)) {
+        if (
+          groundOnScreen &&
+          waterLevel > 0 &&
+          !isAquariumWater &&
+          !isBaseAboveCutAway(waterLevel, cutHeight)
+        ) {
           const waterLift = waterLevel * Z_PIXELS - WATER_BANK.surfaceInset / (Z_STEP / Z_PIXELS);
           const waterHeight = waterLevel - WATER_BANK.surfaceInset / 64;
           const tileCorners = terrainTileCorners(x, y, map.heights[i]!, mask);
