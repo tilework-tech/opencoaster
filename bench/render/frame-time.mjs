@@ -4,7 +4,7 @@
  * reports per-frame times. Usage:
  *   node bench/render/frame-time.mjs --url http://127.0.0.1:5173 --park a.ocsave[,b.ocsave]
  *     [--renderer webgl2,canvas2d] [--mode static,static-out,pan-out] [--seconds 8] [--runs 1]
- *     [--sync N] [--still-dir dir] [--profile-dir dir] [--json out.json]
+ *     [--sync N] [--still-dir dir] [--profile-dir dir] [--json out.json] [--storage key=value,...]
  * Modes: `static` (zoom 1, camera still), `static-out` (zoom 0.5), `pan-out` (zoom 0.5, camera
  * sweeping a fixed path by a fixed step each frame). The simulation keeps running during timing.
  * `frame` is the interval between successive animation frames, so it covers JavaScript, GPU
@@ -34,6 +34,8 @@ const stillDir = arg('still-dir', '');
 const jsonOut = arg('json', '');
 const profileDir = arg('profile-dir', '');
 const syncDraws = Number(arg('sync', '0'));
+/** Extra local-storage entries, e.g. `opencoaster-option-lamp-lighting=false`. */
+const storage = arg('storage', '');
 if (parks.length === 0) throw new Error('--park is required');
 
 const MODES = {
@@ -62,70 +64,77 @@ async function openPark(renderer, parkPath, paused = false) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
-  await page.addInitScript((renderer) => {
-    localStorage.setItem('opencoaster-option-reduce-resolution-when-slow', 'false');
-    if (renderer === 'canvas2d') {
-      const original = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
-        if (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl') return null;
-        return original.call(this, type, ...args);
+  await page.addInitScript(
+    ({ renderer, storage }) => {
+      localStorage.setItem('opencoaster-option-reduce-resolution-when-slow', 'false');
+      for (const entry of storage.split(',').filter(Boolean)) {
+        const at = entry.indexOf('=');
+        localStorage.setItem(entry.slice(0, at), entry.slice(at + 1));
+      }
+      if (renderer === 'canvas2d') {
+        const original = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+          if (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl') return null;
+          return original.call(this, type, ...args);
+        };
+      }
+      // Frame hooks: an optional per-frame camera step before the app's callbacks, timing of all
+      // callbacks of one frame, and a clock that can be frozen for stills.
+      const realNow = performance.now.bind(performance);
+      let frozen = null;
+      performance.now = () => (frozen === null ? realNow() : frozen);
+      const raf = window.requestAnimationFrame.bind(window);
+      let queue = [];
+      const bench = {
+        work: [],
+        gaps: [],
+        on: false,
+        last: 0,
+        step: null,
+        held: false,
+        freeze(t) {
+          frozen = t;
+        },
+        hold(on) {
+          bench.held = on;
+          if (!on && queue.length && !scheduled) {
+            scheduled = true;
+            raf(pump);
+          }
+        },
       };
-    }
-    // Frame hooks: an optional per-frame camera step before the app's callbacks, timing of all
-    // callbacks of one frame, and a clock that can be frozen for stills.
-    const realNow = performance.now.bind(performance);
-    let frozen = null;
-    performance.now = () => (frozen === null ? realNow() : frozen);
-    const raf = window.requestAnimationFrame.bind(window);
-    let queue = [];
-    const bench = {
-      work: [],
-      gaps: [],
-      on: false,
-      last: 0,
-      step: null,
-      held: false,
-      freeze(t) {
-        frozen = t;
-      },
-      hold(on) {
-        bench.held = on;
-        if (!on && queue.length && !scheduled) {
+      window.__bench = bench;
+      const pump = (t) => {
+        if (bench.held) {
+          scheduled = false;
+          return;
+        }
+        const callbacks = queue;
+        queue = [];
+        scheduled = false;
+        const start = realNow();
+        if (bench.step) bench.step();
+        const stamp = frozen === null ? t : frozen;
+        for (const cb of callbacks) cb(stamp);
+        const end = realNow();
+        if (bench.on) {
+          bench.work.push(end - start);
+          if (bench.last) bench.gaps.push(start - bench.last);
+        }
+        bench.last = start;
+      };
+      let scheduled = false;
+      window.requestAnimationFrame = (cb) => {
+        queue.push(cb);
+        if (!scheduled && !bench.held) {
           scheduled = true;
           raf(pump);
         }
-      },
-    };
-    window.__bench = bench;
-    const pump = (t) => {
-      if (bench.held) {
-        scheduled = false;
-        return;
-      }
-      const callbacks = queue;
-      queue = [];
-      scheduled = false;
-      const start = realNow();
-      if (bench.step) bench.step();
-      const stamp = frozen === null ? t : frozen;
-      for (const cb of callbacks) cb(stamp);
-      const end = realNow();
-      if (bench.on) {
-        bench.work.push(end - start);
-        if (bench.last) bench.gaps.push(start - bench.last);
-      }
-      bench.last = start;
-    };
-    let scheduled = false;
-    window.requestAnimationFrame = (cb) => {
-      queue.push(cb);
-      if (!scheduled && !bench.held) {
-        scheduled = true;
-        raf(pump);
-      }
-      return queue.length;
-    };
-  }, renderer);
+        return queue.length;
+      };
+    },
+    { renderer, storage },
+  );
   await page.goto(url);
   await page.getByRole('button', { name: 'New game' }).click();
   await page
