@@ -1,0 +1,29 @@
+## before
+[perf] desert-t5.60-golden median=1077.3 min=1064.9
+[perf] desert-t12.80-golden median=984.6 min=955.6
+[perf] tundra-t6.77-day median=1015.2 min=1007.5
+[perf] tundra-t14.27-day median=926.6 min=907.2
+[perf] medieval-t12.10-golden median=951.9 min=939.3
+[perf] forest-drop0.40-golden median=821.5 min=810.6
+[perf] tropical-t13.30-day median=1024.9 min=1016.1
+## after
+[perf] desert-t5.60-golden median=1093.2 min=1080.1
+[perf] desert-t12.80-golden median=994.2 min=981.6
+[perf] tundra-t6.77-day median=1033.8 min=1009.8
+[perf] tundra-t14.27-day median=916.1 min=909.5
+[perf] medieval-t12.10-golden median=969.7 min=962.1
+[perf] forest-drop0.40-golden median=848.6 min=810.5
+[perf] tropical-t13.30-day median=1052.5 min=1037.3
+## before
+[perf] desert-t5.60-golden median=1080.2 min=1068.7
+[perf] desert-t12.80-golden median=979.9 min=958.1
+[perf] tundra-t6.77-day median=1026.7 min=1019.0
+[perf] tundra-t14.27-day median=934.4 min=915.6
+[perf] medieval-t12.10-golden median=970.0 min=960.7
+[perf] forest-drop0.40-golden median=834.1 min=812.7
+[perf] tropical-t13.30-day median=1023.4 min=1018.7
+## after
+[perf] desert-t5.60-golden median=1082.6 min=1079.7
+[perf] desert-t12.80-golden median=1003.9 min=977.2
+[perf] tundra-t6.77-day median=1033.7 min=1017.6
+[perf] tundra-t14.27-day median=946.0 min=927.3
