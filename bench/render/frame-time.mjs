@@ -287,10 +287,11 @@ async function captureStill(page, mode, file) {
   });
   if (!state) return null;
   await page.waitForTimeout(2500);
-  // Only canvases: DOM panels such as the news ticker are not part of the render.
+  // Only the world canvas: DOM panels (the news ticker) and the weather overlay canvas, which
+  // eases with the number of frames drawn, are not part of the renderer under test.
   await page.locator('canvas').first().screenshot({
     path: file,
-    style: '* { visibility: hidden !important; } canvas { visibility: visible !important; }',
+    style: '* { visibility: hidden !important; } #game { visibility: visible !important; }',
   });
   return state;
 }
