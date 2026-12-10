@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ParkRevealGate, REVEAL_SETTLED_FRAMES, REVEAL_TIMEOUT_MS } from './park-reveal';
+import {
+  ParkRevealGate,
+  REVEAL_SETTLED_FRAMES,
+  REVEAL_TIMEOUT_MS,
+  revealArtPending,
+} from './park-reveal';
 
 describe('park reveal gate', () => {
   it('holds a new park until a drawn frame finds no art loading', () => {
@@ -30,5 +35,19 @@ describe('park reveal gate', () => {
     gate.frame(REVEAL_TIMEOUT_MS - 10, true);
     gate.hold(REVEAL_TIMEOUT_MS - 5);
     expect(gate.frame(REVEAL_TIMEOUT_MS + 10, true)).toBe(false);
+  });
+
+  it('keeps a park hidden until its first snapshot is drawn, even with every loaded page idle', () => {
+    // A new park's terrain draws before the simulation's first snapshot arrives; that frame
+    // requests no ride or stall pages, so idle loaders alone must not reveal it.
+    const idle = { worldLoadsPending: false, uploadsPending: false };
+    expect(revealArtPending({ snapshot: null, ...idle })).toBe(true);
+    expect(revealArtPending({ snapshot: {}, ...idle })).toBe(false);
+    expect(revealArtPending({ snapshot: {}, worldLoadsPending: true, uploadsPending: false })).toBe(
+      true,
+    );
+    expect(revealArtPending({ snapshot: {}, worldLoadsPending: false, uploadsPending: true })).toBe(
+      true,
+    );
   });
 });

@@ -7,7 +7,7 @@ import { SNAPSHOT_STRIDE } from '../../worker/snapshot';
 import { showsLandOverlay } from '../tools/land-overlay';
 import { createRenderer } from '../../render/create-renderer';
 import { spritePages } from '../../render/sprite-pages';
-import { ParkReveal } from './park-reveal';
+import { ParkReveal, revealArtPending } from './park-reveal';
 import { WeatherOverlay } from '../../render/weather-overlay';
 import type { Camera } from '../../render/renderer';
 import {
@@ -1309,7 +1309,11 @@ export async function bootstrap(): Promise<void> {
       if (parkReveal.held) {
         parkReveal.frame(
           now,
-          spritePages.hasPendingWorldLoads() || (renderer.hasPendingArt?.() ?? false),
+          revealArtPending({
+            snapshot: sim.latest,
+            worldLoadsPending: spritePages.hasPendingWorldLoads(),
+            uploadsPending: renderer.hasPendingArt?.() ?? false,
+          }),
           renderer.visibleSpriteCount,
         );
       }

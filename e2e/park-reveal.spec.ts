@@ -19,7 +19,11 @@ for (const renderer of ['webgl2', 'canvas2d'] as const) {
     });
 
     await page.goto('/');
+    // Let the title screen finish its eager terrain pages first, as a returning visitor's cache
+    // does: the park's first frames then draw terrain alone, before any snapshot arrives.
+    await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: 'New game' }).click();
+    await page.waitForLoadState('networkidle');
     await page
       .locator('.scenario-card')
       .filter({ hasText: 'Everbloom Manor' })
