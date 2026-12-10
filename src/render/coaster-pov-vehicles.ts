@@ -934,7 +934,10 @@ function buildSteelCar(
   });
 
   // 3. Nose fairing on lead and cockpit cars
-  if (lead) steelNose(b, q, zc - 0.02 + 0.07, zc + bF + (cockpit ? 0.2 : 0.15));
+  // The rider's own car gets a short, low prow so the track ahead stays in view from the seat;
+  // other trains' lead cars keep the long sculpted nose.
+  if (cockpit) steelNose(b, q, zc + bF - 0.09, zc + bF + 0.1, COCKPIT_NOSE);
+  else if (lead) steelNose(b, q, zc - 0.02 + 0.07, zc + bF + 0.15);
 
   // 4. Seats and restraints
   const seatZ = zc - 0.02;
@@ -990,7 +993,42 @@ function buildSteelCar(
  * sweeps down to a rounded prow, with a squared-off section, a raised centre crest carrying the
  * livery stripe, two side intakes and a bumper lip below.
  */
-function steelNose(b: ModelBuilder, q: HifiLod, z0: number, zTip: number): void {
+interface NoseShape {
+  /** Hood height at the windscreen end. */
+  top0: number;
+  /** Total hood drop to the prow. */
+  drop: number;
+  /** Half-width at the windscreen end. */
+  hw0: number;
+  /** Fraction of the half-width lost by the prow (plan-view taper). */
+  taper: number;
+  /** Side intakes on the flanks. */
+  intakes: boolean;
+}
+
+const LONG_NOSE: NoseShape = {
+  top0: STEEL_RIM_U - 0.004,
+  drop: 0.058,
+  hw0: 0.168,
+  taper: 0.6,
+  intakes: true,
+};
+/** Rider's own car: a low prow that sits below the sightline from the front seat to the track. */
+const COCKPIT_NOSE: NoseShape = {
+  top0: 0.097,
+  drop: 0.01,
+  hw0: 0.164,
+  taper: 0.2,
+  intakes: false,
+};
+
+function steelNose(
+  b: ModelBuilder,
+  q: HifiLod,
+  z0: number,
+  zTip: number,
+  shape: NoseShape = LONG_NOSE,
+): void {
   const rows = segs(q, 18, 10, 4);
   const cols = segs(q, 32, 18, 8);
   const len = zTip - z0;
@@ -998,8 +1036,8 @@ function steelNose(b: ModelBuilder, q: HifiLod, z0: number, zTip: number): void 
   for (let i = 0; i <= rows; i++) {
     const t = i / rows;
     const z = z0 + t * len;
-    const hw = 0.168 * (1 - Math.pow(t, 2.6) * 0.6);
-    const topU = STEEL_RIM_U - 0.004 - Math.pow(t, 1.3) * 0.058;
+    const hw = shape.hw0 * (1 - Math.pow(t, 2.6) * shape.taper);
+    const topU = shape.top0 - Math.pow(t, 1.3) * shape.drop;
     const botU = 0.07 + t * 0.01;
     const ring: V3[] = [];
     for (let j = 0; j <= cols; j++) {
@@ -1027,8 +1065,8 @@ function steelNose(b: ModelBuilder, q: HifiLod, z0: number, zTip: number): void 
   for (let i = 0; i <= rows; i++) {
     const t = i / rows;
     const z = z0 + t * len;
-    const hw = 0.168 * (1 - Math.pow(t, 2.6) * 0.6);
-    const topU = STEEL_RIM_U - 0.004 - Math.pow(t, 1.3) * 0.058;
+    const hw = shape.hw0 * (1 - Math.pow(t, 2.6) * shape.taper);
+    const topU = shape.top0 - Math.pow(t, 1.3) * shape.drop;
     const botU = 0.07 + t * 0.01;
     const row: V3[] = [];
     for (const x of [-0.013, -0.0065, 0, 0.0065, 0.013]) {
@@ -1063,7 +1101,7 @@ function steelNose(b: ModelBuilder, q: HifiLod, z0: number, zTip: number): void 
     capStart: true,
     capEnd: true,
   });
-  if (q < 2) {
+  if (q < 2 && shape.intakes) {
     // Side intakes: recessed louvres on the nose flanks
     for (const side of [-1, 1] as const) {
       const zc = z0 + len * 0.58;
@@ -1252,7 +1290,9 @@ function buildWoodCar(variant: HifiCarVariant, q: HifiLod): ModelBuilder {
     }
   }
 
-  if (lead) woodFascia(b, q, zc - 0.035 + 0.08, zc + bF + 0.12);
+  // Rider's own car: a shallow cowl below the sightline so the track ahead stays visible
+  if (cockpit) woodFascia(b, q, zc + bF - 0.08, zc + bF + 0.12, 0.14);
+  else if (lead) woodFascia(b, q, zc - 0.035 + 0.08, zc + bF + 0.12);
   couplers(b, q, variant === 'trailing', zc + bF, zc - bR, 0.074);
   return b;
 }
@@ -1261,7 +1301,13 @@ function buildWoodCar(variant: HifiCarVariant, q: HifiLod): ModelBuilder {
  * Lead-car front: a bullnose cowl that covers the front of the tub at rim height and rolls down
  * to a front face carrying twin headlights in chrome bezels, a centre emblem and a chrome bumper.
  */
-function woodFascia(b: ModelBuilder, q: HifiLod, zStart: number, zf: number): void {
+function woodFascia(
+  b: ModelBuilder,
+  q: HifiLod,
+  zStart: number,
+  zf: number,
+  top0 = WOOD_RIM_U - 0.008,
+): void {
   const rows = segs(q, 14, 8, 4);
   const cols = segs(q, 28, 16, 8);
   const len = zf - zStart;
@@ -1272,7 +1318,7 @@ function woodFascia(b: ModelBuilder, q: HifiLod, zStart: number, zf: number): vo
     const roll = Math.pow(t, 3.2);
     const z = zStart + len * (t - roll * 0.12);
     const hw = woodWidth(0.15) * (1 - roll * 0.1);
-    const topU = WOOD_RIM_U - 0.008 - t * 0.01 - roll * 0.026;
+    const topU = top0 - t * 0.01 - roll * 0.026;
     const botU = 0.074;
     const ring: V3[] = [];
     for (let j = 0; j <= cols; j++) {
@@ -1321,8 +1367,10 @@ function woodFascia(b: ModelBuilder, q: HifiLod, zStart: number, zf: number): vo
   );
   // Headlights on the rolled front: chrome bezel, emissive lamp
   const faceZ = zf - len * 0.12 + 0.003;
+  // Lamps and emblem sit on the front face, which is lower on the rider's shallow cowl
+  const lampU = Math.min(0.097, top0 - 0.05);
   for (const side of [-1, 1] as const) {
-    const c: V3 = [side * 0.098, 0.097, faceZ - 0.004];
+    const c: V3 = [side * 0.098, lampU, faceZ - 0.004];
     const sg = segs(q, 18, 12, 6);
     b.lathe(
       c,
@@ -1351,7 +1399,7 @@ function woodFascia(b: ModelBuilder, q: HifiLod, zStart: number, zf: number): vo
   if (q < 2) {
     // Centre emblem roundel on the front face
     b.lathe(
-      [0, 0.099, faceZ - 0.003],
+      [0, lampU + 0.002, faceZ - 0.003],
       [0, 0, 1],
       [
         [0.0095, 0],

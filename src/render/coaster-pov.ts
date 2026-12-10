@@ -402,7 +402,11 @@ vec3 bumpFromHeight(vec3 N, vec3 pos, float h) {
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamEye - vWorldPos);
-  if (dot(N, V) < 0.0) N = -N;
+  bool isLeaf = (vMat > 7.5 && vMat < 8.5);
+  // Thin two-sided leaflets keep their sky-facing normal (lit from above, sun shows through from
+  // below) instead of turning toward a viewer underneath, which shaded them as dark undersides
+  if (isLeaf) N = normalize(vec3(N.x, max(N.y, 0.2), N.z));
+  else if (dot(N, V) < 0.0) N = -N;
   float dist = length(uCamEye - vWorldPos);
 
   vec3 sunDayDir = normalize(vec3(0.55, 0.68, -0.48));
@@ -415,7 +419,6 @@ void main() {
   bool isMasonry = (vMat > 9.5 && vMat < 10.5);
   bool isSteel = (vMat > 2.5 && vMat < 3.5);
 
-  bool isLeaf = (vMat > 7.5 && vMat < 8.5);
   if (isWood) {
     // Bark texture on tree trunks & limbs, weathered timber planks on benches/bins; the bark's
     // luminance doubles as a height field so ridges and fissures catch the light up close
@@ -439,7 +442,7 @@ void main() {
     color = albedo * mix(1.15, 1.56, uGolden) + vec3(0.26, 0.16, 0.04) * uGolden;
   } else {
     float shadowVis = dist < 54.0 ? sampleShadow(vShadowPos, dist) : 1.0;
-    float effectiveShadow = mix(0.32, 1.0, shadowVis);
+    float effectiveShadow = mix(isLeaf ? 0.55 : 0.32, 1.0, shadowVis);
     float wrap = isLeaf ? 0.45 : 0.16;
     float wrapDiff = max(0.0, (dot(N, L) + wrap) / (1.0 + wrap));
     color = albedo * (hemi * mix(0.46, 0.44, uGolden) + sunColor * wrapDiff * mix(0.98, 1.05, uGolden) * effectiveShadow);

@@ -2117,7 +2117,6 @@ function buildGiantRedwood(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: Index
   const deep: Rgb3 = [0.07, 0.2, 0.1];
   const mid: Rgb3 = [0.16, 0.38, 0.17];
   const sun: Rgb3 = [0.33, 0.56, 0.22];
-  const crownCenter: V3t = [0, 3.0, 0];
 
   const trunk = growLimb(
     rng,
@@ -2166,79 +2165,101 @@ function buildGiantRedwood(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: Index
     },
   );
 
-  // Short drooping limbs with upturned ends from ~35% height; flat needle sprays along them
-  const limbs = lod === 0 ? 48 : 16;
-  for (let k = 0; k < limbs; k++) {
-    const h = k / (limbs - 1);
-    const y = 1.45 + h * (H - 1.7);
+  // Discrete branch tiers (whorls) from ~35% height up: each tier is a ring of short limbs that
+  // droop and turn up at the tips, carrying flat layered needle shelves on their outer half. Each
+  // shelf shades around its own tier centre (lit top, dark underside) and the tiers are separated
+  // by open gaps where trunk and limbs show, so the crown reads as stacked layers, not a cone.
+  const tiers = lod === 0 ? 8 : 6;
+  const tierBase = 1.38;
+  const tierTop = H - 0.4;
+  for (let tIdx = 0; tIdx < tiers; tIdx++) {
+    const h = tIdx / (tiers - 1);
+    const y = tierBase + h * (tierTop - tierBase) + (rng() - 0.5) * 0.06;
     const t = (y + 0.16) / (H + 0.16);
     const at = limbAt(trunk, t);
     const trunkR = 0.36 * Math.pow(1 - t, 0.75) + 0.02;
-    const az = k * 2.39996 + rng() * 0.5;
-    const len =
-      (0.62 * Math.sin(Math.pow(1 - h, 0.7) * Math.PI * 0.62 + 0.25) + 0.08) * (0.85 + rng() * 0.3);
-    const dir: V3t = vnorm([Math.cos(az), -0.2 + h * 0.35, Math.sin(az)]);
-    const limb = growLimb(
-      rng,
-      vadd(at.p, dir, trunkR * 0.7),
-      dir,
-      len,
-      0.03 * (1 - h * 0.6) + 0.008,
-      0.006,
-      lod === 0 ? 4 : 2,
-      [0, 1, 0],
-      0.5,
-      0.1,
-      1,
-    );
-    if (lod === 0) {
+    // Sequoia silhouette: broad, slightly rounded lower-middle crown narrowing to a domed top
+    const reach = (0.42 + 0.72 * Math.sin(Math.pow(1 - h, 0.8) * Math.PI * 0.6 + 0.2)) * 1.0;
+    const limbsInTier =
+      lod === 0 ? Math.max(6, Math.round(10 - h * 4)) : Math.max(4, Math.round(6 - h * 2));
+    const phase = tIdx * 1.7 + rng() * 0.4;
+    const tierCenter: V3t = [at.p[0], y + 0.05, at.p[2]];
+    const tierDeep: Rgb3 = mixRgb(deep, [0.04, 0.12, 0.06], 0.35);
+    for (let k = 0; k < limbsInTier; k++) {
+      const az = phase + (k / limbsInTier) * Math.PI * 2 + (rng() - 0.5) * 0.35;
+      const len = reach * (0.82 + rng() * 0.28);
+      const dir: V3t = vnorm([Math.cos(az), -0.32 + h * 0.18, Math.sin(az)]);
+      const limb = growLimb(
+        rng,
+        vadd(at.p, dir, trunkR * 0.75),
+        dir,
+        len,
+        0.042 * (1 - h * 0.55) + 0.01,
+        0.007,
+        lod === 0 ? 5 : 3,
+        [0, 1, 0],
+        0.62,
+        0.06,
+        1,
+      );
       barkTube(
         opaque,
         limb.pts,
         limb.radii,
-        6,
-        (tt) => barkShade(barkLow, barkHigh, 0.5 + tt * 0.3, 0.5 + tt * 0.3),
+        lod === 0 ? 6 : 4,
+        (tt) => barkShade(barkLow, barkHigh, 0.45 + tt * 0.3, 0.45 + tt * 0.35),
         { uvPerTile: 3 },
       );
-    }
-    // Sprays: layered flat pads along the outer two thirds
-    const pads = lod === 0 ? 4 : 2;
-    for (let p = 0; p < pads; p++) {
-      const pt = limbAt(limb, Math.min(1, 0.3 + (p / Math.max(1, pads)) * 0.75));
-      leafCluster(
-        leaves,
-        rng,
-        pt.p,
-        pt.d,
-        lod === 0 ? 3 : 2,
-        (0.36 + (1 - h) * 0.14) * (lod === 0 ? 1 : 1.4),
-        FoliageCardKind.Pine,
-        crownCenter,
-        1.3,
-        deep,
-        mid,
-        sun,
-        lod,
-        0.65,
-      );
+      // Flat needle shelves along the outer half of the limb, laid nearly horizontal
+      const pads = lod === 0 ? 3 : 2;
+      for (let p = 0; p < pads; p++) {
+        const pt = limbAt(limb, 0.45 + (p / pads) * 0.55);
+        const outward = vnorm([pt.d[0], 0, pt.d[2]]);
+        // Sprays droop outward like a skirt, so from the side each tier reads as a full band
+        const slope = -0.42 + p * 0.1 + (rng() - 0.5) * 0.12;
+        const cs = Math.cos(slope);
+        const ss = Math.sin(slope);
+        const sz = len * (lod === 0 ? 0.82 : 1.0) * (1 - p * 0.1);
+        leaves.addCurvedLeafCard({
+          cx: pt.p[0],
+          cy: pt.p[1] + 0.02,
+          cz: pt.p[2],
+          right: [-outward[2], 0, outward[0]],
+          up: [outward[0] * cs, ss, outward[2] * cs],
+          fwd: [-outward[0] * ss, cs, -outward[2] * ss],
+          width: sz * 1.05,
+          height: sz,
+          arch: sz * 0.22,
+          cup: sz * 0.12,
+          cardKind: FoliageCardKind.Pine,
+          crownCenter: tierCenter,
+          crownRadius: reach * 0.9,
+          deepCol: tierDeep,
+          midCol: mid,
+          sunCol: sun,
+          cols: lod === 0 ? 3 : 2,
+          rows: lod === 0 ? 2 : 1,
+          flipU: ((k + p) & 1) === 0,
+        });
+      }
     }
   }
   // Rounded crown top
   leafCluster(
     leaves,
     rng,
-    [0, H - 0.1, 0],
+    [0, H - 0.12, 0],
     [0, 1, 0],
-    lod === 0 ? 7 : 3,
-    0.34,
+    lod === 0 ? 6 : 3,
+    0.32,
     FoliageCardKind.Pine,
-    crownCenter,
-    1.3,
+    [0, H - 0.3, 0],
+    0.5,
     mid,
     sun,
     [0.42, 0.62, 0.26],
     lod,
-    0.2,
+    0.25,
   );
   return { opaque: opaque.finish(), leaves: leaves.finish() };
 }
@@ -2380,7 +2401,8 @@ function buildCoconutPalm(lod: 0 | 1): { opaque: IndexedInstMesh; leaves: Indexe
           -0.18 - t * 0.2,
           side[2] * s * 0.86 + along[2] * 0.5,
         ]);
-        const w = 0.022 * (1 - t * 0.4);
+        // Wide enough that neighbouring leaflets overlap into a solid frond blade at ride distance
+        const w = 0.034 * (1 - t * 0.35);
         const segsL = 3;
         let prevL = -1;
         let prevR = -1;
