@@ -101,6 +101,7 @@ import {
   isHifiCarArchetype,
   type HifiCarArchetype,
   type HifiCarVariant,
+  type ColoredCarMesh,
   type HifiLod,
 } from './coaster-pov-vehicles';
 import {
@@ -7410,6 +7411,30 @@ function buildExteriorTrainCar(
   }
 }
 
+/** Distance from a car's origin to its furthest vertex, per coloured model. */
+const carRadiusCache = new WeakMap<ColoredCarMesh, number>();
+function coloredCarRadius(mesh: ColoredCarMesh): number {
+  let r = carRadiusCache.get(mesh);
+  if (r !== undefined) return r;
+  r = 0;
+  const v = mesh.vertices;
+  for (let i = 0; i < mesh.vertexCount; i++) {
+    const o = i * 10;
+    r = Math.max(r, Math.hypot(v[o]!, v[o + 1]!, v[o + 2]!));
+  }
+  carRadiusCache.set(mesh, r);
+  return r;
+}
+
+/**
+ * Depth window along the view direction outside which emitted triangles are discarded by the
+ * caller anyway (the Canvas2D view drops triangles nearer than `near` or further than `far`).
+ */
+export interface PovCarDepthCull {
+  near: number;
+  far: number;
+}
+
 /**
  * Builds dynamic 3D meshes for:
  * 1. All other moving coaster cars/trains across the entire park
@@ -7428,6 +7453,7 @@ export function buildDynamicCarsAndCockpitMesh(
   activeLeadCarRowIndex: number,
   showCarOverlay: boolean,
   hifiOut?: PovHifiCarInstance[],
+  depthCull?: PovCarDepthCull,
 ): LitMeshData {
   const builder = new FloatBuilder(12288);
   /** Detailed steel/wooden cars: GPU instances when a sink is given, coarsest LOD triangles otherwise. */
@@ -7446,7 +7472,16 @@ export function buildDynamicCarsAndCockpitMesh(
       const lod: HifiLod = variant === 'cockpit' ? 0 : hifiLodForDistance(dist);
       hifiOut.push({ arch, variant, lod, color, pos, right, up, forward });
     } else {
-      emitHifiCar(builder, colorHifiCar(arch, variant, 2, color), pos, right, up, forward);
+      const mesh = colorHifiCar(arch, variant, 2, color);
+      if (depthCull && activeFrame) {
+        // Skip cars wholly outside the caller's depth window: every vertex lies within the
+        // model radius of `pos`, as (right, up, forward) is orthonormal.
+        const { eye, camForward: cf } = activeFrame;
+        const depth = (pos.x - eye.x) * cf.x + (pos.y - eye.y) * cf.y + (pos.z - eye.z) * cf.z;
+        const r = coloredCarRadius(mesh) + 0.01;
+        if (depth - r > depthCull.far || depth + r < depthCull.near) return;
+      }
+      emitHifiCar(builder, mesh, pos, right, up, forward);
     }
   };
 
