@@ -9,7 +9,7 @@ import { abortRideTest, loadedTrips } from '../rides/coaster';
 import { clearMazeHedges, isMaze, refreshMaze } from '../rides/maze';
 import type { MazeWallStyle } from '../rides/maze-store';
 import { defaultRideHeight, isVariableHeightRide } from '../rides/observation-tower';
-import { faceBoardingAwayFromRide } from '../rides/ride-boarding';
+import { ensureBoardingFronts } from '../rides/boarding-front';
 import {
   isBusy,
   mapEditWithCourses,
@@ -1128,7 +1128,7 @@ function applyStep(world: World, step: UndoStep, direction: 'undo' | 'redo'): vo
       if (step.patch) applyTilePatch(world, step.patch, direction);
       const def = RIDE_CATALOG[ride.typeId[slot] as RideType];
       if (def && !isShopCategory(def.category)) {
-        faceBoardingAwayFromRide(world, slot);
+        ensureBoardingFronts(world, slot);
       }
       if (isMaze(world, slot)) refreshMaze(world, slot);
       refreshRideQueueConnections(world);
