@@ -656,24 +656,22 @@ export function queueTvMesh(): Mesh {
 }
 
 /**
- * Path-addition scale for the zoo amenity models, which are authored at scenery size. At this
- * scale the Donation Box stands about twice a bin's height and the Info Sign about a lamp's.
+ * Path-addition scale for the zoo amenity models, which are authored at scenery size. The
+ * horizontal scale keeps them about as wide as a bin to half a bench; the vertical scale stands
+ * the Donation Box at about 0.8 guest heights and the Info Sign at about one.
  */
-const ZOO_AMENITY_SCALE = 0.2;
+const ZOO_AMENITY_XY = 0.36;
+const ZOO_AMENITY_Z = 0.19;
 
 /** Scales a zoo amenity model to path-addition size and turns its face toward -x, the path side. */
 function zooPathAmenity(model: Mesh): Mesh {
   return rotateMesh(
-    mapMesh(model, ([x, y, z]) => [
-      x * ZOO_AMENITY_SCALE,
-      y * ZOO_AMENITY_SCALE,
-      z * ZOO_AMENITY_SCALE,
-    ]),
+    mapMesh(model, ([x, y, z]) => [x * ZOO_AMENITY_XY, y * ZOO_AMENITY_XY, z * ZOO_AMENITY_Z]),
     3,
   );
 }
 
-/** Zoo Donation Box path addition: the exhibit donation box scaled to stand beside a bin. */
+/** Zoo Donation Box path addition: the exhibit donation box at path-prop size. */
 export function pathDonationBoxMesh(): Mesh {
   return zooPathAmenity(donationBoxModel());
 }

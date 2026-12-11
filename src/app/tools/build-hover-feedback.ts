@@ -51,11 +51,16 @@ export class BuildHoverFeedback {
     this.y = y;
   }
 
-  /** Shows the ownership warning for `ghost`, else `message` (placement guidance), else nothing. */
-  update(ghost: TileGhost | null, message: string | null = null): void {
-    const text = ghost ? 'Land not owned by park' : message;
+  /**
+   * Shows the ownership warning for `ghost`, else `guide` (placement guidance: calm when the
+   * placement works, amber when it would do nothing), else nothing.
+   */
+  update(ghost: TileGhost | null, guide: { text: string; serves: boolean } | null = null): void {
+    const text = ghost ? 'Land not owned by park' : (guide?.text ?? null);
     this.tip.hidden = text === null;
     if (text === null) return;
+    const tone = ghost ? '' : guide?.serves ? 'guide' : 'caution';
+    if (this.tip.dataset.tone !== tone) this.tip.dataset.tone = tone;
     if (this.tip.textContent !== text) this.tip.textContent = text;
     positionTooltip(this.tip, this.x, this.y, {
       above: true,

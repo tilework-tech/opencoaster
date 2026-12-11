@@ -7,6 +7,8 @@ import {
   brokenBinMesh,
   brokenLampMesh,
   lampMesh,
+  pathDonationBoxMesh,
+  pathInfoSignMesh,
   queueTvMesh,
   shelterMesh,
 } from './models/path-additions';
@@ -87,6 +89,22 @@ describe('path addition proportions against the guest sprite', () => {
     const shelterRatio = screenHeight(physicalToLevels(shelterMesh())) / GUEST_HEIGHT;
     expect(shelterRatio).toBeGreaterThanOrEqual(3.2);
     expect(shelterRatio).toBeLessThanOrEqual(4.2);
+  });
+
+  it('sizes the zoo Donation Box and Info Sign between a bin and a lamp in every view', () => {
+    const box = screenHeight(physicalToLevels(pathDonationBoxMesh())) / GUEST_HEIGHT;
+    expect(box).toBeGreaterThanOrEqual(0.7);
+    expect(box).toBeLessThanOrEqual(0.9);
+    const sign = screenHeight(physicalToLevels(pathInfoSignMesh())) / GUEST_HEIGHT;
+    expect(sign).toBeGreaterThanOrEqual(0.85);
+    expect(sign).toBeLessThanOrEqual(1.05);
+    for (let view = 0; view < 4; view++) {
+      for (const build of [pathDonationBoxMesh, pathInfoSignMesh]) {
+        const { width } = opaqueSize(rotateMesh(physicalToLevels(build()), view));
+        expect(width).toBeGreaterThanOrEqual(9);
+        expect(width).toBeLessThanOrEqual(16);
+      }
+    }
   });
 
   it('builds distinct architectural path supports for timber, masonry, and steel styles', () => {

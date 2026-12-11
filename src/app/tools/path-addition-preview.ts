@@ -78,6 +78,12 @@ export function pathAdditionPreviewGhosts(
   return [];
 }
 
+export interface AmenityHoverLabel {
+  text: string;
+  /** False when the amenity would serve no exhibit there; the tip is shown as a warning. */
+  serves: boolean;
+}
+
 /**
  * Hover text for the Donation Box and Info Sign tools: the exhibits an amenity on footpath tile
  * `(x, y)` would serve, or why it would serve none. Null for other tools or a tile without a path.
@@ -88,7 +94,7 @@ export function zooAmenityHoverLabel(
   x: number,
   y: number,
   tool: ToolMode,
-): string | null {
+): AmenityHoverLabel | null {
   if (tool !== 'donation-box' && tool !== 'info-sign') return null;
   const paths = map.pathElements;
   if (!paths) return null;
@@ -103,7 +109,8 @@ export function zooAmenityHoverLabel(
     flags = paths[offset + 3]!;
   }
   if (flags < 0) return null;
-  if (flags & PathFlag.Queue) return 'Needs an ordinary footpath, not a queue';
+  if (flags & PathFlag.Queue)
+    return { text: 'Needs an ordinary footpath, not a queue', serves: false };
   const served = exhibitsServedFrom(
     map.width,
     map.height,
@@ -112,7 +119,8 @@ export function zooAmenityHoverLabel(
     exhibits,
     tool === 'donation-box',
   );
-  if (served.length === 0) return 'Not next to an exhibit viewing area';
+  if (served.length === 0) return { text: 'Not next to an exhibit viewing area', serves: false };
   const names = served.map((exhibit) => exhibit.name).join(', ');
-  return `${tool === 'donation-box' ? 'Collects donations for' : 'Informs visitors of'} ${names}`;
+  const verb = tool === 'donation-box' ? 'Collects donations for' : 'Informs visitors of';
+  return { text: `${verb} ${names}`, serves: true };
 }
