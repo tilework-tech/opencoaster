@@ -54,6 +54,8 @@ export type ToolMode =
   | 'bench'
   | 'shelter'
   | 'queue-tv'
+  | 'donation-box'
+  | 'info-sign'
   | 'flowerbed'
   | 'lamp'
   | 'ride'

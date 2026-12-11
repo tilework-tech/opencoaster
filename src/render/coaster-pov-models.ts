@@ -1,7 +1,13 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { SCENERY_BY_ID, sceneryFollowsTerrain, sceneryFootprint } from '../sim/map/scenery';
 import type { SceneryDefinition } from '../sim/map/scenery';
-import { PATH_ADDITION_BROKEN, PATH_QUEUE_TV, PathFlag } from '../sim/map/tile-map';
+import {
+  PATH_ADDITION_BROKEN,
+  PATH_DONATION_BOX,
+  PATH_INFO_SIGN,
+  PATH_QUEUE_TV,
+  PathFlag,
+} from '../sim/map/tile-map';
 import { isModularTowerRide } from '../sim/rides/observation-tower';
 import { rideColourRgb } from '../sim/rides/ride-colours';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
@@ -91,6 +97,8 @@ import {
   brokenLampMesh,
   lampMesh,
   queueTvMesh,
+  pathDonationBoxMesh,
+  pathInfoSignMesh,
   shelterMesh,
 } from '../../tools/sprites/models/path-additions';
 import { RIDE_MODELS } from '../../tools/sprites/models/ride-catalog';
@@ -2314,6 +2322,15 @@ function buildStaticSceneInternal(
     const propKinds: Array<{ flag: number; key: string; build: () => Mesh; isTv?: boolean }> = [];
     if (data & PATH_QUEUE_TV) {
       propKinds.push({ flag: 0, key: 'path:queue-tv', build: queueTvMesh, isTv: true });
+    } else if (data & PATH_DONATION_BOX) {
+      propKinds.push({
+        flag: 0,
+        key: 'path:donation-box',
+        build: pathDonationBoxMesh,
+        isTv: true,
+      });
+    } else if (data & PATH_INFO_SIGN) {
+      propKinds.push({ flag: 0, key: 'path:info-sign', build: pathInfoSignMesh, isTv: true });
     } else {
       if (flags & PathFlag.Lamp) {
         propKinds.push({

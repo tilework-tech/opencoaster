@@ -2810,6 +2810,17 @@ table.ride-list {
   font-weight: 700;
   box-shadow: 0 1px 4px #17120d;
 }
+.build-hover-tip[data-tone='guide'] {
+  background: rgba(20, 24, 21, 0.92);
+  border: 1px solid #887b55;
+  color: #fff0bd;
+  font-weight: 600;
+}
+.build-hover-tip[data-tone='caution'] {
+  background: rgba(46, 34, 10, 0.94);
+  border: 2px solid #d9a23a;
+  color: #fff3d6;
+}
 .path-surfaces,
 .path-arrows,
 .path-slopes,

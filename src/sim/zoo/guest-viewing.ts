@@ -31,6 +31,7 @@ import {
   SHOW_GUEST_SEEK_RADIUS,
   showPodiumWalkTile,
 } from './marine-shows';
+import { frontageDonationBox, frontageHasInfoSign } from './path-amenities';
 import { SPECIES_BY_ID } from './species';
 import { VIEW_RANGE, viewingPath } from './viewing';
 
@@ -425,70 +426,21 @@ export function abortViewing(world: World, slot: number): void {
   world.guests.cols.viewingCooldown[slot] = WATCH_TICKS;
 }
 
-/** Nearest exhibit to a box, preferring a shared edge to a shared corner. */
-function boxExhibit(world: World, tile: number): number {
-  const { map, exhibits } = world;
-  const x = tile % map.width;
-  const y = Math.floor(tile / map.width);
-  let best = 0;
-  let distance = 3;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      if (!map.inBounds(x + dx, y + dy)) continue;
-      const id = exhibits.exhibitOf(map.index(x + dx, y + dy));
-      const gap = Math.abs(dx) + Math.abs(dy);
-      if (id && (gap < distance || (gap === distance && id < best))) {
-        best = id;
-        distance = gap;
-      }
-    }
-  }
-  return best;
-}
-
 const INFO_SIGN = 1;
-// The upper bits carry the first matching donation-box tile plus one.
+// The upper bits carry the serving Donation Box tile plus one.
 
+/** Info Sign and Donation Box along the viewing frontage of `tile` (see path-amenities.ts). */
 function amenitiesAt(world: World, tile: number, exhibit: number, walkThrough: boolean): number {
   const { map } = world;
   const path = viewingPath(map, tile);
-  let amenities = 0;
-  for (let dir = 0; dir < 4; dir++) {
-    const neighbor = map.neighbor(tile, dir);
-    if (neighbor < 0 || (!walkThrough && world.exhibits.exhibitOf(neighbor) !== 0)) continue;
-    const level = map.pathEdgeHeight(path, dir);
-    for (let e = map.firstElement(neighbor); e >= 0; e = map.nextElement(e)) {
-      if (map.elType[e] !== ElementType.SmallScenery || map.elBase[e] !== level) continue;
-      if (map.elData[e] === SceneryItem.ExhibitInfoSign) amenities |= INFO_SIGN;
-      if (
-        !(amenities >> 1) &&
-        map.elData[e] === SceneryItem.DonationBox &&
-        boxExhibit(world, neighbor) === exhibit
-      )
-        amenities |= (neighbor + 1) << 1;
-    }
-  }
-  // Walk-through guests can also drop donations in a Donation Box placed right outside the gate or within 2 tiles.
-  if (walkThrough && !(amenities >> 1)) {
-    const tx = tile % map.width;
-    const ty = Math.floor(tile / map.width);
-    for (let dy = -2; dy <= 2 && !(amenities >> 1); dy++) {
-      for (let dx = -2; dx <= 2 && !(amenities >> 1); dx++) {
-        if (!map.inBounds(tx + dx, ty + dy)) continue;
-        const candidate = map.index(tx + dx, ty + dy);
-        for (let e = map.firstElement(candidate); e >= 0; e = map.nextElement(e)) {
-          if (
-            map.elType[e] === ElementType.SmallScenery &&
-            map.elData[e] === SceneryItem.DonationBox &&
-            boxExhibit(world, candidate) === exhibit
-          ) {
-            amenities |= (candidate + 1) << 1;
-            break;
-          }
-        }
-      }
-    }
-  }
+  if (path < 0) return 0;
+  const sameExhibit = (neighbor: number): boolean => {
+    const id = world.exhibits.exhibitOf(neighbor);
+    return id === 0 || id === exhibit;
+  };
+  let amenities = frontageHasInfoSign(map, tile, path, sameExhibit) ? INFO_SIGN : 0;
+  const box = frontageDonationBox(map, tile, path, sameExhibit, walkThrough);
+  if (box >= 0) amenities |= (box + 1) << 1;
   return amenities;
 }
 

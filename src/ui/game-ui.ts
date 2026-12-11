@@ -128,6 +128,8 @@ const TOOL_LABELS: Record<ToolMode, string> = {
   bench: 'Bench',
   shelter: 'Shelter',
   'queue-tv': 'Queue-Line TV',
+  'donation-box': 'Donation Box',
+  'info-sign': 'Info Sign',
   flowerbed: 'Flower bed',
   lamp: 'Lamp',
   ride: 'Ride',

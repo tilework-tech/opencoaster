@@ -26,7 +26,8 @@ function pathsideProp(mesh: Mesh): Mesh {
   );
 }
 
-function infoSign(): Mesh {
+/** Exhibit Info Sign before it is turned and squashed for scenery; the sign face looks toward -y. */
+export function infoSignModel(): Mesh {
   const mesh = [
     ...box([-0.3, -0.15, 0], [0.3, 0.13, 0.17], dark),
     ...box([-0.245, -0.04, 0.1], [-0.173, 0.04, 1.75], wood),
@@ -71,10 +72,15 @@ function infoSign(): Mesh {
     [1.26, 0.186],
   ])
     mesh.push(...box([-0.013, -0.12, z], [end, -0.112, z + 0.035], dark));
-  return pathsideProp(mesh);
+  return mesh;
 }
 
-function donationBox(): Mesh {
+function infoSign(): Mesh {
+  return pathsideProp(infoSignModel());
+}
+
+/** Exhibit Donation Box before it is turned and squashed for scenery; the slot face looks toward -y. */
+export function donationBoxModel(): Mesh {
   const mesh = [
     ...box([-0.156, -0.14, 0], [0.156, 0.14, 0.15], dark),
     ...box([-0.089, -0.084, 0.115], [0.089, 0.084, 0.79], green),
@@ -101,7 +107,11 @@ function donationBox(): Mesh {
     ...box([-0.011, -0.188, 1.1], [0.011, -0.181, 1.274], green),
     ...box([-0.051, -0.188, 1.163], [0.051, -0.181, 1.204], green),
   );
-  return pathsideProp(mesh);
+  return mesh;
+}
+
+function donationBox(): Mesh {
+  return pathsideProp(donationBoxModel());
 }
 
 /** Glass-roofed steel & timber Viewing Gallery Pavilion that spans over a perimeter footpath. */

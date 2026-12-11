@@ -79,6 +79,8 @@ const PATH_ADDITIONS = new Set([
   'lamp',
   'lamp-broken',
   'queue-tv',
+  'path-donation-box',
+  'path-info-sign',
 ]);
 
 /** Kind of the world object an atlas key (optionally with a `#frame` suffix) draws. */

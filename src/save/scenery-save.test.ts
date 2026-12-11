@@ -8,6 +8,8 @@ import {
   sceneryFootprint,
   isWallScenery,
 } from '../sim/map/scenery';
+import { PathAddition } from '../sim/map/paths';
+import { legacyAmenityAddition } from '../sim/zoo/legacy-amenities';
 import { deserialize, serialize } from './save';
 
 function decoratedSim(width = 64, height = 64): Simulation {
@@ -22,7 +24,8 @@ describe('scenery through commands and saves', () => {
   it('charges each item its catalog price on placement and removal price on removal', () => {
     SCENERY_CATALOG.forEach((definition) => {
       const item = definition.id;
-      if (isWallScenery(item)) return;
+      // Donation boxes and info signs become path additions (path-amenities.test.ts).
+      if (isWallScenery(item) || legacyAmenityAddition(item) !== PathAddition.None) return;
       const sim = decoratedSim();
       if (definition.aquatic) {
         for (const [dx, dy] of sceneryFootprint(definition, 1)) {
@@ -73,7 +76,9 @@ describe('scenery through commands and saves', () => {
   });
 
   it('restores every placed decoration, with its facing, from a save', () => {
-    const items = SCENERY_CATALOG.filter(({ rideOnly }) => !rideOnly);
+    const items = SCENERY_CATALOG.filter(
+      ({ id, rideOnly }) => !rideOnly && legacyAmenityAddition(id) === PathAddition.None,
+    );
     const sim = decoratedSim(64, Math.ceil(items.length / 12) * 5 + 3);
     const placements = items.map(({ id: item }, index) => ({
       type: 'placeScenery' as const,

@@ -29,8 +29,12 @@ describe('scenery picker', () => {
       ...SCENERY_GROUPS.flatMap((group) => sceneryInGroup(group.category)),
       ...WORLD_THEMES.flatMap((theme) => sceneryInTheme(theme.id)),
     ].map((entry) => entry.index);
+    // Donation Boxes and Info Signs are placed with the path-addition tools instead.
+    const pathAdditions = [SceneryItem.DonationBox, SceneryItem.ExhibitInfoSign] as number[];
     expect(offered.sort((a, b) => a - b)).toEqual(
-      SCENERY_CATALOG.filter((item) => !item.rideOnly).map(({ id }) => id),
+      SCENERY_CATALOG.filter((item) => !item.rideOnly && !pathAdditions.includes(item.id)).map(
+        ({ id }) => id,
+      ),
     );
   });
 

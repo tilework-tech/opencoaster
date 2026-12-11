@@ -10,7 +10,7 @@ import { parkInputsSystem } from '../economy/park-inputs';
 import { GuestState, GuestThought, HEADING_NONE, recordThought } from '../guests/guest-store';
 import { createGuestSystem } from '../guests/guest-system';
 import { flatWorld, layPath, row } from '../integration/fixtures';
-import { placeScenery, SceneryItem } from '../map/scenery';
+import { PathAddition, setPathAddition } from '../map/paths';
 import { AnimalPoseState } from './animal-presentation';
 import { AnimalFlag } from './animal-store';
 
@@ -45,8 +45,9 @@ function makePark(seed = 194, { sign = false, box = false, happiness = 255, enab
     world.animals.cols.exhibit[slot] = exhibit;
     world.animals.cols.happiness[slot] = exhibit === 1 ? happiness : 255;
   }
-  if (sign) expect(placeScenery(world.map, 6, 2, SceneryItem.ExhibitInfoSign, 0)).toBe(true);
-  if (box) expect(placeScenery(world.map, 7, 3, SceneryItem.DonationBox, 0)).toBe(true);
+  // The box stands on the viewing path itself and the sign on the path joined beside it.
+  if (sign) expect(setPathAddition(world.map, 5, 3, PathAddition.InfoSign)).toBe(true);
+  if (box) expect(setPathAddition(world.map, 6, 3, PathAddition.DonationBox)).toBe(true);
   const slot = world.guests.spawn();
   const g = world.guests.cols;
   expect(setPersonPosition(world, 'guest', world.guests.slotToId[slot], 4, 3)).toBe(true);
@@ -315,5 +316,39 @@ describe('zoo guest visits', () => {
       10_000 - loaded.guests.cols.cash[0],
     );
     expect(hashWorld(restored)).toBe(hashWorld(loaded));
+  });
+
+  describe('Donation Box path additions', () => {
+    /** Donations from one seeded visit to exhibit 1 with a box on path `(x, 3)` and no sign. */
+    const donate = (x: number | null, seed = 71) => {
+      const world = makePark(seed);
+      if (x !== null) expect(setPathAddition(world.map, x, 3, PathAddition.DonationBox)).toBe(true);
+      visit(world);
+      expect(world.guests.cols.lastExhibit[0]).toBe(1);
+      const total = world.economy.monthlyTotals[LedgerCategory.Donations];
+      expect(10_000 - world.guests.cols.cash[0]).toBe(total);
+      expect(world.exhibitMetadata.get(1)?.donationTotal ?? 0).toBe(total);
+      expect(world.exhibitMetadata.get(2)?.donationTotal ?? 0).toBe(0);
+      return { total, world };
+    };
+
+    it("earns from a box on the viewing path beside the exhibit (Amol's layout)", () => {
+      // [exhibit (6,4)] [path with box (6,3)]
+      const { total, world } = donate(6);
+      expect(total).toBeGreaterThan(0);
+      expect(world.visualEvents.recent(world.tick)).toEqual([
+        expect.objectContaining({ kind: 'cash', value: total }),
+      ]);
+    });
+
+    it('earns the same from a box on the path joined to the viewing tile', () => {
+      expect(donate(5).total).toBe(donate(6).total);
+    });
+
+    it('earns nothing from a box two tiles along or at another exhibit', () => {
+      expect(donate(4).total).toBe(0);
+      expect(donate(10).total).toBe(0);
+      expect(donate(null).total).toBe(0);
+    });
   });
 });

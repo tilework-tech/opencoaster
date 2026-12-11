@@ -1,8 +1,19 @@
-import { beam, box, cylinder, material, PHYSICAL_Z, polygon, quad } from '../mesh';
+import {
+  beam,
+  box,
+  cylinder,
+  mapMesh,
+  material,
+  PHYSICAL_Z,
+  polygon,
+  quad,
+  rotateMesh,
+} from '../mesh';
 import type { Material, Mesh } from '../mesh';
 import { hash2 } from '../noise';
 import { ramp } from '../palette';
 import { ellipsoid, glow, line, turn } from './scenery-themes/landmark-mesh';
+import { donationBoxModel, infoSignModel } from './scenery-themes/zoo-viewing';
 
 function clampByte(v: number): number {
   return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
@@ -642,4 +653,30 @@ export function queueTvMesh(): Mesh {
   }
 
   return out;
+}
+
+/**
+ * Path-addition scale for the zoo amenity models, which are authored at scenery size. The
+ * horizontal scale keeps them about as wide as a bin to half a bench; the vertical scale stands
+ * the Donation Box at about 0.8 guest heights and the Info Sign at about one.
+ */
+const ZOO_AMENITY_XY = 0.36;
+const ZOO_AMENITY_Z = 0.19;
+
+/** Scales a zoo amenity model to path-addition size and turns its face toward -x, the path side. */
+function zooPathAmenity(model: Mesh): Mesh {
+  return rotateMesh(
+    mapMesh(model, ([x, y, z]) => [x * ZOO_AMENITY_XY, y * ZOO_AMENITY_XY, z * ZOO_AMENITY_Z]),
+    3,
+  );
+}
+
+/** Zoo Donation Box path addition: the exhibit donation box at path-prop size. */
+export function pathDonationBoxMesh(): Mesh {
+  return zooPathAmenity(donationBoxModel());
+}
+
+/** Exhibit Info Sign path addition: the exhibit sign scaled to path-prop size. */
+export function pathInfoSignMesh(): Mesh {
+  return zooPathAmenity(infoSignModel());
 }

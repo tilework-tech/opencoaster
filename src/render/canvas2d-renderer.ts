@@ -59,6 +59,8 @@ import { RideFlag, RideInfo, RIDE_INFO_STRIDE, snapshotMazeLayout } from '../wor
 import {
   hasPathAddition,
   PathFlag,
+  PATH_DONATION_BOX,
+  PATH_INFO_SIGN,
   PATH_QUEUE_TV,
   SALE_LAND,
   SALE_RIGHTS,
@@ -2002,6 +2004,17 @@ export class Canvas2DRenderer implements Renderer {
     const y = this.tmp[1];
     if (data & PATH_QUEUE_TV) {
       drawQueueTvFallback(ctx, x, y);
+    } else if (data & PATH_DONATION_BOX) {
+      ctx.fillStyle = '#3f6b45';
+      ctx.fillRect(x - 3, y - 14, 6, 9);
+      ctx.fillStyle = '#c9a54a';
+      ctx.fillRect(x - 1, y - 5, 2, 5);
+    } else if (data & PATH_INFO_SIGN) {
+      ctx.fillStyle = '#7a5434';
+      ctx.fillRect(x - 5, y - 6, 1, 6);
+      ctx.fillRect(x + 4, y - 6, 1, 6);
+      ctx.fillStyle = '#3f6b45';
+      ctx.fillRect(x - 6, y - 14, 12, 8);
     } else if (flags & PathFlag.Bin) {
       ctx.fillStyle = '#547d58';
       ctx.fillRect(

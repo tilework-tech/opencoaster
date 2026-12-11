@@ -77,6 +77,8 @@ import {
   lampMesh,
   shelterMesh,
   queueTvMesh,
+  pathDonationBoxMesh,
+  pathInfoSignMesh,
 } from './models/path-additions';
 import {
   bowlMesh,
@@ -622,6 +624,8 @@ function pathAdditionSprites(): SpriteDef[] {
     ['scenery/bin', binMesh, false],
     ['scenery/lamp', lampMesh, false],
     ['scenery/queue-tv', queueTvMesh, false],
+    ['scenery/path-donation-box', pathDonationBoxMesh, false],
+    ['scenery/path-info-sign', pathInfoSignMesh, false],
     ['scenery/bench-broken', brokenBenchMesh, false],
     ['scenery/bin-broken', brokenBinMesh, false],
     ['scenery/lamp-broken', brokenLampMesh, false],

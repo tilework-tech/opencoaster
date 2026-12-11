@@ -8,8 +8,11 @@ import {
   isWallElement,
   MAX_ELEMENT_BASE,
   PATH_ADDITION_FLAGS,
+  PATH_BOARDING_MARKS,
+  PATH_DONATION_BOX,
   PATH_ENTRANCE_MARK,
   PATH_EXIT_MARK,
+  PATH_INFO_SIGN,
   PATH_KEPT_BITS,
   PATH_QUEUE_LINK_SHIFT,
   PATH_QUEUE_LINKS,
@@ -75,7 +78,14 @@ export const enum PathAddition {
   Shelter = 3,
   Lamp = 4,
   QueueTv = 5,
+  /** Zoo Donation Box: guests watching an exhibit from this path or the next one donate. */
+  DonationBox = 6,
+  /** Exhibit Info Sign: guests watching an exhibit from this path or the next one learn. */
+  InfoSign = 7,
 }
+
+/** Highest valid `PathAddition`, for command and blueprint validation. */
+export const MAX_PATH_ADDITION = PathAddition.InfoSign;
 
 const ADDITION_FLAG: Readonly<Partial<Record<PathAddition, PathFlag>>> = {
   [PathAddition.Bin]: PathFlag.Bin,
@@ -84,23 +94,77 @@ const ADDITION_FLAG: Readonly<Partial<Record<PathAddition, PathFlag>>> = {
   [PathAddition.Lamp]: PathFlag.Lamp,
 };
 
-export function setPathAddition(m: TileMap, x: number, y: number, addition: PathAddition): boolean {
-  if (
-    !m.inBounds(x, y) ||
-    !Number.isInteger(addition) ||
-    addition < PathAddition.None ||
-    addition > PathAddition.QueueTv
-  )
-    return false;
-  const tile = m.index(x, y);
-  if (!m.canBuild(tile)) return false;
-  const element = m.pathElement(tile, -1);
-  if (element < 0) return false;
-  m.elFlags[element] = (m.elFlags[element] & ~PATH_ADDITION_FLAGS) | (ADDITION_FLAG[addition] ?? 0);
-  const payload =
-    addition === PathAddition.QueueTv ? PATH_QUEUE_TV : addition === PathAddition.Bin ? 0xff : 0;
-  m.elData[element] = (m.elData[element] & PATH_KEPT_BITS) | payload;
+const ADDITION_PAYLOAD: Readonly<Partial<Record<PathAddition, number>>> = {
+  [PathAddition.Bin]: 0xff,
+  [PathAddition.QueueTv]: PATH_QUEUE_TV,
+  [PathAddition.DonationBox]: PATH_DONATION_BOX,
+  [PathAddition.InfoSign]: PATH_INFO_SIGN,
+};
+
+/**
+ * Purchase price of a path addition in cents. Benches, bins, lamps, shelters and Queue-Line TVs are
+ * free; the zoo amenities keep the prices they had as standalone scenery.
+ */
+export function pathAdditionPriceCents(addition: PathAddition): number {
+  return addition === PathAddition.DonationBox
+    ? DONATION_BOX_PRICE_CENTS
+    : addition === PathAddition.InfoSign
+      ? INFO_SIGN_PRICE_CENTS
+      : 0;
+}
+export const DONATION_BOX_PRICE_CENTS = 2400;
+export const INFO_SIGN_PRICE_CENTS = 1800;
+
+/** Zoo amenities go on ordinary footpaths only, never on queues or ride entrances and exits. */
+export function isZooPathAddition(addition: PathAddition): boolean {
+  return addition === PathAddition.DonationBox || addition === PathAddition.InfoSign;
+}
+
+/** The addition a path element carries, from its flags and payload. */
+export function pathAdditionOf(flags: number, data: number): PathAddition {
+  if ((data & PATH_QUEUE_TV) !== 0) return PathAddition.QueueTv;
+  if ((data & PATH_DONATION_BOX) !== 0) return PathAddition.DonationBox;
+  if ((data & PATH_INFO_SIGN) !== 0) return PathAddition.InfoSign;
+  if ((flags & PathFlag.Bin) !== 0) return PathAddition.Bin;
+  if ((flags & PathFlag.Bench) !== 0) return PathAddition.Bench;
+  if ((flags & PathFlag.Shelter) !== 0) return PathAddition.Shelter;
+  if ((flags & PathFlag.Lamp) !== 0) return PathAddition.Lamp;
+  return PathAddition.None;
+}
+
+/** Whether path element `e` can take `addition`; zoo amenities refuse queues and boarding tiles. */
+export function pathAcceptsAddition(m: TileMap, e: number, addition: PathAddition): boolean {
+  if (!isZooPathAddition(addition)) return true;
+  return (m.elFlags[e] & PathFlag.Queue) === 0 && (m.elData[e] & PATH_BOARDING_MARKS) === 0;
+}
+
+/** Writes `addition` onto path element `e`, replacing whatever addition it held. */
+export function writePathAddition(m: TileMap, e: number, addition: PathAddition): void {
+  m.elFlags[e] = (m.elFlags[e] & ~PATH_ADDITION_FLAGS) | (ADDITION_FLAG[addition] ?? 0);
+  m.elData[e] = (m.elData[e] & PATH_KEPT_BITS) | (ADDITION_PAYLOAD[addition] ?? 0);
   m.revision++;
+}
+
+function validAddition(addition: number): addition is PathAddition {
+  return (
+    Number.isInteger(addition) && addition >= PathAddition.None && addition <= MAX_PATH_ADDITION
+  );
+}
+
+/** Path element of tile `(x, y)` that `setPathAddition` would change, or -1 when it would refuse. */
+export function pathAdditionTarget(m: TileMap, x: number, y: number, addition: number): number {
+  if (!m.inBounds(x, y) || !validAddition(addition)) return -1;
+  const tile = m.index(x, y);
+  if (!m.canBuild(tile)) return -1;
+  const element = m.pathElement(tile, -1);
+  if (element < 0 || !pathAcceptsAddition(m, element, addition)) return -1;
+  return element;
+}
+
+export function setPathAddition(m: TileMap, x: number, y: number, addition: PathAddition): boolean {
+  const element = pathAdditionTarget(m, x, y, addition);
+  if (element < 0) return false;
+  writePathAddition(m, element, addition);
   return true;
 }
 
@@ -504,6 +568,8 @@ export function placePathOutcome(
       return PathResult.Ok;
     }
     unlinkQueuePiece(m, i, existing);
+    // Zoo amenities stay off queues.
+    if (p.queue) m.elData[existing] &= ~(PATH_DONATION_BOX | PATH_INFO_SIGN);
     m.elFlags[existing] = (m.elFlags[existing] & ~PATH_GEOMETRY) | flags;
     m.elClear[existing] = clear;
     m.pathStyle[existing] = style;

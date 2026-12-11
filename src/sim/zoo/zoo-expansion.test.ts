@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deserialize, SAVE_VERSION, serialize } from '../../save/save';
+import { PathAddition, setPathAddition } from '../map/paths';
 import { hashWorld } from '../core/hash';
 import { Simulation } from '../core/simulation';
 import { UndoManager } from '../core/undo';
@@ -112,8 +113,8 @@ describe('Walk-Through Exhibits & Glass Viewing Galleries', () => {
     expect(world.feedback.code).toBe(ZooResult.Ok);
     expect(world.animals.count).toBe(1);
 
-    // Place a Donation Box right outside the Walk-Through Gate.
-    expect(placeScenery(world.map, 9, 9, SceneryItem.DonationBox, 0)).toBe(true);
+    // Place a Donation Box on the path right outside the Walk-Through Gate.
+    expect(setPathAddition(world.map, 9, 10, PathAddition.DonationBox)).toBe(true);
 
     // Spawn guests and run simulation so guests walk inside through the Walk-Through Gate!
     for (let i = 0; i < 6; i++) expect(spawnGuest(world)).toBe(true);
@@ -268,9 +269,9 @@ describe('Scheduled Keeper Talks & Feeding Shows', () => {
     sim.enqueue({ type: 'zoo', action: { type: 'buyAnimal', speciesId: 11, exhibitId } });
     sim.applyPendingCommands();
 
-    // Place Keeper Talk Podium directly on footpath tile (9, 11) + Donation Box next to it.
+    // Place Keeper Talk Podium directly on footpath tile (9, 11) + Donation Box on the next path tile.
     expect(placeScenery(world.map, 9, 11, SceneryItem.KeeperTalkPodium, 0)).toBe(true);
-    expect(placeScenery(world.map, 8, 11, SceneryItem.DonationBox, 0)).toBe(true);
+    expect(setPathAddition(world.map, 9, 12, PathAddition.DonationBox)).toBe(true);
     const podiumTile = world.map.index(9, 11);
     expect(podiumExhibit(world, podiumTile)).toBe(exhibitId);
 
