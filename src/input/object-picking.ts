@@ -5,6 +5,8 @@ import {
   hasPathAddition,
   PathFlag,
   PATH_ADDITION_BROKEN,
+  PATH_DONATION_BOX,
+  PATH_INFO_SIGN,
   PATH_QUEUE_TV,
 } from '../sim/map/tile-map';
 import { type SceneryItem, SCENERY_BY_ID, isWallScenery } from '../sim/map/scenery';
@@ -533,13 +535,17 @@ export function buildObjectPickTargets(
     const name =
       data & PATH_QUEUE_TV
         ? 'Queue-Line TV'
-        : flags & PathFlag.Bin
-          ? 'Bin'
-          : flags & PathFlag.Bench
-            ? 'Bench'
-            : flags & PathFlag.Shelter
-              ? 'Shelter'
-              : 'Lamp';
+        : data & PATH_DONATION_BOX
+          ? 'Donation Box'
+          : data & PATH_INFO_SIGN
+            ? 'Info Sign'
+            : flags & PathFlag.Bin
+              ? 'Bin'
+              : flags & PathFlag.Bench
+                ? 'Bench'
+                : flags & PathFlag.Shelter
+                  ? 'Shelter'
+                  : 'Lamp';
     const broken = (data & PATH_ADDITION_BROKEN) !== 0;
     const placements = pathAdditionPlacements(flags, base, data);
     const elevated = base > (map.heights[y * map.width + x] ?? 0);

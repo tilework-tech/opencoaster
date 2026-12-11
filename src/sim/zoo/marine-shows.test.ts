@@ -7,7 +7,7 @@ import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { UndoManager } from '../core/undo';
 import { TICKS_PER_MONTH } from '../economy/calendar';
 import { GuestState, GuestThought } from '../guests/guest-store';
-import { placePath } from '../map/paths';
+import { PathAddition, placePath, setPathAddition } from '../map/paths';
 import { placeScenery, SCENERY_BY_ID, SceneryItem } from '../map/scenery';
 import { OWNED } from '../map/tile-map';
 import { hireStaff, StaffKind, StaffTask } from '../staff/staff-store';
@@ -69,7 +69,7 @@ function setupAquariumShowPark() {
     });
   }
 
-  // Place WaterFilter beside west tank wall (9,12 — non-path tile), DonationBox beside south promenade (14,16),
+  // Place WaterFilter beside west tank wall (9,12 — non-path tile), Donation Box on the south promenade (14,15),
   // and pass-through MarineShowPodium & AquariumBleachers right on the south promenade!
   for (let x = 8; x <= 17; x++) placePath(world.map, { x, y: 15 });
   for (let y = 13; y <= 15; y++) placePath(world.map, { x: 9, y });
@@ -78,7 +78,7 @@ function setupAquariumShowPark() {
   expect(placeScenery(world.map, 11, 15, SceneryItem.MarineShowPodium, 3)).toBe(true);
   expect(placeScenery(world.map, 12, 15, SceneryItem.AquariumBleachers, 3)).toBe(true);
   expect(placeScenery(world.map, 13, 15, SceneryItem.AquariumBleachers, 3)).toBe(true);
-  expect(placeScenery(world.map, 14, 16, SceneryItem.DonationBox, 3)).toBe(true);
+  expect(setPathAddition(world.map, 14, 15, PathAddition.DonationBox)).toBe(true);
 
   sim.step();
 
@@ -335,7 +335,7 @@ describe('Aquariums Phase 2 — Bleachers, Marine Show Podium & Splash Shows', (
     expect(beforePodium.totalSplashZoneGuests).toBeGreaterThan(0);
 
     const bytes = serialize(world);
-    expect(summarizeSave(bytes).version).toBe(62);
+    expect(summarizeSave(bytes).version).toBe(SAVE_VERSION);
 
     const restored = deserialize(bytes);
     expect(hashWorld(restored)).toBe(beforeHash);

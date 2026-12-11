@@ -15,8 +15,13 @@ import {
   PathResult,
   placePathOutcome,
   planPathPlacement,
+  MAX_PATH_ADDITION,
+  pathAcceptsAddition,
+  pathAdditionOf,
+  pathAdditionPriceCents,
   queueLinks,
   recomputePathEdges,
+  writePathAddition,
   type PathPlacement,
 } from './paths';
 import {
@@ -39,13 +44,10 @@ import { pathAppearance, pathRailingAppearance, type PathRailing, type PathStyle
 import {
   ElementType,
   MAX_ELEMENT_BASE,
-  PATH_ADDITION_FLAGS,
   PATH_BOARDING_MARKS,
   PATH_COST_CENTS,
-  PATH_KEPT_BITS,
   PATH_QUEUE_LINK_SHIFT,
   PATH_QUEUE_LINKS,
-  PATH_QUEUE_TV,
   PathFlag,
   SLOPE_DIR_SHIFT,
   TileMap,
@@ -151,12 +153,7 @@ export interface BlueprintMapLike {
 }
 
 function additionFromPathElement(flags: number, data: number): PathAddition {
-  if ((data & PATH_QUEUE_TV) !== 0) return PathAddition.QueueTv;
-  if ((flags & PathFlag.Bin) !== 0) return PathAddition.Bin;
-  if ((flags & PathFlag.Bench) !== 0) return PathAddition.Bench;
-  if ((flags & PathFlag.Shelter) !== 0) return PathAddition.Shelter;
-  if ((flags & PathFlag.Lamp) !== 0) return PathAddition.Lamp;
-  return PathAddition.None;
+  return pathAdditionOf(flags, data);
 }
 
 function setPathAdditionAtLevel(
@@ -169,22 +166,8 @@ function setPathAdditionAtLevel(
   if (addition === PathAddition.None || !map.inBounds(x, y)) return false;
   const tile = map.index(x, y);
   const element = map.pathElement(tile, z);
-  if (element < 0) return false;
-  const flag =
-    addition === PathAddition.Bin
-      ? PathFlag.Bin
-      : addition === PathAddition.Bench
-        ? PathFlag.Bench
-        : addition === PathAddition.Shelter
-          ? PathFlag.Shelter
-          : addition === PathAddition.Lamp
-            ? PathFlag.Lamp
-            : 0;
-  map.elFlags[element] = (map.elFlags[element] & ~PATH_ADDITION_FLAGS) | flag;
-  const payload =
-    addition === PathAddition.QueueTv ? PATH_QUEUE_TV : addition === PathAddition.Bin ? 0xff : 0;
-  map.elData[element] = (map.elData[element] & PATH_KEPT_BITS) | payload;
-  map.revision++;
+  if (element < 0 || !pathAcceptsAddition(map, element, addition)) return false;
+  writePathAddition(map, element, addition);
   return true;
 }
 
@@ -540,7 +523,7 @@ export function parseAreaBlueprint(raw: string): AreaBlueprint {
       typeof addition !== 'number' ||
       !Number.isInteger(addition) ||
       addition < PathAddition.None ||
-      addition > PathAddition.QueueTv
+      addition > MAX_PATH_ADDITION
     ) {
       throw new Error(`Invalid path coordinates or properties at index ${idx}.`);
     }
@@ -740,11 +723,20 @@ function executeBlueprintOnMap(
     }
 
     if (ok) {
-      const cost = freeBuild || pathAlreadyPlaced(targetMap, plan) ? 0 : PATH_COST_CENTS;
+      let cost = freeBuild || pathAlreadyPlaced(targetMap, plan) ? 0 : PATH_COST_CENTS;
+      const previousAddition =
+        plan.existing >= 0
+          ? pathAdditionOf(targetMap.elFlags[plan.existing]!, targetMap.elData[plan.existing]!)
+          : PathAddition.None;
       const outcome = placePathOutcome(targetMap, placement, zeroClearance);
       if (outcome === PathResult.Ok) {
-        if (bpPath.addition !== PathAddition.None) {
-          setPathAdditionAtLevel(targetMap, x, y, plan.z, bpPath.addition);
+        if (
+          bpPath.addition !== PathAddition.None &&
+          setPathAdditionAtLevel(targetMap, x, y, plan.z, bpPath.addition) &&
+          !freeBuild &&
+          previousAddition !== bpPath.addition
+        ) {
+          cost += pathAdditionPriceCents(bpPath.addition);
         }
         if (bpPath.queue && bpPath.queueLinks) {
           placedQueues.push({ idx, x, y, z: plan.z, links: bpPath.queueLinks });

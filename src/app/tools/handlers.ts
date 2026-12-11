@@ -102,9 +102,20 @@ export function handlePathAdditionTool(deps: ToolHandlerDependencies, x: number,
           ? PathAddition.Shelter
           : tool === 'queue-tv'
             ? PathAddition.QueueTv
-            : PathAddition.Lamp;
+            : tool === 'donation-box'
+              ? PathAddition.DonationBox
+              : tool === 'info-sign'
+                ? PathAddition.InfoSign
+                : PathAddition.Lamp;
   deps.sim.command({ type: 'setPathAddition', x, y, addition });
-  const label = tool === 'queue-tv' ? 'Queue-Line TV' : tool;
+  const label =
+    tool === 'queue-tv'
+      ? 'Queue-Line TV'
+      : tool === 'donation-box'
+        ? 'Donation Box'
+        : tool === 'info-sign'
+          ? 'Info Sign'
+          : tool;
   deps.gameUi.setToolStatus(`${label} placement requested at ${x}, ${y}.`);
 }
 

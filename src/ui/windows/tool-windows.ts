@@ -80,6 +80,20 @@ export const SCENERY_WINDOW: ToolWindowSpec = {
       tool: 'queue-tv',
       help: 'Place on a queue or nearby footpath to keep waiting guests entertained.',
     },
+    {
+      id: 'donation-box',
+      label: 'Donation Boxes',
+      icon: 'cash',
+      tool: 'donation-box',
+      help: 'Place on a footpath at an exhibit viewing area. Guests watching from that path or the next one donate to the exhibit they watch.',
+    },
+    {
+      id: 'info-sign',
+      label: 'Info Signs',
+      icon: 'info',
+      tool: 'info-sign',
+      help: 'Place on a footpath at an exhibit viewing area. Guests watching from that path or the next one learn about the animals.',
+    },
   ],
 };
 
@@ -103,11 +117,25 @@ export const ZOO_VIEWING_WINDOW: ToolWindowSpec = {
   title: 'Donations & viewing',
   tabs: [
     {
-      id: 'place-zoo-viewing',
-      label: 'Donations & viewing',
+      id: 'donation-box',
+      label: 'Donation Boxes',
       icon: 'cash',
+      tool: 'donation-box',
+      help: 'Place on a footpath at an exhibit viewing area. Guests watching from that path or the next one donate to the exhibit they watch.',
+    },
+    {
+      id: 'info-sign',
+      label: 'Info Signs',
+      icon: 'info',
+      tool: 'info-sign',
+      help: 'Place on a footpath at an exhibit viewing area. Guests watching from that path or the next one learn about the animals.',
+    },
+    {
+      id: 'place-zoo-viewing',
+      label: 'Viewing features',
+      icon: 'scenery',
       tool: 'scenery',
-      help: 'Place a Donation Box and Exhibit Info Sign beside a regular footpath along a see-through barrier.',
+      help: 'Place viewing pavilions, keeper talk podiums, and aquarium and aviary features.',
       scenery: 'zoo-viewing',
     },
   ],

@@ -1190,6 +1190,8 @@ export function createToolController(deps: ToolControllerDependencies) {
         selectedTool === 'bench' ||
         selectedTool === 'shelter' ||
         selectedTool === 'queue-tv' ||
+        selectedTool === 'donation-box' ||
+        selectedTool === 'info-sign' ||
         selectedTool === 'lamp'
       )
         handlePathAdditionTool(handlerDeps, x, y);

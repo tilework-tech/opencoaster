@@ -10,6 +10,8 @@ const BUILD_TOOLS = new Set<ToolMode>([
   'bench',
   'shelter',
   'queue-tv',
+  'donation-box',
+  'info-sign',
   'flowerbed',
   'lamp',
   'ride',
@@ -49,11 +51,12 @@ export class BuildHoverFeedback {
     this.y = y;
   }
 
-  update(ghost: TileGhost | null): void {
-    this.tip.hidden = ghost === null;
-    if (!ghost) return;
-    if (this.tip.textContent !== 'Land not owned by park')
-      this.tip.textContent = 'Land not owned by park';
+  /** Shows the ownership warning for `ghost`, else `message` (placement guidance), else nothing. */
+  update(ghost: TileGhost | null, message: string | null = null): void {
+    const text = ghost ? 'Land not owned by park' : message;
+    this.tip.hidden = text === null;
+    if (text === null) return;
+    if (this.tip.textContent !== text) this.tip.textContent = text;
     positionTooltip(this.tip, this.x, this.y, {
       above: true,
       fallbackWidth: 196,

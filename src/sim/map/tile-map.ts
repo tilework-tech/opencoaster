@@ -98,9 +98,18 @@ export const enum PathFlag {
 export const PATH_ADDITION_FLAGS = PathFlag.Bin | PathFlag.Bench | PathFlag.Shelter | PathFlag.Lamp;
 /** A Queue-Line TV is stored in the path payload because every flag bit is already occupied. */
 export const PATH_QUEUE_TV = 0x8000;
+/**
+ * Zoo amenities on an ordinary footpath, stored in the path payload like the Queue-Line TV:
+ * bit 16 a Donation Box, bit 17 an Exhibit Info Sign. A path carries at most one addition, so at
+ * most one of the payload and flag additions is set.
+ */
+export const PATH_DONATION_BOX = 0x10000;
+export const PATH_INFO_SIGN = 0x20000;
+/** Path additions held in the payload rather than in `PathFlag` bits. */
+export const PATH_PAYLOAD_ADDITIONS = PATH_QUEUE_TV | PATH_DONATION_BOX | PATH_INFO_SIGN;
 
 export function hasPathAddition(flags: number, data: number): boolean {
-  return (flags & PATH_ADDITION_FLAGS) !== 0 || (data & PATH_QUEUE_TV) !== 0;
+  return (flags & PATH_ADDITION_FLAGS) !== 0 || (data & PATH_PAYLOAD_ADDITIONS) !== 0;
 }
 
 /** High payload bit marks a broken path addition without destroying its contents. */
@@ -171,7 +180,7 @@ export function markPathElementBroken(map: TileMap, element: number): void {
 
 export function repairPathElement(map: TileMap, element: number): void {
   if (element < 0 || !isPathElementBroken(map, element)) return;
-  map.elData[element] &= PATH_KEPT_BITS | PATH_QUEUE_TV;
+  map.elData[element] &= PATH_KEPT_BITS | PATH_PAYLOAD_ADDITIONS;
   map.revision++;
 }
 export const SLOPE_DIR_SHIFT = 10;

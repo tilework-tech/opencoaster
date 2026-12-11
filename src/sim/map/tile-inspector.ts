@@ -46,6 +46,8 @@ import {
   MAX_ELEMENT_BASE,
   OWNED,
   PATH_BOARDING_MARKS,
+  PATH_DONATION_BOX,
+  PATH_INFO_SIGN,
   PATH_QUEUE_TV,
   PATH_REFUND_CENTS,
   PathFlag,
@@ -131,6 +133,8 @@ function pathAdditionLabel(flags: number, data: number): string | null {
   if (flags & PathFlag.Shelter) return 'Shelter';
   if (flags & PathFlag.Lamp) return 'Lamp';
   if (data & PATH_QUEUE_TV) return 'Queue TV';
+  if (data & PATH_DONATION_BOX) return 'Donation Box';
+  if (data & PATH_INFO_SIGN) return 'Info Sign';
   return null;
 }
 

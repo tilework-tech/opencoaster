@@ -331,7 +331,7 @@ export function openZooTools(
     ['Care for it', 'Match its biome, add a feeder and enrichment, and assign a Zookeeper.'],
     [
       'Earn donations & awards',
-      'Place a Donation Box + Info Sign next to a see-through viewing path; keep all animals ≥63% happy & ≥80% habitat fit with no escapes to earn the Best Wildlife Reserve award.',
+      'Place a Donation Box + Info Sign on a see-through viewing path; keep all animals ≥63% happy & ≥80% habitat fit with no escapes to earn the Best Wildlife Reserve award.',
     ],
   ]) {
     const step = element('li');
@@ -349,8 +349,11 @@ export function openZooTools(
     'cash',
     'Donations and viewing',
     'Viewing',
-    'Place Donation Boxes, Info Signs, Viewing Gallery Pavilions, Keeper Talk Podiums, Aquarium Water Filters, Bleachers & Show Podiums.',
-    () => ctx.openWindow('zoo-viewing'),
+    'Place Donation Boxes and Info Signs on viewing paths, plus Viewing Gallery Pavilions, Keeper Talk Podiums, Aquarium Water Filters, Bleachers & Show Podiums.',
+    () => {
+      ctx.openWindow('zoo-viewing');
+      ctx.windows.get('zoo-viewing')?.showTab('donation-box');
+    },
   );
   const talkPodium = toolTile(
     'keeperTalk',
@@ -1040,7 +1043,7 @@ export function openExhibit(
   const donationTip = element(
     'p',
     'ui-help',
-    'Place a Donation Box + Info Sign beside a regular footpath along a see-through barrier to earn guest donations.',
+    'Place a Donation Box and an Info Sign on a footpath where guests view this exhibit to earn donations.',
   );
   donationTip.hidden = true;
   const locateWeakestBarrier = actionButton('Locate weakest barrier', () => {
@@ -1050,9 +1053,8 @@ export function openExhibit(
   locateWeakestBarrier.hidden = true;
   const placeDonationBox = actionButton('Place Donation Box', () => {
     ctx.openWindow('zoo-viewing');
-    ctx.actions.setSceneryHeight(0);
-    ctx.actions.setSceneryItem(SceneryItem.DonationBox);
-    ctx.chooseTool('scenery');
+    ctx.windows.get('zoo-viewing')?.showTab('donation-box');
+    ctx.chooseTool('donation-box');
   });
   const placeWaterFilter = actionButton('Place Water Filter', () => {
     ctx.actions.setSceneryHeight(0);

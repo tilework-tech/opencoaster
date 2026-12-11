@@ -61,7 +61,8 @@ import {
 } from '../tools/scenery-placement';
 import { SceneryProState, sampleElementHeightAt } from '../tools/scenery-pro';
 import { SCENERY_COLOURS } from '../../sim/map/scenery-colours';
-import { pathAdditionPreviewGhosts } from '../tools/path-addition-preview';
+import { pathAdditionPreviewGhosts, zooAmenityHoverLabel } from '../tools/path-addition-preview';
+import { zooView } from '../../ui/zoo-data';
 import { flowerbedPreviewGhost } from '../tools/flowerbed-preview';
 import type { PlacementHover } from '../input';
 import { SCENARIOS } from '../../sim/scenario/catalog';
@@ -1549,7 +1550,9 @@ export async function bootstrap(): Promise<void> {
         selectedTool === 'bin' ||
         selectedTool === 'lamp' ||
         selectedTool === 'shelter' ||
-        selectedTool === 'queue-tv')
+        selectedTool === 'queue-tv' ||
+        selectedTool === 'donation-box' ||
+        selectedTool === 'info-sign')
     )
       spriteGhosts.push(
         ...pathAdditionPreviewGhosts(
@@ -1596,7 +1599,17 @@ export async function bootstrap(): Promise<void> {
           )
         : null;
     pathFeedback.setOwnershipWarning(hoverGhost !== null);
-    buildHoverFeedback.update(hoverGhost);
+    const amenityLabel =
+      hoverGhost === null && buildHoverTile && sim.map
+        ? zooAmenityHoverLabel(
+            sim.map,
+            zooView(latest)?.exhibits ?? [],
+            buildHoverTile[0],
+            buildHoverTile[1],
+            selectedTool,
+          )
+        : null;
+    buildHoverFeedback.update(hoverGhost, amenityLabel);
     const circuitGhosts = coasterPanel.circuitGhosts();
     const trackGhost = sim.map && circuitGhosts.length === 0 ? coasterPanel.ghost() : null;
     renderer.setUndergroundView(

@@ -1,5 +1,13 @@
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { DIR_DX, DIR_DY, PATH_QUEUE_TV, PathFlag } from '../sim/map/tile-map';
+import {
+  DIR_DX,
+  DIR_DY,
+  PATH_DONATION_BOX,
+  PATH_INFO_SIGN,
+  PATH_PAYLOAD_ADDITIONS,
+  PATH_QUEUE_TV,
+  PathFlag,
+} from '../sim/map/tile-map';
 import { SCENERY_BY_ID, SceneryCategory, SceneryItem } from '../sim/map/scenery';
 import { rideFootprintTiles } from '../sim/rides/ride-footprint';
 import { isWoodTrackCoaster, RIDE_CATALOG, RideType } from '../sim/rides/ride-types';
@@ -1035,7 +1043,7 @@ export class GroundShadows {
       if (
         zoom >= 0.7 &&
         ((flags & (PathFlag.Bench | PathFlag.Bin | PathFlag.Lamp)) !== 0 ||
-          (data & PATH_QUEUE_TV) !== 0)
+          (data & PATH_PAYLOAD_ADDITIONS) !== 0)
       ) {
         const placements = pathAdditionPlacements(flags, base, data);
         for (let k = 0; k < placements.length; k++) {
@@ -1048,6 +1056,10 @@ export class GroundShadows {
             caster(ax, ay, az, 0.85, 0.13, 0.29 * propScale, true, true);
           else if (data & PATH_QUEUE_TV)
             caster(ax, ay, az, 0.65, 0.13, 0.27 * propScale, true, true);
+          else if (data & PATH_DONATION_BOX)
+            caster(ax, ay, az, 0.4, 0.12, 0.27 * propScale, true, true);
+          else if (data & PATH_INFO_SIGN)
+            caster(ax, ay, az, 0.45, 0.16, 0.27 * propScale, true, true);
           else if (flags & PathFlag.Bin)
             caster(ax, ay, az, 0.34, 0.12, 0.27 * propScale, true, true);
         }

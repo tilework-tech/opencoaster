@@ -3,7 +3,7 @@ import { isValidMazeWallStyle } from '../sim/rides/maze-store';
 import type { Command } from '../sim/core/commands';
 import { canPaintLandAppearance, MAX_EDIT_SIZE } from '../sim/map/land';
 import { LandAction } from '../sim/map/land-tool';
-import { PathAddition } from '../sim/map/paths';
+import { MAX_PATH_ADDITION, PathAddition } from '../sim/map/paths';
 import { PATH_RAILINGS, PATH_STYLES } from '../sim/map/styles';
 import { isWallScenery, SCENERY_BY_ID, SCENERY_SIGN_LENGTH } from '../sim/map/scenery';
 import { validSceneryColour } from '../sim/map/scenery-colours';
@@ -180,9 +180,7 @@ function allowed(command: Record<string, unknown>): boolean {
     case 'removePath':
       return position(command) && optional(z, elementHeight);
     case 'setPathAddition':
-      return (
-        position(command) && integer(command.addition, PathAddition.None, PathAddition.QueueTv)
-      );
+      return position(command) && integer(command.addition, PathAddition.None, MAX_PATH_ADDITION);
     case 'placeScenery':
       return isSceneryPlacement(command);
     case 'sceneryBrush':

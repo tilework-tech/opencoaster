@@ -6,7 +6,7 @@ import { TICKS_PER_MONTH } from '../economy/calendar';
 import { LedgerCategory } from '../economy/ledger';
 import { GuestState, GuestThought, recordThought } from '../guests/guest-store';
 import { isSceneryAnchor, SceneryItem } from '../map/scenery';
-import { ElementType } from '../map/tile-map';
+import { ElementType, PATH_DONATION_BOX, PathFlag } from '../map/tile-map';
 import type { TileMap } from '../map/tile-map';
 import { isReachable } from '../pathfinding';
 import { StaffKind } from '../staff/staff-store';
@@ -584,8 +584,9 @@ function nearbyShowDonationBoxTile(world: World, podiumTile: number, exhibitId: 
       const tile = map.index(nx, ny);
       for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
         if (
-          map.elType[e] === ElementType.SmallScenery &&
-          map.elData[e] === SceneryItem.DonationBox
+          map.elType[e] === ElementType.Path &&
+          (map.elFlags[e] & PathFlag.Queue) === 0 &&
+          (map.elData[e] & PATH_DONATION_BOX) !== 0
         ) {
           const d = Math.abs(dx) + Math.abs(dy);
           if (d < bestDist || (d === bestDist && tile < best)) {

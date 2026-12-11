@@ -32,6 +32,8 @@ import {
   PATH_FRONT_DIR,
   PATH_FRONT_KNOWN,
   PATH_FRONT_SHIFT,
+  PATH_DONATION_BOX,
+  PATH_INFO_SIGN,
   PATH_QUEUE_TV,
   SLOPE_DIR_SHIFT,
 } from '../sim/map/tile-map';
@@ -638,6 +640,8 @@ export function flowerBedSpriteName(x: number, y: number, rotation: number, slop
 export function pathAdditionSpriteName(flags: number, rotation: number, data: number): string {
   const view = Number.isInteger(rotation) && rotation >= 0 && rotation <= 3 ? rotation : 0;
   if (data & PATH_QUEUE_TV) return `scenery/queue-tv/view-${view}`;
+  if (data & PATH_DONATION_BOX) return `scenery/path-donation-box/view-${view}`;
+  if (data & PATH_INFO_SIGN) return `scenery/path-info-sign/view-${view}`;
   if (flags & PathFlag.Shelter) return `scenery/shelter/view-${view}`;
   if (flags & PathFlag.Bench)
     return data & PATH_ADDITION_BROKEN

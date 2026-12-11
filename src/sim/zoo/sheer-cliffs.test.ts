@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readCommand } from '../../multiplayer/commands';
+import { PathAddition, setPathAddition } from '../map/paths';
 import { projectOptimistic } from '../../multiplayer/optimistic';
 import { deserialize, serialize } from '../../save/save';
 import { extractMapData } from '../../worker/map-data';
@@ -239,12 +240,12 @@ describe('sheer cliff sunken Zoo enclosures', () => {
     expect(sim.world.exhibits.viewingTiles(exhibitId)).not.toContain(map.index(5, 6));
     expect(sim.world.exhibits.viewingTiles(exhibitId)).toContain(rimTile);
 
-    // Put a happy Lion inside, plus Donation Box on rim (5,8) and Info Sign on (4,7) beside viewing path (5,7)
+    // Put a happy Lion inside, plus a Donation Box on viewing path (5,7) and an Info Sign on rim (5,6)
     const lion = SPECIES_BY_ID[0]!;
     const aSlot = spawnAnimal(sim.world, lion, exhibitId, map.index(6, 7), AnimalSex.Female, 0);
     sim.world.animals.cols.happiness[aSlot] = 240;
-    expect(placeScenery(map, 4, 7, SceneryItem.ExhibitInfoSign, 0)).toBe(true);
-    expect(placeScenery(map, 5, 8, SceneryItem.DonationBox, 0)).toBe(true);
+    expect(setPathAddition(map, 5, 6, PathAddition.InfoSign)).toBe(true);
+    expect(setPathAddition(map, 5, 7, PathAddition.DonationBox)).toBe(true);
 
     // Spawn a guest on the upper-rim path and let them view down into the pit, learn, and donate
     const gSlot = sim.world.guests.spawn();

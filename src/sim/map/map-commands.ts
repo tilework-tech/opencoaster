@@ -15,7 +15,12 @@ import {
   queueLinks,
   removePath,
   withDragLinks,
+  pathAdditionOf,
+  pathAdditionPriceCents,
+  pathAdditionTarget,
   setPathAddition,
+  writePathAddition,
+  PathAddition as PathAdditionKind,
   type PathAddition,
   type PathPlacement,
 } from './paths';
@@ -56,6 +61,7 @@ import { FLOWER_BED, FLOWER_BED_COST_CENTS, isGrassSite, setFlowerBed } from '..
 import { applyAreaBlueprint, type AreaBlueprint } from './area-blueprint';
 import { sceneryResearchAvailable } from '../research/scenery-research';
 import { applyTileElementEdit, type TileInspectorEditCommand } from './tile-inspector';
+import { legacyAmenityAddition, legacyAmenityTarget } from '../zoo/legacy-amenities';
 
 /** Map-owned player commands; the core `Command` union includes this type. */
 export type MapCommand =
@@ -417,10 +423,29 @@ export function applyMapCommand(w: World, c: MapCommand): void {
       if (removePath(m, c) && !isFreeMoneyMode(w))
         post(w.economy, LedgerCategory.Landscaping, PATH_REFUND_CENTS);
       break;
-    case 'setPathAddition':
-      setPathAddition(m, c.x, c.y, c.addition);
+    case 'setPathAddition': {
+      const target = pathAdditionTarget(m, c.x, c.y, c.addition);
+      if (target < 0) break;
+      const changed = pathAdditionOf(m.elFlags[target]!, m.elData[target]!) !== c.addition;
+      const price = changed ? pathAdditionPriceCents(c.addition) : 0;
+      if (!canAfford(w, price)) break;
+      if (setPathAddition(m, c.x, c.y, c.addition) && price > 0)
+        charge(w, LedgerCategory.Landscaping, price);
       break;
+    }
     case 'placeScenery': {
+      const amenity = legacyAmenityAddition(c.item);
+      if (amenity !== PathAdditionKind.None) {
+        // Scripts and older clients still place the standalone items; they become path additions.
+        if (!m.inBounds(c.x, c.y) || !m.canBuild(m.index(c.x, c.y))) break;
+        const tile = m.index(c.x, c.y);
+        const target = legacyAmenityTarget(w, tile, c.z ?? m.heights[tile]!, amenity, true);
+        const price = pathAdditionPriceCents(amenity);
+        if (!target || !canAfford(w, price)) break;
+        writePathAddition(m, target[1], amenity);
+        charge(w, LedgerCategory.Landscaping, price);
+        break;
+      }
       const item = SCENERY_BY_ID[c.item];
       if (
         item &&

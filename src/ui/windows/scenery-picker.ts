@@ -479,8 +479,6 @@ export function buildSceneryPicker(
         ? sceneryInHabitatPicker(biomeFilter)
         : pickerMode === 'zoo-viewing'
           ? [
-              SceneryItem.DonationBox,
-              SceneryItem.ExhibitInfoSign,
               SceneryItem.ViewingGalleryShelter,
               SceneryItem.KeeperTalkPodium,
               SceneryItem.WaterFilter,
