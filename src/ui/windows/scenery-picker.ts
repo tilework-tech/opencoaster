@@ -68,9 +68,17 @@ export const HABITAT_BIOME_FILTERS: readonly BiomeFilterOption[] = [
 ];
 
 /** Catalog items of one browse group, in catalog order. */
+/** Donation Boxes and Info Signs are path additions now; their scenery IDs stay for old content. */
+function isLegacyZooAmenity(item: number): boolean {
+  return item === SceneryItem.DonationBox || item === SceneryItem.ExhibitInfoSign;
+}
+
 export function sceneryInGroup(category: SceneryCategory): SceneryEntry[] {
   return SCENERY_CATALOG.flatMap((definition) =>
-    definition.category === category && !definition.theme && !definition.rideOnly
+    definition.category === category &&
+    !definition.theme &&
+    !definition.rideOnly &&
+    !isLegacyZooAmenity(definition.id)
       ? [{ index: definition.id, definition }]
       : [],
   );
