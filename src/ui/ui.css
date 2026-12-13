@@ -3080,49 +3080,37 @@ table.ride-list {
   display: none;
 }
 #app .title-footer {
+  display: flex;
+  align-items: center;
   margin: 12px -12px -12px;
-  padding: 6px 12px;
+  padding: 4px 12px 4px 6px;
   border-top: 1px solid #c2b08b;
   background: linear-gradient(180deg, #e3d5b6 0%, #d5c39d 100%);
   color: #463a28;
   font-size: 12px;
   line-height: 1.38;
-  text-align: right;
 }
-#app .title-footer-row {
-  margin: 0;
+#app .title-license {
+  margin-left: auto;
 }
 #app .title-footer-link {
-  display: inline-block;
-  padding: 4px;
-  color: #1c4c85;
-  font-weight: 700;
-  text-decoration: underline;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
 }
-@media (max-width: 699px), (pointer: coarse) {
-  #app .title-footer {
-    padding: 0 12px;
-  }
-  #app .title-footer-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    column-gap: 0.3em;
-  }
-  #app .title-footer-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 4px;
-  }
+#app .title-footer-link img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
 }
 #app .title-footer-link:hover {
-  color: #10325c;
+  background-color: #fff8e4;
 }
 #app .title-footer-link:focus-visible {
   outline: 2px solid #24538f;
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 #app .title-footer-hint {
   position: absolute;

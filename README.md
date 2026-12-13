@@ -8,9 +8,9 @@ OpenCoaster is an open-source, clean-room theme-park and zoo management game ins
 
 No install, no account. Runs on desktop and phones, and works offline once loaded.
 
-[![Watch the OpenCoaster Launch Trailer on YouTube](docs/screenshots/readme/trailer-poster.jpg)](https://youtu.be/sdc8Wgl4uwQ)
+[![Watch the OpenCoaster Launch Trailer on YouTube](docs/screenshots/readme/trailer-poster.jpg)](https://youtu.be/FEvcs4OtOX0)
 
-**Watch the Launch Trailer:** [YouTube (1080p60)](https://youtu.be/sdc8Wgl4uwQ) · [Interactive Trailer Page](https://opencoaster.noriagentic.com/trailer/)
+**Watch the Launch Trailer:** [YouTube (1080p60)](https://youtu.be/FEvcs4OtOX0) · [Interactive Trailer Page](https://opencoaster.noriagentic.com/trailer/)
 
 ## Showcase
 
