@@ -1,3 +1,4 @@
+import { track } from '../browser-events';
 import { capDevicePixelRatio } from '../input/camera-controls';
 import {
   clampHeadLook,
@@ -327,6 +328,7 @@ export class CoasterPovOverlay {
     this.resizeCanvas();
     // Render one immediate frame if snapshot is already available
     this.draw(performance.now());
+    if (!alreadyOpen && this.active) track('opencoaster_coaster_cam_opened');
     return true;
   }
 

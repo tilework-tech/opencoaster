@@ -33,7 +33,14 @@ function pwaPlugin(publicDirectory: string, release: string): Plugin {
     },
     generateBundle(_options, bundle) {
       const urls = precacheUrls(
-        Object.keys(bundle).filter((fileName) => fileName !== 'service-worker.js'),
+        // Offline installation must also work with the optional analytics module blocked.
+        Object.keys(bundle).filter((fileName) => {
+          const file = bundle[fileName];
+          return (
+            fileName !== 'service-worker.js' &&
+            !(file.type === 'chunk' && file.facadeModuleId === resolve('src/analytics.ts'))
+          );
+        }),
         publicDirectory,
         release,
       );
@@ -78,11 +85,22 @@ function artCoveragePlugin(): Plugin {
 
 // Production builds default to a relative base so the same dist/ works at the site root or under a
 // path prefix such as GitHub Pages' /opencoaster/. Set OC_BASE to pin an absolute base instead.
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
+  // Pages publishes a CI-built artifact. All other CI jobs are silent.
+  const releaseBuild =
+    command === 'build' &&
+    mode === 'production' &&
+    (!process.env.CI || process.env.GITHUB_WORKFLOW === 'Deploy to GitHub Pages');
+  const marketingKey = 'phc_pULmTrwj3nqetonmJEVuwvjNUGMXgqxxHbVnuQNXmjtf';
   const publicDirectory = resolve('public');
   const release = command === 'build' ? spriteRelease(publicDirectory) : '';
   return {
     define: {
+      'import.meta.env.VITE_POSTHOG_KEY': JSON.stringify(
+        releaseBuild && (process.env.VITE_POSTHOG_KEY ?? marketingKey) === marketingKey
+          ? marketingKey
+          : '',
+      ),
       'import.meta.env.VITE_SPRITE_RELEASE': JSON.stringify(release),
       'import.meta.env.VITE_MULTIPLAYER_BUILD': JSON.stringify(
         command === 'build' ? Date.now().toString(36) : 'dev',
@@ -90,7 +108,11 @@ export default defineConfig(({ command }) => {
     },
     base: command === 'build' ? (process.env.OC_BASE ?? './') : '/',
     plugins: [pwaPlugin(publicDirectory, release), artCoveragePlugin()],
-    build: { target: 'es2022', copyPublicDir: false },
+    build: {
+      target: 'es2022',
+      copyPublicDir: false,
+      rolldownOptions: { input: ['index.html', 'trailer/index.html'] },
+    },
     server: {
       headers: isolationHeaders,
       watch: { ignored: ['**/public/sprites/**'] },

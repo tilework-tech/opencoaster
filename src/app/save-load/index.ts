@@ -1,3 +1,4 @@
+import { track } from '../../browser-events';
 import type { CustomScenarioRecord } from '../../editor/custom-scenarios-store';
 import { decodeScenarioImport, draftToScenarioDef } from '../../editor/ocscenario-format';
 import type { SimClient } from '../../worker/sim-client';
@@ -84,6 +85,9 @@ export function createSaveLoadController(deps: SaveLoadDependencies) {
     deps.saveMenu.close();
     deps.outcomeDialog.hide();
     deps.syncPause();
+    track('opencoaster_game_started', {
+      mode: resumed ? 'resume' : game.scenarioId === SANDBOX_ID ? 'sandbox' : 'scenario',
+    });
   }
 
   function startNewGame(def: ScenarioDef): void {

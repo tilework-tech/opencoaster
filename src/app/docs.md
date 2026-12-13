@@ -10,6 +10,7 @@ Path: @/src/app
 ### How it fits into the larger codebase
 
 - [src/main.ts](../main.ts) is the module entry point and awaits [bootstrap](bootstrap/docs.md).
+- The game and [trailer](../trailer.ts) share a [browser analytics loader](../browser-events.ts). It queues early events and loads PostHog after page load. The [event catalog](../../docs/analytics.md) describes capture rules and verification.
 - The app layer calls [SimClient](../worker/sim-client.ts) for game starts, snapshots and commands; authoritative simulation state remains in the worker.
 - Controllers receive shared state and cross-feature actions through callback dependencies supplied at assembly time.
 

@@ -60,5 +60,5 @@ export function precacheUrls(
   const publicUrls = publishedPublicFiles(publicDirectory, release)
     .map(([, output]) => output)
     .filter((output) => output !== 'CNAME');
-  return [...bundleFiles, 'index.html', './', ...publicUrls];
+  return [...bundleFiles, 'index.html', 'trailer/index.html', './', ...publicUrls];
 }

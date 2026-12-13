@@ -41,6 +41,7 @@ describe('service worker precache list', () => {
         'assets/index-abc.js',
         'icons/icon.svg',
         'index.html',
+        'trailer/index.html',
         'manifest.webmanifest',
         'scenario-previews/forest.png',
         'sprites/atlas/world-0.depth.png',
