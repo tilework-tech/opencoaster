@@ -28,7 +28,8 @@ test('scenario selection lists every tab and remembers completed parks', async (
   await page.goto('/');
   await page.getByRole('button', { name: 'New game' }).click();
   await expect(page.getByRole('tab', { name: /Real Parks/i })).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveCount(TABS.length);
+  await expect(page.getByRole('tab', { name: 'Custom Scenarios' })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(TABS.length + 1);
 
   for (const [tab, category, categoryText] of TABS) {
     await page.getByRole('tab', { name: tab }).click();
@@ -72,7 +73,8 @@ test('scenario selection lists every tab and remembers completed parks', async (
   await page.reload();
   await page.getByRole('button', { name: 'New game' }).click();
   await expect(page.getByRole('tab', { name: /Real Parks/i })).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveCount(TABS.length);
+  await expect(page.getByRole('tab', { name: 'Custom Scenarios' })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(TABS.length + 1);
   await expect(page.getByRole('tab', { name: 'Beginner Parks' })).toContainText('(1/');
   const card = page.locator('.scenario-card').filter({ hasText: 'Meadowbrook Green' });
   await expect(card).toHaveClass(/completed/);

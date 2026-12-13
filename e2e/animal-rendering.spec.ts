@@ -304,7 +304,8 @@ test('both renderers animate a planted exhibit at normal and close zoom', async 
         if (
           sprites.length === animals.length &&
           spritePages.isLoaded('world') &&
-          !spritePages.hasPendingLoads()
+          !spritePages.hasPendingLoads() &&
+          !(renderer instanceof WebGL2Renderer && renderer.hasPendingArt())
         ) {
           const capture = renderer.captureObjectIds(snapshot, camera);
           const visibleAnimals = new Set(
