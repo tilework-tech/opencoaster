@@ -5,7 +5,7 @@ Path: @/src/pwa
 ### Overview
 
 - Registers the browser service worker that supplies the offline app shell.
-- In production the worker precaches the app shell, the bundle, and the public assets the game requests at runtime. It caches other same-origin GET responses as the game uses them.
+- In production the worker precaches the app shell, the bundle, and the public assets the game requests at runtime. The trailer page is part of the shell. The optional PostHog client module stays out of the precache so blocking it cannot break installation. The worker caches other same-origin GET responses as the game uses them.
 - PWA metadata and icons live in the public web root and are linked from [index.html](../../index.html).
 - URLs resolve within the deploy base. The same production build works at the custom domain root and under a subpath such as `/opencoaster/`.
 

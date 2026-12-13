@@ -1,3 +1,4 @@
+import { track } from '../../browser-events';
 import { MultiplayerRoom } from '../../multiplayer/room';
 import { readJoinCodeFromUrl } from '../../multiplayer/signaling';
 import { MultiplayerModal } from '../../ui/multiplayer-modal';
@@ -97,6 +98,7 @@ export async function bootstrap(): Promise<void> {
   const selection = createRenderer(document.getElementById('game') as HTMLCanvasElement);
   const canvas = selection.canvas;
   const renderer = selection.renderer;
+  track('opencoaster_renderer_selected', { renderer: renderer.backend });
   registerPwa();
 
   const parkReveal = new ParkReveal(canvas);
