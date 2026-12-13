@@ -188,10 +188,11 @@ test('toolbar controls preserve the viewport focus through four turns in both di
   await toolbar.getByRole('button', { name: 'Game options', exact: true }).click();
   await page.locator('[data-panel="options"]').getByRole('tab', { name: 'Controls' }).click();
   const controls = page.getByRole('group', { name: 'Options', exact: true }).getByRole('tabpanel');
-  await expect(controls).toContainText('WASD or Arrow keys pan');
-  await expect(controls).toContainText('Z rotates the camera right');
-  await expect(controls).toContainText('X rotates the camera left');
-  await expect(controls).toContainText('R rotates the ride');
+  await expect(controls.getByRole('listitem')).toContainText([
+    /WASD.*Arrows.*Pan camera/i,
+    /Z \/ X.*Rotate camera right \/ left/i,
+    /^R\s+Rotate ride/i,
+  ]);
 
   await toolbar.getByRole('button', { name: 'Staff', exact: true }).click();
   for (const zoom of [0.5, 1, 2, 4]) {

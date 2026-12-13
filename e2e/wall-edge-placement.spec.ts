@@ -285,14 +285,14 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await toolbarAction(page, 'Pause');
     const world = flatWorld();
     world.scenario.zoo = { enabled: true };
-    // The taller wall on the neighbouring tile blocks the middle segment and can hide the ghost.
+    // An intact barrier of the same type blocks the middle segment. A different type can be replaced.
     for (const x of [12, 15]) {
       applyZooCommand(world, {
         type: 'placeBarrier',
         x,
         y: 13,
         edge: 3,
-        barrierId: BarrierId.Concrete,
+        barrierId: BarrierId.Glass,
       });
       expect(world.feedback.code).toBe(ZooResult.Ok);
     }

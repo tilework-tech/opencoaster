@@ -182,6 +182,8 @@ for (const renderer of ['WebGL2', 'Canvas2D']) {
       };
       await brush.hover();
       await expect(footprint).toHaveCount(0);
+      // A missing atlas can keep the loading screen over the canvas even after the HUD is usable.
+      await expect(page.locator('.park-veil')).toBeHidden({ timeout: 40_000 });
       let before = await takeShot(page, clip);
       const shots: Shot[] = [];
       const order = [

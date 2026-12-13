@@ -409,7 +409,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await expect(shop.getByText('10 tiles per animal', { exact: true })).toBeVisible();
     await expect(shop.getByText('62 / 100', { exact: true })).toBeVisible();
     await expect(shop.getByText('Recommended barrier strength', { exact: true })).toBeVisible();
-    await expect(shop.getByText('Giraffe, Common ostrich', { exact: true })).toBeVisible();
+    await expect(shop.getByText(/Giraffe, Common ostrich, Black rhinoceros/)).toBeVisible();
     await shop.getByRole('button', { name: 'Buy', exact: true }).click();
     await expect(shop.getByRole('status')).toContainText(/closed keeper gate.*path/i);
     await expect(tools.getByRole('button', { name: /Plains zebra/ })).toHaveCount(0);
@@ -471,7 +471,7 @@ for (const backend of ['WebGL2', 'Canvas2D']) {
     await staff.getByRole('button', { name: 'Hire Zookeeper' }).click();
     await staff.getByRole('button', { name: /Open Zookeeper .* details/ }).click();
     await staff.getByRole('button', { name: 'Close Staff' }).click();
-    const keeper = page.getByRole('group', { name: 'Worker', exact: true });
+    const keeper = page.getByRole('group', { name: /^(Worker|Zookeeper 1)$/ });
     await keeper.getByRole('tab', { name: 'Orders' }).click();
     const assignment = keeper.getByRole('checkbox', { name: 'Exhibit 1' });
     await assignment.click();

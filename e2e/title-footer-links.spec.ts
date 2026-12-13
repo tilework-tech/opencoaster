@@ -3,18 +3,23 @@ import type { Locator, Page } from '@playwright/test';
 import { createTestContext } from './support/test-contexts';
 
 const FOOTER_LINKS = [
-  { name: /Built with Nori.*\(opens in a new tab\)/, href: 'https://noriagentic.com/' },
+  { name: /GitHub.*\(opens in a new tab\)/, href: 'https://github.com/tilework-tech/opencoaster' },
+  { name: /Nori.*\(opens in a new tab\)/, href: 'https://noriagentic.com/' },
   {
-    name: /Why and how we built OpenCoaster.*\(opens in a new tab\)/,
-    href: 'https://12gramsofcarbon.com/p/agentics-its-never-been-easier-to',
-  },
-  {
-    name: /Source on GitHub.*\(opens in a new tab\)/,
-    href: 'https://github.com/tilework-tech/opencoaster',
+    name: /Jiro.*\(opens in a new tab\)/,
+    href: 'https://noriagentic.com/jiro-ai-engineering-teammate',
   },
 ];
 
-const MENU_BUTTONS = ['New game', 'Sandbox', 'Continue', 'Load game', 'Import save file'];
+const MENU_BUTTONS = [
+  'New game',
+  'Sandbox',
+  'Continue',
+  'Multiplayer',
+  'Scenario Editor',
+  'Load game',
+  'Import save file',
+];
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -28,8 +33,11 @@ async function boxOf(locator: Locator): Promise<Box> {
   return box!;
 }
 
-async function expectFooterLinksBesideMenu(page: Page, minTargetHeight: number): Promise<void> {
+async function expectFooterLinksBesideMenu(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'OpenCoaster' })).toBeVisible();
+  const notice = page.getByText(/MIT licensed/);
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const license = await boxOf(notice);
   const linkBoxes: Box[] = [];
   for (const { name, href } of FOOTER_LINKS) {
     const link = page.getByRole('link', { name });
@@ -39,14 +47,20 @@ async function expectFooterLinksBesideMenu(page: Page, minTargetHeight: number):
     const rel = (await link.getAttribute('rel')) ?? '';
     expect(rel.split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
     await expect(link).toBeInViewport({ ratio: 1 });
+    const logo = link.locator('img');
+    await expect(logo).toBeVisible();
+    await expect
+      .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    const src = await logo.evaluate((img: HTMLImageElement) => img.currentSrc);
+    expect(new URL(src).origin).toBe(new URL(page.url()).origin);
     const box = await boxOf(link);
-    expect(box.height, `${name} touch target`).toBeGreaterThanOrEqual(minTargetHeight);
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(license.x);
+    expect(Math.abs(box.y + box.height / 2 - (license.y + license.height / 2))).toBeLessThan(1);
+    const previous = linkBoxes.at(-1);
+    if (previous) expect(previous.x + previous.width).toBeLessThanOrEqual(box.x);
     linkBoxes.push(box);
-  }
-  for (let i = 0; i < linkBoxes.length; i++) {
-    for (let j = i + 1; j < linkBoxes.length; j++) {
-      expect(overlaps(linkBoxes[i]!, linkBoxes[j]!), 'footer links overlap').toBe(false);
-    }
   }
   for (const name of MENU_BUTTONS) {
     const buttonBox = await boxOf(page.getByRole('button', { name, exact: true }));
@@ -56,28 +70,40 @@ async function expectFooterLinksBesideMenu(page: Page, minTargetHeight: number):
   }
 }
 
-test('the title screen footer links to Nori, the build story and the source on desktop', async ({
-  page,
-}) => {
+test('Watch trailer opens the v1.1 video', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: /Watch trailer/ })).toHaveAttribute(
+    'href',
+    'https://youtu.be/FEvcs4OtOX0',
+  );
+});
+
+test('desktop menu shows GitHub, Nori and Jiro logos beside the MIT notice', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
-  await expectFooterLinksBesideMenu(page, 0);
+  await expectFooterLinksBesideMenu(page);
 
+  await page.getByRole('button', { name: 'Import save file' }).focus();
   for (const { name } of FOOTER_LINKS) {
     const link = page.getByRole('link', { name });
-    for (let i = 0; i < 16 && !(await link.evaluate((el) => el === document.activeElement)); i++) {
-      await page.keyboard.press('Tab');
-    }
+    await page.keyboard.press('Tab');
     await expect(link).toBeFocused();
+    await expect(link).not.toHaveCSS('outline-style', 'none');
+  }
+  for (const { name } of FOOTER_LINKS) {
+    const link = page.getByRole('link', { name });
+    const background = await link.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await link.hover();
+    await expect(link).not.toHaveCSS('background-color', background);
   }
 
   await page.getByRole('button', { name: 'New game', exact: true }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expectFooterLinksBesideMenu(page, 0);
+  await expectFooterLinksBesideMenu(page);
 
   await page.getByRole('button', { name: 'Load game', exact: true }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expectFooterLinksBesideMenu(page, 0);
+  await expectFooterLinksBesideMenu(page);
 });
 
 for (const device of ['Pixel 8', 'iPhone SE'] as const) {
@@ -87,7 +113,7 @@ for (const device of ['Pixel 8', 'iPhone SE'] as const) {
     const context = await createTestContext(browser, options);
     const page = await context.newPage();
     await page.goto('/');
-    await expectFooterLinksBesideMenu(page, 44);
+    await expectFooterLinksBesideMenu(page);
   });
 }
 

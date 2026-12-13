@@ -19,8 +19,8 @@ import { TitleBgSlideshow } from './title-bg';
 
 export const SOURCE_REPOSITORY_URL = 'https://github.com/tilework-tech/opencoaster';
 export const NORI_URL = 'https://noriagentic.com/';
-export const BUILD_STORY_URL = 'https://12gramsofcarbon.com/p/agentics-its-never-been-easier-to';
-export const TRAILER_URL = 'https://youtu.be/sdc8Wgl4uwQ';
+export const JIRO_URL = 'https://noriagentic.com/jiro-ai-engineering-teammate';
+export const TRAILER_URL = 'https://youtu.be/FEvcs4OtOX0';
 
 const SCENARIO_CATEGORIES: ReadonlyArray<{ id: ScenarioCategory; label: string }> = [
   { id: 'beginner', label: 'Beginner Parks' },
@@ -119,7 +119,7 @@ export class TitleScreen {
       button('Load game', () => this.showSaves(saves.slice())),
       button('Import save file', () => this.chooser.click()),
       this.message,
-      sourceFooter(),
+      menuFooter(),
     );
     if (restoreEditorFocus) editorButton.focus();
   }
@@ -630,12 +630,17 @@ export function scenarioRulesText(def: ScenarioDef): string {
   return lines.length === 0 ? 'Park rules: no restrictions.' : `Park rules: ${lines.join(' ')}`;
 }
 
-function newTabLink(text: string, href: string, className: string): HTMLAnchorElement {
-  const link = element('a', `title-footer-link ${className}`, text);
+function logoLink(label: string, href: string, icon: string): HTMLAnchorElement {
+  const link = element('a', 'title-footer-link');
   link.href = href;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  link.append(element('span', 'title-footer-hint', ' (opens in a new tab)'));
+  link.title = label;
+  link.setAttribute('aria-label', `${label} (opens in a new tab)`);
+  const image = element('img');
+  image.src = `${import.meta.env.BASE_URL}icons/${icon}.svg`;
+  image.alt = '';
+  link.append(image);
   return link;
 }
 
@@ -654,25 +659,13 @@ function trailerBadgeLink(): HTMLAnchorElement {
   return link;
 }
 
-function sourceFooter(): HTMLElement {
-  const promo = element('p', 'title-footer-row');
-  promo.append(
-    newTabLink(
-      'Built with Nori. Use it to build your own coaster game.',
-      NORI_URL,
-      'title-nori-link',
-    ),
-  );
-  const story = element('p', 'title-footer-row');
-  story.append(newTabLink('Why and how we built OpenCoaster', BUILD_STORY_URL, 'title-story-link'));
-  const separator = element('span', undefined, ' · ');
-  separator.setAttribute('aria-hidden', 'true');
-  const license = element('p', 'title-footer-row', 'Open source, MIT licensed');
-  license.append(
-    separator,
-    newTabLink('Source on GitHub', SOURCE_REPOSITORY_URL, 'title-source-link'),
-  );
+function menuFooter(): HTMLElement {
   const footer = element('div', 'title-footer');
-  footer.append(promo, story, license);
+  footer.append(
+    logoLink('Source on GitHub', SOURCE_REPOSITORY_URL, 'github'),
+    logoLink('Nori', NORI_URL, 'nori'),
+    logoLink('Jiro', JIRO_URL, 'jiro'),
+    element('span', 'title-license', 'MIT licensed'),
+  );
   return footer;
 }
