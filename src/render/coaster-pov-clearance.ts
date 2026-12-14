@@ -43,6 +43,17 @@ export function povClearanceProfile(style: PovTrackStyle, railRise: number): Pov
   }
 }
 
+/**
+ * Measured train-and-rider cross-section (hi-fi cars ±0.21 wide, −0.06…+0.25 up, seated
+ * rider heads to ~0.29) plus 1 cm. Track structure of one ride is checked against this rather
+ * than the wider safety envelope, because two layouts may legally pass closer than the margin.
+ */
+export const POV_TRAIN_PROFILE = (): PovClearanceProfile => ({
+  halfWidth: 0.23,
+  down: -0.08,
+  top: 0.3,
+});
+
 /** Floats per envelope box: center(3) fwd(3) up(3) right(3) halfLen halfUp halfRight arc. */
 const BOX_STRIDE = 16;
 /** Longest span covered by one envelope box (tile units). */

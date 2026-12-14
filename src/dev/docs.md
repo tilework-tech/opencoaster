@@ -6,7 +6,7 @@ Path: @/src/dev
 
 - Dev-only pages and generators for checking rendering behaviour in a real browser; they are served only by `pnpm dev` and are not part of the production build.
 - [depth-fixture.ts](depth-fixture.ts), loaded by [depth-fixture.html](../../depth-fixture.html), draws one hand-built 16×16 map and a single guest or staff member through either renderer, for targeted pixel-ownership checks.
-- [pov-clearance-fixture.ts](pov-clearance-fixture.ts), loaded by [pov-clearance-fixture.html](../../pov-clearance-fixture.html), renders Coaster Cam on the clearance audit parks (trailer saves, `bramblewood`, `stress`, or a scenario id) from a fixed seat or orbit camera, for matched before/after captures of the coaster clearance envelope ([src/render/coaster-pov-clearance.ts](../render/coaster-pov-clearance.ts)) and frame timing.
+- [pov-clearance-fixture.ts](pov-clearance-fixture.ts), loaded by [pov-clearance-fixture.html](../../pov-clearance-fixture.html), renders Coaster Cam on the clearance audit parks (trailer saves, `bramblewood`, `stress`, `canyon-bore`, or a scenario id) from a fixed seat or orbit camera, for matched before/after captures of the coaster clearance envelope ([src/render/coaster-pov-clearance.ts](../render/coaster-pov-clearance.ts)) and frame timing.
 - [occlusion-fixture.ts](occlusion-fixture.ts), loaded by [occlusion-fixture.html](../../occlusion-fixture.html), renders a seeded fuzz park from [occlusion-fuzz.ts](occlusion-fuzz.ts) and scores the renderer against the occlusion oracle ([src/render/docs.md](../render/docs.md), "Occlusion model").
 
 ### How it fits into the larger codebase

@@ -8,6 +8,7 @@ import { CoasterPovCanvas2DFallback, CoasterPovWebGL2Renderer } from '../render/
 import type { PovLightingPreset, PovRenderParams } from '../render/coaster-pov';
 import {
   povClearanceParkFromSave,
+  povClearanceCanyonBorePark,
   povClearanceScenarioPark,
   povClearanceStressPark,
   type PovClearancePark,
@@ -23,7 +24,7 @@ import { writeSnapshot } from '../worker/snapshot';
  * for the rasteriser (Canvas2D). Run Canvas2D in a browser without a GPU (`--disable-gpu`), as
  * the fallback only runs where WebGL2 is unavailable.
  *
- * Query: `park` (`trailer-<name>`, `bramblewood`, `stress` or a scenario id), `renderer`
+ * Query: `park` (`trailer-<name>`, `bramblewood`, `stress`, `canyon-bore` or a scenario id), `renderer`
  * (`webgl2` | `canvas2d`), `lighting`, `w`/`h`, `frames` per circuit, `warmup` frames, `ride`.
  * `window.__bench.run({ stills })` returns per-frame ms and PNG data URLs of the frames listed
  * in `stills`. The sim is seeded and `timeSec` is `frame / 60`, so runs are repeatable.
@@ -54,6 +55,7 @@ async function loadPark(): Promise<PovClearancePark> {
     const bytes = await fetchBytes(url);
     return parkName === 'stress' ? povClearanceStressPark(bytes) : povClearanceParkFromSave(bytes);
   }
+  if (parkName === 'canyon-bore') return povClearanceCanyonBorePark();
   return povClearanceScenarioPark(parkName);
 }
 

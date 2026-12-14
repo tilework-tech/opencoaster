@@ -1,3 +1,4 @@
+import { TunnelCuts, cutTerrain } from './coaster-pov-tunnels';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
 import { SCENERY_BY_ID, sceneryFootprintCenter } from '../sim/map/scenery';
 import {
@@ -1251,7 +1252,12 @@ function appendTerrainGeometry(
   includeFallbackBarriers: boolean,
   getHex: (hex: string) => [number, number, number],
   biome: PovHorizonBiome,
+  tunnels?: TunnelCuts,
 ): void {
+  for (const face of tunnels?.faces ?? []) {
+    const [a, b, c, d] = face.corners;
+    builder.pushQuad(...a, ...b, ...c, ...d, ...face.color, PovMaterial.Masonry);
+  }
   const tris = terrainMeshTriangles(0);
   const water = map.waterLevel;
   const aquariumGeo = water ? aquariumMapGeometry(map) : null;
@@ -1291,6 +1297,7 @@ function appendTerrainGeometry(
         perimeterCount++;
       }
 
+      const cuts = tunnels?.tiles.get(idx);
       const corners = terrainTileCorners(x, y, h, slope);
       for (const tri of tris) {
         const c0 = corners[tri[0]]!;
@@ -1312,7 +1319,20 @@ function appendTerrainGeometry(
         const e2x = cx - ax;
         const e2z = cz - az;
         const ny = e1z * e2x - e1x * e2z;
-        if (ny >= 0) {
+        if (cuts) {
+          for (const part of cutTerrain(
+            [
+              [ax, ay, az],
+              [bx, by, bz],
+              [cx, cy, cz],
+            ],
+            cuts,
+          )) {
+            if (ny < 0) part.reverse();
+            for (let i = 2; i < part.length; i++)
+              builder.pushTri(...part[0], ...part[i - 1], ...part[i], r, g, b, PovMaterial.Terrain);
+          }
+        } else if (ny >= 0) {
           builder.pushTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, PovMaterial.Terrain);
         } else {
           builder.pushTri(ax, ay, az, cx, cy, cz, bx, by, bz, r, g, b, PovMaterial.Terrain);
@@ -1334,6 +1354,29 @@ function appendTerrainGeometry(
         const syBot = face.bottomStart * LEVEL_TO_Y;
         const eyBot = face.bottomEnd * LEVEL_TO_Y;
         const normal: Vec3 = { x: DIR_DX[dir]!, y: 0, z: DIR_DY[dir]! };
+        if (cuts) {
+          for (const part of cutTerrain(
+            [
+              [sx, syTop, sz],
+              [ex, eyTop, ez],
+              [ex, eyBot, ez],
+              [sx, syBot, sz],
+            ],
+            cuts,
+          ))
+            for (let i = 2; i < part.length; i++)
+              builder.pushTri(
+                ...part[0],
+                ...part[i - 1],
+                ...part[i],
+                edgeRgb[0] * 0.9,
+                edgeRgb[1] * 0.9,
+                edgeRgb[2] * 0.9,
+                PovMaterial.Cliff,
+                normal,
+              );
+          continue;
+        }
         builder.pushQuad(
           sx,
           syTop,
@@ -2937,6 +2980,7 @@ export function buildTerrainMesh(
   map: MapData,
   includeFallbackBarriers = true,
   biome: PovHorizonBiome = detectPovHorizonBiome(map),
+  splines?: ReadonlyMap<number, PovTrackSpline>,
 ): LitMeshData {
   const builder = new FloatBuilder(map.width * map.height * 64);
   const materialColorCache = new Map<string, [number, number, number]>();
@@ -2948,7 +2992,14 @@ export function buildTerrainMesh(
     }
     return rgb;
   };
-  appendTerrainGeometry(builder, map, includeFallbackBarriers, getHex, biome);
+  appendTerrainGeometry(
+    builder,
+    map,
+    includeFallbackBarriers,
+    getHex,
+    biome,
+    splines ? new TunnelCuts(map, splines.values()) : undefined,
+  );
   return builder.finish();
 }
 
