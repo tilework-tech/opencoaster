@@ -1,0 +1,47 @@
+Acacia Reserve • seed 5411 • amounts in cents except formatted UI
+Copy acacia.mts to .local/acacia.mts in the OpenCoaster checkout.
+Run pnpm exec tsx .local/acacia.mts --before at f5a64f9 or omit --before at 791ca9b.
+The script builds a zebra exhibit with a footpath donation box, saves in March,
+and steps both runs through April. Each guest payment must match a cash pop
+at the box, the exhibit total must equal the sum of the two months, and the
+objective metric must equal the last completed month.
+
+BEFORE  f5a64f9
+Acacia Reserve seed 5411 path box 31 46 amounts in cents. No artificial credits.
+fresh 7 guest payment ticks, cash pops = exhibit increments 1436
+fresh 8192 guests 30 current 1436 last 0 metric 0 donationsLastMonth absent exhibit 1436
+reload 8192 guests 30 current 1436 last 0 metric 0 donationsLastMonth absent exhibit 1436
+fresh 30 guest payment ticks, cash pops = exhibit increments 5600
+fresh 16384 guests 76 current 7036 last 0 metric 0 donationsLastMonth absent exhibit 7036
+reload 30 guest payment ticks, cash pops = exhibit increments 5600
+reload 16384 guests 76 current 7036 last 0 metric 0 donationsLastMonth absent exhibit 7036
+fresh 16385 guests 76 current 0 last 7036 metric 7036 donationsLastMonth absent exhibit 7036
+reload 16385 guests 76 current 0 last 7036 metric 7036 donationsLastMonth absent exhibit 7036
+fresh 48 guest payment ticks, cash pops = exhibit increments 8623
+fresh 24576 guests 93 current 8623 last 7036 metric 7036 donationsLastMonth absent exhibit 15659
+Objective: $70.36 / $1,250.00 exhibit donations last month | Deadline: end of June, year 1 (3 months left)
+reload 48 guest payment ticks, cash pops = exhibit increments 8623
+reload 24576 guests 93 current 8623 last 7036 metric 7036 donationsLastMonth absent exhibit 15659
+Objective: $70.36 / $1,250.00 exhibit donations last month | Deadline: end of June, year 1 (3 months left)
+reload April 24576 guests 93 current 8623 last 7036 metric 7036 donationsLastMonth absent exhibit 15659
+Objective: $70.36 / $1,250.00 exhibit donations last month | Deadline: end of June, year 1 (3 months left)
+
+AFTER  791ca9b
+Acacia Reserve seed 5411 path box 31 46 amounts in cents. No artificial credits.
+fresh 7 guest payment ticks, cash pops = exhibit increments 1436
+fresh 8192 guests 30 current 1436 last 0 metric 0 donationsLastMonth absent exhibit 1436
+reload 8192 guests 30 current 1436 last 0 metric 0 donationsLastMonth absent exhibit 1436
+fresh 30 guest payment ticks, cash pops = exhibit increments 5600
+fresh 16384 guests 76 current 7036 last 0 metric 0 donationsLastMonth absent exhibit 7036
+reload 30 guest payment ticks, cash pops = exhibit increments 5600
+reload 16384 guests 76 current 7036 last 0 metric 0 donationsLastMonth absent exhibit 7036
+fresh 16385 guests 76 current 0 last 7036 metric 7036 donationsLastMonth absent exhibit 7036
+reload 16385 guests 76 current 0 last 7036 metric 7036 donationsLastMonth absent exhibit 7036
+fresh 48 guest payment ticks, cash pops = exhibit increments 8623
+fresh 24576 guests 93 current 8623 last 7036 metric 7036 donationsLastMonth absent exhibit 15659
+Objective: $70.36 / $1,250.00 exhibit donations last month | This month so far · $86.23 | Deadline: end of June, year 1 (3 months left)
+reload 48 guest payment ticks, cash pops = exhibit increments 8623
+reload 24576 guests 93 current 8623 last 7036 metric 7036 donationsLastMonth absent exhibit 15659
+Objective: $70.36 / $1,250.00 exhibit donations last month | This month so far · $86.23 | Deadline: end of June, year 1 (3 months left)
+reload April 24576 guests 93 current 8623 last 7036 metric 7036 donationsLastMonth absent exhibit 15659
+Objective: $70.36 / $1,250.00 exhibit donations last month | This month so far · $86.23 | Deadline: end of June, year 1 (3 months left)

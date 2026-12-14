@@ -1,0 +1,17 @@
+Playwright • running Acacia Reserve with Park, Finances and Exhibit 1 open. Snapshot amounts in cents. Fresh browser construction uses the path command directly, with no sign. The reloaded run uses the simulation script’s March save. Each run continues through rollover.
+before fresh {"tick":10089,"now":1638,"last":0,"metric":0,"lifetime":1638} Finances $16 - Exhibit $16.38 Objectives $0.00 / $1,250.00 exhibit donations last month
+before fresh {"tick":16565,"now":0,"last":7051,"metric":7051,"lifetime":7051} Finances $0 $71 Exhibit $70.51 Objectives $70.51 / $1,250.00 exhibit donations last month
+before fresh {"tick":20482,"now":4541,"last":7051,"metric":7051,"lifetime":11592} Finances $45 $71 Exhibit $115.92 Objectives $70.51 / $1,250.00 exhibit donations last month
+before loaded mid-March {"tick":8192,"now":1436,"last":0,"metric":0,"lifetime":1436} Finances $14 - Exhibit $14.36 Objectives $0.00 / $1,250.00 exhibit donations last month
+before loaded {"tick":10012,"now":1633,"last":0,"metric":0,"lifetime":1633} Finances $16 - Exhibit $16.33 Objectives $0.00 / $1,250.00 exhibit donations last month
+before loaded {"tick":15764,"now":6296,"last":0,"metric":0,"lifetime":6296} Finances $63 - Exhibit $62.96 Objectives $0.00 / $1,250.00 exhibit donations last month
+before loaded {"tick":16401,"now":0,"last":7036,"metric":7036,"lifetime":7036} Finances $0 $70 Exhibit $70.36 Objectives $70.36 / $1,250.00 exhibit donations last month
+before loaded {"tick":19811,"now":4180,"last":7036,"metric":7036,"lifetime":11216} Finances $42 $70 Exhibit $112.16 Objectives $70.36 / $1,250.00 exhibit donations last month
+after fresh {"tick":10191,"now":1638,"last":0,"metric":0,"lifetime":1638} Finances $16.38 - Exhibit $16.38 Objectives $0.00 / $1,250.00 exhibit donations last month / This month so far · $16.38
+after fresh {"tick":16427,"now":0,"last":7051,"metric":7051,"lifetime":7051} Finances $0.00 $70.51 Exhibit $70.51 Objectives $70.51 / $1,250.00 exhibit donations last month / This month so far · $0.00
+after fresh {"tick":20562,"now":4541,"last":7051,"metric":7051,"lifetime":11592} Finances $45.41 $70.51 Exhibit $115.92 Objectives $70.51 / $1,250.00 exhibit donations last month / This month so far · $45.41
+after loaded mid-March {"tick":8192,"now":1436,"last":0,"metric":0,"lifetime":1436} Finances $14.36 - Exhibit $14.36 Objectives $0.00 / $1,250.00 exhibit donations last month / This month so far · $14.36
+after loaded {"tick":10020,"now":1633,"last":0,"metric":0,"lifetime":1633} Finances $16.33 - Exhibit $16.33 Objectives $0.00 / $1,250.00 exhibit donations last month / This month so far · $16.33
+after loaded {"tick":16338,"now":7036,"last":0,"metric":0,"lifetime":7036} Finances $70.36 - Exhibit $70.36 Objectives $0.00 / $1,250.00 exhibit donations last month / This month so far · $70.36
+after loaded {"tick":16709,"now":186,"last":7036,"metric":7036,"lifetime":7222} Finances $1.86 $70.36 Exhibit $72.22 Objectives $70.36 / $1,250.00 exhibit donations last month / This month so far · $1.86
+after loaded {"tick":19835,"now":4180,"last":7036,"metric":7036,"lifetime":11216} Finances $41.80 $70.36 Exhibit $112.16 Objectives $70.36 / $1,250.00 exhibit donations last month / This month so far · $41.80
