@@ -1,14 +1,17 @@
 import { LedgerCategory } from '../sim/economy/ledger';
 import { gameDate, RATING_REFRESH_TICKS, TICKS_PER_MONTH } from '../sim/economy/calendar';
 import { ObjectiveKind, ScenarioStatus } from '../sim/scenario/scenario';
-import type { SnapshotScenario } from '../worker/snapshot';
+import type { Snapshot } from '../worker/snapshot';
 import { formatCents } from './hud';
 
 /** Lines for the objective strip: outcome, progress against the target, and the deadline. */
-export function objectiveLines(scenario: SnapshotScenario, loan: number, tick: number): string[] {
+export function objectiveLines(snapshot: Snapshot): string[] {
+  const { scenario, tick } = snapshot;
   const o = scenario.objective;
   if (!o) return [];
   const m = scenario.metric;
+  const donationGoal =
+    o.kind === ObjectiveKind.MonthlyIncome && o.categoryMask === 1 << LedgerCategory.Donations;
   // The rating is first computed at RATING_REFRESH_TICKS; until then the stored 0 is not a real value.
   const rating = tick < RATING_REFRESH_TICKS ? 'pending' : String(scenario.parkRating);
   const progress = (() => {
@@ -20,9 +23,9 @@ export function objectiveLines(scenario: SnapshotScenario, loan: number, tick: n
       case ObjectiveKind.ParkValue:
         return `${formatCents(m)} / ${formatCents(o.target)} park value`;
       case ObjectiveKind.RepayLoanAndParkValue:
-        return `repay the ${formatCents(loan)} loan and reach park value ${formatCents(o.target)}`;
+        return `repay the ${formatCents(snapshot.park.loan)} loan and reach park value ${formatCents(o.target)}`;
       case ObjectiveKind.MonthlyIncome:
-        return `${formatCents(m)} / ${formatCents(o.target)} ${o.categoryMask === 1 << LedgerCategory.Donations ? 'exhibit donations' : 'net income'} last month`;
+        return `${formatCents(m)} / ${formatCents(o.target)} ${donationGoal ? 'exhibit donations' : 'net income'} last month`;
       case ObjectiveKind.QualifyingRides:
         return `${m} / ${o.target} qualifying rides`;
       case ObjectiveKind.BuildRides:
@@ -47,6 +50,10 @@ export function objectiveLines(scenario: SnapshotScenario, loan: number, tick: n
   if (o.minimumDonations !== undefined)
     lines.push(
       `${formatCents(scenario.donationsLastMonth ?? 0)} / ${formatCents(o.minimumDonations)} exhibit donations last month`,
+    );
+  if (donationGoal || o.minimumDonations !== undefined)
+    lines.push(
+      `This month so far · ${formatCents(snapshot.economy.thisMonth[LedgerCategory.Donations])}`,
     );
   if (o.kind !== ObjectiveKind.HaveFun) lines.push(`Deadline: ${deadlineText(o.byTick, tick)}`);
   return lines;

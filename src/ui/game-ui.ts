@@ -440,9 +440,7 @@ export class GameUI {
     this.latestSnapshot = snapshot;
     this.selectedGuest = selectedGuest;
     this.updateZoo(snapshot);
-    const lines = snapshot
-      ? objectiveLines(snapshot.scenario, snapshot.park.loan, snapshot.tick)
-      : [];
+    const lines = snapshot ? objectiveLines(snapshot) : [];
     this.objective.hidden = lines.length === 0;
     const parkName = this.actions.parkName?.();
     const objectiveText =

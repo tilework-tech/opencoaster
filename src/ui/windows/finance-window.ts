@@ -294,12 +294,13 @@ export function openFinanceWindow(ctx: UiContext): WindowController {
             e.thisMonth[c] === 0 &&
             e.pastMonths.every((month) => month[c] === 0);
         sumNow += e.thisMonth[c];
-        setText(cells[c].now, formatWholeMoney(e.thisMonth[c]));
+        const formatAmount = c === LedgerCategory.Donations ? formatMoney : formatWholeMoney;
+        setText(cells[c].now, formatAmount(e.thisMonth[c]));
         for (let m = 0; m < HISTORY_MONTHS; m++) {
           sumBefore[m] += e.pastMonths[m][c];
           setText(
             cells[c].before[m],
-            e.monthsCompleted > m ? formatWholeMoney(e.pastMonths[m][c]) : '-',
+            e.monthsCompleted > m ? formatAmount(e.pastMonths[m][c]) : '-',
           );
         }
       }

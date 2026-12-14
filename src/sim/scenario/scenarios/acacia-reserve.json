@@ -75,7 +75,7 @@
     "byTick": 65535
   },
   "landscape": "A level entrance clearing leads into warm grasslands and shallow watering holes.",
-  "challenge": "Earn $1,250 in exhibit donations in the last completed month. Give visitors a clear view and a donation box beside the path.",
+  "challenge": "Earn $1,250 in exhibit donations in the last completed month. Place a donation box on a footpath where guests can see the animals.",
   "zoo": {
     "enabled": true,
     "research": [
