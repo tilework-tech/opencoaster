@@ -39,3 +39,19 @@ pnpm exec vitest run --maxWorkers=1 src/sim/integration/shade-canopy.test.ts src
 ```
 
 The baseline simulation script has seven failures and one passing obstruction control on main at f5a64f9. The branch adds regression coverage for handover after a stall is removed, both directions of shared-fence ownership, animal access, multiplayer and inspector edits. The browser tests create the exhibit through simulation commands, import the save, open the game tools and click the map. The JSON records include the displayed label and the worker readings.
+
+## Live verification
+
+[GitHub Pages deployed the merge](https://github.com/tilework-tech/opencoaster/actions/runs/49233761082) at 340b1a3c4745019bb29f7778a360d4a1f2aab90f. On the live site, a fresh browser imported the two-zebra park, paused, selected the canopy and placed it across the left fence. Both runs checked the game canvas context and the exhibit window using player controls. Service workers were disabled to verify the current release.
+
+| Live renderer | Hover at 0 | After at 4 | Readings |
+| --- | --- | --- | --- |
+| WebGL2 | [Exhibit 1 +4](live-WebGL2-hover.png) | [98%](live-WebGL2-placed.png) | [JSON](live-WebGL2.json) |
+| Canvas2D | [Exhibit 1 +4](live-Canvas2D-hover.png) | [98%](live-Canvas2D-placed.png) | [JSON](live-Canvas2D.json) |
+
+To repeat after copying the scripts into .local, run the following commands.
+
+```sh
+pnpm exec tsx .local/park.ts
+SITE=https://opencoaster.noriagentic.com/ pnpm exec playwright test -c .local/live.config.ts
+```

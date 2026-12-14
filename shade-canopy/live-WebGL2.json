@@ -1,0 +1,21 @@
+{
+  "url": "https://opencoaster.noriagentic.com/",
+  "renderer": "WebGL2",
+  "bundle": "./assets/index-D4sPMPcd.js",
+  "canvases": [
+    [
+      "game",
+      "webgl2"
+    ],
+    [
+      "",
+      "2d"
+    ]
+  ],
+  "hover": "Shade canopy · $12.00 · Shelters Exhibit 1 (+4)",
+  "shelter": [
+    0,
+    4
+  ],
+  "suitability": "98%"
+}
