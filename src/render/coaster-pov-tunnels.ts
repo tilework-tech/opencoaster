@@ -1,7 +1,7 @@
 import { TILE_UNITS } from '../sim/core/constants';
 import { CLEARANCE_SLACK, groundHeightAt, ROOF_DEPTH } from '../sim/track/clearance';
 import type { PovTrackSpline } from './coaster-pov-camera';
-import { povClearanceProfile } from './coaster-pov-clearance';
+import { POV_TRAIN_PROFILE, povClearanceProfile } from './coaster-pov-clearance';
 import type { MapData } from './renderer';
 
 type Point = [number, number, number];
@@ -43,6 +43,7 @@ function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
   const n = sp.count;
   // Lateral (left, right) and vertical (bottom, top) bounds of the banked envelope per sample.
   const bounds = new Float32Array(n * 4);
+  const trainTop = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const o = 3 * i;
     const fx = sp.forward[o],
@@ -53,24 +54,62 @@ function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
     let left = Infinity,
       right = -Infinity,
       bottom = Infinity,
-      top = -Infinity;
-    for (const across of [-profile.halfWidth, profile.halfWidth])
-      for (const up of [profile.down, profile.top]) {
-        const x = sp.right[o] * across + sp.up[o] * up,
-          y = sp.right[o + 1] * across + sp.up[o + 1] * up,
-          z = sp.right[o + 2] * across + sp.up[o + 2] * up;
-        const lateral = x * lx + z * lz;
-        left = Math.min(left, lateral);
-        right = Math.max(right, lateral);
-        bottom = Math.min(bottom, y);
-        top = Math.max(top, y);
-      }
+      top = -Infinity,
+      train = -Infinity;
+    for (const p of [profile, POV_TRAIN_PROFILE()])
+      for (const across of [-p.halfWidth, p.halfWidth])
+        for (const up of [p.down, p.top]) {
+          const x = sp.right[o] * across + sp.up[o] * up,
+            y = sp.right[o + 1] * across + sp.up[o + 1] * up,
+            z = sp.right[o + 2] * across + sp.up[o + 2] * up;
+          if (p !== profile) {
+            train = Math.max(train, y);
+            continue;
+          }
+          const lateral = x * lx + z * lz;
+          left = Math.min(left, lateral);
+          right = Math.max(right, lateral);
+          bottom = Math.min(bottom, y);
+          top = Math.max(top, y);
+        }
     bounds[i * 4] = Math.min(-0.375, left - 0.1);
     bounds[i * 4 + 1] = Math.max(0.375, right + 0.1);
     bounds[i * 4 + 2] = bottom - 0.04;
     bounds[i * 4 + 3] = Math.max(0.43, top + 0.08);
+    trainTop[i] = train + 0.02;
   }
   const roofAt = (i: number) => bounds[i * 4 + 3];
+  // A covered roof stays under the lowest ground across each segment, so the hill over a
+  // shallow tunnel stays whole. Where even the train would not fit beneath it, the cut stays open.
+  const lids = new Float32Array(Math.max(0, n - 1));
+  for (let i = 0; i + 1 < n; i++) {
+    const o = 3 * i;
+    const h = Math.hypot(sp.forward[o], sp.forward[o + 2]) || 1;
+    const lx = -sp.forward[o + 2] / h,
+      lz = sp.forward[o] / h;
+    const x = (sp.pos[o] + sp.pos[o + 3]) * 0.5,
+      z = (sp.pos[o + 2] + sp.pos[o + 5]) * 0.5;
+    let ground = Infinity;
+    for (const across of [bounds[i * 4], 0, bounds[i * 4 + 1]])
+      ground = Math.min(
+        ground,
+        groundHeightAt(
+          map,
+          Math.round((x + lx * across) * TILE_UNITS),
+          Math.round((z + lz * across) * TILE_UNITS),
+        ),
+      );
+    lids[i] = ground / TILE_UNITS - 0.02;
+  }
+  const fitsUnder = (seg: number) =>
+    lids[seg] - sp.pos[seg * 3 + 1] >= trainTop[seg] &&
+    lids[seg] - sp.pos[seg * 3 + 4] >= trainTop[seg + 1];
+  /** Roof over sample `i` of a covered span running from sample `a` to `b`. */
+  const coveredRoof = (i: number, a: number, b: number) =>
+    Math.min(
+      roofAt(i),
+      Math.min(lids[Math.max(a, i - 1)], lids[Math.min(b - 1, i)]) - sp.pos[i * 3 + 1],
+    );
   function section(i: number, extra = 0, roof = roofAt(i)): Quad {
     const o = 3 * i;
     const x = sp.pos[o],
@@ -108,7 +147,7 @@ function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
   const kind = (i: number) => {
     const d = depth(i);
     if (d <= CLEARANCE_SLACK) return 0;
-    if (d < ROOF_DEPTH) return 1;
+    if (d < ROOF_DEPTH || !fitsUnder(i)) return 1;
     return Math.floor(sp.s[i] * 1.5) !== Math.floor(sp.s[i + 1] * 1.5) ? 3 : 2;
   };
   const rimAt = (j: number) => (depth(j - 1) + depth(j)) / 2 / TILE_UNITS - sp.liftY[j];
@@ -116,13 +155,14 @@ function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
   // A run of samples may share one span while every skipped section stays on the straight
   // line between its ends, and an open approach keeps its rim on that line too.
   const fits = (a: number, b: number, open: boolean) => {
-    const sa = section(a),
-      sb = section(b);
+    const sec = (i: number) => (open ? section(i) : section(i, 0, coveredRoof(i, a, b)));
+    const sa = sec(a),
+      sb = sec(b);
     const ra = rimAt(a),
       rb = rimAt(b);
     for (let k = a + 1; k < b; k++) {
       const t = (sp.s[k] - sp.s[a]) / (sp.s[b] - sp.s[a] || 1);
-      const sk = section(k);
+      const sk = sec(k);
       for (let c = 0; c < 4; c++)
         for (let d = 0; d < 3; d++)
           if (Math.abs(sa[c][d] + (sb[c][d] - sa[c][d]) * t - sk[c][d]) > MERGE_TOLERANCE)
@@ -146,8 +186,9 @@ function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
       fits(a, b + 1, type === 1)
     )
       b++;
-    const from = section(a),
-      to = section(b);
+    const covered = type >= 2;
+    const from = covered ? section(a, 0, coveredRoof(a, a, b)) : section(a),
+      to = covered ? section(b, 0, coveredRoof(b, a, b)) : section(b);
     const faces: TunnelFace[] = [];
     const join = (p: Quad, q: Quad, k: number, color: Point) => {
       const j = (k + 1) % 4;
@@ -179,7 +220,7 @@ function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
         if (depth(end ? b : a - 1) >= ROOF_DEPTH) continue;
         const at = end ? b : a;
         const inner = end ? to : from;
-        const outer = section(at, 0.085, roofAt(at) + 0.08);
+        const outer = section(at, 0.085, coveredRoof(at, a, b) + 0.08);
         // Set the frame just outside the rock so it cannot fight the coplanar cliff.
         const offset = (end ? 1 : -1) * 0.008;
         const frame = (q: Quad) =>

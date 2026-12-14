@@ -4,6 +4,7 @@ import {
   createPovClearanceReport,
   indexedMeshHit,
   PovClearanceField,
+  POV_TRAIN_PROFILE,
   type PovClearanceProfile,
   type PovClearanceReport,
 } from './coaster-pov-clearance';
@@ -42,20 +43,11 @@ export interface PovClearanceAudit {
 }
 
 /**
- * Measured train-and-rider cross-section (hi-fi cars ±0.21 wide, −0.06…+0.25 up, seated
- * rider heads to ~0.29) plus 1 cm. Track structure of one ride is checked against this rather
- * than the wider safety envelope, because two layouts may legally pass closer than the margin.
- */
-export const POV_TRAIN_PROFILE = (): PovClearanceProfile => ({
-  halfWidth: 0.23,
-  down: -0.08,
-  top: 0.3,
-});
-
-/**
  * Car body and seated riders above the floor pan. Ground is checked against this, because a
  * steeply banked car at grade may tip its floor pan a few centimetres into flat ground.
  */
+export { POV_TRAIN_PROFILE };
+
 export const POV_RIDER_PROFILE = (): PovClearanceProfile => ({
   halfWidth: 0.2,
   down: 0.04,

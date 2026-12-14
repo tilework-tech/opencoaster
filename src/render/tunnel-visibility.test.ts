@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
+import { groundHeightAt } from '../sim/track/clearance';
 import { auditPovClearance, summarizePovClearanceAudit } from './coaster-pov-clearance-audit';
 import { loadBramblewoodPark } from './coaster-pov-clearance-fixtures';
 import { povClearanceCanyonBorePark } from './coaster-pov-clearance-parks';
@@ -121,5 +122,23 @@ describe('Coaster Cam tunnels stay clear and cheap', () => {
     const tunneled = buildTerrainMesh(map, false, undefined, splines).vertexCount;
     expect(tunneled).toBeGreaterThan(plain);
     expect(tunneled).toBeLessThanOrEqual(plain * TUNNEL_TRIANGLE_BUDGET);
+  });
+});
+
+describe('A tunnel under shallow cover in Bramblewood Hollow', () => {
+  const { snapshot, map } = loadBramblewoodPark();
+  const splines = buildAllPovTracksFromSnapshot(snapshot);
+  const mesh = buildTerrainMesh(map, false, undefined, splines);
+  // Ride 13 runs two levels under the meadow at these arcs.
+  it.each([116, 126])('keeps the meadow whole over the rider at arc %i', (arc) => {
+    const { eye } = samplePovSpline(splines.get(13)!, arc);
+    const ground =
+      groundHeightAt(map, Math.round(eye.x * TILE_UNITS), Math.round(eye.z * TILE_UNITS)) /
+      TILE_UNITS;
+    const above = intersections(mesh, [eye.x, eye.y, eye.z], 1)
+      .filter((d) => d > 0)
+      .map((d) => eye.y + d);
+    expect(above.length).toBeGreaterThan(1);
+    expect(Math.max(...above)).toBeCloseTo(ground, 2);
   });
 });
