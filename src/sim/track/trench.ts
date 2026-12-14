@@ -1,5 +1,12 @@
+import { TILE_UNITS, Z_STEP } from '../core/constants';
 import { PIECES_BY_ID } from './catalog';
-import { CLEARANCE_SLACK, ROOF_DEPTH, depthAt, isStraight, samplePoint } from './clearance';
+import {
+  CLEARANCE_SLACK,
+  ROOF_DEPTH,
+  isStraight,
+  pieceTunnelPortals,
+  samplePoint,
+} from './clearance';
 import type { TerrainTiles } from './clearance';
 
 /** One placed piece, as in a placement command: `z` in track steps. */
@@ -26,9 +33,21 @@ export interface TrenchTile {
   highZ: number;
   lowDepth: number;
   highDepth: number;
+  /** A cliff portal on an unexcavated approach tile. */
+  headOnly?: boolean;
   /** Whether the trench ends in a headwall with the tunnel mouth at that end. */
   lowHead: boolean;
   highHead: boolean;
+}
+
+/** Edge midpoint in z units, sampled on one specific side of a tile boundary. */
+function edgeHeight(terrain: TerrainTiles, x: number, y: number, dir: number): number {
+  if (x < 0 || y < 0 || x >= terrain.width || y >= terrain.height) return -Infinity;
+  const index = y * terrain.width + x;
+  const mask = terrain.slope[index]!;
+  const a = (dir + 1) & 3,
+    b = (dir + 2) & 3;
+  return terrain.heights[index]! * Z_STEP + (((mask >> a) & 1) + ((mask >> b) & 1)) * (Z_STEP / 2);
 }
 
 /**
@@ -42,19 +61,64 @@ export function trenchTiles(
 ): Map<number, TrenchTile> {
   const out = new Map<number, TrenchTile>();
   for (const { pieceType, x, y, z, dir } of pieces) {
-    if (!isStraight(pieceType) || x < 0 || y < 0 || x >= terrain.width || y >= terrain.height)
-      continue;
+    if (x < 0 || y < 0 || x >= terrain.width || y >= terrain.height) continue;
+    // A cliff can meet the end of a turn, too. The crossing belongs to whichever piece
+    // contains the transition, but the visible arch belongs on the exposed side.
+    for (const portal of pieceTunnelPortals(terrain, pieceType, x, y, z, dir)) {
+      if (!portal.valid) continue;
+      const axis = (portal.facing & 1) as 0 | 1;
+      const low = portal.facing < 2;
+      const dx = (1 - axis) * (low ? 1 : -1),
+        dy = axis * (low ? 1 : -1);
+      const tx = Math.floor((portal.x + dx) / TILE_UNITS),
+        ty = Math.floor((portal.y + dy) / TILE_UNITS);
+      const outside = edgeHeight(terrain, tx, ty, portal.facing ^ 2);
+      const inside = edgeHeight(terrain, tx - dx, ty - dy, portal.facing);
+      if (
+        outside === -Infinity ||
+        outside - portal.z > CLEARANCE_SLACK ||
+        inside - portal.z < ROOF_DEPTH
+      )
+        continue;
+      const index = ty * terrain.width + tx;
+      const tile = out.get(index) ?? {
+        index,
+        axis,
+        lowZ: portal.z,
+        highZ: portal.z,
+        lowDepth: 0,
+        highDepth: 0,
+        lowHead: false,
+        highHead: false,
+        headOnly: true,
+      };
+      if (low) tile.lowHead = true;
+      else tile.highHead = true;
+      out.set(index, tile);
+    }
+    if (!isStraight(pieceType)) continue;
     const piece = PIECES_BY_ID[pieceType]!;
     const first = samplePoint(piece.sampleStart, x, y, z, dir);
     const last = samplePoint(piece.sampleStart + piece.sampleCount - 1, x, y, z, dir);
-    const dFirst = depthAt(terrain, first);
-    const dLast = depthAt(terrain, last);
-    if (Math.max(dFirst, dLast) <= CLEARANCE_SLACK || Math.min(dFirst, dLast) >= ROOF_DEPTH)
-      continue;
     const axis = (dir & 1) as 0 | 1;
     const reversed = last[axis]! < first[axis]!;
     const [low, high] = reversed ? [last, first] : [first, last];
-    const [lowDepth, highDepth] = reversed ? [dLast, dFirst] : [dFirst, dLast];
+    // A boundary coordinate alone always selects the positive-axis tile. At a cliff the
+    // approach owns the floor, but the opposite tile supplies the roof over the opening.
+    const lowDepth = edgeHeight(terrain, x, y, axis + 2) - low[2];
+    const highDepth = edgeHeight(terrain, x, y, axis) - high[2];
+    if (
+      Math.min(lowDepth, highDepth) >= ROOF_DEPTH ||
+      Math.max(lowDepth, highDepth) <= CLEARANCE_SLACK
+    )
+      continue;
+    const dx = 1 - axis,
+      dy = axis;
+    const lowHead =
+      lowDepth >= ROOF_DEPTH || edgeHeight(terrain, x - dx, y - dy, axis) - low[2] >= ROOF_DEPTH;
+    const highHead =
+      highDepth >= ROOF_DEPTH ||
+      edgeHeight(terrain, x + dx, y + dy, axis + 2) - high[2] >= ROOF_DEPTH;
     const index = Math.floor(y) * terrain.width + Math.floor(x);
     out.set(index, {
       index,
@@ -63,8 +127,8 @@ export function trenchTiles(
       highZ: high[2],
       lowDepth: Math.max(0, lowDepth),
       highDepth: Math.max(0, highDepth),
-      lowHead: lowDepth >= ROOF_DEPTH,
-      highHead: highDepth >= ROOF_DEPTH,
+      lowHead,
+      highHead,
     });
   }
   return out;

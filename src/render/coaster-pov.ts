@@ -1,3 +1,4 @@
+import { CanvasTunnels } from './coaster-pov-tunnels';
 import type { Snapshot } from '../worker/snapshot';
 import {
   buildAllPovTracksFromSnapshot,
@@ -3306,12 +3307,22 @@ export class CoasterPovWebGL2Renderer {
       this.horizonBiome = detectPovHorizonBiome(map);
       this.cachedHorizonKey = horizonKey;
     }
-    const terrainKey = `${terrainFp}|${this.horizonBiome}`;
+    if (mapChanged) {
+      this.cachedMap = map;
+      this.cachedTrackFingerprint = '';
+      this.cachedPropsFingerprint = '';
+      this.cachedDynamicPropsKey = '';
+      this.cachedLightsTick = -1;
+    }
+
+    const splines = this.getSplines(snapshot, map);
+
+    const terrainKey = `${terrainFp}|${this.horizonBiome}|${this.cachedTrackFingerprint}`;
     if (mapChanged || terrainKey !== this.cachedTerrainFingerprint) {
       this.deleteStaticBuffer(this.terrainBuf);
       this.deleteStaticBuffer(this.seaBuf);
       const { land, sea } = splitOceanFromLitMesh(
-        buildTerrainMesh(map, wantFallbackBarriers, this.horizonBiome),
+        buildTerrainMesh(map, wantFallbackBarriers, this.horizonBiome, splines),
       );
       this.terrainBuf = this.uploadStaticLitMesh(land);
       this.seaBuf = sea.vertexCount > 0 ? this.uploadStaticWaterMesh(sea) : null;
@@ -3335,16 +3346,6 @@ export class CoasterPovWebGL2Renderer {
       this.cachedPathsFingerprint = pathsFp;
       this.cachedLightsTick = -1;
     }
-
-    if (mapChanged) {
-      this.cachedMap = map;
-      this.cachedTrackFingerprint = '';
-      this.cachedPropsFingerprint = '';
-      this.cachedDynamicPropsKey = '';
-      this.cachedLightsTick = -1;
-    }
-
-    const splines = this.getSplines(snapshot, map);
 
     // Rebuild cached static 3D park models & GPU-instanced botanical foliage/furniture placements
     // ONLY when park layout changes — never per frame! Track edits rebuild them too, because
@@ -4080,6 +4081,7 @@ export class CoasterPovWebGL2Renderer {
  */
 export class CoasterPovCanvas2DFallback {
   private readonly ctx: CanvasRenderingContext2D | null;
+  private readonly tunnels = new CanvasTunnels();
   private cachedFingerprint = '';
   private cachedSplines: Map<number, PovTrackSpline> = new Map();
   private clearanceField: PovClearanceField = PovClearanceField.empty();
@@ -4636,6 +4638,9 @@ export class CoasterPovCanvas2DFallback {
       }
     }
 
+    const tunnelSpans = this.tunnels.visible(map, horizonKey, activeSpline, frame.arcLength);
+    this.tunnels.paint(ctx, tunnelSpans, vp, NEAR_PLANE);
+    let redrawRails: ((index: number) => void) | undefined;
     ctx.lineWidth = Math.max(2, w / 420);
     for (const spline of splines.values()) {
       const cols = defaultTrackColors(
@@ -4755,16 +4760,38 @@ export class CoasterPovCanvas2DFallback {
           )
         : rgbCss(cols.rail[0], cols.rail[1], cols.rail[2]);
 
+      const railPoint = (i: number, side: number) => {
+        const o = i * 3;
+        return projectPt(
+          spline.pos[o]! + spline.right[o]! * side + spline.up[o]! * rise,
+          spline.pos[o + 1]! + spline.right[o + 1]! * side + spline.up[o + 1]! * rise,
+          spline.pos[o + 2]! + spline.right[o + 2]! * side + spline.up[o + 2]! * rise,
+        );
+      };
+      if (tunnelSpans.length && spline.rideId === activeSpline?.rideId) {
+        const railColor = ctx.strokeStyle;
+        redrawRails = (index) => {
+          ctx.save();
+          ctx.strokeStyle = railColor;
+          ctx.lineWidth = Math.max(2, w / 420);
+          ctx.beginPath();
+          for (const side of [-halfGauge, halfGauge]) {
+            const a = railPoint(index, side),
+              b = railPoint(index + 1, side);
+            if (a && b) {
+              ctx.moveTo(...a);
+              ctx.lineTo(...b);
+            }
+          }
+          ctx.stroke();
+          ctx.restore();
+        };
+      }
       for (const side of [-halfGauge, halfGauge]) {
         ctx.beginPath();
         let drawing = false;
         for (let i = 0; i < spline.count; i++) {
-          const o = i * 3;
-          const pt = projectPt(
-            spline.pos[o]! + spline.right[o]! * side + spline.up[o]! * rise,
-            spline.pos[o + 1]! + spline.right[o + 1]! * side + spline.up[o + 1]! * rise,
-            spline.pos[o + 2]! + spline.right[o + 2]! * side + spline.up[o + 2]! * rise,
-          );
+          const pt = railPoint(i, side);
           if (!pt) {
             drawing = false;
             continue;
@@ -4780,6 +4807,7 @@ export class CoasterPovCanvas2DFallback {
       }
     }
 
+    if (redrawRails) this.tunnels.paint(ctx, tunnelSpans, vp, NEAR_PLANE, redrawRails);
     // Software 3D depth-sorted rasterizer for sculpted dynamic cars & front-car cockpit
     const carsMesh = buildDynamicCarsAndCockpitMesh(
       snapshot,

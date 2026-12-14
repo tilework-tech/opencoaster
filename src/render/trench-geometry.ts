@@ -1,4 +1,5 @@
 import { Z_STEP } from '../sim/core/constants';
+import { ROOF_DEPTH } from '../sim/track/clearance';
 import { terrainMeshTriangles, terrainTileCorners } from './terrain-geometry';
 import type { TerrainCorner } from './terrain-geometry';
 import type { TrenchTile } from '../sim/track/trench';
@@ -108,36 +109,42 @@ export function trenchFaces(
   };
   const at = (along: number, across: number, h: number) =>
     pointAt(tile, tileX, tileY, along, across, h);
-  const faces: TrenchFace[] = [
-    {
-      kind: 'floor',
-      side: 0,
-      end: 0,
-      top: [at(0, -TRENCH_HALF_WIDTH, lowFloor), at(0, TRENCH_HALF_WIDTH, lowFloor)],
-      bottom: [at(1, -TRENCH_HALF_WIDTH, highFloor), at(1, TRENCH_HALF_WIDTH, highFloor)],
-    },
-  ];
-  for (const side of [-1, 1] as const) {
-    const across = side * TRENCH_HALF_WIDTH;
-    faces.push({
-      kind: 'wall',
-      side,
-      end: 0,
-      top: [at(0, across, ground(0, across)), at(1, across, ground(1, across))],
-      bottom: [at(0, across, lowFloor), at(1, across, highFloor)],
-    });
-  }
+  const faces: TrenchFace[] = tile.headOnly
+    ? []
+    : [
+        {
+          kind: 'floor',
+          side: 0,
+          end: 0,
+          top: [at(0, -TRENCH_HALF_WIDTH, lowFloor), at(0, TRENCH_HALF_WIDTH, lowFloor)],
+          bottom: [at(1, -TRENCH_HALF_WIDTH, highFloor), at(1, TRENCH_HALF_WIDTH, highFloor)],
+        },
+      ];
+  if (!tile.headOnly)
+    for (const side of [-1, 1] as const) {
+      const across = side * TRENCH_HALF_WIDTH;
+      faces.push({
+        kind: 'wall',
+        side,
+        end: 0,
+        top: [at(0, across, ground(0, across)), at(1, across, ground(1, across))],
+        bottom: [at(0, across, lowFloor), at(1, across, highFloor)],
+      });
+    }
   for (const end of [-1, 1] as const) {
     if (!(end < 0 ? tile.lowHead : tile.highHead)) continue;
     const along = end < 0 ? 0 : 1;
     const floor = end < 0 ? lowFloor : highFloor;
+    // At a step up, the cliff already covers the area above the arch.
+    const cliff = (end < 0 ? tile.lowDepth : tile.highDepth) < ROOF_DEPTH;
+    const top = (across: number) => (cliff ? floor + TRENCH_ARCH_LEVELS : ground(along, across));
     faces.push({
       kind: 'head',
       side: 0,
       end,
       top: [
-        at(along, -TRENCH_HALF_WIDTH, ground(along, -TRENCH_HALF_WIDTH)),
-        at(along, TRENCH_HALF_WIDTH, ground(along, TRENCH_HALF_WIDTH)),
+        at(along, -TRENCH_HALF_WIDTH, top(-TRENCH_HALF_WIDTH)),
+        at(along, TRENCH_HALF_WIDTH, top(TRENCH_HALF_WIDTH)),
       ],
       bottom: [at(along, -TRENCH_HALF_WIDTH, floor), at(along, TRENCH_HALF_WIDTH, floor)],
     });
@@ -193,6 +200,10 @@ export function trenchSurfaceTriangles(
   const out: [TrenchPoint, TrenchPoint, TrenchPoint][] = [];
   for (const triangle of terrainMeshTriangles(rotation)) {
     const base = triangle.map((k) => corners[k]!);
+    if (tile.headOnly) {
+      out.push([base[0], base[1], base[2]]);
+      continue;
+    }
     for (const side of [-1, 1]) {
       const limit = centre + side * TRENCH_HALF_WIDTH;
       const polygon = clipHalfPlane(base, (p) => side * (coordinate(p) - limit));

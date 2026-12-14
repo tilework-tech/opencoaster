@@ -140,3 +140,35 @@ describe('pieces that may not sit in a shallow trench', () => {
     expect(unsoundTrenchPiece(plain, straight)).toBe(false);
   });
 });
+
+it.each([0, 1, 2, 3])('places both cliff mouths on exposed track in direction %i', (dir) => {
+  const heights = new Uint8Array(W * W).fill(LEVEL);
+  const pieces = run(Array(6).fill('flat')).map((p) => ({
+    ...p,
+    dir,
+    x: dir & 1 ? 6 : p.x,
+    y: dir & 1 ? p.x : 6,
+  }));
+  const indices = pieces.map((p) => p.y * W + p.x);
+  for (const i of indices.slice(1, -1)) heights[i] += 3;
+  const cuts = trenchTiles({ ...plain, heights }, pieces);
+  expect([...cuts.values()].filter((t) => t.lowHead).map((t) => t.index)).toEqual([indices.at(-1)]);
+  expect([...cuts.values()].filter((t) => t.highHead).map((t) => t.index)).toEqual([indices[0]]);
+});
+
+it('keeps a cliff mouth where a curve feeds the covered straight', () => {
+  const heights = new Uint8Array(W * W).fill(LEVEL);
+  for (let y = 10; y < 14; y++) for (let x = 4; x <= 11; x++) heights[y * W + x] += 3;
+  const cuts = trenchTiles({ ...plain, heights }, [
+    { pieceType: id('smallRight'), x: 6, y: 8, z: GROUND_Z, dir: 0 },
+    ...Array.from({ length: 5 }, (_, i) => ({
+      pieceType: id('flat'),
+      x: 7,
+      y: 10 + i,
+      z: GROUND_Z,
+      dir: 1,
+    })),
+  ]);
+  expect(cuts.get(9 * W + 7)?.highHead).toBe(true);
+  expect(cuts.get(14 * W + 7)?.lowHead).toBe(true);
+});

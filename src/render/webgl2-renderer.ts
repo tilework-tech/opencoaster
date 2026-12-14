@@ -3190,7 +3190,7 @@ export class WebGL2Renderer implements Renderer {
           TILE_H,
           corners,
           1,
-          trench ? 1 + ((trench.axis + rotation) & 1) : 0,
+          trench && !trench.headOnly ? 1 + ((trench.axis + rotation) & 1) : 0,
         );
       } else {
         // Ground chunks paint back-to-front with depth testing off, so order strictly by view
@@ -4926,7 +4926,7 @@ export class WebGL2Renderer implements Renderer {
       1 / minor,
       this.shadowCorners,
       1,
-      trench ? 1 + ((trench.axis + rotation) & 1) : 0,
+      trench && !trench.headOnly ? 1 + ((trench.axis + rotation) & 1) : 0,
     );
     const index = this.count - 1;
     const offset = index * INSTANCE_FLOATS;
