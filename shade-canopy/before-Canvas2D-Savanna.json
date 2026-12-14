@@ -1,0 +1,301 @@
+[
+  {
+    "rotation": 0,
+    "spot": "outside",
+    "x": 1,
+    "y": 4,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Shade canopy · $12.00",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 0,
+    "spot": "cross",
+    "x": 2,
+    "y": 5,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 0,
+    "spot": "edge",
+    "x": 3,
+    "y": 5,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 0,
+    "spot": "inside",
+    "x": 4,
+    "y": 5,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Shade canopy · $12.00",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 4,
+      "suitability": 980,
+      "window": [
+        "Shelter capacity\n4 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 1,
+    "spot": "cross",
+    "x": 5,
+    "y": 2,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 1,
+    "spot": "edge",
+    "x": 5,
+    "y": 3,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 1,
+    "spot": "inside",
+    "x": 5,
+    "y": 4,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Shade canopy · $12.00",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 4,
+      "suitability": 980,
+      "window": [
+        "Shelter capacity\n4 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 2,
+    "spot": "cross",
+    "x": 8,
+    "y": 5,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 2,
+    "spot": "edge",
+    "x": 7,
+    "y": 5,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 2,
+    "spot": "inside",
+    "x": 6,
+    "y": 5,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Shade canopy · $12.00",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 4,
+      "suitability": 980,
+      "window": [
+        "Shelter capacity\n4 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 3,
+    "spot": "cross",
+    "x": 5,
+    "y": 8,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 3,
+    "spot": "edge",
+    "x": 5,
+    "y": 7,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Something is in the way.",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    }
+  },
+  {
+    "rotation": 3,
+    "spot": "inside",
+    "x": 5,
+    "y": 6,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 813,
+      "label": "Shade canopy · $12.00",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 4,
+      "suitability": 980,
+      "window": [
+        "Shelter capacity\n4 / ≥ 2"
+      ]
+    }
+  }
+]
