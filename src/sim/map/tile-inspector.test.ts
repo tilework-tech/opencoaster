@@ -195,6 +195,25 @@ describe('Tile Inspector enumeration, safe edits, Undo/Redo & Zoo re-validation'
     expect(stack.map((e) => e.category)).toEqual(['surface', 'path', 'roof']);
   });
 
+  it.each(['scenery', 'barrier'] as const)(
+    'rotates the %s on a tile shared by a shade canopy and zoo fence',
+    (kind) => {
+      const { sim } = makeSim();
+      sim.enqueue({
+        type: 'zoo',
+        action: { type: 'placeBarrier', x: 5, y: 5, edge: 0, barrierId: BarrierId.ChainLink },
+      });
+      sim.enqueue({ type: 'placeScenery', x: 5, y: 5, rotation: 0, item: SceneryItem.ShadeCanopy });
+      sim.applyPendingCommands();
+      const stack = () => inspectTileElements(extractMapData(sim.world.map), null, 5, 5);
+      const target = stack().find((row) => row.target?.kind === kind)?.target;
+      expect(target?.facing).toBe(0);
+      sim.enqueue({ type: 'editTileElement', action: 'rotate', target: target! });
+      sim.applyPendingCommands();
+      expect(stack().find((row) => row.target?.kind === kind)?.target?.facing).toBe(1);
+    },
+  );
+
   it('re-validates Zoo exhibits immediately when a barrier is deleted or undone via Tile Inspector', () => {
     const { sim, undo } = makeSim();
     const map = sim.world.map;

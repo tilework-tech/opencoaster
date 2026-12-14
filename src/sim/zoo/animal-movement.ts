@@ -250,11 +250,9 @@ export class AnimalMovement {
   private careStep(slot: number, tile: number): number {
     const { world, grid } = this;
     const { cols } = world.animals;
-    const exhibit = cols.exhibit[slot];
     const priorities = cols.thirst[slot] <= cols.hunger[slot] ? THIRST_FIRST : HUNGER_FIRST;
     for (const need of priorities) {
       if (cols[need][slot] >= CARE_THRESHOLD) continue;
-      if (need === 'rest' && world.exhibits.composition(exhibit)?.shelterCapacity === 0) continue;
       const next = grid.nextStep(tile, NEED_RESOURCES[need]);
       if (next >= 0 && next !== tile) return next;
     }

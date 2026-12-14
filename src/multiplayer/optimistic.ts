@@ -25,7 +25,7 @@ import {
 } from '../sim/map/paths';
 import type { PathPlacement } from '../sim/map/paths';
 import type { PathPiecePreview, ScenerySpot } from '../sim/map/map-commands';
-import { firstOccupancyBlocker } from '../sim/map/occupancy';
+import { firstOccupancyBlocker, sceneryOccupancies } from '../sim/map/occupancy';
 import type { OccupancyVolume } from '../sim/map/occupancy';
 import {
   isRideOnlyScenery,
@@ -1415,24 +1415,7 @@ export function previewSceneryLocal(
   const map = existingMap ?? tileMapFromMessage(baseMap);
   const plan = planSceneryPlacement(map, spot.x, spot.y, spot.item, spot.rotation, spot.z);
   if (typeof plan === 'number') return plan;
-  const top = plan.clear * Z_STEP;
-  const candidates: OccupancyVolume[] = plan.tiles.map((tile) => ({
-    tileX: tile % map.width,
-    tileY: Math.floor(tile / map.width),
-    base: (plan.foundation ? map.heights[tile]! : plan.base) * Z_STEP,
-    clearance: top,
-    kind: item.edgeWall ? 'wall' : 'scenery',
-    name: item.name,
-    edgeMask: item.edgeWall ? 1 << spot.rotation : undefined,
-    ...(item.passThrough && !item.edgeWall
-      ? {
-          passThrough: true as const,
-          ...(plan.foundation && map.heights[tile]! < plan.base
-            ? { passThroughBase: plan.base * Z_STEP }
-            : {}),
-        }
-      : {}),
-  }));
+  const candidates = sceneryOccupancies(map, item, plan, spot.rotation);
   if (firstOccupancyBlocker(candidates, snapshot.occupancies ?? [])) return SceneryResult.Blocked;
   return cash >= item.priceCents ? SceneryResult.Ok : SceneryResult.InsufficientFunds;
 }

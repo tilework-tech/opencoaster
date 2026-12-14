@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Command } from '../sim/core/commands';
 import { Simulation } from '../sim/core/simulation';
 import { PathAddition } from '../sim/map/paths';
-import { SceneryItem } from '../sim/map/scenery';
+import { SceneryItem, SceneryResult } from '../sim/map/scenery';
 import { LandMaterial, PathStyle, TerrainEdgeStyle } from '../sim/map/styles';
 import { OWNED, PathFlag, Surface } from '../sim/map/tile-map';
 import { RideType } from '../sim/rides/ride-types';
@@ -23,7 +23,7 @@ import {
   writeSnapshot,
 } from '../worker/snapshot';
 import { SnapshotInterpolator } from './interpolator';
-import { projectOptimistic, tileMapFromMessage } from './optimistic';
+import { previewSceneryLocal, projectOptimistic, tileMapFromMessage } from './optimistic';
 import { captureView, diffView, Replica } from './view';
 
 function makePark(width = 24, height = 24) {
@@ -67,6 +67,25 @@ function findPathRow(map: MapMessage, x: number, y: number): number {
 }
 
 describe('optimistic guest placement overlay', () => {
+  it('allows a remote player to preview a canopy over a zoo fence', () => {
+    const { sim, capture } = makePark();
+    sim.enqueue({
+      type: 'zoo',
+      action: { type: 'placeBarrier', x: 5, y: 5, edge: 2, barrierId: BarrierId.ChainLink },
+    });
+    sim.applyPendingCommands();
+    expect(sim.world.map.wallAcrossEdge(sim.world.map.index(5, 5), 2, 4)).toBe(true);
+    const { map, snapshot } = capture();
+    expect(
+      previewSceneryLocal(map, snapshot, {
+        x: 4,
+        y: 5,
+        rotation: 0,
+        item: SceneryItem.ShadeCanopy,
+      }),
+    ).toBe(SceneryResult.Ok);
+  });
+
   it('round-trips a populated MapMessage through tileMapFromMessage without loss', () => {
     const { sim, capture } = makePark(20, 20);
     sim.enqueue({ type: 'placePath', x: 6, y: 6 });

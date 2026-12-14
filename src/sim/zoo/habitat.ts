@@ -1,6 +1,6 @@
-import { isSceneryAnchor, SCENERY_BY_ID } from '../map/scenery';
+import { isSceneryAnchor, SCENERY_BY_ID, sceneryObjectCells } from '../map/scenery';
 import { terrainMaterial } from '../map/styles';
-import type { TileMap } from '../map/tile-map';
+import { ElementType, type TileMap } from '../map/tile-map';
 
 export { Biome } from './biomes';
 
@@ -31,10 +31,30 @@ export interface HabitatRequirements {
   readonly tilesPerAnimal: number;
 }
 
+/**
+ * Membership IDs in anchor-first footprint order. Outside land (0) has no claim.
+ * Equal shares go to the anchor, or the first enclosed cell if the anchor is outside.
+ */
+export function shelterExhibit(owners: readonly number[]): number {
+  let winner = 0;
+  let largest = 0;
+  for (const id of owners) {
+    if (!id) continue;
+    let count = 0;
+    for (const other of owners) if (other === id) count++;
+    if (count > largest) {
+      winner = id;
+      largest = count;
+    }
+  }
+  return winner;
+}
+
 /** Collects a current histogram from the unique tile indices owned by the exhibit index. */
 export function collectHabitatComposition(
   map: TileMap,
   tiles: Iterable<number>,
+  membership?: Uint16Array,
 ): HabitatComposition {
   const terrain: Record<number, number> = {};
   const foliage: Record<number, number> = {};
@@ -42,6 +62,7 @@ export function collectHabitatComposition(
   let water = 0;
   let rocks = 0;
   let shelterCapacity = 0;
+  let shelters: Set<number> | undefined;
   let enrichment = 0;
   let minElevation = Infinity;
   let maxElevation = 0;
@@ -55,8 +76,10 @@ export function collectHabitatComposition(
     maxElevation = Math.max(maxElevation, base + Number(map.slope[tile] !== 0));
 
     for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
-      if (!isSceneryAnchor(map.elType[e]!, map.elFlags[e]!)) continue;
+      const type = map.elType[e];
+      if (type !== ElementType.LargeScenery && type !== ElementType.SmallScenery) continue;
       const scenery = SCENERY_BY_ID[map.elData[e]!];
+      if (scenery?.habitat !== 'shelter' && !isSceneryAnchor(type, map.elFlags[e])) continue;
       switch (scenery?.habitat) {
         case 'foliage':
           for (
@@ -72,6 +95,17 @@ export function collectHabitatComposition(
           rocks++;
           break;
         case 'shelter':
+          if (type === ElementType.LargeScenery) {
+            const cells = sceneryObjectCells(map, tile, e);
+            const anchor = cells[0]?.[1];
+            if (anchor === undefined || shelters?.has(anchor)) break;
+            (shelters ??= new Set()).add(anchor);
+            if (
+              membership &&
+              shelterExhibit(cells.map(([t]) => membership[t])) !== membership[tile]
+            )
+              break;
+          }
           shelterCapacity += scenery.shelterCapacity ?? 0;
           break;
         case 'enrichment':
@@ -210,9 +244,10 @@ export function scoreHabitat(
   composition: HabitatComposition,
   requirements: HabitatRequirements,
   animalCount: number,
+  tilesRequired?: number,
 ): HabitatSuitability {
   const factors: HabitatFactor[] = [];
-  const score = evaluateHabitat(composition, requirements, animalCount, undefined, factors);
+  const score = evaluateHabitat(composition, requirements, animalCount, tilesRequired, factors);
   return { score, factors };
 }
 

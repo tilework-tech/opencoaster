@@ -700,8 +700,14 @@ function habitatRequirements(
   habitat: HabitatRequirements,
   composition?: HabitatComposition,
   residents = 1,
+  population = residents,
 ): Requirement[] {
-  return scoreHabitat(composition ?? EMPTY_HABITAT, habitat, residents).factors.map((factor) => {
+  return scoreHabitat(
+    composition ?? EMPTY_HABITAT,
+    habitat,
+    population,
+    residents * habitat.tilesPerAnimal,
+  ).factors.map((factor) => {
     const { kind, current, target } = factor;
     if (kind === 'terrain' || kind === 'foliage' || kind === 'water') {
       const label =
@@ -1299,7 +1305,7 @@ export function openExhibit(
       );
       const breakdown = [...species.values()].flatMap(({ definition, residents }) => [
         { label: 'Species', target: definition.name },
-        ...habitatRequirements(definition.habitat, current?.composition, residents),
+        ...habitatRequirements(definition.habitat, current?.composition, residents, residentsCount),
       ]);
       renderRequirements(
         details,

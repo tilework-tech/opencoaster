@@ -1,3 +1,4 @@
+import { barrierDefinition } from '../zoo/barriers';
 import { SceneryCategory, SceneryItem } from './scenery/definitions';
 import type { SceneryDefinition } from './scenery/definitions';
 import { SCENERY_BY_ID, isRideOnlyScenery } from './scenery/catalog';
@@ -161,7 +162,7 @@ export function sceneryTileSupportLevel(
 /** A continuous plinth can bridge a two-level step across a large scenery footprint. */
 const MAX_SCENERY_FOUNDATION_LEVELS = 2;
 
-interface SceneryPlacementPlan {
+export interface SceneryPlacementPlan {
   tiles: number[];
   base: number;
   foundation: boolean;
@@ -242,6 +243,12 @@ export function planSceneryPlacement(
       const occupiedBase = foundation ? map.heights[tile] : base;
       for (let element = map.firstElement(tile); element >= 0; element = map.nextElement(element)) {
         if (map.elBase[element] >= clear || occupiedBase >= map.elClear[element]) continue;
+        if (
+          item === SceneryItem.ShadeCanopy &&
+          map.elType[element] === ElementType.Wall &&
+          barrierDefinition(map.elData[element])
+        )
+          continue;
         if (definition.edgeWall) {
           if (
             isWallElement(map.elType[element], map.elData[element]) &&
