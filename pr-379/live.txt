@@ -1,0 +1,25 @@
+Live OpenCoaster • Acacia Reserve imported from the same mid-April simulation save
+https://opencoaster.noriagentic.com/
+Deployment https://github.com/tilework-tech/opencoaster/actions/runs/49228002594
+
+Before deployment
+Live bundle https://opencoaster.noriagentic.com/assets/index-C8RWfW49.js
+strip Imported game · Objective: $70.36 / $1,250.00 exhibit donations last month
+Finance Zoo donations	$86	$70	-	-	-	-
+Revenue March, Year 1 Ride tickets $0.00 Stalls $0.00 Zoo donations $70.36
+Revenue April, Year 1 · In progress Ride tickets $0.00 Stalls $0.00 Zoo donations $86.23
+$156.59
+
+After deployment at 8c27fd2619ec40322ec3154f6859e0e8fc0dc5aa
+Live bundle https://opencoaster.noriagentic.com/assets/index-Ch0EdzIk.js
+strip Imported game · Objective: $70.36 / $1,250.00 exhibit donations last month
+This month so far · $86.23
+Finance Zoo donations	$86.23	$70.36	-	-	-	-
+Revenue March, Year 1 Ride tickets $0.00 Stalls $0.00 Zoo donations $70.36
+Revenue April, Year 1 · In progress Ride tickets $0.00 Stalls $0.00 Zoo donations $86.23
+$156.59
+Live change $86.23 => Imported game · Objective: $70.36 / $1,250.00 exhibit donations last month
+This month so far · $87.96
+Deadline: end of June, year 1 (3 months left)
+Lifetime after payment $158.32
+Finances after payment Zoo donations	$87.96	$70.36	-	-	-	-
