@@ -2,7 +2,7 @@
   "rendererVersion": 2,
   "scenarios": {
     "acacia-reserve": {
-      "sourceHash": "1b67b026e01b9ef11a70061fafa8abfc9611e2b5c534d369d29a41f1bad95215",
+      "sourceHash": "5806964233a81dc6e4c518b2ed0c4fd8993f216d54f505e52d9ea99878429d5c",
       "oneX": "acacia-reserve@1x.png",
       "twoX": "acacia-reserve@2x.png",
       "width": 64,

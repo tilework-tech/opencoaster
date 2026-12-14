@@ -250,7 +250,7 @@ export function openParkWindow(ctx: UiContext): WindowController {
       setText(stats.rides.value, String(snapshot.park.rides));
       setText(stats.staff.value, String(snapshot.staff.count));
       setText(stats.litter.value, String(visiblePathLitterCount(snapshot.litter)));
-      const lines = objectiveLines(snapshot.scenario, snapshot.park.loan, snapshot.tick);
+      const lines = objectiveLines(snapshot);
       const rules = restrictionLines(snapshot.scenario.restrictions);
       const parkName = ctx.actions.parkName?.();
       const objState = !snapshot.scenario.objective
