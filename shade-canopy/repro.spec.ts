@@ -118,6 +118,8 @@ for (const renderer of ['WebGL2', 'Canvas2D'])
             if (!rotation) await p.waitForTimeout(1100);
             await snap(spot + rotation);
           }
+          if(stage==='after' && spot === 'outside') expect(before.label).toMatch(/outside/i);
+          if(stage==='after' && spot !== 'outside') expect(after.window).toEqual(Array(habitat==='Mixed'?2:1).fill('Shelter capacity\n4 / ≥ 2'));
           const blocked = before.label === 'Something is in the way.';
           if (!blocked) {
             await p.keyboard.press('Control+z');

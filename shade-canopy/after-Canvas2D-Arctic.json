@@ -1,0 +1,25 @@
+[
+  {
+    "rotation": 0,
+    "spot": "inside",
+    "x": 4,
+    "y": 5,
+    "before": {
+      "renderer": "Canvas2D",
+      "shelter": 0,
+      "suitability": 565,
+      "label": "Shade canopy · $12.00 · Shelters Exhibit 1 (+4)",
+      "window": [
+        "Shelter capacity\n0 / ≥ 2"
+      ]
+    },
+    "after": {
+      "renderer": "Canvas2D",
+      "shelter": 4,
+      "suitability": 731,
+      "window": [
+        "Shelter capacity\n4 / ≥ 2"
+      ]
+    }
+  }
+]

@@ -1,0 +1,28 @@
+[
+  {
+    "renderer": "Canvas2D",
+    "anchor": "West paddock",
+    "hover": "Shade canopy · $12.00 · Shelters West paddock (+4)",
+    "before": {
+      "West paddock": 0,
+      "East paddock": 0
+    },
+    "after": {
+      "West paddock": 4,
+      "East paddock": 0
+    }
+  },
+  {
+    "renderer": "Canvas2D",
+    "anchor": "East paddock",
+    "hover": "Shade canopy · $12.00 · Shelters East paddock (+4)",
+    "before": {
+      "West paddock": 0,
+      "East paddock": 0
+    },
+    "after": {
+      "West paddock": 0,
+      "East paddock": 4
+    }
+  }
+]
