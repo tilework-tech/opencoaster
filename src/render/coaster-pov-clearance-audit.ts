@@ -17,6 +17,7 @@ import {
 import {
   buildAllTracksMesh,
   buildPathsMesh,
+  buildTerrainMesh,
   FALLBACK_SUPPORT_RADIUS,
   kitInstancesHit,
   LIT_VERTEX_STRIDE,
@@ -25,6 +26,7 @@ import {
 } from './coaster-pov-mesh';
 import type { LitMeshData } from './coaster-pov-mesh';
 import type { PovWorldModelProvider } from './coaster-pov-models';
+import { TunnelCuts } from './coaster-pov-tunnels';
 import type { TrackKitInstance } from './coaster-pov-track-kit';
 import type { MapData } from './renderer';
 
@@ -47,6 +49,16 @@ export interface PovClearanceAudit {
 export const POV_TRAIN_PROFILE = (): PovClearanceProfile => ({
   halfWidth: 0.23,
   down: -0.08,
+  top: 0.3,
+});
+
+/**
+ * Car body and seated riders above the floor pan. Ground is checked against this, because a
+ * steeply banked car at grade may tip its floor pan a few centimetres into flat ground.
+ */
+export const POV_RIDER_PROFILE = (): PovClearanceProfile => ({
+  halfWidth: 0.2,
+  down: 0.04,
   top: 0.3,
 });
 
@@ -182,6 +194,27 @@ export function auditPovClearance(
       if (!clear) bump(instances, 'canvas2d support line');
     }
   }
+  // Terrain and tunnel lining: rock never fills a train's path, and the lining never touches a train.
+  const trains = PovClearanceField.fromSplines(splines.values(), POV_TRAIN_PROFILE);
+  const riders = PovClearanceField.fromSplines(splines.values(), POV_RIDER_PROFILE);
+  if (enforce) {
+    let lining = 0;
+    for (const face of new TunnelCuts(map, splines.values()).faces) {
+      const [a, b, c, d] = face.corners;
+      if (trains.triangleHit(...a, ...b, ...c) >= 0 || trains.triangleHit(...a, ...c, ...d) >= 0)
+        lining++;
+    }
+    bump(triangles, 'tunnel lining', lining);
+  }
+  bump(
+    triangles,
+    'terrain',
+    countMeshTriangles(
+      riders,
+      buildTerrainMesh(map, false, undefined, enforce ? splines : undefined),
+    ),
+  );
+
   if (!models) return { triangles, instances, report, rides: splines.size };
 
   // Static models and GPU-instanced placements.

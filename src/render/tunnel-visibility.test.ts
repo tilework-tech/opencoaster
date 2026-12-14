@@ -4,6 +4,8 @@ import { Simulation } from '../sim/core/simulation';
 import { OWNED } from '../sim/map/tile-map';
 import { BUILTIN_DESIGNS } from '../designs/builtin';
 import { planDesign } from '../designs/planner';
+import { auditPovClearance, summarizePovClearanceAudit } from './coaster-pov-clearance-audit';
+import { loadBramblewoodPark } from './coaster-pov-clearance-fixtures';
 import { capturePovClearancePark } from './coaster-pov-clearance-parks';
 import { buildAllPovTracksFromSnapshot, samplePovSpline } from './coaster-pov-camera';
 import { buildTerrainMesh, LIT_VERTEX_STRIDE, type LitMeshData } from './coaster-pov-mesh';
@@ -116,5 +118,33 @@ describe('Canyon Bore through independently raised land', () => {
     expect(
       intersections(mesh, rider, 1).some((d) => d > 0.05 && d < (7 * Z_STEP) / TILE_UNITS - eye.y),
     ).toBe(true);
+  });
+});
+
+// Software WebGL2 pays per triangle (see coaster-pov-culling.ts).
+const TUNNEL_TRIANGLE_BUDGET = 1.2;
+
+describe('Coaster Cam tunnels stay clear and cheap', () => {
+  const parks = [
+    ['Canyon Bore', canyonBore],
+    ['Bramblewood Hollow', loadBramblewoodPark],
+  ] as const;
+  it.each(parks)('%s: no rock or lining inside any train or rider', (_, load) => {
+    const { snapshot, map } = load();
+    const after = summarizePovClearanceAudit(auditPovClearance(snapshot, map, null, true));
+    expect(after.rides).toBeGreaterThan(0);
+    expect(after.triangles, JSON.stringify(after)).not.toHaveProperty('tunnel lining');
+    expect(after.triangles, JSON.stringify(after)).not.toHaveProperty('terrain');
+    const uncut = summarizePovClearanceAudit(auditPovClearance(snapshot, map, null, false));
+    expect(uncut.triangles.terrain).toBeGreaterThan(0);
+  });
+  it.each(parks)('%s: tunnels add at most a fifth to the terrain triangles', (_, load) => {
+    const { snapshot, map } = load();
+    const splines = buildAllPovTracksFromSnapshot(snapshot);
+    // The lit terrain mesh is unindexed: three vertices per triangle.
+    const plain = buildTerrainMesh(map, false).vertexCount;
+    const tunneled = buildTerrainMesh(map, false, undefined, splines).vertexCount;
+    expect(tunneled).toBeGreaterThan(plain);
+    expect(tunneled).toBeLessThanOrEqual(plain * TUNNEL_TRIANGLE_BUDGET);
   });
 });

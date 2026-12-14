@@ -4640,7 +4640,7 @@ export class CoasterPovCanvas2DFallback {
 
     const tunnelSpans = this.tunnels.visible(map, horizonKey, activeSpline, frame.arcLength);
     this.tunnels.paint(ctx, tunnelSpans, vp, NEAR_PLANE);
-    let redrawRails: ((index: number) => void) | undefined;
+    let redrawRails: ((from: number, to: number) => void) | undefined;
     ctx.lineWidth = Math.max(2, w / 420);
     for (const spline of splines.values()) {
       const cols = defaultTrackColors(
@@ -4770,19 +4770,20 @@ export class CoasterPovCanvas2DFallback {
       };
       if (tunnelSpans.length && spline.rideId === activeSpline?.rideId) {
         const railColor = ctx.strokeStyle;
-        redrawRails = (index) => {
+        redrawRails = (from, to) => {
           ctx.save();
           ctx.strokeStyle = railColor;
           ctx.lineWidth = Math.max(2, w / 420);
           ctx.beginPath();
-          for (const side of [-halfGauge, halfGauge]) {
-            const a = railPoint(index, side),
-              b = railPoint(index + 1, side);
-            if (a && b) {
-              ctx.moveTo(...a);
-              ctx.lineTo(...b);
+          for (const side of [-halfGauge, halfGauge])
+            for (let i = from; i < to; i++) {
+              const a = railPoint(i, side),
+                b = railPoint(i + 1, side);
+              if (a && b) {
+                ctx.moveTo(...a);
+                ctx.lineTo(...b);
+              }
             }
-          }
           ctx.stroke();
           ctx.restore();
         };

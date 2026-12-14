@@ -14,11 +14,13 @@ interface TunnelFace {
 }
 
 interface Span {
-  index: number;
+  /** First and last spline sample of the span. */
+  from: number;
+  to: number;
   arc: number;
   faces: TunnelFace[];
-  from: Quad;
-  to: Quad;
+  fromQuad: Quad;
+  toQuad: Quad;
 }
 
 const wall: Point = [0.24, 0.19, 0.16];
@@ -27,34 +29,71 @@ const floor: Point = [0.22, 0.19, 0.17];
 const timber: Point = [0.43, 0.29, 0.16];
 const stone: Point = [0.55, 0.48, 0.39];
 
+/** Longest lining span, in spline samples, and how far it may stray from the samples it skips. */
+const MAX_MERGE = 16;
+const MERGE_TOLERANCE = 0.015;
+
 /** Sweep a vertical cross section along the track. The lift includes banking and the deck,
- * so measure cover from the original track datum and clearance from the lifted car. */
+ * so measure cover from the original track datum and clearance from the lifted car. Each
+ * section bounds the banked clearance envelope, and runs of near-identical sections merge into
+ * one span, since software GL pays per triangle. */
 function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
   const spans: Span[] = [];
   const profile = povClearanceProfile(sp.style, sp.railRiseTiles);
-  const width = Math.max(0.375, profile.halfWidth + 0.1);
-  const top = Math.max(0.43, profile.top + 0.08);
-  const bottom = profile.down - 0.04;
-  function section(i: number, half: number, roof: number): Quad {
+  const n = sp.count;
+  // Lateral (left, right) and vertical (bottom, top) bounds of the banked envelope per sample.
+  const bounds = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const o = 3 * i;
+    const fx = sp.forward[o],
+      fz = sp.forward[o + 2];
+    const h = Math.hypot(fx, fz) || 1;
+    const lx = -fz / h,
+      lz = fx / h;
+    let left = Infinity,
+      right = -Infinity,
+      bottom = Infinity,
+      top = -Infinity;
+    for (const across of [-profile.halfWidth, profile.halfWidth])
+      for (const up of [profile.down, profile.top]) {
+        const x = sp.right[o] * across + sp.up[o] * up,
+          y = sp.right[o + 1] * across + sp.up[o + 1] * up,
+          z = sp.right[o + 2] * across + sp.up[o + 2] * up;
+        const lateral = x * lx + z * lz;
+        left = Math.min(left, lateral);
+        right = Math.max(right, lateral);
+        bottom = Math.min(bottom, y);
+        top = Math.max(top, y);
+      }
+    bounds[i * 4] = Math.min(-0.375, left - 0.1);
+    bounds[i * 4 + 1] = Math.max(0.375, right + 0.1);
+    bounds[i * 4 + 2] = bottom - 0.04;
+    bounds[i * 4 + 3] = Math.max(0.43, top + 0.08);
+  }
+  const roofAt = (i: number) => bounds[i * 4 + 3];
+  function section(i: number, extra = 0, roof = roofAt(i)): Quad {
     const o = 3 * i;
     const x = sp.pos[o],
       y = sp.pos[o + 1],
       z = sp.pos[o + 2];
     const fx = sp.forward[o],
       fz = sp.forward[o + 2];
-    const scale = half / (Math.hypot(fx, fz) || 1);
-    const dx = -fz * scale,
-      dz = fx * scale;
+    const h = Math.hypot(fx, fz) || 1;
+    const lx = -fz / h,
+      lz = fx / h;
+    const left = bounds[i * 4] - extra,
+      right = bounds[i * 4 + 1] + extra,
+      bottom = bounds[i * 4 + 2];
     return [
-      [x - dx, y + bottom, z - dz],
-      [x + dx, y + bottom, z + dz],
-      [x + dx, y + roof, z + dz],
-      [x - dx, y + roof, z - dz],
+      [x + lx * left, y + bottom, z + lz * left],
+      [x + lx * right, y + bottom, z + lz * right],
+      [x + lx * right, y + roof, z + lz * right],
+      [x + lx * left, y + roof, z + lz * left],
     ];
   }
   // Sampling mid-span avoids assigning a cliff edge to whichever tile has the larger coordinate.
   const cover = (i: number) => {
-    if (i < 0 || i + 1 >= sp.count) return 0;
+    if (i < 0 || i + 1 >= n) return 0;
     const o = i * 3;
     const x = (sp.pos[o] + sp.pos[o + 3]) * 0.5,
       z = (sp.pos[o + 2] + sp.pos[o + 5]) * 0.5;
@@ -64,69 +103,103 @@ function tunnelSpans(map: MapData, sp: PovTrackSpline): Span[] {
       datum * TILE_UNITS
     );
   };
-  let prev = 0,
-    depth = cover(0);
-  for (let i = 0; i + 1 < sp.count; i++) {
-    const next = cover(i + 1);
-    if (depth > CLEARANCE_SLACK) {
-      const covered = depth >= ROOF_DEPTH;
-      const from = section(i, width, top),
-        to = section(i + 1, width, top);
-      const faces: TunnelFace[] = [];
-      const join = (a: Quad, b: Quad, k: number, color: Point) => {
-        const j = (k + 1) % 4;
-        faces.push({ corners: [a[k], a[j], b[j], b[k]], color, floor: k === 0 });
-      };
-      join(from, to, 0, floor);
-      if (covered) {
-        const band = Math.floor(sp.s[i] * 1.5) !== Math.floor(sp.s[i + 1] * 1.5);
-        for (const k of [1, 2, 3]) join(from, to, k, band ? timber : k === 2 ? ceiling : wall);
-        // Keep the lining clear of the clearance envelope even at the arch shoulders.
-        for (const side of [-1, 1]) {
-          const shoulder = (q: Quad): [Point, Point] => {
-            const p = q[side === 1 ? 2 : 3],
-              other = q[side === 1 ? 3 : 2];
-            return [
-              [p[0], p[1] - 0.1, p[2]],
-              [p[0] + (other[0] - p[0]) * 0.14, p[1], p[2] + (other[2] - p[2]) * 0.14],
-            ];
-          };
-          const [a, b] = shoulder(from),
-            [c, d] = shoulder(to);
-          faces.push({
-            corners: [a, b, d, c],
-            color: band ? timber : [0.19, 0.15, 0.12],
-            floor: false,
-          });
-        }
-        for (const end of [0, 1]) {
-          if ((end ? next : prev) >= ROOF_DEPTH) continue;
-          const inner = end ? to : from;
-          const outer = section(i + end, width + 0.085, top + 0.08);
-          // Set the frame just outside the rock so it cannot fight the coplanar cliff.
-          const offset = (end ? 1 : -1) * 0.008;
-          const frame = (q: Quad) =>
-            q.map(([x, y, z]) => [
-              x + offset * sp.forward[(i + end) * 3],
-              y,
-              z + offset * sp.forward[(i + end) * 3 + 2],
-            ]) as Quad;
-          const front = frame(inner),
-            back = frame(outer);
-          for (const k of [1, 2, 3]) join(end ? back : front, end ? front : back, k, stone);
-        }
-      } else {
-        // Retaining walls along an open approach stop at the ground.
-        const rim = (j: number, d: number) =>
-          section(j, width, Math.max(0, d / TILE_UNITS) - sp.liftY[j]);
-        const a = rim(i, (prev + depth) / 2),
-          b = rim(i + 1, (depth + next) / 2);
-        for (const k of [1, 3]) join(a, b, k, stone);
-      }
-      spans.push({ index: i, arc: (sp.s[i] + sp.s[i + 1]) / 2, faces, from, to });
+  const depths = Float32Array.from({ length: Math.max(0, n - 1) }, (_, i) => cover(i));
+  const depth = (i: number) => (i < 0 || i >= depths.length ? 0 : depths[i]);
+  const kind = (i: number) => {
+    const d = depth(i);
+    if (d <= CLEARANCE_SLACK) return 0;
+    if (d < ROOF_DEPTH) return 1;
+    return Math.floor(sp.s[i] * 1.5) !== Math.floor(sp.s[i + 1] * 1.5) ? 3 : 2;
+  };
+  const rimAt = (j: number) => (depth(j - 1) + depth(j)) / 2 / TILE_UNITS - sp.liftY[j];
+  const rim = (j: number) => section(j, 0, Math.max(-sp.liftY[j], rimAt(j)));
+  // A run of samples may share one span while every skipped section stays on the straight
+  // line between its ends, and an open approach keeps its rim on that line too.
+  const fits = (a: number, b: number, open: boolean) => {
+    const sa = section(a),
+      sb = section(b);
+    const ra = rimAt(a),
+      rb = rimAt(b);
+    for (let k = a + 1; k < b; k++) {
+      const t = (sp.s[k] - sp.s[a]) / (sp.s[b] - sp.s[a] || 1);
+      const sk = section(k);
+      for (let c = 0; c < 4; c++)
+        for (let d = 0; d < 3; d++)
+          if (Math.abs(sa[c][d] + (sb[c][d] - sa[c][d]) * t - sk[c][d]) > MERGE_TOLERANCE)
+            return false;
+      if (open && Math.abs(ra + (rb - ra) * t - rimAt(k)) > MERGE_TOLERANCE) return false;
     }
-    prev = depth;
-    depth = next;
+    return true;
+  };
+  for (let a = 0; a + 1 < n;) {
+    const type = kind(a);
+    if (type === 0) {
+      a++;
+      continue;
+    }
+    let b = a + 1;
+    while (
+      type !== 3 &&
+      b + 1 < n &&
+      b - a < MAX_MERGE &&
+      kind(b) === type &&
+      fits(a, b + 1, type === 1)
+    )
+      b++;
+    const from = section(a),
+      to = section(b);
+    const faces: TunnelFace[] = [];
+    const join = (p: Quad, q: Quad, k: number, color: Point) => {
+      const j = (k + 1) % 4;
+      faces.push({ corners: [p[k], p[j], q[j], q[k]], color, floor: k === 0 });
+    };
+    join(from, to, 0, floor);
+    if (type >= 2) {
+      const band = type === 3;
+      for (const k of [1, 2, 3]) join(from, to, k, band ? timber : k === 2 ? ceiling : wall);
+      // Keep the lining clear of the clearance envelope even at the arch shoulders.
+      for (const side of [-1, 1]) {
+        const shoulder = (q: Quad): [Point, Point] => {
+          const p = q[side === 1 ? 2 : 3],
+            other = q[side === 1 ? 3 : 2];
+          return [
+            [p[0], p[1] - 0.1, p[2]],
+            [p[0] + (other[0] - p[0]) * 0.14, p[1], p[2] + (other[2] - p[2]) * 0.14],
+          ];
+        };
+        const [p, q] = shoulder(from),
+          [r, t] = shoulder(to);
+        faces.push({
+          corners: [p, q, t, r],
+          color: band ? timber : [0.19, 0.15, 0.12],
+          floor: false,
+        });
+      }
+      for (const end of [0, 1]) {
+        if (depth(end ? b : a - 1) >= ROOF_DEPTH) continue;
+        const at = end ? b : a;
+        const inner = end ? to : from;
+        const outer = section(at, 0.085, roofAt(at) + 0.08);
+        // Set the frame just outside the rock so it cannot fight the coplanar cliff.
+        const offset = (end ? 1 : -1) * 0.008;
+        const frame = (q: Quad) =>
+          q.map(([x, y, z]) => [
+            x + offset * sp.forward[at * 3],
+            y,
+            z + offset * sp.forward[at * 3 + 2],
+          ]) as Quad;
+        const front = frame(inner),
+          back = frame(outer);
+        for (const k of [1, 2, 3]) join(end ? back : front, end ? front : back, k, stone);
+      }
+    } else {
+      // Retaining walls along an open approach stop at the ground.
+      const p = rim(a),
+        q = rim(b);
+      for (const k of [1, 3]) join(p, q, k, stone);
+    }
+    spans.push({ from: a, to: b, arc: (sp.s[a] + sp.s[b]) / 2, faces, fromQuad: from, toQuad: to });
+    a = b;
   }
   return spans;
 }
@@ -150,7 +223,7 @@ function clipPolygon(points: Point[], distance: Plane): Point[] {
 }
 
 /** Vertical planes through the four footprint edges, plus the graded roof and floor. */
-function cutPlanes({ from: a, to: b }: Span): Plane[] {
+function cutPlanes({ fromQuad: a, toQuad: b }: Span): Plane[] {
   const planes: Plane[] = [];
   const footprint = [a[0], a[1], b[1], b[0]];
   for (let k = 0; k < 4; k++) {
@@ -184,7 +257,7 @@ export class TunnelCuts {
       for (const span of tunnelSpans(map, spline)) {
         this.faces.push(...span.faces);
         const cut = cutPlanes(span);
-        const points = [...span.from, ...span.to];
+        const points = [...span.fromQuad, ...span.toQuad];
         const xs = points.map((p) => p[0]),
           zs = points.map((p) => p[2]);
         for (let z = Math.floor(Math.min(...zs) - 0.001); z <= Math.max(...zs); z++)
@@ -248,7 +321,7 @@ export class CanvasTunnels {
     spans: Span[],
     vp: Float32Array,
     near: number,
-    redrawRails?: (index: number) => void,
+    redrawRails?: (from: number, to: number) => void,
   ): void {
     if (!spans.length) return;
     const { width, height } = ctx.canvas;
@@ -276,7 +349,7 @@ export class CanvasTunnels {
         ctx.stroke();
       }
       // A wall around a bend can be behind a nearer stretch of the same rail.
-      redrawRails?.(span.index);
+      redrawRails?.(span.from, span.to);
     }
     ctx.restore();
   }
