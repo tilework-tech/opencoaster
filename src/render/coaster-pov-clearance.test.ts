@@ -15,6 +15,7 @@ import {
   POV_CLEARANCE_TRAILER_PARKS,
   type PovClearancePark,
 } from './coaster-pov-clearance-fixtures';
+import { povClearanceCanyonBorePark } from './coaster-pov-clearance-parks';
 import { povWorldModels } from './coaster-pov-models';
 
 /** A straight, level steel track along +X at height `y`. */
@@ -78,6 +79,7 @@ const PARKS: ReadonlyArray<readonly [string, () => PovClearancePark]> = [
   ),
   ...POV_CLEARANCE_SCENARIOS.map((id) => [`scenario ${id}`, () => loadScenarioPark(id)] as const),
   ['bramblewood-hollow forest', loadBramblewoodPark],
+  ['canyon bore through a raised block', povClearanceCanyonBorePark],
   ['bramblewood with scenery packed around both coasters', loadStressPark],
 ];
 
@@ -88,6 +90,7 @@ const KNOWN_CONFLICTS = new Set([
   'trailer tundra',
   'trailer zoo',
   'bramblewood-hollow forest',
+  'canyon bore through a raised block',
   'bramblewood with scenery packed around both coasters',
 ]);
 

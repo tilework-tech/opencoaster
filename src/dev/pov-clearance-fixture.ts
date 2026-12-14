@@ -8,6 +8,7 @@ import { CoasterPovCanvas2DFallback, CoasterPovWebGL2Renderer } from '../render/
 import type { PovLightingPreset, PovRenderParams } from '../render/coaster-pov';
 import {
   povClearanceParkFromSave,
+  povClearanceCanyonBorePark,
   povClearanceScenarioPark,
   povClearanceStressPark,
   type PovClearancePark,
@@ -17,7 +18,7 @@ import { spritePages } from '../render/sprite-pages';
 /**
  * Dev-only Coaster Cam view of the clearance audit parks with a fixed camera, for matched
  * before/after captures and frame timing. Query:
- * - `park`: `trailer-<name>` (trailer saves), `bramblewood`, `stress` or a scenario id
+ * - `park`: `trailer-<name>` (trailer saves), `bramblewood`, `stress`, `canyon-bore` or a scenario id
  * - `ride`: ride id the rider sits on; `arc`: tiles along its circuit
  * - `yaw`, `pitch` (degrees): head look from the seat; or `focus=x,y,z` with `dist`, `oyaw`,
  *   `opitch` for an orbit camera around a POV-space point
@@ -50,6 +51,7 @@ async function loadPark(): Promise<PovClearancePark> {
     const bytes = await fetchBytes(url);
     return parkName === 'stress' ? povClearanceStressPark(bytes) : povClearanceParkFromSave(bytes);
   }
+  if (parkName === 'canyon-bore') return povClearanceCanyonBorePark();
   return povClearanceScenarioPark(parkName);
 }
 

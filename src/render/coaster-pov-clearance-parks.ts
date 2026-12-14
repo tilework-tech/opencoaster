@@ -5,6 +5,8 @@ import { SCENERY_CATALOG } from '../sim/map/scenery';
 import { OWNED } from '../sim/map/tile-map';
 import { RideType } from '../sim/rides/ride-types';
 import { findScenario } from '../sim/scenario/catalog';
+import { BUILTIN_DESIGNS } from '../designs/builtin';
+import { planDesign } from '../designs/planner';
 import { prepareScenarioPark } from '../sim/scenario/scenario-layout';
 import { MAX_ANIMALS } from '../sim/zoo/animal-store';
 import { deserialize } from '../save/save';
@@ -66,6 +68,34 @@ export function povClearanceParkFromSave(bytes: Uint8Array): PovClearancePark {
   const world = deserialize(bytes);
   const sim = new Simulation(world);
   for (let i = 0; i < 4; i++) sim.step();
+  return capturePovClearancePark(world);
+}
+
+/**
+ * Canyon Bore driven through an independently raised block: sheer cliffs on both sides, so the
+ * track meets each cliff face at rail height and runs underground between them.
+ */
+export function povClearanceCanyonBorePark(): PovClearancePark {
+  const sim = new Simulation({ seed: 73, width: 64, height: 64 });
+  const { world } = sim;
+  const m = world.map;
+  m.fillFlat(4);
+  m.waterLevel.fill(0);
+  m.ownership.fill(OWNED);
+  world.economy.cash = 10_000_000;
+  for (let y = 30; y <= 33; y++)
+    for (let x = 30; x <= 34; x++) m.setTileElevation(y * m.width + x, 7, 0);
+  const design = BUILTIN_DESIGNS.find((d) => d.name === 'Canyon Bore')!;
+  world.research.unlocked.add(design.rideType);
+  sim.enqueue({ type: 'createRide', rideType: design.rideType, x: 34, y: 26, dir: 0 });
+  sim.applyPendingCommands();
+  const id = world.rides.slotToId[0]!;
+  for (const cmd of planDesign(design, id, { x: 34, y: 26, level: 4, dir: 0 }).commands) {
+    sim.enqueue(cmd);
+    sim.applyPendingCommands();
+  }
+  if (world.track.pieces.count !== design.pieces.length)
+    throw new Error('Canyon Bore did not build completely');
   return capturePovClearancePark(world);
 }
 

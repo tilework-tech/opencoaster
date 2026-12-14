@@ -1,40 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { TILE_UNITS, Z_STEP } from '../sim/core/constants';
-import { Simulation } from '../sim/core/simulation';
-import { OWNED } from '../sim/map/tile-map';
-import { BUILTIN_DESIGNS } from '../designs/builtin';
-import { planDesign } from '../designs/planner';
 import { auditPovClearance, summarizePovClearanceAudit } from './coaster-pov-clearance-audit';
 import { loadBramblewoodPark } from './coaster-pov-clearance-fixtures';
-import { capturePovClearancePark } from './coaster-pov-clearance-parks';
+import { povClearanceCanyonBorePark } from './coaster-pov-clearance-parks';
 import { buildAllPovTracksFromSnapshot, samplePovSpline } from './coaster-pov-camera';
 import { buildTerrainMesh, LIT_VERTEX_STRIDE, type LitMeshData } from './coaster-pov-mesh';
 import { TrenchIndex } from './trench-index';
 import { trenchFaces } from './trench-geometry';
 import { trenchPaintTriangles } from './trench-paint';
 
-function canyonBore() {
-  const sim = new Simulation({ seed: 73, width: 64, height: 64 });
-  const { world } = sim;
-  const m = world.map;
-  m.fillFlat(4);
-  m.waterLevel.fill(0);
-  m.ownership.fill(OWNED);
-  world.economy.cash = 10_000_000;
-  for (let y = 30; y <= 33; y++)
-    for (let x = 30; x <= 34; x++) m.setTileElevation(y * m.width + x, 7, 0);
-  const design = BUILTIN_DESIGNS.find((d) => d.name === 'Canyon Bore')!;
-  world.research.unlocked.add(design.rideType);
-  sim.enqueue({ type: 'createRide', rideType: design.rideType, x: 34, y: 26, dir: 0 });
-  sim.applyPendingCommands();
-  const id = world.rides.slotToId[0]!;
-  for (const cmd of planDesign(design, id, { x: 34, y: 26, level: 4, dir: 0 }).commands) {
-    sim.enqueue(cmd);
-    sim.applyPendingCommands();
-  }
-  expect(world.track.pieces.count).toBe(design.pieces.length);
-  return capturePovClearancePark(world);
-}
+const canyonBore = povClearanceCanyonBorePark;
 
 // Intersect a line through the rider parallel to one world axis with the actual scene triangles.
 function intersections(mesh: LitMeshData, point: number[], axis: number): number[] {
