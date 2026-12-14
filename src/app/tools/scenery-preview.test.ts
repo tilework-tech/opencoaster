@@ -80,6 +80,34 @@ describe('scenery spot preview', () => {
     expect(label.style.top).toBe('94px');
   });
 
+  it.each([
+    [3, 0, 'East paddock'],
+    [4, 0, 'East paddock'],
+    [5, 2, 'West paddock'],
+    [2, 0, 'outside'],
+  ] as const)(
+    'names just the sheltered exhibit or explains no coverage at x=%i',
+    async (x, rotation, expected) => {
+      const sim = fakeSim(SceneryResult.Ok);
+      const exhibitOf = new Uint16Array(64);
+      exhibitOf[5 * 8 + 4] = 2;
+      exhibitOf[5 * 8 + 5] = 1;
+      const exhibits = [
+        { id: 1, name: 'West paddock' },
+        { id: 2, name: 'East paddock' },
+      ];
+      Object.assign(sim, { map: { width: 8 }, latest: { zoo: { exhibitOf, exhibits } } });
+      const preview = new ScenerySpotPreview(parent as never, sim);
+      const spot = hover({ x, rotation, item: SceneryItem.ShadeCanopy });
+      preview.update(spot, 0);
+      await flush();
+      preview.update(spot, 0);
+      expect(label.textContent.toLowerCase()).toContain(expected.toLowerCase());
+      for (const { name } of exhibits)
+        if (name !== expected) expect(label.textContent).not.toContain(name);
+    },
+  );
+
   it('uses the camera-facing palm view in the placement preview', async () => {
     const preview = new ScenerySpotPreview(parent as never, fakeSim(SceneryResult.Ok));
     const treeHover = hover({ item: SceneryItem.PalmTree, viewRotation: 3 });

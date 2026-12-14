@@ -268,6 +268,7 @@ function checkBarrierPlacement(
       base: base * Z_STEP,
       clearance: clear * Z_STEP,
       kind: 'wall',
+      zooPart: 'barrier',
       name: def.name,
       edgeMask: 1 << edge,
     };

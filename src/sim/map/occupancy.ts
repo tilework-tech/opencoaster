@@ -8,9 +8,13 @@ import { defaultRideHeight, isModularTowerRide } from '../rides/observation-towe
 import { PIECES_BY_ID } from '../track/catalog';
 import { trackCornerVolumes } from '../track/clearance';
 import { ElementType, isWallElement, PathFlag } from './tile-map';
+import type { TileMap } from './tile-map';
 import { PATH_ENTRANCE_MARK, PATH_EXIT_MARK } from './tile-map';
 import {
   SCENERY_BY_ID,
+  SceneryItem,
+  type SceneryDefinition,
+  type SceneryPlacementPlan,
   sceneryFollowsTerrain,
   sceneryFootprint,
   sceneryTileSupportLevel,
@@ -57,6 +61,35 @@ export interface OccupancyVolume {
   passThrough?: true;
   /** World-unit floor of the arch opening when a plinth sits below it on sloped terrain. */
   passThroughBase?: number;
+  /** A shade roof can span a zoo barrier on the edge of a tile. */
+  zooPart?: 'canopy' | 'barrier';
+}
+
+export function sceneryOccupancies(
+  map: TileMap,
+  item: SceneryDefinition,
+  plan: SceneryPlacementPlan,
+  rotation: number,
+): OccupancyVolume[] {
+  const top = plan.clear * Z_STEP;
+  return plan.tiles.map((tile) => ({
+    tileX: tile % map.width,
+    tileY: Math.floor(tile / map.width),
+    base: (plan.foundation ? map.heights[tile] : plan.base) * Z_STEP,
+    clearance: top,
+    kind: item.edgeWall ? 'wall' : 'scenery',
+    name: item.name,
+    ...(item.id === SceneryItem.ShadeCanopy && { zooPart: 'canopy' as const }),
+    edgeMask: item.edgeWall ? 1 << rotation : undefined,
+    ...(item.passThrough && !item.edgeWall
+      ? {
+          passThrough: true as const,
+          ...(plan.foundation && map.heights[tile] < plan.base
+            ? { passThroughBase: plan.base * Z_STEP }
+            : {}),
+        }
+      : {}),
+  }));
 }
 
 function passThroughAllowed(arch: OccupancyVolume, other: OccupancyVolume): boolean {
@@ -72,6 +105,11 @@ export function occupancyConflict(a: OccupancyVolume, b: OccupancyVolume): boole
   if (a.edgeMask !== undefined && b.edgeMask !== undefined && !(a.edgeMask & b.edgeMask))
     return false;
   if (!(a.base < b.clearance && a.clearance > b.base)) return false;
+  if (
+    (a.zooPart === 'canopy' && b.zooPart === 'barrier') ||
+    (a.zooPart === 'barrier' && b.zooPart === 'canopy')
+  )
+    return false;
   if (passThroughAllowed(a, b) || passThroughAllowed(b, a)) return false;
   const trackPath =
     (a.kind === 'track' && b.kind === 'path') || (a.kind === 'path' && b.kind === 'track');
@@ -138,6 +176,7 @@ export function worldOccupancies(world: World, includeTrackCorners = false): Occ
       const isScenery = type === ElementType.SmallScenery || type === ElementType.LargeScenery;
       const item = isScenery ? SCENERY_BY_ID[map.elData[e]] : undefined;
       const wall = isWallElement(type, map.elData[e]);
+      const barrier = type === ElementType.Wall ? barrierDefinition(map.elData[e]) : undefined;
       const base = map.elBase[e];
       const ground = map.heights[tile];
       let support = sceneryTileSupportLevel(item ?? ({} as never), ground, map.slope[tile], 0);
@@ -189,9 +228,9 @@ export function worldOccupancies(world: World, includeTrackCorners = false): Occ
             ? `Ride ${map.elData[e] & PATH_ENTRANCE_MARK ? 'entrance' : 'exit'}`
             : isPath
               ? 'Path'
-              : (item?.name ??
-                (type === ElementType.Wall ? barrierDefinition(map.elData[e])?.name : undefined) ??
-                (wall ? 'Wall' : 'Scenery')),
+              : (item?.name ?? barrier?.name ?? (wall ? 'Wall' : 'Scenery')),
+        ...(barrier && { zooPart: 'barrier' as const }),
+        ...(item?.id === SceneryItem.ShadeCanopy && { zooPart: 'canopy' as const }),
         edgeMask: wall ? 1 << (map.elFlags[e] & 3) : undefined,
         levelCrossing: isPath && (map.elFlags[e] & (PathFlag.Queue | PathFlag.Sloped)) === 0,
         ...(item?.passThrough && !wall

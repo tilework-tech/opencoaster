@@ -1,3 +1,4 @@
+import { shelterExhibit } from '../../sim/zoo/habitat';
 import { formatMoney } from '../../ui/format';
 import { heightLimitRefusal } from '../../sim/scenario/restrictions';
 import type { SpriteGhost } from '../../render/renderer';
@@ -6,6 +7,7 @@ import {
   SCENERY_BY_ID,
   SceneryResult,
   sceneryFollowsTerrain,
+  sceneryFootprint,
   sceneryTileSupportLevel,
 } from '../../sim/map/scenery';
 import type { SceneryItem } from '../../sim/map/scenery';
@@ -131,6 +133,18 @@ export class ScenerySpotPreview {
     this.label.textContent = refused
       ? (REFUSAL_TEXT[this.result!] ?? 'Scenery cannot go here.')
       : `${definition.name} · ${formatMoney(definition.priceCents)}${hover.heightBadge ? ` · ${hover.heightBadge}` : ''}${definition.passThrough ? ' · Pass-through' : ''}`;
+    const zoo = this.sim.latest?.zoo;
+    const map = this.sim.map;
+    if (this.result === SceneryResult.Ok && definition.habitat === 'shelter' && zoo && map) {
+      const owners = sceneryFootprint(definition, hover.rotation).map(
+        ([dx, dy]) => zoo.exhibitOf[(hover.y + dy) * map.width + hover.x + dx],
+      );
+      const owner = shelterExhibit(owners);
+      const exhibit = zoo.exhibits.find(({ id }) => id === owner);
+      this.label.textContent += exhibit
+        ? ` · Shelters ${exhibit.name} (+${definition.shelterCapacity})`
+        : ' · Outside exhibits — no shelter credit';
+    }
     positionTooltip(this.label, hover.clientX, hover.clientY);
   }
 }

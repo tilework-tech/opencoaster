@@ -1,5 +1,5 @@
 import { isSceneryAnchor, SCENERY_BY_ID } from '../map/scenery';
-import type { TileMap } from '../map/tile-map';
+import { ElementType, type TileMap } from '../map/tile-map';
 import type { PathGraph } from '../pathfinding/graph';
 import { crossesCliff, EMPTY_EXHIBIT_INDEX } from './exhibits';
 import type { ExhibitIndex } from './exhibits';
@@ -70,6 +70,8 @@ export class ExhibitGrid implements PathGraph {
   }
 
   hasResource(tile: number, role: HabitatRole): boolean {
+    if (role === 'shelter' && (!this.exhibit || this.index.exhibitOf(tile) !== this.exhibit))
+      return false;
     if (role === 'feeder' && this.index.foodAvailable) return this.index.foodAvailable(tile);
     if (role === 'enrichment' && !this.marineOnly && this.wet(tile)) return false;
     if (role === 'water') {
@@ -88,7 +90,8 @@ export class ExhibitGrid implements PathGraph {
     const { map } = this;
     for (let e = map.firstElement(tile); e >= 0; e = map.nextElement(e)) {
       if (
-        isSceneryAnchor(map.elType[e], map.elFlags[e]) &&
+        (isSceneryAnchor(map.elType[e], map.elFlags[e]) ||
+          (role === 'shelter' && map.elType[e] === ElementType.LargeScenery)) &&
         SCENERY_BY_ID[map.elData[e]]?.habitat === role
       )
         return true;

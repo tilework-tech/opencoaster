@@ -53,7 +53,7 @@ import {
 } from '../scenario/restrictions';
 import type { TileMap } from './tile-map';
 import { TILE_UNITS, Z_STEP } from '../core/constants';
-import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
+import { firstOccupancyBlocker, sceneryOccupancies, worldOccupancies } from './occupancy';
 import type { OccupancyVolume } from './occupancy';
 import { canBrushScenery, MAX_SCENERY_BRUSH_TILES } from './scenery-brush';
 import type { SceneryBrush, SceneryBrushPreview } from './scenery-brush';
@@ -607,23 +607,7 @@ export function previewScenery(
   if (!isTreeScenery(spot.item) && plan.tiles.some((tile) => exceedsHeightCap(w, tile, top)))
     return SceneryResult.HeightLimit;
   if (!w.cheats.zeroClearance) {
-    const candidates: OccupancyVolume[] = plan.tiles.map((tile) => ({
-      tileX: tile % w.map.width,
-      tileY: Math.floor(tile / w.map.width),
-      base: (plan.foundation ? w.map.heights[tile] : plan.base) * Z_STEP,
-      clearance: top,
-      kind: item.edgeWall ? 'wall' : 'scenery',
-      name: item.name,
-      edgeMask: item.edgeWall ? 1 << spot.rotation : undefined,
-      ...(item.passThrough && !item.edgeWall
-        ? {
-            passThrough: true as const,
-            ...(plan.foundation && w.map.heights[tile] < plan.base
-              ? { passThroughBase: plan.base * Z_STEP }
-              : {}),
-          }
-        : {}),
-    }));
+    const candidates = sceneryOccupancies(w.map, item, plan, spot.rotation);
     if (firstOccupancyBlocker(candidates, occupancy())) return SceneryResult.Blocked;
   }
   return isFreeMoneyMode(w) || cash >= item.priceCents

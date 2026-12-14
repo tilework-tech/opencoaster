@@ -13,6 +13,7 @@ import {
   collectHabitatComposition,
   HABITAT_REBUILD_TICKS,
   HabitatCache,
+  shelterExhibit,
   scoreHabitat,
   scoreHabitatValue,
 } from './habitat';
@@ -91,7 +92,14 @@ describe('biome painting', () => {
 });
 
 describe('exhibit habitat', () => {
-  it('counts land beneath water, biome foliage and only the anchor of a multi-tile shelter', () => {
+  it('gives shelter to the largest share, breaking ties in anchor order and ignoring outside land', () => {
+    expect(shelterExhibit([7, 2, 2])).toBe(2);
+    expect(shelterExhibit([7, 2, 2, 7])).toBe(7);
+    expect(shelterExhibit([0, 7])).toBe(7);
+    expect(shelterExhibit([0, 0])).toBe(0);
+  });
+
+  it('counts land beneath water, biome foliage and each multi-tile shelter once', () => {
     const { map } = park().world;
     const tiles = [9, 10, 11, 17, 18, 19, 25, 26, 27];
     paintLand(map, 1, 1, 3, 1, LandMaterial.SavannaGrass);
@@ -111,7 +119,7 @@ describe('exhibit habitat', () => {
       enrichment: 0,
     });
     expect(collectHabitatComposition(map, tiles.toReversed())).toEqual(composition);
-    expect(collectHabitatComposition(map, [10]).shelterCapacity).toBe(0);
+    expect(collectHabitatComposition(map, [10]).shelterCapacity).toBe(4);
   });
 
   it('shows current vs target, penalizes both sides of a band, and scales space with residents', () => {
@@ -150,6 +158,17 @@ describe('exhibit habitat', () => {
       ).score,
     ).toBe(950);
     expect(scoreHabitat(collectHabitatComposition(map, []), requirements, 1).score).toBe(0);
+  });
+
+  it('shows the shared shelter target while retaining a species-specific space target', () => {
+    const composition = collectHabitatComposition(park().world.map, [9, 10, 11, 12]);
+    const preview = scoreHabitat(composition, { tilesPerAnimal: 3, shelterPerAnimal: 1 }, 2, 3);
+    expect(preview.factors).toContainEqual(
+      expect.objectContaining({ kind: 'shelter', target: [2, null] }),
+    );
+    expect(preview.factors).toContainEqual(
+      expect.objectContaining({ kind: 'area', target: [3, null] }),
+    );
   });
 
   it('counts enrichment inside the exhibit and caps the suitability benefit per resident', () => {

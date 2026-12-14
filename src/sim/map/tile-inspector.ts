@@ -22,7 +22,7 @@ import { refreshExhibits } from '../zoo/exhibits';
 import { syncKeeperTalkPodiums } from '../zoo/keeper-talks';
 import { syncMarineShowPodiums } from '../zoo/marine-shows';
 import { LandResult } from './land-tool';
-import { firstOccupancyBlocker, worldOccupancies } from './occupancy';
+import { firstOccupancyBlocker, sceneryOccupancies, worldOccupancies } from './occupancy';
 import type { OccupancyVolume } from './occupancy';
 import { recomputePathEdges, removePath } from './paths';
 import {
@@ -566,23 +566,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
       );
       return false;
     }
-    const candidates: OccupancyVolume[] = plan.tiles.map((t) => ({
-      tileX: t % m.width,
-      tileY: Math.floor(t / m.width),
-      base: (plan.foundation ? m.heights[t]! : plan.base) * Z_STEP,
-      clearance: topWorld,
-      kind: def.edgeWall ? 'wall' : 'scenery',
-      name: def.name,
-      edgeMask: def.edgeWall ? 1 << nextRotation : undefined,
-      ...(def.passThrough && !def.edgeWall
-        ? {
-            passThrough: true as const,
-            ...(plan.foundation && m.heights[t]! < plan.base
-              ? { passThroughBase: plan.base * Z_STEP }
-              : {}),
-          }
-        : {}),
-    }));
+    const candidates = sceneryOccupancies(m, def, plan, nextRotation);
     if (!zeroClearance && firstOccupancyBlocker(candidates, worldOccupancies(w))) {
       restore();
       return false;
@@ -664,6 +648,7 @@ export function applyTileElementEdit(w: World, cmd: TileInspectorEditCommand): b
       base: nextBase * Z_STEP,
       clearance: nextClear * Z_STEP,
       kind: 'wall',
+      zooPart: 'barrier',
       name: def.name,
       edgeMask: 1 << nextEdge,
     };

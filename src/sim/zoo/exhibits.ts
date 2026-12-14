@@ -114,6 +114,7 @@ interface Region {
   walkThrough: boolean;
   composition?: HabitatComposition;
   compositionRevision?: number;
+  compositionIndexRevision?: number;
 }
 
 function edgeHeightSum(map: TileMap, tile: number, edge: number): number {
@@ -287,9 +288,14 @@ class MapExhibits implements ExhibitIndex {
     const region = this.regions.get(id);
     if (!region) return undefined;
     const { map } = this.world;
-    if (region.compositionRevision !== map.revision) {
-      region.composition = collectHabitatComposition(map, region.tiles);
+    // A neighboring exhibit can gain or lose its claim on a shared shelter without a tile edit.
+    if (
+      region.compositionRevision !== map.revision ||
+      region.compositionIndexRevision !== this.revision
+    ) {
+      region.composition = collectHabitatComposition(map, region.tiles, this.membership);
       region.compositionRevision = map.revision;
+      region.compositionIndexRevision = this.revision;
     }
     return region.composition;
   }
